@@ -3241,15 +3241,10 @@ a.cardStorage:hover {
   font-variant-numeric: tabular-nums;
 }
 
-/*
- * The chips stand in the top bar in the title's place and scroll sideways there,
- * never widening the bar. 2 px above and below keep a chip's focus ring clear of the scroll's clip.
- */
+/* The chips are at the top of the header's "⋯" sheet: they wrap, never scroll. */
 .alertChips {
-  flex: 1;
-  align-items: center;
-  min-width: 0;
-  padding-block: var(--space-0-5);
+  flex-wrap: wrap;
+  overflow: visible;
 }
 
 /* A row of a fixed height: a picture and its time. */
@@ -3636,9 +3631,10 @@ a.cardStorage:hover {
 
   /*
    * No row of its own for LIVE and the zoom (2026-10-28: the scale starts right under the row of
-   * controls): the two lie over the scale's top, at the right end, where the pictures
-   * (`--size-phone-picture`) leave the strip empty; the zoom on top, LIVE under it. Neither covers
-   * a label, the playhead's pill or a picture.
+   * controls): they lie over the scale's top, at the right end, where the pictures
+   * (`--size-phone-picture`) leave the strip empty; the zoom on top, the calendar under it (owner,
+   * 2026-10-30: "make calendar button under zoom button"), LIVE under that. None covers a label,
+   * the playhead's pill or a picture.
    */
   .scroller[data-phone]:not([data-horizontal]) .scrollerPhoneTop {
     position: relative;
@@ -3672,16 +3668,16 @@ a.cardStorage:hover {
   /*
    * The chip of a gap on a phone held upright (2026-10-28): in the free column at the right edge,
    * right of the pictures (`--size-phone-picture`), right-aligned with LIVE and level with the
-   * moment, but never higher than under LIVE and the zoom, nor lower than over the round Live
-   * button at the scale's foot. It covers no label, pill or picture: "next" over the time, in the
-   * room the column has.
+   * moment, but never higher than under the zoom, the calendar and LIVE, nor lower than over the
+   * round Live button at the scale's foot. It covers no label, pill or picture: "next" over the
+   * time, in the room the column has.
    */
   .scroller[data-phone]:not([data-horizontal]) .scrollerGapChip,
   .scroller[data-phone]:not([data-horizontal]) .scrollerGapChip[data-flip] {
     z-index: 2;
     top: clamp(
       calc(
-        var(--size-control) + var(--space-1) + var(--size-chip) + var(--space-2) +
+        2 * (var(--size-control) + var(--space-1)) + var(--size-chip) + var(--space-2) +
           var(--size-control) / 2
       ),
       var(--gap-along),
@@ -3726,7 +3722,7 @@ a.cardStorage:hover {
   }
 }
 
-/* The standing scroller's own top and foot on a phone: LIVE and the zoom, the date chip and Live. */
+/* The standing scroller's own top and foot on a phone: the zoom, the calendar, LIVE, and Live. */
 .stageStep {
   display: inline-flex;
   flex: none;
@@ -3779,6 +3775,14 @@ a.cardStorage:hover {
   border-color: var(--color-accent);
   background: var(--color-accent);
   color: var(--color-text-on-accent);
+}
+
+/* The zoom row on top and the calendar right under the zoom, both at the right edge. */
+.scrollerPhoneStack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
 }
 
 /* The zoom button, and on the grid's scale the event filter before it. */
@@ -3835,21 +3839,6 @@ a.cardStorage:hover {
   pointer-events: auto;
 }
 
-.scrollerDateChip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  height: var(--size-control);
-  padding: 0 var(--space-3);
-  border: var(--border-width) solid var(--color-border-control);
-  border-radius: var(--radius-round);
-  background: var(--color-surface-raised);
-  color: var(--color-text-primary);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-
 .scrollerGoLive {
   width: var(--size-touch);
   height: var(--size-touch);
@@ -3864,12 +3853,6 @@ a.cardStorage:hover {
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-bold);
   cursor: pointer;
-}
-
-@media (pointer: coarse) {
-  .scrollerDateChip {
-    height: var(--size-touch);
-  }
 }
 
 /*

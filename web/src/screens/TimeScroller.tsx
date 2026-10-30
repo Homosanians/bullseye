@@ -33,7 +33,6 @@ import {
 } from '../api/types';
 import { DatePickerPopover } from '../components/DatePicker';
 import { Icon } from '../components/Icon';
-import { TopBarSlot } from '../components/TopBarSlots';
 import { coverageFailed, coverageServed } from './coverageServed';
 import { gridCoverageId, unionCoverage } from './gridCoverage';
 import type { LoadedCoverage } from './nextFootage';
@@ -850,7 +849,7 @@ export interface TimeScrollerProps {
   picturesByDefault?: boolean;
   /**
    * A phone held upright: LIVE at the top, one zoom button at the top right
-   * (pinch zooms too), the date a chip in the app's top bar that opens the day picker (owner,
+   * (pinch zooms too) with a calendar button under it that opens the day picker (owner,
    * 2026-10-30), a round Live button over the scale's bottom right while not live, the event filter
    * in the bar's "⋯" (`StageMenuSlot`) and the pictures always open.
    */
@@ -2023,7 +2022,7 @@ export function TimeScroller({
     />
   );
   // A phone held upright: the event filter is in the bar's "⋯" (its slot), the
-  // zoom behind one small button at the top right, the date a chip in the top bar.
+  // zoom behind one small button at the top right, the calendar a button under it (2026-10-30).
   const menuSlot = useContext(StageMenuSlotContext);
   const [zoomOpen, setZoomOpen] = useState(false);
   const zoomRoot = useRef<HTMLDivElement>(null);
@@ -2043,53 +2042,54 @@ export function TimeScroller({
         >
           LIVE
         </span>
-        <div className={styles.scrollerPhoneTools}>
-          {/*
-           * The grid's scale has no bar of its own with a "⋯": its filter stands beside the zoom,
-           * outside the zoom's own box, so that a tap on it shuts the zoom's panel.
-           */}
-          {menuSlot === null && filterMenu}
-          <div ref={zoomRoot} className={styles.scrollerPhoneZoom}>
-            <button
-              ref={zoomToggle}
-              type="button"
-              className={styles.scrollerZoomButton}
-              aria-label="Zoom"
-              title="Zoom (or pinch the scale)"
-              aria-expanded={zoomOpen}
-              onClick={() => {
-                setZoomOpen((was) => !was);
-              }}
-            >
-              <Icon icon={ZoomIn} size="sm" />
-            </button>
-            {zoomOpen && <div className={styles.scrollerPhoneZoomPanel}>{zoomGroup}</div>}
+        {/* The zoom, and under it the calendar: in this order on screen and on Tab. */}
+        <div className={styles.scrollerPhoneStack}>
+          <div className={styles.scrollerPhoneTools}>
+            {/*
+             * The grid's scale has no bar of its own with a "⋯": its filter stands beside the zoom,
+             * outside the zoom's own box, so that a tap on it shuts the zoom's panel.
+             */}
+            {menuSlot === null && filterMenu}
+            <div ref={zoomRoot} className={styles.scrollerPhoneZoom}>
+              <button
+                ref={zoomToggle}
+                type="button"
+                className={styles.scrollerZoomButton}
+                aria-label="Zoom"
+                title="Zoom (or pinch the scale)"
+                aria-expanded={zoomOpen}
+                onClick={() => {
+                  setZoomOpen((was) => !was);
+                }}
+              >
+                <Icon icon={ZoomIn} size="sm" />
+              </button>
+              {zoomOpen && <div className={styles.scrollerPhoneZoomPanel}>{zoomGroup}</div>}
+            </div>
           </div>
+          {/*
+           * The calendar is a button under the zoom, as small as it: the date is read out, not shown, as the scale's
+           * labels and pill show the time.
+           */}
+          <button
+            ref={dayButton}
+            type="button"
+            className={styles.scrollerZoomButton}
+            aria-label={`${formatDateWords(at, { timeZone: clock.timeZone })}. Choose a day`}
+            title="Choose a day"
+            aria-haspopup="dialog"
+            aria-expanded={choosing}
+            onClick={() => {
+              setChoosing(true);
+            }}
+          >
+            <Icon icon={CalendarDays} size="sm" />
+          </button>
+          {datePicker}
         </div>
       </div>
       {filterMenu && menuSlot?.node && createPortal(filterMenu, menuSlot.node)}
     </>
-  );
-  // The date chip is in the app's top bar, in the title's place; the scale has the rest.
-  const phoneDate = phone && (
-    <TopBarSlot at="start" replaceTitle>
-      <button
-        ref={dayButton}
-        type="button"
-        className={styles.scrollerDateChip}
-        aria-label={`${formatDateWords(at, { timeZone: clock.timeZone })}. Choose a day`}
-        title="Choose a day"
-        aria-haspopup="dialog"
-        aria-expanded={choosing}
-        onClick={() => {
-          setChoosing(true);
-        }}
-      >
-        <Icon icon={CalendarDays} size="sm" />
-        {formatDateWords(at, { timeZone: clock.timeZone })}
-      </button>
-      {datePicker}
-    </TopBarSlot>
   );
   const phoneFoot = phone && (
     <div className={styles.scrollerPhoneFoot}>
@@ -2411,7 +2411,6 @@ export function TimeScroller({
           />
         )}
       </div>
-      {phoneDate}
       {phoneFoot}
       {marksOn && marksFailed && (
         <p className={styles.scrollerNote} role="status" data-testid="marks-note">

@@ -8,7 +8,7 @@ import { expect, test } from './fixtures';
 
 const slider = (page: Page) => page.getByRole('slider', { name: 'Time on the scale' });
 const calendarButton = (page: Page) =>
-  // In the scroller's head; a phone held upright has it in the top bar.
+  // In the scroller's head; a phone held upright has it under the zoom.
   page.getByRole('button', { name: /Choose a day$/ });
 
 /** The moment the address says the picture plays from. */

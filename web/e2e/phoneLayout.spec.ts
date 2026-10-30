@@ -38,7 +38,7 @@ async function captionOf(page: Page, id: string) {
  * The grid with its timeline on a phone held upright:
  * the cameras on top as a block of two columns, at most 40% of the height under the header and
  * scrolling inside itself, then the one-camera view's standing scale down to the bottom bar: LIVE
- * and the zoom at its top right, the event pictures right of the bar, the date chip in the top bar.
+ * the zoom and the calendar at its top right, the event pictures right of the bar.
  */
 async function expectStandingGrid(
   page: Page,
@@ -97,18 +97,21 @@ async function expectStandingGrid(
   expect(scaleBox.height).toBeGreaterThan(scaleBox.width);
   expect(Math.round(time.width)).toBe(size.width);
 
-  // LIVE and the zoom at the top right; the date chip in the top bar, at its left (2026-10-30).
+  // The zoom, the calendar under it and LIVE at the top right; none in the top bar (2026-10-30).
   const live = await scroller.getByText('LIVE', { exact: true }).boundingBox();
   const zoom = await scroller.getByRole('button', { name: 'Zoom', exact: true }).boundingBox();
-  await expect(scroller.getByRole('button', { name: /Choose a day$/ })).toHaveCount(0);
-  const date = await page.getByRole('button', { name: /Choose a day$/ }).boundingBox();
+  await expect(page.getByRole('banner').getByRole('button', { name: /Choose a day$/ })).toHaveCount(
+    0,
+  );
+  const date = await scroller.getByRole('button', { name: /Choose a day$/ }).boundingBox();
   if (!live || !zoom || !date) throw new Error('no chrome');
   expect(live.x + live.width).toBeGreaterThan(size.width * 0.75);
   expect(zoom.x + zoom.width).toBeGreaterThan(size.width * 0.75);
   expect(live.y).toBeLessThan(scaleBox.y + scaleBox.height / 3);
-  expect(date.x).toBeLessThan(size.width / 3);
-  expect(date.y).toBeGreaterThanOrEqual(header.y - 1);
-  expect(date.y + date.height).toBeLessThanOrEqual(header.y + header.height + 1);
+  expect(date.y).toBeGreaterThanOrEqual(zoom.y + zoom.height);
+  expect(date.y + date.height).toBeLessThanOrEqual(live.y);
+  expect(Math.abs(date.x + date.width - (zoom.x + zoom.width))).toBeLessThanOrEqual(1);
+  expect(Math.round(date.width)).toBe(Math.round(zoom.width));
 
   // The Alerts as pictures right of the bar.
   if (pictures) {
@@ -118,8 +121,9 @@ async function expectStandingGrid(
     const picture = await thumb.boundingBox();
     if (!bar || !picture) throw new Error('no bar or picture');
     expect(picture.x).toBeGreaterThan(bar.x + bar.width);
-    // LIVE lies right of the pictures, over none of them.
+    // LIVE and the calendar lie right of the pictures, over none of them.
     expect(live.x).toBeGreaterThanOrEqual(picture.x + picture.width);
+    expect(date.x).toBeGreaterThanOrEqual(picture.x + picture.width);
   }
   await expectNoSidewaysScroll(page, 'the grid with its standing scale');
 }
@@ -220,18 +224,26 @@ for (const size of SIZES) {
       await page.mouse.click(size.width / 2, time.y + time.height / 2);
       await expect(controls.getByRole('radio', { name: /High quality/ })).toBeHidden();
 
-      // The date chip is in the top bar, over the picture; the scale runs to
-      // the scroller's foot, the round Live button over its bottom right.
+      // The calendar is a button under the scale's zoom, not in the top bar;
+      // the scale runs to the scroller's foot, the round Live button over its bottom right.
       const scroller = page.getByRole('region', { name: 'Time' });
-      await expect(scroller.getByRole('button', { name: /Choose a day$/ })).toHaveCount(0);
-      const date = page.locator('header').getByRole('button', { name: /Choose a day$/ });
+      await expect(
+        page.locator('header').getByRole('button', { name: /Choose a day$/ }),
+      ).toHaveCount(0);
+      const date = scroller.getByRole('button', { name: /Choose a day$/ });
       const live = scroller.getByRole('button', { name: 'Back to live' });
       const dateBox = await date.boundingBox();
+      const zoomBox = await scroller
+        .getByRole('button', { name: 'Zoom', exact: true })
+        .boundingBox();
       const liveBox = await live.boundingBox();
       const scaleBox = await scale.boundingBox();
-      if (!dateBox || !liveBox || !scaleBox) throw new Error('no boxes');
-      expect(dateBox.x).toBeLessThan(size.width / 2);
-      expect(dateBox.y + dateBox.height).toBeLessThanOrEqual(picture.y + 1);
+      if (!dateBox || !zoomBox || !liveBox || !scaleBox) throw new Error('no boxes');
+      expect(dateBox.x).toBeGreaterThan(size.width / 2);
+      expect(dateBox.y).toBeGreaterThanOrEqual(zoomBox.y + zoomBox.height);
+      expect(Math.abs(dateBox.x + dateBox.width - (zoomBox.x + zoomBox.width))).toBeLessThanOrEqual(
+        1,
+      );
       expect(liveBox.x).toBeGreaterThan(size.width / 2);
       expect(time.y + time.height - (scaleBox.y + scaleBox.height)).toBeLessThan(24);
       expect(liveBox.y + liveBox.height).toBeLessThanOrEqual(time.y + time.height + 1);
@@ -653,28 +665,23 @@ for (const size of SIZES) {
       await expect(figure).not.toHaveAttribute('data-full');
     });
 
-    test('the Live grid is the Alert chips, the strip of Alerts, the camera count and one column, with no timeline', async ({
+    test('the Live grid is the strip of Alerts, the camera count and one column, with no timeline', async ({
       page,
     }) => {
       await page.goto('./#/live');
       const tiles = page.locator('ul[aria-label="Cameras"] figure[data-device]');
       await expect(tiles.first()).toBeVisible();
-      const chips = page.getByRole('group', { name: 'Alert types' }).getByRole('button');
       const strip = page.getByRole('list', { name: 'Recent alerts' });
-      await expect(chips.first()).toBeVisible();
       await expect(strip.getByRole('button').first()).toBeVisible();
       const label = page.getByRole('heading', { level: 2, name: /^Cameras \d+$/ });
       await expect(label).toHaveText(`Cameras ${String(await tiles.count())}`);
 
-      // The chips are in the top bar, and "System status" is in its "⋯".
-      await expect(
-        page.getByRole('banner').getByRole('group', { name: 'Alert types' }),
-      ).toBeVisible();
+      // The chips and "System status" are in the header's "⋯", not on the page.
+      await expect(page.getByRole('group', { name: 'Alert types' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'System status', exact: true })).toHaveCount(0);
-      // Top to bottom: the chips, the strip, the label, the cameras.
+      // Top to bottom: the strip, the label, the cameras.
       const top = async (locator: ReturnType<typeof page.locator>) =>
         (await locator.first().boundingBox())?.y ?? Number.NaN;
-      expect(await top(chips)).toBeLessThan(await top(strip));
       expect(await top(strip)).toBeLessThan(await top(label));
       expect(await top(label)).toBeLessThan(await top(tiles));
 
@@ -699,6 +706,14 @@ for (const size of SIZES) {
 
       // A chip is one type: pressed, the strip shows that type only; pressed again, all of them.
       const all = await strip.getByRole('button').count();
+      await page.getByRole('button', { name: 'More Live options' }).tap();
+      const sheet = page.getByRole('dialog', { name: 'More Live options' });
+      const chips = sheet.getByRole('group', { name: 'Alert types' }).getByRole('button');
+      await expect(chips.first()).toBeVisible();
+      // Above the sheet's rows.
+      expect(await top(chips)).toBeLessThan(
+        await top(sheet.getByRole('button', { name: 'System status', exact: true })),
+      );
       const first = chips.first();
       const name = (await first.getAttribute('aria-label')) ?? '';
       const kind = name.slice(0, name.lastIndexOf(','));

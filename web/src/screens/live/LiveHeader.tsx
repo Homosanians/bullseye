@@ -21,6 +21,11 @@ export interface LiveHeaderProps {
    * "System status" button is not over the cameras, and the "⋯" menu has it first.
    */
   systemStatus?: () => void;
+  /**
+   * Shown at the top of the phone's "⋯" sheet, above its rows: the Alert type chips of the grid
+   *.
+   */
+  menuTop?: ReactNode;
 }
 
 /**
@@ -34,6 +39,7 @@ export function LiveHeader({
   start,
   enterButton,
   systemStatus,
+  menuTop,
 }: LiveHeaderProps) {
   const phone = useMediaQuery(PHONE_QUERY);
   /** On a phone, holds View options' own button out of sight: the menu's row presses it. */
@@ -72,7 +78,7 @@ export function LiveHeader({
       : [...statusItems, optionsItem];
     end = (
       <>
-        <LiveHeaderMenu items={items} />
+        <LiveHeaderMenu items={items} top={menuTop} />
         {/* Its panel is a sheet in a portal: hiding the button hides nothing else. */}
         <span ref={hiddenOptions} hidden>
           {viewOptions}
