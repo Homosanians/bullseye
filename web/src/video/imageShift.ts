@@ -52,7 +52,9 @@ export const MIN_SHIFT = 0.02;
 export const MAX_SHIFT = 0.35;
 /**
  * The same for the fine turn, which aims at 30% of the picture by the share the first turn just measured: that share is known to
- * within about a quarter, so the picture moves at most about 40%, short of the wrap at half.
+ * within about a quarter, so the picture moves at most about 40%, short of the wrap at half. The centre patch (`matchCentre`)
+ * reaches less far: its search stays inside the frame and refuses a match at its edge, so past about 39% of the picture the fine
+ * measurement is refused as `patch_weak` and the first share is kept.
  */
 export const FINE_MAX_SHIFT = 0.45;
 /** A move across the axis measured larger than this share of the move along it: something else moved, or the camera went diagonal. */

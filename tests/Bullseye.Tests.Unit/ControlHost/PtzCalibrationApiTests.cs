@@ -421,7 +421,7 @@ public class PtzCalibrationApiTests
         await PostAsync(rig, "calibration/point", new { axis = "pan", x = 0.5 + seen, y = 0.5, measured });
 
         await PostAsync(rig, "calibration/step", new { axis = "tilt", scale = 1.2 });
-        var refusedAfter = new { reason = "crosswise", axis = "tilt", stage = 2, confidence = 3.5, dx = 0.11, dy = -0.2 };
+        var refusedAfter = new { reason = "patch_weak", axis = "tilt", stage = 2, confidence = 3.5, dx = 0.11, dy = -0.2 };
         await PostAsync(rig, "calibration/end", new { refused = refusedAfter }, HttpStatusCode.NoContent);
 
         List<CapturedLogs.Line> lines = [.. rig.Host.Logs.Lines.Where(line => line.Message.Contains("from the picture", StringComparison.Ordinal))];
@@ -430,7 +430,7 @@ public class PtzCalibrationApiTests
         Assert.Contains("refused, pan stage 1, unreadable", lines[0].Message, StringComparison.Ordinal);
         Assert.Contains("measured from the picture: pan stage 1", lines[1].Message, StringComparison.Ordinal);
         Assert.Contains("Confidence=7.25", lines[1].Values);
-        Assert.Contains("refused, tilt stage 2, crosswise", lines[2].Message, StringComparison.Ordinal);
+        Assert.Contains("refused, tilt stage 2, patch_weak", lines[2].Message, StringComparison.Ordinal);
         Assert.Contains("Dy=-0.2", lines[2].Values);
         Assert.Equal(0.2, rig.Settings.Camera("gate").PtzViewPanShare!.Value, 3);
     }

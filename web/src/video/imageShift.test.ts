@@ -211,6 +211,16 @@ describe('where the old middle went, through a wide lens', () => {
     },
   );
 
+  test('the centre patch is found up to about 39% of the picture: its search stays inside the frame', () => {
+    const before = viewOf(scene, 400, 300, { noise: 0.02, seed: 1 });
+    const found = (right: number) => {
+      const after = viewOf(scene, 400 + right * FRAME_WIDTH, 300, { noise: 0.02, seed: 2 });
+      return matchCentre(before, after, estimateShift(before, after));
+    };
+    expect(found(0.37).ok).toBe(true);
+    expect(found(0.42).ok).toBe(false);
+  });
+
   test('a match on the edge of the search is refused: the true place may lie beyond it', () => {
     const before = viewOf(scene, 400, 300, { noise: 0.02, seed: 1 });
     const after = viewOf(scene, 400 + 0.25 * FRAME_WIDTH, 300, { noise: 0.02, seed: 2 });

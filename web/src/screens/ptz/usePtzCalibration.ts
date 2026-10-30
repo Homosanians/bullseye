@@ -74,7 +74,7 @@ export const AUTO_SCALE = 0.5;
 /**
  * The share of the usual turn the fine measurement asks for: by the share the first measurement just stored, the old middle lands
  * 30% of the picture away (a quarter times 1.2). That share is known to within about a quarter, so the picture moves at most about
- * 40%, under `FINE_MAX_SHIFT`.
+ * 40%, under `FINE_MAX_SHIFT`; the centre patch is found up to about 39% (see `FINE_MAX_SHIFT`).
  */
 export const FINE_SCALE = 1.2;
 /** Two measurements of one axis further apart than this share of the first are said to disagree; the second is kept all the same. */

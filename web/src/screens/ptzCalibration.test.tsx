@@ -397,7 +397,11 @@ test('a picture that can’t be read sends no turn: the person measures by hand 
   expect(spies.step).not.toHaveBeenCalled();
   expect(within(guide).getByRole('button', { name: 'Turn the camera' })).toBeDisabled();
 
-  clickAt(region, { x: 0.3, y: 0.7 });
+  // A click counts once the measurement's request has settled, a moment after the step is shown.
+  await waitFor(() => {
+    clickAt(region, { x: 0.3, y: 0.7 });
+    expect(within(guide).getByRole('button', { name: 'Turn the camera' })).toBeEnabled();
+  });
   fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
   await within(guide).findByText(AGAIN);
   clickAt(region, moved({ x: 0.3, y: 0.7 }, calibrationLanding('pan', BUILT_IN_SHARES.pan)));
@@ -546,6 +550,32 @@ test('the picture before the turn is taken once it holds still', async () => {
   expect(readsBeforeStep).toBeGreaterThanOrEqual(7);
   const pan = calibrationLanding('pan', BUILT_IN_SHARES.pan, AUTO_SCALE);
   expect(Math.abs(sentPoint(spies, 0).point.x - pan.x)).toBeLessThan(0.005);
+});
+
+test('a middle with nothing to find again is refused as patch_weak and measured by hand', async () => {
+  // The middle of the picture before the turn is flat: the whole picture still matches, its middle can't be found again.
+  const { spies, guide } = await renderCalibration(
+    cameraFrames(undefined, (_, start) => {
+      const flat = { ...start, data: Float32Array.from(start.data) };
+      for (let y = 96; y < 160; y++) {
+        for (let x = 196; x < 316; x++) flat.data[y * FRAME_WIDTH + x] = 0.5;
+      }
+      return flat;
+    }),
+  );
+  fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
+  await within(guide).findByText(MARK, {}, LATE);
+  expect(
+    within(guide).getByText(
+      'Couldn’t measure it from the picture: the middle of the picture couldn’t be found again.',
+    ),
+  ).toBeInTheDocument();
+  expect(spies.order()).toEqual(['start', 'step', 'end', 'start']);
+  expect(spies.end.mock.calls[0]?.[1]).toMatchObject({
+    reason: 'patch_weak',
+    axis: 'pan',
+    stage: 1,
+  });
 });
 
 test('a picture that never catches up with the turn is measured by hand', async () => {
