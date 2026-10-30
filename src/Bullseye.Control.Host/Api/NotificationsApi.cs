@@ -214,9 +214,15 @@ public static class NotificationsApi
 
         bool sent = result.Outcome == DeliveryOutcome.Sent;
         ControlLog.NotificationTested(logger, user.Id, name, sent ? "sent" : "failed");
-        return Results.Ok(sent
-            ? new TestNotificationModel(1, 0, null)
-            : new TestNotificationModel(0, 1, result.Problem ?? "The test notification could not be sent."));
+        string problem = result.Problem ?? "The test notification could not be sent.";
+        if (!sent && result.Outcome == DeliveryOutcome.Failed && channel is PushChannel
+            && context.RequestServices.GetRequiredService<PushContact>().Current is null
+            && context.RequestServices.GetRequiredService<PushSubscriptionStore>().ForUser(user.Id).Any(device => PushContact.IsApple(device.Endpoint)))
+        {
+            problem += " " + PushContact.MissingHint;
+        }
+
+        return Results.Ok(sent ? new TestNotificationModel(1, 0, null) : new TestNotificationModel(0, 1, problem));
     }
 
     private static NotificationRulesModel Describe(HttpContext context, NotificationStore store, UserRecord user)

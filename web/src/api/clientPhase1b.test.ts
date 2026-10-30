@@ -342,8 +342,16 @@ const ROWS: Row[] = [
     (c) => c.getPushKey(),
     'GET notifications/push/key',
     undefined,
-    { publicKey: 'BKey' },
+    { publicKey: 'BKey', contactSet: true },
     'BKey',
+  ],
+  [
+    'pushContactSet says whether the box has a contact for push',
+    (c) => c.pushContactSet(),
+    'GET notifications/push/key',
+    undefined,
+    { publicKey: 'BKey', contactSet: false },
+    false,
   ],
   [
     'listPushDevices reads the list',

@@ -1318,7 +1318,13 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
 
     'GET notifications/push/key': () =>
       // Made up, and not a real point: 87 characters of base64url, as a real key has.
-      ok(200, { publicKey: `B${'Mock'.repeat(21)}Mo` }),
+      ok(200, {
+        publicKey: `B${'Mock'.repeat(21)}Mo`,
+        // As the box: an admin's e-mail address, else the mail server's sender.
+        contactSet:
+          users.some((user) => user.level === 'full' && Boolean(user.email)) ||
+          mail.fromAddress !== '',
+      }),
 
     'GET notifications/push/subscriptions': () => ok(200, { items: myDevices() }),
 

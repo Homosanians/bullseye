@@ -1145,8 +1145,13 @@ export function isNotificationTestResult(value: unknown): value is NotificationT
   );
 }
 
-export function isPushKey(value: unknown): value is { publicKey: string } {
-  return isRecord(value) && isString(value.publicKey) && value.publicKey !== '';
+export function isPushKey(value: unknown): value is { publicKey: string; contactSet: boolean } {
+  return (
+    isRecord(value) &&
+    isString(value.publicKey) &&
+    value.publicKey !== '' &&
+    typeof value.contactSet === 'boolean'
+  );
 }
 
 export function isPushDevice(value: unknown): value is PushDevice {

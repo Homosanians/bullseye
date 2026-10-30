@@ -551,12 +551,13 @@ public static class ControlApp
             .ConfigurePrimaryHttpMessageHandler(WebPushSender.CreateHandler)
             .RemoveAllLoggers();
         builder.Services.AddSingleton(new PushHosts(PushEndpoints.ExtraHostsFromEnvironment()));
+        builder.Services.AddSingleton(services => new PushContact(() => WebPushSender.ContactOf(
+            services.GetRequiredService<AccountStore>().ListUsers().FirstOrDefault(user => user.Role == Bullseye.Control.Domain.Access.Role.Admin && !string.IsNullOrEmpty(user.Email))?.Email,
+            services.GetRequiredService<MailServerStore>().Read()?.FromAddress)));
         builder.Services.AddSingleton<IPushSender>(services => new WebPushSender(
             services.GetRequiredService<IHttpClientFactory>(),
             services.GetRequiredService<VapidSigner>(),
-            () => WebPushSender.ContactOf(
-                services.GetRequiredService<AccountStore>().ListUsers().FirstOrDefault(user => user.Role == Bullseye.Control.Domain.Access.Role.Admin && !string.IsNullOrEmpty(user.Email))?.Email,
-                services.GetRequiredService<MailServerStore>().Read()?.FromAddress),
+            () => services.GetRequiredService<PushContact>().Current,
             services.GetRequiredService<PushHosts>().Extra,
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));

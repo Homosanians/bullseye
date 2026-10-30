@@ -20,7 +20,8 @@ public sealed record PushDeviceModel(string Id, string Label, DateTimeOffset Cre
 }
 
 /// <summary>The answer of <c>GET notifications/push/key</c>.</summary>
-public sealed record PushKeyModel(string PublicKey);
+/// <param name="ContactSet">Whether the box has a contact for the push services; Apple refuses push without one.</param>
+public sealed record PushKeyModel(string PublicKey, bool ContactSet);
 
 /// <summary>
 /// The devices a user is pushed to (Task 17). Every route is for the signed-in user's own devices; none takes a user id, and
@@ -70,7 +71,7 @@ public static class PushApi
             .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
-    private static IResult GetKey(VapidSigner signer) => Results.Ok(new PushKeyModel(signer.PublicKey));
+    private static IResult GetKey(VapidSigner signer, PushContact contact) => Results.Ok(new PushKeyModel(signer.PublicKey, contact.Current is not null));
 
     private static IResult List(HttpContext context, PushSubscriptionStore store) =>
         Results.Ok(new ListModel<PushDeviceModel>([.. store.ForUser(context.SignedInUser()!.Id).Select(PushDeviceModel.Of)]));
