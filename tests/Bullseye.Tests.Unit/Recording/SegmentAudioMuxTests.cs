@@ -308,13 +308,46 @@ public class SegmentAudioMuxTests
         Assert.Equal(250, segments.Sum(segment => segment.Fragments.Where(fragment => fragment.TrackId == 1).Sum(fragment => fragment.SampleCount)));
         Assert.True(run.Recorder.AudioCounters.FramesDropped > 0);
 
-        // The segment it happened in keeps the audio written before it; the next one records audio again.
-        Assert.Contains(segments[0].Fragments, fragment => fragment.TrackId == 2);
-        Assert.True(segments[0].Fragments.Where(fragment => fragment.TrackId == 2).Sum(fragment => fragment.Duration) < 3 * 16000);
+        // The segment it happened in keeps the audio written before it, and silence after; the next one records audio again.
         // Within two frames: the camera's frames do not fall on the segment's start, and holes under the fill rule's are left.
+        Assert.Equal(5 * 16000, segments[0].Fragments.Where(fragment => fragment.TrackId == 2).Sum(fragment => fragment.Duration), tolerance: 2048);
         Assert.Equal(5 * 16000, segments[1].Fragments.Where(fragment => fragment.TrackId == 2).Sum(fragment => fragment.Duration), tolerance: 2048);
-        LoggedLine said = Assert.Single(run.Harness.Log.Lines, line => line.Message.Contains("records no more audio", StringComparison.Ordinal));
+        LoggedLine said = Assert.Single(run.Harness.Log.Lines, line => line.Message.Contains("audio track with silence to its end", StringComparison.Ordinal));
         Assert.Equal("gate", said.Properties["Camera"]);
+    }
+
+    [Fact]
+    public void After_giving_up_on_audio_the_rest_of_the_segment_is_filled_with_silence()
+    {
+        var run = new AudioRun();
+
+        // A frame at 2 s that throws something unforeseen: the camera's audio is given up for the rest of the segment.
+        run.Feed(0, (10 * S) - RecorderHarness.F, audio: ticks => ticks is >= (2 * S) and < (2 * S) + 5760 ? new AudioUnit(RecorderHarness.At(ticks), 1024, new Unreadable(4).Memory) : run.Unit(ticks));
+        run.Recorder.Complete();
+
+        byte[] file = Assert.Single(run.Harness.Segments).Bytes;
+        using var stream = new MemoryStream(file);
+        List<AudioUnit> units = [.. AudioFragmentReader.Read(stream, RecorderHarness.At(0)).Units];
+
+        // No hole: frame after frame to the end of the video, the frames after the fault the silent AAC frame.
+        for (int i = 1; i < units.Count; i++)
+        {
+            Assert.Equal(run.FrameTicks, units[i].Time.Ticks - units[i - 1].Time.Ticks, tolerance: 1);
+        }
+
+        long videoEnd = 10 * S;
+        long audioEnd = units[^1].Time.Ticks - RecorderHarness.At(0).Ticks + run.FrameTicks;
+        Assert.InRange(videoEnd - audioEnd, 0, 2 * run.FrameTicks);
+        byte[] silent = SilentFrames.AacLc(1).ToArray();
+        Assert.All(units.Where(unit => unit.Time.Ticks - RecorderHarness.At(0).Ticks >= 3 * S), unit => Assert.Equal(silent, unit.Data.ToArray()));
+
+        // The silence is indexed as filled, from about where the last fragment written before the fault ended, to the end.
+        SegmentAudioInfo audio = run.Growths[^1].Growth.Audio!;
+        (int start, int duration) = audio.Filled[^1];
+        Assert.InRange(start, 1000, 2100);
+        Assert.InRange(start + duration, 10000 - 150, 10000);
+        Assert.Equal(0, run.Recorder.Counters.FramesDropped);
+        Assert.True(run.Recorder.AudioCounters.FramesFilled > 100);
     }
 
     /// <summary>Bytes that throw when read, as a bug in the audio path would.</summary>

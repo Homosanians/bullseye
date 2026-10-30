@@ -50,7 +50,7 @@ public sealed record AudioTrackConfiguration(AudioFormat Format)
         {
             "AAC" => "mp4a",
             "OPUS" => "Opus",
-            "FLAC" => "fLaC",
+            "FLAC" => "fLaC", // The parked FLAC fallback of live audio; kept so a FLAC track can be written and read again.
             "PCMA" => "alaw",
             "PCMU" => "ulaw",
             _ => G726SampleEntry,

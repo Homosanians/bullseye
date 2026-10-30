@@ -188,9 +188,9 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
         RequireId(camera, nameof(camera));
         RequireStream(stream);
         ArgumentNullException.ThrowIfNull(ticket);
-        if (codec is not ("pass" or "opus" or "flac" or "aac"))
+        if (!Wire.LiveAudioCodecs.IsServed(codec))
         {
-            throw new ArgumentException("A listener's codec is pass, opus, flac or aac.", nameof(codec));
+            throw new ArgumentException($"A listener's codec is {Wire.LiveAudioCodecs.Named}.", nameof(codec));
         }
 
         ArgumentOutOfRangeException.ThrowIfNegative(fromMs);

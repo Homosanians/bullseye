@@ -79,7 +79,7 @@ public sealed class TranscodingPipe : IAudioPipe, IDisposable
     {
         "opus" => AudioCodecs.Opus,
         "mp4a.40.2" => AudioCodecs.Aac,
-        "flac" => "FLAC",
+        "flac" => "FLAC", // The parked FLAC fallback: no listener is offered FLAC (LiveAudioCodecs) until it is taken up again.
         _ => throw new ArgumentException($"No audio format is known for the codec '{mseCodec}'.", nameof(mseCodec)),
     };
 

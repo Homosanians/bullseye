@@ -34,6 +34,9 @@ public sealed class SegmentAudioMux
     private uint _sequence;
     private long _cursor;
 
+    // Where the fragments last handed out end: a Take that throws leaves _cursor past what was written.
+    private long _committed;
+
     // The track so far ends in silence that stopped short of a moment (the end of a Take): the hole goes on, so the rest of
     // it is filled up to the camera's next frame however short it is.
     private bool _inHole;
@@ -50,6 +53,7 @@ public sealed class SegmentAudioMux
         _writer = new AudioFragmentWriter(Configuration, MuxedInitSegment.AudioTrackId, () => ++_sequence, origin);
         _origin = origin.Ticks;
         _cursor = origin.Ticks;
+        _committed = origin.Ticks;
         _fragmentSamples = Math.Max(1, (long)(FragmentLength.TotalSeconds * format.SampleRate));
         Format = format;
     }
@@ -69,6 +73,12 @@ public sealed class SegmentAudioMux
 
     /// <summary>Frames held and not written yet.</summary>
     public int PendingCount => _pending.Count;
+
+    /// <summary>
+    /// True once <see cref="FillOnly"/> was called: the rest of the segment is silence. The camera's frames are still held,
+    /// so those past the segment's end go to the next one, but each that falls within this segment is dropped.
+    /// </summary>
+    public bool SilenceOnly { get; private set; }
 
     /// <summary>Holds a frame of the camera's until the video passes it. Returns how many frames were dropped to make room (0 or 1).</summary>
     public int Add(AudioUnit unit)
@@ -94,6 +104,35 @@ public sealed class SegmentAudioMux
     }
 
     /// <summary>
+    /// After a fault of the audio code: the frames held go, the camera's frames within the segment from here are dropped, and every later
+    /// <see cref="Take"/> writes silence up to its moment, so the track has no hole where the video goes on (D9). What the
+    /// failed take had counted past the fragments handed out is forgotten. Returns how many frames were held.
+    /// </summary>
+    public int FillOnly()
+    {
+        int held = _pending.Count;
+        _pending.Clear();
+        SilenceOnly = true;
+        _cursor = _committed;
+        _inHole = true;
+        long written = _committed - _origin;
+        for (int i = _filled.Count - 1; i >= 0; i--)
+        {
+            (long start, long duration) = _filled[i];
+            if (start >= written)
+            {
+                _filled.RemoveAt(i);
+            }
+            else if (start + duration > written)
+            {
+                _filled[i] = (start, written - start);
+            }
+        }
+
+        return held;
+    }
+
+    /// <summary>
     /// The fragments of every frame held that starts before <paramref name="until"/>, with the holes up to there filled.
     /// </summary>
     /// <param name="until">The start of the video fragment about to be written, or the end of the segment.</param>
@@ -113,6 +152,12 @@ public sealed class SegmentAudioMux
             }
 
             taken++;
+            if (SilenceOnly)
+            {
+                dropped++;
+                continue;
+            }
+
             long half = _fill.TicksOf(1) / 2;
             if (unit.Time.Ticks < _cursor - half || unit.Samples <= 0)
             {
@@ -133,7 +178,8 @@ public sealed class SegmentAudioMux
         }
 
         _pending.RemoveRange(0, taken);
-        if (end - _cursor > _fill.HoleTicks)
+        // Silence only: every hole is filled, however short, so the track reaches the video at each fragment.
+        if (end - _cursor > _fill.HoleTicks || (SilenceOnly && end - _cursor >= _fill.TicksOf(1)))
         {
             long count = AddSilence(units, camera, _cursor, end, nearest: false);
             _cursor += _fill.TicksOf(count);
@@ -184,6 +230,7 @@ public sealed class SegmentAudioMux
             first += count;
         }
 
+        _committed = _cursor;
         return fragments;
     }
 

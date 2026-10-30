@@ -245,7 +245,7 @@ public static class AudioFragmentReader
         {
             "mp4a" => new AudioFormat("AAC", rate, channels, AudioSpecificConfig(Child(boxes, "esds", whole: true))),
             "Opus" => new AudioFormat("OPUS", rate, channels, OpusHeadOf(Child(boxes, "dOps", whole: true))),
-            "fLaC" => new AudioFormat("FLAC", rate, channels, Child(boxes, "dfLa", whole: true)[12..].ToArray()),
+            "fLaC" => new AudioFormat("FLAC", rate, channels, Child(boxes, "dfLa", whole: true)[12..].ToArray()), // The parked FLAC fallback of live audio.
             "alaw" => new AudioFormat("PCMA", rate, channels, ReadOnlyMemory<byte>.Empty),
             "ulaw" => new AudioFormat("PCMU", rate, channels, ReadOnlyMemory<byte>.Empty),
             AudioTrackConfiguration.G726SampleEntry => new AudioFormat(AudioTrackConfiguration.G726Codec(sampleSize), rate, channels, ReadOnlyMemory<byte>.Empty),

@@ -379,7 +379,7 @@ public sealed class RetentionExecutor : IDisposable
         var pass = new Pass(this, now, current, policy, marks, cancellation);
         pass.Limits(totals, figures, configured);
         await pass.RunAsync().ConfigureAwait(false);
-        await pass.ExpireAudioAsync().ConfigureAwait(false);
+        pass.ExpireAudio();
         return pass.Finish();
     }
 
@@ -679,16 +679,20 @@ public sealed class RetentionExecutor : IDisposable
 
         /// <summary>
         /// The audio step (D18), after the video's: each closed segment whose end is past its camera's audio retention, and
-        /// whose audio is still there, has its audio fragments overwritten in place by the store, one segment per piece of
-        /// work on the writing thread; then its row is marked. A segment being written is never touched. A segment the store
-        /// refuses keeps its audio and is tried again after <see cref="RetentionExecutorOptions.RetryFailedAfter"/>.
+        /// whose audio is still there, has its audio fragments overwritten in place by the store, on this worker and never on
+        /// the writing thread; then its row is marked. A segment being written is never touched. A segment the store refuses
+        /// keeps its audio and is tried again after <see cref="RetentionExecutorOptions.RetryFailedAfter"/>.
         /// </summary>
-        public async Task ExpireAudioAsync()
+        public void ExpireAudio()
         {
             foreach (SegmentId id in owner._audioFailedAt.Where(entry => now - entry.Value >= owner._options.RetryFailedAfter || now < entry.Value).Select(entry => entry.Key).ToList())
             {
                 owner._audioFailedAt.Remove(id);
             }
+
+            // A refusal said already is forgotten once its segment waits no more and has no audio left to expire (its row
+            // is gone, or marked): the set holds only the segments still refused, not every one the process ever saw.
+            owner._audioRefusedSaid.RemoveWhere(id => !owner._audioFailedAt.ContainsKey(id) && owner._index.AudioOf(id) is not { ExpiredAt: null });
 
             int left = owner._options.MaxAudioExpiries;
             foreach ((string cameraId, StreamRole stream) in owner._index.ClosedStreams())
@@ -719,7 +723,7 @@ public sealed class RetentionExecutor : IDisposable
                     }
 
                     left--;
-                    bool? done = await ExpireAsync(id, audio).ConfigureAwait(false);
+                    bool? done = ExpireOne(id, audio);
                     if (done is null)
                     {
                         return;
@@ -741,37 +745,26 @@ public sealed class RetentionExecutor : IDisposable
         }
 
         /// <summary>One segment: true when its audio was expired and marked, false when it was refused, null when the pass must stop.</summary>
-        private async Task<bool?> ExpireAsync(SegmentId id, SegmentAudioInfo audio)
+        private bool? ExpireOne(SegmentId id, SegmentAudioInfo audio)
         {
             AudioExpiryOutcome outcome = default;
             Exception? failure = null;
-            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             ISegmentStore store = owner._store;
-            bool queued = owner._post(() =>
-            {
-                try
-                {
-                    outcome = store.ExpireAudio(id, audio.Fragments);
-                }
-#pragma warning disable CA1031 // A store that breaks its contract must cost a segment's audio, not the writing thread.
-                catch (Exception error)
-#pragma warning restore CA1031
-                {
-                    failure = error;
-                }
-                finally
-                {
-                    done.TrySetResult();
-                }
-            });
 
-            if (!queued)
+            // On the retention worker, never the writing thread: two syncs per segment, and zeros where the filesystem
+            // cannot punch, would hold up every camera's video. The store marks the segment as open for as long as it
+            // works, in one step with its check that nobody writes it, so a writer cannot take it meanwhile.
+            try
             {
-                _aborted = true;
-                return null;
+                outcome = store.ExpireAudio(id, audio.Fragments);
+            }
+#pragma warning disable CA1031 // A store that breaks its contract must cost a segment's audio, not the pass.
+            catch (Exception error)
+#pragma warning restore CA1031
+            {
+                failure = error;
             }
 
-            await done.Task.WaitAsync(cancellation).ConfigureAwait(false);
             if (failure is not null)
             {
                 owner._audioFailedAt[id] = now;

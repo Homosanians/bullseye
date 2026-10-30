@@ -92,7 +92,8 @@ public sealed class FileSegmentStore : ISegmentStore
 
     /// <summary>
     /// Segments (by relative name) that have a live writer: added by <see cref="Begin"/>, removed when the
-    /// writer completes, fails or is disposed. A concurrent dictionary because streams begin and finish
+    /// writer completes, fails or is disposed; and, for as long as it works, a segment whose audio
+    /// <see cref="ExpireAudio"/> overwrites. A concurrent dictionary because streams begin and finish
     /// segments on their own threads while retention deletes and lists on another; every operation on
     /// it is atomic, and no decision depends on more than one key.
     /// </summary>
@@ -446,7 +447,11 @@ public sealed class FileSegmentStore : ISegmentStore
     {
         ArgumentNullException.ThrowIfNull(fragments);
         string name = SegmentPath.For(id);
-        if (_open.ContainsKey(name))
+
+        // Marked as open while the expiry works, in one atomic step with the check: Begin cannot take the segment, and
+        // Delete refuses it, until the file is closed again. So this may run on any thread, never the writing one (its
+        // syncs and zeros would hold up every camera's video).
+        if (!_open.TryAdd(name, 0))
         {
             throw new SegmentStoreException(SegmentStoreFailure.InUse, $"Expiring the audio of segment {name} refused: the segment is being written.");
         }
@@ -475,6 +480,10 @@ public sealed class FileSegmentStore : ISegmentStore
         catch (Exception error) when (SegmentStoreException.IsFileSystemError(error))
         {
             throw SegmentStoreException.From(error, $"Expiring the audio of segment {name}");
+        }
+        finally
+        {
+            _open.TryRemove(name, out _);
         }
     }
 
