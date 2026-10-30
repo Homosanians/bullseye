@@ -351,7 +351,7 @@ public partial class MediaCoreContractShapeTests
           2 address string
           3 content_type string
           4 codec string
-          5 sample_rate int32
+          5 audio_sample_rate int32
           6 user_name string
           7 password string
         """;

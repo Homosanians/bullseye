@@ -352,6 +352,9 @@ internal static partial class HostLog
     [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}: a talk was turned away with close code {Code}: {Reason}")]
     public static partial void TalkRefused(ILogger logger, string camera, int code, string reason);
 
+    [LoggerMessage(Level = LogLevel.Debug, Message = "{Camera}: the talk socket was read to its end after {Frames} frame(s); what waits still goes to the camera")]
+    public static partial void TalkRead(ILogger logger, string camera, long frames);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}: a talk ended with close code {Code} after {Frames} frame(s), {Dropped} dropped")]
     public static partial void TalkEnded(ILogger logger, string camera, int code, long frames, long dropped);
 

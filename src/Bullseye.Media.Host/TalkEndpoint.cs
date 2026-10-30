@@ -132,6 +132,8 @@ public static class TalkEndpoint
                 _frames.Writer.TryComplete();
             }
 
+            HostLog.TalkRead(logger, camera, _received);
+
             // The frames already taken still go to the camera; a speaker that cannot be reached ends the talk at once.
             string? failure = await pump.ConfigureAwait(false);
             if (failure is not null)

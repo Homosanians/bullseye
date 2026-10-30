@@ -1006,7 +1006,7 @@ message TalkTarget {
   // What the camera takes: PCMA, PCMU or L16 (16-bit linear PCM). Another is ignored.
   string codec = 4;
   // At what rate, in hertz. 0 or absent: 8000.
-  int32 sample_rate = 5;
+  int32 audio_sample_rate = 5;
   // The user name the talk path signs in with: the camera's ONVIF login, the one the check at
   // adoption used. Absent or empty: no login, and `password` is not read.
   string user_name = 6 [debug_redact = true];

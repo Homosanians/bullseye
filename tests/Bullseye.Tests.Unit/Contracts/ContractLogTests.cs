@@ -39,7 +39,7 @@ public partial class ContractLogTests
                 {
                     Id = "yard",
                     Streams = { Stream(StreamRole.Main) },
-                    Talk = new TalkTarget { Method = TalkMethod.HttpPost, Address = "http://192.0.2.7/cgi-bin/audio.cgi", Codec = "PCMA", SampleRate = 8000, UserName = UserName, Password = Password },
+                    Talk = new TalkTarget { Method = TalkMethod.HttpPost, Address = "http://192.0.2.7/cgi-bin/audio.cgi", Codec = "PCMA", AudioSampleRate = 8000, UserName = UserName, Password = Password },
                 },
             },
         },

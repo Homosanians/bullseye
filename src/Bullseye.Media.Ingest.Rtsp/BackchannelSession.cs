@@ -45,6 +45,7 @@ public sealed class BackchannelSession : IBackchannelSender
     private ushort _sequence;
     private uint _timestamp;
     private long _packets;
+    private bool _talkspurtStarted;
     private int _disposed;
 
     private BackchannelSession(RtspStreamSession session, Task<RtspSessionEnd> running, CancellationTokenSource stop, AudioTrackDescription track, ILogger logger, string camera)
@@ -155,7 +156,8 @@ public sealed class BackchannelSession : IBackchannelSender
     {
         byte[] packet = new byte[RtpHeaderBytes + payload.Length];
         packet[0] = 0x80;
-        packet[1] = (byte)((_packets == 0 ? 0x80 : 0) | (Track.PayloadType & 0x7F));
+        packet[1] = (byte)((_talkspurtStarted ? 0 : 0x80) | (Track.PayloadType & 0x7F));
+        _talkspurtStarted = true;
         BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(2), _sequence);
         BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(4), _timestamp);
         BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(8), _ssrc);

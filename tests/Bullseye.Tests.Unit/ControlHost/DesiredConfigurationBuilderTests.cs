@@ -1,6 +1,7 @@
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Talk;
 using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Tests.Unit.ControlHost;
@@ -238,5 +239,61 @@ public class DesiredConfigurationBuilderTests
     public void Version_zero_is_never_built_since_the_media_core_refuses_it()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => DesiredConfigurationBuilder.Build(0, [], Two, SettingsLayer.Empty, new Dictionary<string, SettingsLayer>()));
+    }
+
+    private static CameraSecret Onvif(string id) =>
+        new("onvif-user", "onvif-password", new Uri($"rtsp://192.0.2.10/{id}/main"), new Uri($"rtsp://192.0.2.10/{id}/sub")) { StreamLogin = new StreamCredential("stream-user", "stream-password") };
+
+    [Fact]
+    public void The_backchannel_is_dialled_at_the_stream_that_offered_it_with_the_onvif_login()
+    {
+        TalkProfiles profiles = TalkProfiles.Builtin();
+
+        Wire.TalkTarget main = DesiredConfigurationBuilder.TalkTarget(Camera("gate"), Onvif("gate"), TalkFacts.Backchannel("PCMU", 8000), profiles)!;
+        Wire.TalkTarget sub = DesiredConfigurationBuilder.TalkTarget(Camera("gate"), Onvif("gate"), TalkFacts.Backchannel("PCMA", 16000, "sub"), profiles)!;
+
+        Assert.Equal((Wire.TalkMethod.OnvifBackchannel, "rtsp://192.0.2.10/gate/main", "PCMU", 8000), (main.Method, main.Address, main.Codec, main.AudioSampleRate));
+        Assert.Equal(("rtsp://192.0.2.10/gate/sub", "PCMA", 16000), (sub.Address, sub.Codec, sub.AudioSampleRate));
+        Assert.Equal(("onvif-user", "onvif-password"), (main.UserName, main.Password));
+    }
+
+    [Fact]
+    public void A_makers_api_is_posted_to_on_the_cameras_own_web_address_as_its_profile_says()
+    {
+        TalkProfiles profiles = TalkProfiles.Builtin();
+        CameraRecord dahua = Camera("door") with { DeviceService = new Uri("http://192.0.2.20:8080/onvif/device_service") };
+
+        Wire.TalkTarget vendor = DesiredConfigurationBuilder.TalkTarget(dahua, Onvif("door"), TalkFacts.Vendor(profiles.Named("dahua")!), profiles)!;
+
+        Assert.Equal(
+            (Wire.TalkMethod.HttpPost, "http://192.0.2.20:8080/cgi-bin/audio.cgi?action=postAudio&httptype=singlepart&channel=1", "Audio/G.711A", "PCMA", 8000),
+            (vendor.Method, vendor.Address, vendor.ContentType, vendor.Codec, vendor.AudioSampleRate));
+    }
+
+    [Fact]
+    public void A_camera_this_box_cannot_talk_to_has_no_talk_target()
+    {
+        TalkProfiles profiles = TalkProfiles.Builtin();
+        CameraRecord https = Camera("door") with { DeviceService = new Uri("https://192.0.2.20/onvif/device_service") };
+        var rtsps = new CameraSecret("onvif-user", "onvif-password", new Uri("rtsps://192.0.2.10/gate/main"), null);
+
+        Assert.Null(DesiredConfigurationBuilder.TalkTarget(Camera("gate"), Onvif("gate"), TalkFacts.NotSupported, profiles));
+        Assert.Null(DesiredConfigurationBuilder.TalkTarget(Camera("gate"), Onvif("gate"), TalkFacts.Backchannel("AAC", 16000), profiles));
+        Assert.Null(DesiredConfigurationBuilder.TalkTarget(Camera("gate"), rtsps, TalkFacts.Backchannel("PCMA", 8000), profiles));
+        Assert.Null(DesiredConfigurationBuilder.TalkTarget(https, Onvif("door"), TalkFacts.Vendor(profiles.Named("dahua")!), profiles));
+        Assert.Null(DesiredConfigurationBuilder.TalkTarget(Camera("gate"), Onvif("gate"), new TalkFacts(true, TalkHows.Vendor, "nobody", "PCMA", 8000), profiles));
+    }
+
+    [Fact]
+    public void Each_cameras_talk_target_comes_from_its_facts_and_a_camera_without_facts_has_none()
+    {
+        var stored = new List<StoredCamera> { new(Camera("gate"), Onvif("gate")), new(Camera("yard"), Onvif("yard")) };
+        var talk = new Dictionary<string, TalkFacts> { ["gate"] = TalkFacts.Backchannel("PCMA", 8000) };
+
+        Wire.DesiredConfiguration desired = DesiredConfigurationBuilder.Build(5, stored, new StoredSettings(SettingsLayer.Empty, new Dictionary<string, SettingsLayer>(), [], new Dictionary<string, long>()), talk: talk, profiles: TalkProfiles.Builtin());
+
+        Assert.Equal(Wire.TalkMethod.OnvifBackchannel, desired.Cameras[0].Talk.Method);
+        Assert.Null(desired.Cameras[1].Talk);
+        Assert.Equal(("stream-user", "stream-password"), (desired.Cameras[0].UserName, desired.Cameras[0].Password));
     }
 }

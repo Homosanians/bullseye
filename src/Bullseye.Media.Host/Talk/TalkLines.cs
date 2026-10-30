@@ -137,6 +137,8 @@ public sealed class TalkLine : IAsyncDisposable
                 Interlocked.Increment(ref _opened);
             }
 
+            // The linger counts from when the frame came, however long the camera takes it.
+            _lastFrame = _time.GetTimestamp();
             try
             {
                 await _sender.SendAsync(encoded, cancellation).ConfigureAwait(false);
@@ -146,8 +148,6 @@ public sealed class TalkLine : IAsyncDisposable
                 await CloseLockedAsync().ConfigureAwait(false);
                 throw;
             }
-
-            _lastFrame = _time.GetTimestamp();
         }
         finally
         {
@@ -163,7 +163,8 @@ public sealed class TalkLine : IAsyncDisposable
         {
             if (_sender is not null)
             {
-                TimeSpan left = TalkLines.Linger - (_lastFrame == 0 ? TimeSpan.Zero : _time.GetElapsedTime(_lastFrame));
+                // A way to the speaker is open only once a frame came, so the last frame's time is known.
+                TimeSpan left = TalkLines.Linger - _time.GetElapsedTime(_lastFrame);
                 _closing?.Dispose();
                 _closing = _time.CreateTimer(_ => _ = CloseIdleAsync(), null, left > TimeSpan.Zero ? left : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
             }

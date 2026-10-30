@@ -1,6 +1,7 @@
 using Bullseye.Control.Domain.Cases;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Talk;
 using Bullseye.Media.Domain;
 using Bullseye.Security;
 using Wire = Bullseye.Contracts.Media;
@@ -34,7 +35,18 @@ public static class DesiredConfigurationBuilder
     /// (<see cref="CaseRules.LockedRanges"/>) into <c>locked_ranges</c>; a camera that is not stored is left out, since its footage is
     /// kept or not by the media core's rules for footage of removed cameras. The caller passes none to a media core that would ignore them.
     /// </param>
-    public static Wire.DesiredConfiguration Build(long version, IReadOnlyList<StoredCamera> cameras, StoredSettings settings, IReadOnlyDictionary<string, (ulong Main, ulong Sub)>? generations = null, IReadOnlyList<(string CameraId, DateTimeOffset Start, DateTimeOffset End)>? locked = null)
+    /// <param name="talk">
+    /// What each camera's check found of talk (<see cref="CameraStore.AllTalkFacts"/>), or null for none; with <paramref name="profiles"/>,
+    /// the talk profiles a maker's API is read from. Each camera's <c>talk</c> is <see cref="TalkTarget"/> of its facts.
+    /// </param>
+    public static Wire.DesiredConfiguration Build(
+        long version,
+        IReadOnlyList<StoredCamera> cameras,
+        StoredSettings settings,
+        IReadOnlyDictionary<string, (ulong Main, ulong Sub)>? generations = null,
+        IReadOnlyList<(string CameraId, DateTimeOffset Start, DateTimeOffset End)>? locked = null,
+        IReadOnlyDictionary<string, TalkFacts>? talk = null,
+        TalkProfiles? profiles = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(version, 1);
         ArgumentNullException.ThrowIfNull(cameras);
@@ -82,6 +94,11 @@ public static class DesiredConfigurationBuilder
             if (login.SubAddress is { } sub)
             {
                 camera.Streams.Add(Stream(Wire.StreamRole.Sub, sub, own.SubSilenceTimeout, records && own.Streams.Includes(StreamRole.Sub), subGeneration, own.Timestamps, own.Audio));
+            }
+
+            if (talk is not null && talk.TryGetValue(stored.Camera.Id, out TalkFacts? facts))
+            {
+                camera.Talk = TalkTarget(stored.Camera, login, facts, profiles);
             }
 
             desired.Cameras.Add(camera);
@@ -133,6 +150,71 @@ public static class DesiredConfigurationBuilder
         }
 
         return Build(version, stored, new StoredSettings(global, cameraLayers, [], new Dictionary<string, long>()));
+    }
+
+    /// <summary>
+    /// How the voice of a talk reaches a camera, from what its check found (Phase 1e, talk), or null when it takes none this box can send:
+    /// <list type="bullet">
+    /// <item>The ONVIF backchannel: the address of the stream that offered it (D14), rtsp:// only (the probe and the backchannel do not speak
+    /// RTSP over TLS), in its codec and rate when that is PCMA, PCMU or L16.</item>
+    /// <item>A maker's API: the talk profile's path on the camera's own web address, which must be plain http (no certificate pin reaches
+    /// the media core), in the profile's codec and rate.</item>
+    /// </list>
+    /// The login is the camera's ONVIF login, which the check used.
+    /// </summary>
+    public static Wire.TalkTarget? TalkTarget(CameraRecord camera, CameraSecret login, TalkFacts facts, TalkProfiles? profiles)
+    {
+        ArgumentNullException.ThrowIfNull(camera);
+        ArgumentNullException.ThrowIfNull(login);
+        ArgumentNullException.ThrowIfNull(facts);
+        if (!facts.Supported)
+        {
+            return null;
+        }
+
+        var target = new Wire.TalkTarget { UserName = login.UserName, Password = login.Password };
+        if (facts.How == TalkHows.OnvifBackchannel)
+        {
+            Uri address = facts.Stream == "sub" && login.SubAddress is { } sub ? sub : login.MainAddress;
+            if (!string.Equals(address.Scheme, "rtsp", StringComparison.OrdinalIgnoreCase) || !TalkCodec(facts.Codec, out string codec))
+            {
+                return null;
+            }
+
+            target.Method = Wire.TalkMethod.OnvifBackchannel;
+            target.Address = address.OriginalString;
+            target.Codec = codec;
+            target.AudioSampleRate = facts.SampleRate ?? 0;
+            return target;
+        }
+
+        if (facts.How == TalkHows.Vendor
+            && profiles?.Named(facts.VendorApi) is { } profile
+            && camera.DeviceService is { } service
+            && string.Equals(service.Scheme, "http", StringComparison.OrdinalIgnoreCase)
+            && TalkCodec(profile.Codec, out string vendorCodec))
+        {
+            target.Method = Wire.TalkMethod.HttpPost;
+            target.Address = new Uri(new Uri(service.GetLeftPart(UriPartial.Authority)), profile.Talk.Path).ToString();
+            target.ContentType = profile.Talk.ContentType;
+            target.Codec = vendorCodec;
+            target.AudioSampleRate = profile.SampleRate;
+            return target;
+        }
+
+        return null;
+    }
+
+    private static bool TalkCodec(string? codec, out string name)
+    {
+        name = codec?.ToUpperInvariant() switch
+        {
+            "PCMA" => "PCMA",
+            "PCMU" => "PCMU",
+            "L16" => "L16",
+            _ => string.Empty,
+        };
+        return name.Length > 0;
     }
 
     private static Wire.StreamSettings Stream(Wire.StreamRole role, Uri address, TimeSpan silence, bool recorded, ulong generation, CameraTimestamps timestamps, bool audio)

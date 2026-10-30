@@ -56,7 +56,7 @@ public static class WireMapping
             _ => null,
         };
         string? codec = CoreTalk.Codecs.FirstOrDefault(name => string.Equals(name, talk.Codec, StringComparison.OrdinalIgnoreCase));
-        int rate = talk.SampleRate == 0 ? 8000 : talk.SampleRate;
+        int rate = talk.AudioSampleRate == 0 ? 8000 : talk.AudioSampleRate;
         if (way is not { } known
             || codec is null
             || rate is < 1 or > MaxTalkSampleRate

@@ -318,14 +318,24 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
     /// and the same check of the server as the control calls. Nothing of the browser's request
     /// (its cookies, its <c>Origin</c>, any <c>X-Forwarded-*</c>) is in it: this request is made here.
     /// </summary>
-    private async Task<WebSocket> OpenSocketAsync(string route, string id, string stream, string ticket, string? query, string tail, CancellationToken cancellation)
+    private Task<WebSocket> OpenSocketAsync(string route, string id, string stream, string ticket, string? query, string tail, CancellationToken cancellation) =>
+        OpenSocketAtAsync($"/{route}/{Uri.EscapeDataString(id)}/{Uri.EscapeDataString(stream)}{tail}", ticket, query, cancellation);
+
+    public Task<WebSocket> OpenTalkAsync(string camera, string ticket, CancellationToken cancellation)
+    {
+        RequireId(camera, nameof(camera));
+        ArgumentNullException.ThrowIfNull(ticket);
+        return OpenSocketAtAsync($"/talk/{Uri.EscapeDataString(camera)}", ticket, query: null, cancellation);
+    }
+
+    private async Task<WebSocket> OpenSocketAtAsync(string path, string ticket, string? query, CancellationToken cancellation)
     {
         var socket = new ClientWebSocket();
         socket.Options.HttpVersion = HttpVersion.Version11;
         socket.Options.HttpVersionPolicy = HttpVersionPolicy.RequestVersionExact;
         socket.Options.CollectHttpResponseDetails = true;
         socket.Options.SetRequestHeader("Authorization", "Bearer " + ticket);
-        var address = new UriBuilder(_address) { Scheme = "wss", Path = $"/{route}/{Uri.EscapeDataString(id)}/{Uri.EscapeDataString(stream)}{tail}", Query = query ?? string.Empty }.Uri;
+        var address = new UriBuilder(_address) { Scheme = "wss", Path = path, Query = query ?? string.Empty }.Uri;
         using var timeout = new CancellationTokenSource(CallTimeout, _time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, timeout.Token);
         try

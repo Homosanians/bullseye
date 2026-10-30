@@ -249,4 +249,53 @@ public class WireMappingTests
         Assert.Equal((StreamRole?)StreamRole.Sub, WireMapping.ToDomain(Wire.StreamRole.Sub));
         Assert.Null(WireMapping.ToDomain(Wire.StreamRole.Unspecified));
     }
+
+    private static Wire.TalkTarget Talk(Action<Wire.TalkTarget>? change = null)
+    {
+        var talk = new Wire.TalkTarget { Method = Wire.TalkMethod.OnvifBackchannel, Address = "rtsp://192.0.2.10/main", Codec = "pcma", UserName = "viewer", Password = Password };
+        change?.Invoke(talk);
+        return talk;
+    }
+
+    [Fact]
+    public void A_talk_target_is_read_with_its_rate_defaulting_to_8000_and_its_codec_named_as_the_core_names_it()
+    {
+        CoreTalk talk = WireMapping.TalkOf(Talk())!;
+        CoreTalk vendor = WireMapping.TalkOf(Talk(each =>
+        {
+            each.Method = Wire.TalkMethod.HttpPost;
+            each.Address = "http://192.0.2.10/cgi-bin/audio.cgi?action=postAudio";
+            each.ContentType = "Audio/G.711A";
+            each.AudioSampleRate = 16000;
+            each.UserName = string.Empty;
+        }))!;
+
+        Assert.Equal((CoreTalkMethod.Backchannel, "PCMA", 8000, null, "viewer", Password), (talk.Method, talk.Codec, talk.SampleRate, talk.ContentType, talk.UserName, talk.Password));
+        Assert.Equal((CoreTalkMethod.HttpPost, 16000, "Audio/G.711A", null, null), (vendor.Method, vendor.SampleRate, vendor.ContentType, vendor.UserName, vendor.Password));
+        Assert.DoesNotContain(Password, talk.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("192.0.2.10", talk.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_talk_target_that_cannot_be_used_is_dropped_and_the_camera_still_records()
+    {
+        Wire.TalkTarget[] unusable =
+        [
+            Talk(each => each.Method = Wire.TalkMethod.Unspecified),
+            Talk(each => each.Codec = "AAC"),
+            Talk(each => each.Address = "http://192.0.2.10/main"),
+            Talk(each => each.Address = "rtsp://viewer:secret@192.0.2.10/main"),
+            Talk(each => each.Address = "not an address"),
+            Talk(each => each.AudioSampleRate = 96000),
+            Talk(each => each.Method = Wire.TalkMethod.HttpPost),
+        ];
+        Wire.DesiredConfiguration desired = Desired(each => each.Cameras[0].Talk = unusable[0]);
+
+        CoreConfiguration core = WireMapping.ToCore(desired, gopCacheBytes: 1_000, out IReadOnlyList<string> problems, out IReadOnlyList<CameraHold> holds);
+
+        Assert.All(unusable, talk => Assert.Null(WireMapping.TalkOf(talk)));
+        Assert.Empty(problems);
+        Assert.Empty(holds);
+        Assert.Null(Assert.Single(core.Cameras).Talk);
+    }
 }
