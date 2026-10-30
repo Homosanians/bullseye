@@ -26,7 +26,7 @@ Bullseye is pre-release software, not yet relied on to guard anything. There is 
 - **The image and the web app are now connected,** which the lines below do not yet say: see [Installation](./installation.md).
 - **No live view and no playback.** Recordings are plain MP4 files; you open them with a media player or ffmpeg.
 - **No retention.** The recorder never deletes anything. The disk fills up unless you remove old files yourself. The retention rules are designed and listed under [Planned settings](./configuration/planned-settings.md).
-- **No audio in recordings.** Audio is received from the camera and then left out: the files hold video only.
+- **Sound is off in recordings unless you switch it on.** See [Sound](./sound.md).
 - **No camera setup in the product.** Cameras are added by writing their stream addresses into the configuration file. ONVIF discovery exists in the probe tool only.
 - **No events, alerts, rules, users, analysis or search.** They are on the [Roadmap](./roadmap.md).
 

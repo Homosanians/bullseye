@@ -1,0 +1,78 @@
+---
+title: Sound
+---
+
+# Sound
+
+Bullseye can play a camera's sound in live view and in playback, record it, and let you talk back through the camera's speaker. Sound is off until you ask for it, in each of these three places.
+
+## Listening
+
+- **Sound is muted by default.** Nothing plays until you press the speaker button.
+- **The speaker button** is on each camera tile and on the one-camera bar, in Live and in Playback. On a desktop, hovering over it shows a volume slider.
+- **One tile plays at a time.** Turning one tile's sound on turns the previous one off.
+- **A camera with no audio input shows no speaker button.** Some cameras have a microphone that is switched off. The Streams tab of the camera then offers **Turn on audio**.
+
+## What the box does with the camera's sound
+
+| The camera sends | What you get |
+| --- | --- |
+| AAC | Plays in every browser, as it is. |
+| G.711 (A-law or µ-law) | Plays as it is where the browser can, which is iOS. In other browsers the box converts it to Opus, once per stream, however many people listen. |
+| G.726 | The box converts it. |
+| Anything else | Not played. The picture is not affected. |
+
+The conversion costs the box some processor time and adds a little delay. Cameras that offer AAC avoid both.
+
+**AAC is the format to choose.** It plays everywhere, needs no work from the box, and is what the recordings keep. Where a camera can send AAC, switch it:
+
+- **In the camera's Streams tab,** the audio encoder card shows **Encoding**, **Sample rate** and **Bitrate**. **Switch to AAC** changes the camera's encoder, and **Turn on audio** switches the audio on.
+- **Automatically:** `audio.auto_aac` (**Switch audio to AAC automatically**) does this when a camera is added and each time its audio is read again. It never turns audio on. It is a global setting with a per-camera override.
+
+If the camera refuses the change, the card says so and the stream stays as it was.
+
+## Recording sound
+
+**`recording.audio` (Record audio)** is off by default, for every camera. It is a global setting with a per-camera override.
+
+- With it on, the camera's sound is written as a second track of the same segment file, as the camera sent it. The recorder does not convert it.
+- A segment opened while it was off has no audio track, and stays without one.
+- Playback gives the picture alone unless you press the speaker button.
+
+> **Check the law before switching it on.** Many places restrict recording conversations, with or without the people's knowledge, and some require a sign. Video alone is often treated differently from sound. This is your decision and your responsibility.
+
+### Keeping sound for less time than the picture
+
+`recording.audio_retention_days` arrives with the audio retention change; until it is released, sound is kept as long as its picture.
+
+When set, a segment loses its sound once the whole segment is older than that many days. Its picture stays until the normal [retention](./recording/index.md#how-old-footage-is-removed) removes it.
+
+- The sound is erased in place, so the file keeps its size and its picture, and still plays.
+- A segment that straddles the limit keeps its sound until its end passes it.
+- Unset means the sound goes with the picture.
+- It erases the segment's audio samples. It does not touch copies you exported or downloaded earlier, nor a share link's file.
+
+### No audio recorded
+
+Footage recorded without sound, and footage whose sound has expired, plays its picture with a silent track. The speaker button says **No audio recorded**. Nothing is wrong with the camera.
+
+## Talking through a camera
+
+On the one-camera live view, **Hold to talk** sends your voice to the camera's speaker. The button is shown only for a camera where the box found talk support: the ONVIF audio backchannel, or Dahua's audio API. The camera's panel says which one it found.
+
+- **Permission:** you need **Talk through the camera**. Admins and editors have it by default. For another user, it is a permission of its own (see [Users and access](./users.md)), and it needs Live.
+- **Hold to talk:** press and hold the button, or hold the space key, and speak. The voice is sent while you hold. Letting go ends it.
+- **One talker at a time.** If someone else is talking through that camera, your button is refused until they let go.
+- **The microphone prompt:** the first time, the browser asks to use your microphone. If you say no, talking does not work until you allow it in the browser's site settings.
+- **The https address is required.** Browsers allow the microphone only on a secure page. Open the box at its `https://` address. On plain `http://` the button says why it cannot work.
+- **The 60 second limit:** a camera's own audio API may end one talk after a minute. Release and hold again to carry on.
+- **Each talk is audited.** The audit log keeps one entry for each talk, and one for each refusal. The voice itself is not recorded.
+
+## When the sound does not play
+
+Open the debug window of a tile. Its **Audio** group shows what the tab receives, whether the sound is passed through or converted, and how far the sound is from the picture. The usual causes are:
+
+- the speaker is still muted, or another tile has the sound;
+- the camera's audio is off (see **Turn on audio** above);
+- the camera sends a format the box cannot play;
+- the box is short of processor time and the sound fell behind. The debug window says so plainly.

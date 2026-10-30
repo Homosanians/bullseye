@@ -348,7 +348,9 @@ public sealed class SegmentViewsTests(ITestOutputHelper output)
         });
     }
 
+    // Wall-clock time: CI's unit stage leaves Category=Measurement out, and it is run by hand.
     [Fact]
+    [Trait("Category", "Measurement")]
     public void The_video_only_view_of_a_60_second_segment_is_made_in_a_couple_of_milliseconds()
     {
         Recorded muxed = Record(audio: true, seconds: 60);
