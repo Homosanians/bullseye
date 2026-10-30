@@ -342,4 +342,22 @@ internal static partial class HostLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "A backchannel probe ended {Ended}: answered {Answered}, backchannel {Backchannel} ({Codec} at {SampleRate} Hz)")]
     public static partial void BackchannelProbed(ILogger logger, bool answered, bool backchannel, string codec, int sampleRate, string ended);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}: the audio API refused the voice ({Refusal})")]
+    public static partial void TalkPostRefused(ILogger logger, string camera, string refusal);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}: the post to the audio API ended ({Ended}); {Dropped} frame(s) were dropped")]
+    public static partial void TalkPostEnded(ILogger logger, string camera, string ended, long dropped);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}: a talk was turned away with close code {Code}: {Reason}")]
+    public static partial void TalkRefused(ILogger logger, string camera, int code, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}: a talk ended with close code {Code} after {Frames} frame(s), {Dropped} dropped")]
+    public static partial void TalkEnded(ILogger logger, string camera, int code, long frames, long dropped);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Camera}: the camera's speaker could not be reached ({Reason})")]
+    public static partial void TalkSenderFailed(ILogger logger, string camera, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "{Camera}: the way to the camera's speaker was closed, {Seconds} s after the last frame")]
+    public static partial void TalkSenderClosed(ILogger logger, string camera, double seconds);
 }

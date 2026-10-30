@@ -264,6 +264,9 @@ message CameraSettings {
   // This camera's retention with every layer applied. Absent: global_retention of the
   // configuration it is in.
   RetentionSettings retention = 5;
+  // How the voice of a talk reaches this camera (Phase 1e, talk). Absent: the camera takes no
+  // talk. A change of it alone restarts no stream.
+  TalkTarget talk = 6;
 }
 
 // A span of one camera's footage that retention must keep (a clip in a case). Both streams are kept.
@@ -626,6 +629,19 @@ enum DropCause {
   DROP_CAUSE_LONE_KEYFRAME = 5;
 }
 
+// How a camera takes the voice of a talk (Phase 1e, talk).
+enum TalkMethod {
+  // Not said: the camera takes no talk.
+  TALK_METHOD_UNSPECIFIED = 0;
+  // The ONVIF Profile T backchannel: an RTSP session of its own to the target's address, with the
+  // backchannel's Require header, that sets up the camera's sendonly audio track and sends RTP
+  // over the RTSP connection.
+  TALK_METHOD_ONVIF_BACKCHANNEL = 1;
+  // A maker's HTTP audio API: one POST to the target's address whose body is the voice, as it is
+  // spoken.
+  TALK_METHOD_HTTP_POST = 2;
+}
+
 // A stretch in which frames of one stream were dropped, mostly because the disk could not keep up.
 message DroppedRange {
   // Main or sub.
@@ -973,4 +989,27 @@ message BackchannelProbeReply {
   // Why the camera did not answer, in words for the user that hold no address and no login. Empty
   // when it answered.
   string problem = 5;
+}
+
+// How the voice of a talk reaches one camera (Phase 1e, talk; D14, D15, D16). Holds a camera
+// login. A media core that does not know it ignores it: talk is then refused, and nothing
+// recorded changes.
+message TalkTarget {
+  // How. Unspecified (or one this build does not know): the camera takes no talk.
+  TalkMethod method = 1;
+  // For ONVIF_BACKCHANNEL the rtsp:// stream address whose description offered the backchannel;
+  // for HTTP_POST the http:// address, with its path and query, the voice is posted to. Never
+  // with a login in it. A target without a usable address is ignored.
+  string address = 2;
+  // The content type of an HTTP_POST's body, as the talk profile names it. Empty otherwise.
+  string content_type = 3;
+  // What the camera takes: PCMA, PCMU or L16 (16-bit linear PCM). Another is ignored.
+  string codec = 4;
+  // At what rate, in hertz. 0 or absent: 8000.
+  int32 sample_rate = 5;
+  // The user name the talk path signs in with: the camera's ONVIF login, the one the check at
+  // adoption used. Absent or empty: no login, and `password` is not read.
+  string user_name = 6 [debug_redact = true];
+  // The password of the same login. May be empty with a user name set.
+  string password = 7 [debug_redact = true];
 }

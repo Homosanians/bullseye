@@ -34,6 +34,51 @@ public static class WireMapping
     /// <summary>What a camera listed in <c>kept_cameras</c> is reported with.</summary>
     public const string KeptReason = "Kept as it ran: the control plane cannot open its login now, so it runs with the settings and the login it had.";
 
+    /// <summary>The highest sample rate a talk is encoded at.</summary>
+    private const int MaxTalkSampleRate = 48_000;
+
+    /// <summary>
+    /// A camera's talk target, or null when it takes none or the target cannot be used: an unknown method, an address of the wrong
+    /// scheme or with a login in it, a codec other than PCMA, PCMU and L16, a rate above 48 kHz. Talk is never a reason to refuse a
+    /// camera: recording must not depend on it. An absent rate is 8000.
+    /// </summary>
+    public static CoreTalk? TalkOf(Wire.TalkTarget? talk)
+    {
+        if (talk is null)
+        {
+            return null;
+        }
+
+        (CoreTalkMethod method, string scheme)? way = talk.Method switch
+        {
+            Wire.TalkMethod.OnvifBackchannel => (CoreTalkMethod.Backchannel, "rtsp"),
+            Wire.TalkMethod.HttpPost => (CoreTalkMethod.HttpPost, "http"),
+            _ => null,
+        };
+        string? codec = CoreTalk.Codecs.FirstOrDefault(name => string.Equals(name, talk.Codec, StringComparison.OrdinalIgnoreCase));
+        int rate = talk.SampleRate == 0 ? 8000 : talk.SampleRate;
+        if (way is not { } known
+            || codec is null
+            || rate is < 1 or > MaxTalkSampleRate
+            || !Uri.TryCreate(talk.Address, UriKind.Absolute, out Uri? address)
+            || !string.Equals(address.Scheme, known.scheme, StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrEmpty(address.Host)
+            || !string.IsNullOrEmpty(address.UserInfo))
+        {
+            return null;
+        }
+
+        bool login = talk.UserName.Length > 0;
+        return new CoreTalk(
+            known.method,
+            address,
+            codec,
+            rate,
+            known.method == CoreTalkMethod.HttpPost && talk.ContentType.Length > 0 ? talk.ContentType : null,
+            login ? talk.UserName : null,
+            login ? talk.Password : null);
+    }
+
     /// <summary>Main or sub; null for a role that is not one of them (unspecified, or one this build does not know).</summary>
     public static StreamRole? ToDomain(Wire.StreamRole role) => role switch
     {
@@ -159,7 +204,10 @@ public static class WireMapping
                     login ? camera.UserName : null,
                     login ? camera.Password : null,
                     streams,
-                    camera.Retention is null ? global : Retention(camera.Retention)));
+                    camera.Retention is null ? global : Retention(camera.Retention))
+                {
+                    Talk = TalkOf(camera.Talk),
+                });
             }
             else
             {

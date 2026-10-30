@@ -82,6 +82,10 @@ public partial class MediaCoreContractShapeTests
           3 DROP_CAUSE_GROUP_REFUSED
           4 DROP_CAUSE_GROUP_OVERSIZE
           5 DROP_CAUSE_LONE_KEYFRAME
+        enum TalkMethod
+          0 TALK_METHOD_UNSPECIFIED
+          1 TALK_METHOD_ONVIF_BACKCHANNEL
+          2 TALK_METHOD_HTTP_POST
         message RetentionSettings
           1 total_days int32
           2 tiered bool
@@ -104,6 +108,7 @@ public partial class MediaCoreContractShapeTests
           3 password string
           4 streams repeated StreamSettings
           5 retention RetentionSettings
+          6 talk TalkTarget
         message LockedRange
           1 camera_id string
           2 start_unix_ms int64
@@ -341,6 +346,14 @@ public partial class MediaCoreContractShapeTests
           3 codec string
           4 audio_sample_rate int32
           5 problem string
+        message TalkTarget
+          1 method TalkMethod
+          2 address string
+          3 content_type string
+          4 codec string
+          5 sample_rate int32
+          6 user_name string
+          7 password string
         """;
 
     [Fact]
