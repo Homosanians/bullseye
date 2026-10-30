@@ -1,10 +1,57 @@
+using Bullseye.Media.Domain;
+
 namespace Bullseye.Media.Audio;
+
+/// <summary>One encoded frame of silence and the samples it lasts.</summary>
+public readonly record struct SilentFrame(int Samples, ReadOnlyMemory<byte> Data);
 
 /// <summary>
 /// Encoded frames of silence, to fill a hole in a stream's audio without an encoder: decoders play them as zeros.
 /// </summary>
 public static class SilentFrames
 {
+    /// <summary>The samples one silent AAC-LC frame lasts.</summary>
+    public const int AacSamples = 1024;
+
+    /// <summary>The samples one silent G.726 frame lasts: 20 ms at 8 kHz, a whole number of octets at every rate.</summary>
+    public const int G726Samples = 160;
+
+    /// <summary>
+    /// The samples one silent frame of a codec lasts (D9), the codec named as <see cref="AudioFormat.Codec"/> names it and
+    /// compared exactly: AAC-LC's <see cref="AacSamples"/>, Opus's <see cref="OpusSamples"/> (20 ms at 48 kHz), 20 ms of
+    /// G.711 at <paramref name="sampleRate"/>, G.726's <see cref="G726Samples"/>; 0 for any other codec. A G.726 rate is
+    /// read as <see cref="G726Names.Parse"/> reads it.
+    /// </summary>
+    public static int SamplesOf(string codec, int sampleRate) => codec switch
+    {
+        AudioCodecs.Aac => AacSamples,
+        AudioCodecs.Opus => OpusSamples,
+        AudioCodecs.Pcma or AudioCodecs.Pcmu => Math.Max(0, sampleRate / 50),
+        _ when G726Names.Parse(codec) > 0 => G726Samples,
+        _ => 0,
+    };
+
+    /// <summary>
+    /// The silent frame of a codec at a rate and channel count (D9), as <see cref="SamplesOf"/> names the codec and times
+    /// the frame: <see cref="AacLc"/>, <see cref="Opus"/>, <see cref="G711"/> or <see cref="G726"/>. Null for a codec
+    /// without one. A channel count below 1 counts as 1.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">AAC or Opus for more than two channels.</exception>
+    public static SilentFrame? For(string codec, int sampleRate, int channels)
+    {
+        ArgumentNullException.ThrowIfNull(codec);
+        int samples = SamplesOf(codec, sampleRate);
+        channels = Math.Max(1, channels);
+        return codec switch
+        {
+            AudioCodecs.Aac => new SilentFrame(samples, AacLc(channels)),
+            AudioCodecs.Opus => new SilentFrame(samples, Opus(channels)),
+            AudioCodecs.Pcma or AudioCodecs.Pcmu => new SilentFrame(samples, G711(codec, samples * channels)),
+            _ when samples > 0 => new SilentFrame(samples, G726(G726Names.Parse(codec), samples)),
+            _ => null,
+        };
+    }
+
     /// <summary>The global gain the silent channels carry; with no scale-factor bands it scales nothing.</summary>
     private const int GlobalGain = 100;
 

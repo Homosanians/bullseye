@@ -1,4 +1,3 @@
-using System.Reflection;
 using Bullseye.Media.Audio;
 using Bullseye.Media.Delivery;
 using Bullseye.Media.Domain;
@@ -164,12 +163,8 @@ public class SilenceCharacterizationTests
         Assert.Equal(samples, SilentViewFrameSamples(new AudioFormat(codec, rate, 1, ReadOnlyMemory<byte>.Empty)));
     }
 
-    /// <summary>The frame length the silent view of a recorded segment asks its pipe for (a private choice of <see cref="SegmentViews"/>).</summary>
-    private static int SilentViewFrameSamples(AudioFormat format)
-    {
-        MethodInfo method = typeof(SegmentViews).GetMethod("FrameSamples", BindingFlags.NonPublic | BindingFlags.Static)!;
-        return (int)method.Invoke(null, [format])!;
-    }
+    /// <summary>The frame length the silent view of a recorded segment (<see cref="SegmentViews"/>) asks its pipe for.</summary>
+    private static int SilentViewFrameSamples(AudioFormat format) => SilentFrames.SamplesOf(format.Codec, format.SampleRate);
 
     private static byte[] Filled(int length, byte value)
     {

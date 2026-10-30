@@ -23,22 +23,13 @@ public sealed class AudioSilenceFill
         ArgumentNullException.ThrowIfNull(format);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(format.SampleRate, nameof(format));
         _format = format;
-        int channels = Math.Max(1, format.Channels);
-        (FrameSamples, _frame) = format.Codec.ToUpperInvariant() switch
-        {
-            AudioCodecs.Aac => (1024, SilentFrames.AacLc(channels)),
-            AudioCodecs.Opus => (SilentFrames.OpusSamples, SilentFrames.Opus(channels)),
-            AudioCodecs.Pcma or AudioCodecs.Pcmu => (format.SampleRate / 50, SilentFrames.G711(format.Codec.ToUpperInvariant(), format.SampleRate / 50 * channels)),
-            _ when G726Bits(format.Codec) is > 0 and int bits => (G726FrameSamples, SilentFrames.G726(bits, G726FrameSamples)),
-            _ => throw new NotSupportedException($"There is no silent frame for {format.Codec}."),
-        };
+        SilentFrame silent = SilentFrames.For(format.Codec.ToUpperInvariant(), format.SampleRate, format.Channels)
+            ?? throw new NotSupportedException($"There is no silent frame for {format.Codec}.");
+        (FrameSamples, _frame) = (silent.Samples, silent.Data);
     }
 
     /// <summary>One silent frame's length, in samples at the format's rate.</summary>
     public int FrameSamples { get; }
-
-    /// <summary>20 ms at 8 kHz: a whole number of octets at every G.726 rate.</summary>
-    private const int G726FrameSamples = 160;
 
     /// <summary>Tells the fill how long the camera's own frames are; the hole rule counts in them.</summary>
     public void Saw(AudioUnit unit)
@@ -87,9 +78,4 @@ public sealed class AudioSilenceFill
 
     /// <summary>The ticks <paramref name="count"/> silent frames last.</summary>
     public long TicksOf(long count) => count * FrameSamples * MediaTime.ClockRate / _format.SampleRate;
-
-    private static int G726Bits(string codec) =>
-        codec.StartsWith("G726-", StringComparison.OrdinalIgnoreCase) && int.TryParse(codec.AsSpan(5), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int kilobits) && kilobits is 16 or 24 or 32 or 40
-            ? kilobits / 8
-            : 0;
 }
