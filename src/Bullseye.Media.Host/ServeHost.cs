@@ -487,6 +487,15 @@ public static class ServeHost
                 options.FeedWriteDeadline);
         });
         builder.Services.AddSingleton(services => new MediaControlService(services.GetRequiredService<MediaControl>(), services.GetRequiredService<AnalysisFeeds>()));
+        builder.Services.AddSingleton(services => new RunJournalService(
+            Path.Combine(options.DataDirectory, RunJournalFile.FileName),
+            services.GetRequiredService<TimeProvider>(),
+            RunJournalService.CurrentVersion(),
+            RunJournalService.CurrentBootId(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host")));
+
+        // Before the core: the journal works out the last outage first, and stops after the core so the clean stop can be marked.
+        builder.Services.AddHostedService(services => services.GetRequiredService<RunJournalService>());
         builder.Services.AddHostedService<MediaCoreService>();
         configure?.Invoke(builder);
 
