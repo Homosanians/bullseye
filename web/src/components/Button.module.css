@@ -125,6 +125,18 @@
   }
 }
 
+/* An icon alone (`icon`): a square as tall as the button, the icon in its middle. A quiet one fills on hover. */
+.icon {
+  flex: none;
+  width: var(--size-control);
+  padding: 0;
+}
+
+.text.icon:hover:not(:disabled) {
+  background: var(--color-surface-chip);
+  color: var(--color-text-primary);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .confirmed {
     animation: none;

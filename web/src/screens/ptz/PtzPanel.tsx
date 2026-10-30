@@ -1,4 +1,4 @@
-import { Plus, Trash2, X } from 'lucide-react';
+import { House, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
 import { useApi } from '../../api/context';
 import { ApiError } from '../../api/client';
@@ -14,6 +14,7 @@ import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalActions } from '../../components/Modal';
+import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { Status } from '../../components/Status';
 import { TextInput } from '../../components/TextInput';
 import { describeError } from '../errors';
@@ -40,6 +41,18 @@ const KIND_WORDS: Record<PtzPreset['kind'], string> = {
   camera: 'Camera slot',
   position: 'Stored position',
 };
+
+/** Where a preset lives, and the camera's own name for it: the row's tooltip (the row shows the name only). */
+function kindText(preset: PtzPreset): string {
+  const named =
+    preset.cameraName !== null && preset.cameraName !== preset.name
+      ? `, the camera calls it “${preset.cameraName}”`
+      : '';
+  return `${KIND_WORDS[preset.kind]}${named}.`;
+}
+
+/** The widths of the rows that stand for the presets while they are read: names of different lengths. */
+const SKELETON_ROWS = ['60%', '45%', '70%'] as const;
 
 function inUse(error: unknown): PtzUse[] | null {
   if (!(error instanceof ApiError) || error.problem.type !== PROBLEM_PTZ_PRESET_IN_USE) return null;
@@ -234,7 +247,14 @@ function AddPresetForm({
  * save the current position, rename, delete and set home (going home is the button in the middle of the pad).
  * Every move says what was seen.
  */
-export function PtzPresets({ control }: { control: PtzControl }) {
+export function PtzPresets({
+  control,
+  head,
+}: {
+  control: PtzControl;
+  /** The docked panel's head (title, Add preset, close). A sheet has its own title and close: Add preset leads its body. */
+  head?: { id: string; onClose: () => void };
+}) {
   const api = useApi();
   const { deviceId, offer, blocked } = control;
   const [presets, setPresetsState] = useState<PtzPreset[] | null>(() =>
@@ -414,221 +434,256 @@ export function PtzPresets({ control }: { control: PtzControl }) {
     setDialog(null);
   };
 
+  const canAdd = offer?.savePreset === true && !adding;
+  const startAdding = () => {
+    setMessage(null);
+    focusAfter.current = null;
+    setAdding(true);
+  };
+  const homeSettable = control.caps?.home.settable === true;
+
   return (
-    <div className={styles.ptzPresets}>
-      <Status className={styles.ptzResult}>{message}</Status>
-      <div className={styles.ptzPresetsActions}>
-        {control.caps?.home.settable === true && (
+    <>
+      {head !== undefined && (
+        <div className={styles.ptzPanelHead}>
+          <h3 id={head.id} className={styles.ptzPanelTitle}>
+            Presets
+          </h3>
+          {canAdd && (
+            <Button
+              ref={addButton}
+              variant="primary"
+              icon
+              aria-label="Add preset"
+              title="Add preset: saves where the camera points now"
+              disabled={blocked || pending}
+              onClick={startAdding}
+            >
+              <Icon icon={Plus} size="sm" />
+            </Button>
+          )}
           <Button
-            variant="link"
-            disabled={blocked || pending}
-            onClick={(event) => {
-              event.stopPropagation();
-              setDialog({ kind: 'home', uses: null });
-            }}
+            variant="text"
+            icon
+            aria-label="Close presets"
+            title="Close presets"
+            onClick={head.onClose}
           >
-            Set the current position as home
+            <Icon icon={X} size="sm" />
           </Button>
+        </div>
+      )}
+      <div className={styles.ptzPresets}>
+        <Status className={styles.ptzPresetsResult}>{message}</Status>
+        {head === undefined && canAdd && (
+          <div className={styles.ptzPresetsBar}>
+            <Button
+              ref={addButton}
+              variant="primary"
+              disabled={blocked || pending}
+              onClick={startAdding}
+            >
+              <Icon icon={Plus} size="sm" /> Add preset
+            </Button>
+          </div>
         )}
-        {offer?.savePreset && !adding && (
-          <Button
-            ref={addButton}
-            variant="primary"
-            disabled={blocked || pending}
-            onClick={() => {
-              setMessage(null);
-              focusAfter.current = null;
-              setAdding(true);
+        {adding && (
+          <AddPresetForm
+            initial={defaultPresetName(presets ?? [])}
+            hint={
+              offer?.saveStorage === 'camera'
+                ? 'This camera keeps the preset in one of its own slots. It may keep its own name for it; Bullseye shows yours.'
+                : 'The position is kept in Bullseye. The camera is not written to.'
+            }
+            onSubmit={save}
+            existing={(presets ?? []).map((preset) => preset.name)}
+            onCancel={() => {
+              focusAfter.current = { key: null };
+              setAdding(false);
+            }}
+          />
+        )}
+        {control.caps !== null && !offer?.savePreset && (
+          <p className={styles.ptzHint}>{whyNoSaving(control.caps)}</p>
+        )}
+        {loadError !== null && (
+          <p role="alert" className={styles.ptzDialogError}>
+            The presets could not be read. {loadError}{' '}
+            <Button variant="link" onClick={read}>
+              Try again
+            </Button>
+          </p>
+        )}
+        {presets === null && loadError === null && (
+          <SkeletonGroup label="Reading presets…">
+            {SKELETON_ROWS.map((width) => (
+              <div key={width} className={styles.ptzPresetSkeleton}>
+                <Skeleton width={width} />
+              </div>
+            ))}
+          </SkeletonGroup>
+        )}
+        {presets !== null && presets.length === 0 && (
+          <p className={styles.ptzEmpty}>This camera has no presets yet.</p>
+        )}
+        {presets !== null && presets.length > 0 && (
+          <ul id={listId} className={styles.ptzPresetList} aria-label="Presets">
+            {presets.map((preset) => (
+              <li key={preset.key} className={styles.ptzPresetRow}>
+                <button
+                  type="button"
+                  className={styles.ptzPresetGo}
+                  data-preset-key={preset.key}
+                  disabled={blocked || pending || preset.missing}
+                  title={
+                    preset.missing
+                      ? 'The camera no longer has this preset'
+                      : `Go to ${preset.name}. ${kindText(preset)}`
+                  }
+                  onClick={() => {
+                    move(() => api.goToPtzPreset(deviceId, preset.key), preset.name);
+                  }}
+                >
+                  <span className={styles.ptzPresetName}>{preset.name}</span>
+                </button>
+                {preset.isHome && <Badge variant="subtle">Home</Badge>}
+                {preset.missing && <Badge variant="subtle">Missing</Badge>}
+                <div
+                  role="group"
+                  aria-label={`Actions for ${preset.name}`}
+                  className={styles.ptzPresetTools}
+                >
+                  <Button
+                    variant="text"
+                    icon
+                    aria-label={`Rename ${preset.name}`}
+                    title={`Rename ${preset.name}`}
+                    onClick={() => {
+                      setDialog({ kind: 'rename', preset });
+                    }}
+                  >
+                    <Icon icon={Pencil} size="sm" />
+                  </Button>
+                  <Button
+                    variant="text"
+                    icon
+                    aria-label={`Delete preset ${preset.name}`}
+                    title={
+                      cameraKeeps(preset)
+                        ? whyNoDeleting(control.caps)
+                        : `Delete preset ${preset.name}`
+                    }
+                    // Off, not gone, and still focusable: its reason is the line under the list.
+                    aria-disabled={cameraKeeps(preset) || undefined}
+                    aria-describedby={cameraKeeps(preset) ? noDeleteId : undefined}
+                    className={cameraKeeps(preset) ? styles.ptzDeleteOff : undefined}
+                    disabled={blocked || pending}
+                    onClick={() => {
+                      if (cameraKeeps(preset)) return;
+                      setDialog({ kind: 'delete', preset, uses: null });
+                    }}
+                  >
+                    <Icon icon={Trash2} size="sm" />
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {presets?.some(cameraKeeps) === true && (
+          <p id={noDeleteId} className={styles.ptzHint}>
+            {whyNoDeleting(control.caps)}
+          </p>
+        )}
+
+        <div className={styles.ptzPresetsFoot}>
+          {homeSettable && (
+            <button
+              type="button"
+              className={styles.ptzPresetCommand}
+              disabled={blocked || pending}
+              onClick={(event) => {
+                event.stopPropagation();
+                setDialog({ kind: 'home', uses: null });
+              }}
+            >
+              <Icon icon={House} size="sm" />
+              <span className={styles.ptzPresetName}>Set the current position as home</span>
+            </button>
+          )}
+          <PtzDirections control={control} />
+        </div>
+
+        {dialog?.kind === 'rename' && (
+          <NameDialog
+            title="Rename preset"
+            confirmLabel="Rename"
+            initial={dialog.preset.name}
+            hint="The name lives in Bullseye. The camera is not written to."
+            onSubmit={(name) => rename(dialog.preset, name)}
+            onCancel={closeDialog}
+          />
+        )}
+        {dialog?.kind === 'delete' && (
+          <ConfirmDialog
+            title={dialog.uses === null ? 'Delete preset' : 'This preset is in use'}
+            confirmLabel={dialog.uses === null ? 'Delete' : 'Delete anyway'}
+            destructive
+            onCancel={closeDialog}
+            onConfirm={() => {
+              void remove(dialog.preset, dialog.uses !== null);
             }}
           >
-            <Icon icon={Plus} size="sm" /> Add preset
-          </Button>
+            {dialog.uses === null ? (
+              <p>
+                Delete “{dialog.preset.name}”?{' '}
+                {dialog.preset.kind === 'camera' ? 'It is removed from the camera too.' : ''}
+              </p>
+            ) : (
+              <>
+                <p>“{dialog.preset.name}” is used by:</p>
+                <UsesList uses={dialog.uses} />
+                <p>Deleting it changes what they do.</p>
+              </>
+            )}
+          </ConfirmDialog>
+        )}
+        {dialog?.kind === 'home' && (
+          <ConfirmDialog
+            title={dialog.uses === null ? 'Set home here' : 'Home is in use'}
+            confirmLabel={dialog.uses === null ? 'Set home' : 'Replace anyway'}
+            destructive={dialog.uses !== null}
+            onCancel={closeDialog}
+            onConfirm={() => {
+              void setHome(dialog.uses !== null);
+            }}
+          >
+            {dialog.uses === null ? (
+              <p>The camera’s home becomes where it points now.</p>
+            ) : (
+              <>
+                <p>The current home is used by:</p>
+                <UsesList uses={dialog.uses} />
+                <p>Replacing it changes what they do.</p>
+              </>
+            )}
+          </ConfirmDialog>
         )}
       </div>
-      {adding && (
-        <AddPresetForm
-          initial={defaultPresetName(presets ?? [])}
-          hint={
-            offer?.saveStorage === 'camera'
-              ? 'This camera keeps the preset in one of its own slots. It may keep its own name for it; Bullseye shows yours.'
-              : 'The position is kept in Bullseye. The camera is not written to.'
-          }
-          onSubmit={save}
-          existing={(presets ?? []).map((preset) => preset.name)}
-          onCancel={() => {
-            focusAfter.current = { key: null };
-            setAdding(false);
-          }}
-        />
-      )}
-      {control.caps !== null && !offer?.savePreset && (
-        <p className={styles.ptzHint}>{whyNoSaving(control.caps)}</p>
-      )}
-      {loadError !== null && (
-        <p role="alert" className={styles.ptzDialogError}>
-          The presets could not be read. {loadError}{' '}
-          <Button variant="link" onClick={read}>
-            Try again
-          </Button>
-        </p>
-      )}
-      {presets === null && loadError === null && <p className={styles.ptzHint}>Reading presets…</p>}
-      {presets !== null && presets.length === 0 && (
-        <p className={styles.ptzHint}>This camera has no presets yet.</p>
-      )}
-      {presets !== null && presets.length > 0 && (
-        <ul id={listId} className={styles.ptzPresetList} aria-label="Presets">
-          {presets.map((preset) => (
-            <li key={preset.key} className={styles.ptzPresetRow}>
-              <button
-                type="button"
-                className={styles.ptzPresetGo}
-                data-preset-key={preset.key}
-                disabled={blocked || pending || preset.missing}
-                title={
-                  preset.missing ? 'The camera no longer has this preset' : `Go to ${preset.name}`
-                }
-                onClick={() => {
-                  move(() => api.goToPtzPreset(deviceId, preset.key), preset.name);
-                }}
-              >
-                <span className={styles.ptzPresetName}>{preset.name}</span>
-                <span className={styles.ptzPresetMeta}>
-                  {KIND_WORDS[preset.kind]}
-                  {preset.cameraName !== null && preset.cameraName !== preset.name
-                    ? `, the camera calls it “${preset.cameraName}”`
-                    : ''}
-                </span>
-              </button>
-              {preset.isHome && <Badge variant="subtle">Home</Badge>}
-              {preset.missing && <Badge variant="subtle">Missing</Badge>}
-              <div
-                role="group"
-                aria-label={`Actions for ${preset.name}`}
-                className={styles.ptzPresetTools}
-              >
-                <Button
-                  variant="link"
-                  aria-label={`Rename ${preset.name}`}
-                  onClick={() => {
-                    setDialog({ kind: 'rename', preset });
-                  }}
-                >
-                  Rename
-                </Button>
-                <Button
-                  variant="linkDanger"
-                  aria-label={`Delete preset ${preset.name}`}
-                  title={
-                    cameraKeeps(preset)
-                      ? whyNoDeleting(control.caps)
-                      : `Delete preset ${preset.name}`
-                  }
-                  // Off, not gone, and still focusable: its reason is the line under the list.
-                  aria-disabled={cameraKeeps(preset) || undefined}
-                  aria-describedby={cameraKeeps(preset) ? noDeleteId : undefined}
-                  className={cameraKeeps(preset) ? styles.ptzDeleteOff : undefined}
-                  disabled={blocked || pending}
-                  onClick={() => {
-                    if (cameraKeeps(preset)) return;
-                    setDialog({ kind: 'delete', preset, uses: null });
-                  }}
-                >
-                  <Icon icon={Trash2} size="sm" />
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {presets?.some(cameraKeeps) === true && (
-        <p id={noDeleteId} className={styles.ptzHint}>
-          {whyNoDeleting(control.caps)}
-        </p>
-      )}
-
-      <PtzDirections control={control} />
-
-      {dialog?.kind === 'rename' && (
-        <NameDialog
-          title="Rename preset"
-          confirmLabel="Rename"
-          initial={dialog.preset.name}
-          hint="The name lives in Bullseye. The camera is not written to."
-          onSubmit={(name) => rename(dialog.preset, name)}
-          onCancel={closeDialog}
-        />
-      )}
-      {dialog?.kind === 'delete' && (
-        <ConfirmDialog
-          title={dialog.uses === null ? 'Delete preset' : 'This preset is in use'}
-          confirmLabel={dialog.uses === null ? 'Delete' : 'Delete anyway'}
-          destructive
-          onCancel={closeDialog}
-          onConfirm={() => {
-            void remove(dialog.preset, dialog.uses !== null);
-          }}
-        >
-          {dialog.uses === null ? (
-            <p>
-              Delete “{dialog.preset.name}”?{' '}
-              {dialog.preset.kind === 'camera' ? 'It is removed from the camera too.' : ''}
-            </p>
-          ) : (
-            <>
-              <p>“{dialog.preset.name}” is used by:</p>
-              <UsesList uses={dialog.uses} />
-              <p>Deleting it changes what they do.</p>
-            </>
-          )}
-        </ConfirmDialog>
-      )}
-      {dialog?.kind === 'home' && (
-        <ConfirmDialog
-          title={dialog.uses === null ? 'Set home here' : 'Home is in use'}
-          confirmLabel={dialog.uses === null ? 'Set home' : 'Replace anyway'}
-          destructive={dialog.uses !== null}
-          onCancel={closeDialog}
-          onConfirm={() => {
-            void setHome(dialog.uses !== null);
-          }}
-        >
-          {dialog.uses === null ? (
-            <p>The camera’s home becomes where it points now.</p>
-          ) : (
-            <>
-              <p>The current home is used by:</p>
-              <UsesList uses={dialog.uses} />
-              <p>Replacing it changes what they do.</p>
-            </>
-          )}
-        </ConfirmDialog>
-      )}
-    </div>
+    </>
   );
 }
 
-/** The presets beside the picture (desktop): a docked panel with its own close. */
+/**
+ * The presets beside the picture (desktop): a docked panel as tall as its content, its head the title, Add preset
+ * and close; what does not fit scrolls under the head.
+ */
 export function PtzPanel({ control, onClose }: { control: PtzControl; onClose: () => void }) {
   const heading = useId();
-  const root = useRef<HTMLElement>(null);
   return (
-    <aside ref={root} className={styles.ptzPanel} aria-labelledby={heading} data-testid="ptz-panel">
-      <div className={styles.ptzPanelHead}>
-        <h3 id={heading} className={styles.ptzPanelTitle}>
-          Presets
-        </h3>
-        <button
-          type="button"
-          className={styles.ptzPanelClose}
-          aria-label="Close presets"
-          onClick={onClose}
-        >
-          <Icon icon={X} size="sm" />
-        </button>
-      </div>
-      <PtzPresets control={control} />
+    <aside className={styles.ptzPanel} aria-labelledby={heading} data-testid="ptz-panel">
+      <PtzPresets control={control} head={{ id: heading, onClose }} />
     </aside>
   );
 }

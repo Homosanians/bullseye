@@ -6,7 +6,7 @@ All in `web/src/components` unless a path is given. The props are documented in 
 
 | Component | Use for | Not for |
 |---|---|---|
-| `Button` | Actions. `primary` (one per view), `secondary` (always shows its edge), `text` (quiet), `link`, `linkDanger`, `destructive` (a dialog's confirm). `confirmed` + `useConfirmation` for "✓ Saved" after success | Navigation (use a link) |
+| `Button` | Actions. `primary` (one per view), `secondary` (always shows its edge), `text` (quiet), `link`, `linkDanger`, `destructive` (a dialog's confirm). `confirmed` + `useConfirmation` for "✓ Saved" after success. `icon`: a `--size-control` square around one `Icon` (with `aria-label` and `title`); a quiet `text` one fills `--color-surface-chip` on hover | Navigation (use a link) |
 | `Icon` | Every Lucide glyph, at the icon sizes | Pictures |
 | `TextInput`, `SearchField` | Text; search with the magnifier | Numbers |
 | `NumberField` | A number with its unit and steppers | A duration: `DurationSetting` (`screens/settings/fields.tsx`) |

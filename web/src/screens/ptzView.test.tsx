@@ -781,9 +781,27 @@ test('the default name skips the numbers that are taken', () => {
   expect(defaultPresetName([named('Preset 2')])).toBe('Preset 1');
 });
 
-test('the last preset row has no divider under it', () => {
+test('a preset row is one menu-item-high line with no divider, and its icons show on hover and focus', () => {
   const css = readFileSync(join(process.cwd(), 'src/screens/ptz/ptz.module.css'), 'utf8');
-  expect(css).toMatch(/\.ptzPresetRow:last-child\s*\{[^}]*border-bottom:\s*0/);
+  const row = /\.ptzPresetRow\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+  expect(row).toMatch(/min-height:\s*var\(--size-menu-item\)/);
+  expect(row).not.toMatch(/border(-top|-bottom)?\s*:/);
+  // Hidden only where there is a hover to show them, never out of the Tab order.
+  expect(css).toMatch(
+    /@media \(hover: hover\)\s*\{\s*\.ptzPresetRow:not\(:hover, :focus-within\) \.ptzPresetTools\s*\{\s*opacity:\s*0;/,
+  );
+});
+
+test('while the presets are read for the first time, the panel shows a skeleton of rows', async () => {
+  await renderPtz('yard', (c) => {
+    vi.spyOn(c, 'listPtzPresets').mockReturnValue(new Promise(() => undefined));
+  });
+  await showPtz();
+  const panel = await screen.findByTestId('ptz-panel');
+  const group = within(panel).getByTestId('skeleton-group');
+  expect(group).toHaveAttribute('aria-busy', 'true');
+  expect(within(group).getByRole('status')).toHaveTextContent('Reading presets…');
+  expect(within(panel).queryByRole('list', { name: 'Presets' })).toBeNull();
 });
 
 test('each preset row has Rename and a Delete preset button with its name, in one group', async () => {

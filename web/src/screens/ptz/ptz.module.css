@@ -382,23 +382,27 @@
   position: absolute;
   z-index: 4;
   /*
-   * Docked along the left edge, under the heading row and above the controls, whose real height the overlay
-   * measures (--ptz-overlay-height; 12.5rem until it has): the middle of the picture stays free and so does the pad.
-   * What does not fit scrolls inside (.ptzPresets).
+   * Docked along the left edge, under the heading row, and as tall as its content: it grows down to the controls, whose real height the overlay measures (--ptz-overlay-height;
+   * 12.5rem until it has), and no further, so the middle of the picture stays free and so does the pad. What does not
+   * fit scrolls under the head (.ptzPresets). The sides are --space-2 and the rows' own --space-2 inside them, so a
+   * row's hover fill runs nearly edge to edge while every word lines up --space-4 in.
    */
   top: calc(var(--size-control) + var(--space-4));
   left: var(--space-3);
-  bottom: calc(
-    var(--stage-bar, 48px) + var(--ptz-overlay-height, 12.5rem) + var(--space-3) + var(--space-2)
+  max-height: calc(
+    100% - var(--size-control) - var(--space-4) - var(--stage-bar, 48px) -
+      var(--ptz-overlay-height, 12.5rem) - var(--space-3) - var(--space-2)
   );
   display: flex;
   flex-direction: column;
+  gap: var(--space-2);
   width: clamp(14rem, 28%, 20rem);
+  padding: var(--space-3) var(--space-2) var(--space-2);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-card);
-  background: var(--color-surface-raised);
+  background: var(--color-surface-menu);
   color: var(--color-text-primary);
-  box-shadow: var(--shadow-panel);
+  box-shadow: var(--shadow-popover);
 }
 
 /* A short screen (a stage under about 600 px): the window is narrower and tighter, and its list scrolls in what is left. */
@@ -408,15 +412,18 @@
   }
 }
 
+/* The head: the title, then Add preset (the one primary action) and close at its right. No divider under it. */
 .ptzPanelHead {
   display: flex;
+  flex: none;
   align-items: center;
-  justify-content: space-between;
-  padding: var(--space-2) var(--space-3);
-  border-bottom: var(--border-width) solid var(--color-border);
+  gap: var(--space-1);
+  padding: 0 0 0 var(--space-2);
 }
 
 .ptzPanelTitle {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-bold);
@@ -437,7 +444,7 @@
 }
 
 .ptzPanelClose:hover {
-  background: var(--color-surface-hover);
+  background: var(--color-surface-chip);
 }
 
 .ptzPanelClose:focus-visible {
@@ -445,17 +452,20 @@
   outline-offset: -2px;
 }
 
+/* In the phone's sheet the words line up with its title, as in the panel. */
 .ptzSheetBody {
-  padding: var(--space-2) var(--space-4) var(--space-4);
+  margin: 0 calc(-1 * var(--space-2));
+  padding-bottom: var(--space-2);
   overflow-y: auto;
 }
 
+/* The body of the panel: one stack, its parts --space-row apart; the foot is a group of its own. */
 .ptzPresets {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-row);
   min-height: 0;
-  padding: var(--space-2) var(--space-3);
+  padding: 0 var(--space-2);
   overflow-y: auto;
 }
 
@@ -464,6 +474,27 @@
   min-height: var(--line-height-sm);
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
+}
+
+/* What the last action came to: one line under the head, and no room taken while there is nothing to say. */
+.ptzPresetsResult {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.ptzPresetsResult:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* Add preset in the phone's sheet, whose head is the sheet's own: at the right, above the list. */
+.ptzPresetsBar {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .ptzPresetsActions {
@@ -477,30 +508,66 @@
   display: none;
 }
 
-.ptzPresetList {
+/* The rows run out to the panel's padding: the hover fill is wide, the name lines up with the title. */
+.ptzPresetList,
+.ptzPresetsFoot {
   display: flex;
   flex-direction: column;
-  margin: 0;
+  margin: 0 calc(-1 * var(--space-2));
   padding: 0;
   list-style: none;
 }
 
-.ptzPresetRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--size-list-row);
-  border-bottom: var(--border-width) solid var(--color-border);
+/* Away from the list, as a group of its own: Set home and "Controls go the wrong way?". */
+.ptzPresetsFoot {
+  margin-top: calc(var(--space-group) - var(--space-row));
 }
 
-.ptzPresetGo {
+.ptzPresetsFoot:empty {
+  display: none;
+}
+
+/*
+ * A preset: one line a menu item high. The whole row goes there; its fill shows under the pointer. Rename and delete
+ * are quiet icon buttons at its right, shown while the row is pointed at or holds the focus (always on a touch screen).
+ */
+.ptzPresetRow {
   display: flex;
-  flex: 1 1 8rem;
-  flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--size-menu-item);
+  padding-right: var(--space-1);
+  border-radius: var(--radius-control);
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+.ptzPresetRow:hover {
+  background: var(--color-surface-menu-active);
+}
+
+@media (pointer: coarse) {
+  .ptzPresetRow {
+    min-height: calc(var(--size-control) + var(--space-1));
+  }
+}
+
+/* The rows of the skeleton, the shape of the list while it is read. */
+.ptzPresetSkeleton {
+  display: flex;
+  align-items: center;
+  height: var(--size-menu-item);
+  padding: 0 var(--space-2);
+}
+
+.ptzPresetGo,
+.ptzPresetCommand {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  align-self: stretch;
   min-width: 0;
-  padding: var(--space-1) var(--space-2);
+  padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
@@ -510,30 +577,42 @@
   cursor: pointer;
 }
 
-.ptzPresetGo:hover:not(:disabled) {
-  background: var(--color-surface-hover);
-}
-
-.ptzPresetGo:disabled {
+.ptzPresetGo:disabled,
+.ptzPresetCommand:disabled {
   color: var(--color-text-tertiary);
   cursor: default;
 }
 
-.ptzPresetGo:focus-visible {
+.ptzPresetGo:focus-visible,
+.ptzPresetCommand:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: -2px;
 }
 
+/* Set the current position as home: a command row at the foot, in the rows' shape but quieter. */
+.ptzPresetCommand {
+  min-height: var(--size-menu-item);
+  color: var(--color-text-secondary);
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+.ptzPresetCommand:hover:not(:disabled) {
+  background: var(--color-surface-menu-active);
+  color: var(--color-text-primary);
+}
+
 .ptzPresetName {
-  max-width: 100%;
+  min-width: 0;
   overflow: hidden;
-  font-weight: var(--font-weight-bold);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.ptzPresetMeta {
-  color: var(--color-text-secondary);
+/* "This camera has no presets yet.": one short line where the list would be. */
+.ptzEmpty {
+  margin: 0;
+  padding: var(--space-2) 0;
+  color: var(--color-text-tertiary-small);
   font-size: var(--font-size-sm);
 }
 
@@ -627,15 +706,18 @@
   --pad: 96px;
 }
 
-/* The last row has no line under it: the list ends, it does not need a divider. */
-.ptzPresetRow:last-child {
-  border-bottom: 0;
-}
-
+/* Rename and delete: quiet icons, out of sight until the row is pointed at or holds the focus. Still in the Tab order. */
 .ptzPresetTools {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: var(--space-1);
+  transition: opacity var(--motion-fast) var(--ease-standard);
+}
+
+@media (hover: hover) {
+  .ptzPresetRow:not(:hover, :focus-within) .ptzPresetTools {
+    opacity: 0;
+  }
 }
 
 /* A delete the camera does not allow: shown, off, with its reason under the list. */
@@ -649,7 +731,6 @@
   flex-direction: column;
   gap: var(--space-2);
   padding-bottom: var(--space-2);
-  border-bottom: var(--border-width) solid var(--color-border);
 }
 
 .ptzAddButtons {
@@ -659,12 +740,11 @@
 }
 
 /*
- * "Controls go the wrong way?": the tests and the three switches, under the presets. It is a named
- * section, so its divider has --space-group above it; the presets' stack gives --space-2 of that.
- * Inside, Groups and Group set the space (Grouping and spacing).
+ * "Controls go the wrong way?": the tests and the three switches, at the foot of the presets, its words in line with
+ * the rows' (the foot runs out to the panel's padding). Inside, Groups and Group set the space (Grouping and spacing).
  */
 .ptzDirections {
-  margin-top: calc(var(--space-group) - var(--space-2));
+  padding: 0 var(--space-2);
 }
 
 /* The test buttons: one group, so a wrapped button sits --space-row under the first. */
@@ -692,11 +772,6 @@
 }
 
 /* ---------- the click-to-move calibration ---------- */
-
-/* The guide is the presets window (.ptzPanel) but only as tall as its words: the old middle may land anywhere on the picture, and below it stays free. */
-.ptzCalibrationPanel {
-  bottom: auto;
-}
 
 /*
  * The step of the guide: the one sentence to act on, in bold body text, so that an instruction reads as one; what the last step

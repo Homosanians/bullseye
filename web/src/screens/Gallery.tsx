@@ -4,7 +4,9 @@ import {
   Cctv,
   File,
   FlaskConical,
+  Pencil,
   PersonStanding,
+  Plus,
   SlidersHorizontal,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -13,6 +15,7 @@ import { Breadcrumb } from '../components/Breadcrumb';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Checkbox } from '../components/Checkbox';
+import { Icon } from '../components/Icon';
 import { DatePicker, DatePickerPopover } from '../components/DatePicker';
 import { Chip, ChipField } from '../components/Chip';
 import { Modal, ModalActions } from '../components/Modal';
@@ -72,6 +75,13 @@ function BaseGallery() {
             {/* Text links: no underline until pointed at or focused from the keyboard. */}
             <Button variant="link">Open in timeline</Button>
             <Button variant="linkDanger">Remove</Button>
+            {/* Icon alone: a square, with its name and tooltip. */}
+            <Button variant="primary" icon aria-label="Add" title="Add">
+              <Icon icon={Plus} size="sm" />
+            </Button>
+            <Button variant="text" icon aria-label="Rename" title="Rename">
+              <Icon icon={Pencil} size="sm" />
+            </Button>
             <Button
               onClick={() => {
                 setModalOpen(true);
