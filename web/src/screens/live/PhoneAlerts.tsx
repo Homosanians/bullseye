@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { BoxEventModel } from '../../api/types';
+import { TopBarSlot } from '../../components/TopBarSlots';
 import { EventGlyph } from '../../events/EventGlyph';
 import { kindLook } from '../../events/eventKinds';
 import { playFromMs } from '../../events/playFrom';
@@ -51,20 +52,28 @@ export function PhoneAlerts({ marks, todayFromMs, nameOf, clock, onOpen }: Phone
 
   return (
     <section className={screens.phoneAlerts} aria-label="Alerts today">
-      {/* Both rows keep their height from the first paint: the cameras under them never move. */}
-      <div className={screens.alertChips} role="group" aria-label="Alert types">
-        {types.map((type) => (
-          <AlertChip
-            key={type.key}
-            type={type}
-            more={partial}
-            pressed={filter === type.key}
-            onPress={() => {
-              setChosen(filter === type.key ? null : type.key);
-            }}
-          />
-        ))}
-      </div>
+      {/*
+        The chips stand in the top bar, in the title's place (their row took the
+        cameras' room). With no Alert yet the title stays. The strip keeps its height from the
+        first paint: the cameras under it never move.
+      */}
+      {types.length > 0 && (
+        <TopBarSlot at="start" replaceTitle>
+          <div className={screens.alertChips} role="group" aria-label="Alert types">
+            {types.map((type) => (
+              <AlertChip
+                key={type.key}
+                type={type}
+                more={partial}
+                pressed={filter === type.key}
+                onPress={() => {
+                  setChosen(filter === type.key ? null : type.key);
+                }}
+              />
+            ))}
+          </div>
+        </TopBarSlot>
+      )}
       {shown.length > 0 ? (
         <ul className={screens.alertStrip} aria-label="Recent alerts">
           {shown.map((event) => (

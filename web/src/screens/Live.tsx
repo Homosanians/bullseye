@@ -1000,6 +1000,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   // keeps its own layout. Above the block nothing but the cameras: "System status" is in the
   // header's "⋯" and opens in a sheet, and the "Cameras N" heading is read out, not shown.
   const phoneBlock = phoneGrid && devices.length > 0 && !wallOn;
+  // "System status" is in the header's "⋯" on every phone held upright, and opens in a sheet
+  // (the row of its own took the room of the cameras).
+  const statusInMenu = layout.alerts && !stagedMode && devices.length > 0 && !wallOn;
   const [statusSheet, setStatusSheet] = useState(false);
   const closeStatusSheet = useCallback(() => {
     setStatusSheet(false);
@@ -1192,7 +1195,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       {!stagedMode && (
         <SystemCards
           devices={devices}
-          sheet={phoneBlock ? { open: statusSheet, onClose: closeStatusSheet } : undefined}
+          sheet={statusInMenu ? { open: statusSheet, onClose: closeStatusSheet } : undefined}
         />
       )}
       {canPlay && !stagedMode && devices.length > 0 && (
@@ -1274,7 +1277,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           // before the focus is put on it.
           <LiveHeader
             enterButton={enterButton}
-            {...(phoneBlock ? { systemStatus: openStatusSheet } : {})}
+            {...(statusInMenu ? { systemStatus: openStatusSheet } : {})}
             fullscreen={
               stagedMode
                 ? null
