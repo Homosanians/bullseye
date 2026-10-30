@@ -246,9 +246,9 @@ public sealed record StreamDescription(
             return new AudioTrackDescription("OPUS", map.PayloadNumber, OpusDepacketizer.SampleRate, control, string.Empty) { Channels = opusChannels };
         }
 
-        if (map?.EncodingName is { } encodingName && G726Depacketizer.BitsPerSample(encodingName) is > 0 and int bits)
+        if (map?.EncodingName is { } encodingName && G726Names.Parse(encodingName) is > 0 and int bits)
         {
-            return new AudioTrackDescription("G726-" + (bits * 8).ToString(CultureInfo.InvariantCulture), map.PayloadNumber, G726Depacketizer.SampleRate, control, string.Empty);
+            return new AudioTrackDescription(G726Names.Of(bits), map.PayloadNumber, G726Depacketizer.SampleRate, control, string.Empty);
         }
 
         string name = map?.EncodingName is { Length: > 0 } encoding ? encoding : StaticPayloadName(media.PayloadType);

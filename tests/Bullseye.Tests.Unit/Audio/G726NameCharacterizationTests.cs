@@ -81,9 +81,9 @@ public class G726NameCharacterizationTests
         Assert.Equal(name, Mp4ReadBackName(name));
     }
 
-    private static int TranscoderBits(string name) => AudioCodecs.G726Bits(name);
+    private static int TranscoderBits(string name) => G726Names.Bits(name);
 
-    private static int RtspBits(string name) => G726Depacketizer.BitsPerSample(name);
+    private static int RtspBits(string name) => G726Names.Parse(name);
 
     /// <summary>Whether the track takes the name, and the code-word size it writes and reads back.</summary>
     private static int Mp4Bits(string name)

@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace Bullseye.Media.Ingest.Rtsp;
 
 /// <summary>
@@ -12,20 +10,6 @@ public static class G726Depacketizer
 {
     /// <summary>The sample rate and RTP clock rate of G.726.</summary>
     public const int SampleRate = 8000;
-
-    /// <summary>The bits per code word of a codec name (<c>G726-32</c> is 4); 0 for any other name.</summary>
-    public static int BitsPerSample(string codec)
-    {
-        ArgumentNullException.ThrowIfNull(codec);
-        const string Prefix = "G726-";
-        if (!codec.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase)
-            || !int.TryParse(codec.AsSpan(Prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int kilobits))
-        {
-            return 0;
-        }
-
-        return kilobits is 16 or 24 or 32 or 40 ? kilobits / 8 : 0;
-    }
 
     /// <summary>
     /// Returns the code words a payload holds, or null when it holds none or is not a whole number of them: at

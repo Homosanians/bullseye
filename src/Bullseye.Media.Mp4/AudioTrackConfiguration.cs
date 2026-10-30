@@ -35,12 +35,9 @@ public sealed record AudioTrackConfiguration(AudioFormat Format)
     public string CodecString { get; } = CodecStringOf(Format);
 
     /// <summary>The bits per G.726 code word (2 to 5), or 0 for any other codec.</summary>
-    internal int G726Bits => G726BitsOf(Format.Codec);
+    internal int G726Bits => G726Names.Bits(Format.Codec);
 
     internal uint Timescale => (uint)Format.SampleRate;
-
-    /// <summary>The codec name of the G.726 rate whose code words have <paramref name="bits"/> bits.</summary>
-    internal static string G726Codec(int bits) => "G726-" + (bits * 8).ToString(CultureInfo.InvariantCulture);
 
     /// <summary>The audio sample entry, with its codec box.</summary>
     internal void WriteSampleEntry(BoxWriter w)
@@ -203,7 +200,7 @@ public sealed record AudioTrackConfiguration(AudioFormat Format)
                 break;
         }
 
-        int bits = G726BitsOf(format.Codec);
+        int bits = G726Names.Bits(format.Codec);
         if (bits == 0)
         {
             throw new ArgumentException($"No sample entry is known for the audio codec '{format.Codec}'.", nameof(format));
@@ -213,15 +210,6 @@ public sealed record AudioTrackConfiguration(AudioFormat Format)
             ? format
             : throw new ArgumentException("G.726 is 8,000 Hz mono.", nameof(format));
     }
-
-    internal static int G726BitsOf(string codec) => codec switch
-    {
-        "G726-16" => 2,
-        "G726-24" => 3,
-        "G726-32" => 4,
-        "G726-40" => 5,
-        _ => 0,
-    };
 
     private static string CodecStringOf(AudioFormat format) => format.Codec switch
     {

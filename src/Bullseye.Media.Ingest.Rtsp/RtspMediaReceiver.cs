@@ -198,7 +198,7 @@ public sealed class RtspMediaReceiver : IDisposable
         if (Audio is { } audio)
         {
             _aac = audio.Codec == "AAC" ? new AacDepacketizer() : null;
-            _g726Bits = G726Depacketizer.BitsPerSample(audio.Codec);
+            _g726Bits = G726Names.Parse(audio.Codec);
             _audioTimeline = _timelines.Audio(audio.ClockRate);
             byte[] configuration = audio.Codec == "OPUS" ? OpusDepacketizer.Head(audio.Channels) : Convert.FromHexString(audio.AacConfiguration);
             audioTrack = new RtspAudioTrack(audio.Codec, audio.ClockRate, configuration) { Channels = audio.Channels };

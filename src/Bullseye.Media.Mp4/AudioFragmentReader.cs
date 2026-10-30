@@ -81,7 +81,7 @@ public static class AudioFragmentReader
 
     private static IEnumerable<(long Offset, IReadOnlyList<AudioUnit> Units)> Fragments(Stream stream, Track track, long origin)
     {
-        int bits = AudioTrackConfiguration.G726BitsOf(track.Format.Codec);
+        int bits = G726Names.Bits(track.Format.Codec);
         long? previousEnd = null;
         foreach (TopLevelBox box in TopLevelBoxes.Walk(stream))
         {
@@ -248,7 +248,7 @@ public static class AudioFragmentReader
             "fLaC" => new AudioFormat("FLAC", rate, channels, Child(boxes, "dfLa", whole: true)[12..].ToArray()), // The parked FLAC fallback of live audio.
             "alaw" => new AudioFormat("PCMA", rate, channels, ReadOnlyMemory<byte>.Empty),
             "ulaw" => new AudioFormat("PCMU", rate, channels, ReadOnlyMemory<byte>.Empty),
-            AudioTrackConfiguration.G726SampleEntry => new AudioFormat(AudioTrackConfiguration.G726Codec(sampleSize), rate, channels, ReadOnlyMemory<byte>.Empty),
+            AudioTrackConfiguration.G726SampleEntry => new AudioFormat(G726Names.Of(sampleSize), rate, channels, ReadOnlyMemory<byte>.Empty),
             _ => throw new InvalidDataException($"The audio sample entry '{type}' is not one this reader knows."),
         };
         return new Track(id, format, 0, 0);
