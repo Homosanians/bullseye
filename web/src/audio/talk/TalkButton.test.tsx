@@ -85,7 +85,9 @@ test('holding the button opens the talk socket and sends 640 byte frames', async
     autoGainControl: true,
   });
   // Held, it shows so, with the level meter.
-  expect(button).toHaveAttribute('aria-pressed', 'true');
+  expect(button).toHaveAttribute('data-held');
+  expect(button).toHaveAccessibleDescription('Talking');
+  expect(button).not.toHaveAttribute('aria-pressed');
   expect(button.querySelector('[data-meter]')).not.toBeNull();
 });
 
@@ -101,7 +103,7 @@ test('releasing the button stops every microphone track', async () => {
   expect(opened.closedWith).toBe(1000);
   expect(mic.contexts.every((context) => context.state === 'closed')).toBe(true);
   expect(onTalking).toHaveBeenLastCalledWith(false);
-  expect(button).toHaveAttribute('aria-pressed', 'false');
+  expect(button).not.toHaveAttribute('data-held');
   expect(button.querySelector('[data-meter]')).toBeNull();
   // Nothing more is sent after the release.
   const sent = opened.sent.length;
@@ -109,6 +111,25 @@ test('releasing the button stops every microphone track', async () => {
     mic.speak();
   });
   expect(opened.sent).toHaveLength(sent);
+});
+
+test('the worklet reaches the speakers with one silent output, and the release takes it off', async () => {
+  const mic = installFakeMicrophone();
+  const { button, socket } = renderButton();
+  await hold(button, socket);
+
+  // Connected to the destination, or WebKit may never run it and no frame would go out.
+  const node = mic.nodes[0];
+  const context = mic.contexts[0];
+  if (!node || !context) throw new Error('no audio graph');
+  expect(node.options).toMatchObject({ numberOfOutputs: 1, outputChannelCount: [1] });
+  expect(node.connect).toHaveBeenCalledWith(context.destination);
+  expect(node.disconnect).not.toHaveBeenCalled();
+
+  fireEvent.pointerUp(button, { pointerId: 1, pointerType: 'mouse' });
+
+  expect(node.disconnect).toHaveBeenCalled();
+  expect(context.state).toBe('closed');
 });
 
 test('losing focus mid-talk ends the talk', async () => {
@@ -182,7 +203,7 @@ test('a refused microphone says so in words', async () => {
   expect(button).toHaveAttribute('title', MIC_REFUSED);
   expect(button).toHaveAccessibleDescription(MIC_REFUSED);
   expect(announce).toHaveBeenCalledWith(MIC_REFUSED);
-  expect(button).toHaveAttribute('aria-pressed', 'false');
+  expect(button).not.toHaveAttribute('data-held');
   expect(sockets).toEqual([]);
 });
 
@@ -215,7 +236,7 @@ test.each([
   expect(button).toHaveAttribute('title', words);
   expect(announce).toHaveBeenCalledWith(words);
   for (const track of mic.tracks) expect(track.stop).toHaveBeenCalled();
-  expect(button).toHaveAttribute('aria-pressed', 'false');
+  expect(button).not.toHaveAttribute('data-held');
 });
 
 test('a talk the box ends without words leaves no message, and the next press clears one', async () => {
@@ -238,6 +259,6 @@ test('a talk the box ends without words leaves no message, and the next press cl
     second.open();
     second.serverCloses(1007);
   });
-  expect(button).toHaveAttribute('aria-pressed', 'false');
+  expect(button).not.toHaveAttribute('data-held');
   expect(button).toHaveAttribute('title', 'Hold to talk');
 });

@@ -29,6 +29,8 @@ export const MIC_INSECURE = "Talking needs the box's secure address.";
 export const TALK_BUSY = 'Someone else is talking on this camera.';
 export const TALK_UNSUPPORTED = 'This camera cannot play your voice.';
 export const TALK_SPEAKER_LOST = 'The camera stopped taking your voice.';
+/** The held button's description. */
+export const TALKING = 'Talking';
 
 /**
  * The words for a talk that ended by itself; null for an end that has none (a bad frame, 1007,
@@ -146,16 +148,19 @@ export function TalkButton({ deviceId, announce, onTalking }: TalkButtonProps) {
     end();
   };
 
+  // Not a toggle (no aria-pressed): its name stays "Hold to talk", and while held its description
+  // says "Talking"; otherwise why the last talk ended, if it ended by itself.
+  const described = held ? TALKING : message;
+
   return (
     <span className={styles.talk} data-slot="talk">
       <button
         type="button"
         className={styles.button}
         aria-label="Hold to talk"
-        aria-pressed={held}
         data-held={held ? '' : undefined}
         title={message ?? 'Hold to talk'}
-        aria-describedby={message === null ? undefined : reasonId}
+        aria-describedby={described === null ? undefined : reasonId}
         onPointerDown={onPointerDown}
         onPointerUp={end}
         onPointerCancel={end}
@@ -176,9 +181,9 @@ export function TalkButton({ deviceId, announce, onTalking }: TalkButtonProps) {
             style={{ '--level': Math.min(1, level * 5) } as CSSProperties}
           />
         )}
-        {message !== null && (
+        {described !== null && (
           <span id={reasonId} className="sr-only">
-            {message}
+            {described}
           </span>
         )}
       </button>

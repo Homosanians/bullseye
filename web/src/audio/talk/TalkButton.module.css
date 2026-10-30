@@ -1,7 +1,7 @@
 /*
- * "Hold to talk" (Task 19): an icon button of the bar like the speaker beside it, a
- * --size-control square (44 px on a touch screen) with its --size-icon glyph centred. Held, it is
- * filled in the accent with the level meter along its foot.
+ * "Hold to talk" (Task 19): an icon button of the bar, the bar's own `.stageButton` (a
+ * --size-control square, 44 px on a touch screen, its --size-icon glyph centred, its hover and
+ * focus ring). Held, it is filled in the accent with the level meter along its foot.
  */
 .talk {
   position: relative;
@@ -10,20 +10,9 @@
 }
 
 .button {
+  composes: stageButton from '../../screens/screens.module.css';
   position: relative;
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: var(--size-control);
-  height: var(--size-control);
-  padding: 0;
   overflow: hidden;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
   /* Held by a finger: no scroll, no text selection, no long-press menu to take the press away. */
   touch-action: none;
   user-select: none;
@@ -31,18 +20,10 @@
   -webkit-touch-callout: none;
 }
 
-.button:hover:not([data-held]) {
-  background: var(--color-surface-inverse-soft);
-}
-
-.button[data-held] {
+.button[data-held],
+.button[data-held]:hover {
   background: var(--color-accent-fill);
   color: var(--color-text-on-accent);
-}
-
-.button:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: -2px;
 }
 
 /* The level meter: a --size-slider-track bar along the held button's foot, as long as the voice is loud. */

@@ -93,9 +93,12 @@ export const startMicrophone: StartMicrophone = ({ onFrame, onLevel }) => {
       return;
     }
     source = audio.createMediaStreamSource(stream);
+    // One output, connected to the speakers and silent (the worklet writes zeros): a node that
+    // reaches no destination may never be run (WebKit), and then no frame would go out.
     node = new AudioWorkletNode(audio, 'bullseye-talk', {
       numberOfInputs: 1,
-      numberOfOutputs: 0,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
       channelCount: 1,
       channelCountMode: 'explicit',
       channelInterpretation: 'speakers',
@@ -106,6 +109,7 @@ export const startMicrophone: StartMicrophone = ({ onFrame, onLevel }) => {
       onLevel(event.data.level);
     };
     source.connect(node);
+    node.connect(audio.destination);
   })();
   // A failure after the microphone was had (the worklet would not load) stops it too.
   ready.catch(() => {

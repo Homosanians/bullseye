@@ -9,6 +9,8 @@ import { startMicrophone } from './micCapture';
 
 export class FakeTalkSocket implements TalkSocketLike {
   binaryType = '';
+  /** What the test says is still waiting to go out. */
+  bufferedAmount = 0;
   onopen: (() => void) | null = null;
   onclose: ((event: { code: number }) => void) | null = null;
   onerror: (() => void) | null = null;
@@ -48,8 +50,13 @@ export function installFakeMicrophone(options: { refuse?: string; hold?: boolean
     { kind: 'audio', stop: vi.fn() },
     { kind: 'audio', stop: vi.fn() },
   ];
-  const nodes: { port: { onmessage: ((event: { data: unknown }) => void) | null } }[] = [];
-  const contexts: { state: string }[] = [];
+  const nodes: {
+    port: { onmessage: ((event: { data: unknown }) => void) | null };
+    options: unknown;
+    connect: ReturnType<typeof vi.fn>;
+    disconnect: ReturnType<typeof vi.fn>;
+  }[] = [];
+  const contexts: { state: string; destination: object }[] = [];
   let answer: () => void = () => undefined;
   const getUserMedia = vi.fn<(constraints: MediaStreamConstraints) => Promise<unknown>>(
     () =>
@@ -70,6 +77,7 @@ export function installFakeMicrophone(options: { refuse?: string; hold?: boolean
 
   class Context {
     state = 'running';
+    destination = { speakers: true };
     audioWorklet = { addModule: vi.fn(() => Promise.resolve()) };
     constructor() {
       contexts.push(this);
@@ -87,8 +95,13 @@ export function installFakeMicrophone(options: { refuse?: string; hold?: boolean
   }
   class Node {
     port: { onmessage: ((event: { data: unknown }) => void) | null } = { onmessage: null };
+    connect = vi.fn();
     disconnect = vi.fn();
-    constructor() {
+    constructor(
+      readonly context: unknown,
+      readonly name: string,
+      readonly options: unknown,
+    ) {
       nodes.push(this);
     }
   }
@@ -98,6 +111,7 @@ export function installFakeMicrophone(options: { refuse?: string; hold?: boolean
   return {
     tracks,
     contexts,
+    nodes,
     getUserMedia,
     answer: () => {
       answer();

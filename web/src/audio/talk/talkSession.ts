@@ -5,6 +5,8 @@ import { startMicrophone, type StartMicrophone } from './micCapture';
 /** The talk socket as the session uses it: the browser's `WebSocket`, or a test's fake. */
 export interface TalkSocketLike {
   binaryType: string;
+  /** Bytes sent but not yet on the wire. */
+  readonly bufferedAmount: number;
   onopen: (() => void) | null;
   onclose: ((event: { code: number }) => void) | null;
   onerror: (() => void) | null;
@@ -31,9 +33,17 @@ export const TALK_CLOSE_SPEAKER_LOST = 4010;
 /** How a talk ended without being let go: the microphone failed, or the box closed the socket. */
 export type TalkEnd = { kind: 'mic'; error: unknown } | { kind: 'closed'; code: number };
 
+/**
+ * The most the socket may hold unsent before a new frame is dropped: 8 frames (160 ms). A slow
+ * link then loses voice rather than falling ever further behind, as the box drops its oldest.
+ */
+export const TALK_BACKLOG_BYTES = 8 * FRAME_BYTES;
+
 export interface TalkSession {
   /** Ends the talk: every microphone track stopped, the socket closed. Safe twice. */
   stop: () => void;
+  /** How many frames were dropped because the socket was behind (for the debug window). */
+  dropped: () => number;
 }
 
 /**
@@ -50,10 +60,15 @@ export function startTalk(
   let over = false;
   let socket: TalkSocketLike | null = null;
   let open = false;
+  let dropped = 0;
 
   const mic = deps.startMicrophone({
     onFrame: (frame) => {
       if (over || !open || !socket || frame.byteLength !== FRAME_BYTES) return;
+      if (socket.bufferedAmount > TALK_BACKLOG_BYTES) {
+        dropped += 1;
+        return;
+      }
       socket.send(frame);
     },
     onLevel: (level) => {
@@ -101,5 +116,6 @@ export function startTalk(
     stop: () => {
       finish(null);
     },
+    dropped: () => dropped,
   };
 }

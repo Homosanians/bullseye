@@ -183,10 +183,10 @@ test("holding to talk with the browser's microphone plays the voice on the camer
 
   await talk.hover();
   await page.mouse.down();
-  await expect(talk).toHaveAttribute('aria-pressed', 'true');
+  await expect(talk).toHaveAttribute('data-held', '');
   await page.waitForTimeout(HOLD_MS);
   await page.mouse.up();
-  await expect(talk).toHaveAttribute('aria-pressed', 'false');
+  await expect(talk).not.toHaveAttribute('data-held');
 
   expect(sockets.filter((url) => url.endsWith('/talk'))).toHaveLength(1);
   // No message: the talk ended at the release, not by itself.

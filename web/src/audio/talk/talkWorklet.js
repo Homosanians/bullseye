@@ -88,11 +88,16 @@ if (typeof registerProcessor === 'function') {
       });
     }
 
-    /** @param {Float32Array[][]} inputs */
-    process(inputs) {
+    /**
+     * @param {Float32Array[][]} inputs
+     * @param {Float32Array[][]} outputs
+     */
+    process(inputs, outputs) {
       // The node takes one channel (micCapture.ts): the browser mixes the microphone down to it.
       const channel = inputs[0]?.[0];
       if (channel) this.push(channel);
+      // Its one output reaches the speakers only so that the browser runs it: silence, always.
+      for (const output of outputs) for (const out of output) out.fill(0);
       return true;
     }
   }
