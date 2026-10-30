@@ -10,8 +10,8 @@ import { expect, test, type Page } from '@playwright/test';
  * - AAC: cam2 (8582, H.265 with AAC) where this browser plays H.265; else cam1 (8581) with its
  *   main stream's audio encoder set to AAC, which CameraSim serves as cam1/main-aac (H.264 with
  *   AAC). The test says which it used.
- * - G.711 A-law: cam1 again on 8899 (the "moved" camera). Chromium plays no G.711 and the box has
- *   no transcoder yet (Task 8): its speaker is there, disabled, "Sound unavailable in this browser".
+ * - G.711 A-law: cam1 again on 8899 (the "moved" camera). Chromium plays no G.711: the box
+ *   transcodes it to Opus (Task 8), and the sound decodes as Opus.
  * - No audio input: 8583 ("secure", cam1's sub stream, which carries no audio).
  *
  * Not run in the mocked e2e: the mocked box sends no sound. Playback with sound plays the box's
@@ -105,10 +105,14 @@ interface StreamAudio {
 function cameraAudio(
   page: Page,
   id: string,
-): Promise<{ hasInput: boolean; streams: StreamAudio[] }> {
+): Promise<{ hasInput: boolean; streams: StreamAudio[]; transcodeTarget: string | null }> {
   return page.evaluate(async (camera) => {
     const answer = await fetch(`api/v1/devices/${camera}/audio`);
-    return (await answer.json()) as { hasInput: boolean; streams: StreamAudio[] };
+    return (await answer.json()) as {
+      hasInput: boolean;
+      streams: StreamAudio[];
+      transcodeTarget: string | null;
+    };
   }, id);
 }
 
@@ -407,14 +411,38 @@ test('a camera without audio has no speaker', async ({ page }) => {
   await expect(page.getByRole('button', { name: /^Turn sound/ })).toHaveCount(0);
 });
 
-test('a camera whose sound this browser cannot play has its speaker, disabled, saying so', async ({
+test('a g.711 camera this browser cannot play is heard through the opus transcode', async ({
   page,
 }) => {
+  const sockets: string[] = [];
+  page.on('websocket', (socket) => sockets.push(socket.url()));
   await signIn(page);
+  expect((await cameraAudio(page, cameras.pcma)).transcodeTarget).toBe('opus');
   await page.goto(`./#/live/${cameras.pcma}`);
   const bar = page.getByRole('toolbar', { name: /^Controls of / });
   const speaker = bar.getByRole('button', { name: 'Turn sound on' });
-  await expect(speaker).toBeVisible({ timeout: 30_000 });
-  await expect(speaker).toBeDisabled();
-  await expect(speaker).toHaveAttribute('title', 'Sound unavailable in this browser');
+  await expect(speaker).toBeEnabled({ timeout: 30_000 });
+  await expect(page.locator('figure[data-mode][data-state="playing"]')).toHaveCount(1, {
+    timeout: 30_000,
+  });
+
+  await speaker.click();
+
+  await expect(bar.getByRole('button', { name: 'Turn sound off' })).toBeVisible();
+  await expect
+    .poll(
+      () => sockets.filter((url) => url.includes('/audio') && url.includes('codec=opus')).length,
+      {
+        message: 'the audio socket asks for opus',
+      },
+    )
+    .toBeGreaterThan(0);
+  await expect
+    .poll(async () => (await sample(page))?.audioBytes ?? 0, {
+      timeout: 20_000,
+      message: 'the browser decodes the transcoded sound',
+    })
+    .toBeGreaterThan(0);
+  const { before, after } = await expectPlaying(page);
+  expect(after?.audioBytes ?? 0).toBeGreaterThan(before?.audioBytes ?? 0);
 });

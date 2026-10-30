@@ -112,6 +112,25 @@ public sealed class RecordingViewsRelayTests
     }
 
     [Fact]
+    public async Task A_silent_view_says_so_in_its_audio_header_through_the_relay()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        host.Media.Segment = (_, _, _, _) =>
+        {
+            HttpResponseMessage answer = Answer(HttpStatusCode.OK, [1], fragments: "3");
+            answer.Headers.TryAddWithoutValidation("Bullseye-Audio", "silent");
+            return answer;
+        };
+
+        using HttpResponseMessage silent = await host.Client.GetAsync(Recording + "?tracks=all&audio=aac@16000/1");
+        host.Media.Segment = (_, _, _, _) => Answer(HttpStatusCode.OK, [1], fragments: "3");
+        using HttpResponseMessage heard = await host.Client.GetAsync(Recording + "?tracks=all&audio=aac@16000/1");
+
+        Assert.Equal("silent", silent.Headers.GetValues("Bullseye-Audio").Single());
+        Assert.False(heard.Headers.Contains("Bullseye-Audio"));
+    }
+
+    [Fact]
     public async Task A_format_the_media_core_cannot_make_is_415_with_its_own_problem_type()
     {
         await using ControlHostFixture host = await HostAsync();

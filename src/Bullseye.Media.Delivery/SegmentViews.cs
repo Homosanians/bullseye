@@ -104,7 +104,7 @@ public static class SegmentViews
     /// cannot produce is known before an answer starts.
     /// <list type="bullet">
     /// <item>A segment whose audio is there: its audio fragments as they are, when <paramref name="pipeFor"/> gives a pipe
-    /// that passes the segment's format through. A pipe that changes it is a transcode, which Task 8 adds.</item>
+    /// that passes the segment's format through; or each audio fragment transcoded in its place, under its number, when the pipe changes the format (Task 8).</item>
     /// <item>A segment without audio, or whose audio has expired: after each video fragment, a fragment of silence over the
     /// same span, in <paramref name="wanted"/> (an AAC format without a configuration is given AAC-LC's). The silent frames
     /// lie on a grid of whole frames from the segment's start, so the track is the same whichever fragment a response starts
@@ -121,7 +121,7 @@ public static class SegmentViews
     /// fragments of the file count alike; free boxes do not), and no init.
     /// </param>
     /// <param name="audioExpired">The index says the segment's audio was expired in place (D18): it is treated as absent.</param>
-    /// <exception cref="NotSupportedException">The view cannot be made in <paramref name="wanted"/> without an encoder.</exception>
+    /// <exception cref="NotSupportedException">No silent track can be made in <paramref name="wanted"/>.</exception>
     /// <exception cref="InvalidDataException">The segment's boxes cannot be walked, or it has no init yet.</exception>
     public static BothTracksView BothTracks(Stream segment, AudioFormat wanted, Func<AudioFormat, IAudioPipe?> pipeFor, int? after, bool audioExpired)
     {
@@ -134,18 +134,43 @@ public static class SegmentViews
         int start = Math.Min(after ?? 0, fragments.Count);
         int total = Math.Max(after ?? 0, fragments.Count);
 
-        if (MuxedInitSegment.HasAudio(init) && !audioExpired)
+        segment.Position = 0;
+        if (MuxedInitSegment.HasAudio(init) && !audioExpired && pipeFor(AudioFragmentReader.Read(segment, default).Format) is { } pipe)
         {
             segment.Position = 0;
             AudioFormat source = AudioFragmentReader.Read(segment, default).Format;
-            IAudioPipe pipe = pipeFor(source) ?? throw new NotSupportedException($"The segment's {source.Codec} audio cannot be delivered as {wanted.Codec}.");
-            if (!SameFormat(pipe.Output, source))
+            if (SameFormat(pipe.Output, source))
             {
-                throw new NotSupportedException("A transcode of recorded audio is not served yet.");
+                return new BothTracksView(segment, after is null ? init : null, fragments.GetRange(start, fragments.Count - start), silence: null, total);
             }
 
-            return new BothTracksView(segment, after is null ? init : null, fragments.GetRange(start, fragments.Count - start), silence: null, total);
+            AudioTrackConfiguration transcoded;
+            try
+            {
+                transcoded = new AudioTrackConfiguration(pipe.Output);
+            }
+            catch (ArgumentException error)
+            {
+                throw new NotSupportedException($"No audio track can be written as {pipe.Output.Codec}.", error);
+            }
+
+            // Each audio fragment of the file is replaced by one of the transcoded audio, in its place and under its number.
+            segment.Position = 0;
+            Dictionary<long, IReadOnlyList<AudioUnit>> units = AudioFragmentReader.ReadByFragment(segment, new MediaTime(0)).Fragments
+                .ToDictionary(fragment => fragment.Offset, fragment => fragment.Units);
+            var ordinals = new Dictionary<long, int>(fragments.Count);
+            for (int i = 0; i < fragments.Count; i++)
+            {
+                ordinals[fragments[i].Offset] = i + 1;
+            }
+
+            var transcodePlan = new TranscodePlan(transcoded, pipe, units, ordinals);
+            byte[]? withTranscode = after is null ? MuxedInitSegment.WithAudio(init, transcoded) : null;
+            return new BothTracksView(segment, withTranscode, fragments.GetRange(start, fragments.Count - start), silence: null, total, transcodePlan);
         }
+
+        // No audio, expired audio, or audio that cannot be brought to the run's format (an older G.711 segment in an AAC run):
+        // a silent track in the run's format, so the picture plays on (the picture is never lost over sound).
 
         AudioFormat silent = wanted.Codec == AudioCodecs.Aac && wanted.Configuration.IsEmpty
             ? wanted with { Configuration = AudioTrackConfiguration.AacLowComplexity(wanted.SampleRate, wanted.Channels) }
@@ -194,7 +219,7 @@ public static class SegmentViews
         }
 
         byte[]? head = after is null ? MuxedInitSegment.WithAudio(init, configuration) : null;
-        return new BothTracksView(segment, head, fragments.GetRange(start, fragments.Count - start), plan, total);
+        return new BothTracksView(segment, head, fragments.GetRange(start, fragments.Count - start), plan, total) { Silent = true };
     }
 
     /// <summary>The same codec (without regard to case), rate and channel count.</summary>
@@ -221,6 +246,12 @@ public static class SegmentViews
         IReadOnlyList<AudioUnit> units = pipe.Silence(new MediaTime(0), new MediaTime(ticks));
         return units.Count > 0 && units[0].Samples == frame ? units[0].Data : ReadOnlyMemory<byte>.Empty;
     }
+
+    /// <summary>
+    /// The transcoded track of a both-tracks view (Task 8): its format, the pipe the segment's audio goes through, the
+    /// units of each audio fragment and the place of each fragment in the file (1 for the first), by the moof's offset.
+    /// </summary>
+    internal sealed record TranscodePlan(AudioTrackConfiguration Configuration, IAudioPipe Pipe, Dictionary<long, IReadOnlyList<AudioUnit>> Units, Dictionary<long, int> Ordinals);
 
     /// <summary>The silent track of a both-tracks view: its format, one silent frame, and each video fragment's span (90 kHz) by the moof's offset.</summary>
     internal sealed record SilencePlan(AudioTrackConfiguration Configuration, int FrameSamples, ReadOnlyMemory<byte> Frame, Dictionary<long, (long From, long To, int Ordinal)> Spans)
@@ -264,9 +295,11 @@ public sealed class BothTracksView
     private readonly byte[]? _init;
     private readonly IReadOnlyList<TopLevelBox> _fragments;
     private readonly SegmentViews.SilencePlan? _silence;
+    private readonly SegmentViews.TranscodePlan? _transcode;
 
-    internal BothTracksView(Stream segment, byte[]? init, IReadOnlyList<TopLevelBox> fragments, SegmentViews.SilencePlan? silence, int total)
+    internal BothTracksView(Stream segment, byte[]? init, IReadOnlyList<TopLevelBox> fragments, SegmentViews.SilencePlan? silence, int total, SegmentViews.TranscodePlan? transcode = null)
     {
+        _transcode = transcode;
         _segment = segment;
         _init = init;
         _fragments = fragments;
@@ -277,15 +310,32 @@ public sealed class BothTracksView
     /// <summary>The running count of the file's top-level fragments the client has once it has this response: the <c>after</c> of its next request.</summary>
     public int Fragments { get; }
 
+    /// <summary>The audio of this view is silence: the segment has none, it expired, or it cannot be brought to the asked format.</summary>
+    public bool Silent { get; init; }
+
     /// <summary>How many of the file's fragments this response holds.</summary>
     public int Served => _fragments.Count;
 
-    /// <summary>The view's bytes in pieces: the init (unless <c>after</c> was given), then each fragment, and its silence when there is one.</summary>
+    /// <summary>
+    /// The view's bytes in pieces: the init (unless <c>after</c> was given), then each fragment, and its silence when there
+    /// is one; a transcoded view has each audio fragment in its place transcoded, and the samples its encoder still holds at
+    /// the end padded out into the last one.
+    /// </summary>
     public async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadAsync([EnumeratorCancellation] CancellationToken cancellationToken)
     {
         if (_init is not null)
         {
             yield return _init;
+        }
+
+        if (_transcode is not null)
+        {
+            await foreach (ReadOnlyMemory<byte> piece in ReadTranscodedAsync(_transcode, cancellationToken).ConfigureAwait(false))
+            {
+                yield return piece;
+            }
+
+            yield break;
         }
 
         // A silent fragment is numbered after the video fragment it follows, so a response that starts later numbers it the same.
@@ -323,6 +373,63 @@ public sealed class BothTracksView
                     yield return writer.WriteFragment(units);
                 }
             }
+        }
+    }
+
+    private async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadTranscodedAsync(SegmentViews.TranscodePlan plan, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        // Each transcoded fragment takes the number of the fragment it replaces, so a response that starts later numbers it the same.
+        uint sequence = 0;
+        var writer = new AudioFragmentWriter(plan.Configuration, MuxedInitSegment.AudioTrackId, () => sequence, new MediaTime(0));
+        long lastAudio = _fragments.LastOrDefault(fragment => fragment.TrackId == MuxedInitSegment.AudioTrackId).Offset;
+        byte[] buffer = new byte[CopyBufferBytes];
+        try
+        {
+            foreach (TopLevelBox fragment in _fragments)
+            {
+                if (fragment.TrackId == MuxedInitSegment.AudioTrackId)
+                {
+                    var units = new List<AudioUnit>();
+                    if (plan.Units.TryGetValue(fragment.Offset, out IReadOnlyList<AudioUnit>? camera))
+                    {
+                        foreach (AudioUnit unit in camera)
+                        {
+                            units.AddRange(plan.Pipe.Push(unit));
+                        }
+                    }
+
+                    if (fragment.Offset == lastAudio && plan.Pipe is TranscodingPipe transcoding)
+                    {
+                        units.AddRange(transcoding.Flush());
+                    }
+
+                    if (units.Count > 0)
+                    {
+                        sequence = (uint)plan.Ordinals[fragment.Offset];
+                        yield return writer.WriteFragment(units);
+                    }
+
+                    continue;
+                }
+
+                _segment.Position = fragment.Offset;
+                long left = fragment.Size;
+                while (left > 0)
+                {
+                    int read = await _segment.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, left)), cancellationToken).ConfigureAwait(false);
+                    if (read == 0)
+                    {
+                        throw new EndOfStreamException("The segment is shorter than its fragments.");
+                    }
+
+                    yield return buffer.AsMemory(0, read);
+                    left -= read;
+                }
+            }
+        }
+        finally
+        {
+            (plan.Pipe as IDisposable)?.Dispose();
         }
     }
 }

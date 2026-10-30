@@ -13,6 +13,12 @@
  * fails, the first is kept; it never falls back to clicks a second time. Each measurement refused is told to the box with the next
  * `step` or `end`, as a code from a fixed list, for its log.
  *
+ * The guide opens on a choice of method: Automatic is the above; By hand measures each axis by
+ * two clicks on one thing, then offers the fine measurement from the picture, which the person may skip. Nothing is sent to the box
+ * until a method is chosen: opening the guide holds no camera, and a click of the picture meanwhile goes nowhere (no session).
+ * The result offers to calibrate again: the session is ended (the camera goes back) and the guide shows the choice once more; the
+ * next start waits for that end.
+ *
  * The session is the box's: whatever way it ends here (Done, Cancel, the view closing or changing camera), `end` is sent, which
  * puts the camera back where it started and lets go of it.
  */
@@ -86,7 +92,12 @@ export interface PicturePoint {
   y: number;
 }
 
+/** How the turns are measured: from the picture (clicks as the fallback), or by the person's clicks. */
+export type CalibrationMethod = 'auto' | 'hand';
+
 export type CalibrationPhase =
+  /** The guide is open on the choice of method; nothing is sent to the box yet. */
+  | { kind: 'choose' }
   /** Asking the box to start. */
   | { kind: 'starting' }
   /** Ready to turn the camera and measure the turn from the picture. */
@@ -102,6 +113,8 @@ export type CalibrationPhase =
   | { kind: 'mark'; axis: PtzCalibrationAxis; at: PicturePoint | null }
   /** By hand: the camera turned, and the person clicks the thing at `at` again where it is now. */
   | { kind: 'find'; axis: PtzCalibrationAxis; at: PicturePoint }
+  /** By hand: the clicks stored `share`; the fine measurement from the picture is offered, or skipped. */
+  | { kind: 'offer'; axis: PtzCalibrationAxis; share: number }
   /** Both shares are measured and stored. */
   | { kind: 'done'; pan: number; tilt: number }
   /**
@@ -124,6 +137,18 @@ export interface PtzCalibration {
   mark: PicturePoint | null;
   /** True while a click of the picture counts: it marks the thing to measure on, or finds it again. */
   picking: boolean;
+  /** Starts the session, measuring by `method`. */
+  choose: (method: CalibrationMethod) => void;
+  /** By hand: the fine measurement from the picture, on the offer. */
+  refine: () => void;
+  /** By hand: the clicks' share is kept, without the fine measurement. */
+  skip: () => void;
+  /** From the result: the session ends (the camera goes back) and the guide shows the choice again. */
+  again: () => void;
+  /** True on a step by hand the automatic method fell back to: the measurement from the picture can be tried again. */
+  canRetry: boolean;
+  /** From that step: measures the axis from the picture again (the camera is back at the start; earlier axes are kept). */
+  retry: () => void;
   /** Turns the camera for the axis being measured. */
   turn: () => void;
   /** Turns the camera half as far as the last time, from where it started. */
@@ -238,21 +263,21 @@ const wait = (ms: number) =>
   });
 
 /**
- * `enabled` is true while the camera is the large live picture; `requested` while the address asks for its calibration. It starts
- * once per request (the address drops it on `onStarted`); `onFinished` runs after Done (the capabilities are read again). The view
- * stopping being the large live picture ends the session, as closing does. `readFrame` reads the live picture now (null when it
- * can't be read).
+ * `enabled` is true while the camera is the large live picture; `requested` while the address asks for its calibration. The guide
+ * opens once per request, on the choice of method (the address drops the ask on `onOpened`), and the session starts on the choice;
+ * `onFinished` runs after Done (the capabilities are read again). The view stopping being the large live picture ends the session,
+ * as closing does. `readFrame` reads the live picture now (null when it can't be read).
  */
 export function usePtzCalibration(
   deviceId: string,
   enabled: boolean,
   requested: boolean,
   {
-    onStarted,
+    onOpened,
     onFinished,
     readFrame,
   }: {
-    onStarted?: () => void;
+    onOpened?: () => void;
     onFinished?: () => void;
     readFrame?: () => GrayFrame | null;
   } = {},
@@ -261,13 +286,17 @@ export function usePtzCalibration(
   const timing = useContext(CalibrationTimingContext);
   /** The camera the guide is open for; null when it is shut. Set in render when a request comes, so the guide holds from that render on. */
   const [openFor, setOpenFor] = useState<string | null>(null);
-  const [phase, setPhase] = useState<CalibrationPhase>({ kind: 'starting' });
+  const [phase, setPhase] = useState<CalibrationPhase>({ kind: 'choose' });
   const [message, setMessage] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [scale, setScale] = useState(1);
   /** Counts the starts asked for: the effect below sends each once (StrictMode runs effects twice). */
   const [starts, setStarts] = useState(0);
-  /** The camera and the request last seen: another camera shuts the guide; a new request opens it and asks for a start. */
+  /** The method chosen, for what the guide offers (the callbacks read `method`). */
+  const [chosen, setChosen] = useState<CalibrationMethod>('auto');
+  /** Counts the openings of the guide: the address drops its ask once for each. */
+  const [opens, setOpens] = useState(0);
+  /** The camera and the request last seen: another camera shuts the guide; a new request opens it on the choice. */
   const asked = enabled && requested;
   const [seen, setSeen] = useState({ camera: deviceId, asked: false });
   if (seen.camera !== deviceId || seen.asked !== asked) {
@@ -276,11 +305,11 @@ export function usePtzCalibration(
     if (otherCamera) setOpenFor(null);
     if (asked && (otherCamera || !seen.asked)) {
       setOpenFor(deviceId);
-      setPhase({ kind: 'starting' });
+      setPhase({ kind: 'choose' });
       setMessage(null);
       setScale(1);
-      setPending(true);
-      setStarts((count) => count + 1);
+      setPending(false);
+      setOpens((count) => count + 1);
     }
   }
   // Playback, or the camera no longer shown large: the guide shuts (the effect below ends the session).
@@ -306,32 +335,53 @@ export function usePtzCalibration(
   const waiting = useRef<PtzCalibrationRefused | null>(null);
   /** False once the view has gone: a start that answers after it is ended at once. */
   const alive = useRef(true);
-  const callbacks = useRef({ onStarted, onFinished, readFrame, timing });
+  /** The method chosen for this session: read by the callbacks, whichever render made them. */
+  const method = useRef<CalibrationMethod>('auto');
+  /** By hand: the picture of the turn just measured by clicks, for the fine measurement offered after it. */
+  const offered = useRef<GrayFrame | null>(null);
+  /** The end of the last session, sent by Calibrate again: the next start waits for it, so the camera is back first. */
+  const ending = useRef<Promise<unknown> | null>(null);
+  /** The last opening whose ask the address dropped. */
+  const dropped = useRef(0);
+  const callbacks = useRef({ onOpened, onFinished, readFrame, timing });
   useEffect(() => {
-    callbacks.current = { onStarted, onFinished, readFrame, timing };
+    callbacks.current = { onOpened, onFinished, readFrame, timing };
   });
+
+  // Each opening: the address drops its ask (a reload shows plain Live, with nothing held).
+  useEffect(() => {
+    if (opens === 0 || dropped.current === opens) return;
+    dropped.current = opens;
+    callbacks.current.onOpened?.();
+  }, [opens]);
 
   const settle = useCallback(() => {
     working.current = false;
     setPending(false);
   }, []);
 
-  const close = useCallback(() => {
+  /**
+   * Ends the session held here, if one is, with the refusal waiting to be told to the box: the camera goes back and is let go of.
+   * A failure has nobody left to tell (the box returns it when its lease runs out). Resolves once the box has answered.
+   */
+  const endSession = useCallback((): Promise<unknown> => {
     const open = session.current;
     session.current = null;
     attempt.current += 1;
+    if (open === null) return Promise.resolve();
+    const refused = waiting.current;
+    waiting.current = null;
+    return (
+      refused === null ? api.endPtzCalibration(open) : api.endPtzCalibration(open, refused)
+    ).catch(() => undefined);
+  }, [api]);
+
+  const close = useCallback(() => {
+    void endSession();
     settle();
     setOpenFor(null);
     setMessage(null);
-    if (open !== null) {
-      // The camera goes back and is let go of; a failure has nobody left to tell (the box returns it when its lease runs out).
-      const refused = waiting.current;
-      waiting.current = null;
-      (refused === null ? api.endPtzCalibration(open) : api.endPtzCalibration(open, refused)).catch(
-        () => undefined,
-      );
-    }
-  }, [api, settle]);
+  }, [endSession, settle]);
 
   // The view gone half-way: the camera goes back and is let go of.
   useEffect(() => {
@@ -366,26 +416,39 @@ export function usePtzCalibration(
     working.current = true;
     pan.current = null;
     waiting.current = null;
-    api.startPtzCalibration(camera).then(
-      () => {
-        if (!alive.current || attempt.current !== mine) {
-          // The view closed, moved to another camera or started again meanwhile: this one goes back and is let go of.
-          api.endPtzCalibration(camera).catch(() => undefined);
-          return;
-        }
-        session.current = camera;
-        settle();
-        setPhase({ kind: 'ready', axis: 'pan' });
-        callbacks.current.onStarted?.();
-      },
-      (error: unknown) => {
-        if (!alive.current || attempt.current !== mine) return;
-        settle();
-        setPhase({ kind: 'failed', restart: false });
-        setMessage(errorText(error));
-        callbacks.current.onStarted?.();
-      },
-    );
+    offered.current = null;
+    // After Calibrate again, the last session's end first: the box keeps the position a start finds as the one to go back to.
+    const before: Promise<unknown> = ending.current ?? Promise.resolve();
+    ending.current = null;
+    void before
+      .then(async (): Promise<boolean> => {
+        if (!alive.current || attempt.current !== mine) return false;
+        await api.startPtzCalibration(camera);
+        return true;
+      })
+      .then(
+        (started: boolean) => {
+          if (!started) return;
+          if (!alive.current || attempt.current !== mine) {
+            // The view closed, moved to another camera or started again meanwhile: this one goes back and is let go of.
+            api.endPtzCalibration(camera).catch(() => undefined);
+            return;
+          }
+          session.current = camera;
+          settle();
+          setPhase(
+            method.current === 'hand'
+              ? { kind: 'mark', axis: 'pan', at: null }
+              : { kind: 'ready', axis: 'pan' },
+          );
+        },
+        (error: unknown) => {
+          if (!alive.current || attempt.current !== mine) return;
+          settle();
+          setPhase({ kind: 'failed', restart: false });
+          setMessage(errorText(error));
+        },
+      );
   }, [api, deviceId, settle, starts]);
 
   // Playback, or the camera no longer shown large: the session ends as on Cancel (the guide shut in render).
@@ -434,7 +497,11 @@ export function usePtzCalibration(
     setScale(1);
     if (axis === 'pan') {
       pan.current = share;
-      setPhase({ kind: 'ready', axis: 'tilt' });
+      setPhase(
+        method.current === 'hand'
+          ? { kind: 'mark', axis: 'tilt', at: null }
+          : { kind: 'ready', axis: 'tilt' },
+      );
     } else {
       setPhase({ kind: 'done', pan: pan.current ?? 0, tilt: share });
     }
@@ -715,6 +782,16 @@ export function usePtzCalibration(
     else if (phase.kind === 'mark' && phase.at !== null) step(phase.axis, 1, phase.at);
   }, [measure, phase, step]);
 
+  /**
+   * The automatic method fell back to clicks: the measurement from the picture is tried again for the axis. The fallback already
+   * put the camera back at the start (`end`, then `start`), or never turned it, and a mark only clicked turns nothing; the refusal
+   * still waiting goes with the turn. The axes already measured stay.
+   */
+  const canRetry = chosen === 'auto' && phase.kind === 'mark';
+  const retry = useCallback(() => {
+    if (phase.kind === 'mark') measure(phase.axis);
+  }, [measure, phase]);
+
   const canTurnLess = phase.kind === 'find' && scale > MIN_SCALE;
   const turnLess = useCallback(() => {
     if (phase.kind !== 'find' || scale <= MIN_SCALE) return;
@@ -763,11 +840,70 @@ export function usePtzCalibration(
           return;
         }
         if (session.current !== open) return;
+        if (method.current === 'hand') {
+          // By hand the fine measurement is offered, not run: the person may skip it.
+          offered.current = turned;
+          setMessage(null);
+          setPhase({ kind: 'offer', axis, share });
+          return;
+        }
         await refine(open, axis, mine, share, turned ?? 'unreadable');
       });
     },
     [api, failed, refine, run],
   );
+
+  /** By hand: the fine measurement from the picture, as after a measurement by hand in the automatic method. */
+  const refineOffered = useCallback(() => {
+    const open = session.current;
+    const now = shown.current;
+    if (open === null || now.kind !== 'offer') return;
+    const turned = offered.current;
+    offered.current = null;
+    run(() => refine(open, now.axis, attempt.current, now.share, turned ?? 'unreadable'));
+  }, [refine, run]);
+
+  /** By hand: the clicks' share is kept; nothing is sent. */
+  const skip = useCallback(() => {
+    const now = shown.current;
+    if (working.current || now.kind !== 'offer') return;
+    offered.current = null;
+    setMessage(null);
+    measured(now.axis, now.share);
+  }, [measured]);
+
+  /** Starts a session measuring by `picked`, from the choice. */
+  const choose = useCallback((picked: CalibrationMethod) => {
+    if (working.current) return;
+    method.current = picked;
+    setChosen(picked);
+    setPhase({ kind: 'starting' });
+    setMessage(null);
+    setScale(1);
+    setPending(true);
+    setStarts((count) => count + 1);
+  }, []);
+
+  /**
+   * From the result: the session ends (the camera goes back to the start) and the guide shows the choice again, its buttons
+   * pending until the box has answered the end, so that the next start finds the camera back.
+   */
+  const again = useCallback(() => {
+    if (working.current) return;
+    const ended = endSession();
+    ending.current = ended;
+    const mine = attempt.current;
+    pan.current = null;
+    offered.current = null;
+    working.current = true;
+    setPending(true);
+    setScale(1);
+    setMessage(null);
+    setPhase({ kind: 'choose' });
+    void ended.then(() => {
+      if (attempt.current === mine) settle();
+    });
+  }, [endSession, settle]);
 
   const finish = useCallback(() => {
     close();
@@ -792,6 +928,12 @@ export function usePtzCalibration(
     canTurnLess,
     mark: phase.kind === 'mark' || phase.kind === 'find' ? phase.at : null,
     picking: phase.kind === 'mark' || phase.kind === 'find',
+    choose,
+    refine: refineOffered,
+    skip,
+    again,
+    canRetry,
+    retry,
     turn,
     turnLess,
     pick,

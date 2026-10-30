@@ -26,6 +26,9 @@ public readonly record struct RecordingView(RecordingViewKind Kind, AudioFormat?
     /// <summary>The highest sample rate a format may name, in hertz.</summary>
     private const int MaxSampleRate = 384_000;
 
+    /// <summary>The rate Opus is timed at.</summary>
+    private const int OpusRate = 48_000;
+
     /// <summary>
     /// The view the three query values say; false for any combination D19 does not have. The codec of a format is a
     /// browser's query name (<c>aac</c>, <c>opus</c>, <c>flac</c>), or a camera's (<c>PCMA</c>, <c>PCMU</c>, <c>G726-32</c>
@@ -95,7 +98,10 @@ public readonly record struct RecordingView(RecordingViewKind Kind, AudioFormat?
             return false;
         }
 
-        format = new AudioFormat(CodecOf(codec), rate, channels, ReadOnlyMemory<byte>.Empty);
+        string name = CodecOf(codec);
+
+        // Opus is timed at 48 kHz whatever it was encoded from: the rate named is the camera's, which the transcode encodes from.
+        format = new AudioFormat(name, name == AudioCodecs.Opus ? OpusRate : rate, channels, ReadOnlyMemory<byte>.Empty);
         return true;
     }
 

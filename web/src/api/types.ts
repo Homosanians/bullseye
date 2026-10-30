@@ -1260,6 +1260,16 @@ export interface StorageHealth {
   strategy: RetentionStrategy;
   /** Under `space`: what each stream is given and how long that holds; empty under `days`. */
   streams: StreamEstimate[];
+  /** The deleted cameras whose footage is in `streams` until it ages out. */
+  deletedCameras: DeletedCamera[];
+}
+
+/** A deleted camera whose footage is still on the volume, with the name it had when it was deleted. */
+export interface DeletedCamera {
+  cameraId: string;
+  /** Null for a camera deleted before names were kept. */
+  name: string | null;
+  deletedAt: string;
 }
 
 export type RetentionStrategy = 'space' | 'days';

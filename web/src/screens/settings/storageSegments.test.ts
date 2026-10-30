@@ -33,6 +33,7 @@ function storage(streams: StreamEstimate[], usedGb: number): StorageHealth {
     limitedByFreeSpace: false,
     strategy: 'space',
     streams,
+    deletedCameras: [],
   };
 }
 
@@ -88,6 +89,34 @@ test('by camera: one segment per camera, largest first, each with its high and l
   ]);
   expect(segments[0]?.detail).toBe('High quality 30 GB, low quality 10 GB');
   expect(segments[1]?.detail).toBe('High quality 20 GB, low quality 5 GB');
+});
+
+test('a deleted camera is named as it was, or by its id, and said to be deleted', () => {
+  const withDeleted: StorageHealth = {
+    ...storage(
+      [
+        ...two.streams,
+        stream('c', 'main', 8),
+        stream('nvt-3', 'main', 4),
+        stream('nvt-3', 'sub', 1),
+      ],
+      78,
+    ),
+    deletedCameras: [
+      { cameraId: 'c', name: 'Bakery', deletedAt: '2026-10-20T08:00:00.000Z' },
+      { cameraId: 'nvt-3', name: null, deletedAt: '2026-10-01T08:00:00.000Z' },
+    ],
+  };
+
+  const segments = storageSegments(withDeleted, { view: 'camera', names, format });
+
+  expect(segments.map((s) => s.label)).toEqual([
+    'Gate',
+    'Yard',
+    'Bakery (deleted)',
+    'nvt-3 (deleted)',
+    'Free',
+  ]);
 });
 
 test('a camera keeps its colour whatever the sizes are', () => {

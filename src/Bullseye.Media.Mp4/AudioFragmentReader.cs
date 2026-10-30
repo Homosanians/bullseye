@@ -50,6 +50,16 @@ public static class AudioFragmentReader
     /// </exception>
     public static (AudioFormat Format, IEnumerable<AudioUnit> Units) Read(Stream stream, MediaTime origin)
     {
+        (AudioFormat format, IEnumerable<(long Offset, IReadOnlyList<AudioUnit> Units)> fragments) = ReadByFragment(stream, origin);
+        return (format, fragments.SelectMany(fragment => fragment.Units));
+    }
+
+    /// <summary>
+    /// As <see cref="Read"/>, with the units of each whole audio fragment together, beside the offset of its moof in the
+    /// file: what a view that replaces each audio fragment by another reads (Task 8's transcode of recorded audio).
+    /// </summary>
+    public static (AudioFormat Format, IEnumerable<(long Offset, IReadOnlyList<AudioUnit> Units)> Fragments) ReadByFragment(Stream stream, MediaTime origin)
+    {
         ArgumentNullException.ThrowIfNull(stream);
         TopLevelBox moovBox = TopLevelBoxes.Walk(stream).FirstOrDefault(box => box.Type == TopLevelBoxes.Moov);
         if (moovBox.Size == 0)
@@ -66,10 +76,10 @@ public static class AudioFragmentReader
         stream.Seek(moovBox.Offset, SeekOrigin.Begin);
         stream.ReadExactly(moov);
         Track track = AudioTrackOf(moov);
-        return (track.Format, Units(stream, track, origin.Ticks));
+        return (track.Format, Fragments(stream, track, origin.Ticks));
     }
 
-    private static IEnumerable<AudioUnit> Units(Stream stream, Track track, long origin)
+    private static IEnumerable<(long Offset, IReadOnlyList<AudioUnit> Units)> Fragments(Stream stream, Track track, long origin)
     {
         int bits = AudioTrackConfiguration.G726BitsOf(track.Format.Codec);
         long? previousEnd = null;
@@ -85,18 +95,20 @@ public static class AudioFragmentReader
             stream.ReadExactly(fragment);
             (long baseTime, List<(long Duration, ReadOnlyMemory<byte> Data)> samples) = ReadFragment(fragment, track);
             long position = baseTime;
+            var units = new List<AudioUnit>(samples.Count);
             for (int i = 0; i < samples.Count; i++)
             {
                 (long duration, ReadOnlyMemory<byte> data) = samples[i];
                 long ticks = origin + AudioFragmentWriter.RoundedScale(position, MediaTime.ClockRate, track.Format.SampleRate);
-                yield return new AudioUnit(new MediaTime(ticks), (int)duration, bits > 0 ? G726Packing.ToLittleEndian(data.Span, bits) : data)
+                units.Add(new AudioUnit(new MediaTime(ticks), (int)duration, bits > 0 ? G726Packing.ToLittleEndian(data.Span, bits) : data)
                 {
                     TimelineBroke = i == 0 && previousEnd is { } end && end != baseTime,
-                };
+                });
                 position += duration;
             }
 
             previousEnd = position;
+            yield return (box.Offset, units);
         }
     }
 

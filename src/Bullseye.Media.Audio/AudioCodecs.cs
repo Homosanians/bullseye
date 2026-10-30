@@ -17,6 +17,16 @@ public static class AudioCodecs
     /// <summary>Opus.</summary>
     public const string Opus = "OPUS";
 
+    /// <summary>The bits of a G.726 code word the codec name says (<c>G726-16</c> to <c>G726-40</c>); 0 for any other codec.</summary>
+    public static int G726Bits(string codec) => codec switch
+    {
+        "G726-16" => 2,
+        "G726-24" => 3,
+        "G726-32" => 4,
+        "G726-40" => 5,
+        _ => 0,
+    };
+
     /// <summary>
     /// What the browser is sent for a camera codec when the browser plays <paramref name="playable"/>: the codec itself,
     /// or the transcode target.

@@ -384,6 +384,24 @@ test('a browser that does not take picture and sound in one buffer plays muted, 
   expect(box.video.currentTime).toBe(50);
 });
 
+test('a segment whose sound the box cannot give is asked again for its picture, and the run plays on muted', async () => {
+  // A box from before it served silence there answers 415 for an older G.711 segment in an AAC run.
+  const failures: string[] = [];
+  const box = setup(
+    [segment(0, 60, false, AAC)],
+    (_start, url) => (url.includes('?') ? new RecordingFetchError(415) : file(60)),
+    { audio: TRANSCODED, onAudioFailed: (failure) => failures.push(failure) },
+  );
+
+  void box.player.seek(T0 + 50 * SECOND);
+  await box.settle();
+  await box.playFor(3);
+
+  expect(failures).toEqual(['unsupported']);
+  expect(box.fetched.map((item) => item.url)).toEqual(['0?tracks=all&audio=aac@16000/1', '0']);
+  expect(box.video.currentTime).toBeGreaterThan(50);
+});
+
 test('seeking in unmuted playback keeps the run’s format', async () => {
   const footage = Array.from({ length: 10 }, (_, index) => segment(index * 60, 60, false, AAC));
   const box = setup(footage, () => bothTracks(60), { audio: TRANSCODED });
