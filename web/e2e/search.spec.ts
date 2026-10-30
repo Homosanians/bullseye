@@ -77,6 +77,50 @@ test.describe('on a desktop', () => {
     await expect(page).toHaveURL(/#\/live\/(gate|yard)\?at=\d+$/);
   });
 
+  test('pictures on screen load first, each a skeleton until then, and the rest load after without scrolling to them', async ({
+    page,
+  }) => {
+    const region = await open(page, './?stillDelay=800#/search?range=30d');
+    await region.getByRole('radio', { name: 'List', exact: true }).check({ force: true });
+    const rows = results(region);
+    await expect(rows).toHaveCount(50);
+    // On its way, a picture is a skeleton at its size.
+    await expect(
+      region.locator('[data-still="loading"] [data-testid="skeleton-bone"]').first(),
+    ).toBeVisible();
+
+    // Scrolled to the middle: the pictures on the screen come before any further down.
+    await rows.nth(30).scrollIntoViewIfNeeded();
+    // On screen is a picture inside the results' own scroll box, which is smaller than the window.
+    const onScreen = await rows.evaluateAll((items) => {
+      let scroller = items[0]?.parentElement ?? null;
+      while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
+        scroller = scroller.parentElement;
+      }
+      const view = scroller?.getBoundingClientRect() ?? new DOMRect(0, 0, 0, window.innerHeight);
+      return items.flatMap((item, index) => {
+        // The picture's own slot, not the row: a row cut by the edge may hide its picture.
+        const box = (item.querySelector('[data-still]') ?? item).getBoundingClientRect();
+        return box.bottom > view.top && box.top < view.bottom ? [index] : [];
+      });
+    });
+    expect(onScreen).toContain(30);
+    // In order from the top, row 30 alone would wait about 8 s (30 ahead of it, 3 at a time, 0.8 s each).
+    for (const index of onScreen) {
+      await expect(rows.nth(index).locator('[data-still="picture"]')).toHaveCount(1, {
+        timeout: 6_000,
+      });
+    }
+    await expect(rows.nth(49).locator('[data-still="picture"]')).toHaveCount(0);
+
+    // Nothing is dropped: the rest load too, the bottom one without being scrolled to.
+    await expect(region.locator('[data-still="picture"]')).toHaveCount(50, { timeout: 40_000 });
+    const asked = await page.evaluate(
+      () => (window as unknown as { __stillLog: string[] }).__stillLog,
+    );
+    expect(new Set(asked).size).toBe(50);
+  });
+
   test('the results are cards in a grid, and the list switch makes them rows', async ({ page }) => {
     const region = await open(page);
     const first = results(region).first();

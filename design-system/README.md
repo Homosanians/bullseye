@@ -676,9 +676,24 @@ A secondary button always shows its edge (an inset `box-shadow`, so it adds no s
 - **Laid out as the content.** The bones sit in the rows, cards or lanes of what will come, at their sizes, and about a screen's worth of them (8 rows or cards):
   - The Logs table and its phone cards.
   - The Search results, as rows or as cards depending on the view.
+  - A result's picture (`StillImage`): the whole 16:9 slot is a skeleton while its picture is on its way. A slot with no picture to show (no recording, busy, failed) shows the camera and the time instead.
   - The timeline's marks: a lane `--size-mark-pill-width` wide (`--size-mark-pill` high on a scale on its side), in the marks' place, over the part of the view whose events have not come yet.
   - Only the first load of a list is a skeleton. A new search keeps the last results dimmed and busy, and "Load more" says so on its button.
 - **Not after a failure.** A failed load shows its error and Try again, never a skeleton that waits for ever.
+
+### On screen first (Search › Events)
+
+
+
+- **Pictures.** Every result's picture is asked for, and none is cancelled by scrolling:
+  - first those whose picture shows on the screen, from the top of the screen down;
+  - then the rest, from the top of the list down, at most `STILLS_IN_FLIGHT` (3) at a time.
+  - Scrolling only changes a picture's turn.
+  - At most `STILLS_AHEAD` (100) pictures off the screen are fetched ahead of being looked at, so they never push what was just seen out of the 200 the browser keeps (`STILL_URLS_KEPT`).
+  - A request stops only when its result leaves the page, for example after a new search.
+- **Drawing.** A result far off the screen is not laid out or painted until it nears it (`content-visibility: auto`), and holds about a result's height meanwhile: 80 px for a row, 140 px for a card.
+  - A result under the pointer, with the focus or its menu, or just arrived is always drawn in full, so its grown picture or menu is never clipped.
+  - Pictures decode off the main thread (`decoding="async"`).
 
 ### Timeline list (`.timeline`)
 

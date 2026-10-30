@@ -37,7 +37,19 @@ async function start() {
   // And for stills: the mocked box draws them in memory, so no request leaves for a box that is not there.
   let stillLoader: StillLoader | null = null;
   if (import.meta.env.VITE_API_MOCK === '1') {
-    stillLoader = new StillLoader({ fetch: (await import('./search/mockStills')).mockStillFetch });
+    const { mockStillFetch } = await import('./search/mockStills');
+    // ?stillDelay=<ms> makes each still slow, to see the skeletons and which are asked first
+    // (`window.__stillLog`, the stills in the order they were asked).
+    const stillDelay = Number(new URLSearchParams(window.location.search).get('stillDelay') ?? 0);
+    const stillLog: string[] = [];
+    (window as unknown as { __stillLog: string[] }).__stillLog = stillLog;
+    stillLoader = new StillLoader({
+      fetch: async (url, signal) => {
+        stillLog.push(url);
+        if (stillDelay > 0) await new Promise((resolve) => setTimeout(resolve, stillDelay));
+        return mockStillFetch(url, signal);
+      },
+    });
     // A test of the fixed days starts the demo box on them (?retention=days): the default is the automatic retention.
     const fixedDays = new URLSearchParams(window.location.search).get('retention') === 'days';
     // ?as=live signs the demo box in as a live-only user who sees one camera.

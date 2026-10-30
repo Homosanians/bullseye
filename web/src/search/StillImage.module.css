@@ -72,3 +72,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* On its way: the skeleton fills the slot edge to edge. */
+.stillLoading {
+  padding: 0;
+  background: none;
+}
