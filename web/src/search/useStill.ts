@@ -2,13 +2,14 @@ import { useEffect, useState, type RefObject } from 'react';
 import { useApi } from '../api/context';
 import { stillMomentOf, useStillLoader, type StillResult } from './stills';
 
-/** A still is asked while its slot is this close to the screen, and let go when it leaves. */
+/** A slot this close to the screen counts as on it: its still is asked before those further off. */
 export const STILL_NEAR_PX = 200;
 
 /**
- * The still at `url` for the slot `element`: asked only while the slot is within
- * `STILL_NEAR_PX` of the screen, and the ask aborted when it leaves. A slot with no picture
- * (not yet written, busy, failed) asks again only when it comes into view again, never in a loop.
+ * The still at `url` for the slot `element`. Every slot asks; one within `STILL_NEAR_PX` of the
+ * screen goes before those further off, and scrolling only changes the turn. The ask is aborted
+ * when the slot leaves the page. A slot with no picture (not yet written, busy, failed) asks again
+ * only when it comes into view again, never in a loop.
  * Null until there is an answer, and for a null `url`.
  */
 export function useStill(
@@ -31,13 +32,20 @@ export function useStill(
   useEffect(() => {
     if (url === null) return;
     const node = element.current;
-    let ask: AbortController | null = null;
-    const start = () => {
-      if (ask !== null) return;
+    const mine = new AbortController();
+    /** Asked and not yet answered, or answered with a picture: nothing to ask again. */
+    let asking = false;
+    let shown = false;
+    /** Answered with no picture: asked again only when it comes into view. */
+    let missed = false;
+    const start = (near: boolean) => {
+      if (asking || shown) return;
       if (loader.has(url)) {
         // Still kept: shown as it is, without asking.
         const kept = loader.peek(url);
         if (kept) {
+          shown = true;
+          loader.near(url, near);
           setHeld((last) =>
             last?.url === url &&
             last.result.kind === 'picture' &&
@@ -49,33 +57,49 @@ export function useStill(
         }
         return;
       }
-      const mine = new AbortController();
-      ask = mine;
-      void loader.load(url, mine.signal).then((answer) => {
+      asking = true;
+      void loader.load(url, mine.signal, near, node).then((answer) => {
+        asking = false;
         if (mine.signal.aborted || (answer.kind === 'none' && answer.reason === 'aborted')) return;
+        shown = answer.kind === 'picture';
+        missed = !shown;
         setHeld({ url, result: answer });
       });
     };
-    const stop = () => {
-      ask?.abort();
-      ask = null;
-    };
     if (node === null || typeof IntersectionObserver === 'undefined') {
-      start();
-      return stop;
+      start(true);
+      return () => {
+        mine.abort();
+      };
     }
+    // Every slot asks, on screen or not: what is on (or near) the screen goes first, the rest
+    // after. Scrolling changes only the turn; nothing is cancelled until the slot leaves the page.
+    // A slot with no picture (not yet written, busy, failed) asks again when it comes into view.
     const observer = new IntersectionObserver(
       (entries) => {
         const near = entries.some((entry) => entry.isIntersecting);
-        if (near) start();
-        else stop();
+        if (asking) loader.near(url, near);
+        else if (shown && loader.has(url)) {
+          if (near) loader.near(url, true);
+        } else if (missed) {
+          // No picture last time: asked again only when it comes into view.
+          if (near) {
+            missed = false;
+            start(true);
+          }
+        } else {
+          // Never asked, or let go by the loader while away: asked (again).
+          shown = false;
+          start(near);
+        }
       },
       { rootMargin: `${String(STILL_NEAR_PX)}px` },
     );
     observer.observe(node);
     return () => {
       observer.disconnect();
-      stop();
+      mine.abort();
+      loader.release(url);
     };
   }, [url, element, loader]);
 

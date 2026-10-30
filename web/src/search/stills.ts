@@ -14,6 +14,12 @@ export const STILL_AFTER_START_MS = 2_000;
 export const STILLS_IN_FLIGHT = 3;
 /** The pictures kept as object addresses; the oldest is let go past this. */
 export const STILL_URLS_KEPT = 200;
+/**
+ * The most pictures fetched ahead for results off the screen and not yet looked at: the rest of
+ * the list loads after what is on screen, but never so far ahead that it pushes out of
+ * `STILL_URLS_KEPT` what was just seen.
+ */
+export const STILLS_AHEAD = 100;
 /** No answer in this long is a failure: above the box's encoder limit and its queue. */
 export const STILL_TIMEOUT_MS = 8_000;
 /** A picture whose keyframe is further than this from the moment asked says when it is from. */
@@ -64,6 +70,8 @@ interface Waiting {
   url: string;
   signal: AbortSignal;
   resolve: (result: StillResult) => void;
+  /** Asked while no slot waiting on it was on screen: counts against `STILLS_AHEAD`. */
+  ahead?: boolean;
 }
 
 const ABORTED: StillResult = { kind: 'none', reason: 'aborted' };
@@ -78,6 +86,8 @@ interface Got {
 interface Pending {
   controller: AbortController;
   users: number;
+  /** How many of those slots are on (or near) the screen now. */
+  near: number;
   promise: Promise<StillResult>;
 }
 
@@ -96,10 +106,12 @@ function waitFor(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /**
- * The still loader: requests are queued newest first (what was just scrolled to comes before
- * what scrolled past), at most `STILLS_IN_FLIGHT` are asked at once, each is aborted when its
- * `signal` fires, and the pictures are kept as object addresses in a least-recently-used list of
- * `STILL_URLS_KEPT`, each one let go (`URL.revokeObjectURL`) when it is evicted.
+ * The still loader. At most `STILLS_IN_FLIGHT` are asked at once:
+ * - first what is on screen, from the top of the screen down;
+ * - then what is off it, from the top of the list down, up to `STILLS_AHEAD` not yet looked at.
+ * Scrolling never cancels a request; it only changes its turn (`near`). A request is aborted when
+ * its `signal` fires (its slot left the page). The pictures are kept as object addresses in a
+ * least-recently-used list of `STILL_URLS_KEPT`, each let go (`URL.revokeObjectURL`) when evicted.
  */
 export class StillLoader {
   private readonly fetchStill: StillFetch;
@@ -109,6 +121,17 @@ export class StillLoader {
   private readonly kept = new Map<string, { url: string; keyframeAt: number | null }>();
   /** url -> the one request for it under way, and how many slots wait on it. */
   private readonly pending = new Map<string, Pending>();
+  /** url -> the slots waiting on it, each able to say it came on or left the screen. */
+  private readonly slots = new Map<
+    string,
+    Set<{ place: Element | null; setNear: (near: boolean) => void }>
+  >();
+  /** Pictures fetched ahead that no slot on screen has shown yet. */
+  private readonly unseen = new Set<string>();
+  /** Requests under way for slots off the screen. */
+  private ahead = 0;
+  /** A pick is waiting for the slots of this task to say where they are. */
+  private picking = false;
 
   private readonly keep: number;
 
@@ -133,35 +156,62 @@ export class StillLoader {
   }
 
   /**
-   * The still at `url`. Slots that ask for the same address at once share one request: it is
-   * aborted only when every one of them has let go.
+   * The still at `url`, asked for on screen (`near`) or ahead of it. Slots that ask for the same
+   * address at once share one request: it is aborted only when every one of them has let go.
    */
-  load(url: string, signal: AbortSignal): Promise<StillResult> {
+  load(
+    url: string,
+    signal: AbortSignal,
+    near = true,
+    place: Element | null = null,
+  ): Promise<StillResult> {
     const held = this.peek(url);
-    if (held) return Promise.resolve(held);
-    if (signal.aborted) return Promise.resolve(ABORTED);
-    let shared = this.pending.get(url);
-    if (!shared) {
-      const controller = new AbortController();
-      const entry: Pending = {
-        controller,
-        users: 0,
-        promise: this.enqueue(url, controller.signal),
-      };
-      void entry.promise.then(() => {
-        if (this.pending.get(url) === entry) this.pending.delete(url);
-      });
-      this.pending.set(url, entry);
-      shared = entry;
+    if (held) {
+      if (near) this.unseen.delete(url);
+      return Promise.resolve(held);
     }
-    const mine = shared;
+    if (signal.aborted) return Promise.resolve(ABORTED);
+    const known = this.pending.get(url);
+    const mine: Pending = known ?? {
+      controller: new AbortController(),
+      users: 0,
+      near: 0,
+      promise: Promise.resolve(ABORTED),
+    };
     mine.users += 1;
+    let isNear = near;
+    if (isNear) mine.near += 1;
+    const slots = this.slots.get(url) ?? new Set();
+    const slot = {
+      place,
+      setNear: (now: boolean) => {
+        if (now === isNear) return;
+        isNear = now;
+        mine.near += now ? 1 : -1;
+      },
+    };
+    slots.add(slot);
+    this.slots.set(url, slots);
+    if (!known) {
+      // Counted and placed before it is queued, so that its turn is right from the first.
+      this.pending.set(url, mine);
+      mine.promise = this.enqueue(url, mine.controller.signal);
+      void mine.promise.then(() => {
+        if (this.pending.get(url) === mine) this.pending.delete(url);
+      });
+    }
+    const leave = () => {
+      slots.delete(slot);
+      if (slots.size === 0 && this.slots.get(url) === slots) this.slots.delete(url);
+    };
     return new Promise((resolve) => {
       let settled = false;
       const onAbort = () => {
         if (settled) return;
         settled = true;
+        leave();
         mine.users -= 1;
+        if (isNear) mine.near -= 1;
         if (mine.users === 0) {
           mine.controller.abort();
           if (this.pending.get(url) === mine) this.pending.delete(url);
@@ -172,16 +222,34 @@ export class StillLoader {
       void mine.promise.then((result) => {
         if (settled) return;
         settled = true;
+        leave();
         signal.removeEventListener('abort', onAbort);
         resolve(result);
       });
     });
   }
 
+  /**
+   * A slot waiting on `url` came on (or near) the screen, or left it: its request takes its new
+   * turn, and is never cancelled for it. A picture already here that comes on screen is looked at.
+   */
+  near(url: string, on: boolean): void {
+    for (const slot of this.slots.get(url) ?? []) slot.setNear(on);
+    if (on) this.unseen.delete(url);
+    this.soon();
+  }
+
+  /**
+   * The slot showing `url` left the page (another search, another view): a picture fetched ahead
+   * for it no longer counts against `STILLS_AHEAD`, so the next list's pictures are not held up.
+   */
+  release(url: string): void {
+    if (this.unseen.delete(url)) this.soon();
+  }
+
   private enqueue(url: string, signal: AbortSignal): Promise<StillResult> {
     return new Promise((resolve) => {
       const waiting: Waiting = { url, signal, resolve };
-      // Newest first: the result just scrolled to is asked before those that came before it.
       this.queue.unshift(waiting);
       signal.addEventListener(
         'abort',
@@ -194,17 +262,81 @@ export class StillLoader {
         },
         { once: true },
       );
-      this.next();
+      this.soon();
     });
+  }
+
+  /**
+   * The next request to ask, in reading order: one on screen, from the top of the screen down;
+   * else one off it, from the top of the list down, while fewer than `STILLS_AHEAD` fetched ahead
+   * are not yet looked at. The order is the slots' places on the page; a slot with no place goes
+   * by when it was asked (the queue holds the newest first, so its end is the oldest).
+   */
+  private take(): Waiting | null {
+    let best = -1;
+    let bestNear = false;
+    let bestPlace: Element | null = null;
+    for (let at = this.queue.length - 1; at >= 0; at -= 1) {
+      const waiting = this.queue[at];
+      if (!waiting) continue;
+      const near = (this.pending.get(waiting.url)?.near ?? 0) > 0;
+      const place = this.placeOf(waiting.url);
+      const first =
+        best < 0 ||
+        (near && !bestNear) ||
+        (near === bestNear &&
+          place !== null &&
+          bestPlace !== null &&
+          (place.compareDocumentPosition(bestPlace) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
+      if (first) {
+        best = at;
+        bestNear = near;
+        bestPlace = place;
+      }
+    }
+    if (best < 0) return null;
+    if (!bestNear && this.unseen.size + this.ahead >= STILLS_AHEAD) return null;
+    const waiting = this.queue.splice(best, 1)[0] ?? null;
+    if (waiting && !bestNear) waiting.ahead = true;
+    return waiting;
+  }
+
+  /**
+   * Picks once the slots asking now have all said whether they are on the screen: a page of
+   * results asks for all its pictures at once, and the first three go to those on screen.
+   */
+  private soon() {
+    if (this.picking) return;
+    this.picking = true;
+    setTimeout(() => {
+      this.picking = false;
+      this.next();
+    }, 0);
+  }
+
+  /** Where on the page the first slot waiting on `url` is, if it said. */
+  private placeOf(url: string): Element | null {
+    for (const slot of this.slots.get(url) ?? []) if (slot.place?.isConnected) return slot.place;
+    return null;
   }
 
   private next() {
     while (this.inFlight < STILLS_IN_FLIGHT) {
-      const waiting = this.queue.shift();
+      const waiting = this.take();
       if (!waiting) return;
       this.inFlight += 1;
+      if (waiting.ahead) this.ahead += 1;
       void this.ask(waiting).then((result) => {
         this.inFlight -= 1;
+        if (waiting.ahead) this.ahead -= 1;
+        // A picture fetched ahead that no slot on screen waits on is not looked at yet.
+        if (
+          result.kind === 'picture' &&
+          (this.pending.get(waiting.url)?.near ?? 0) === 0 &&
+          this.kept.has(waiting.url)
+        ) {
+          this.unseen.add(waiting.url);
+        }
         waiting.resolve(result);
         this.next();
       });
@@ -281,6 +413,7 @@ export class StillLoader {
     const replaced = this.kept.get(url);
     if (replaced) {
       this.kept.delete(url);
+      this.unseen.delete(url);
       URL.revokeObjectURL(replaced.url);
     }
     this.kept.set(url, picture);
@@ -289,6 +422,7 @@ export class StillLoader {
       if (oldest.done) break;
       const gone = this.kept.get(oldest.value);
       this.kept.delete(oldest.value);
+      this.unseen.delete(oldest.value);
       if (gone) URL.revokeObjectURL(gone.url);
     }
     return { kind: 'picture', ...picture };
