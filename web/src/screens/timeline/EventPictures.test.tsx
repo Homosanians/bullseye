@@ -300,3 +300,17 @@ test('the Detections tab lists the day of the camera newest first, and a press p
   await userEvent.click(screen.getByRole('tab', { name: 'Timeline' }));
   expect(screen.getByRole('slider', { name: 'Time on the scale' })).toBeInTheDocument();
 });
+
+test('the Detections tab follows the event filter of the timeline', async () => {
+  scroller([event('a', 40), event('b', 20, { kind: 'vehicle' })]);
+  await screen.findAllByTestId('event-mark');
+  await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
+  const menu = screen.getByRole('dialog', { name: 'Event marks' });
+  await userEvent.click(within(menu).getByRole('checkbox', { name: 'Person' }));
+  await userEvent.keyboard('{Escape}');
+  await userEvent.click(screen.getByRole('tab', { name: 'Detections' }));
+  const list = await screen.findByRole('list', { name: 'Detections' });
+  const rows = within(list).getAllByTestId('detection-row');
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toHaveAccessibleName(/^Vehicle at /);
+});
