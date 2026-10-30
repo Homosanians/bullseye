@@ -1207,15 +1207,17 @@ export function TimeScroller({
     dayFrom,
     Math.max(dayFrom + 1, Math.min(shownDay?.toMs ?? at, now)),
   );
-  // The answer covers a margin either side of the day: the list keeps to the day itself.
+  // The answer covers a margin either side of the day: the list keeps to the day itself, and to
+  // the kinds the timeline's event filter shows.
   const dayTo = shownDay?.toMs ?? at;
+  const showsKind = markFilter.shows;
   const dayList = useMemo(
     () =>
       dayEvents.events.filter((event) => {
         const start = Date.parse(event.start);
-        return start >= dayFrom && start < dayTo;
+        return start >= dayFrom && start < dayTo && showsKind(event);
       }),
-    [dayEvents.events, dayFrom, dayTo],
+    [dayEvents.events, dayFrom, dayTo, showsKind],
   );
   // Waiting while the answer held does not cover the day shown yet (another day was just chosen).
   const dayLoading =
