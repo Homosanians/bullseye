@@ -2173,18 +2173,18 @@ a.cardStorage:hover {
   user-select: none;
 }
 
-/* The shortcuts panel: above the bar, in the surface of the zoom panel. */
+/*
+ * The shortcuts panel: a Popover above its button, in the surface of the zoom panel. As wide as
+ * its longest line; where the screen is narrower (a phone), the screen less the Popover's margins,
+ * and the descriptions wrap.
+ */
 .shortcutsPanel {
-  position: absolute;
-  z-index: 4;
-  right: 0;
-  bottom: calc(100% + var(--space-2));
+  width: max-content;
   padding: var(--space-2) var(--space-3);
   border: var(--border-width) solid var(--color-surface-inverse-soft);
   border-radius: var(--radius-control);
   background: var(--color-surface-inverse);
   color: var(--color-text-on-inverse);
-  white-space: nowrap;
 }
 
 .shortcutsTitle {
@@ -2214,6 +2214,7 @@ a.cardStorage:hover {
 .shortcutsRow dt {
   display: flex;
   gap: var(--space-1);
+  white-space: nowrap;
 }
 
 .shortcutsKey {
