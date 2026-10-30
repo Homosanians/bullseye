@@ -14,7 +14,7 @@ test('open a camera, change the frame rate, apply, and see what the camera holds
   const panel = page.getByRole('complementary', { name: 'Yard' });
   await panel.getByRole('tab', { name: 'Streams' }).click();
 
-  const main = panel.getByRole('region', { name: 'Main stream' });
+  const main = panel.getByRole('region', { name: 'Main stream', exact: true });
   await expect(main.getByRole('combobox', { name: 'Main stream codec' })).toContainText('H.264');
   await expect(main.getByRole('combobox', { name: 'Main stream frame rate' })).toContainText(
     '20 fps',
@@ -43,4 +43,25 @@ test('the settings search leads to the camera panel for a stream setting', async
   await page.getByRole('link', { name: /Cameras › Frame rate/ }).click();
 
   await expect(page).toHaveURL(/#\/settings\/cameras$/);
+});
+
+test('a stream with G.711 audio is switched to AAC in one click, under its video card', async ({
+  page,
+}) => {
+  await page.goto('./#/settings/cameras');
+  await page.getByRole('table', { name: 'Cameras' }).getByRole('button', { name: 'Yard' }).click();
+  const panel = page.getByRole('complementary', { name: 'Yard' });
+  await panel.getByRole('tab', { name: 'Streams' }).click();
+
+  const audio = panel.getByRole('region', { name: 'Main stream audio' });
+  const encoding = audio.getByRole('combobox', { name: 'Main stream audio encoding' });
+  await expect(encoding).toContainText('G.711');
+  await expect(
+    audio.getByRole('combobox', { name: 'Main stream audio sample rate' }),
+  ).toContainText('8 kHz');
+  await audio.getByRole('button', { name: 'Switch to AAC', exact: true }).click();
+
+  await expect(audio.getByText('Applied. The camera holds the new settings.')).toBeVisible();
+  await expect(encoding).toContainText('AAC');
+  await expect(audio.getByRole('button', { name: 'Switch to AAC', exact: true })).toHaveCount(0);
 });

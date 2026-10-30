@@ -90,7 +90,8 @@ describe('realistic searches and typos', () => {
     ['weather forecast', []],
     ['ssd', ['storage.space']],
     ['quality split', ['retention.kept']],
-    ['cameras get', ['retention.kept']],
+    // First the row named so; then Recording, whose automatic AAC help says what a camera's other apps get.
+    ['cameras get', ['retention.kept', 'recording.main']],
     ['the same history', ['retention.kept']],
     ['hard drive', ['storage.space']],
     ['tb', ['storage.space']],

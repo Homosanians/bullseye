@@ -115,6 +115,7 @@ export const RECORDING_PATHS = [
   'events.hold_window',
   'recording.streams',
   'recording.audio',
+  'audio.auto_aac',
   'events.pre_roll',
   'events.post_roll',
   'recording.segment_length',
@@ -167,8 +168,16 @@ export function RecordingRows({ scope, layer }: { scope: SettingsScope; layer: L
         layer={layer}
         path="recording.audio"
         label="Audio"
+        info="Footage recorded before this was switched on has no sound."
         look="checkbox"
         checkboxLabel="Record audio"
+      />
+      <OnOffSetting
+        scope={scope}
+        layer={layer}
+        path="audio.auto_aac"
+        label="Switch audio to AAC automatically"
+        info="Changes the camera's own setting, which its other apps and recorders also get."
       />
       <NumberSetting
         scope={scope}
@@ -1542,6 +1551,7 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'events.hold_window': { label: 'Hold unprotected footage', ...RECORDING_WHERE },
   'recording.streams': { label: 'Streams recorded', ...RECORDING_WHERE },
   'recording.audio': { label: 'Audio', ...RECORDING_WHERE },
+  'audio.auto_aac': { label: 'Switch audio to AAC automatically', ...RECORDING_WHERE },
   'events.pre_roll': { label: 'Pre-roll', ...RECORDING_WHERE },
   'events.post_roll': { label: 'Post-roll', ...RECORDING_WHERE },
   'events.max_duration': { label: 'Longest event', ...RECORDING_WHERE },

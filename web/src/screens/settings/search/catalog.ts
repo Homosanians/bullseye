@@ -297,8 +297,16 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'recording.audio',
     card: 'recording.main',
     label: 'Audio',
+    help: 'Footage recorded before this was switched on has no sound.',
     options: ['Record audio'],
     keywords: ['sound', 'microphone', 'mic', 'mute', 'voice'],
+  },
+  {
+    key: 'audio.auto_aac',
+    card: 'recording.main',
+    label: 'Switch audio to AAC automatically',
+    help: "Changes the camera's own setting, which its other apps and recorders also get.",
+    keywords: ['aac', 'audio codec', 'sound codec', 'g711', 'g.711', 'convert audio'],
   },
   {
     key: 'events.pre_roll',
