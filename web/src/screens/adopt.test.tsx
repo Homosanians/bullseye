@@ -140,6 +140,7 @@ const health = (totalDays: number): Health => ({
     limitedByFreeSpace: false,
     strategy: 'days',
     streams: [],
+    deletedCameras: [],
   },
 });
 

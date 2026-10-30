@@ -577,6 +577,7 @@ test('several problems are counted on the button and listed, by camera name, whe
       limitedByFreeSpace: false,
       strategy: 'days',
       streams: [],
+      deletedCameras: [],
     },
   });
 
@@ -622,6 +623,7 @@ test('the health details label a limit capped by free space', async () => {
       limitedByFreeSpace: true,
       strategy: 'days',
       streams: [],
+      deletedCameras: [],
     },
   });
 

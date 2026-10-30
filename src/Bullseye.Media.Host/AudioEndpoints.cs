@@ -142,7 +142,9 @@ public static class AudioEndpoints
     /// <item>No parameters, or <c>tracks=video</c>: a segment without audio is the file exactly as before audio existed; one
     /// with audio is its video-only view. Both with single-range support, in the view's own bytes.</item>
     /// <item><c>tracks=all&amp;audio=pass</c>: the file as it is, with Range, for audio no browser is refused outright (AAC,
-    /// G.711, Opus; whether this browser plays it is the browser's to say). Expired audio: the video-only view. G.726: 415.</item>
+    /// G.711, Opus; whether this browser plays it is the browser's to say). Expired audio: the video-only view. G.726: 415.
+    /// A segment without audio is served without an audio track, so a run with sound asks for its format instead: one
+    /// SourceBuffer for both tracks refuses an init without the audio track.</item>
     /// <item><c>tracks=all&amp;audio=&lt;codec&gt;@&lt;rate&gt;/&lt;channels&gt;</c>: the video with the audio in that one
     /// format, passed through or silent; no Range, <c>after=n</c> for the fragments after the n-th, and
     /// <c>Bullseye-Fragments</c> the running count. G.711 and G.726 asked for as <c>opus@&lt;rate&gt;/&lt;channels&gt;</c> are transcoded (Task 8), the rate being the

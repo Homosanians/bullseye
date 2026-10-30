@@ -141,7 +141,9 @@ import type {
   PtzSelfTest,
   PtzZoomRequest,
   PtzCalibrationAxis,
+  PtzCalibrationMeasured,
   PtzCalibrationPoint,
+  PtzCalibrationRefused,
   PtzCalibrationStart,
   PtzCalibrationStep,
   Scan,
@@ -308,20 +310,28 @@ export interface ApiClient {
   testPtz(deviceId: string, consent: boolean): Promise<PtzSelfTest>;
   /** Starts a click-to-move calibration (the absolute move mode): the shares the camera uses now. */
   startPtzCalibration(deviceId: string): Promise<PtzCalibrationStart>;
-  /** Turns the camera from the start along one axis; `scale` 1, halved after each "I can't find it". */
+  /**
+   * Turns the camera from the start along one axis by `scale` of the usual turn (0.1 to 1.5); `refused`, why the last measurement
+   * from the picture was refused, for the box's log.
+   */
   stepPtzCalibration(
     deviceId: string,
     axis: PtzCalibrationAxis,
     scale?: number,
+    refused?: PtzCalibrationRefused,
   ): Promise<PtzCalibrationStep>;
   /** Where the old middle went (0..1 from the top left): the box stores the share and returns the camera to the start. */
   pointPtzCalibration(
     deviceId: string,
     axis: PtzCalibrationAxis,
     point: { x: number; y: number },
+    measured?: PtzCalibrationMeasured,
   ): Promise<PtzCalibrationPoint>;
-  /** Returns the camera to the start and lets go: on Done, on Cancel and when the view is left half-way. */
-  endPtzCalibration(deviceId: string): Promise<void>;
+  /**
+   * Returns the camera to the start and lets go: on Done, on Cancel and when the view is left half-way. `refused`: why the last
+   * measurement from the picture was refused, for the box's log.
+   */
+  endPtzCalibration(deviceId: string, refused?: PtzCalibrationRefused): Promise<void>;
   /** The WebSocket address of a device's live stream, on this page's origin. */
   liveUrl(deviceId: string, stream: StreamRole): string;
   /** The WebSocket address of an adoption's preview while its test is open. */
@@ -986,22 +996,27 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     startPtzCalibration(deviceId) {
       return call('POST devices/{id}/ptz/calibration/start', deviceId, undefined);
     },
-    stepPtzCalibration(deviceId, axis, scale) {
-      return call(
-        'POST devices/{id}/ptz/calibration/step',
-        deviceId,
-        scale === undefined ? { axis } : { axis, scale },
-      );
+    stepPtzCalibration(deviceId, axis, scale, refused) {
+      return call('POST devices/{id}/ptz/calibration/step', deviceId, {
+        axis,
+        ...(scale === undefined ? {} : { scale }),
+        ...(refused === undefined ? {} : { refused }),
+      });
     },
-    pointPtzCalibration(deviceId, axis, point) {
+    pointPtzCalibration(deviceId, axis, point, measured) {
       return call('POST devices/{id}/ptz/calibration/point', deviceId, {
         axis,
         x: point.x,
         y: point.y,
+        ...(measured === undefined ? {} : { measured }),
       });
     },
-    async endPtzCalibration(deviceId) {
-      await call('POST devices/{id}/ptz/calibration/end', deviceId, undefined);
+    async endPtzCalibration(deviceId, refused) {
+      await call(
+        'POST devices/{id}/ptz/calibration/end',
+        deviceId,
+        refused === undefined ? undefined : { refused },
+      );
     },
     liveUrl(deviceId, stream) {
       return socketUrl(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/live/${stream}`);

@@ -37,6 +37,7 @@ const STORAGE: StorageHealth = {
     stream('yard', 'main', 20),
     stream('yard', 'sub', 5),
   ],
+  deletedCameras: [],
 };
 
 function renderOverview(storage: StorageHealth = STORAGE) {
@@ -82,6 +83,23 @@ test('the toggle colours the bar by camera, with names and the high and low spli
   expect(bar().getAttribute('aria-label')).toContain(
     'Yard 25 GB (High quality 20 GB, low quality 5 GB)',
   );
+});
+
+test('a deleted camera whose footage is still there is named as it was and said to be deleted', async () => {
+  const user = userEvent.setup();
+  renderOverview({
+    ...STORAGE,
+    usedBytes: 72 * GB,
+    streams: [...STORAGE.streams, stream('nvt-3', 'main', 7)],
+    deletedCameras: [{ cameraId: 'nvt-3', name: 'Bakery', deletedAt: '2026-10-20T08:00:00Z' }],
+  });
+
+  await user.click(screen.getByRole('radio', { name: 'By camera' }));
+
+  await vi.waitFor(() => {
+    expect(bar().getAttribute('aria-label')).toContain('Bakery (deleted) 7 GB');
+  });
+  expect(bar().getAttribute('aria-label')).not.toContain('nvt-3');
 });
 
 test('the chosen view is remembered in this browser', async () => {

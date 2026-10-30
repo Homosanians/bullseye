@@ -872,8 +872,8 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
             errors.push({ path: 'axis', message: 'The axis is pan or tilt.' });
           }
           const scale = request.scale ?? 1;
-          if (!(scale >= 0.1 && scale <= 1)) {
-            errors.push({ path: 'scale', message: 'The scale is 0.1 to 1.' });
+          if (!(scale >= 0.1 && scale <= 1.5)) {
+            errors.push({ path: 'scale', message: 'The scale is 0.1 to 1.5.' });
           }
           if (errors.length > 0) return invalidFields(errors);
           const axis = request.axis;
