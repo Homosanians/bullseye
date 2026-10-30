@@ -665,28 +665,23 @@ for (const size of SIZES) {
       await expect(figure).not.toHaveAttribute('data-full');
     });
 
-    test('the Live grid is the Alert chips, the strip of Alerts, the camera count and one column, with no timeline', async ({
+    test('the Live grid is the strip of Alerts, the camera count and one column, with no timeline', async ({
       page,
     }) => {
       await page.goto('./#/live');
       const tiles = page.locator('ul[aria-label="Cameras"] figure[data-device]');
       await expect(tiles.first()).toBeVisible();
-      const chips = page.getByRole('group', { name: 'Alert types' }).getByRole('button');
       const strip = page.getByRole('list', { name: 'Recent alerts' });
-      await expect(chips.first()).toBeVisible();
       await expect(strip.getByRole('button').first()).toBeVisible();
       const label = page.getByRole('heading', { level: 2, name: /^Cameras \d+$/ });
       await expect(label).toHaveText(`Cameras ${String(await tiles.count())}`);
 
-      // The chips are in the top bar, and "System status" is in its "⋯".
-      await expect(
-        page.getByRole('banner').getByRole('group', { name: 'Alert types' }),
-      ).toBeVisible();
+      // The chips and "System status" are in the header's "⋯", not on the page.
+      await expect(page.getByRole('group', { name: 'Alert types' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'System status', exact: true })).toHaveCount(0);
-      // Top to bottom: the chips, the strip, the label, the cameras.
+      // Top to bottom: the strip, the label, the cameras.
       const top = async (locator: ReturnType<typeof page.locator>) =>
         (await locator.first().boundingBox())?.y ?? Number.NaN;
-      expect(await top(chips)).toBeLessThan(await top(strip));
       expect(await top(strip)).toBeLessThan(await top(label));
       expect(await top(label)).toBeLessThan(await top(tiles));
 
@@ -711,6 +706,14 @@ for (const size of SIZES) {
 
       // A chip is one type: pressed, the strip shows that type only; pressed again, all of them.
       const all = await strip.getByRole('button').count();
+      await page.getByRole('button', { name: 'More Live options' }).tap();
+      const sheet = page.getByRole('dialog', { name: 'More Live options' });
+      const chips = sheet.getByRole('group', { name: 'Alert types' }).getByRole('button');
+      await expect(chips.first()).toBeVisible();
+      // Above the sheet's rows.
+      expect(await top(chips)).toBeLessThan(
+        await top(sheet.getByRole('button', { name: 'System status', exact: true })),
+      );
       const first = chips.first();
       const name = (await first.getAttribute('aria-label')) ?? '';
       const kind = name.slice(0, name.lastIndexOf(','));
