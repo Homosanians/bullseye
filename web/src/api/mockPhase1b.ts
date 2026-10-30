@@ -257,6 +257,7 @@ const DEFAULT_ON: Readonly<Record<string, { push: boolean; email: boolean }>> = 
   camera_offline: { push: true, email: true },
   camera_online: { push: true, email: false },
   recorder_unreachable: { push: true, email: true },
+  bullseye_offline: { push: true, email: true },
   storage_problem: { push: true, email: true },
   'onvif_profile_t.tamper': { push: true, email: false },
   'onvif_profile_m.person': { push: true, email: false },
@@ -277,7 +278,8 @@ function groupOf(trigger: NotificationTrigger): NotificationRule['group'] {
 /** D7 and D26: admins get the system rows; everyone else gets `camera_offline` by push, plus the camera-event rows. */
 function defaultChoice(trigger: NotificationTrigger, isAdmin: boolean) {
   const on = DEFAULT_ON[trigger] ?? { push: false, email: false };
-  if (!isAdmin && trigger === 'recorder_unreachable') return { push: false, email: false };
+  if (!isAdmin && (trigger === 'recorder_unreachable' || trigger === 'bullseye_offline'))
+    return { push: false, email: false };
   if (isAdmin || groupOf(trigger) !== 'cameras') return { ...on };
   return { push: trigger === 'camera_offline', email: false };
 }
@@ -413,6 +415,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     startOffset: number,
     durationMs: number | null,
     message: string,
+    reason?: string,
   ) => {
     events.push({
       id: next('event'),
@@ -423,6 +426,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       start: at(startOffset),
       end: durationMs === null ? null : at(startOffset + durationMs),
       message,
+      ...(reason === undefined ? {} : { reason }),
     });
   };
   addEvent(
@@ -529,6 +533,38 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   addEvent('onvif_profile_t', 'tamper', 'gate', 'warning', -45 * MINUTE_MS, null, 'Gate: tamper');
   addEvent('onvif_profile_m', 'person', 'gate', 'info', -20 * MINUTE_MS, 8000, 'Gate: person');
   addEvent('onvif_profile_t', 'motion', 'gate', 'info', -10 * MINUTE_MS, 14_000, 'Gate: motion');
+  // Bullseye's outages (everyone sees them) and a disconnect of Yard, where the footage is not:
+  // the power was lost until the footage begins six hours ago, it was stopped inside the gap two
+  // hours ago, and Yard was away for an hour before both. The timeline draws them as gray bands.
+  addEvent(
+    'system',
+    'bullseye_offline',
+    null,
+    'error',
+    -(7 * HOUR_MS + 50 * MINUTE_MS),
+    HOUR_MS + 50 * MINUTE_MS,
+    'Bullseye was down: the power was lost.',
+    'lost_power',
+  );
+  addEvent(
+    'system',
+    'bullseye_offline',
+    null,
+    'error',
+    -118 * MINUTE_MS,
+    6 * MINUTE_MS,
+    'Bullseye was down: it was stopped.',
+    'stopped',
+  );
+  addEvent(
+    'system',
+    'camera_offline',
+    'yard',
+    'error',
+    -10 * HOUR_MS,
+    HOUR_MS,
+    'Yard was offline for an hour.',
+  );
   // A busy box (`extraEvents`): plain detections spread over 30 days, on the same cameras each run.
   if (env.extraEvents !== undefined && env.extraEvents > 0) {
     const cameras = env.cameraIds?.() ?? [];
@@ -550,11 +586,13 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   events.sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
 
   /** What the signed-in user may see: system events are for admins; camera events follow Live and the view scope. */
-  // Like the server's `EventsApi.MaySee`: `system.recorder_unreachable` is for everyone, any other
+  // Like the server's `EventsApi.MaySee`: `system.recorder_unreachable` and `system.bullseye_offline` are for everyone, any other
   // event without a camera is for admins. (The server gates camera events on `ViewEvents`; the mock on Live.)
   const maySeeEvent = (event: Pick<BoxEventModel, 'cameraId' | 'source' | 'kind'>) =>
     event.cameraId === null
-      ? (event.source === 'system' && event.kind === 'recorder_unreachable') || isAdmin()
+      ? (event.source === 'system' &&
+          (event.kind === 'recorder_unreachable' || event.kind === 'bullseye_offline')) ||
+        isAdmin()
       : mayWatch(event.cameraId);
   const visibleEvents = () => events.filter(maySeeEvent);
 

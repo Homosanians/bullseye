@@ -192,6 +192,7 @@ export function cameraPartDrawn(source: string): string {
 const KIND_LABEL: Readonly<Record<string, string>> = {
   camera_offline: 'Camera offline',
   recorder_unreachable: 'Recorder not answering',
+  bullseye_offline: 'Bullseye was down',
   storage_problem: 'Storage problem',
   motion: 'Motion',
   tamper: 'Tamper',
@@ -318,6 +319,7 @@ const KIND_ORDER = [
   'camera_offline',
   'camera_online',
   'recorder_unreachable',
+  'bullseye_offline',
   'storage_problem',
 ];
 

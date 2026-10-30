@@ -73,7 +73,8 @@ function scroller({ answer, hold, props = {}, size = 624 }: Setup = {}) {
   const asked: string[] = [];
   const box = createMockControlPlane(NOW);
   const fetch: Fetch = (input, init) => {
-    if (/\/events\?/.test(input)) {
+    // The offline bands ask for system events of their own: those are not the marks' asking.
+    if (/\/events\?/.test(input) && !/source=system/.test(input)) {
       asked.push(input);
       const made = answer?.(input);
       if (made) return Promise.resolve(made);

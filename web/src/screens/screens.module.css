@@ -2435,6 +2435,8 @@ a.cardStorage:hover {
  * that the lines to the pictures start there too.
  */
 .scrollerTrackRow {
+  /* The box of the offline bands' layer (timeline/offlineBands.module.css), which spans the row. */
+  position: relative;
   display: flex;
   flex: 1;
   min-width: 0;

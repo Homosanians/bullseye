@@ -110,6 +110,12 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
         return CallAsync(options => _client.SetEventFootageAsync(footage, options), CallTimeout, cancellation);
     }
 
+    public Task<Wire.AcknowledgeOutagesReply> AcknowledgeOutagesAsync(Wire.AcknowledgeOutagesRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return CallAsync(options => _client.AcknowledgeOutagesAsync(request, options), CallTimeout, cancellation);
+    }
+
     public Task<Wire.CoverageReply> GetCoverageAsync(Wire.CoverageRequest request, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(request);

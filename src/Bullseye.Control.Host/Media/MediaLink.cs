@@ -358,6 +358,24 @@ public sealed class MediaLink : BackgroundService
         Interlocked.CompareExchange(ref _wake, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), signal);
     }
 
+    /// <summary>
+    /// Tells the media core these outages are taken, so that its status stops offering them. Call it only for ids a status
+    /// offered: an older media core offers none and does not know the method. A media core that is away throws
+    /// <see cref="MediaUnavailableException"/>; the outages stay offered and are taken again at the next pass.
+    /// </summary>
+    public async Task AcknowledgeOutagesAsync(IReadOnlyCollection<string> ids, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        if (ids.Count == 0)
+        {
+            return;
+        }
+
+        var request = new Wire.AcknowledgeOutagesRequest();
+        request.Ids.AddRange(ids);
+        await _media.AcknowledgeOutagesAsync(request, cancellation).ConfigureAwait(false);
+    }
+
     private async Task PassAsync(CancellationToken cancellation)
     {
         Wire.StatusReply status;

@@ -22,6 +22,8 @@ namespace Bullseye.Control.Host.Events;
 /// the camera's own: nothing is shared between cameras. A camera that is deleted has its event ended.
 /// At start every camera counts as seen now, and an offline event left open by a restart ends when the camera is seen.</item>
 /// <item><b>Storage.</b> Each of the media core's storage alerts is one <c>storage_problem</c> event, kept as long as the alert is.</item>
+/// <item><b>Outages.</b> Each outage of the recorder the media core reports becomes one finished <c>bullseye_offline</c> event (<see cref="OutageRecorder"/>),
+/// before the <c>recorder_unreachable</c> event is ended, so that one the outage covers ends where the outage did.</item>
 /// </list>
 /// Messages name a camera by its name and never hold an address.
 /// </summary>
@@ -48,6 +50,7 @@ public sealed class SystemEventWatch : BackgroundService
     private readonly CameraStore _cameras;
     private readonly SettingsStore _settings;
     private readonly OpenEvents _events;
+    private readonly OutageRecorder _outages;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
@@ -56,18 +59,20 @@ public sealed class SystemEventWatch : BackgroundService
     private DateTimeOffset? _unreachableFrom;
     private bool _wasUnreachable;
 
-    public SystemEventWatch(MediaLink link, CameraStore cameras, SettingsStore settings, OpenEvents events, TimeProvider time, ILoggerFactory loggers)
+    public SystemEventWatch(MediaLink link, CameraStore cameras, SettingsStore settings, OpenEvents events, OutageRecorder outages, TimeProvider time, ILoggerFactory loggers)
     {
         ArgumentNullException.ThrowIfNull(link);
         ArgumentNullException.ThrowIfNull(cameras);
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(events);
+        ArgumentNullException.ThrowIfNull(outages);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(loggers);
         _link = link;
         _cameras = cameras;
         _settings = settings;
         _events = events;
+        _outages = outages;
         _time = time;
         _logger = loggers.CreateLogger(ControlLog.HostCategory);
     }
@@ -151,6 +156,13 @@ public sealed class SystemEventWatch : BackgroundService
     private void Reachable(DateTimeOffset now, MediaLinkSnapshot snapshot)
     {
         _unreachableFrom = null;
+
+        // First the outages: one that covers the recorder_unreachable event ends it where the outage ended, not now.
+        if (snapshot.Status is { } reported)
+        {
+            _outages.Pass(now, reported);
+        }
+
         if (_events.Close(EventSources.System, SystemEventKinds.RecorderUnreachable, null, RecorderKey) is not null)
         {
             ControlLog.RecorderAnswersAgain(_logger);

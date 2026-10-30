@@ -54,6 +54,11 @@ const json = (body: unknown) =>
     headers: { 'content-type': 'application/json' },
   });
 
+/** Says a message on every events socket the scroller opened (its marks' and its offline bands'). */
+function sayAll(sockets: ReturnType<typeof fakeSockets>, message: object) {
+  for (const socket of sockets.opened) socket.text(message);
+}
+
 function event(id: string, overrides: Partial<BoxEventModel> = {}): BoxEventModel {
   return {
     id,
@@ -226,11 +231,11 @@ test('A_mark_names_its_camera_and_its_play_opens_that_camera_at_the_event', asyn
 test('An_alert_that_comes_over_the_socket_is_marked_and_a_plain_detection_is_not', async () => {
   const { sockets } = grid();
   await waitFor(() => {
-    expect(sockets.opened).toHaveLength(1);
+    expect(sockets.opened).toHaveLength(2);
   });
   act(() => {
-    sockets.opened[0]?.text({ type: 'event', event: event('gate-vehicle', { kind: 'vehicle' }) });
-    sockets.opened[0]?.text({
+    sayAll(sockets, { type: 'event', event: event('gate-vehicle', { kind: 'vehicle' }) });
+    sayAll(sockets, {
       type: 'event',
       event: event('yard-tamper', { cameraId: 'yard', source: 'onvif_profile_t', kind: 'tamper' }),
     });
@@ -286,13 +291,13 @@ test('a search page on its way does not reopen an Alert the socket has ended', a
   const open = event('gate-person');
   const { sockets } = grid({ found: [open], hold });
   await waitFor(() => {
-    expect(sockets.opened).toHaveLength(1);
+    expect(sockets.opened).toHaveLength(2);
   });
   const ended = { ...open, end: new Date(NOW - 4 * MINUTE).toISOString() };
   // The socket's end comes first (once the Alert types are known, it is marked).
   await waitFor(() => {
     act(() => {
-      sockets.opened[0]?.text({ type: 'event', event: ended });
+      sayAll(sockets, { type: 'event', event: ended });
     });
     expect(screen.getByTestId('event-mark')).toBeInTheDocument();
   });

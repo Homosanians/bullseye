@@ -279,6 +279,39 @@ internal sealed class FakeMediaCore : IMediaCore
         return Task.FromResult(new Wire.EventFootageReply());
     }
 
+    /// <summary>The ids of every outage acknowledgement that reached the media core, in order.</summary>
+    public List<string> OutagesAcknowledged { get; } = [];
+
+    /// <summary>Thrown by every outage acknowledgement while set, as a failure other than the media core being away.</summary>
+    public Exception? AcknowledgeFailure { get; set; }
+
+    public Task<Wire.AcknowledgeOutagesReply> AcknowledgeOutagesAsync(Wire.AcknowledgeOutagesRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ThrowWhenDown();
+        if (AcknowledgeFailure is { } failure)
+        {
+            throw failure;
+        }
+
+        lock (_gate)
+        {
+            OutagesAcknowledged.AddRange(request.Ids);
+            foreach (string id in request.Ids)
+            {
+                for (int i = Status.Outages.Count - 1; i >= 0; i--)
+                {
+                    if (Status.Outages[i].Id == id)
+                    {
+                        Status.Outages.RemoveAt(i);
+                    }
+                }
+            }
+        }
+
+        return Task.FromResult(new Wire.AcknowledgeOutagesReply());
+    }
+
     public void ExpectApply() => ApplyBegun = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public Task<Wire.CoverageReply> GetCoverageAsync(Wire.CoverageRequest request, CancellationToken cancellation) => Task.FromResult(Up(() => Coverage(request)));

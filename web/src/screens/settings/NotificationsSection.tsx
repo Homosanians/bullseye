@@ -255,6 +255,7 @@ const SERVER_RULE_LABEL: Readonly<Record<string, string>> = {
   camera_offline: 'Camera offline',
   camera_online: 'Camera back online',
   recorder_unreachable: kindLabel('recorder_unreachable'),
+  bullseye_offline: kindLabel('bullseye_offline'),
   storage_problem: kindLabel('storage_problem'),
 };
 
@@ -274,6 +275,7 @@ const RULE_TIP: Readonly<Record<NotificationTrigger, string>> = {
   camera_offline: 'A camera has sent nothing for longer than the offline time.',
   camera_online: 'A camera that was offline sends again.',
   recorder_unreachable: 'The part of Bullseye that records stops answering.',
+  bullseye_offline: 'Bullseye stopped, was updated, lost power or was stopped unexpectedly.',
   storage_problem: 'The disk is nearly full, cannot be written to, or footage is being lost.',
   'onvif_profile_t.motion': 'The camera says it sees movement. Many cameras say it all day.',
   'onvif_profile_t.tamper': 'The camera says it was covered, moved or blinded.',

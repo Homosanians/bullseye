@@ -43,6 +43,7 @@ public static class NoticeTexts
                 end),
             NotificationTriggers.RecorderUnreachable => ("The recorder is not answering", $"Since {Clock(e.StartUtc, zone, clock)}. Recording may still be running.", "#/live", e.StartUtc),
             NotificationTriggers.StorageProblem => ("Storage needs attention", e.Message, "#/settings/storage", e.StartUtc),
+            NotificationTriggers.BullseyeOffline => ("Bullseye was down", $"{Clock(e.StartUtc, zone, clock)}–{Clock(end, zone, clock)}: {OutageWhy(e)}.", "#/live", end),
             _ when NotificationTriggers.IsCameraEvent(trigger) => CameraEvent(trigger, e, cameraName, zone, clock),
             _ => throw new ArgumentOutOfRangeException(nameof(trigger)),
         };
@@ -54,6 +55,15 @@ public static class NoticeTexts
 
         return new Notice(e.Id, NoticeTexts.PhaseName(phase), trigger, e.CameraId, title, body, path, at);
     }
+
+    // Why Bullseye was down, in words; an unknown or missing reason is not taken for a harmless one.
+    private static string OutageWhy(BoxEvent e) => e.Data.GetValueOrDefault(OutageData.Reason) switch
+    {
+        OutageData.Stopped => "stopped",
+        OutageData.Updated => e.Data.TryGetValue(OutageData.ToVersion, out string? version) && version.Length > 0 ? $"updated to {version}" : "updated",
+        OutageData.LostPower => "lost power",
+        _ => "stopped unexpectedly",
+    };
 
     /// <summary>
     /// The address of a camera's still at a moment, relative to the app, as the web app asks for it

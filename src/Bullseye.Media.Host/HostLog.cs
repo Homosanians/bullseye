@@ -361,6 +361,17 @@ internal static partial class HostLog
     [LoggerMessage(Level = LogLevel.Information, Message = "A backchannel probe ended {Ended}: answered {Answered}, backchannel {Backchannel} ({Codec} at {SampleRate} Hz)")]
     public static partial void BackchannelProbed(ILogger logger, bool answered, bool backchannel, string codec, int sampleRate, string ended);
 
+    [LoggerMessage(Message = "Bullseye was down from {Start} to {End} ({Reason})")]
+    public static partial void WasDown(ILogger logger, LogLevel level, DateTimeOffset start, DateTimeOffset end, OutageReason reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The run journal could not be read; starting without one")]
+    public static partial void RunJournalUnreadable(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The run journal {Path} could not be written: {Reason}. Recording goes on; the next outage may be told less exactly")]
+    public static partial void RunJournalNotWritten(ILogger logger, string path, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The clock is behind the last heartbeat ({Heartbeat}); the last outage will be reported once it catches up")]
+    public static partial void ClockBehindHeartbeat(ILogger logger, DateTimeOffset heartbeat);
     [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}: the audio API refused the voice ({Refusal})")]
     public static partial void TalkPostRefused(ILogger logger, string camera, string refusal);
 

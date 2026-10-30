@@ -111,17 +111,18 @@ public sealed class EventsApiTests
     }
 
     [Fact]
-    public async Task System_events_without_a_camera_are_for_admins_only_except_the_recorder_not_answering()
+    public async Task System_events_without_a_camera_are_for_admins_only_except_the_recorder_not_answering_and_outages()
     {
-        // Q3: everyone sees the recorder not answering, because their live view stops too; the rest of the box's events are the admin's.
+        // Q3: everyone sees the recorder not answering and Bullseye having been down, because their live view stops too; the rest of the box's events are the admin's.
         await using ControlHostFixture scoped = await SignedInAsync(ViewOnlyOfGate);
         Raise(scoped, SystemEventKinds.RecorderUnreachable, null, "recorder", EventSeverity.Error);
         Raise(scoped, SystemEventKinds.StorageProblem, null, "disk-too-slow");
         Raise(scoped, SystemEventKinds.CameraOffline, "gate");
+        Raise(scoped, SystemEventKinds.BullseyeOffline, null, "outage");
 
         JsonElement seen = await GetAsync(scoped, "api/v1/events");
-        Assert.Equal(["gate", "-"], Cameras(seen));
-        Assert.Equal(["camera_offline", "recorder_unreachable"], seen.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("kind").GetString()!));
+        Assert.Equal(["-", "-", "gate"], Cameras(seen).Order(StringComparer.Ordinal));
+        Assert.Equal(["bullseye_offline", "camera_offline", "recorder_unreachable"], seen.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("kind").GetString()!).Order(StringComparer.Ordinal));
 
         await using ControlHostFixture admin = await SignedInAsync();
         Raise(admin, SystemEventKinds.RecorderUnreachable, null, "recorder", EventSeverity.Error);

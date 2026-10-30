@@ -1,11 +1,25 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { createApiClient } from '../api/client';
+import type { ReactNode } from 'react';
+import { createApiClient, type ApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
+import { LiveSocketContext } from '../video/context';
+import { fakeSockets } from '../video/fakes';
 import { COVERAGE_RETRY_MAX_MS, TimeScroller, coverageRetryDelay } from './TimeScroller';
 
 const NOW = Date.parse('2026-10-23T23:01:10Z');
 const MINUTE = 60_000;
+
+const sockets = fakeSockets();
+
+/** The API, and a fake events socket for the offline bands (a real one leaves its timers behind). */
+function Boxed({ api, children }: { api: ApiClient; children: ReactNode }) {
+  return (
+    <ApiContext value={api}>
+      <LiveSocketContext value={sockets.create}>{children}</LiveSocketContext>
+    </ApiContext>
+  );
+}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -22,6 +36,15 @@ function recordingBox(fail: () => boolean | number = () => false) {
   /** When each coverage call was made. */
   const times: number[] = [];
   const fetch = (input: string): Promise<Response> => {
+    // The offline bands' events: none, and not the coverage calls these tests count.
+    if (input.includes('/events')) {
+      return Promise.resolve(
+        new Response(JSON.stringify({ items: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+    }
     asked.push(input);
     times.push(Date.now());
     const failing = fail();
@@ -70,9 +93,9 @@ async function run(ms: number) {
 test('the one-camera scroller in live draws the recorded bar as the minutes go by', async () => {
   const box = recordingBox();
   render(
-    <ApiContext value={createApiClient({ fetch: box.fetch })}>
+    <Boxed api={createApiClient({ fetch: box.fetch })}>
       <TimeScroller deviceId="gate" streams={['main', 'sub']} onPlayAt={vi.fn()} onLive={vi.fn()} />
-    </ApiContext>,
+    </Boxed>,
   );
   await run(2000);
   expect(screen.queryAllByTestId('track').length).toBeGreaterThan(0);
@@ -90,7 +113,7 @@ test('a slow box and a parent that renders all the time still give the bar', asy
   };
   const api = createApiClient({ fetch: slow });
   const view = (round: number) => (
-    <ApiContext value={api}>
+    <Boxed api={api}>
       <TimeScroller
         key="gate"
         deviceId="gate"
@@ -99,7 +122,7 @@ test('a slow box and a parent that renders all the time still give the bar', asy
         onLive={vi.fn()}
         onCoverage={vi.fn()}
       />
-    </ApiContext>
+    </Boxed>
   );
   const { rerender } = render(view(0));
   for (let round = 0; round < 400; round += 1) {
@@ -115,9 +138,9 @@ test('a coverage call that fails is asked again, and the bar comes when it works
   let broken = true;
   const box = recordingBox(() => broken);
   render(
-    <ApiContext value={createApiClient({ fetch: box.fetch })}>
+    <Boxed api={createApiClient({ fetch: box.fetch })}>
       <TimeScroller deviceId="gate" streams={['main', 'sub']} onPlayAt={vi.fn()} onLive={vi.fn()} />
-    </ApiContext>,
+    </Boxed>,
   );
   await run(3000);
   expect(screen.queryAllByTestId('track')).toHaveLength(0);
@@ -134,9 +157,9 @@ test('a refresh that fails keeps the bar that was held, and tells it', async () 
   let broken = false;
   const box = recordingBox(() => broken);
   render(
-    <ApiContext value={createApiClient({ fetch: box.fetch })}>
+    <Boxed api={createApiClient({ fetch: box.fetch })}>
       <TimeScroller deviceId="gate" streams={['main', 'sub']} onPlayAt={vi.fn()} onLive={vi.fn()} />
-    </ApiContext>,
+    </Boxed>,
   );
   await run(2000);
   expect(screen.queryAllByTestId('track').length).toBeGreaterThan(0);
@@ -147,7 +170,7 @@ test('a refresh that fails keeps the bar that was held, and tells it', async () 
 });
 
 const scrollerOf = (api: ReturnType<typeof createApiClient>, zoom?: number) => (
-  <ApiContext value={api}>
+  <Boxed api={api}>
     <TimeScroller
       deviceId="gate"
       streams={['main', 'sub']}
@@ -155,7 +178,7 @@ const scrollerOf = (api: ReturnType<typeof createApiClient>, zoom?: number) => (
       onPlayAt={vi.fn()}
       onLive={vi.fn()}
     />
-  </ApiContext>
+  </Boxed>
 );
 
 test('the retry waits 2 s, then doubles, and never more than 30 s', async () => {

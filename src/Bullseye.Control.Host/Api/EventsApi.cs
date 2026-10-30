@@ -19,6 +19,7 @@ namespace Bullseye.Control.Host.Api;
 /// One event as the API gives it. <paramref name="CameraId"/> is null for an event about the whole box.
 /// <paramref name="End"/> is null while the event goes on. <paramref name="Ended"/> is "cap" for a camera event the box ended because it had
 /// been open for <c>events.max_duration</c> (<see cref="Bullseye.Control.Domain.Events.CameraEventData.Ended"/>), and left out otherwise.
+/// <paramref name="Reason"/> is why the recorder was down, for a <c>bullseye_offline</c> event (<see cref="OutageData.Reason"/>), and left out otherwise.
 /// </summary>
 public sealed record BoxEventModel(
     string Id,
@@ -29,7 +30,8 @@ public sealed record BoxEventModel(
     DateTimeOffset Start,
     DateTimeOffset? End,
     string Message,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Ended = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Ended = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Reason = null);
 
 /// <summary>
 /// The answer to <c>GET events</c>. <paramref name="Next"/> is left out unless the scan stopped before the end of the log with a page
@@ -113,9 +115,9 @@ public static class EventsApi
     {
         ArgumentNullException.ThrowIfNull(viewer);
         ArgumentNullException.ThrowIfNull(e);
-        // Q3: the recorder not answering is the one box-wide event everyone sees, because their live view stops too.
+        // Q3: the recorder not answering, and Bullseye having been down, are the box-wide events everyone sees, because their live view stops too.
         // Every other event about the whole box is for admins; an event about a camera follows the camera.
-        if (e.Source == EventSources.System && e.Kind == SystemEventKinds.RecorderUnreachable)
+        if (e.Source == EventSources.System && e.Kind is SystemEventKinds.RecorderUnreachable or SystemEventKinds.BullseyeOffline)
         {
             return true;
         }
@@ -134,7 +136,8 @@ public static class EventsApi
         e.StartUtc,
         e.EndUtc,
         e.Message,
-        e.EndUtc is not null && e.Data.TryGetValue(CameraEventData.Ended, out string? ended) && ended == CameraEventData.EndedByLimit ? ended : null);
+        e.EndUtc is not null && e.Data.TryGetValue(CameraEventData.Ended, out string? ended) && ended == CameraEventData.EndedByLimit ? ended : null,
+        e.Source == EventSources.System && e.Kind == SystemEventKinds.BullseyeOffline ? e.Data.GetValueOrDefault(OutageData.Reason) : null);
 
     private static IResult ListEvents(HttpContext context, EventStore store, string? from, string? to, string? source, string? kind, string? camera, string? before, string? limit)
     {

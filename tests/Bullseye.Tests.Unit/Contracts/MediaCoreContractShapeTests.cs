@@ -32,6 +32,7 @@ public partial class MediaCoreContractShapeTests
           rpc GetFootageDays(FootageDaysRequest) returns (FootageDaysReply)
           rpc OpenAnalysisFeed(stream FeedControl) returns (stream FeedBatch)
           rpc SetEventFootage(EventFootage) returns (EventFootageReply)
+          rpc AcknowledgeOutages(AcknowledgeOutagesRequest) returns (AcknowledgeOutagesReply)
           rpc ProbeBackchannel(BackchannelProbeRequest) returns (BackchannelProbeReply)
         enum StreamRole
           0 STREAM_ROLE_UNSPECIFIED
@@ -86,6 +87,12 @@ public partial class MediaCoreContractShapeTests
           0 TALK_METHOD_UNSPECIFIED
           1 TALK_METHOD_ONVIF_BACKCHANNEL
           2 TALK_METHOD_HTTP_POST
+        enum OutageReason
+          0 OUTAGE_REASON_UNSPECIFIED
+          1 OUTAGE_REASON_STOPPED
+          2 OUTAGE_REASON_UPDATED
+          3 OUTAGE_REASON_LOST_POWER
+          4 OUTAGE_REASON_STOPPED_UNEXPECTEDLY
         message RetentionSettings
           1 total_days int32
           2 tiered bool
@@ -226,6 +233,7 @@ public partial class MediaCoreContractShapeTests
           11 process_cpu_percent optional double
           12 system_cpu_percent optional double
           13 event_footage_digest bytes
+          14 outages repeated Outage
         message TimeRange
           1 start_unix_ms int64
           2 end_unix_ms int64
@@ -362,6 +370,16 @@ public partial class MediaCoreContractShapeTests
           3 codec string
           4 audio_sample_rate int32
           5 problem string
+        message Outage
+          1 id string
+          2 start_unix_ms int64
+          3 end_unix_ms int64
+          4 reason OutageReason
+          5 from_version string
+          6 to_version string
+        message AcknowledgeOutagesRequest
+          1 ids repeated string
+        message AcknowledgeOutagesReply
         message TalkTarget
           1 method TalkMethod
           2 address string

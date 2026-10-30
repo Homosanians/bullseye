@@ -49,6 +49,25 @@ public sealed class NoticeTextsTests
         Assert.Equal(("Storage needs attention", "The disk is full.", "#/settings/storage"), (storage.Title, storage.Body, storage.Path));
     }
 
+    [Theory]
+    [InlineData("lost_power", null, "13:05–13:11: lost power.")]
+    [InlineData("updated", "1.0.0+bbb", "13:05–13:11: updated to 1.0.0+bbb.")]
+    [InlineData("stopped", null, "13:05–13:11: stopped.")]
+    [InlineData("stopped_unexpectedly", null, "13:05–13:11: stopped unexpectedly.")]
+    public void The_outage_notice_says_when_and_why(string reason, string? version, string body)
+    {
+        var data = new Dictionary<string, string> { ["reason"] = reason };
+        if (version is not null)
+        {
+            data["to_version"] = version;
+        }
+
+        BoxEvent outage = Offline(Start.AddMinutes(6)) with { Kind = SystemEventKinds.BullseyeOffline, CameraId = null, Data = data };
+        Notice notice = NoticeTexts.For("bullseye_offline", outage, EventPhase.Ended, string.Empty, Utc, ClockFormat.H24, folded: 0);
+
+        Assert.Equal(("Bullseye was down", body, "#/live"), (notice.Title, notice.Body, notice.Path));
+    }
+
     [Fact]
     public void Held_notices_are_counted_into_the_title()
     {

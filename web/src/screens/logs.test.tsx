@@ -375,6 +375,7 @@ test('every audit action has a label', () => {
   expect(SYSTEM_EVENT_KINDS.map(kindLabel)).toEqual([
     'Camera offline',
     'Recorder not answering',
+    'Bullseye was down',
     'Storage problem',
   ]);
 });

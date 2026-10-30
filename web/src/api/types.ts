@@ -1355,6 +1355,7 @@ export const EVENT_SOURCES = ['system', 'onvif_profile_t', 'onvif_profile_m'] as
 export const SYSTEM_EVENT_KINDS = [
   'camera_offline',
   'recorder_unreachable',
+  'bullseye_offline',
   'storage_problem',
 ] as const;
 /** Kinds with a matrix row (D26); other kinds are free strings, `vendor.<topic>` included. */
@@ -1371,6 +1372,7 @@ export const SYSTEM_TRIGGERS = [
   'camera_offline',
   'camera_online',
   'recorder_unreachable',
+  'bullseye_offline',
   'storage_problem',
 ] as const;
 /** A camera-event trigger is `<source>.<kind>` (D26). */
@@ -1476,6 +1478,8 @@ export interface BoxEventModel {
   message: string;
   /** `cap` when the box ended the event because it had been open for `events.max_duration`; absent when its camera ended it. */
   ended?: string;
+  /** Why Bullseye was down, for a `system`/`bullseye_offline` event: `stopped`, `updated`, `lost_power` or `stopped_unexpectedly`; absent otherwise. */
+  reason?: string;
 }
 /** `limit` is 1 to 500 (100 by default); `before` is an event id to page from. */
 export interface EventQuery {
