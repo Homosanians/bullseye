@@ -346,7 +346,7 @@ public sealed class SystemEventWatchTests
             Settings = new SettingsStore(_control, Logs.Time, _meter);
             Media = new FakeMediaCore();
             Link = new MediaLink(Media, _control, Cameras, Settings, Logs.Time, Logs.Loggers, _meter);
-            Watch = new SystemEventWatch(Link, Cameras, Settings, Logs.Open, Logs.Time, Logs.Loggers);
+            Watch = new SystemEventWatch(Link, Cameras, Settings, Logs.Open, new OutageRecorder(Link, Logs.Events, Logs.Open, Logs.Time, Logs.Loggers), Logs.Time, Logs.Loggers);
         }
 
         private Rig(Rig before)
@@ -361,7 +361,7 @@ public sealed class SystemEventWatchTests
             Link = before.Link;
             var reopened = new OpenEvents(Logs.Events, Logs.Bus, Logs.Time, Logs.Loggers);
             Reopened = reopened;
-            Watch = new SystemEventWatch(Link, Cameras, Settings, reopened, Logs.Time, Logs.Loggers);
+            Watch = new SystemEventWatch(Link, Cameras, Settings, reopened, new OutageRecorder(Link, Logs.Events, reopened, Logs.Time, Logs.Loggers), Logs.Time, Logs.Loggers);
         }
 
         public LogsHarness Logs { get; }

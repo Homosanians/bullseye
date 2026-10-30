@@ -430,11 +430,18 @@ public static class ControlApp
             services.GetRequiredService<IEventBus>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services => new OutageRecorder(
+            services.GetRequiredService<MediaLink>(),
+            services.GetRequiredService<EventStore>(),
+            services.GetRequiredService<OpenEvents>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddSingleton(services => new SystemEventWatch(
             services.GetRequiredService<MediaLink>(),
             services.GetRequiredService<CameraStore>(),
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<OpenEvents>(),
+            services.GetRequiredService<OutageRecorder>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
         // Camera events by PullPoint (Task 35). Events are dated by the offsets the camera clock watch (Task 34) measures; a camera whose offset is

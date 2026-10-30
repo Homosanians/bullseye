@@ -446,6 +446,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "The recorder process answers again: its event ended, and every camera has a fresh offline delay")]
     public static partial void RecorderAnswersAgain(ILogger logger);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Recorded that Bullseye was down from {Start} to {End} ({Reason})")]
+    public static partial void OutageRecorded(ILogger logger, DateTimeOffset start, DateTimeOffset end, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The recorder's outages could not be acknowledged ({ErrorType}); they are taken again at a later pass")]
+    public static partial void OutagesNotAcknowledged(ILogger logger, string errorType);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "The system event watch failed on a pass ({ErrorType}); it tries again at the next")]
     public static partial void SystemEventWatchFailed(ILogger logger, string errorType);
 
