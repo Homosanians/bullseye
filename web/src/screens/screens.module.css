@@ -3240,15 +3240,10 @@ a.cardStorage:hover {
   font-variant-numeric: tabular-nums;
 }
 
-/*
- * The chips stand in the top bar in the title's place and scroll sideways there,
- * never widening the bar. 2 px above and below keep a chip's focus ring clear of the scroll's clip.
- */
+/* The chips are at the top of the header's "⋯" sheet: they wrap, never scroll. */
 .alertChips {
-  flex: 1;
-  align-items: center;
-  min-width: 0;
-  padding-block: var(--space-0-5);
+  flex-wrap: wrap;
+  overflow: visible;
 }
 
 /* A row of a fixed height: a picture and its time. */

@@ -1,5 +1,5 @@
 import { Ellipsis, type LucideIcon } from 'lucide-react';
-import { useId, useRef, useState } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Icon } from '../../components/Icon';
@@ -19,6 +19,8 @@ export interface LiveHeaderMenuProps {
   items: readonly LiveHeaderMenuItem[];
   /** The button's name and the sheet's title. */
   label?: string;
+  /** Shown in the sheet above the rows, such as filter chips. */
+  top?: ReactNode;
 }
 
 /**
@@ -30,7 +32,7 @@ export interface LiveHeaderMenuProps {
  * An item runs once the sheet has gone, so that what it opens (another sheet, full screen) starts
  * from the page with the focus on the button, as if the button had opened it.
  */
-export function LiveHeaderMenu({ items, label = 'More Live options' }: LiveHeaderMenuProps) {
+export function LiveHeaderMenu({ items, label = 'More Live options', top }: LiveHeaderMenuProps) {
   const [open, setOpen] = useState(false);
   const reasons = useId();
   const button = useRef<HTMLButtonElement>(null);
@@ -65,6 +67,7 @@ export function LiveHeaderMenu({ items, label = 'More Live options' }: LiveHeade
       </button>
       {open && (
         <BottomSheet title={label} onClose={closeFromOutside}>
+          {top !== undefined && <div className={styles.top}>{top}</div>}
           <ul className={styles.list}>
             {items.map((item) => {
               const reasonId = `${reasons}-${item.id}`;
