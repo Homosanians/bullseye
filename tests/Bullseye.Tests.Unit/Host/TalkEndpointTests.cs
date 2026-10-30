@@ -263,14 +263,14 @@ public sealed class TalkEndpointTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_speaker_that_cannot_be_reached_ends_the_talk_with_4004()
+    public async Task A_speaker_that_cannot_be_reached_after_the_talk_was_taken_ends_it_with_4010()
     {
         await StartAsync(Backchannel(), _time, (_, _, _) => throw new IOException("unreachable"));
         using WebSocket socket = await ConnectAsync();
         await SendAsync(socket, SampleRate, WebSocketMessageType.Text);
         await SendAsync(socket, new byte[TalkEncoder.FrameBytes]);
 
-        Assert.Equal((WebSocketCloseStatus)TalkEndpoint.CloseNoTalk, await ClosedWithAsync(socket));
+        Assert.Equal((WebSocketCloseStatus)TalkEndpoint.CloseSpeakerLost, await ClosedWithAsync(socket));
     }
 
     [Fact]

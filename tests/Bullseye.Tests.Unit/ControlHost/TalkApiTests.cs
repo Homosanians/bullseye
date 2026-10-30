@@ -124,6 +124,31 @@ public sealed class TalkApiTests
     }
 
     [Fact]
+    public async Task A_talk_whose_speaker_fails_after_it_was_accepted_leaves_one_session_row()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        (WebSocket forRelay, WebSocket core) = Pair();
+        using WebSocket coreEnd = core;
+        host.Media.Talk = (_, _) => forRelay;
+
+        using WebSocket browser = await SocketAsync(host, host.Cookies, "devices/gate/talk");
+        await browser.SendAsync("{\"sampleRate\":16000}"u8.ToArray(), WebSocketMessageType.Text, true, CancellationToken.None);
+        await browser.SendAsync(new byte[640], WebSocketMessageType.Binary, true, CancellationToken.None);
+        byte[] buffer = new byte[1024];
+        await core.ReceiveAsync(buffer, CancellationToken.None).WaitAsync(Soon);
+        await core.ReceiveAsync(buffer, CancellationToken.None).WaitAsync(Soon);
+        host.Time.Advance(TimeSpan.FromSeconds(4));
+        await core.CloseOutputAsync((WebSocketCloseStatus)4010, null, CancellationToken.None);
+        WebSocketReceiveResult close = await browser.ReceiveAsync(buffer, CancellationToken.None).WaitAsync(Soon);
+        await browser.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
+        Assert.True(SpinWait.SpinUntil(() => host.Logs.Text.Contains("talk of gate/talk ended", StringComparison.Ordinal), Soon), "the relay did not end");
+
+        Assert.Equal((WebSocketCloseStatus)4010, close.CloseStatus);
+        StoredAudit session = Assert.Single(await RowsAsync(host), row => row.Action == AuditActions.TalkSession);
+        Assert.Equal("admin talked through gate for 4 s, over its ONVIF backchannel.", session.Description);
+    }
+
+    [Fact]
     public async Task A_talk_that_sent_its_voice_is_relayed_with_a_talk_ticket_and_leaves_one_session_row()
     {
         await using ControlHostFixture host = await HostAsync();

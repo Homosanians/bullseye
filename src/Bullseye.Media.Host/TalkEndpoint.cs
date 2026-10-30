@@ -15,8 +15,9 @@ namespace Bullseye.Media.Host;
 /// (<see cref="TalkEncoder"/>) and sent to its speaker on its talk line (<see cref="TalkLines"/>).
 /// <list type="bullet">
 /// <item>Before the upgrade: 404 for a camera id that is none, 401 for a ticket that is not for exactly this, 400 for a plain request.</item>
-/// <item>After it: <see cref="CloseNoTalk"/> when the camera takes no talk or its speaker cannot be reached; <see cref="CloseBusy"/>
-/// when someone talks on the camera already (one talker per camera); <see cref="CloseNotAFrame"/> for a first message that is not the
+/// <item>After it, turned away before the talk is taken: <see cref="CloseNoTalk"/> (4004) when the camera takes no talk;
+/// <see cref="CloseBusy"/> (4009) when someone talks on the camera already (one talker per camera). Once taken:
+/// <see cref="CloseSpeakerLost"/> (4010) when the camera's speaker cannot be reached; <see cref="CloseNotAFrame"/> for a first message that is not the
 /// sample rate, or a frame that is not 640 bytes of binary; a normal close (1000) after <see cref="Idle"/> with no frame, or when the
 /// browser closes. 1001 when the media core stops.</item>
 /// </list>
@@ -25,11 +26,17 @@ namespace Bullseye.Media.Host;
 /// </summary>
 public static class TalkEndpoint
 {
-    /// <summary>The camera takes no talk, or its speaker could not be reached.</summary>
+    /// <summary>The camera takes no talk: the talk was turned away before it was taken.</summary>
     public const int CloseNoTalk = LiveSession.CloseNoStream;
 
-    /// <summary>Someone talks on the camera already: one talker per camera.</summary>
+    /// <summary>Someone talks on the camera already: one talker per camera. The talk was turned away before it was taken.</summary>
     public const int CloseBusy = 4009;
+
+    /// <summary>
+    /// The talk was taken, and then the camera's speaker could not be reached (it did not open, or it went). Unlike 4004 and 4009, a
+    /// talk that ends so was a talk: the control host audits it as a session.
+    /// </summary>
+    public const int CloseSpeakerLost = 4010;
 
     /// <summary>A message the talk socket does not take: a first message that is not the sample rate, or a frame not 640 bytes of binary.</summary>
     public const int CloseNotAFrame = (int)WebSocketCloseStatus.InvalidPayloadData;
@@ -138,7 +145,7 @@ public static class TalkEndpoint
             string? failure = await pump.ConfigureAwait(false);
             if (failure is not null)
             {
-                code = CloseNoTalk;
+                code = CloseSpeakerLost;
                 HostLog.TalkSenderFailed(logger, camera, failure);
             }
 
@@ -164,7 +171,7 @@ public static class TalkEndpoint
                 await idle.CancelAsync().ConfigureAwait(false);
                 if (done == pump)
                 {
-                    return CloseNoTalk;
+                    return CloseSpeakerLost;
                 }
 
                 if (done == waiting && !reading.IsCompleted)
@@ -208,7 +215,7 @@ public static class TalkEndpoint
                 _received++;
                 if (!_frames.Writer.TryWrite(_buffer.AsSpan(0, read.Length).ToArray()))
                 {
-                    return CloseNoTalk;
+                    return CloseSpeakerLost;
                 }
             }
         }

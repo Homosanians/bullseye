@@ -127,7 +127,10 @@ public static class TalkApi
         return Results.Empty;
     }
 
-    /// <summary>The media core's close of a talk it did not take: 4009, someone talks on the camera already; 4004, no talk on it.</summary>
+    /// <summary>
+    /// The media core's closes of a talk it did not take: 4009, someone talks on the camera already; 4004, no talk on it. A talk it took
+    /// never ends with these: one whose speaker is lost after it was taken ends with 4010, and is a session.
+    /// </summary>
     internal const int CoreBusy = 4009;
 
     internal const int CoreNoTalk = 4004;
