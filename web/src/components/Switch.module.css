@@ -7,6 +7,8 @@
 
 /* 36 x 20 track, a 16 px knob 2 px from the edge. Off: the control-outline grey; on: the accent. */
 .switch {
+  --switch-track: var(--color-border-control);
+
   position: relative;
   flex: none;
   width: var(--size-switch-width);
@@ -14,13 +16,13 @@
   padding: 0;
   border: 0;
   border-radius: var(--radius-round);
-  background: var(--color-border-control);
+  background: var(--switch-track);
   cursor: pointer;
   transition: background-color 120ms ease;
 }
 
 .on {
-  background: var(--color-accent);
+  --switch-track: var(--color-accent);
 }
 
 .knob {
@@ -37,6 +39,50 @@
 
 .on .knob {
   transform: translateX(calc(var(--size-switch-width) - var(--size-switch-height)));
+}
+
+.invalid {
+  box-shadow: 0 0 0 var(--border-width) var(--color-status-danger);
+}
+
+/*
+ * Touch: the button is a finger-high square (`--size-control`, 44 px) with the same 36 x 20 track
+ * drawn in its middle, so that a switch without a visible label is still easy to hit.
+ */
+@media (pointer: coarse) {
+  .switch {
+    width: var(--size-control);
+    height: var(--size-control);
+    /* The track keeps its place: the extra width lies outside it. */
+    margin-inline: calc((var(--size-switch-width) - var(--size-control)) / 2);
+    border-radius: var(--radius-control);
+    background: transparent;
+  }
+
+  .switch::before {
+    content: '';
+    position: absolute;
+    top: calc((var(--size-control) - var(--size-switch-height)) / 2);
+    left: calc((var(--size-control) - var(--size-switch-width)) / 2);
+    width: var(--size-switch-width);
+    height: var(--size-switch-height);
+    border-radius: var(--radius-round);
+    background: var(--switch-track);
+    transition: background-color 120ms ease;
+  }
+
+  .knob {
+    top: calc((var(--size-control) - var(--size-switch-height)) / 2 + var(--space-0-5));
+    left: calc((var(--size-control) - var(--size-switch-width)) / 2 + var(--space-0-5));
+  }
+
+  .invalid {
+    box-shadow: none;
+  }
+
+  .invalid::before {
+    box-shadow: 0 0 0 var(--border-width) var(--color-status-danger);
+  }
 }
 
 .switch:disabled {
@@ -56,11 +102,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .switch,
+  .switch::before,
   .knob {
     transition: none;
   }
-}
-
-.invalid {
-  box-shadow: 0 0 0 var(--border-width) var(--color-status-danger);
 }
