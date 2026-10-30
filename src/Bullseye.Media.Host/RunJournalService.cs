@@ -170,7 +170,8 @@ internal sealed class RunJournalService : BackgroundService
             }
 
             _reckoned = true;
-            List<Outage> pending = [.. _previous?.Pending ?? []];
+            // From the journal as it is now, not as it was read: outages acknowledged while the clock was behind stay gone.
+            List<Outage> pending = [.. _journal?.Pending ?? []];
             if (outage is not null)
             {
                 pending.Add(outage);

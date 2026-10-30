@@ -162,6 +162,29 @@ public sealed class RunJournalFileTests : IDisposable
     }
 
     [Fact]
+    public async Task A_carried_outage_acknowledged_while_the_clock_is_behind_does_not_come_back_once_the_clock_passes_the_old_heartbeat()
+    {
+        Outage carried = AnOutage("0123456789abcdef");
+        RunJournalFile.Write(JournalPath, new RunJournal(HeartbeatUtc, Version, BootId, null, [carried]));
+        var time = new ManualTimeProvider(HeartbeatUtc.AddHours(-1));
+        using RunJournalService service = Service(time);
+        await service.StartAsync(CancellationToken.None);
+        await time.NextDelayAsync();
+        Assert.Equal(carried, Assert.Single(service.Pending));
+
+        service.Acknowledge([carried.Id]);
+        time.StepWallClock(TimeSpan.FromHours(2));
+        time.Advance(OutageReckoning.HeartbeatInterval);
+        await time.NextDelayAsync();
+
+        Outage reckoned = Assert.Single(service.Pending);
+        Assert.NotEqual(carried.Id, reckoned.Id);
+        Assert.Equal(OutageReason.StoppedUnexpectedly, reckoned.Reason);
+        Assert.Equal(reckoned, Assert.Single(RunJournalFile.Read(JournalPath)!.Pending));
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
     public async Task An_unreadable_journal_is_said_and_replaced_by_a_new_one()
     {
         File.WriteAllText(JournalPath, "{ cut sh");
