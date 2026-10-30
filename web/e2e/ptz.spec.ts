@@ -122,8 +122,8 @@ test('the self-test from Settings, then save, rename and delete a preset, with t
   await panel.getByRole('button', { name: 'Add preset' }).click();
   // The name is asked in the list, with the next free "Preset N" filled in.
   const add = panel.getByRole('form', { name: 'Add preset' });
-  await expect(add.getByLabel('Preset name')).toHaveValue('Preset 1');
-  await add.getByLabel('Preset name').fill('Front gate');
+  await expect(add.getByLabel('Name', { exact: true })).toHaveValue('Preset 1');
+  await add.getByLabel('Name', { exact: true }).fill('Front gate');
   await add.getByRole('button', { name: 'Save' }).click();
   await expect(panel.getByRole('button', { name: /^Front gate/ })).toBeVisible();
   await expect(add).toHaveCount(0);

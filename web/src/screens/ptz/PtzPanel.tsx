@@ -1,5 +1,13 @@
-import { Plus, Trash2, X } from 'lucide-react';
-import { useCallback, useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
+import { Plus, Save, Trash2, X } from 'lucide-react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type SyntheticEvent,
+} from 'react';
 import { useApi } from '../../api/context';
 import { ApiError } from '../../api/client';
 import {
@@ -19,6 +27,7 @@ import { TextInput } from '../../components/TextInput';
 import { describeError } from '../errors';
 import { PtzDirections } from './PtzDirections';
 import { readCachedPresets, writeCachedPresets } from './presetCache';
+import { slotHolder, suggestSlot } from './presetSlots';
 import styles from './ptz.module.css';
 import { busyOf, type PtzControl } from './usePtz';
 
@@ -34,6 +43,7 @@ export function actionText(result: PtzAction, where: string): string {
 type Dialog =
   | { kind: 'rename'; preset: PtzPreset }
   | { kind: 'delete'; preset: PtzPreset; uses: PtzUse[] | null }
+  | { kind: 'rewrite'; preset: PtzPreset; uses: PtzUse[] | null }
   | { kind: 'home'; uses: PtzUse[] | null };
 
 const KIND_WORDS: Record<PtzPreset['kind'], string> = {
@@ -151,38 +161,67 @@ export function whyNoDeleting(caps: PtzCapabilities | null): string {
 /** The name of a preset to add, in the list itself: the current position is saved under it. */
 export const NAME_TAKEN = 'A preset with this name already exists';
 
+/** The hint under the Slot field: that the number filled in is only the first free one, or what an empty slot does. */
+export const SLOT_EMPTY_HINT = 'Leave empty to let the camera pick a slot.';
+const SLOT_SUGGESTED_HINT = 'The first free slot. Leave empty to let the camera pick.';
+
+/** Why a slot cannot be used: the camera lists a preset in it already. */
+export function slotTakenText(slot: string, name: string): string {
+  return `Slot ${slot} already holds “${name}”. Use Rewrite on it.`;
+}
+
+/**
+ * The form to add a preset, inline above the list. A camera that keeps presets in its own slots asks the slot first, then the
+ * name (slot first, like most NVRs); the slot is only a suggestion until Save.
+ */
 function AddPresetForm({
   initial,
-  existing,
+  presets,
+  slots,
+  initialSlot,
   hint,
   onSubmit,
   onCancel,
 }: {
   initial: string;
-  existing: readonly string[];
+  presets: readonly PtzPreset[];
+  /** The camera keeps the preset in one of its slots: the Slot field is shown. */
+  slots: boolean;
+  initialSlot: string;
   hint: string;
-  onSubmit: (name: string) => Promise<string | null>;
+  onSubmit: (name: string, slot: string | null) => Promise<string | null>;
   onCancel: () => void;
 }) {
   const [name, setName] = useState(initial);
+  const [slot, setSlot] = useState(initialSlot);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const field = useRef<HTMLInputElement>(null);
+  const slotField = useRef<HTMLInputElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
+  const slotHintId = useId();
+  const numeric = presets.every((preset) => preset.token === null || /^\d+$/.test(preset.token));
   useEffect(() => {
-    field.current?.focus();
-    field.current?.select();
+    const first = slotField.current ?? nameField.current;
+    first?.focus();
+    first?.select();
   }, []);
   const trimmed = name.trim();
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
     if (trimmed === '' || busy) return;
-    if (existing.some((taken) => taken.trim().toLowerCase() === trimmed.toLowerCase())) {
+    if (presets.some((taken) => taken.name.trim().toLowerCase() === trimmed.toLowerCase())) {
       setError(NAME_TAKEN);
+      return;
+    }
+    const wanted = slots ? slot.trim() : null;
+    const holder = wanted === null ? undefined : slotHolder(presets, wanted);
+    if (wanted !== null && holder !== undefined) {
+      setError(slotTakenText(wanted, holder.name));
       return;
     }
     setBusy(true);
     setError(null);
-    void onSubmit(trimmed).then((problem) => {
+    void onSubmit(trimmed, wanted).then((problem) => {
       setBusy(false);
       setError(problem);
     });
@@ -202,9 +241,31 @@ function AddPresetForm({
       className={styles.ptzAddForm}
       aria-label="Add preset"
     >
+      {slots && (
+        <>
+          <TextInput
+            label="Slot"
+            ref={slotField}
+            value={slot}
+            maxLength={64}
+            autoComplete="off"
+            inputMode={numeric ? 'numeric' : undefined}
+            aria-describedby={slotHintId}
+            onChange={(event) => {
+              setSlot(event.target.value);
+              setError(null);
+            }}
+          />
+          <p id={slotHintId} className={styles.ptzHint}>
+            {initialSlot !== '' && slot.trim() === initialSlot
+              ? SLOT_SUGGESTED_HINT
+              : SLOT_EMPTY_HINT}
+          </p>
+        </>
+      )}
       <TextInput
-        label="Preset name"
-        ref={field}
+        label="Name"
+        ref={nameField}
         value={name}
         maxLength={80}
         autoComplete="off"
@@ -298,15 +359,22 @@ export function PtzPresets({ control }: { control: PtzControl }) {
     return text.detail ? `${text.title}. ${text.detail}` : text.title;
   };
 
-  const save = async (name: string): Promise<string | null> => {
+  const save = async (name: string, slot: string | null): Promise<string | null> => {
     try {
-      const result = await api.savePtzPreset(deviceId, name);
+      // A slot only for a camera that keeps the preset in one; '' lets the camera pick.
+      const result =
+        slot === null
+          ? await api.savePtzPreset(deviceId, name)
+          : await api.savePtzPreset(deviceId, name, slot);
       if (!result.ok) return result.note || 'The camera did not save the preset.';
       setAdding(false);
       focusAfter.current = { key: result.preset?.key ?? null };
+      // The slot said is the one the server read back from the camera, never the one typed.
+      const token = result.preset?.token ?? null;
+      const where = token !== null ? ` in slot ${token}` : '';
       setMessage(
         result.verified
-          ? `Saved “${name}”.${result.note ? ` ${result.note}` : ''}`
+          ? `Saved “${name}”${where}.${result.note ? ` ${result.note}` : ''}`
           : result.note || `Sent “${name}” to the camera. This server could not see it saved.`,
       );
       read();
@@ -319,6 +387,38 @@ export function PtzPresets({ control }: { control: PtzControl }) {
       }
       return errorText(error);
     }
+  };
+
+  const rewrite = async (preset: PtzPreset, force: boolean) => {
+    if (working.current) return;
+    working.current = true;
+    setPending(true);
+    try {
+      const { result } = await api.rewritePtzPreset(deviceId, preset.key, force);
+      setDialog(null);
+      const note = result.note ? ` ${result.note}` : '';
+      setMessage(
+        !result.ok
+          ? result.note || `The camera did not save this view over “${preset.name}”.`
+          : result.verified
+            ? `Saved this view over “${preset.name}”.${note}`
+            : result.note ||
+              `Sent to the camera. This server could not see “${preset.name}” saved.`,
+      );
+      read();
+    } catch (error) {
+      const uses = inUse(error);
+      if (uses !== null && !force) {
+        // Something uses it: the person sees what, and decides. Only then is `force` sent.
+        setDialog({ kind: 'rewrite', preset, uses });
+      } else {
+        setDialog(null);
+        setMessage(null);
+        fail(error);
+      }
+    }
+    working.current = false;
+    setPending(false);
   };
 
   const rename = async (preset: PtzPreset, name: string): Promise<string | null> => {
@@ -413,6 +513,16 @@ export function PtzPresets({ control }: { control: PtzControl }) {
   const closeDialog = () => {
     setDialog(null);
   };
+  /** New presets go into the camera's own slots: the form asks the slot first. */
+  const inSlots = offer?.saveStorage === 'camera';
+  /** Rewrite is offered where saving is, for a preset the camera still has; home is set with its own button. */
+  const rewritable = (preset: PtzPreset) =>
+    offer?.savePreset === true && !preset.missing && preset.key !== 'pos:home';
+  /** The slot column is as wide as the longest slot (capped), so the names line up; none when no preset has a slot. */
+  const slotWidth = Math.min(
+    10,
+    Math.max(0, ...(presets ?? []).map((preset) => preset.token?.length ?? 0)),
+  );
 
   return (
     <div className={styles.ptzPresets}>
@@ -448,13 +558,24 @@ export function PtzPresets({ control }: { control: PtzControl }) {
       {adding && (
         <AddPresetForm
           initial={defaultPresetName(presets ?? [])}
+          presets={presets ?? []}
+          slots={inSlots}
+          initialSlot={
+            inSlots
+              ? suggestSlot(
+                  (presets ?? []).flatMap((preset) =>
+                    preset.token !== null && !preset.missing ? [preset.token] : [],
+                  ),
+                  control.caps?.node?.maxPresets ?? 0,
+                )
+              : ''
+          }
           hint={
-            offer?.saveStorage === 'camera'
-              ? 'This camera keeps the preset in one of its own slots. It may keep its own name for it; Bullseye shows yours.'
+            inSlots
+              ? 'The camera may keep its own name for it; Bullseye shows yours.'
               : 'The position is kept in Bullseye. The camera is not written to.'
           }
           onSubmit={save}
-          existing={(presets ?? []).map((preset) => preset.name)}
           onCancel={() => {
             focusAfter.current = { key: null };
             setAdding(false);
@@ -477,7 +598,16 @@ export function PtzPresets({ control }: { control: PtzControl }) {
         <p className={styles.ptzHint}>This camera has no presets yet.</p>
       )}
       {presets !== null && presets.length > 0 && (
-        <ul id={listId} className={styles.ptzPresetList} aria-label="Presets">
+        <ul
+          id={listId}
+          className={styles.ptzPresetList}
+          aria-label="Presets"
+          style={
+            slotWidth > 0
+              ? ({ '--ptz-slot-width': `${String(slotWidth)}ch` } as CSSProperties)
+              : undefined
+          }
+        >
           {presets.map((preset) => (
             <li key={preset.key} className={styles.ptzPresetRow}>
               <button
@@ -492,12 +622,27 @@ export function PtzPresets({ control }: { control: PtzControl }) {
                   move(() => api.goToPtzPreset(deviceId, preset.key), preset.name);
                 }}
               >
-                <span className={styles.ptzPresetName}>{preset.name}</span>
-                <span className={styles.ptzPresetMeta}>
-                  {KIND_WORDS[preset.kind]}
-                  {preset.cameraName !== null && preset.cameraName !== preset.name
-                    ? `, the camera calls it “${preset.cameraName}”`
-                    : ''}
+                {/* The slot leads the row; a position has none. Read out with the kind, after the name. */}
+                {slotWidth > 0 && (
+                  <span
+                    className={styles.ptzPresetSlot}
+                    aria-hidden="true"
+                    title={preset.token ?? ''}
+                  >
+                    {preset.token ?? ''}
+                  </span>
+                )}
+                <span className={styles.ptzPresetText}>
+                  <span className={styles.ptzPresetName} data-preset-name="">
+                    {preset.name}
+                  </span>
+                  <span className={styles.ptzPresetMeta}>
+                    {KIND_WORDS[preset.kind]}
+                    {preset.token !== null && <span className="sr-only"> {preset.token}</span>}
+                    {preset.cameraName !== null && preset.cameraName !== preset.name
+                      ? `, the camera calls it “${preset.cameraName}”`
+                      : ''}
+                  </span>
                 </span>
               </button>
               {preset.isHome && <Badge variant="subtle">Home</Badge>}
@@ -516,6 +661,19 @@ export function PtzPresets({ control }: { control: PtzControl }) {
                 >
                   Rename
                 </Button>
+                {rewritable(preset) && (
+                  <Button
+                    variant="link"
+                    aria-label={`Rewrite ${preset.name}`}
+                    title={`Save the current view over ${preset.name}`}
+                    disabled={blocked || pending}
+                    onClick={() => {
+                      setDialog({ kind: 'rewrite', preset, uses: null });
+                    }}
+                  >
+                    <Icon icon={Save} size="sm" />
+                  </Button>
+                )}
                 <Button
                   variant="linkDanger"
                   aria-label={`Delete preset ${preset.name}`}
@@ -580,6 +738,30 @@ export function PtzPresets({ control }: { control: PtzControl }) {
               <p>“{dialog.preset.name}” is used by:</p>
               <UsesList uses={dialog.uses} />
               <p>Deleting it changes what they do.</p>
+            </>
+          )}
+        </ConfirmDialog>
+      )}
+      {dialog?.kind === 'rewrite' && (
+        <ConfirmDialog
+          title={dialog.uses === null ? 'Rewrite preset' : 'This preset is in use'}
+          confirmLabel={dialog.uses === null ? 'Rewrite' : 'Rewrite anyway'}
+          destructive={dialog.uses !== null}
+          onCancel={closeDialog}
+          onConfirm={() => {
+            void rewrite(dialog.preset, dialog.uses !== null);
+          }}
+        >
+          {dialog.uses === null ? (
+            <p>
+              Save the current view over “{dialog.preset.name}”
+              {dialog.preset.token !== null ? ` (slot ${dialog.preset.token})` : ''}?
+            </p>
+          ) : (
+            <>
+              <p>“{dialog.preset.name}” is used by:</p>
+              <UsesList uses={dialog.uses} />
+              <p>Rewriting it changes where they go.</p>
             </>
           )}
         </ConfirmDialog>

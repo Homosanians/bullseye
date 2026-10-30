@@ -111,6 +111,7 @@ import {
   type PtzPoint,
   type PtzPreset,
   type PtzPresets,
+  type PtzRewritten,
   type PtzSelfTest,
   type PtzCalibrationAxis,
   type PtzCalibrationPoint,
@@ -780,6 +781,10 @@ export function isPtzDeleted(value: unknown): value is PtzDeleted {
     Array.isArray(value.uses) &&
     value.uses.every((use) => isRecord(use) && isString(use.kind) && isString(use.description))
   );
+}
+
+export function isPtzRewritten(value: unknown): value is PtzRewritten {
+  return isPtzDeleted(value);
 }
 
 function isPtzOffer(value: unknown): value is PtzOffer {

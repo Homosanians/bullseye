@@ -116,9 +116,7 @@ public sealed class PtzSimulatorTests : IDisposable
         PtzCapabilities caps = rig.Store.Capabilities(CameraId)!;
         Assert.True(caps.CanSavePreset);
 
-        // The slot path, as on a camera that cannot be sent to a position.
-        rig.Store.SaveCapabilities(CameraId, caps with { CanReportPosition = false });
-        PtzActionResult saved = await rig.Service.SavePresetAsync(CameraId, Person, "Front gate", CancellationToken.None);
+        PtzActionResult saved = await rig.Service.SavePresetAsync(CameraId, Person, "Front gate", slot: null, CancellationToken.None);
         PtzPresetList list = await rig.Service.PresetsAsync(CameraId, CancellationToken.None);
 
         Assert.True(saved.Ok && saved.Verified);
@@ -128,7 +126,7 @@ public sealed class PtzSimulatorTests : IDisposable
         Assert.Contains("calls it", saved.Note, StringComparison.Ordinal);
 
         // A second save with the same name takes a slot of its own: duplicates are found by token.
-        await rig.Service.SavePresetAsync(CameraId, Person, "Front gate", CancellationToken.None);
+        await rig.Service.SavePresetAsync(CameraId, Person, "Front gate", slot: null, CancellationToken.None);
         Assert.Equal(2, (await rig.Service.PresetsAsync(CameraId, CancellationToken.None)).Presets.Count(preset => preset.Name == "Front gate"));
     }
 
@@ -137,12 +135,10 @@ public sealed class PtzSimulatorTests : IDisposable
     {
         Rig rig = await RigAsync(0);
         await TestAsync(rig);
-        PtzCapabilities caps = rig.Store.Capabilities(CameraId)!;
-        rig.Store.SaveCapabilities(CameraId, caps with { CanReportPosition = false });
         await rig.Service.CenterAsync(CameraId, Person, 1, 0.5, null, CancellationToken.None);
         await Task.Delay(400);
 
-        PtzActionResult saved = await rig.Service.SavePresetAsync(CameraId, Person, "Porch", CancellationToken.None);
+        PtzActionResult saved = await rig.Service.SavePresetAsync(CameraId, Person, "Porch", slot: null, CancellationToken.None);
         await rig.Service.MoveAsync(CameraId, Person, -1, 0, 0, TimeSpan.FromMilliseconds(800), CancellationToken.None);
         await Task.Delay(700);
         PtzActionResult went = await rig.Service.GoToPresetAsync(CameraId, Person, saved.Preset!.Key, CancellationToken.None);
@@ -169,7 +165,7 @@ public sealed class PtzSimulatorTests : IDisposable
         Assert.True(caps.CanRemovePreset);
         Assert.False(caps.HomeWorks);
         Assert.False(caps.HomeAvailable);
-        PtzActionResult saved = await rig.Service.SavePresetAsync(CameraId, Person, "Door 2", CancellationToken.None);
+        PtzActionResult saved = await rig.Service.SavePresetAsync(CameraId, Person, "Door 2", slot: null, CancellationToken.None);
         PtzActionResult went = await rig.Service.GoToPresetAsync(CameraId, Person, saved.Preset!.Key, CancellationToken.None);
         Assert.True(saved.Ok && saved.Verified);
         Assert.True(went.Ok);

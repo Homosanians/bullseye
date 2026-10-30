@@ -497,8 +497,8 @@
 .ptzPresetGo {
   display: flex;
   flex: 1 1 8rem;
-  flex-direction: column;
-  align-items: flex-start;
+  align-items: baseline;
+  gap: var(--space-2);
   min-width: 0;
   padding: var(--space-1) var(--space-2);
   border: 0;
@@ -522,6 +522,28 @@
 .ptzPresetGo:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: -2px;
+}
+
+/*
+ * Slot first, then the name: the camera's slot leads the row in a column as wide as the
+ * longest slot of the list (--ptz-slot-width, set on the list, at most 10ch), muted and in tabular figures.
+ */
+.ptzPresetSlot {
+  flex: 0 0 var(--ptz-slot-width, 2ch);
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ptzPresetText {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
 }
 
 .ptzPresetName {
