@@ -111,6 +111,20 @@ test('the zoom slider changes the span the scale shows', async ({ page }) => {
   await expect.poll(() => spanOf(page)).toBe(24 * 60 * 60_000);
 });
 
+test('the grid’s standing scroller gives the zoom slider a track a mouse can use', async ({
+  page,
+}) => {
+  await openGrid(page);
+  const zoom = grid(page).getByRole('slider', { name: 'Zoom level' });
+  // At least `4 × --size-chip` (96 px), the track half a thumb in at each end.
+  const width = async (locator: Locator) => (await locator.boundingBox())?.width ?? 0;
+  expect(await width(zoom)).toBeGreaterThanOrEqual(96);
+  expect(await width(zoom.locator('> span').first())).toBeGreaterThanOrEqual(80);
+  // The span is read out, not written, in the narrow column.
+  await expect(zoom).toHaveAttribute('aria-valuetext', '1 h on the scale');
+  await expect(zoom.getByText('1 h')).toBeHidden();
+});
+
 async function centre(locator: Locator): Promise<[number, number]> {
   const box = await locator.boundingBox();
   if (!box) throw new Error('no box');
