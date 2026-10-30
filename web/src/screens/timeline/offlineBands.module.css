@@ -65,22 +65,36 @@
   transform: translateY(-50%);
 }
 
-/* On its side the line runs along the foot of the scale: the words lie under it, or over it. */
-.offlineBandLabel[data-horizontal] {
+/*
+ * On its side the line runs along the foot of the scale: the words lie under it (pictures) or over
+ * it (scale), centred along the band's part on screen by a box that spans that part. Over the
+ * marks and the pictures as standing up; a thin row's words are centred over it, past its ends.
+ */
+.offlineBandLabelTrack {
   --offline-line-edge: calc(var(--scroller-events) + var(--space-0-5));
+
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
 }
 
-.offlineBandLabel[data-horizontal][data-side='pictures'] {
+.offlineBandLabelTrack[data-side='pictures'] {
   top: calc(100% - var(--offline-line-edge) + var(--space-0-5));
-  left: auto;
 }
 
-.offlineBandLabel[data-horizontal][data-side='scale'] {
-  right: auto;
+.offlineBandLabelTrack[data-side='scale'] {
   bottom: calc(var(--offline-line-edge) + var(--space-1-5) + var(--space-0-5));
-  max-width: none;
 }
 
-.offlineBandLabel[data-horizontal][data-row] {
-  transform: translateX(50%);
+.offlineBandLabelTrack .offlineBandLabel {
+  position: relative;
+  z-index: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.offlineBandLabelTrack:not([data-row]) .offlineBandLabel {
+  max-width: 100%;
 }

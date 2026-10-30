@@ -106,9 +106,9 @@ export function clipBands(
 }
 
 /**
- * Where a band's words go along the scale (pixels from its now end): at the start of the band's
- * visible part, and never past its far end (less the words' own length), so that they stay in
- * the part on screen as the view moves. A band shorter than its words has them at its start.
+ * Where a band's words start along the scale (pixels from its now end): centred in the band's
+ * visible part, so that they stay in the middle of the part on screen as the
+ * view moves. A visible part shorter than the words has them at its start.
  */
 export function labelTop(
   bandTopPx: number,
@@ -118,7 +118,9 @@ export function labelTop(
   labelPx: number,
 ): number {
   const visibleTop = Math.min(Math.max(bandTopPx, viewTopPx), viewBottomPx);
-  return Math.max(bandTopPx, Math.min(visibleTop, bandBottomPx - labelPx));
+  const visibleBottom = Math.max(Math.min(bandBottomPx, viewBottomPx), visibleTop);
+  if (visibleBottom - visibleTop <= labelPx) return visibleTop;
+  return (visibleTop + visibleBottom) / 2 - labelPx / 2;
 }
 
 interface Asked {

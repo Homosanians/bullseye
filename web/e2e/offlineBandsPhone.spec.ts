@@ -35,6 +35,15 @@ test("on a phone a long outage fills the scale's width and its label stays in vi
   expect(words.x + words.width).toBeLessThanOrEqual(view.x + view.width + 1);
   expect(words.y).toBeGreaterThanOrEqual(view.y - 1);
   expect(words.y + words.height).toBeLessThanOrEqual(view.y + view.height + 1);
+  // Centred along the band's part on screen (owner), unless that would cover the playhead's pill
+  // (12 px either side of its line): then just clear of it, the least way.
+  // The playhead may be off the view: then there is nothing to keep clear of.
+  const playhead = page.getByTestId('playhead');
+  const line = (await playhead.count()) > 0 ? (await boxOf(playhead)).y : Number.NaN;
+  const centred = Math.abs(words.y + words.height / 2 - (band.y + band.height / 2)) <= 2;
+  const besidePill =
+    Math.abs(words.y + words.height - (line - 12)) <= 2 || Math.abs(words.y - (line + 12)) <= 2;
+  expect(centred || besidePill).toBe(true);
 });
 
 test("on a phone a short outage's label reads over the picture beside it and the picture stays tappable", async ({

@@ -89,9 +89,21 @@ test('scrolling along a long band keeps its words in view, once', async ({ page 
     });
     expect(words.top).toBeGreaterThanOrEqual(box.y - 1);
     expect(words.bottom).toBeLessThanOrEqual(box.y + box.height + 1);
-    expect(bands.some((band) => words.top >= band.top - 1 && words.bottom <= band.bottom + 1)).toBe(
-      true,
+    const home = bands.find((band) => words.top >= band.top - 1 && words.bottom <= band.bottom + 1);
+    expect(home).toBeDefined();
+    // Centred along the band's part on screen (owner), unless that would cover the playhead's pill
+    // (12 px either side of its line) or the gap's chip beside it (64 px its way, here in the
+    // words' column): then just clear of them, the least way.
+    // The playhead may be off the view: then there is nothing to keep clear of.
+    const playhead = page.getByTestId('playhead');
+    const line = (await playhead.count()) > 0 ? (await boxOf(playhead)).y : Number.NaN;
+    const middle = (one: { top: number; bottom: number }) => (one.top + one.bottom) / 2;
+    const centred = home !== undefined && Math.abs(middle(words) - middle(home)) <= 2;
+    const edges = [line - 64, line - 12, line + 12, line + 64];
+    const besideThem = edges.some(
+      (edge) => Math.abs(words.bottom - edge) <= 2 || Math.abs(words.top - edge) <= 2,
     );
+    expect(centred || besideThem).toBe(true);
   }
 });
 

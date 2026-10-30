@@ -7,7 +7,13 @@ import type { BoxEventModel } from '../../api/types';
 import { LiveSocketContext } from '../../video/context';
 import { fakeSockets } from '../../video/fakes';
 import { positionOf, spanOf, type ScaleView } from '../timeScale';
-import { clearOf, GAP_CHIP_ROOM_PX, layoutBands, OfflineBands } from './OfflineBands';
+import {
+  BAND_LABEL_PX,
+  clearOf,
+  layoutBands,
+  OfflineBands,
+  PLAYHEAD_PILL_HALF_PX,
+} from './OfflineBands';
 import { clipBands, labelTop, useOfflineBands, type OfflineBand } from './useOfflineBands';
 
 const NOW = Date.parse('2026-10-13T13:30:00Z');
@@ -63,35 +69,42 @@ test('a band covers its whole stretch', () => {
   expect(drawn.style.height).toBe('120px');
 });
 
-test('the label stays in the visible part of a band', () => {
-  // Above the view and into it: the words are at the view's top.
-  expect(labelTop(-500, 300, 0, 800, 20)).toBe(0);
-  // Only its last 120 px are on screen: the words are in them.
-  const tail = labelTop(-500, 120, 0, 800, 20);
-  expect(tail).toBeGreaterThanOrEqual(0);
-  expect(tail).toBeLessThanOrEqual(100);
-  // All of it on screen: the words are at its top.
-  expect(labelTop(200, 400, 0, 800, 20)).toBe(200);
+test('the label is centred in the visible part of a band', () => {
+  // Above the view and into it: centred in the part from the view's top to the band's end.
+  expect(labelTop(-500, 300, 0, 800, 20)).toBe(140);
+  // Only its last 120 px are on screen: centred in them.
+  expect(labelTop(-500, 120, 0, 800, 20)).toBe(50);
+  // All of it on screen: centred in the band.
+  expect(labelTop(200, 400, 0, 800, 20)).toBe(290);
+  // Past the view's foot as well: centred in the part on screen.
+  expect(labelTop(600, 1200, 0, 800, 20)).toBe(690);
+  // A visible part shorter than the words: at its start.
+  expect(labelTop(790, 900, 0, 800, 20)).toBe(790);
 });
 
-test('the label of a band that starts above the view is drawn at the view top', () => {
+test('the label of a band wholly in view is centred in it', () => {
   draw([band(at('12:00'), at('13:10'))]);
-  // All of its top on screen: the words at the band's top (after the scale's inset).
+  // From 13:10 (100 px) down to the view's foot (600 px): the words' middle at 350 px.
   const top = positionOf(at('13:10'), VIEW, HEIGHT) + INSET;
   expect(screen.getByTestId('offline-band').style.top).toBe(`${String(top)}px`);
-  expect(screen.getByTestId('offline-band-label').style.top).toBe(`${String(top)}px`);
+  expect(screen.getByTestId('offline-band-label').style.top).toBe(
+    `${String(350 - BAND_LABEL_PX / 2 + INSET)}px`,
+  );
 });
 
-test('a band reaching above the view has its fill and its words from the view top', () => {
+test('a band reaching past both ends of the view has its words in the middle of the view', () => {
   draw([band(at('12:00'), at('13:30'))]);
   const drawn = screen.getByTestId('offline-band');
   expect(drawn.style.top).toBe(`${String(INSET)}px`);
   expect(drawn.style.height).toBe(`${String(HEIGHT)}px`);
-  expect(screen.getByTestId('offline-band-label').style.top).toBe(`${String(INSET)}px`);
+  expect(screen.getByTestId('offline-band-label').style.top).toBe(
+    `${String(HEIGHT / 2 - BAND_LABEL_PX / 2 + INSET)}px`,
+  );
 });
 
 test('the label keeps out of the gap chip and the chip of the label', () => {
-  // The band from 13:15 (the top) down to 12:50; the playhead and its chip at the band's top.
+  // The band from 13:15 (the top) down to 12:50 (500 px): centred, the words would start at 242;
+  // the playhead at 240 with its chip below takes 228 to 304, so they move the least way: up.
   render(
     <OfflineBands
       bands={[band(at('12:50'), at('13:20'))]}
@@ -101,14 +114,14 @@ test('the label keeps out of the gap chip and the chip of the label', () => {
       inset={INSET}
       horizontal={false}
       side="scale"
-      chip={{ atPx: 0, flip: false }}
+      chip={{ atPx: 240, flip: false }}
     />,
   );
-  // The chip takes 0 to GAP_CHIP_ROOM_PX: the words go just past it.
   expect(screen.getByTestId('offline-band-label').style.top).toBe(
-    `${String(GAP_CHIP_ROOM_PX + INSET)}px`,
+    `${String(240 - PLAYHEAD_PILL_HALF_PX - BAND_LABEL_PX + INSET)}px`,
   );
-  expect(clearOf(10, 16, 0, 300, { from: 0, to: 64 })).toBe(64);
+  // Just past the chip when that is the nearer side, or the only one that fits.
+  expect(clearOf(60, 16, 0, 300, { from: 0, to: 64 })).toBe(64);
   expect(clearOf(250, 16, 0, 300, { from: 240, to: 300 })).toBe(224);
   expect(clearOf(0, 16, 0, 40, { from: 0, to: 64 })).toBeNull();
   expect(clearOf(100, 16, 0, 300, { from: 0, to: 64 })).toBe(100);
@@ -189,6 +202,10 @@ test('a band on its side runs along the scale from its now end', () => {
   expect(drawn.style.right).toBe('152px');
   expect(drawn.style.width).toBe('120px');
   expect(drawn).toHaveAttribute('data-horizontal');
+  // Its words are centred along the band's part on screen, by a box that spans exactly that part.
+  const track = screen.getByTestId('offline-band-label').parentElement;
+  expect(track?.style.right).toBe('152px');
+  expect(track?.style.width).toBe('120px');
 });
 
 const json = (body: unknown) =>

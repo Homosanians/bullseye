@@ -72,8 +72,9 @@ export function layoutBands(
 
 /**
  * Where words `labelPx` long go in the visible part of a band (`visibleTop` to `visibleBottom`)
- * when they must keep out of `avoid` (a gap's chip): at `at` when clear of it, else just past
- * the chip or just before it, whichever fits; null when neither does.
+ * when they must keep out of `avoid` (a gap's chip and the playhead's pill): at `at` when clear
+ * of it, else moved the least distance past it or before it that stays in the visible part; null
+ * when neither fits.
  */
 export function clearOf(
   at: number,
@@ -83,9 +84,14 @@ export function clearOf(
   avoid: { from: number; to: number } | null,
 ): number | null {
   if (avoid === null || at + labelPx <= avoid.from || at >= avoid.to) return at;
-  if (avoid.to + labelPx <= visibleBottom) return Math.max(avoid.to, visibleTop);
-  if (avoid.from - labelPx >= visibleTop) return avoid.from - labelPx;
-  return null;
+  const fits = (place: number) => place >= visibleTop && place + labelPx <= visibleBottom;
+  const after = avoid.to;
+  const before = avoid.from - labelPx;
+  const options = [after, before].filter(fits);
+  if (options.length === 0) return null;
+  return options.reduce((best, place) =>
+    Math.abs(place - at) < Math.abs(best - at) ? place : best,
+  );
 }
 
 /**
@@ -161,6 +167,23 @@ export function OfflineBandLabels({
       {layout.map((piece) => {
         if (piece.label === null) return null;
         const row = piece.size < labelPx;
+        if (horizontal) {
+          // On its side the words are centred along the band's part on screen by the box that spans
+          // it (their width is the browser's to know); a thin row has them centred over it.
+          return (
+            <span
+              key={piece.band.id}
+              className={styles.offlineBandLabelTrack}
+              data-side={side}
+              data-row={row ? '' : undefined}
+              style={{ right: piece.top + inset, width: piece.size }}
+            >
+              <span className={styles.offlineBandLabel} data-testid="offline-band-label">
+                {piece.label}
+              </span>
+            </span>
+          );
+        }
         let along = piece.top + piece.size / 2;
         if (!row) {
           const clear = clearOf(
@@ -183,9 +206,8 @@ export function OfflineBandLabels({
             className={styles.offlineBandLabel}
             data-testid="offline-band-label"
             data-side={side}
-            data-horizontal={horizontal ? '' : undefined}
             data-row={row ? '' : undefined}
-            style={horizontal ? { right: along + inset } : { top: along + inset }}
+            style={{ top: along + inset }}
           >
             {piece.label}
           </span>
