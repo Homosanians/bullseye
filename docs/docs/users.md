@@ -21,11 +21,12 @@ set is Custom. A non-admin who holds every permission is still Custom, because F
 
 ## Permissions
 
-There are six permissions, and they nest: a permission needs every one above it in the tree, and
+There are seven permissions, and they nest: a permission needs every one above it in the tree, and
 the server refuses a set that misses one.
 
 ```text
 Live
+├── Talk
 ├── Playback
 │   ├── Playback download
 │   └── Delete footage
@@ -34,6 +35,7 @@ Live
 ```
 
 - **Live:** watch live video.
+- **Talk:** talk through a camera that has a speaker. See [Sound](./sound.md#talking-through-a-camera). Admins and editors have it by default.
 - **Playback:** watch recordings, use Search, and make [cases](./cases.md).
 - **Playback download:** download clips and cases, and create share links.
 - **Delete footage:** reserved. Nothing in this version deletes footage by hand; the permission is
