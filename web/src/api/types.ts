@@ -1079,7 +1079,7 @@ export interface CameraAudio {
   hasInput: boolean;
   streams: StreamAudio[];
   readAt: string | null;
-  /** The box's MSE codec string for G.711 and G.726 ('opus', 'flac' or 'mp4a.40.2'): 'opus' on today's server; null from a box that transcodes none. */
+  /** The box's MSE codec string for G.711 and G.726: 'opus', the one transcode the box makes; null from a box that transcodes none. */
   transcodeTarget: string | null;
   /** Whether and how the camera can be talked through; null until the camera has been checked. */
   talk: TalkFacts | null;

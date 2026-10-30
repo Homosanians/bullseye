@@ -186,7 +186,7 @@ public static class SegmentViews
             throw new NotSupportedException($"No audio track can be written as {silence.Output.Codec}.", error);
         }
 
-        int frame = FrameSamples(silence.Output);
+        int frame = SilentFrames.SamplesOf(silence.Output.Codec, silence.Output.SampleRate);
         ReadOnlyMemory<byte> data = frame > 0 ? OneSilentFrame(silence, frame) : ReadOnlyMemory<byte>.Empty;
         if (data.IsEmpty)
         {
@@ -229,15 +229,6 @@ public static class SegmentViews
         ArgumentNullException.ThrowIfNull(other);
         return string.Equals(one.Codec, other.Codec, StringComparison.OrdinalIgnoreCase) && one.SampleRate == other.SampleRate && one.Channels == other.Channels;
     }
-
-    /// <summary>The samples of one silent frame of the codec: AAC's 1,024, Opus's 20 ms at 48 kHz, G.711's 20 ms; 0 for any other.</summary>
-    private static int FrameSamples(AudioFormat format) => format.Codec switch
-    {
-        AudioCodecs.Aac => 1024,
-        AudioCodecs.Opus => SilentFrames.OpusSamples,
-        AudioCodecs.Pcma or AudioCodecs.Pcmu => format.SampleRate / 50,
-        _ => 0,
-    };
 
     private static ReadOnlyMemory<byte> OneSilentFrame(IAudioPipe pipe, int frame)
     {
