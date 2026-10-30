@@ -35,6 +35,12 @@ public enum RtspEndReason
     /// fits the session. The receiver connects again at once, without the wait that follows a failure.
     /// </summary>
     Restarted,
+
+    /// <summary>
+    /// A session that only asks for the description (<see cref="RtspDescribeProbe"/>) has it, or the camera answered 551
+    /// (it knows no such option). Nothing was set up or played.
+    /// </summary>
+    Described,
 }
 
 /// <summary>

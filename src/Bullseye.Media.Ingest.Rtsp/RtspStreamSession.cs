@@ -102,6 +102,19 @@ internal sealed partial class RtspStreamSession : IDisposable
         _sessionControl = _address;
     }
 
+    /// <summary>
+    /// When set, the session only asks for the description, with this <c>Require</c> header (the ONVIF backchannel's), and ends
+    /// with <see cref="RtspEndReason.Described"/> once it has it: no OPTIONS before, no SETUP or PLAY after, so the camera plays
+    /// nothing and no session is set up on it. The description is in <see cref="Description"/>.
+    /// </summary>
+    internal string? DescribeRequire { get; init; }
+
+    /// <summary>
+    /// The description a session that only asks for one was given (empty when the camera answered 551, an option it does not
+    /// know); null until then, and for every other session.
+    /// </summary>
+    internal ReadOnlyMemory<byte>? Description { get; private set; }
+
     /// <summary>Stands in for the TCP connection in tests: returns the transport to talk through.</summary>
     internal Func<ChallengeSniffer, IRtspTransport>? ConnectOverride { get; init; }
 
@@ -127,7 +140,15 @@ internal sealed partial class RtspStreamSession : IDisposable
             Task<RtspEndReason> watching = _watchdog.WaitAsync(() => _transport!.Connected, stop.Token);
             Task keepingAlive = KeepAliveAsync(stop.Token);
             Task reporting = SendReceiverReportsAsync(stop.Token);
-            Send(new RtspRequestOptions { RtspUri = _address });
+            if (DescribeRequire is null)
+            {
+                Send(new RtspRequestOptions { RtspUri = _address });
+            }
+            else
+            {
+                // A session that only asks for the description starts with it: no OPTIONS, no SETUP, no PLAY.
+                SendDescribe();
+            }
 
             Task first = await Task.WhenAny(watching, _ended.Task).ConfigureAwait(false);
             RtspSessionEnd end;

@@ -1,0 +1,14 @@
+{
+  "profiles": [
+    {
+      "api": "dahua",
+      "label": "Dahua audio API",
+      "manufacturers": ["dahua"],
+      "outputRead": { "path": "/cgi-bin/devAudioOutput.cgi?action=getCollect", "countPattern": "result=(\\d+)" },
+      "talk": { "path": "/cgi-bin/audio.cgi?action=postAudio&httptype=singlepart&channel=1", "contentType": "Audio/G.711A" },
+      "codec": "PCMA",
+      "sampleRate": 8000,
+      "simulator": "dahua-talk"
+    }
+  ]
+}

@@ -185,6 +185,8 @@ export const PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED =
 export const PROBLEM_CERTIFICATE_NOT_SHOWN = 'urn:bullseye:problem:certificate-not-shown';
 /** 503: the control plane is up and the media core does not answer. Recording may still run. */
 export const PROBLEM_MEDIA_UNAVAILABLE = 'urn:bullseye:problem:media-core-unavailable';
+/** 415: the recording cannot be served in the asked audio format (a transcode not built yet, or `pass` of G.726). */
+export const PROBLEM_AUDIO_FORMAT_UNAVAILABLE = 'urn:bullseye:problem:audio-format-unavailable';
 /**
  * 422: the camera did not take the stream settings asked of it, or has no ONVIF to set them with. The
  * `detail` is the box's own words and safe to show.

@@ -3,6 +3,7 @@ using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Talk;
 using Bullseye.Control.Onvif;
 using Bullseye.Security;
 
@@ -13,7 +14,7 @@ namespace Bullseye.Control.Host.Audio;
 /// camera, does the "AAC recommended" click itself (D11): only for a stream that is on and offers AAC. It never turns audio on. Each
 /// automatic switch is audited, raises the stream's restart counter and pushes the configuration, as a user's change does.
 /// </summary>
-public sealed class AutoAac(CameraStore cameras, SettingsStore settings, AudioFactsReader reader, MediaLink link, IAuditLog audit, ILoggerFactory loggers, TimeProvider time)
+public sealed class AutoAac(CameraStore cameras, SettingsStore settings, AudioFactsReader reader, MediaLink link, IAuditLog audit, ILoggerFactory loggers, TimeProvider time, TalkCheck? talk = null)
 {
     /// <summary>The longest the read (and switch) after an adoption may take; it never fails the adoption.</summary>
     public static readonly TimeSpan AdoptionLimit = TimeSpan.FromSeconds(15);
@@ -55,6 +56,8 @@ public sealed class AutoAac(CameraStore cameras, SettingsStore settings, AudioFa
         string streams = string.Join(", ", facts.Streams.Select(stream => $"{stream.Role} {stream.State}{(stream.Current?.Encoding is { } encoding ? " " + encoding : string.Empty)}"));
         ControlLog.AudioRead(_log, cameraId, facts.HasInput, streams);
 
+        // What the talk check found before stays until a check settles it again: one that could not be done is not "not supported".
+        facts = facts with { Talk = cameras.AudioFacts(cameraId)?.Talk };
         try
         {
             if (settings.Resolve(cameraId).Settings.AutoAac)
@@ -67,6 +70,26 @@ public sealed class AutoAac(CameraStore cameras, SettingsStore settings, AudioFa
                     }
 
                     facts = facts.With(await SwitchAsync(camera, new TuneTarget(deviceService, secret.UserName, secret.Password, profile), stream, wanted, cancellation).ConfigureAwait(false));
+                }
+            }
+
+            // Phase 1e, talk: whether the camera can play the voice, and how. A read: the camera plays nothing.
+            if (talk is not null)
+            {
+                Uri[] addresses = secret.SubAddress is { } sub ? [secret.MainAddress, sub] : [secret.MainAddress];
+                var target = new TalkTarget(camera.Manufacturer, deviceService, secret.UserName, secret.Password, addresses);
+                try
+                {
+                    // The check keeps to its own budget (TalkCheck.Budget); the read's limit cutting it short leaves talk as it was.
+                    if (await talk.CheckAsync(cameraId, target, cancellation).ConfigureAwait(false) is { } found)
+                    {
+                        facts = facts with { Talk = found };
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    // The audio was read: it is kept below, and talk stays as it was (not checked) until the next refresh.
+                    ControlLog.TalkCheckCut(_log, cameraId);
                 }
             }
         }

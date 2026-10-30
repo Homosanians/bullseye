@@ -293,6 +293,46 @@ internal sealed class FakeMediaCore : IMediaCore
 
     public Task<Wire.FootageDaysReply> GetFootageDaysAsync(Wire.FootageDaysRequest request, CancellationToken cancellation) => Task.FromResult(Up(() => FootageDays(request)));
 
+    /// <summary>What a backchannel probe answers, by address; an address not listed answers that the camera has none.</summary>
+    public Dictionary<string, Wire.BackchannelProbeReply> Backchannels { get; } = [];
+
+    /// <summary>The addresses probed for a backchannel, in order.</summary>
+    public List<string> Probed { get; } = [];
+
+    /// <summary>How many probes were asked for.</summary>
+    public int ProbeCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return Probed.Count;
+            }
+        }
+    }
+
+    /// <summary>The addresses whose probe never answers: it waits until it is cancelled, as a hung stream does.</summary>
+    public HashSet<string> HungProbes { get; } = [];
+
+    public async Task<Wire.BackchannelProbeReply> ProbeBackchannelAsync(Wire.BackchannelProbeRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        bool hung;
+        lock (_gate)
+        {
+            Probed.Add(request.Address);
+            hung = HungProbes.Contains(request.Address);
+        }
+
+        ThrowWhenDown();
+        if (hung)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellation);
+        }
+
+        return Backchannels.GetValueOrDefault(request.Address) ?? new Wire.BackchannelProbeReply { Answered = true };
+    }
+
     public async Task<Wire.PreviewReply> StartPreviewAsync(Wire.PreviewRequest request, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(request);

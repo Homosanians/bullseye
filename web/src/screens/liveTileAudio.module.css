@@ -1,0 +1,34 @@
+/*
+ * The speaker in a grid tile's corner (Task 13): the bottom left, opposite the Sub/Main switch,
+ * over the button that opens the tile. Like the switch it shows on hover and focus (a touch on a
+ * touch screen), and stays while the tile's sound is on, so the tile playing is seen.
+ */
+.tileSpeaker {
+  position: absolute;
+  z-index: 3;
+  left: var(--space-1);
+  bottom: var(--space-1);
+  opacity: 0;
+}
+
+.tileSpeaker[data-on],
+:global(figure):hover > .tileSpeaker,
+:global(figure):focus-within > .tileSpeaker {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  /* A hover that sticks after a tap, or the focus a tap leaves on the tile, does not keep it. */
+  :global(figure) > .tileSpeaker:not([data-on]),
+  :global(figure):hover > .tileSpeaker:not([data-on]),
+  :global(figure):focus-within > .tileSpeaker:not([data-on]) {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  :global(figure)[data-engaged] > .tileSpeaker,
+  :global(figure):has(:focus-visible) > .tileSpeaker {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}

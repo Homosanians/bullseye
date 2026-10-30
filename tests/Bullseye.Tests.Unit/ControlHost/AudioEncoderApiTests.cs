@@ -182,7 +182,22 @@ public class AudioEncoderApiTests
         Assert.Equal(("on", "PCMA", 8000, 1, true), (streams[0].GetProperty("state").GetString(), streams[0].GetProperty("codec").GetString(), streams[0].GetProperty("sampleRate").GetInt32(), streams[0].GetProperty("channels").GetInt32(), streams[0].GetProperty("recordable").GetBoolean()));
         Assert.Equal(("off", JsonValueKind.Null), (streams[1].GetProperty("state").GetString(), streams[1].GetProperty("codec").ValueKind));
         Assert.Equal(JsonValueKind.Null, after.GetProperty("transcodeTarget").ValueKind);
-        Assert.Equal(JsonValueKind.Null, after.GetProperty("talk").ValueKind);
+        // Talk is checked with the refresh (Task 16): cam1 has no backchannel (the fake media core's probe says so) and no talk profile.
+        Assert.Equal(JsonValueKind.Null, before.GetProperty("talk").ValueKind);
+        Assert.Equal("""{"supported":false}""", after.GetProperty("talk").GetRawText());
+    }
+
+    [Fact]
+    public async Task A_camera_that_refuses_the_audio_output_calls_still_has_its_audio_read()
+    {
+        await using Rig rig = await HostAsync(SimulatedCamera.Cam1 with { RefusesAudioOutputs = true });
+
+        using HttpResponseMessage refreshed = await rig.Host.Client.PostAsync(Audio + "/refresh", null);
+        JsonElement after = await JsonAsync(refreshed);
+
+        Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
+        Assert.True(after.GetProperty("hasInput").GetBoolean());
+        Assert.Equal("on", after.GetProperty("streams")[0].GetProperty("state").GetString());
     }
 
     [Fact]

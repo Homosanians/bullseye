@@ -106,6 +106,20 @@ internal static class OnvifSim
         reply.EnsureSuccessStatusCode();
     }
 
+    /// <summary>
+    /// The talk camera (cam1 with a speaker and an ONVIF backchannel), at <c>BULLSEYE_CAMERASIM_TALK_PORT</c> (default 8614, where
+    /// compose.yaml publishes it). Its stream addresses name the backchannel responder.
+    /// </summary>
+    public static Uri TalkDeviceService { get; } =
+        new UriBuilder(First) { Port = int.Parse(Setting("BULLSEYE_CAMERASIM_TALK_PORT", "8614"), CultureInfo.InvariantCulture), Path = "/onvif/device_service" }.Uri;
+
+    /// <summary>
+    /// The Dahua-shaped talk camera (an audio output, the maker's HTTP audio API, no backchannel), at
+    /// <c>BULLSEYE_CAMERASIM_DAHUA_TALK_PORT</c> (default 8615, where compose.yaml publishes it).
+    /// </summary>
+    public static Uri DahuaTalkDeviceService { get; } =
+        new UriBuilder(First) { Port = int.Parse(Setting("BULLSEYE_CAMERASIM_DAHUA_TALK_PORT", "8615"), CultureInfo.InvariantCulture), Path = "/onvif/device_service" }.Uri;
+
     /// <summary>The PTZ camera that only takes steps (no continuous move), at <c>BULLSEYE_CAMERASIM_PTZ_RELATIVE_PORT</c> (default 8611).</summary>
     public static Uri PtzRelativeOnlyDeviceService { get; } =
         new UriBuilder(First) { Port = int.Parse(Setting("BULLSEYE_CAMERASIM_PTZ_RELATIVE_PORT", "8611"), CultureInfo.InvariantCulture), Path = "/onvif/device_service" }.Uri;

@@ -108,6 +108,32 @@ public sealed record StreamDescription(
     }
 
     /// <summary>
+    /// The ONVIF audio backchannel a description offers: the first audio track the camera marks <c>a=sendonly</c> (the direction is
+    /// the camera's own: it is the client that sends on it), or null when there is none. Its codec is named as <see cref="Read"/> names
+    /// audio, an encoding the driver cannot read with the <see cref="AudioTrackDescription.UnsupportedPrefix"/>.
+    /// </summary>
+    /// <param name="sdp">The body of the DESCRIBE answer.</param>
+    /// <param name="requestAddress">The address the description was asked for, without credentials.</param>
+    public static AudioTrackDescription? Backchannel(ReadOnlyMemory<byte> sdp, Uri requestAddress)
+    {
+        ArgumentNullException.ThrowIfNull(requestAddress);
+        if (sdp.IsEmpty)
+        {
+            return null;
+        }
+
+        SdpFile file;
+        using (var reader = new StringReader(Encoding.UTF8.GetString(sdp.Span)))
+        {
+            file = SdpFile.ReadLoose(reader);
+        }
+
+        SdpMedia? track = file.Medias.FirstOrDefault(media => media.MediaType == SdpMedia.MediaTypes.audio
+            && media.Attributs.Any(attribute => string.Equals(attribute.Key, "sendonly", StringComparison.OrdinalIgnoreCase)));
+        return track is null ? null : ReadAudio(track, requestAddress);
+    }
+
+    /// <summary>
     /// The address of one track. An absolute control is used as it is. A relative one is
     /// appended to the session address as text, which keeps a query string in place:
     /// <c>rtsp://camera/cam/realmonitor?channel=1&amp;subtype=0</c> plus <c>trackID=0</c>

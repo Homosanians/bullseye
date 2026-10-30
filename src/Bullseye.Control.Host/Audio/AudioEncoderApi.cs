@@ -24,9 +24,62 @@ public sealed record StreamAudioModel(string Role, string State, string? Codec, 
 /// <summary>
 /// What a camera's streams carry as audio (web <c>CameraAudio</c>). <paramref name="HasInput"/> false: the camera has no audio input, and no
 /// speaker button is shown. <paramref name="ReadAt"/> is when the camera was last asked over ONVIF; null when it never was.
-/// <paramref name="TranscodeTarget"/> and <paramref name="Talk"/> are null until later tasks fill them.
+/// <paramref name="TranscodeTarget"/> is null until a later task fills it. <paramref name="Talk"/> is null until the camera's talk has been checked.
 /// </summary>
-public sealed record CameraAudioModel(string DeviceId, bool HasInput, IReadOnlyList<StreamAudioModel> Streams, DateTimeOffset? ReadAt, string? TranscodeTarget, object? Talk);
+public sealed record CameraAudioModel(string DeviceId, bool HasInput, IReadOnlyList<StreamAudioModel> Streams, DateTimeOffset? ReadAt, string? TranscodeTarget, TalkFactsModel? Talk);
+
+/// <summary>
+/// Whether and how a camera takes the voice (web <c>TalkFacts</c>): <c>{"supported":false}</c>, or <c>supported</c> true with <c>how</c>
+/// (<c>onvif_backchannel</c> or <c>vendor</c>), <c>vendorApi</c> (the maker's API, or null), <c>codec</c> and <c>sampleRate</c> (Hz).
+/// </summary>
+[JsonConverter(typeof(TalkFactsModelJson))]
+public sealed record TalkFactsModel(bool Supported, string? How, string? VendorApi, string? Codec, int? SampleRate)
+{
+    /// <summary>The model of stored facts; null for none.</summary>
+    public static TalkFactsModel? Of(Talk.TalkFacts? facts) =>
+        facts is null ? null
+        : facts.Supported ? new TalkFactsModel(true, facts.How, facts.VendorApi, facts.Codec ?? string.Empty, facts.SampleRate ?? 0)
+        : new TalkFactsModel(false, null, null, null, null);
+}
+
+/// <summary>Writes <see cref="TalkFactsModel"/> as the web's union: the not-supported case is <c>supported</c> alone, the other has every member, <c>vendorApi</c> null included.</summary>
+public sealed class TalkFactsModelJson : JsonConverter<TalkFactsModel>
+{
+    public override TalkFactsModel Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options)
+    {
+        using var document = System.Text.Json.JsonDocument.ParseValue(ref reader);
+        System.Text.Json.JsonElement root = document.RootElement;
+        bool supported = root.TryGetProperty("supported", out System.Text.Json.JsonElement flag) && flag.ValueKind == System.Text.Json.JsonValueKind.True;
+        return !supported
+            ? new TalkFactsModel(false, null, null, null, null)
+            : new TalkFactsModel(
+                true,
+                Text(root, "how"),
+                Text(root, "vendorApi"),
+                Text(root, "codec"),
+                root.TryGetProperty("sampleRate", out System.Text.Json.JsonElement rate) && rate.TryGetInt32(out int hz) ? hz : null);
+    }
+
+    public override void Write(System.Text.Json.Utf8JsonWriter writer, TalkFactsModel value, System.Text.Json.JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(value);
+        writer.WriteStartObject();
+        writer.WriteBoolean("supported", value.Supported);
+        if (value.Supported)
+        {
+            writer.WriteString("how", value.How);
+            writer.WriteString("vendorApi", value.VendorApi);
+            writer.WriteString("codec", value.Codec);
+            writer.WriteNumber("sampleRate", value.SampleRate ?? 0);
+        }
+
+        writer.WriteEndObject();
+    }
+
+    private static string? Text(System.Text.Json.JsonElement root, string name) =>
+        root.TryGetProperty(name, out System.Text.Json.JsonElement value) && value.ValueKind == System.Text.Json.JsonValueKind.String ? value.GetString() : null;
+}
 
 /// <summary>
 /// What an audio encoder holds, and the body of <c>PUT .../audio-encoder</c>: the members to change (web <c>AudioEncoderValues</c>).
@@ -131,7 +184,7 @@ public static class AudioEncoderApi
         }
 
         bool hasInput = (facts?.HasInput ?? false) || streams.Any(stream => stream.State != AudioStates.None);
-        return new CameraAudioModel(camera.Id, hasInput, streams, facts?.ReadAt, null, null);
+        return new CameraAudioModel(camera.Id, hasInput, streams, facts?.ReadAt, null, TalkFactsModel.Of(facts?.Talk));
     }
 
     private static async Task<IResult> ReadAudioAsync(string id, CameraStore cameras, IMediaCore media, CancellationToken cancellation)

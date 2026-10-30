@@ -823,6 +823,22 @@ test('a video the browser cannot decode fails the player once, whichever way it 
   expect(second.failures).toHaveLength(1);
 });
 
+test('a decode failure tells the console and the screen what the browser said, with the buffer type', async () => {
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const { buffer, video, failures } = await opened();
+  video.error = { code: 3, message: 'CHUNK_DEMUXER_ERROR_APPEND_FAILED: no track for id 2' };
+  buffer().dispatchEvent(new Event('error'));
+
+  expect(failures).toEqual([
+    'The browser could not decode the video. (media error 3: CHUNK_DEMUXER_ERROR_APPEND_FAILED: no track for id 2)',
+  ]);
+  expect(logged).toHaveBeenCalledWith('The browser could not decode the video.', {
+    mime: H264,
+    code: 3,
+    message: 'CHUNK_DEMUXER_ERROR_APPEND_FAILED: no track for id 2',
+  });
+});
+
 test('stopping in the middle of an append releases the video, the media source and its address', async () => {
   const { mse, video, buffer, source } = await opened();
   mse.append(bytes(3));

@@ -227,7 +227,7 @@ jobs:
     name: Web - Test
     if: github.event.pull_request.draft == false
     runs-on: self-hosted
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: web
@@ -244,7 +244,8 @@ jobs:
         run: npm ci --ignore-scripts
       # Includes the check that web/src/styles/tokens.css still equals design-system/tokens.css.
       - name: Unit tests
-        run: npm test
+        # The runner has 4 GB; vitest starts one jsdom worker per CPU (7 of 8) and ran out of memory.
+        run: npm test -- --maxWorkers=3
       # Type-checks, then builds the production bundle.
       - name: Build
         run: npm run build

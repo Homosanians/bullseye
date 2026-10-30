@@ -1481,6 +1481,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                         dim={liveSettings.dim}
                         fit={liveSettings.fitOf(device.id)}
                         zoomable={!stagedMode}
+                        // A speaker on the grid's tiles and the camera shown large, none on the
+                        // thumbnails beside it.
+                        sound={!stagedMode || staged}
                         // Zoomed in past 1.5× on auto, a tile on sub goes to main if the grid has a
                         // place to spare for it (the tile says so; the live view only picks the stream).
                         zoomUpgrade={
