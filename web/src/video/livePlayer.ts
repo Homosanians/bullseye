@@ -218,6 +218,9 @@ interface Line {
 export interface LiveSoundReading {
   /** What the socket sent, in MSE's spelling; null before it said. */
   codec: string | null;
+  /** The rate and channels its init segment says; null before it came. */
+  sampleRate: number | null;
+  channels: number | null;
   /** Where the audio's own buffer ends, and the video's, in seconds of the player's timeline. */
   audioEnd: number | null;
   videoEnd: number | null;
@@ -300,6 +303,8 @@ export class LivePlayer {
     const video = current.player.buffered;
     return {
       codec: feed.codec,
+      sampleRate: feed.format?.sampleRate ?? null,
+      channels: feed.format?.channels ?? null,
       audioEnd: feed.bufferedEnd,
       videoEnd: video && video.length > 0 ? video.end(video.length - 1) : null,
       playhead: this.options.videos[current.index].currentTime,

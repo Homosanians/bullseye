@@ -113,9 +113,31 @@ export function soundWords(reading: Pick<SoundReading, 'sound' | 'reason'>): str
   }
 }
 
-function how(delivered: string, source: string | null): string {
-  if (source === null || mseCodec(delivered) === mseCodec(source)) return 'passed through';
-  return `transcoded from ${codecName(source)}`;
+/** An audio format: codec in any spelling, rate in hertz, channels; null where not known. */
+interface Format {
+  codec: string;
+  rate: number | null;
+  channels: number | null;
+}
+
+/**
+ * How `delivered` was made from `source`: another codec is transcoded, the same codec at another
+ * rate or channel count converted, and only the same format passed through. A figure that is not
+ * known on either side is not compared.
+ */
+function how(delivered: Format, source: Format | null): string {
+  if (source === null) return 'passed through';
+  if (mseCodec(delivered.codec) !== mseCodec(source.codec)) {
+    return `transcoded from ${codecName(source.codec)}`;
+  }
+  const differs = (a: number | null, b: number | null) => a !== null && b !== null && a !== b;
+  const changed = [
+    differs(delivered.rate, source.rate) && source.rate !== null ? kilohertz(source.rate) : null,
+    differs(delivered.channels, source.channels) && source.channels !== null
+      ? channelsName(source.channels)
+      : null,
+  ].filter((part) => part !== null);
+  return changed.length === 0 ? 'passed through' : `converted from ${changed.join(' ')}`;
 }
 
 /** The tile's tab is muted or cannot play: the camera's facts and the speaker's state only. */
@@ -158,16 +180,29 @@ export function liveSoundReading(
     feed?.codec ??
     (codec === 'pass' ? (stream?.codec ?? null) : codec === null ? null : camera.transcodeTarget);
   const passed = codec === 'pass';
+  // The rate and channels are the socket's init segment's; before it, the camera's (passed
+  // through) or Opus's 48 kHz.
+  const rate =
+    feed?.sampleRate ??
+    (passed
+      ? (stream?.sampleRate ?? null)
+      : received !== null && mseCodec(received) === 'opus'
+        ? 48_000
+        : null);
+  const channels = feed?.channels ?? stream?.channels ?? null;
   const delivered =
     received === null
       ? null
       : {
-          format: formatName(
-            received,
-            passed ? (stream?.sampleRate ?? null) : mseCodec(received) === 'opus' ? 48_000 : null,
-            stream?.channels ?? null,
-          ),
-          how: passed ? 'passed through' : how(received, stream?.codec ?? null),
+          format: formatName(received, rate, channels),
+          how: passed
+            ? 'passed through'
+            : how(
+                { codec: received, rate: null, channels },
+                stream?.codec
+                  ? { codec: stream.codec, rate: null, channels: stream.channels }
+                  : null,
+              ),
         };
   const audioEnd = feed?.audioEnd ?? null;
   const videoEnd = feed?.videoEnd ?? null;
@@ -285,7 +320,11 @@ export function recordedSoundReading(
             mseCodec(format.codec) === 'opus' ? 48_000 : format.rate,
             format.channels,
           ),
-          how: how(format.codec, heard?.codec ?? null),
+          // The view's rate is what the file is resampled to (Opus's own rate aside).
+          how: how(
+            { codec: format.codec, rate: format.rate, channels: format.channels },
+            heard ? { codec: heard.codec, rate: heard.sampleRate, channels: heard.channels } : null,
+          ),
         };
   return {
     ...base,

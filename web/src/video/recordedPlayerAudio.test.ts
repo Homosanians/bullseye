@@ -436,6 +436,62 @@ test('a 415 in a sound run restarts the run muted at the playhead', async () => 
   expect(box.player.soundFiles).toBeNull();
 });
 
+/** A sound run whose first file gives its init and no picture yet, and whose next file is a 415. */
+function refusedBeforePicture(overrides: Partial<RecordedPlayerOptions> = {}) {
+  return setup(
+    [segment(0, 60, false, AAC), segment(60, 60, false, AAC)],
+    (start, url) => {
+      if (!url.includes('?')) return file(60);
+      if (start !== T0) return new RecordingFetchError(415);
+      // Its init and a stretch of sound, no picture yet.
+      return new Uint8Array([...new Uint8Array(bothTracks(0)), ...audioFragment(50, 2)]).buffer;
+    },
+    { audio: TRANSCODED, ...overrides },
+  );
+}
+
+test('a 415 before the first picture restarts the run muted at the moment asked for', async () => {
+  const failures: string[] = [];
+  const box = refusedBeforePicture({ onAudioFailed: (failure) => failures.push(failure) });
+
+  void box.player.seek(T0 + 50 * SECOND);
+  await box.settle();
+
+  expect(failures).toEqual(['unsupported']);
+  expect(box.fetched.map((item) => item.url).slice(0, 3)).toEqual([
+    '0?tracks=all&audio=aac@16000/1',
+    '60?tracks=all&audio=aac@16000/1',
+    '0',
+  ]);
+  expect(box.made.at(-1)?.mimes).toEqual(['video/mp4; codecs="avc1.64001F"']);
+  // Not the segment's start, where the playhead stood before any picture.
+  expect(box.video.currentTime).toBe(50);
+});
+
+test('a 415 restart of a paused run stays paused', async () => {
+  const box = setup(
+    [segment(0, 60, false, AAC), segment(60, 60, false, AAC)],
+    (start, url) => {
+      if (!url.includes('?')) return file(60);
+      return start === T0 ? bothTracks(60) : new RecordingFetchError(415);
+    },
+    { audio: TRANSCODED },
+  );
+
+  box.player.pause();
+  void box.player.seek(T0 + 50 * SECOND);
+  await box.settle();
+  await box.playFor(2);
+
+  expect(box.made.map((source) => source.mimes)).toEqual([
+    [BOTH],
+    ['video/mp4; codecs="avc1.64001F"'],
+  ]);
+  expect(box.player.paused).toBe(true);
+  expect(box.video.paused).toBe(true);
+  expect(box.video.currentTime).toBe(50);
+});
+
 test('playback counts the files that came silent', async () => {
   const footage = [segment(0, 60, false, AAC), segment(60, 60, false, null)];
   const box = setup(

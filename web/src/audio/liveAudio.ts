@@ -54,6 +54,8 @@ export interface AudioFeed {
   readonly buffered: TimeRangesLike | null;
   /** The codec the feed takes, in MSE's spelling: the socket's `audio-init`, or the one expected before it. */
   readonly codec: string | null;
+  /** The rate and channels the socket's init segment says; null before it came. */
+  readonly format: { sampleRate: number; channels: number } | null;
   readonly failed: AudioFailure | null;
   /**
    * The player says where its video buffered ends, after each video append. Audio that has fallen
@@ -83,6 +85,35 @@ export interface LiveAudioOptions {
   onFailed?: (failure: AudioFailure) => void;
 }
 
+/** The audio sample entries an init segment may carry (ISO/IEC 14496-12 AudioSampleEntry). */
+const SAMPLE_ENTRIES = new Set(['mp4a', 'Opus', 'fLaC', 'alaw', 'ulaw']);
+
+/**
+ * The rate and channel count an audio init segment says, read from its sample entry: the
+ * channelcount 24 bytes into the box and the 16.16 samplerate 32 bytes in; null when the bytes
+ * hold no sample entry (a media fragment).
+ */
+export function audioInitFormat(
+  bytes: ArrayBuffer,
+): { sampleRate: number; channels: number } | null {
+  const view = new DataView(bytes);
+  for (let at = 4; at + 32 <= view.byteLength; at++) {
+    const type = String.fromCharCode(
+      view.getUint8(at),
+      view.getUint8(at + 1),
+      view.getUint8(at + 2),
+      view.getUint8(at + 3),
+    );
+    if (!SAMPLE_ENTRIES.has(type)) continue;
+    const start = at - 4;
+    if (view.getUint32(start) < 36) continue;
+    const channels = view.getUint16(start + 24);
+    const sampleRate = view.getUint32(start + 32) >>> 16;
+    if (channels > 0 && sampleRate > 0) return { sampleRate, channels };
+  }
+  return null;
+}
+
 /** Opens a stream's audio socket. Nothing is buffered until `attach`. */
 export function openLiveAudio(
   url: string,
@@ -101,6 +132,9 @@ interface Offset {
 class LiveAudioFeed implements AudioFeed {
   failed: AudioFailure | null = null;
   codec: string | null = null;
+  format: { sampleRate: number; channels: number } | null = null;
+  /** The next binary message is an init segment: the first after each `audio-init`. */
+  private initDue = false;
   private socket: WebSocketLike;
   private readonly support: (mime: string) => boolean;
   private mime: string | null = null;
@@ -232,6 +266,10 @@ class LiveAudioFeed implements AudioFeed {
       return;
     }
     if (!(data instanceof ArrayBuffer)) return;
+    if (this.initDue) {
+      this.initDue = false;
+      this.format = audioInitFormat(data) ?? this.format;
+    }
     this.queue.push(data);
     this.queuedBytes += data.byteLength;
     // Fragments piling up unappended are audio that cannot keep up.
@@ -252,6 +290,7 @@ class LiveAudioFeed implements AudioFeed {
       this.fail('unsupported');
       return;
     }
+    this.initDue = true;
     if (this.buffer === null) this.addBuffer();
   }
 

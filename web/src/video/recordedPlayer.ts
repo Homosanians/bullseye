@@ -899,7 +899,8 @@ export class RecordedPlayer {
     this.muted = true;
     this.options.onAudioFailed?.('unsupported');
     if (!run.sounded) return 'read';
-    const at = this.timeMs ?? run.askedMs;
+    // Before the first picture the playhead says nothing of the moment asked for: that moment.
+    const at = this.pictureTimeMs ?? run.askedMs;
     void this.fullSeek(at);
     throw new Superseded();
   }

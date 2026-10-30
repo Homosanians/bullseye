@@ -251,7 +251,7 @@ function rowOf(label: string): string | null {
   return term?.nextElementSibling?.textContent ?? null;
 }
 
-const feed = { audioEnd: 10.5, videoEnd: 10.3, playhead: 9.5 };
+const feed = { sampleRate: null, channels: null, audioEnd: 10.5, videoEnd: 10.3, playhead: 9.5 };
 
 test('the audio group shows passed through for a camera whose codec the browser plays', async () => {
   answers = [
