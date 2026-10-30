@@ -13,7 +13,12 @@ import type {
 } from '../api/types';
 import type { LiveSoundReading } from '../video/livePlayer';
 import { mseCodec } from './audioSupport';
-import { NO_AUDIO_RECORDED, UNAVAILABLE_IN_BROWSER, type TileSound } from './useTileAudio';
+import {
+  FELL_BEHIND,
+  NO_AUDIO_RECORDED,
+  UNAVAILABLE_IN_BROWSER,
+  type TileSound,
+} from './useTileAudio';
 
 /** The tile's sound as the overlay reads it, a few times a second while it is open. */
 export interface SoundReading {
@@ -101,7 +106,10 @@ export function soundWords(reading: Pick<SoundReading, 'sound' | 'reason'>): str
       if (reading.reason === null || reading.reason === UNAVAILABLE_IN_BROWSER) {
         return 'Unavailable in this browser';
       }
-      return reading.reason === NO_AUDIO_RECORDED ? reading.reason : `Failed: ${reading.reason}`;
+      if (reading.reason === NO_AUDIO_RECORDED) return reading.reason;
+      return reading.reason === FELL_BEHIND
+        ? "Failed: the camera's audio fell behind"
+        : `Failed: ${reading.reason}`;
   }
 }
 
