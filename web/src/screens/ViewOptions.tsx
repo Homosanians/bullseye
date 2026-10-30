@@ -70,10 +70,10 @@ function OwnNote({ count }: { count: number }) {
   );
 }
 
-/** The (i) after a label, as the settings rows have it: placed against the screen, so the panel's scroll cannot cut it. */
+/** The (i) after a label, as the settings rows have it. */
 function Info({ about, text }: { about: string; text: string }) {
   return (
-    <InfoTip about={about} fixed>
+    <InfoTip about={about} placement="bottom">
       {text}
     </InfoTip>
   );

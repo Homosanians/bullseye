@@ -244,7 +244,7 @@ function HeadLabel({ label, tip }: { label: string; tip?: string }) {
     <span className={styles.headLabel}>
       <span id={`${id}-label`}>{label}</span>
       {tip !== undefined && (
-        <InfoTip about={label} placement="bottom" fixed>
+        <InfoTip about={label} placement="bottom">
           {tip}
         </InfoTip>
       )}
