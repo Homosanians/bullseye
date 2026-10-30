@@ -134,6 +134,21 @@ test('a camera with a split of its own wears the own setting tag', async () => {
   expect(others).toHaveLength(1);
 });
 
+test('a deleted camera whose footage is still there is named as it was and wears the deleted tag', async () => {
+  const { calls } = renderSettings();
+  const form = await retention();
+
+  const table = await within(form).findByRole('table', {
+    name: 'Recording history of each camera',
+  });
+  const bakery = await within(table).findByRole('cell', { name: /^Bakery/ });
+
+  expect(within(bakery).getByText('deleted')).toBeVisible();
+  expect(within(table).getAllByText('deleted')).toHaveLength(1);
+  // It has no settings left to read an override from.
+  expect(calls.filter((call) => call.includes('devices/bakery'))).toEqual([]);
+});
+
 test('the camera panel can override the split, and the sharing is not offered there', async () => {
   const user = userEvent.setup();
   const { calls } = renderSettings();

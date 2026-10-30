@@ -44,6 +44,7 @@ import {
   type CountedType,
   type ApiRoutes,
   type CameraCertificate,
+  type DeletedCamera,
   type Device,
   type DeviceStream,
   type DiscoveredCamera,
@@ -819,6 +820,24 @@ export function createMockControlPlane(
     return typeof bytes === 'number' ? bytes : (FILESYSTEM_BYTES * share) / 100;
   };
   const limitBytes = () => Math.min(FILESYSTEM_BYTES, configuredLimit());
+
+  // A camera deleted a week ago whose footage has not aged out yet: it records nothing and is named
+  // as it was, so the storage bar says "Bakery (deleted)".
+  const DELETED_CAMERA: DeletedCamera = {
+    cameraId: 'bakery',
+    name: 'Bakery',
+    deletedAt: new Date(now - 7 * 24 * HOUR_MS).toISOString(),
+  };
+  const DELETED_FOOTAGE: StreamEstimate[] = (['main', 'sub'] as const).map((role) => ({
+    cameraId: DELETED_CAMERA.cameraId,
+    stream: role,
+    budgetBytes: 0,
+    usedBytes: role === 'main' ? 4.6e11 : 9e10,
+    bytesPerDay: null,
+    estimatedDays: null,
+    oldest: new Date(now - 19 * 24 * HOUR_MS).toISOString(),
+    settled: true,
+  }));
 
   /**
    * The automatic retention's figures for each stream, as the recorder works them
@@ -1759,7 +1778,11 @@ export function createMockControlPlane(
           limitedByFreeSpace: configuredLimit() > FILESYSTEM_BYTES,
           strategy: settingsStore.globalValue('retention.strategy') === 'days' ? 'days' : 'space',
           streams:
-            settingsStore.globalValue('retention.strategy') === 'days' ? [] : streamEstimates(),
+            settingsStore.globalValue('retention.strategy') === 'days'
+              ? []
+              : [...streamEstimates(), ...DELETED_FOOTAGE],
+          deletedCameras:
+            settingsStore.globalValue('retention.strategy') === 'days' ? [] : [DELETED_CAMERA],
         },
       }),
   };

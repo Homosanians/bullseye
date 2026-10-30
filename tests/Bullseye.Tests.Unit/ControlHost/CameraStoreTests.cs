@@ -494,7 +494,7 @@ public sealed class CameraStoreTests : IDisposable
         Assert.Empty(_store.List());
         Assert.Equal(2, _database.ConfigVersion);
         Assert.False(_store.IsIdFree("gate"));
-        Assert.Equal([new RetiredCameraId("gate", Deleted)], _store.RetiredIds());
+        Assert.Equal([new RetiredCameraId("gate", Deleted, "Gate")], _store.RetiredIds());
     }
 
     [Fact]
@@ -544,16 +544,26 @@ public sealed class CameraStoreTests : IDisposable
     }
 
     [Fact]
-    public void An_id_deleted_twice_over_its_life_is_retired_with_the_later_time()
+    public void An_id_deleted_twice_over_its_life_is_retired_with_the_later_time_and_name()
     {
         _store.Add(Camera("gate"), Secret());
         _store.Delete("gate");
         _store.ReleaseRetiredId("gate");
         _time.Advance(TimeSpan.FromHours(5));
-        _store.Add(Camera("gate"), Secret());
+        _store.Add(Camera("gate") with { Name = "Gate 2" }, Secret());
         _store.Delete("gate");
 
-        Assert.Equal([new RetiredCameraId("gate", Deleted.AddHours(5))], _store.RetiredIds());
+        Assert.Equal([new RetiredCameraId("gate", Deleted.AddHours(5), "Gate 2")], _store.RetiredIds());
+    }
+
+    [Fact]
+    public void A_deleted_camera_keeps_the_name_it_had_last_with_its_retired_id()
+    {
+        _store.Add(Camera("gate"), Secret());
+        Assert.True(_store.Rename("gate", "Bakery"));
+        _store.Delete("gate");
+
+        Assert.Equal("Bakery", Assert.Single(_store.RetiredIds()).Name);
     }
 
     [Theory]

@@ -469,6 +469,12 @@ const isStreamEstimate = (value: unknown): boolean =>
   isNullable(isIso)(value.oldest) &&
   typeof value.settled === 'boolean';
 
+const isDeletedCamera = (value: unknown): boolean =>
+  isRecord(value) &&
+  isString(value.cameraId) &&
+  isNullable(isString)(value.name) &&
+  isIso(value.deletedAt);
+
 export function isHealth(value: unknown): value is Health {
   if (!isRecord(value)) return false;
   const { storage } = value;
@@ -494,7 +500,9 @@ export function isHealth(value: unknown): value is Health {
         typeof storage.limitedByFreeSpace === 'boolean' &&
         (storage.strategy === 'space' || storage.strategy === 'days') &&
         Array.isArray(storage.streams) &&
-        storage.streams.every(isStreamEstimate)))
+        storage.streams.every(isStreamEstimate) &&
+        Array.isArray(storage.deletedCameras) &&
+        storage.deletedCameras.every(isDeletedCamera)))
   );
 }
 

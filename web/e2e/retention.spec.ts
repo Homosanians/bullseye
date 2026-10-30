@@ -114,7 +114,10 @@ test('the same history with a split by time shows equal days in every row', asyn
   const count = await rows.count();
   const lows = new Set<string>();
   for (let index = 1; index < count; index++) {
-    lows.add(await rows.nth(index).getByRole('cell').nth(2).innerText());
+    const cells = rows.nth(index).getByRole('cell');
+    // A deleted camera's footage records nothing more: it has no days to share.
+    if ((await cells.nth(0).innerText()).includes('deleted')) continue;
+    lows.add(await cells.nth(2).innerText());
   }
   expect(count).toBeGreaterThan(2);
   expect(lows.size).toBe(1);
