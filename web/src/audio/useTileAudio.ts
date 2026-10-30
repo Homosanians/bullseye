@@ -21,7 +21,7 @@ export interface TileAudio {
   toggle: () => void;
   /**
    * What to ask the box for while the sound is on: the live socket's `codec` ('pass', 'aac',
-   * 'opus' or 'flac') or the recording view's `audio` ('pass' or 'aac@16000/1'); null otherwise.
+   * 'opus' or 'flac') or the recording view's `audio` ('aac@16000/1'); null otherwise.
    */
   codec: string | null;
   /** The tile's feed gave up: 'behind' and 'unsupported' make the sound unavailable, 'socket' mutes it. */
