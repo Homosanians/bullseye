@@ -79,6 +79,9 @@ public static class Problems
     /// <summary>422: the calibration click was too near the middle, or the share it gives is out of range. Nothing is kept.</summary>
     public const string PtzCalibrationUnclear = "urn:bullseye:problem:ptz-calibration-unclear";
 
+    /// <summary>422: a calibration step asked to turn one way, and the camera is at the end of its range that way. Nothing moved; turn the other way.</summary>
+    public const string PtzCalibrationNoRoom = "urn:bullseye:problem:ptz-calibration-no-room";
+
     /// <summary>409 (Task 9): the change would leave the box without an active admin (a demotion, a disabling or a deletion of the last one).</summary>
     public const string LastAdmin = "urn:bullseye:problem:last-admin";
 

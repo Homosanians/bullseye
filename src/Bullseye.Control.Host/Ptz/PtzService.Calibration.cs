@@ -17,10 +17,29 @@ public enum PtzCalibrationAxis
 }
 
 /// <summary>
-/// What a calibration starts from: the shares the absolute move uses now (<c>ptz.view_pan_share</c>, <c>ptz.view_tilt_share</c>, or the rough ones), and whether
-/// the camera's own setting gives each.
+/// The way a calibration step turns the camera, as the person sees it on the axis of the picture that feeds the camera's axis (<see cref="PtzAxes.FedByLeftRight"/>):
+/// positive is right or up, negative left or down.
 /// </summary>
-public sealed record PtzCalibrationStart(double PanShare, double TiltShare, bool PanCalibrated, bool TiltCalibrated);
+public enum PtzCalibrationDirection
+{
+    Positive,
+    Negative,
+}
+
+/// <summary>
+/// What a calibration starts from: the shares the absolute move uses now (<c>ptz.view_pan_share</c>, <c>ptz.view_tilt_share</c>, or the rough ones), whether
+/// the camera's own setting gives each, and whether its axes are swapped (<c>ptz.swap_axes</c>: its pan then moves the picture up and down).
+/// </summary>
+public sealed record PtzCalibrationStart(double PanShare, double TiltShare, bool PanCalibrated, bool TiltCalibrated, bool SwapAxes = false);
+
+/// <summary>
+/// A calibration step made: the way it turned, as the person sees it (<see cref="PtzCalibrationDirection"/>), and the share of the turn asked that the camera
+/// made (<paramref name="Reached"/>: 1 when it went the whole way, less when the range or the camera stopped it short).
+/// </summary>
+public sealed record PtzCalibrationStepResult(PtzCalibrationDirection Direction, double Reached);
+
+/// <summary>A calibration click measured: the share kept as the camera's setting, and the share this click measured (they differ when it was averaged).</summary>
+public sealed record PtzCalibrationPointResult(double Share, double Measured);
 
 /// <summary>
 /// The PTZ view calibration. The absolute move mode works out where to send the
@@ -78,15 +97,18 @@ public sealed partial class PtzService
         _calibrations[cameraId] = session;
         (double panShare, double tiltShare) = ViewShares(cameraId);
         EffectiveSettings? resolved = settings?.Resolve(cameraId).Settings;
-        return new PtzCalibrationStart(panShare, tiltShare, resolved?.PtzViewPanShare is not null, resolved?.PtzViewTiltShare is not null);
+        return new PtzCalibrationStart(panShare, tiltShare, resolved?.PtzViewPanShare is not null, resolved?.PtzViewTiltShare is not null, AxesOf(cameraId).Swap);
     }
 
     /// <summary>
     /// Turns the camera from the start position on one axis only, by an absolute move: by the share in use now, the old middle of the picture lands a quarter of
-    /// the picture away, times <paramref name="scale"/> (0.1 to 1.5), toward the end of the range with more room. Waits for the camera to settle. The amount kept is
-    /// the move the camera reports it made on that axis; for a camera that does not report one, the amount sent after clamping.
+    /// the picture away, times <paramref name="scale"/> (0.1 to 1.5), the way <paramref name="direction"/> says as the person sees it (through the camera's swap and
+    /// inversions, as a click to move), or toward the end of the range with more room when it is null. A direction whose end of the range clamps the turn to under
+    /// <see cref="PtzGeometry.CalibrationNoRoom"/> of it is 422 <c>ptz-calibration-no-room</c>, before anything moves. Waits for the camera to settle. The amount kept
+    /// is the move the camera reports it made on that axis; for a camera that does not report one, the amount sent after clamping.
     /// </summary>
-    public async Task StepCalibrationAsync(string cameraId, PtzHolder holder, PtzCalibrationAxis axis, double scale, CancellationToken cancellationToken)
+    public async Task<PtzCalibrationStepResult> StepCalibrationAsync(
+        string cameraId, PtzHolder holder, PtzCalibrationAxis axis, double scale, PtzCalibrationDirection? direction, CancellationToken cancellationToken)
     {
         CameraRecord camera = Camera(cameraId);
         CalibrationSession session = HeldCalibration(cameraId, holder);
@@ -105,9 +127,20 @@ public sealed partial class PtzService
             bool pan = axis == PtzCalibrationAxis.Pan;
             double startPan = session.Start.Pan!.Value;
             double startTilt = session.Start.Tilt!.Value;
+            PtzAxes axes = AxesOf(cameraId);
+            bool? positive = direction is { } way ? axes.CameraWay(pan, way == PtzCalibrationDirection.Positive) : null;
             PtzCalibrationStep step = pan
-                ? PtzGeometry.CalibrationStepOf(startPan, session.Pan, panShare, scale, session.ZoomLevel)
-                : PtzGeometry.CalibrationStepOf(startTilt, session.Tilt, tiltShare, scale, session.ZoomLevel);
+                ? PtzGeometry.CalibrationStepOf(startPan, session.Pan, panShare, scale, session.ZoomLevel, positive)
+                : PtzGeometry.CalibrationStepOf(startTilt, session.Tilt, tiltShare, scale, session.ZoomLevel, positive);
+            if (direction is not null && PtzGeometry.LacksRoom(step))
+            {
+                throw new PtzProblemException(
+                    StatusCodes.Status422UnprocessableEntity,
+                    Problems.PtzCalibrationNoRoom,
+                    "No room to turn this way",
+                    "The camera is at the end of its turn this way. Turn the other way.");
+            }
+
             if (step.Sent == 0)
             {
                 throw PtzProblemException.Unsupported("This camera can't be calibrated on that axis", "Its range on that axis leaves no room to move.");
@@ -129,6 +162,10 @@ public sealed partial class PtzService
             double reached = reportedAt is { } at ? at - (pan ? startPan : startTilt) : step.Sent;
             ControlLog.PtzCalibrationStepReached(_logger, cameraId, axisName, step.Sent, reached, reportedAt is not null);
             _calibrations.TryUpdate(cameraId, sent with { Sent = reached }, sent);
+
+            // The way it turned as the person sees it (CameraWay is its own inverse), and how much of the turn asked the camera made.
+            var turned = axes.CameraWay(pan, step.Asked > 0) ? PtzCalibrationDirection.Positive : PtzCalibrationDirection.Negative;
+            return new PtzCalibrationStepResult(turned, Math.Round(Math.Clamp(reached / step.Asked, 0, 2), 4));
         }
         finally
         {
@@ -141,8 +178,11 @@ public sealed partial class PtzService
     /// click to move; the person's click, or the page's measurement from the picture), keeps it as the camera's setting through the settings store, and puts the camera back at the start. <paramref name="saved"/> is told the
     /// setting's path as soon as it is kept, before the camera is moved back, so that a failed move back does not hide the change. A click that measures nothing
     /// (an inverted axis, a click at the middle, a share out of range) keeps nothing and leaves the camera where the step put it, so the person can click again.
+    /// <paramref name="averageWith"/>: the share the same axis measured turned the other way (the fine measurement turns both ways), kept as the
+    /// mean of the two, which cancels an axis that turns unevenly.
     /// </summary>
-    public async Task<double> PointCalibrationAsync(string cameraId, PtzHolder holder, PtzCalibrationAxis axis, double x, double y, Action<string>? saved, CancellationToken cancellationToken)
+    public async Task<PtzCalibrationPointResult> PointCalibrationAsync(
+        string cameraId, PtzHolder holder, PtzCalibrationAxis axis, double x, double y, double? averageWith, Action<string>? saved, CancellationToken cancellationToken)
     {
         CameraRecord camera = Camera(cameraId);
         CalibrationSession session = HeldCalibration(cameraId, holder);
@@ -176,7 +216,8 @@ public sealed partial class PtzService
                 break;
         }
 
-        double share = Math.Round(reading.Share!.Value, 4);
+        double one = Math.Round(reading.Share!.Value, 4);
+        double share = averageWith is { } other ? Math.Round((one + other) / 2, 4) : one;
         string path = pan ? SettingPaths.PtzViewPanShare : SettingPaths.PtzViewTiltShare;
         SettingsStore store = settings ?? throw new InvalidOperationException("The PTZ calibration needs the settings store.");
         SettingsSaveResult result = store.UpdateCamera(cameraId, new Dictionary<string, JsonElement> { [path] = JsonSerializer.SerializeToElement(share) });
@@ -196,7 +237,7 @@ public sealed partial class PtzService
             await CalibrationLeaseAsync(cameraId, holder, cancellationToken).ConfigureAwait(false);
         }
 
-        return share;
+        return new PtzCalibrationPointResult(share, one);
     }
 
     /// <summary>
