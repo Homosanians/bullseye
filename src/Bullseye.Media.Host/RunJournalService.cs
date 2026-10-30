@@ -17,23 +17,34 @@ namespace Bullseye.Media.Host;
 /// kept as it is and the reckoning is tried again at each heartbeat. A journal that cannot be written is said and the run goes
 /// on: the journal never stops the recording.
 /// </para>
+/// <para>
+/// The journal is changed under one lock and written under another, so that a reader of <see cref="Pending"/> (each status
+/// call of the control plane) never waits on the disk. Each change takes a number; a write whose change is older than the
+/// last one written is let go, so the file never steps back.
+/// </para>
 /// </summary>
 internal sealed class RunJournalService : BackgroundService
 {
     private const string BootIdPath = "/proc/sys/kernel/random/boot_id";
 
     private readonly Lock _gate = new();
+    private readonly Lock _writeGate = new();
     private readonly string _path;
     private readonly TimeProvider _time;
     private readonly string _version;
     private readonly string? _bootId;
     private readonly ILogger? _logger;
 
-    // The journal as on the disk (or as it should be): the run before's until the outage is worked out, then this run's.
+    // Under _gate. The journal as on the disk (or as it should be): the run before's until the outage is worked out, then this run's.
     private RunJournal? _journal;
     private RunJournal? _previous;
     private bool _reckoned;
     private bool _stopped;
+    private bool _clockBehindSaid;
+    private long _changes;
+
+    // Under _writeGate.
+    private long _written;
     private bool _writeFailing;
 
     /// <param name="path">The journal file; its directory is made when it is missing.</param>
@@ -51,7 +62,7 @@ internal sealed class RunJournalService : BackgroundService
         _logger = logger;
     }
 
-    /// <summary>The outages the control plane has not acknowledged yet, oldest first.</summary>
+    /// <summary>The outages the control plane has not acknowledged yet, oldest first; at most <see cref="OutageReckoning.MaxPending"/>.</summary>
     public IReadOnlyList<Outage> Pending
     {
         get
@@ -84,6 +95,7 @@ internal sealed class RunJournalService : BackgroundService
     public void Acknowledge(IReadOnlyCollection<string> ids)
     {
         ArgumentNullException.ThrowIfNull(ids);
+        Change change;
         lock (_gate)
         {
             if (_journal is null || !_journal.Pending.Any(outage => ids.Contains(outage.Id)))
@@ -92,8 +104,10 @@ internal sealed class RunJournalService : BackgroundService
             }
 
             _journal = _journal with { Pending = [.. _journal.Pending.Where(outage => !ids.Contains(outage.Id))] };
-            Write(_journal);
+            change = Take(_journal);
         }
+
+        Write(change);
     }
 
     /// <summary>
@@ -102,6 +116,7 @@ internal sealed class RunJournalService : BackgroundService
     /// </summary>
     public void MarkStopped()
     {
+        Change change;
         lock (_gate)
         {
             if (_stopped || !_reckoned || _journal is null)
@@ -111,12 +126,15 @@ internal sealed class RunJournalService : BackgroundService
 
             _stopped = true;
             _journal = _journal with { StoppedUtc = _time.GetUtcNow() };
-            Write(_journal);
+            change = Take(_journal);
         }
+
+        Write(change);
     }
 
     public override Task StartAsync(CancellationToken cancellationToken)
     {
+        Change? change;
         lock (_gate)
         {
             _previous = RunJournalFile.Read(_path, out bool unreadable);
@@ -126,9 +144,10 @@ internal sealed class RunJournalService : BackgroundService
             }
 
             _journal = _previous;
-            Beat();
+            change = Beat();
         }
 
+        Write(change);
         return base.StartAsync(cancellationToken);
     }
 
@@ -139,10 +158,13 @@ internal sealed class RunJournalService : BackgroundService
             while (true)
             {
                 await Task.Delay(OutageReckoning.HeartbeatInterval, _time, stoppingToken).ConfigureAwait(false);
+                Change? change;
                 lock (_gate)
                 {
-                    Beat();
+                    change = Beat();
                 }
+
+                Write(change);
             }
         }
         catch (OperationCanceledException)
@@ -151,12 +173,15 @@ internal sealed class RunJournalService : BackgroundService
         }
     }
 
-    /// <summary>Under the lock: works out the outage when it is not yet, then writes the heartbeat.</summary>
-    private void Beat()
+    /// <summary>
+    /// Under <see cref="_gate"/>: works out the outage when it is not yet, then moves the heartbeat. Returns the change to
+    /// write, or null when there is nothing to write.
+    /// </summary>
+    private Change? Beat()
     {
         if (_stopped)
         {
-            return;
+            return null;
         }
 
         DateTimeOffset now = _time.GetUtcNow();
@@ -166,7 +191,14 @@ internal sealed class RunJournalService : BackgroundService
             if (outage is null && _previous is not null)
             {
                 // The clock is behind the journal before: keep it as it is and try again at the next heartbeat.
-                return;
+                if (!_clockBehindSaid && _logger is not null)
+                {
+                    DateTimeOffset last = _previous.StoppedUtc is { } stopped && stopped > _previous.HeartbeatUtc ? stopped : _previous.HeartbeatUtc;
+                    HostLog.ClockBehindHeartbeat(_logger, last);
+                }
+
+                _clockBehindSaid = true;
+                return null;
             }
 
             _reckoned = true;
@@ -175,6 +207,12 @@ internal sealed class RunJournalService : BackgroundService
             if (outage is not null)
             {
                 pending.Add(outage);
+            }
+
+            // A control plane that never acknowledges (one older than this media core) must not grow the journal without end.
+            if (pending.Count > OutageReckoning.MaxPending)
+            {
+                pending.RemoveRange(0, pending.Count - OutageReckoning.MaxPending);
             }
 
             _journal = new RunJournal(now, _version, _bootId, null, pending);
@@ -189,24 +227,45 @@ internal sealed class RunJournalService : BackgroundService
             _journal = _journal! with { HeartbeatUtc = now };
         }
 
-        Write(_journal);
+        return Take(_journal);
     }
 
-    private void Write(RunJournal journal)
+    /// <summary>Under <see cref="_gate"/>: numbers this state of the journal for <see cref="Write"/>.</summary>
+    private Change Take(RunJournal journal) => new(journal, ++_changes);
+
+    /// <summary>Outside <see cref="_gate"/>: writes the change, unless a later one is written already.</summary>
+    private void Write(Change? change)
     {
-        try
+        if (change is null)
         {
-            RunJournalFile.Write(_path, journal, _logger);
-            _writeFailing = false;
+            return;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+
+        lock (_writeGate)
         {
-            if (!_writeFailing && _logger is not null)
+            if (change.Number <= _written)
             {
-                HostLog.RunJournalNotWritten(_logger, _path, error.Message);
+                return;
             }
 
-            _writeFailing = true;
+            _written = change.Number;
+            try
+            {
+                RunJournalFile.Write(_path, change.Journal, _logger);
+                _writeFailing = false;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                if (!_writeFailing && _logger is not null)
+                {
+                    HostLog.RunJournalNotWritten(_logger, _path, error.Message);
+                }
+
+                _writeFailing = true;
+            }
         }
     }
+
+    /// <summary>A state of the journal to write, numbered in the order the states were made.</summary>
+    private sealed record Change(RunJournal Journal, long Number);
 }

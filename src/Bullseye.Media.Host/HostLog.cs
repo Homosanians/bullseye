@@ -351,4 +351,7 @@ internal static partial class HostLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The run journal {Path} could not be written: {Reason}. Recording goes on; the next outage may be told less exactly")]
     public static partial void RunJournalNotWritten(ILogger logger, string path, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The clock is behind the last heartbeat ({Heartbeat}); the last outage will be reported once it catches up")]
+    public static partial void ClockBehindHeartbeat(ILogger logger, DateTimeOffset heartbeat);
 }

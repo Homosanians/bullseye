@@ -185,6 +185,64 @@ public sealed class RunJournalFileTests : IDisposable
     }
 
     [Fact]
+    public async Task Past_fifty_pending_outages_the_oldest_is_dropped()
+    {
+        List<Outage> carried = [.. Enumerable.Range(0, OutageReckoning.MaxPending).Select(index => AnOutage($"{index:x16}"))];
+        RunJournalFile.Write(JournalPath, new RunJournal(HeartbeatUtc, Version, BootId, HeartbeatUtc, carried));
+        var time = new ManualTimeProvider(StartedUtc);
+        using RunJournalService service = Service(time);
+
+        await service.StartAsync(CancellationToken.None);
+        await time.NextDelayAsync();
+
+        IReadOnlyList<Outage> pending = service.Pending;
+        Assert.Equal(50, pending.Count);
+        Assert.Equal(carried[1], pending[0]);
+        Assert.Equal(OutageReason.Stopped, pending[^1].Reason);
+        Assert.DoesNotContain(carried[0], pending);
+        Assert.Equal(pending, RunJournalFile.Read(JournalPath)!.Pending);
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task A_clock_behind_the_last_heartbeat_is_said_once()
+    {
+        RunJournalFile.Write(JournalPath, new RunJournal(HeartbeatUtc, Version, BootId, null, []));
+        var time = new ManualTimeProvider(HeartbeatUtc.AddHours(-1));
+        using RunJournalService service = Service(time);
+
+        await service.StartAsync(CancellationToken.None);
+        await time.NextDelayAsync();
+        for (int beat = 0; beat < 3; beat++)
+        {
+            time.Advance(OutageReckoning.HeartbeatInterval);
+            await time.NextDelayAsync();
+        }
+
+        LoggedLine said = Assert.Single(_log.At(LogLevel.Warning), line => line.Message.Contains("clock is behind", StringComparison.Ordinal));
+        Assert.Equal(HeartbeatUtc, said.Properties["Heartbeat"]);
+        Assert.Empty(service.Pending);
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Acknowledgements_from_many_threads_leave_the_file_as_the_last_state()
+    {
+        List<Outage> carried = [.. Enumerable.Range(0, 40).Select(index => AnOutage($"{index:x16}"))];
+        RunJournalFile.Write(JournalPath, new RunJournal(HeartbeatUtc, Version, BootId, HeartbeatUtc, carried));
+        var time = new ManualTimeProvider(StartedUtc);
+        using RunJournalService service = Service(time);
+        await service.StartAsync(CancellationToken.None);
+        await time.NextDelayAsync();
+
+        await Task.WhenAll(carried.Take(30).Select(outage => Task.Run(() => service.Acknowledge([outage.Id]))));
+
+        Assert.Equal(11, service.Pending.Count);
+        Assert.Equal(service.Pending, RunJournalFile.Read(JournalPath)!.Pending);
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
     public async Task An_unreadable_journal_is_said_and_replaced_by_a_new_one()
     {
         File.WriteAllText(JournalPath, "{ cut sh");

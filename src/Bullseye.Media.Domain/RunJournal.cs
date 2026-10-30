@@ -35,6 +35,12 @@ public static class OutageReckoning
     public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(10);
 
     /// <summary>
+    /// The most outages a journal holds unacknowledged; past it the oldest is dropped. A newer media core beside an older
+    /// control plane is never acknowledged, and its journal must not grow without end.
+    /// </summary>
+    public const int MaxPending = 50;
+
+    /// <summary>
     /// The outage that ended at <paramref name="startedUtc"/>. It starts at the stop mark, or at the last heartbeat when
     /// there is none. A clean stop is <see cref="OutageReason.Updated"/> when the version (compared whole, ordinal) changed,
     /// else <see cref="OutageReason.Stopped"/>. Without a stop mark, two boot ids both known and unequal are
