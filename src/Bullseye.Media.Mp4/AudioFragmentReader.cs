@@ -118,7 +118,7 @@ public static class AudioFragmentReader
         ReadOnlySpan<byte> moof = fragment.AsSpan(0, (int)BinaryPrimitives.ReadUInt32BigEndian(fragment));
         var samples = new List<(long, ReadOnlyMemory<byte>)>();
         long baseTime = 0;
-        foreach ((int trafStart, int trafSize, string trafType) in MuxedInitSegment.Boxes(moof[8..]))
+        foreach ((int trafStart, int trafSize, string trafType) in TopLevelBoxes.Children(moof[8..]))
         {
             if (trafType != "traf")
             {
@@ -128,7 +128,7 @@ public static class AudioFragmentReader
             ReadOnlySpan<byte> traf = moof.Slice(8 + trafStart, trafSize);
             uint defaultDuration = track.DefaultDuration;
             uint defaultSize = track.DefaultSize;
-            foreach ((int start, int size, string type) in MuxedInitSegment.Boxes(traf[8..]))
+            foreach ((int start, int size, string type) in TopLevelBoxes.Children(traf[8..]))
             {
                 ReadOnlySpan<byte> child = traf.Slice(8 + start, size);
                 var reader = new FieldReader(child[8..]);
@@ -190,7 +190,7 @@ public static class AudioFragmentReader
     {
         Track? found = null;
         var defaults = new Dictionary<uint, (uint Duration, uint Size)>();
-        foreach ((int start, int size, string type) in MuxedInitSegment.Boxes(moov[8..]))
+        foreach ((int start, int size, string type) in TopLevelBoxes.Children(moov[8..]))
         {
             ReadOnlySpan<byte> box = moov.Slice(8 + start, size);
             if (type == "trak")
@@ -199,7 +199,7 @@ public static class AudioFragmentReader
             }
             else if (type == "mvex")
             {
-                foreach ((int trexStart, int trexSize, string trexType) in MuxedInitSegment.Boxes(box[8..]))
+                foreach ((int trexStart, int trexSize, string trexType) in TopLevelBoxes.Children(box[8..]))
                 {
                     if (trexType == "trex" && trexSize >= 32)
                     {
@@ -309,7 +309,7 @@ public static class AudioFragmentReader
         // Containers handed in here are whole boxes, except the run of boxes after a sample entry's fields.
         int skip = whole ? 0 : 8;
         ReadOnlySpan<byte> body = parent[skip..];
-        foreach ((int start, int size, string childType) in MuxedInitSegment.Boxes(body))
+        foreach ((int start, int size, string childType) in TopLevelBoxes.Children(body))
         {
             if (childType == type)
             {
