@@ -153,6 +153,8 @@ export interface PlaybackView {
   changeRole: (role: StreamRole) => void;
   /** The segment whose file was fetched last and how long it took to answer (the stats overlay); null before the first. */
   lastFetch?: () => { startMs: number; fetchMs: number } | null;
+  /** The files of the run fetched with sound and how many came silent (the stats overlay); null without sound. */
+  soundFiles?: () => { silent: number; fetched: number } | null;
   /**
    * The sound of the footage at the picture (D19): the first audio that can still be heard from
    * the segment under the picture on, null where none is recorded, undefined until a listing has
@@ -824,6 +826,7 @@ export function usePlayback({
       player.current?.player.setRate(next);
     },
     lastFetch: () => lastFetched.current,
+    soundFiles: () => player.current?.player.soundFiles ?? null,
     audio: heard.audio,
     setSound: (next) => {
       const was = sound.current;

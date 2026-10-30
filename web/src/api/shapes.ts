@@ -134,6 +134,8 @@ import {
   type SettingScalar,
   type Settings,
   type StreamEncoder,
+  type StreamAudioStats,
+  type StreamAudioTranscodeStats,
   type StreamBoxStats,
   type StreamIngestStats,
   type StreamRelayStats,
@@ -676,6 +678,35 @@ function isBoxStats(value: unknown): value is StreamBoxStats {
   );
 }
 
+function isAudioTranscodeStats(value: unknown): value is StreamAudioTranscodeStats {
+  return (
+    isRecord(value) &&
+    isString(value.target) &&
+    isNumber(value.sampleRate) &&
+    isNumber(value.channels) &&
+    isNullable(isNumber)(value.bitrateKbps) &&
+    isNumber(value.listeners) &&
+    isNullable(isNumber)(value.cpuSecondsPerSecond)
+  );
+}
+
+function isAudioStats(value: unknown): value is StreamAudioStats {
+  return (
+    isRecord(value) &&
+    isString(value.codec) &&
+    isNullable(isNumber)(value.sampleRate) &&
+    isNullable(isNumber)(value.channels) &&
+    isNullable(isNumber)(value.bitrateKbps) &&
+    isNumber(value.framesReceived) &&
+    isNumber(value.framesFilled) &&
+    isNumber(value.framesDropped) &&
+    typeof value.recorded === 'boolean' &&
+    isNumber(value.listeners) &&
+    Array.isArray(value.transcodes) &&
+    value.transcodes.every(isAudioTranscodeStats)
+  );
+}
+
 export function isStreamStats(value: unknown): value is StreamStats {
   return (
     isRecord(value) &&
@@ -684,7 +715,8 @@ export function isStreamStats(value: unknown): value is StreamStats {
     isIso(value.at) &&
     isIngestStats(value.ingest) &&
     isRelayStats(value.relay) &&
-    isBoxStats(value.box)
+    isBoxStats(value.box) &&
+    isNullable(isAudioStats)(value.audio)
   );
 }
 

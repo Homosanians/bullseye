@@ -21,6 +21,7 @@ import { canPlay, codecName, mediaSourceClass } from '../video/codecs';
 import { LiveGridContext, LiveSocketContext, PictureFrameContext } from '../video/context';
 import { Lingering, OFFLINE_RETRY_MS, type ConnectionSlots, type Place } from '../video/liveGrid';
 import { LivePlayer, type LiveAudio, type SwitchFailure } from '../video/livePlayer';
+import { liveSoundReading, recordedSoundReading } from '../audio/audioStats';
 import { liveSoundOf } from '../audio/liveSound';
 import { recordedFormatFor } from '../audio/recordedFormat';
 import { SpeakerButton } from '../audio/SpeakerButton';
@@ -1580,6 +1581,24 @@ export function LiveTile({
             stagedRecording ? undefined : () => playerRef.current?.liveLatencySeconds() ?? null
           }
           segment={stagedRecording ? () => playback.view.lastFetch?.() ?? null : undefined}
+          sound={() =>
+            stagedRecording
+              ? recordedSoundReading(
+                  camera.audio,
+                  tileAudio.sound,
+                  tileAudio.reason,
+                  recordedSound?.audio ?? null,
+                  heardHere,
+                  playback.view.soundFiles?.() ?? null,
+                )
+              : liveSoundReading(
+                  camera.audio,
+                  tileAudio.sound,
+                  tileAudio.reason,
+                  tileAudio.codec,
+                  playerRef.current?.soundReading() ?? null,
+                )
+          }
           onClose={() => {
             setStatsOn(false);
           }}

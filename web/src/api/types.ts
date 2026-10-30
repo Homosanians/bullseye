@@ -1932,6 +1932,39 @@ export interface StreamBoxStats {
   controlWorkingSetBytes: number;
 }
 
+/** One live audio transcode of the stream (D8). */
+export interface StreamAudioTranscodeStats {
+  /** The MSE codec string it makes: 'opus'. */
+  target: string;
+  sampleRate: number;
+  channels: number;
+  /** Measured on what it made since it started; null before its first frame. */
+  bitrateKbps: number | null;
+  /** Listeners that hold it; 0 while it waits to stop after the last one left. */
+  listeners: number;
+  /** The time its encoder took per second it has run, since it started. */
+  cpuSecondsPerSecond: number | null;
+}
+
+/** The stream's audio: what the box receives, whether it is recorded, who is given it live. */
+export interface StreamAudioStats {
+  /** As the stream carries it: 'PCMA', 'AAC'… or 'unsupported:<x>' (described, not received). */
+  codec: string;
+  sampleRate: number | null;
+  channels: number | null;
+  /** Over the last 10 s of the stream. */
+  bitrateKbps: number | null;
+  framesReceived: number;
+  /** Silent frames written into recordings where the camera sent none (D9). */
+  framesFilled: number;
+  framesDropped: number;
+  /** The segment being written has an audio track. */
+  recorded: boolean;
+  /** Live listeners given the camera's audio as it came. */
+  listeners: number;
+  transcodes: StreamAudioTranscodeStats[];
+}
+
 /** A snapshot of one stream for the stats overlay. Holds no address and no login. */
 export interface StreamStats {
   role: StreamRole;
@@ -1940,6 +1973,8 @@ export interface StreamStats {
   ingest: StreamIngestStats;
   relay: StreamRelayStats;
   box: StreamBoxStats;
+  /** Null for a stream without audio. */
+  audio: StreamAudioStats | null;
 }
 
 export interface ApiRoutes {

@@ -402,6 +402,84 @@ test('a segment whose sound the box cannot give is asked again for its picture, 
   expect(box.video.currentTime).toBeGreaterThan(50);
 });
 
+test('a 415 in a sound run restarts the run muted at the playhead', async () => {
+  // The first file came with its sound into a both-tracks buffer; the next one's sound the box
+  // cannot give. Chrome takes no picture-only init into that buffer: a fresh one, muted.
+  const failures: string[] = [];
+  const box = setup(
+    [segment(0, 60, false, AAC), segment(60, 60, false, AAC)],
+    (start, url) => {
+      if (!url.includes('?')) return file(60);
+      return start === T0 ? bothTracks(60) : new RecordingFetchError(415);
+    },
+    { audio: TRANSCODED, onAudioFailed: (failure) => failures.push(failure) },
+  );
+
+  void box.player.seek(T0 + 50 * SECOND);
+  await box.settle();
+  await box.playFor(2);
+
+  expect(failures).toEqual(['unsupported']);
+  expect(box.fetched.map((item) => item.url)).toEqual([
+    '0?tracks=all&audio=aac@16000/1',
+    '60?tracks=all&audio=aac@16000/1',
+    '0',
+    '60',
+  ]);
+  expect(box.made.map((source) => source.mimes)).toEqual([
+    [BOTH],
+    ['video/mp4; codecs="avc1.64001F"'],
+  ]);
+  // From where the picture was, not from the run's start.
+  expect(box.video.currentTime).toBeGreaterThanOrEqual(50);
+  expect(box.video.paused).toBe(false);
+  expect(box.player.soundFiles).toBeNull();
+});
+
+test('playback counts the files that came silent', async () => {
+  const footage = [segment(0, 60, false, AAC), segment(60, 60, false, null)];
+  const box = setup(
+    footage,
+    (start) => {
+      const whole = new Uint8Array(bothTracks(60));
+      let given = false;
+      return {
+        // The second file has no sound: the box gives it a silent track and says so.
+        ...(start === T0 ? {} : { silent: true }),
+        read: () => {
+          const chunk = given ? null : whole;
+          given = true;
+          return Promise.resolve(chunk);
+        },
+      };
+    },
+    { audio: TRANSCODED },
+  );
+
+  void box.player.seek(T0 + 50 * SECOND);
+  await box.settle();
+  await box.playFor(2);
+
+  expect(box.fetched).toHaveLength(2);
+  expect(box.player.soundFiles).toEqual({ silent: 1, fetched: 2 });
+});
+
+test('the browser fetch says when the server sent a silent track', async () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  vi.stubGlobal('fetch', fetchMock);
+  const signal = new AbortController().signal;
+  fetchMock.mockResolvedValueOnce(
+    new Response(new Uint8Array([1]), { status: 200, headers: { 'Bullseye-Audio': 'silent' } }),
+  );
+  fetchMock.mockResolvedValueOnce(new Response(new Uint8Array([1]), { status: 200 }));
+
+  expect((await fetchWhole('a.mp4?tracks=all&audio=opus@8000/1', { signal })).silent).toBe(true);
+  expect(
+    (await fetchWhole('a.mp4?tracks=all&audio=opus@8000/1', { signal })).silent,
+  ).toBeUndefined();
+  vi.unstubAllGlobals();
+});
+
 test('seeking in unmuted playback keeps the run’s format', async () => {
   const footage = Array.from({ length: 10 }, (_, index) => segment(index * 60, 60, false, AAC));
   const box = setup(footage, () => bothTracks(60), { audio: TRANSCODED });

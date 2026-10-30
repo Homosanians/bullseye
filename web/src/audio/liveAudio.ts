@@ -52,6 +52,8 @@ export interface AudioFeed {
   readonly bufferedEnd: number | null;
   /** What the audio buffer holds, in seconds of the timeline; null before it exists. */
   readonly buffered: TimeRangesLike | null;
+  /** The codec the feed takes, in MSE's spelling: the socket's `audio-init`, or the one expected before it. */
+  readonly codec: string | null;
   readonly failed: AudioFailure | null;
   /**
    * The player says where its video buffered ends, after each video append. Audio that has fallen
@@ -98,6 +100,7 @@ interface Offset {
 
 class LiveAudioFeed implements AudioFeed {
   failed: AudioFailure | null = null;
+  codec: string | null = null;
   private socket: WebSocketLike;
   private readonly support: (mime: string) => boolean;
   private mime: string | null = null;
@@ -265,6 +268,7 @@ class LiveAudioFeed implements AudioFeed {
       }
     }
     this.mime = mime;
+    this.codec = mse;
     return true;
   }
 

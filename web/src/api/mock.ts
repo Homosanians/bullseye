@@ -1666,7 +1666,7 @@ export function createMockControlPlane(
       const role = roleOf(query);
       const stream = device.streams.find((candidate) => candidate.role === role);
       return stream
-        ? ok(200, mockStreamStats(stream, Date.now()))
+        ? ok(200, mockStreamStats(stream, Date.now(), phase1e.streamAudio(id, stream.role)))
         : notFound('The stream was not found');
     },
 

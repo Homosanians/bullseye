@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { ApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
-import type { StreamStats } from '../api/types';
+import type { CameraAudio, StreamStats } from '../api/types';
+import { liveSoundReading, recordedSoundReading, type SoundReading } from '../audio/audioStats';
 import { stats } from '../test/streamStats';
 import { NetworkTally } from '../video/statsProbe';
 import { StatsButton, StatsOverlay, STATS_POLL_MS } from './StatsOverlay';
@@ -202,4 +203,181 @@ test('a hidden tab is not asked for, and shows again with an asking at once', as
   expect(getStreamStats).toHaveBeenCalledTimes(2);
   await flush(STATS_POLL_MS);
   expect(getStreamStats).toHaveBeenCalledTimes(3);
+});
+
+/* The Audio group: the tab's sound, and the box's audio of the stream that carries it. */
+
+function camera(codec: string, sampleRate: number, hasInput = true): CameraAudio {
+  return {
+    deviceId: 'gate',
+    hasInput,
+    streams: hasInput
+      ? [
+          { role: 'main', state: 'on', codec, sampleRate, channels: 1, recordable: true },
+          {
+            role: 'sub',
+            state: 'off',
+            codec: null,
+            sampleRate: null,
+            channels: null,
+            recordable: true,
+          },
+        ]
+      : [],
+    readAt: null,
+    transcodeTarget: 'opus',
+    talk: null,
+  };
+}
+
+function SoundHarness({ sound }: { sound: () => SoundReading | null }) {
+  return (
+    <ApiContext value={{ getStreamStats } as unknown as ApiClient}>
+      <StatsOverlay
+        deviceId="gate"
+        role="main"
+        recording={false}
+        video={() => null}
+        sound={sound}
+        onClose={() => undefined}
+      />
+    </ApiContext>
+  );
+}
+
+/** The value of the row named `label`; null when there is none. */
+function rowOf(label: string): string | null {
+  const term = screen.queryAllByText(label, { selector: 'dt' })[0];
+  return term?.nextElementSibling?.textContent ?? null;
+}
+
+const feed = { audioEnd: 10.5, videoEnd: 10.3, playhead: 9.5 };
+
+test('the audio group shows passed through for a camera whose codec the browser plays', async () => {
+  answers = [
+    {
+      ...stats(),
+      audio: {
+        codec: 'AAC',
+        sampleRate: 16000,
+        channels: 1,
+        bitrateKbps: 32.4,
+        framesReceived: 900,
+        framesFilled: 3,
+        framesDropped: 0,
+        recorded: true,
+        listeners: 1,
+        transcodes: [],
+      },
+    },
+  ];
+  render(
+    <SoundHarness
+      sound={() =>
+        liveSoundReading(camera('AAC', 16000), 'on', null, 'pass', {
+          codec: 'mp4a.40.2',
+          ...feed,
+        })
+      }
+    />,
+  );
+  await flush();
+  expect(screen.getByRole('heading', { name: 'Audio' })).toBeTruthy();
+  expect(rowOf('Sound')).toBe('Playing');
+  expect(rowOf('Delivered')).toBe('AAC 16 kHz mono, passed through');
+  expect(rowOf('Sound buffer ahead')).toBe('1.0 s');
+  expect(rowOf('Sound vs picture')).toBe('+200 ms');
+  expect(rowOf('Sound in')).toBe('AAC 16 kHz mono, 32 kbit/s');
+  expect(rowOf('Sound frames')).toBe('900 in, 3 filled with silence, 0 dropped');
+  expect(rowOf('Sound recorded')).toBe('yes');
+  expect(rowOf('Sound listeners')).toBe('1 passed through');
+  expect(rowOf('Transcode 1')).toBeNull();
+});
+
+test('the audio group shows transcoded from g711 when the tab receives opus', async () => {
+  answers = [
+    {
+      ...stats(),
+      audio: {
+        codec: 'PCMA',
+        sampleRate: 8000,
+        channels: 1,
+        bitrateKbps: 64,
+        framesReceived: 2500,
+        framesFilled: 0,
+        framesDropped: 0,
+        recorded: false,
+        listeners: 0,
+        transcodes: [
+          {
+            target: 'opus',
+            sampleRate: 48000,
+            channels: 1,
+            bitrateKbps: 24.2,
+            listeners: 2,
+            cpuSecondsPerSecond: 0.0042,
+          },
+        ],
+      },
+    },
+  ];
+  render(
+    <SoundHarness
+      sound={() =>
+        liveSoundReading(camera('PCMA', 8000), 'on', null, 'opus', { codec: 'opus', ...feed })
+      }
+    />,
+  );
+  await flush();
+  expect(rowOf('Delivered')).toBe('Opus 48 kHz mono, transcoded from G.711 A-law');
+  expect(rowOf('Sound recorded')).toBe('no');
+  expect(rowOf('Sound listeners')).toBe('0 passed through');
+  expect(rowOf('Transcode 1')).toBe('Opus 48 kHz mono, 24 kbit/s, 2 listeners, CPU 0.004 s/s');
+});
+
+test("a muted speaker shows the camera's audio and muted only", async () => {
+  render(
+    <SoundHarness
+      sound={() => liveSoundReading(camera('PCMA', 8000), 'muted', null, 'opus', null)}
+    />,
+  );
+  await flush();
+  expect(rowOf('Camera')).toBe('G.711 A-law 8 kHz mono (main)');
+  expect(rowOf('Sound')).toBe('Muted');
+  for (const label of ['Delivered', 'Sound buffer ahead', 'Sound vs picture', 'Silent files']) {
+    expect(rowOf(label)).toBeNull();
+  }
+});
+
+test('a camera without audio input has no audio group', async () => {
+  render(
+    <SoundHarness
+      sound={() => liveSoundReading(camera('PCMA', 8000, false), 'none', null, null, null)}
+    />,
+  );
+  await flush();
+  expect(screen.queryByRole('heading', { name: 'Audio' })).toBeNull();
+  expect(rowOf('Sound')).toBeNull();
+  expect(rowOf('Sound in')).toBeNull();
+});
+
+test('playback shows the silent files of the run, its sound in the picture buffer', async () => {
+  render(
+    <SoundHarness
+      sound={() =>
+        recordedSoundReading(
+          camera('PCMA', 8000),
+          'on',
+          null,
+          'opus@8000/1',
+          { codec: 'alaw', sampleRate: 8000, channels: 1, expired: false },
+          { silent: 2, fetched: 5 },
+        )
+      }
+    />,
+  );
+  await flush();
+  expect(rowOf('Delivered')).toBe('Opus 48 kHz mono, transcoded from G.711 A-law');
+  expect(rowOf('Sound vs picture')).toBe('one buffer with the picture');
+  expect(rowOf('Silent files')).toBe('2 of 5');
 });
