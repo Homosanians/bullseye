@@ -17,13 +17,15 @@ import { RecordingsUnavailable } from '../video/recordedPlayer';
 import { Live } from './Live';
 import {
   AUTO_SCALE,
+  FINE_SCALE,
   CalibrationTimingContext,
   type CalibrationTiming,
 } from './ptz/usePtzCalibration';
 import { calibrateHref, liveHref } from './liveAddress';
 
 /*
- * The click-to-move calibration in the one-camera view, opened by the camera's PTZ settings (`?calibrate=ptz`): the guide beside
+ * The click-to-move calibration in the one-camera view, opened by the camera's PTZ settings (`?calibrate=ptz`) on a choice of
+ * method (Automatic, or By hand with the fine measurement offered), with Calibrate again on the result: the guide beside
  * the picture, each turn measured from the picture or, when that fails, by two clicks on one thing, a click of the picture that goes to
  * the calibration only, and `end` whatever way it stops. The mocked Yard's widest picture spans 41% of its pan range and 27% of its
  * tilt range. jsdom's videos have no frame to read, so unless a test passes frames of its own each turn is measured by hand.
@@ -69,10 +71,11 @@ const QUICK: CalibrationTiming = { everyMs: 5, limitMs: 200 };
 /** The textured scene the synthetic camera looks at, made once for the file. */
 const SCENE = texturedScene(11);
 
-/** Opens Yard's large view with the calibration asked for, and spies on the client first. */
+/** Opens Yard's large view with the calibration asked for, spies on the client first, and picks `method` on the choice (none when null). */
 async function renderCalibration(
   frames?: (spies: ReturnType<typeof spyOn>) => () => GrayFrame | null,
   timing: CalibrationTiming = QUICK,
+  method: 'auto' | 'hand' | null = 'auto',
 ) {
   window.location.hash = calibrateHref('yard');
   const box = createMockControlPlane();
@@ -96,7 +99,13 @@ async function renderCalibration(
     </CalibrationTimingContext>,
   );
   const guide = await screen.findByRole('complementary', { name: 'Calibrate click to move' }, LATE);
-  await within(guide).findByText(READY, {}, LATE);
+  await within(guide).findByText(CHOOSE, {}, LATE);
+  if (method !== null) {
+    fireEvent.click(
+      within(guide).getByRole('button', { name: method === 'auto' ? 'Automatic' : 'By hand' }),
+    );
+    await within(guide).findByText(method === 'auto' ? READY : MARK, {}, LATE);
+  }
   const region = screen.getByRole('group', { name: /^Picture of Yard/ });
   region.getBoundingClientRect = () => new DOMRect(0, 0, 800, 450);
   return { box, client, spies, guide, region };
@@ -122,7 +131,9 @@ function spyOn(client: ApiClient) {
 }
 
 const READY = 'Bullseye turns the camera and measures the turn from the picture.';
-const MARK = 'Click something easy to recognise.';
+const CHOOSE = 'How should the turns be measured?';
+const MARK = 'Click something easy to recognise in the picture.';
+const NO_POINT = 'Click a point in the picture first';
 const AGAIN = 'Click the same thing again.';
 
 /** A click of the 800 × 450 picture at a point of it (0 to 1). */
@@ -158,41 +169,68 @@ function sentPoint(spies: ReturnType<typeof spyOn>, n: number) {
   return { axis: call[1], point: call[2] };
 }
 
+/** The shares the mocked box turns the camera by now: the last one each axis's point stored, else the built-in one. */
+function sharesInUse(spies: ReturnType<typeof spyOn>): Record<'pan' | 'tilt', number> {
+  const shares = { ...BUILT_IN_SHARES };
+  spies.point.mock.settledResults.forEach((result, index) => {
+    const axis = spies.point.mock.calls[index]?.[1];
+    if (result.type === 'fulfilled' && axis) shares[axis] = result.value.share;
+  });
+  return shares;
+}
+
+/** The scale of the n-th step sent (1 when none was sent). */
+const sentScale = (spies: ReturnType<typeof spyOn>, n: number) =>
+  spies.step.mock.calls[n]?.[2] ?? 1;
+
 /**
  * The live picture of a camera looking at a textured scene, for the measurement from the picture: the view at the start, or,
- * while a step has turned the camera (the last calibration call is a step), the view after that turn. `turned` gives the frame
- * after a turn on an axis (`views` holds the frames of a true turn); by default the scene seen from where the mocked box turned the
- * camera for the automatic measurement. `resting` gives the frame while the camera is not turned (`read` counts the reads).
+ * while a step has turned the camera (the last calibration call is a step), the view after that turn. The true view after a turn
+ * is the scene seen from where the mocked box turned the camera: by the step's scale and the share it used then. `turned` gives
+ * the frame after a turn instead (given the axis, the frame at the start, the true view, the step's scale and how far the old
+ * middle truly moved along the axis, a share of the picture). `resting` gives
+ * the frame while the camera is not turned (`read` counts the reads).
  */
 function cameraFrames(
   turned?: (
     axis: 'pan' | 'tilt',
     start: GrayFrame,
-    views: Record<'pan' | 'tilt', GrayFrame>,
+    view: GrayFrame,
+    scale: number,
+    shift: number,
   ) => GrayFrame | null,
   resting?: (read: number, start: GrayFrame) => GrayFrame | null,
 ): (spies: ReturnType<typeof spyOn>) => () => GrayFrame | null {
   const start = viewOf(SCENE, 300, 200, { noise: 0.01, seed: 1 });
-  const pan = calibrationLanding('pan', BUILT_IN_SHARES.pan, AUTO_SCALE);
-  const tilt = calibrationLanding('tilt', BUILT_IN_SHARES.tilt, AUTO_SCALE);
-  // What was at the middle moved by (landing − 0.5) of the picture: the camera looks the other way by as much.
-  const views = {
-    pan: viewOf(SCENE, 300 - (pan.x - 0.5) * FRAME_WIDTH, 200, { noise: 0.01, seed: 2 }),
-    tilt: viewOf(SCENE, 300, 200 - (tilt.y - 0.5) * FRAME_HEIGHT, { noise: 0.01, seed: 3 }),
-  };
+  const views = new Map<string, GrayFrame>();
   return (spies) => {
     let reads = 0;
     return () => {
       reads += 1;
       const calls = spies.order();
       if (calls.at(-1) !== 'step') return resting ? resting(reads, start) : start;
-      const axis = spies.step.mock.lastCall?.[1] ?? 'pan';
-      return turned ? turned(axis, start, views) : views[axis];
+      const last = spies.step.mock.lastCall;
+      const axis = last?.[1] ?? 'pan';
+      const scale = last?.[2] ?? 1;
+      const assumed = sharesInUse(spies)[axis];
+      const key = `${axis} ${String(scale)} ${String(assumed)}`;
+      // What was at the middle moved by (landing − 0.5) of the picture: the camera looks the other way by as much.
+      const landing = calibrationLanding(axis, assumed, scale);
+      const shift = axis === 'pan' ? landing.x - 0.5 : landing.y - 0.5;
+      let view = views.get(key);
+      if (!view) {
+        view =
+          axis === 'pan'
+            ? viewOf(SCENE, 300 - (landing.x - 0.5) * FRAME_WIDTH, 200, { noise: 0.01, seed: 2 })
+            : viewOf(SCENE, 300, 200 - (landing.y - 0.5) * FRAME_HEIGHT, { noise: 0.01, seed: 3 });
+        views.set(key, view);
+      }
+      return turned ? turned(axis, start, view, scale, shift) : view;
     };
   };
 }
 
-test('each turn is measured from the picture, and the old middle’s new place is sent', async () => {
+test('each turn is measured from the picture twice, the second finely, and the old middle’s new place is sent', async () => {
   const { spies, guide } = await renderCalibration(cameraFrames());
   fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
   await within(guide).findByText('2 of 2: up and down', {}, LATE);
@@ -204,6 +242,12 @@ test('each turn is measured from the picture, and the old middle’s new place i
   expect(panPoint.x).toBeLessThan(0.5);
   expect(Math.abs(panPoint.x - pan.x)).toBeLessThan(0.005);
   expect(Math.abs(panPoint.y - 0.5)).toBeLessThan(0.005);
+  // The fine turn, sized from the share the first stored: the old middle lands a quarter times FINE_SCALE of the picture away.
+  const fine = sentPoint(spies, 1);
+  expect(fine.axis).toBe('pan');
+  expect(Math.abs(fine.point.x - (0.5 - 0.25 * FINE_SCALE))).toBeLessThan(0.005);
+  expect(spies.point.mock.calls[0]?.[3]).toMatchObject({ stage: 1 });
+  expect(spies.point.mock.calls[1]?.[3]).toMatchObject({ stage: 2 });
 
   fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
   await within(guide).findByText(
@@ -212,21 +256,91 @@ test('each turn is measured from the picture, and the old middle’s new place i
     LATE,
   );
   const tilt = calibrationLanding('tilt', BUILT_IN_SHARES.tilt, AUTO_SCALE);
-  const { axis: tiltAxis, point: tiltPoint } = sentPoint(spies, 1);
+  const { axis: tiltAxis, point: tiltPoint } = sentPoint(spies, 2);
   expect(tiltAxis).toBe('tilt');
   expect(Math.abs(tiltPoint.y - tilt.y)).toBeLessThan(0.005);
   expect(Math.abs(tiltPoint.x - 0.5)).toBeLessThan(0.005);
+  expect(Math.abs(sentPoint(spies, 3).point.y - (0.5 + 0.25 * FINE_SCALE))).toBeLessThan(0.005);
+  expect([0, 1, 2, 3].map((n) => sentScale(spies, n))).toEqual([
+    AUTO_SCALE,
+    FINE_SCALE,
+    AUTO_SCALE,
+    FINE_SCALE,
+  ]);
   // Nothing was asked of the person, and no mark was put on the picture.
   expect(screen.queryByTestId('ptz-calibration-mark')).toBeNull();
   fireEvent.click(within(guide).getByRole('button', { name: 'Done' }));
   await waitFor(() => {
     expect(spies.end).toHaveBeenCalledTimes(1);
   });
-  expect(spies.order()).toEqual(['start', 'step', 'point', 'step', 'point', 'end']);
+  expect(spies.order()).toEqual([
+    'start',
+    'step',
+    'point',
+    'step',
+    'point',
+    'step',
+    'point',
+    'step',
+    'point',
+    'end',
+  ]);
+  // Nothing was refused: the end tells the box nothing more.
+  expect(spies.end).toHaveBeenCalledWith('yard');
   expect(spies.center).not.toHaveBeenCalled();
 });
 
-test('a turn the picture can’t measure goes back to the start and is measured by hand on any point', async () => {
+test('a first measurement by hand is followed by a fine one from the picture', async () => {
+  // The small first turn can't be measured from the picture; the larger ones can.
+  const { spies, guide, region } = await renderCalibration(
+    cameraFrames((_, __, view, scale) => (scale === AUTO_SCALE ? noiseFrame(5) : view)),
+  );
+  fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
+  await within(guide).findByText(MARK, {}, LATE);
+  clickAt(region, { x: 0.5, y: 0.5 });
+  fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
+  await within(guide).findByText(AGAIN);
+  clickAt(region, calibrationLanding('pan', BUILT_IN_SHARES.pan));
+  await within(guide).findByText('2 of 2: up and down', {}, LATE);
+  expect(within(guide).getByText('Measured from the picture.')).toBeInTheDocument();
+  expect(spies.order()).toEqual([
+    'start',
+    'step',
+    'end',
+    'start',
+    'step',
+    'point',
+    'step',
+    'point',
+  ]);
+  expect(sentScale(spies, 2)).toBe(FINE_SCALE);
+  // The click's point carries no measurement; the fine one's does.
+  expect(spies.point.mock.calls[0]).toHaveLength(3);
+  expect(spies.point.mock.calls[1]?.[3]).toMatchObject({ stage: 2 });
+  expect(Math.abs(sentPoint(spies, 1).point.x - (0.5 - 0.25 * FINE_SCALE))).toBeLessThan(0.005);
+});
+
+test('a fine measurement that disagrees with the first is kept, and the person is told', async () => {
+  // The fine turn on pan shows the picture moved only 0.6 of what it truly did: the share it gives is far larger.
+  const { spies, guide } = await renderCalibration(
+    cameraFrames((axis, _, view, scale, shift) => {
+      if (axis !== 'pan' || scale !== FINE_SCALE) return view;
+      return viewOf(SCENE, 300 - shift * 0.6 * FRAME_WIDTH, 200, {
+        noise: 0.01,
+        seed: 2,
+      });
+    }),
+  );
+  fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
+  await within(guide).findByText('2 of 2: up and down', {}, LATE);
+  expect(
+    within(guide).getByText(
+      /^The two measurements disagreed \(41%, then 6\d%\)\. Kept the second, the more precise one\.$/,
+    ),
+  ).toBeInTheDocument();
+  expect(spies.order()).toEqual(['start', 'step', 'point', 'step', 'point']);
+});
+test('a turn the picture can’t measure goes back to the start, is measured by hand on any point, and a failed fine one keeps it', async () => {
   // After the turn the picture shows something unrelated: nothing matches.
   const { spies, guide, region } = await renderCalibration(cameraFrames(() => noiseFrame(5)));
   fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
@@ -236,9 +350,16 @@ test('a turn the picture can’t measure goes back to the start and is measured 
       'Couldn’t measure it from the picture: the two pictures don’t match clearly enough.',
     ),
   ).toBeInTheDocument();
-  // The camera went back to the start (end, then start again) before the person's first click; nothing was measured.
+  // The camera went back to the start (end, then start again) before the person's first click; nothing was measured. The end
+  // tells the box why, for its log.
   expect(spies.order()).toEqual(['start', 'step', 'end', 'start']);
   expect(spies.point).not.toHaveBeenCalled();
+  expect(spies.end.mock.calls[0]?.[1]).toMatchObject({
+    reason: 'low_confidence',
+    axis: 'pan',
+    stage: 1,
+  });
+  expect(spies.end.mock.calls[0]?.[1]?.confidence).toBeLessThan(2.5);
 
   const mark = { x: 0.62, y: 0.41 };
   clickAt(region, mark);
@@ -252,7 +373,25 @@ test('a turn the picture can’t measure goes back to the start and is measured 
   // The middle moved as the marked thing did.
   expect(point.x).toBeCloseTo(pan.x, 6);
   expect(point.y).toBeCloseTo(0.5, 6);
-  expect(spies.order()).toEqual(['start', 'step', 'end', 'start', 'step', 'point']);
+  // The fine turn can't be measured either: the camera goes back, and the click's share is kept, once, with no clicks asked again.
+  expect(
+    within(guide).getByText(
+      'Kept the first measurement: the two pictures don’t match clearly enough.',
+    ),
+  ).toBeInTheDocument();
+  expect(spies.order()).toEqual([
+    'start',
+    'step',
+    'end',
+    'start',
+    'step',
+    'point',
+    'step',
+    'end',
+    'start',
+  ]);
+  expect(spies.step.mock.calls[2]?.[2]).toBe(FINE_SCALE);
+  expect(spies.end.mock.calls[1]?.[1]).toMatchObject({ reason: 'low_confidence', stage: 2 });
   expect(spies.center).not.toHaveBeenCalled();
 });
 
@@ -268,12 +407,25 @@ test('a picture that can’t be read sends no turn: the person measures by hand 
   expect(spies.step).not.toHaveBeenCalled();
   expect(within(guide).getByRole('button', { name: 'Turn the camera' })).toBeDisabled();
 
-  clickAt(region, { x: 0.3, y: 0.7 });
+  // A click counts once the measurement's request has settled, a moment after the step is shown.
+  await waitFor(() => {
+    clickAt(region, { x: 0.3, y: 0.7 });
+    expect(within(guide).getByRole('button', { name: 'Turn the camera' })).toBeEnabled();
+  });
   fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
   await within(guide).findByText(AGAIN);
   clickAt(region, moved({ x: 0.3, y: 0.7 }, calibrationLanding('pan', BUILT_IN_SHARES.pan)));
   await within(guide).findByText('2 of 2: up and down');
   expect(spies.order()).toEqual(['start', 'step', 'point']);
+  // The refusal went with the turn by hand; the fine measurement could not read the picture either, so the click's share stays.
+  expect(spies.step).toHaveBeenCalledWith('yard', 'pan', undefined, {
+    reason: 'unreadable',
+    axis: 'pan',
+    stage: 1,
+  });
+  expect(
+    within(guide).getByText('Kept the first measurement: the picture can’t be read.'),
+  ).toBeInTheDocument();
 });
 
 test('Cancel while the turn is measured ends the calibration and sends no point', async () => {
@@ -318,7 +470,11 @@ test('the calibration starts from the address, measures pan then tilt by hand, a
 
   await turnByHand(guide, region);
   expect(screen.getByTestId('ptz-calibration-mark')).toBeInTheDocument();
-  expect(spies.step).toHaveBeenLastCalledWith('yard', 'pan', undefined);
+  expect(spies.step).toHaveBeenLastCalledWith('yard', 'pan', undefined, {
+    reason: 'unreadable',
+    axis: 'pan',
+    stage: 1,
+  });
   clickAt(region, calibrationLanding('pan', BUILT_IN_SHARES.pan));
 
   await within(guide).findByText('2 of 2: up and down');
@@ -376,6 +532,7 @@ test('an inverted answer to a measurement from the picture is no verdict: the pe
   ).toBeInTheDocument();
   expect(within(guide).queryByText(/Turn on Invert/)).toBeNull();
   expect(spies.order()).toEqual(['start', 'step', 'point', 'end', 'start']);
+  expect(spies.end.mock.calls[0]?.[1]).toMatchObject({ reason: 'refused_point', stage: 1 });
 
   // By hand, the box's answer to the person's clicks is shown as it is.
   clickAt(region, { x: 0.5, y: 0.5 });
@@ -405,6 +562,32 @@ test('the picture before the turn is taken once it holds still', async () => {
   expect(Math.abs(sentPoint(spies, 0).point.x - pan.x)).toBeLessThan(0.005);
 });
 
+test('a middle with nothing to find again is refused as patch_weak and measured by hand', async () => {
+  // The middle of the picture before the turn is flat: the whole picture still matches, its middle can't be found again.
+  const { spies, guide } = await renderCalibration(
+    cameraFrames(undefined, (_, start) => {
+      const flat = { ...start, data: Float32Array.from(start.data) };
+      for (let y = 96; y < 160; y++) {
+        for (let x = 196; x < 316; x++) flat.data[y * FRAME_WIDTH + x] = 0.5;
+      }
+      return flat;
+    }),
+  );
+  fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
+  await within(guide).findByText(MARK, {}, LATE);
+  expect(
+    within(guide).getByText(
+      'Couldn’t measure it from the picture: the middle of the picture couldn’t be found again.',
+    ),
+  ).toBeInTheDocument();
+  expect(spies.order()).toEqual(['start', 'step', 'end', 'start']);
+  expect(spies.end.mock.calls[0]?.[1]).toMatchObject({
+    reason: 'patch_weak',
+    axis: 'pan',
+    stage: 1,
+  });
+});
+
 test('a picture that never catches up with the turn is measured by hand', async () => {
   // After the turn the picture still shows the start, for longer than the wait's bound.
   const { spies, guide } = await renderCalibration(cameraFrames((_, start) => start));
@@ -416,11 +599,12 @@ test('a picture that never catches up with the turn is measured by hand', async 
     ),
   ).toBeInTheDocument();
   expect(spies.order()).toEqual(['start', 'step', 'end', 'start']);
+  expect(spies.end.mock.calls[0]?.[1]).toEqual({ reason: 'not_still', axis: 'pan', stage: 1 });
 });
 
 test('tilt falls back to the hand after pan was measured from the picture, and the result has both', async () => {
   const { spies, guide, region } = await renderCalibration(
-    cameraFrames((axis, _, views) => (axis === 'pan' ? views.pan : noiseFrame(9))),
+    cameraFrames((axis, _, view) => (axis === 'pan' ? view : noiseFrame(9))),
   );
   fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
   await within(guide).findByText('2 of 2: up and down', {}, LATE);
@@ -433,9 +617,14 @@ test('tilt falls back to the hand after pan was measured from the picture, and t
   clickAt(region, moved({ x: 0.4, y: 0.3 }, calibrationLanding('tilt', BUILT_IN_SHARES.tilt)));
   await within(guide).findByText(
     'The picture spans 41% of the pan range and 27% of the tilt range.',
+    {},
+    LATE,
   );
+  // Pan twice from the picture; tilt by hand, then a fine turn the picture can't measure, so the clicks' share stays.
   expect(spies.order()).toEqual([
     'start',
+    'step',
+    'point',
     'step',
     'point',
     'step',
@@ -443,6 +632,9 @@ test('tilt falls back to the hand after pan was measured from the picture, and t
     'start',
     'step',
     'point',
+    'step',
+    'end',
+    'start',
   ]);
 });
 
@@ -632,4 +824,219 @@ test('a step still moving the camera says so and keeps the step, without offerin
   // The next click is measured as usual.
   clickAt(region, calibrationLanding('pan', BUILT_IN_SHARES.pan));
   await within(guide).findByText('2 of 2: up and down');
+});
+
+/** By hand from the choice: a click on something (at `mark`), "Turn the camera"; then the guide asks for the same thing again. */
+async function markAndTurn(guide: HTMLElement, region: HTMLElement, mark = { x: 0.5, y: 0.5 }) {
+  await within(guide).findByText(MARK, {}, LATE);
+  await waitFor(() => {
+    clickAt(region, mark);
+    expect(within(guide).getByRole('button', { name: 'Turn the camera' })).toBeEnabled();
+  });
+  fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
+  await within(guide).findByText(AGAIN);
+}
+
+/** By hand, both axes, the fine measurement skipped on each: marks at the middle, found where the box's shares in use send them. */
+async function bothByHand(
+  guide: HTMLElement,
+  region: HTMLElement,
+  spies: ReturnType<typeof spyOn>,
+) {
+  for (const axis of ['pan', 'tilt'] as const) {
+    await markAndTurn(guide, region);
+    clickAt(region, calibrationLanding(axis, sharesInUse(spies)[axis]));
+    fireEvent.click(await within(guide).findByRole('button', { name: 'Skip' }, LATE));
+  }
+  await within(guide).findByText(
+    'The picture spans 41% of the pan range and 27% of the tilt range.',
+    {},
+    LATE,
+  );
+}
+
+test('the guide opens on the choice of method and sends nothing until one is chosen; Cancel there sends nothing', async () => {
+  const { spies, guide, region } = await renderCalibration(undefined, QUICK, null);
+  expect(within(guide).getByRole('button', { name: 'Automatic' })).toHaveAccessibleDescription(
+    'From the picture, then finely. Clicks if it can’t tell.',
+  );
+  expect(within(guide).getByRole('button', { name: 'By hand' })).toHaveAccessibleDescription(
+    'Click any point, then click it again after each turn.',
+  );
+  // The address drops its ask on opening: a reload shows plain Live.
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/live/yard');
+  });
+  // A click of the picture goes neither to the calibration nor to click to move.
+  clickAt(region, { x: 0.3, y: 0.5 });
+  fireEvent.doubleClick(region, { clientX: 240, clientY: 225 });
+  expect(screen.queryByTestId('ptz-calibration-mark')).toBeNull();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(spies.order()).toEqual([]);
+  expect(spies.center).not.toHaveBeenCalled();
+
+  fireEvent.click(within(guide).getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('complementary', { name: 'Calibrate click to move' })).toBeNull();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(spies.order()).toEqual([]);
+  expect(spies.stop).not.toHaveBeenCalled();
+});
+
+test('By hand measures both axes by clicks and offers the fine measurement: Refine measures it, Skip keeps the clicks', async () => {
+  const { spies, guide, region } = await renderCalibration(cameraFrames(), QUICK, 'hand');
+  // Nothing was turned to measure from the picture: the start, then the person's first click.
+  expect(spies.order()).toEqual(['start']);
+  expect(within(guide).queryByRole('button', { name: 'Try from the picture again' })).toBeNull();
+  await markAndTurn(guide, region);
+  expect(spies.step).toHaveBeenLastCalledWith('yard', 'pan', undefined);
+  clickAt(region, calibrationLanding('pan', BUILT_IN_SHARES.pan));
+  expect(
+    await within(guide).findByText(/^Your clicks measured 41%\./, {}, LATE),
+  ).toBeInTheDocument();
+  expect(within(guide).getByText('1 of 2: left and right')).toBeInTheDocument();
+  fireEvent.click(within(guide).getByRole('button', { name: 'Refine from the picture' }));
+  await within(guide).findByText('2 of 2: up and down', {}, LATE);
+  expect(within(guide).getByText('Measured from the picture.')).toBeInTheDocument();
+  expect(spies.order()).toEqual(['start', 'step', 'point', 'step', 'point']);
+  expect(sentScale(spies, 1)).toBe(FINE_SCALE);
+  expect(spies.point.mock.calls[1]?.[3]).toMatchObject({ stage: 2 });
+
+  // Tilt by hand again, straight to the click (no automatic turn), and Skip.
+  await markAndTurn(guide, region);
+  clickAt(region, calibrationLanding('tilt', BUILT_IN_SHARES.tilt));
+  fireEvent.click(await within(guide).findByRole('button', { name: 'Skip' }, LATE));
+  await within(guide).findByText(
+    'The picture spans 41% of the pan range and 27% of the tilt range.',
+    {},
+    LATE,
+  );
+  fireEvent.click(within(guide).getByRole('button', { name: 'Done' }));
+  await waitFor(() => {
+    expect(spies.end).toHaveBeenCalledTimes(1);
+  });
+  expect(spies.order()).toEqual([
+    'start',
+    'step',
+    'point',
+    'step',
+    'point',
+    'step',
+    'point',
+    'end',
+  ]);
+  // Skip told the box of no refusal.
+  expect(spies.end).toHaveBeenCalledWith('yard');
+  expect(spies.center).not.toHaveBeenCalled();
+});
+
+test('Calibrate again ends the session, goes back to the choice, and a second run stores again', async () => {
+  const { spies, guide, region } = await renderCalibration(undefined, QUICK, 'hand');
+  await bothByHand(guide, region, spies);
+  fireEvent.click(within(guide).getByRole('button', { name: 'Calibrate again' }));
+  // The camera goes back first: the end, then the choice once more, in the same guide.
+  await within(guide).findByText(CHOOSE);
+  expect(spies.end).toHaveBeenCalledTimes(1);
+  expect(spies.end).toHaveBeenCalledWith('yard');
+  expect(window.location.hash).toBe('#/live/yard');
+  await waitFor(() => {
+    expect(within(guide).getByRole('button', { name: 'By hand' })).toBeEnabled();
+  });
+  fireEvent.click(within(guide).getByRole('button', { name: 'By hand' }));
+  // The second run's turns use the shares the first stored.
+  await bothByHand(guide, region, spies);
+  expect(spies.point).toHaveBeenCalledTimes(4);
+  expect(spies.point.mock.calls[2]?.[2].x).toBeCloseTo(0.25, 2);
+  fireEvent.click(within(guide).getByRole('button', { name: 'Done' }));
+  await waitFor(() => {
+    expect(spies.end).toHaveBeenCalledTimes(2);
+  });
+  expect(spies.order()).toEqual([
+    'start',
+    'step',
+    'point',
+    'step',
+    'point',
+    'end',
+    'start',
+    'step',
+    'point',
+    'step',
+    'point',
+    'end',
+  ]);
+});
+
+test('Cancel at the choice after Calibrate again sends nothing more', async () => {
+  const { spies, guide, region } = await renderCalibration(undefined, QUICK, 'hand');
+  await bothByHand(guide, region, spies);
+  fireEvent.click(within(guide).getByRole('button', { name: 'Calibrate again' }));
+  await within(guide).findByText(CHOOSE);
+  fireEvent.click(within(guide).getByRole('button', { name: 'Cancel' }));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(spies.end).toHaveBeenCalledTimes(1);
+  expect(spies.start).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('complementary', { name: 'Calibrate click to move' })).toBeNull();
+});
+
+test('the fallback asks plainly for a click, says why Turn waits, and Try from the picture again keeps the axis measured', async () => {
+  // Tilt's first automatic turn can't be measured (the third step); every other turn can.
+  const { spies, guide } = await renderCalibration((spied) =>
+    cameraFrames((_, __, view) => (spied.step.mock.calls.length === 3 ? noiseFrame(9) : view))(
+      spied,
+    ),
+  );
+  fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
+  await within(guide).findByText('2 of 2: up and down', {}, LATE);
+  fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
+  await within(guide).findByText(MARK, {}, LATE);
+  expect(
+    within(guide).getByText(
+      'Couldn’t measure it from the picture: the two pictures don’t match clearly enough.',
+    ),
+  ).toBeInTheDocument();
+  const turn = within(guide).getByRole('button', { name: 'Turn the camera' });
+  expect(turn).toBeDisabled();
+  expect(turn).toHaveAttribute('title', NO_POINT);
+  expect(turn).toHaveAccessibleDescription(NO_POINT);
+  expect(within(guide).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+  // The camera is back at the start already (end, then start).
+  expect(spies.order()).toEqual([
+    'start',
+    'step',
+    'point',
+    'step',
+    'point',
+    'step',
+    'end',
+    'start',
+  ]);
+
+  await waitFor(() => {
+    expect(within(guide).getByRole('button', { name: 'Try from the picture again' })).toBeEnabled();
+  });
+  fireEvent.click(within(guide).getByRole('button', { name: 'Try from the picture again' }));
+  await within(guide).findByText(
+    'The picture spans 41% of the pan range and 27% of the tilt range.',
+    {},
+    LATE,
+  );
+  // Pan was not measured again: the retry turned tilt only, from the picture, twice.
+  expect(spies.order()).toEqual([
+    'start',
+    'step',
+    'point',
+    'step',
+    'point',
+    'step',
+    'end',
+    'start',
+    'step',
+    'point',
+    'step',
+    'point',
+  ]);
+  expect(spies.step.mock.calls.slice(3).map((call) => [call[1], call[2]])).toEqual([
+    ['tilt', AUTO_SCALE],
+    ['tilt', FINE_SCALE],
+  ]);
 });

@@ -181,7 +181,7 @@ public class AudioEncoderApiTests
         Assert.True(after.GetProperty("hasInput").GetBoolean());
         Assert.Equal(("on", "PCMA", 8000, 1, true), (streams[0].GetProperty("state").GetString(), streams[0].GetProperty("codec").GetString(), streams[0].GetProperty("sampleRate").GetInt32(), streams[0].GetProperty("channels").GetInt32(), streams[0].GetProperty("recordable").GetBoolean()));
         Assert.Equal(("off", JsonValueKind.Null), (streams[1].GetProperty("state").GetString(), streams[1].GetProperty("codec").ValueKind));
-        Assert.Equal(JsonValueKind.Null, after.GetProperty("transcodeTarget").ValueKind);
+        Assert.Equal("opus", after.GetProperty("transcodeTarget").GetString());
         // Talk is checked with the refresh (Task 16): cam1 has no backchannel (the fake media core's probe says so) and no talk profile.
         Assert.Equal(JsonValueKind.Null, before.GetProperty("talk").ValueKind);
         Assert.Equal("""{"supported":false}""", after.GetProperty("talk").GetRawText());

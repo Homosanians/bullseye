@@ -64,8 +64,11 @@ public sealed class StreamCredential(string userName, string password)
     public override string ToString() => nameof(StreamCredential);
 }
 
-/// <summary>The id of a deleted camera whose footage may still be on disk, and when the camera was deleted.</summary>
-public sealed record RetiredCameraId(string Id, DateTimeOffset RetiredUtc);
+/// <summary>
+/// The id of a deleted camera whose footage may still be on disk, when the camera was deleted, and the name it had then.
+/// <paramref name="Name"/> is null for an id retired before names were kept.
+/// </summary>
+public sealed record RetiredCameraId(string Id, DateTimeOffset RetiredUtc, string? Name);
 
 /// <summary>
 /// Everything about a camera that is kept sealed: its login and its stream addresses. The
@@ -268,11 +271,11 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
         var retired = new List<RetiredCameraId>();
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "SELECT id, retired_ms FROM retired_camera_ids ORDER BY id;";
+        command.CommandText = "SELECT id, retired_ms, name FROM retired_camera_ids ORDER BY id;";
         using SqliteDataReader reader = command.ExecuteReader();
         while (reader.Read())
         {
-            retired.Add(new RetiredCameraId(reader.GetString(0), Time(reader.GetValue(1)) ?? DateTimeOffset.UnixEpoch));
+            retired.Add(new RetiredCameraId(reader.GetString(0), Time(reader.GetValue(1)) ?? DateTimeOffset.UnixEpoch, reader.IsDBNull(2) ? null : reader.GetString(2)));
         }
 
         return retired;
@@ -740,12 +743,15 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
         ArgumentNullException.ThrowIfNull(id);
         return database.Write<long?>((connection, transaction) =>
         {
+            // The name is kept with the retired id, so the footage left behind is still named (the storage report).
+            object? name;
             using (SqliteCommand command = connection.CreateCommand())
             {
                 command.Transaction = transaction;
-                command.CommandText = "DELETE FROM cameras WHERE id = $id;";
+                command.CommandText = "DELETE FROM cameras WHERE id = $id RETURNING name;";
                 command.Parameters.AddWithValue("$id", id);
-                if (command.ExecuteNonQuery() == 0)
+                name = command.ExecuteScalar();
+                if (name is null)
                 {
                     return null;
                 }
@@ -762,8 +768,12 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
             using (SqliteCommand retire = connection.CreateCommand())
             {
                 retire.Transaction = transaction;
-                retire.CommandText = "INSERT INTO retired_camera_ids (id, retired_ms) VALUES ($id, $retired) ON CONFLICT (id) DO UPDATE SET retired_ms = excluded.retired_ms;";
+                retire.CommandText = """
+                    INSERT INTO retired_camera_ids (id, retired_ms, name) VALUES ($id, $retired, $name)
+                    ON CONFLICT (id) DO UPDATE SET retired_ms = excluded.retired_ms, name = excluded.name;
+                    """;
                 retire.Parameters.AddWithValue("$id", id);
+                retire.Parameters.AddWithValue("$name", name);
                 retire.Parameters.AddWithValue("$retired", _time.GetUtcNow().ToUnixTimeMilliseconds());
                 retire.ExecuteNonQuery();
             }

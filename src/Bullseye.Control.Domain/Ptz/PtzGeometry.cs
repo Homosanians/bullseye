@@ -225,8 +225,13 @@ public static class PtzGeometry
     /// <summary>How far a calibration step moves the old middle of the picture, before its scale: a quarter of the picture.</summary>
     public const double CalibrationStep = 0.25;
 
-    /// <summary>The smallest scale of a calibration step (the largest is 1).</summary>
+    /// <summary>The smallest scale of a calibration step.</summary>
     public const double MinCalibrationScale = 0.1;
+
+    /// <summary>
+    /// The largest scale of a calibration step: the fine measurement turns by 1.2 (the old middle lands about 30% of the picture away). Even at a share of 1 a step of 1.5 is 0.375 of the range, which fits on the side with more room.
+    /// </summary>
+    public const double MaxCalibrationScale = 1.5;
 
     /// <summary>A calibration click this close to the middle of the picture on the axis measured says nothing about it.</summary>
     public const double CalibrationDeadZone = 0.02;
@@ -239,7 +244,7 @@ public static class PtzGeometry
     /// </summary>
     public static PtzCalibrationStep CalibrationStepOf(double start, PtzSpan range, double share, double scale, double? zoomLevel)
     {
-        double amount = CalibrationStep * Math.Clamp(scale, MinCalibrationScale, 1) * share * range.Width / Narrowing(zoomLevel);
+        double amount = CalibrationStep * Math.Clamp(scale, MinCalibrationScale, MaxCalibrationScale) * share * range.Width / Narrowing(zoomLevel);
         double direction = range.Max - start >= start - range.Min ? 1 : -1;
         double target = range.Clamp(start + (direction * amount));
         return new PtzCalibrationStep(target, target - start);

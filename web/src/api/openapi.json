@@ -5803,6 +5803,63 @@
                       "string"
                     ],
                     "format": "double"
+                  },
+                  "refused": {
+                    "required": [
+                      "reason",
+                      "axis",
+                      "stage"
+                    ],
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "axis": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "stage": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)$",
+                        "type": [
+                          "integer",
+                          "string"
+                        ],
+                        "format": "int32"
+                      },
+                      "confidence": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "null",
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      },
+                      "dx": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "null",
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      },
+                      "dy": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "null",
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      }
+                    }
                   }
                 }
               }
@@ -5971,6 +6028,67 @@
                       "string"
                     ],
                     "format": "double"
+                  },
+                  "measured": {
+                    "required": [
+                      "confidence",
+                      "dx",
+                      "dy",
+                      "stage"
+                    ],
+                    "type": "object",
+                    "properties": {
+                      "confidence": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      },
+                      "dx": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      },
+                      "dy": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      },
+                      "stage": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)$",
+                        "type": [
+                          "integer",
+                          "string"
+                        ],
+                        "format": "int32"
+                      },
+                      "coarseDx": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "null",
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      },
+                      "coarseDy": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "null",
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      }
+                    }
                   }
                 }
               }
@@ -6107,6 +6225,74 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "refused": {
+                    "required": [
+                      "reason",
+                      "axis",
+                      "stage"
+                    ],
+                    "type": "object",
+                    "properties": {
+                      "reason": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "axis": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "stage": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)$",
+                        "type": [
+                          "integer",
+                          "string"
+                        ],
+                        "format": "int32"
+                      },
+                      "confidence": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "null",
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      },
+                      "dx": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "null",
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      },
+                      "dy": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                        "type": [
+                          "null",
+                          "number",
+                          "string"
+                        ],
+                        "format": "double"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "504": {
             "description": "Gateway Timeout",
@@ -11742,6 +11928,29 @@
           }
         }
       },
+      "DeletedCameraModel": {
+        "required": [
+          "cameraId",
+          "name",
+          "deletedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "cameraId": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "deletedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "DeviceModel": {
         "required": [
           "id",
@@ -14126,6 +14335,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/StreamEstimateModel"
+            }
+          },
+          "deletedCameras": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeletedCameraModel"
             }
           }
         }

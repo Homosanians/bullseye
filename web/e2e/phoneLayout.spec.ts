@@ -192,8 +192,15 @@ for (const size of SIZES) {
       expect(order[1]?.name).toBe('Play');
       // The speed stands before full screen, on the row.
       expect(order[3]?.name).toBe('Playback speed, 1×');
-      expect(order).toHaveLength(5);
+      // Gate keeps sound: the speaker stands before full screen (Task 13), a 44 px target.
+      expect(order[4]?.name).toBe('Turn sound on');
+      expect(order).toHaveLength(6);
       expect(order.at(-1)?.name).toBe('Full screen');
+      const speakerBox = await controls
+        .getByRole('button', { name: 'Turn sound on' })
+        .boundingBox();
+      expect(speakerBox?.width).toBeGreaterThanOrEqual(44);
+      expect(speakerBox?.height).toBeGreaterThanOrEqual(44);
 
       // The rarer controls are behind "⋯", with the event filter; the speed is not among them.
       await expect(controls.getByRole('radio', { name: /High quality/ })).toBeHidden();

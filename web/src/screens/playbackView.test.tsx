@@ -523,19 +523,22 @@ test('every control of the bar can be reached with Tab, in the order it reads', 
     await within(bar).findByRole('button', { name: 'Zoom' });
     await within(bar).findByRole('radio', { name: /High quality/ });
     await within(bar).findByRole('button', { name: 'Keyboard shortcuts' });
+    // Gate keeps sound: the speaker follows play/pause (Task 13).
+    await within(bar).findByRole('button', { name: 'Turn sound on' });
     const pause = await within(bar).findByRole('button', { name: 'Pause' });
     act(() => {
       pause.focus();
     });
 
     const stops: string[] = [];
-    for (let step = 0; step < 10; step++) {
+    for (let step = 0; step < 11; step++) {
       await user.tab();
       stops.push(document.activeElement?.getAttribute('aria-label') ?? '');
     }
 
     // The quality choice is one stop for the keyboard, on the option that is chosen.
     expect(stops).toEqual([
+      'Turn sound on',
       'Back 10 seconds (hold or press Up for steps)',
       'Forward 10 seconds (hold or press Up for steps)',
       'Playback speed, 1× (hold or press Up for speeds)',

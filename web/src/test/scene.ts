@@ -88,3 +88,46 @@ function gaussian(random: () => number): number {
   const u = Math.max(1e-12, random());
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * random());
 }
+
+/**
+ * As `viewOf`, through a wide lens with barrel distortion: a point `d` pixels from the frame's middle shows what lies
+ * `d · (1 + k · (d / r)²)` from it in the scene, `r` being half the frame's width, so the edges are squeezed. The camera's middle
+ * looks at (`left` + width / 2, `top` + height / 2) of the scene.
+ */
+export function distortedViewOf(
+  scene: (x: number, y: number) => number,
+  left: number,
+  top: number,
+  k: number,
+  { noise = 0, seed = 1, width = FRAME_WIDTH, height = FRAME_HEIGHT } = {},
+): GrayFrame {
+  const random = seeded(seed);
+  const data = new Float32Array(width * height);
+  const cx = width / 2;
+  const cy = height / 2;
+  const r = width / 2;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const dx = x - cx;
+      const dy = y - cy;
+      const stretch = 1 + (k * (dx * dx + dy * dy)) / (r * r);
+      data[y * width + x] =
+        scene(left + cx + dx * stretch, top + cy + dy * stretch) + noise * gaussian(random);
+    }
+  }
+  return { width, height, data };
+}
+
+/**
+ * Where, in pixels from the middle along one axis, a lens of `distortedViewOf` shows a point `along` pixels from the middle in the
+ * scene, on the axis through the middle: the `d` with `d · (1 + k · (d / r)²) = along`.
+ */
+export function distortedPlace(along: number, k: number, r = FRAME_WIDTH / 2): number {
+  let d = along;
+  for (let i = 0; i < 50; i++) {
+    const f = d * (1 + (k * d * d) / (r * r)) - along;
+    const slope = 1 + (3 * k * d * d) / (r * r);
+    d -= f / slope;
+  }
+  return d;
+}

@@ -8,23 +8,30 @@ import type { PtzCalibration } from './usePtzCalibration';
 
 const percent = (share: number) => `${String(Math.round(share * 100))}%`;
 
+/** Why "Turn the camera" waits, while nothing is marked. */
+const NO_POINT = 'Click a point in the picture first';
+
 /** The words of a step, short and plain: what happens, or where to click. */
 function stepText(phase: PtzCalibration['phase']): string {
   switch (phase.kind) {
+    case 'choose':
+      return 'How should the turns be measured?';
     case 'starting':
       return 'Getting the camera ready…';
     case 'ready':
       return 'Bullseye turns the camera and measures the turn from the picture.';
     case 'measuring':
-      return 'Measuring the turn from the picture…';
+      return phase.stage === 1 ? 'Measuring the turn from the picture…' : 'Fine measurement…';
     case 'returning':
       return 'Turning the camera back…';
     case 'mark':
       return phase.at === null
-        ? 'Click something easy to recognise.'
+        ? 'Click something easy to recognise in the picture.'
         : 'Turn the camera, or click something else.';
     case 'find':
       return 'Click the same thing again.';
+    case 'offer':
+      return `Your clicks measured ${percent(phase.share)}. Refine it with a larger turn, measured from the picture?`;
     case 'done':
       return `The picture spans ${percent(phase.pan)} of the pan range and ${percent(phase.tilt)} of the tilt range.`;
     case 'failed':
@@ -34,8 +41,54 @@ function stepText(phase: PtzCalibration['phase']): string {
 
 /** Which of the two turns this is, under the step. */
 function axisText(phase: PtzCalibration['phase']): string | null {
-  if (phase.kind === 'starting' || phase.kind === 'done' || phase.kind === 'failed') return null;
+  if (
+    phase.kind === 'choose' ||
+    phase.kind === 'starting' ||
+    phase.kind === 'done' ||
+    phase.kind === 'failed'
+  ) {
+    return null;
+  }
   return phase.axis === 'pan' ? '1 of 2: left and right' : '2 of 2: up and down';
+}
+
+/** The two methods offered when the guide opens, each with its one line. */
+function MethodChoice({ calibration }: { calibration: PtzCalibration }) {
+  const autoLine = useId();
+  const handLine = useId();
+  return (
+    <div className={styles.ptzCalibrationChoices}>
+      <div className={styles.ptzCalibrationChoice}>
+        <Button
+          variant="primary"
+          aria-describedby={autoLine}
+          disabled={calibration.pending}
+          onClick={() => {
+            calibration.choose('auto');
+          }}
+        >
+          Automatic
+        </Button>
+        <p id={autoLine} className={styles.ptzHint}>
+          From the picture, then finely. Clicks if it can’t tell.
+        </p>
+      </div>
+      <div className={styles.ptzCalibrationChoice}>
+        <Button
+          aria-describedby={handLine}
+          disabled={calibration.pending}
+          onClick={() => {
+            calibration.choose('hand');
+          }}
+        >
+          By hand
+        </Button>
+        <p id={handLine} className={styles.ptzHint}>
+          Click any point, then click it again after each turn.
+        </p>
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -45,21 +98,26 @@ function axisText(phase: PtzCalibration['phase']): string | null {
  */
 export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibration }) {
   const heading = useId();
+  const noPoint = useId();
   const { phase, pending } = calibration;
   const axis = axisText(phase);
   const root = useRef<HTMLElement>(null);
-  const actions = useRef<HTMLDivElement>(null);
+  /** The step's body: its choices and its buttons. */
+  const body = useRef<HTMLDivElement>(null);
   /** The step whose button had the focus last: a new step moves it on. */
   const focused = useRef<string | null>(null);
   const key =
-    phase.kind === 'starting' || phase.kind === 'done' || phase.kind === 'failed'
+    phase.kind === 'choose' ||
+    phase.kind === 'starting' ||
+    phase.kind === 'done' ||
+    phase.kind === 'failed'
       ? phase.kind
       : `${phase.kind}:${phase.axis}${phase.kind === 'mark' && phase.at !== null ? ':marked' : ''}`;
   // The focus goes to the button of each step as it comes, and back to it when it fell to the page (a button turned pending).
   useEffect(() => {
     const now = document.activeElement;
     if (focused.current === key && now !== null && now !== document.body) return;
-    const button = actions.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    const button = body.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
     if (button) {
       button.focus();
       focused.current = key;
@@ -90,20 +148,33 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
           </button>
         )}
       </div>
-      <div className={styles.ptzPresets}>
+      <div ref={body} className={styles.ptzPresets}>
         <p className={styles.ptzCalibrationStep} aria-live="polite">
           {stepText(phase)}
         </p>
         {axis !== null && <p className={styles.ptzHint}>{axis}</p>}
         <Status className={styles.ptzResult}>{calibration.message}</Status>
-        <div ref={actions} className={styles.ptzPresetsActions}>
-          {(phase.kind === 'ready' || phase.kind === 'mark') && (
+        {phase.kind === 'choose' && <MethodChoice calibration={calibration} />}
+        <div className={styles.ptzPresetsActions}>
+          {phase.kind === 'ready' && (
+            <Button variant="primary" disabled={pending} onClick={calibration.turn}>
+              Turn the camera
+            </Button>
+          )}
+          {phase.kind === 'mark' && (
             <Button
               variant="primary"
-              disabled={pending || (phase.kind === 'mark' && phase.at === null)}
+              disabled={pending || phase.at === null}
+              title={phase.at === null ? NO_POINT : undefined}
+              aria-describedby={phase.at === null ? noPoint : undefined}
               onClick={calibration.turn}
             >
               Turn the camera
+            </Button>
+          )}
+          {phase.kind === 'mark' && calibration.canRetry && (
+            <Button disabled={pending} onClick={calibration.retry}>
+              Try from the picture again
             </Button>
           )}
           {phase.kind === 'find' && (
@@ -111,21 +182,39 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
               I can’t find it
             </Button>
           )}
+          {phase.kind === 'offer' && (
+            <>
+              <Button variant="primary" disabled={pending} onClick={calibration.refine}>
+                Refine from the picture
+              </Button>
+              <Button disabled={pending} onClick={calibration.skip}>
+                Skip
+              </Button>
+            </>
+          )}
           {phase.kind === 'failed' && phase.restart && (
             <Button variant="primary" disabled={pending} onClick={calibration.restart}>
               Start again
             </Button>
           )}
           {phase.kind === 'done' ? (
-            <Button variant="primary" onClick={calibration.finish}>
-              Done
-            </Button>
+            <>
+              <Button variant="primary" onClick={calibration.finish}>
+                Done
+              </Button>
+              <Button onClick={calibration.again}>Calibrate again</Button>
+            </>
           ) : (
             <Button onClick={calibration.cancel}>
               {phase.kind === 'failed' ? 'Close' : 'Cancel'}
             </Button>
           )}
         </div>
+        {phase.kind === 'mark' && phase.at === null && (
+          <span id={noPoint} hidden>
+            {NO_POINT}
+          </span>
+        )}
       </div>
     </aside>
   );

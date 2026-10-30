@@ -2,6 +2,8 @@ using System.Net;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Store;
+using Microsoft.Extensions.DependencyInjection;
 using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Tests.Unit.ControlHost;
@@ -75,6 +77,25 @@ public sealed class ListFilteringTests
 
         Assert.Equal(["gate"], storage.GetProperty("streams").EnumerateArray().Select(stream => stream.GetProperty("cameraId").GetString()!));
         Assert.Equal(12.5, storage.GetProperty("reachDays").GetDouble());
+    }
+
+    [Fact]
+    public async Task A_deleted_camera_with_footage_is_named_only_to_whoever_may_play_its_footage_back()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        MediaLinkTests.AddCamera(host, "shed");
+        host.Services.GetRequiredService<CameraStore>().Delete("shed");
+        host.Media.Status.Storage.Estimates.Add(new Wire.StreamEstimate { CameraId = "shed", Role = Wire.StreamRole.Main, BudgetBytes = 100, UsedBytes = 90, Settled = true });
+        await host.SyncAsync();
+        await host.SignInAsync();
+        HttpClient vic = host.NewBrowser(IPAddress.Parse("192.0.2.35"));
+        await ScopedUser.ViewOnly("vic", "gate").SignInAsync(host, vic);
+
+        JsonElement admin = (await GetAsync(host.Client, "api/v1/health")).GetProperty("storage").GetProperty("deletedCameras");
+        JsonElement scoped = (await GetAsync(vic, "api/v1/health")).GetProperty("storage").GetProperty("deletedCameras");
+
+        Assert.Equal("shed", Assert.Single(admin.EnumerateArray()).GetProperty("cameraId").GetString());
+        Assert.Equal(0, scoped.GetArrayLength());
     }
 
     [Fact]

@@ -135,7 +135,7 @@ test('recorded audio the browser plays can be turned on', () => {
     ),
   );
   expect(result.current.sound).toBe('muted');
-  expect(result.current.codec).toBe('pass');
+  expect(result.current.codec).toBe('aac@16000/1');
 });
 
 test('a pcma camera on a browser without g.711 and no transcode target cannot be turned on', () => {

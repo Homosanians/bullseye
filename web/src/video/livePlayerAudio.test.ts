@@ -417,6 +417,9 @@ test('sound on and off are each a new pair handed over to, and a muted tile open
   const pairedSocket = tile.audioSockets()[0];
   if (!pairedSocket) throw new Error('no audio socket');
   tile.sound(pairedSocket, bufferOf(paired.source, 'audio'), 3);
+  // Both inits are in: the element has its metadata, and takes the hand-over's seek.
+  tile.videos[1].readyState = 1;
+  tile.videos[1].emit('loadedmetadata');
   tile.feed(paired, 50);
   tile.feed(sub, 5, 250);
   tile.videos[1].seeked(1.64);
@@ -436,6 +439,94 @@ test('sound on and off are each a new pair handed over to, and a muted tile open
   tile.videos[1].present(1.6);
   expect(tile.fronts).toEqual([0, 1, 0]);
   expect(pairedSocket.closed).toBe(true);
+});
+
+test('a pair with sound is sent to the picture’s moment only once it has its metadata', () => {
+  // Chrome drops a seek of an element with no metadata yet and says no `seeked`: with sound the
+  // element has it only once the sound's init is in too, after the video has buffered (Task 13's
+  // e2e: the hand-over waited for ever, and the sound never came on screen).
+  const tile = withSound({ audio: undefined });
+  tile.player.start();
+  const sub = tile.describe(0, 1_000_000);
+  tile.feed(sub, 250);
+  tile.videos[0].present(9.48);
+  tile.videos[0].present(9.52);
+
+  tile.player.setAudio(tile.audio);
+  const paired = tile.describe(1, 1_008_000);
+  tile.feed(paired, 50);
+  tile.feed(sub, 5, 250);
+  tile.videos[0].present(9.56);
+  expect(tile.videos[1].seeks).toEqual([]);
+
+  // The sound's init is in: the element has its metadata, and the hand-over goes on.
+  const socket = tile.audioSockets()[0];
+  if (!socket) throw new Error('no audio socket');
+  const sound = bufferOf(paired.source, 'audio');
+  socket.text({ type: 'audio-init', codec: 'mp4a.40.2' });
+  socket.binary([1]);
+  sound.finish([]);
+  tile.videos[1].readyState = 1;
+  tile.videos[1].emit('loadedmetadata');
+  tile.feed(sub, 5, 255);
+  tile.videos[0].present(9.6);
+  vi.advanceTimersByTime(200);
+  // Only once the sound has media at the picture's moment: before, Chrome drops the seek (the
+  // e2e again: `loadedmetadata` came between the sound's init and its first fragment).
+  expect(tile.videos[1].seeks).toEqual([]);
+
+  socket.binary([2]);
+  sound.finish([0, 1]);
+  tile.feed(sub, 2, 260);
+  tile.videos[0].present(9.64);
+  vi.advanceTimersByTime(200);
+  expect(tile.videos[1].seeks).toEqual([]);
+
+  socket.binary([3]);
+  sound.finish([0, 3]);
+  tile.feed(sub, 2, 262);
+  tile.videos[0].present(9.68);
+  vi.advanceTimersByTime(200);
+  expect(tile.videos[1].seeks.length).toBeGreaterThan(0);
+  // Never past where both are buffered: Chrome would clamp it, and the frame lined up would not be the one shown.
+  expect(Math.max(...tile.videos[1].seeks)).toBeLessThanOrEqual(2);
+});
+
+test('a pair whose sound fails before it is lined up is handed over to as a picture alone', () => {
+  const tile = withSound({ audio: undefined });
+  tile.player.start();
+  const sub = tile.describe(0, 1_000_000);
+  tile.feed(sub, 250);
+  tile.videos[0].present(9.48);
+  tile.videos[0].present(9.52);
+
+  tile.player.setAudio(tile.audio);
+  const paired = tile.describe(1, 1_008_000);
+  tile.feed(paired, 50);
+  const socket = tile.audioSockets()[0];
+  if (!socket) throw new Error('no audio socket');
+  const sound = bufferOf(paired.source, 'audio');
+  socket.text({ type: 'audio-init', codec: 'mp4a.40.2' });
+  socket.binary([1]);
+  sound.finish([]);
+  tile.videos[1].readyState = 1;
+  tile.videos[1].emit('loadedmetadata');
+  vi.advanceTimersByTime(200);
+  expect(tile.videos[1].seeks).toEqual([]);
+
+  // The sound gives up while nothing of it is buffered: its buffer is taken out of the source,
+  // and reading it would throw in Chrome. The video alone is what the element plays now.
+  Object.defineProperty(sound, 'buffered', {
+    get: () => {
+      throw new Error('InvalidStateError: removed from its source');
+    },
+  });
+  socket.serverCloses(1011);
+  expect(tile.failures).toEqual(['socket']);
+  tile.feed(sub, 5, 250);
+  tile.videos[0].present(9.56);
+  expect(() => vi.advanceTimersByTime(200)).not.toThrow();
+  expect(tile.videos[1].seeks.length).toBeGreaterThan(0);
 });
 
 test('the same sound set again, as a new object, opens no new pair', () => {

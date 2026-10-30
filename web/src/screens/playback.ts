@@ -16,7 +16,8 @@ import {
 } from 'react';
 import { useApi } from '../api/context';
 import { sessionLost } from '../api/sessionLost';
-import type { Device, StreamRole } from '../api/types';
+import type { Device, RecordedSegment, SegmentAudio, StreamRole } from '../api/types';
+import { firstHeard } from '../audio/recordedFormat';
 import { FetchBytesContext } from '../video/context';
 import { PreviewSeeker } from '../video/previewSeeker';
 import { RecordedPlayer, type PlaybackNote, type PlaybackState } from '../video/recordedPlayer';
@@ -152,6 +153,42 @@ export interface PlaybackView {
   changeRole: (role: StreamRole) => void;
   /** The segment whose file was fetched last and how long it took to answer (the stats overlay); null before the first. */
   lastFetch?: () => { startMs: number; fetchMs: number } | null;
+  /**
+   * The sound of the footage at the picture (D19): the first audio that can still be heard from
+   * the segment under the picture on, null where none is recorded, undefined until a listing has
+   * said (the speaker waits for it). For the tile's sound (`useTileAudio`'s `recorded`).
+   */
+  audio?: SegmentAudio | null;
+  /**
+   * The run's sound, or null for none (D6: muted playback fetches no audio). A change is a new
+   * player from the picture's moment, its frame held until the new one has a picture, paused if
+   * it was; the same sound again changes nothing.
+   */
+  setSound?: (sound: RecordedSound | null) => void;
+}
+
+/** The sound of a playback run: the view's `audio=` and the audio's MSE type (`recordedFormatFor`). */
+export interface RecordedSound {
+  audio: string;
+  mime: string;
+  /** The browser does not play this picture and sound in one buffer: the run plays on muted. */
+  onFailed: (failure: 'unsupported') => void;
+}
+
+/**
+ * The audio at `timeMs` of the segments listed: from the segment under it, the first that can be
+ * heard (D19's run); null where none can; undefined where no listed segment holds the moment.
+ */
+export function audioAt(
+  segments: readonly RecordedSegment[],
+  timeMs: number,
+): SegmentAudio | null | undefined {
+  const index = segments.findIndex((segment) => {
+    const start = Date.parse(segment.start);
+    return timeMs >= start && timeMs < start + segment.durationMs;
+  });
+  if (index < 0) return undefined;
+  return firstHeard(segments.slice(index));
 }
 
 export interface UsePlaybackOptions {
@@ -216,7 +253,30 @@ export function usePlayback({
   const [note, setNote] = useState<string | null>(null);
   const [speed, setSpeedState] = useState<PlaybackSpeed>(1);
 
-  const player = useRef<{ role: StreamRole; player: RecordedPlayer } | null>(null);
+  /** The player, the stream it plays and the sound it was made with (null: muted). */
+  const player = useRef<{
+    role: StreamRole;
+    player: RecordedPlayer;
+    sound: RecordedSound | null;
+  } | null>(null);
+  /** The run's sound, for the next player made. */
+  const sound = useRef<RecordedSound | null>(null);
+  /** The segments the players have listed, by start, for the audio at the picture. */
+  const listed = useRef(new Map<string, RecordedSegment>());
+  const [heard, setHeard] = useState<{ audio: SegmentAudio | null | undefined; key: string }>({
+    audio: undefined,
+    key: '',
+  });
+  const hearAt = useCallback((timeMs: number | null) => {
+    const segments = [...listed.current.values()].sort(
+      (a, b) => Date.parse(a.start) - Date.parse(b.start),
+    );
+    const audio = timeMs === null ? undefined : audioAt(segments, timeMs);
+    // A moment not listed yet (a seek) keeps what was said: the speaker does not blink.
+    if (audio === undefined) return;
+    const key = JSON.stringify(audio);
+    setHeard((last) => (last.key === key ? last : { audio, key }));
+  }, []);
   /** The picture's frame interval, measured from its frame callbacks. */
   const meter = useMemo(() => new FrameMeter(), []);
   /** The moments this hook last wrote into the address (a few, as quick picks echo back late): a change to one of them is its own. */
@@ -309,7 +369,9 @@ export function usePlayback({
       }
       time.set(timeMs);
       let made: RecordedPlayer;
-      if (player.current?.role === forRole) {
+      // A preview fetches keyframes to look at, never the sound.
+      const heardSound = preview ? null : sound.current;
+      if (player.current?.role === forRole && player.current.sound === heardSound) {
         made = player.current.player;
       } else {
         // Another stream (a quality chosen, a hole filled from the other quality and back, a drag
@@ -322,14 +384,33 @@ export function usePlayback({
         const created: RecordedPlayer = new RecordedPlayer({
           holdingPicture: swapped,
           video: element,
-          segments: (fromMs, toMs) =>
-            api.listSegments(deviceId, {
+          segments: async (fromMs, toMs) => {
+            const found = await api.listSegments(deviceId, {
               stream: forRole,
               from: new Date(fromMs).toISOString(),
               to: new Date(toMs).toISOString(),
-            }),
+            });
+            // What they hold of sound, for the speaker (`audio`), while this player is the one.
+            if (player.current?.player === created) {
+              for (const segment of found) listed.current.set(segment.start, segment);
+              hearAt(created.pictureTimeMs ?? time.value);
+            }
+            return found;
+          },
           nextFootage: nextFootageOf(api, deviceId, forRole, () => latest.current.coverage()),
-          url: (segment) => api.segmentUrl(deviceId, forRole, segment.start),
+          // Muted, today's address; with sound, the view that carries it (D19).
+          url: (segment, view) =>
+            view === undefined
+              ? api.segmentUrl(deviceId, forRole, segment.start)
+              : api.recordingUrl(deviceId, forRole, Date.parse(segment.start), view),
+          audio:
+            heardSound === null ? undefined : { audio: heardSound.audio, mime: heardSound.mime },
+          onAudioFailed:
+            heardSound === null
+              ? undefined
+              : (failure) => {
+                  if (player.current?.player === created) heardSound.onFailed(failure);
+                },
           fetchBytes,
           onFetched: (startMs, fetchMs) => {
             lastFetched.current = { startMs, fetchMs };
@@ -346,6 +427,7 @@ export function usePlayback({
           onTime: (timeMs) => {
             if (player.current?.player !== created) return;
             time.set(timeMs);
+            hearAt(timeMs);
             // Fallen back to the other quality: the wanted one is back where it has footage again.
             const wantedRole = fellBack.current;
             const loaded = latest.current.coverage();
@@ -431,7 +513,7 @@ export function usePlayback({
             sessionLost.raise();
           },
         });
-        player.current = { role: forRole, player: created };
+        player.current = { role: forRole, player: created, sound: heardSound };
         if (carryPause.current) {
           carryPause.current = false;
           created.pause();
@@ -448,7 +530,7 @@ export function usePlayback({
       void made.seek(timeMs);
       return Promise.resolve();
     },
-    [api, deviceId, endPreview, fetchBytes, noteText, pictureHold, stopPlayer, time],
+    [api, deviceId, endPreview, fetchBytes, hearAt, noteText, pictureHold, stopPlayer, time],
   );
   useEffect(() => {
     start.current = begin;
@@ -546,6 +628,7 @@ export function usePlayback({
 
   // Another camera, or leaving the view: what was playing or said was about the one before.
   useEffect(() => {
+    const heardList = listed.current;
     return () => {
       carryPause.current = player.current?.player.paused ?? false;
       stopPlayer();
@@ -558,6 +641,9 @@ export function usePlayback({
       setFell(null);
       setFilling(false);
       setNote(null);
+      // What was heard was that camera's.
+      heardList.clear();
+      setHeard({ audio: undefined, key: '' });
     };
   }, [deviceId, endPreview, pictureHold, stopPlayer, time]);
 
@@ -738,6 +824,30 @@ export function usePlayback({
       player.current?.player.setRate(next);
     },
     lastFetch: () => lastFetched.current,
+    audio: heard.audio,
+    setSound: (next) => {
+      const was = sound.current;
+      if (
+        was === null
+          ? next === null
+          : next !== null && was.audio === next.audio && was.mime === next.mime
+      ) {
+        // The same sound: only who is told of a failure may have changed.
+        if (was !== null && next !== null) was.onFailed = next.onFailed;
+        return;
+      }
+      sound.current = next === null ? null : { ...next };
+      const current = player.current;
+      // Nothing plays, or a preview does: the next player made takes the sound.
+      if (current === null || previewOn.current) return;
+      const from = current.player.pictureTimeMs ?? time.value ?? at;
+      if (from === null) return;
+      // A new player from the picture's moment, as it was: paused if it was, on the stream it plays.
+      carryPause.current = current.player.paused;
+      fillNext.current = filling;
+      void begin(from, current.role, note ?? undefined);
+      carryPause.current = false;
+    },
     changeRole: (next) => {
       // A pick by the viewer sticks: it is the wanted quality now.
       fellBack.current = null;

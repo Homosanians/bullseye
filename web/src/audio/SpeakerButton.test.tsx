@@ -48,12 +48,16 @@ test("the bar's button takes the bar's colour and only the tile's is light over 
 test('the button is at least 44 px on a phone', () => {
   render(<SpeakerButton sound="muted" reason={null} onToggle={() => undefined} />);
   expect(screen.getByRole('button')).toHaveClass('button');
-  // jsdom lays nothing out: a touch screen gives the button the touch size, in the style sheet.
+  // jsdom lays nothing out: the button is a --size-control square, as the bar's other icon
+  // buttons are, and a touch screen makes that 44 px in the tokens.
   const css = readFileSync(join(__dirname, 'SpeakerButton.module.css'), 'utf8');
   expect(css).toMatch(
-    /@media \(pointer: coarse\) \{\s*\.button \{[^}]*width: var\(--size-touch\);[^}]*height: var\(--size-touch\);/,
+    /\.button \{[^}]*width: var\(--size-control\);[^}]*height: var\(--size-control\);/,
   );
+  expect(css).not.toMatch(/pointer: coarse/);
   const tokens = readFileSync(join(__dirname, '..', 'styles', 'tokens.css'), 'utf8');
-  const touch = /--size-touch:\s*(\d+)px/.exec(tokens)?.[1];
+  const touch = /@media \(pointer: coarse\) \{\s*:root \{[^}]*--size-control:\s*(\d+)px/.exec(
+    tokens,
+  )?.[1];
   expect(Number(touch)).toBeGreaterThanOrEqual(44);
 });

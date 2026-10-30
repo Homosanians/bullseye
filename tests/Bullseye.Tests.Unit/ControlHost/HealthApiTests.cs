@@ -264,6 +264,33 @@ public partial class HealthApiTests
     }
 
     [Fact]
+    public async Task A_deleted_camera_whose_footage_is_still_there_is_named_with_the_storage_figures_and_one_with_no_footage_is_not()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        CameraStore cameras = host.Services.GetRequiredService<CameraStore>();
+        foreach (string id in new[] { "gate", "yard", "shed" })
+        {
+            MediaLinkTests.AddCamera(host, id);
+        }
+
+        cameras.Rename("yard", "Bakery");
+        cameras.Delete("yard");
+        cameras.Delete("shed");
+        host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 900, UsedBytes = 300, Strategy = Wire.RetentionStrategy.Space };
+        host.Media.Status.Storage.Estimates.Add(new Wire.StreamEstimate { CameraId = "gate", Role = Wire.StreamRole.Main, BudgetBytes = 400, UsedBytes = 200 });
+        host.Media.Status.Storage.Estimates.Add(new Wire.StreamEstimate { CameraId = "yard", Role = Wire.StreamRole.Main, BudgetBytes = 400, UsedBytes = 100, Settled = true });
+        await host.SyncAsync();
+
+        JsonElement deleted = (await HealthAsync(host)).GetProperty("storage").GetProperty("deletedCameras");
+
+        // The shed is retired still, so it is left out for having no footage, not for being forgotten.
+        Assert.Contains(cameras.RetiredIds(), id => id.Id == "shed");
+        JsonElement yard = Assert.Single(deleted.EnumerateArray());
+        Assert.Equal(("yard", "Bakery"), (yard.GetProperty("cameraId").GetString(), yard.GetProperty("name").GetString()));
+        Assert.Equal(host.Time.GetUtcNow(), yard.GetProperty("deletedAt").GetDateTimeOffset());
+    }
+
+    [Fact]
     public async Task An_alert_names_a_camera_only_by_the_id_of_a_device_that_exists()
     {
         await using ControlHostFixture host = await SignedInAsync();

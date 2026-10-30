@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Host.Audit;
@@ -37,11 +38,35 @@ public sealed record PtzNameRequest(string Name);
 /// <summary>The self-test moves the camera and writes a test preset to it. It runs only with <paramref name="Consent"/> true.</summary>
 public sealed record PtzSelfTestRequest(bool Consent = false);
 
-/// <summary>A calibration step: the axis to turn the camera on (<c>pan</c> or <c>tilt</c>), and how far, 0.1 to 1 of the usual step (default 1).</summary>
-public sealed record PtzCalibrationStepRequest(string? Axis, double? Scale = null);
+/// <summary>
+/// A calibration step: the axis to turn the camera on (<c>pan</c> or <c>tilt</c>), and how far, 0.1 to 1.5 of the usual step (default 1). <paramref name="Refused"/>:
+/// optionally, why the page's last measurement from the picture was refused, which is only logged.
+/// </summary>
+public sealed record PtzCalibrationStepRequest(string? Axis, double? Scale = null, PtzCalibrationRefused? Refused = null);
 
-/// <summary>A calibration click: the axis stepped, and where the old middle of the picture is now, x and y in 0..1 from the top left (as a click to move).</summary>
-public sealed record PtzCalibrationPointRequest(string? Axis, double X, double Y);
+/// <summary>
+/// A calibration click: the axis stepped, and where the old middle of the picture is now, x and y in 0..1 from the top left (as a click to move).
+/// <paramref name="Measured"/>: optionally, what the page measured from the picture to place it, which is only logged.
+/// </summary>
+public sealed record PtzCalibrationPointRequest(string? Axis, double X, double Y, PtzCalibrationMeasured? Measured = null);
+
+/// <summary>The end of a calibration. The body is optional; <paramref name="Refused"/>: why the page's last measurement from the picture was refused, only logged.</summary>
+public sealed record PtzCalibrationEndRequest(PtzCalibrationRefused? Refused = null);
+
+/// <summary>
+/// What the page measured from the picture for a calibration click, so that the box's log tells how a measurement went: how clearly the shift stood out
+/// (<paramref name="Confidence"/>, 0 to 1000), the shift as a share of the picture (<paramref name="Dx"/> right, <paramref name="Dy"/> down, -1 to 1), and the
+/// stage (1 the coarse turn, 2 the fine one). <paramref name="Dx"/> and <paramref name="Dy"/> are where the old middle went (the centre patch found again);
+/// <paramref name="CoarseDx"/> and <paramref name="CoarseDy"/>, the whole picture's shift it was searched around.
+/// </summary>
+public sealed record PtzCalibrationMeasured(double Confidence, double Dx, double Dy, int Stage, double? CoarseDx = null, double? CoarseDy = null);
+
+/// <summary>
+/// Why the page refused a measurement from the picture: <paramref name="Reason"/>, one of <see cref="PtzApi.RefusalReasons"/> (never free text), the axis and the
+/// stage, and what it measured when it got that far (<paramref name="Confidence"/>, <paramref name="Dx"/>, <paramref name="Dy"/>, as for
+/// <see cref="PtzCalibrationMeasured"/>).
+/// </summary>
+public sealed record PtzCalibrationRefused(string? Reason, string? Axis, int Stage, double? Confidence = null, double? Dx = null, double? Dy = null);
 
 /// <summary>What a calibration starts from: the shares the absolute move uses now, and whether the camera's own setting gives each.</summary>
 public sealed record PtzCalibrationStartModel(double PanShare, double TiltShare, bool PanCalibrated, bool TiltCalibrated);
@@ -136,6 +161,18 @@ public static class PtzApi
 {
     public const int MaxBodyBytes = 1024;
 
+    /// <summary>
+    /// The reasons a page may give for a measurement from the picture it refused (<see cref="PtzCalibrationRefused"/>): a fixed list, so that nothing the page
+    /// writes reaches the log but one of these.
+    /// </summary>
+    public static readonly FrozenSet<string> RefusalReasons = new[]
+    {
+        "low_confidence", "too_small", "too_large", "crosswise", "not_still", "unreadable", "refused_point", "patch_weak",
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>The largest confidence a page sends (a shift with no runner-up at all is sent as this).</summary>
+    public const double MaxMeasuredConfidence = 1000;
+
     public static void Map(RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
@@ -192,7 +229,7 @@ public static class PtzApi
         Write<PtzCalibrationStartModel>(api.MapPost("devices/{id}/ptz/calibration/start", StartCalibrationAsync), "StartDevicePtzCalibration");
         Write<PtzCalibrationStepModel>(api.MapPost("devices/{id}/ptz/calibration/step", StepCalibrationAsync), "StepDevicePtzCalibration").TakesJson<PtzCalibrationStepRequest>();
         Write<PtzCalibrationPointModel>(api.MapPost("devices/{id}/ptz/calibration/point", PointCalibrationAsync), "PointDevicePtzCalibration").TakesJson<PtzCalibrationPointRequest>();
-        Write(api.MapPost("devices/{id}/ptz/calibration/end", EndCalibrationAsync), "EndDevicePtzCalibration", StatusCodes.Status204NoContent);
+        Write(api.MapPost("devices/{id}/ptz/calibration/end", EndCalibrationAsync), "EndDevicePtzCalibration", StatusCodes.Status204NoContent).TakesOptionalJson<PtzCalibrationEndRequest>();
 
         api.MapPost("devices/{id}/ptz/self-test", SelfTestAsync)
             .WithName("TestDevicePtz").WithTags("PTZ")
@@ -571,14 +608,20 @@ public static class PtzApi
         var errors = new List<FieldError>();
         PtzCalibrationAxis? axis = CalibrationAxis(errors, request.Axis);
         double scale = request.Scale ?? 1;
-        if (!double.IsFinite(scale) || scale < PtzGeometry.MinCalibrationScale || scale > 1)
+        if (!double.IsFinite(scale) || scale < PtzGeometry.MinCalibrationScale || scale > PtzGeometry.MaxCalibrationScale)
         {
-            errors.Add(new FieldError("scale", "The scale of a calibration step is 0.1 to 1."));
+            errors.Add(new FieldError("scale", "The scale of a calibration step is 0.1 to 1.5."));
         }
 
+        CheckRefused(errors, request.Refused);
         if (errors.Count > 0)
         {
             return Problems.Invalid([.. errors]);
+        }
+
+        if (request.Refused is { } refused)
+        {
+            LogRefused(context, id, refused);
         }
 
         return await Run(async () =>
@@ -609,9 +652,22 @@ public static class PtzApi
             errors.Add(new FieldError("y", "y is a point of the picture, 0 to 1 from the top."));
         }
 
+        if (request.Measured is { } measured)
+        {
+            CheckMeasurement(errors, "measured", measured.Confidence, measured.Dx, measured.Dy, measured.Stage);
+            CheckShift(errors, "measured.coarseDx", measured.CoarseDx);
+            CheckShift(errors, "measured.coarseDy", measured.CoarseDy);
+        }
+
         if (errors.Count > 0)
         {
             return Problems.Invalid([.. errors]);
+        }
+
+        if (request.Measured is { } logged)
+        {
+            ILogger logger = ApiLogger(context);
+            ControlLog.PtzCalibrationMeasuredFromPicture(logger, id, request.Axis!, logged.Stage, logged.Dx, logged.Dy, logged.CoarseDx, logged.CoarseDy, logged.Confidence);
         }
 
         return await Run(async () =>
@@ -629,12 +685,88 @@ public static class PtzApi
         }).ConfigureAwait(false);
     }
 
-    private static Task<IResult> EndCalibrationAsync(string id, HttpContext context, PtzService service) => Run(async () =>
+    private static async Task<IResult> EndCalibrationAsync(string id, HttpContext context, PtzService service)
     {
-        // Not the request's token: a page that closes must not cut short the move back.
-        await service.EndCalibrationAsync(id, Holder(context)).ConfigureAwait(false);
-        return Results.NoContent();
-    });
+        // The body is optional and only logged: whatever is wrong with it, or a page that closes while it is read, the camera still goes back.
+        if (JsonBody.HasBody(context.Request))
+        {
+            try
+            {
+                JsonBody.Read<PtzCalibrationEndRequest> body = await JsonBody.ReadAsync<PtzCalibrationEndRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+                var errors = new List<FieldError>();
+                CheckRefused(errors, body.Value?.Refused);
+                if (errors.Count == 0 && body.Value?.Refused is { } refused)
+                {
+                    LogRefused(context, id, refused);
+                }
+            }
+            catch (Exception failure) when (failure is OperationCanceledException or IOException)
+            {
+                // Read no further: the end goes on without it.
+            }
+        }
+
+        return await Run(async () =>
+        {
+            // Not the request's token: a page that closes must not cut short the move back.
+            await service.EndCalibrationAsync(id, Holder(context)).ConfigureAwait(false);
+            return Results.NoContent();
+        }).ConfigureAwait(false);
+    }
+
+    private static ILogger ApiLogger(HttpContext context) => context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
+
+    private static void LogRefused(HttpContext context, string id, PtzCalibrationRefused refused)
+    {
+        ILogger logger = ApiLogger(context);
+        ControlLog.PtzCalibrationRefusedFromPicture(logger, id, refused.Axis!, refused.Stage, refused.Reason!, refused.Dx, refused.Dy, refused.Confidence);
+    }
+
+    /// <summary>Checks a refusal a page sent: a reason from <see cref="RefusalReasons"/>, an axis, and numbers in their ranges. Nothing to check when there is none.</summary>
+    private static void CheckRefused(List<FieldError> errors, PtzCalibrationRefused? refused)
+    {
+        if (refused is null)
+        {
+            return;
+        }
+
+        if (refused.Reason is null || !RefusalReasons.Contains(refused.Reason))
+        {
+            errors.Add(new FieldError("refused.reason", "The reason is one of: " + string.Join(", ", RefusalReasons.Order(StringComparer.Ordinal)) + "."));
+        }
+
+        if (refused.Axis is not ("pan" or "tilt"))
+        {
+            errors.Add(new FieldError("refused.axis", "The axis is pan or tilt."));
+        }
+
+        CheckMeasurement(errors, "refused", refused.Confidence, refused.Dx, refused.Dy, refused.Stage);
+    }
+
+    /// <summary>Checks what a page measured from the picture: a confidence of 0 to <see cref="MaxMeasuredConfidence"/>, shifts of -1 to 1, stage 1 or 2.</summary>
+    private static void CheckMeasurement(List<FieldError> errors, string at, double? confidence, double? dx, double? dy, int stage)
+    {
+        // Written so that NaN, which fails every comparison, is refused too.
+        if (confidence is { } value && !(value >= 0 && value <= MaxMeasuredConfidence))
+        {
+            errors.Add(new FieldError(at + ".confidence", "The confidence is 0 to 1000."));
+        }
+
+        CheckShift(errors, at + ".dx", dx);
+        CheckShift(errors, at + ".dy", dy);
+        if (stage is not (1 or 2))
+        {
+            errors.Add(new FieldError(at + ".stage", "The stage is 1 or 2."));
+        }
+    }
+
+    private static void CheckShift(List<FieldError> errors, string path, double? shift)
+    {
+        if (shift is { } value && !(value >= -1 && value <= 1))
+        {
+            errors.Add(new FieldError(path, "A shift is -1 to 1 of the picture."));
+        }
+    }
 
     /// <summary>The axis of a calibration request: <c>pan</c> or <c>tilt</c>.</summary>
     private static PtzCalibrationAxis? CalibrationAxis(List<FieldError> errors, string? axis)
