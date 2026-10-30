@@ -22,6 +22,7 @@ import { Live } from './Live';
 import {
   AUTO_SCALE,
   FINE_SCALE,
+  CalibrationMethodsContext,
   CalibrationTimingContext,
   directionOf,
   priorOf,
@@ -79,11 +80,20 @@ const QUICK: CalibrationTiming = { everyMs: 5, limitMs: 200 };
 /** The textured scene the synthetic camera looks at, made once for the file. */
 const SCENE = texturedScene(11);
 
+/** The picture of Yard, with a size for its clicks. */
+function pictureRegion() {
+  const region = screen.getByRole('group', { name: /^Picture of Yard/ });
+  region.getBoundingClientRect = () => new DOMRect(0, 0, 800, 450);
+  return region;
+}
+
 /** Opens Yard's large view with the calibration asked for, spies on the client first, and picks `method` on the choice (none when null). */
 async function renderCalibration(
   frames?: (spies: ReturnType<typeof spyOn>) => () => GrayFrame | null,
   timing: CalibrationTiming = QUICK,
   method: 'auto' | 'hand' | null = 'auto',
+  /** The automatic measurement offered: on for every test written for it; off is what the app does now. */
+  automatic = true,
 ) {
   window.location.hash = calibrateHref('yard');
   const box = createMockControlPlane();
@@ -92,21 +102,26 @@ async function renderCalibration(
   vi.stubGlobal('MediaSource', fakeSourceClass().Source);
   const read = frames?.(spies);
   render(
-    <CalibrationTimingContext value={timing}>
-      <PictureFrameContext value={read ? () => read() : () => null}>
-        <ApiContext value={client}>
-          <LiveSocketContext value={fakeSockets().create}>
-            <FetchBytesContext
-              value={() => Promise.reject(new RecordingsUnavailable('The demo has no recordings.'))}
-            >
-              <LiveRoute />
-            </FetchBytesContext>
-          </LiveSocketContext>
-        </ApiContext>
-      </PictureFrameContext>
-    </CalibrationTimingContext>,
+    <CalibrationMethodsContext value={{ automatic }}>
+      <CalibrationTimingContext value={timing}>
+        <PictureFrameContext value={read ? () => read() : () => null}>
+          <ApiContext value={client}>
+            <LiveSocketContext value={fakeSockets().create}>
+              <FetchBytesContext
+                value={() =>
+                  Promise.reject(new RecordingsUnavailable('The demo has no recordings.'))
+                }
+              >
+                <LiveRoute />
+              </FetchBytesContext>
+            </LiveSocketContext>
+          </ApiContext>
+        </PictureFrameContext>
+      </CalibrationTimingContext>
+    </CalibrationMethodsContext>,
   );
   const guide = await screen.findByRole('complementary', { name: 'Calibrate click to move' }, LATE);
+  if (!automatic) return { box, client, spies, guide, region: pictureRegion() };
   await within(guide).findByText(CHOOSE, {}, LATE);
   if (method !== null) {
     fireEvent.click(
@@ -114,8 +129,7 @@ async function renderCalibration(
     );
     await within(guide).findByText(method === 'auto' ? READY : MARK, {}, LATE);
   }
-  const region = screen.getByRole('group', { name: /^Picture of Yard/ });
-  region.getBoundingClientRect = () => new DOMRect(0, 0, 800, 450);
+  const region = pictureRegion();
   return { box, client, spies, guide, region };
 }
 
@@ -1059,6 +1073,38 @@ test('By hand measures both axes by clicks and offers the fine measurement: Refi
   ]);
   // Skip told the box of no refusal.
   expect(spies.end).toHaveBeenCalledWith('yard');
+  expect(spies.center).not.toHaveBeenCalled();
+});
+
+test('with the automatic measurement off, the guide opens straight on the clicks, with no choice and nothing automatic', async () => {
+  const { spies, guide, region } = await renderCalibration(cameraFrames(), QUICK, null, false);
+  expect(await within(guide).findByText(MARK, {}, LATE)).toBeInTheDocument();
+  expect(within(guide).queryByText(CHOOSE)).toBeNull();
+  expect(within(guide).queryByRole('button', { name: 'Automatic' })).toBeNull();
+  expect(within(guide).queryByRole('button', { name: 'Try automatic again' })).toBeNull();
+  expect(spies.order()).toEqual(['start']);
+
+  // Each axis by two clicks; no offer to refine, straight on to the next axis and the result.
+  await markAndTurn(guide, region);
+  clickAt(region, handLanding('pan', BUILT_IN_SHARES.pan));
+  await within(guide).findByText('2 of 2: up and down', {}, LATE);
+  expect(within(guide).queryByRole('button', { name: 'Refine automatically' })).toBeNull();
+  await markAndTurn(guide, region);
+  clickAt(region, handLanding('tilt', BUILT_IN_SHARES.tilt));
+  await within(guide).findByText(
+    'The picture spans 41% of the pan range and 27% of the tilt range.',
+    {},
+    LATE,
+  );
+  expect(spies.order()).toEqual(['start', 'step', 'point', 'step', 'point']);
+
+  // Calibrate again goes straight back to the clicks, once the end has answered.
+  fireEvent.click(within(guide).getByRole('button', { name: 'Calibrate again' }));
+  expect(await within(guide).findByText(MARK, {}, LATE)).toBeInTheDocument();
+  expect(within(guide).queryByText(CHOOSE)).toBeNull();
+  await waitFor(() => {
+    expect(spies.order()).toEqual(['start', 'step', 'point', 'step', 'point', 'end', 'start']);
+  });
   expect(spies.center).not.toHaveBeenCalled();
 });
 
