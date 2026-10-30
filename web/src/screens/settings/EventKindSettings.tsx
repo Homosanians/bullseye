@@ -237,7 +237,7 @@ export function EventTypesTable({ scope, layer }: { scope: SettingsScope; layer:
           row.kind === 'motion' || shown.reset ? (
             <>
               {row.kind === 'motion' && (
-                <InfoTip about={row.label} align="start" fixed>
+                <InfoTip about={row.label} placement="bottom" align="start">
                   {MOTION_HELP[layer]}
                 </InfoTip>
               )}

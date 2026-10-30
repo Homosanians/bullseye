@@ -22,6 +22,7 @@
     "e2e:full": "playwright test --config playwright.full.config.ts"
   },
   "dependencies": {
+    "@floating-ui/react": "0.27.20",
     "@fontsource/lato": "5.3.0",
     "lucide-react": "1.55.0",
     "react": "19.3.0",
@@ -50,5 +51,8 @@
     "typescript-eslint": "8.71.2",
     "vite": "8.3.4",
     "vitest": "5.0.4"
+  },
+  "overrides": {
+    "tabbable": "6.5.0"
   }
 }

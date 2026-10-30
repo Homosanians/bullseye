@@ -30,7 +30,6 @@ export function AlertBadge({ name, alerts, compact = false, className }: AlertBa
       buttonLabel={`${text} on ${name}`}
       placement="bottom"
       align="start"
-      fixed
       className={className}
     >
       <ul className={styles.alertList}>

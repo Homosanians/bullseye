@@ -196,7 +196,8 @@ test('related switches sit closer together than the rows around them, and long h
   expect(above).toBeGreaterThanOrEqual(19.5);
 
   // The cost of keeping sub streams is in its (i), not a paragraph under the switch.
-  const tip = dialog.getByRole('tooltip').filter({ hasText: 'Costs one low-quality stream' });
+  // The open tip is drawn at the page's top level, outside the options.
+  const tip = page.getByRole('tooltip').filter({ hasText: 'Costs one low-quality stream' });
   await expect(tip).toBeHidden();
   const info = dialog.getByRole('button', {
     name: 'More about Keep sub streams of all cameras open',
