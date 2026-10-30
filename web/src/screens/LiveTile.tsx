@@ -24,6 +24,8 @@ import { LivePlayer, type LiveAudio, type SwitchFailure } from '../video/livePla
 import { liveSoundOf } from '../audio/liveSound';
 import { recordedFormatFor } from '../audio/recordedFormat';
 import { SpeakerButton } from '../audio/SpeakerButton';
+import { TalkButton } from '../audio/talk/TalkButton';
+import { usePermissions } from '../api/permissions';
 import { useCameraAudio } from '../audio/useCameraAudio';
 import { useTileAudio } from '../audio/useTileAudio';
 import { setVolume, useVolume } from '../audio/volume';
@@ -925,6 +927,12 @@ export function LiveTile({
   );
   const volume = useVolume();
   const soundOn = tileAudio.sound === 'on';
+  // Push-to-talk (Task 19): while "Hold to talk" is held, the camera's own sound is ducked in this
+  // tab (its microphone would hear the voice back), and it comes back as it was at the release.
+  const permissions = usePermissions();
+  const canTalk = camera.audio?.talk?.supported === true && permissions.has('talk');
+  const [talking, setTalking] = useState(false);
+  const heardLive = soundOn && !talking;
   const feedFailed = useRef(tileAudio.feedFailed);
   useEffect(() => {
     feedFailed.current = tileAudio.feedFailed;
@@ -1106,10 +1114,10 @@ export function LiveTile({
   // The elements: the one in front plays the sound while it is on, at the volume of this browser;
   // every other one is muted. Muting is at once, without waiting for the hand-over.
   useEffect(() => {
-    hear(first.current, soundOn && !recording && front === 0, volume);
-    hear(second.current, soundOn && !recording && front === 1, volume);
+    hear(first.current, heardLive && !recording && front === 0, volume);
+    hear(second.current, heardLive && !recording && front === 1, volume);
     hear(recordedVideo?.current ?? null, soundOn && stagedRecording, volume);
-  }, [soundOn, recording, stagedRecording, front, volume, recordedVideo]);
+  }, [soundOn, heardLive, recording, stagedRecording, front, volume, recordedVideo]);
 
   // Another stream: a hand-over in the player that runs, not a new player.
   const codecOf = (role: StreamRole | null) =>
@@ -1622,6 +1630,11 @@ export function LiveTile({
           }
           announce={grid?.announce}
           speaker={speaking ? speaker('bar') : undefined}
+          talk={
+            speaking && canTalk ? (
+              <TalkButton deviceId={deviceId} announce={grid?.announce} onTalking={setTalking} />
+            ) : undefined
+          }
           // A step back from live is a seek into Playback, as a moment picked on the scroller is.
           seekBack={
             stage.playback

@@ -25,6 +25,31 @@ test('the live grid is the landing page and shows a tile per camera, each saying
   await expect(grid.getByRole('figure', { name: 'Workshop' })).toContainText('Unreachable');
 });
 
+test('one camera live has "Hold to talk" right after the speaker; Playback and a camera that takes no voice have none', async ({
+  page,
+}) => {
+  await page.goto('./#/live/gate');
+  const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
+  await expect(bar.getByRole('button', { name: 'Hold to talk' })).toBeVisible();
+  const next = await bar
+    .locator('[data-slot="speaker"]')
+    .evaluate((slot) => slot.nextElementSibling?.getAttribute('data-slot'));
+  expect(next).toBe('talk');
+
+  await page.goto(`./#/live/gate?at=${String(Date.now() - 2 * 3_600_000)}`);
+  await expect(page.getByRole('button', { name: /^Playback speed/ }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Hold to talk' })).toHaveCount(0);
+
+  // Porch has sound, and no speaker of its own to play a voice.
+  await page.goto('./#/live/porch');
+  await expect(
+    page
+      .getByRole('toolbar', { name: 'Controls of Porch' })
+      .getByRole('button', { name: /^Turn sound/ }),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Hold to talk' })).toHaveCount(0);
+});
+
 test('the described stream gets a media source of its own in this browser', async ({ page }) => {
   await page.goto('./');
   const gate = page.getByRole('figure', { name: 'Gate' });

@@ -3519,10 +3519,15 @@ a.cardStorage:hover {
     cursor: default;
   }
 
-  /* The bar is the bottom row; the name row is over it, the camera's actions (in the bar) at its right. */
+  /*
+   * The bar is the bottom row; the name row is over it, the camera's actions (in the bar) at its
+   * right. Live with "Hold to talk" it holds seven controls, the steps at their widest ("−10m"):
+   * --space-1 at its ends keeps that on one row at 360 px.
+   */
   .liveStagedPage .tileStaged .stageBar {
     justify-content: space-evenly;
     height: var(--size-touch);
+    padding: 0 var(--space-1);
   }
 
   .liveStagedPage .tileStaged .stageCaption {

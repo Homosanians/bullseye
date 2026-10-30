@@ -74,6 +74,11 @@ export interface StageControlsProps {
    * wide bar, before full screen in the phone's one row. None for a camera without sound.
    */
   speaker?: ReactNode;
+  /**
+   * "Hold to talk" (`TalkButton`, Task 19), live only: right after the speaker on a wide bar,
+   * before it in the phone's one row. None for a camera that takes no voice or a user without talk.
+   */
+  talk?: ReactNode;
 }
 
 /**
@@ -137,6 +142,7 @@ export function StageControls({
   announce,
   seekBack,
   speaker,
+  talk,
 }: StageControlsProps) {
   const clock = useZoneClock();
   const now = useNow();
@@ -303,6 +309,7 @@ export function StageControls({
           >
             <span aria-hidden="true">1×</span>
           </button>
+          {talk}
           {speaker}
           {fullscreen && (
             <button
@@ -346,6 +353,7 @@ export function StageControls({
           </button>
         )}
         {speaker}
+        {talk}
         <StageOverflow>
           <StatsButton mode="live" />
           <ShortcutsHelp mode="live" />
