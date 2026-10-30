@@ -339,7 +339,7 @@ public sealed class MediaCore : IAsyncDisposable
                 AudioCodec = audio.Codec,
                 AudioSampleRate = audio.Format?.SampleRate ?? 0,
                 AudioChannels = audio.Format?.Channels ?? 0,
-                AudioFramesDropped = stream.Feed.AudioFramesDropped + audioCounters.FramesDropped,
+                AudioFramesDropped = stream.Feed.AudioFramesDropped + audioCounters.FramesDropped + stream.AudioFramesFaulted,
                 AudioFramesReceived = stream.AudioFramesReceived,
                 AudioBitsPerSecond = stream.AudioMeter.Read().BitsPerSecond,
                 AudioFramesFilled = audioCounters.FramesFilled,

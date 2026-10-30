@@ -315,6 +315,50 @@ public sealed class ExpireAudioTests : IDisposable
         Assert.True(punched.SpaceFreed);
     }
 
+    [Fact]
+    public async Task Expiring_audio_does_not_hold_up_the_video_writer()
+    {
+        var time = new ManualTimeProvider(Now);
+        FileSegmentStore store = null!;
+        bool deleteRefused = false;
+        bool beginRefused = false;
+        store = Store(afterHeader: _ =>
+        {
+            // While the expiry works the segment is the store's: a writer cannot take it, and a deletion is refused.
+            deleteRefused = Assert.Throws<SegmentStoreException>(() => store.Delete(Id)).Failure == SegmentStoreFailure.InUse;
+            beginRefused = Assert.Throws<SegmentStoreException>(() => store.Begin(Id, new byte[8])).Failure == SegmentStoreFailure.Io;
+        });
+        using SegmentIndex index = SegmentIndex.OpenOrRebuild(IndexPath, store, time, out _);
+        CoreConfiguration configuration = CoreConfiguration.Empty with
+        {
+            Version = 1,
+            GlobalRetention = CoreConfiguration.DefaultRetention with { AudioRetentionDays = 1 },
+        };
+
+        // A writing thread that is busy for as long as the test lasts: what is posted to it never runs.
+        var posted = new List<Action>();
+        using var executor = new RetentionExecutor(index, store, work =>
+        {
+            posted.Add(work);
+            return true;
+        }, () => configuration, () => new VolumeFigures(1L << 40, 1L << 39), time, new RecordedLog(), new RetentionExecutorOptions { MinReserveBytes = 0, ReserveShare = 0 });
+
+        RetentionReport report = await executor.RunOnceAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(1, report.AudioExpired);
+        Assert.Empty(posted);
+        Assert.Equal(Now, index.AudioOf(Id)!.ExpiredAt);
+        Assert.True(deleteRefused);
+        Assert.True(beginRefused);
+        foreach (AudioFragmentPlace place in AudioOf(_recorded))
+        {
+            AssertFreeAndZero(OnDisk(), place);
+        }
+
+        // Done, the segment is let go.
+        Assert.False(store.IsWriting(Id));
+    }
+
     [HolePunchFact]
     public void Hole_punching_on_this_filesystem_leaves_zeros_and_the_size()
     {

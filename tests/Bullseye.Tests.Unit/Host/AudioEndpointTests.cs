@@ -227,16 +227,12 @@ public sealed class AudioEndpointTests : IAsyncLifetime, IAsyncDisposable
         Assert.Equal(1, _app.Services.GetRequiredService<AudioTranscodes>().Running);
     }
 
-    [Theory]
-    [InlineData("flac")]
-    [InlineData("aac")]
-    public async Task A_codec_the_session_cannot_give_is_refused_with_4005(string codec)
+    [Fact]
+    public async Task A_codec_the_session_cannot_give_is_refused_with_4005()
     {
         SendAudio(0, 2);
-        using WebSocket transcode = await ConnectAsync(Audio(codec), Ticket());
-        Assert.Equal((WebSocketCloseStatus)4005, await ClosedAsync(transcode));
 
-        // AAC is not decoded here: it is not transcoded to Opus either.
+        // AAC is not decoded here: it is not transcoded to Opus.
         using WebSocket aacToOpus = await ConnectAsync(Audio("opus"), Ticket());
         Assert.Equal((WebSocketCloseStatus)4005, await ClosedAsync(aacToOpus));
 
@@ -275,6 +271,8 @@ public sealed class AudioEndpointTests : IAsyncLifetime, IAsyncDisposable
     [Theory]
     [InlineData("/live/gate/sub/audio?from=0")]
     [InlineData("/live/gate/sub/audio?codec=mp3&from=0")]
+    [InlineData("/live/gate/sub/audio?codec=flac&from=0")]
+    [InlineData("/live/gate/sub/audio?codec=aac&from=0")]
     [InlineData("/live/gate/sub/audio?codec=pass")]
     [InlineData("/live/gate/sub/audio?codec=pass&from=-5")]
     [InlineData("/live/gate/sub/audio?codec=pass&from=soon")]

@@ -3,6 +3,7 @@ using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
 using Bullseye.Security;
+using LiveAudioCodecs = Bullseye.Contracts.Media.LiveAudioCodecs;
 
 namespace Bullseye.Control.Host.Audio;
 
@@ -14,8 +15,6 @@ namespace Bullseye.Control.Host.Audio;
 /// </summary>
 internal static class AudioRelay
 {
-    private static readonly string[] Codecs = ["pass", "opus", "flac", "aac"];
-
     internal static async Task<IResult> LiveAsync(string id, string stream, string? codec, string? from, HttpContext context, CameraStore cameras, IMediaCore media, MediaTickets tickets, VideoMeasurements measurements, TimeProvider time, IHostApplicationLifetime lifetime, ILoggerFactory loggers)
     {
         if (!VideoApi.IsDevice(id, cameras) || stream is not ("main" or "sub"))
@@ -23,9 +22,9 @@ internal static class AudioRelay
             return Problems.Missing("The stream");
         }
 
-        if (codec is null || !Codecs.Contains(codec, StringComparer.Ordinal))
+        if (!LiveAudioCodecs.IsServed(codec))
         {
-            return Problems.Invalid(new FieldError("codec", "Must be pass, opus, flac or aac."));
+            return Problems.Invalid(new FieldError("codec", $"Must be {LiveAudioCodecs.Named}."));
         }
 
         // The upstream query is built again from what was read here, never passed on as it came.

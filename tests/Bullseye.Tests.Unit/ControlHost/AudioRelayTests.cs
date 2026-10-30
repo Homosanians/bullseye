@@ -107,6 +107,8 @@ public sealed class AudioRelayTests
 
     [Theory]
     [InlineData("devices/gate/live/sub/audio?codec=mp3&from=0", "422")]
+    [InlineData("devices/gate/live/sub/audio?codec=flac&from=0", "422")]
+    [InlineData("devices/gate/live/sub/audio?codec=aac&from=0", "422")]
     [InlineData("devices/gate/live/sub/audio?codec=pass", "422")]
     [InlineData("devices/gate/live/sub/audio?codec=pass&from=-1", "422")]
     [InlineData("devices/gate/live/third/audio?codec=pass&from=0", "404")]

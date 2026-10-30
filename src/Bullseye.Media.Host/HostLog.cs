@@ -140,6 +140,9 @@ internal static partial class HostLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Frames} audio frame(s) of {Camera}/{Stream} were dropped before the disk in the last minute or so ({Total} in all): audio gives way first when the write queues fill or a group of pictures is dropped. The video is not affected; holes in written video are filled with silence")]
     public static partial void AudioDropped(ILogger logger, string camera, string stream, long frames, long total);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "An audio frame of {Camera}/{Stream} could not be handled and was dropped; the video is not affected. Said once per session; later faults are counted in the dropped audio frames")]
+    public static partial void AudioFrameFaulted(ILogger logger, Exception error, string camera, string stream);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "The disk is too slow for {Camera}/{Stream}: {Frames} frame(s) from {From:O} to {To:O} were dropped. It is recorded again in a new segment from the keyframe at {To:O}")]
     public static partial void DiskTooSlowEnded(ILogger logger, string camera, string stream, long frames, DateTimeOffset from, DateTimeOffset to);
 

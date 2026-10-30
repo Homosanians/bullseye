@@ -27,8 +27,11 @@ internal static partial class RecorderLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The audio of {Camera}/{Stream} ({Codec}) cannot be recorded: {Reason}. Its segments are recorded without audio")]
     public static partial void AudioNotRecordable(ILogger logger, string camera, string stream, string codec, string reason);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Writing the audio of segment {Segment} of {Camera}/{Stream} failed; the segment goes on with its video and records no more audio")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Writing the audio of segment {Segment} of {Camera}/{Stream} failed; the segment goes on with its video, and its audio track with silence to its end")]
     public static partial void AudioFailed(ILogger logger, Exception error, string camera, string stream, DateTimeOffset segment);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Writing silence into the audio of segment {Segment} of {Camera}/{Stream} failed too; the segment goes on with its video, and its audio track ends here")]
+    public static partial void AudioSilenceFailed(ILogger logger, Exception error, string camera, string stream, DateTimeOffset segment);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Dropped {Frames} audio frame(s) of {Camera}/{Stream} the recorder could not write (late, out of order, or refused by the writer); the video is not affected and the hole is filled with silence. {Suppressed} such line(s) since the last one were not logged")]
     public static partial void AudioDropped(ILogger logger, string camera, string stream, int frames, long suppressed);

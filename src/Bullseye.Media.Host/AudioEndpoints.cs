@@ -7,6 +7,7 @@ using Bullseye.Media.Mp4;
 using Bullseye.Media.Storage;
 using Bullseye.Security;
 using Microsoft.Data.Sqlite;
+using LiveAudioCodecs = Bullseye.Contracts.Media.LiveAudioCodecs;
 
 namespace Bullseye.Media.Host;
 
@@ -16,7 +17,7 @@ namespace Bullseye.Media.Host;
 /// <see cref="MediaTicket.AudioOf"/>). What is sent is <see cref="AudioSession"/>'s.
 /// <list type="bullet">
 /// <item>Before the upgrade: 404 for a route that names no stream, 401 for a ticket that is not for exactly this, 400 for
-/// a plain request, a codec that is none of <c>pass</c>, <c>opus</c>, <c>flac</c> and <c>aac</c>, or a <c>from</c> that
+/// a plain request, a codec that is not served (<see cref="LiveAudioCodecs"/>: <c>pass</c> or <c>opus</c>), or a <c>from</c> that
 /// is not a time in Unix milliseconds.</item>
 /// <item>After it: 4004 when the stream does not run, has no audio now, or has no room; 4005
 /// (<see cref="AudioSession.CloseCannotPass"/>) for a transcode that is not made (only G.711 and G.726 to <c>opus</c> are,
@@ -26,9 +27,6 @@ namespace Bullseye.Media.Host;
 /// </summary>
 public static class AudioEndpoints
 {
-    /// <summary>The codecs a listener may ask for: the camera's own, or a transcode target.</summary>
-    private static readonly string[] Codecs = ["pass", "opus", "flac", "aac"];
-
     public static void Map(IEndpointRouteBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
@@ -59,9 +57,9 @@ public static class AudioEndpoints
         }
 
         string codec = context.Request.Query["codec"].ToString();
-        if (!Codecs.Contains(codec, StringComparer.Ordinal) || !TryFrom(context.Request.Query["from"].ToString(), out DateTimeOffset from))
+        if (!LiveAudioCodecs.IsServed(codec) || !TryFrom(context.Request.Query["from"].ToString(), out DateTimeOffset from))
         {
-            await MediaEndpoints.ProblemAsync(context, StatusCodes.Status400BadRequest, "Live audio needs a codec (pass, opus, flac or aac) and a from time in Unix milliseconds.").ConfigureAwait(false);
+            await MediaEndpoints.ProblemAsync(context, StatusCodes.Status400BadRequest, $"Live audio needs a codec ({LiveAudioCodecs.Named}) and a from time in Unix milliseconds.").ConfigureAwait(false);
             return;
         }
 
@@ -91,23 +89,32 @@ public static class AudioEndpoints
         // The camera's audio as it is, or the one transcode of this stream to the codec asked for, shared by its listeners.
         IAudioPipeLease? lease = refusal is null && !passed ? transcodes!.Acquire(camera, role, pipeline!.AudioHub, format!, codec) : null;
         AudioSubscription? subscription = null;
+        bool leaseKept = false;
         try
         {
             if (refusal is null)
             {
                 subscription = passed ? pipeline!.AudioHub.Subscribe(from) : lease is null ? null : await lease.SubscribeAsync(from, context.RequestAborted).ConfigureAwait(false);
             }
+
+            leaseKept = subscription is not null;
         }
         catch (OperationCanceledException)
         {
             // The listener left while the transcode made the stream's backlog.
-            lease?.Dispose();
             return;
+        }
+        finally
+        {
+            // Whatever the subscription threw, the lease is let go unless the session below takes it.
+            if (!leaseKept)
+            {
+                lease?.Dispose();
+            }
         }
 
         if (subscription is null)
         {
-            lease?.Dispose();
             refusal ??= "no audio to start from, or every place is taken";
             HostLog.AudioNotStarted(logger, camera, stream, refusal);
             metrics?.Ended("audio", code);
