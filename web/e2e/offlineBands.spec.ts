@@ -1,0 +1,103 @@
+import type { Locator, Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+
+/*
+ * Gray offline bands on the time scroller (the mocked box): Bullseye lost power until the footage
+ * began six hours ago, and was stopped inside the gap two hours ago (both on every camera's
+ * timeline and the grid's); Yard was disconnected for an hour ten hours ago (Yard's own timeline
+ * only). A band's words show once, in its part on screen, and follow the view.
+ */
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+const scaleOf = (page: Page) => page.getByRole('slider', { name: 'Time on the scale' });
+const labelsOf = (where: Page | Locator) => where.getByTestId('offline-band-label');
+
+async function boxOf(locator: Locator) {
+  const box = await locator.boundingBox();
+  if (box === null) throw new Error('not on screen');
+  return box;
+}
+
+test('the one-camera timeline shows Stopped and Lost power bands, each with its words once', async ({
+  page,
+}) => {
+  await page.goto(`./#/live/gate?at=${String(Date.now() - 115 * MINUTE)}`);
+  await expect(page.getByTestId('track').first()).toBeVisible();
+  const stopped = labelsOf(page).filter({ hasText: 'Stopped' });
+  await expect(stopped).toHaveCount(1);
+  await expect(stopped).toBeVisible();
+  // A press on the band is the scale's: the band takes none of its own.
+  await expect(page.getByTestId('offline-band').first()).toHaveCSS('pointer-events', 'none');
+
+  await page.goto(`./#/live/gate?at=${String(Date.now() - 7 * HOUR)}`);
+  const lost = labelsOf(page).filter({ hasText: 'Lost power' });
+  await expect(lost).toHaveCount(1);
+  await expect(lost).toBeVisible();
+  // Gate was never disconnected: no band of a camera's here.
+  await expect(page.locator('[data-testid="offline-band"][data-kind="camera"]')).toHaveCount(0);
+});
+
+test('scrolling along a long band keeps its words in view, once', async ({ page }) => {
+  // Orchard keeps a day of footage from two weeks ago, so its window scrolls back past the band.
+  await page.goto(`./#/live/orchard?at=${String(Date.now() - 7 * HOUR)}`);
+  const scale = scaleOf(page);
+  const lost = labelsOf(page).filter({ hasText: 'Lost power' });
+  await expect(lost).toBeVisible();
+  const box = await boxOf(scale);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  for (const delta of [120, 120, -300, -150]) {
+    const before = await scale.getAttribute('data-top');
+    await page.mouse.wheel(0, delta);
+    await expect.poll(() => scale.getAttribute('data-top')).not.toBe(before);
+    // Once the glide has settled (the window holds still between two reads).
+    let last = await scale.getAttribute('data-top');
+    await expect
+      .poll(async () => {
+        const now = await scale.getAttribute('data-top');
+        const still = now === last;
+        last = now;
+        return still;
+      })
+      .toBe(true);
+    await expect(lost).toHaveCount(1);
+    // The words and their band, read in one frame.
+    const [words, band] = await lost.evaluate((element) =>
+      [element, element.parentElement].map((one) => {
+        const rect = (one as HTMLElement).getBoundingClientRect();
+        return { top: rect.top, bottom: rect.bottom };
+      }),
+    );
+    if (words === undefined || band === undefined) throw new Error('no band');
+    expect(words.top).toBeGreaterThanOrEqual(Math.max(box.y, band.top) - 1);
+    expect(words.bottom).toBeLessThanOrEqual(Math.min(box.y + box.height, band.bottom) + 1);
+  }
+});
+
+test('a camera disconnect shows on its own camera only', async ({ page }) => {
+  const at = Date.now() - 9.5 * HOUR;
+  await page.goto(`./#/live/yard?at=${String(at)}`);
+  await expect(labelsOf(page).filter({ hasText: 'Camera disconnected' })).toBeVisible();
+  await page.goto(`./#/live/gate?at=${String(at)}`);
+  await expect(scaleOf(page)).toBeVisible();
+  // Nothing to wait for that would show: give the bands' ask (300 ms after the view rests) its time.
+  await page.waitForTimeout(1000);
+  await expect(labelsOf(page).filter({ hasText: 'Camera disconnected' })).toHaveCount(0);
+});
+
+test('the grid timeline shows the box-wide bands only', async ({ page }) => {
+  await page.goto(`./#/live?at=${String(Date.now() - 115 * MINUTE)}`);
+  const grid = page.getByTestId('grid-scroller');
+  await expect(labelsOf(grid).filter({ hasText: 'Stopped' })).toBeVisible();
+  await expect(grid.locator('[data-testid="offline-band"][data-kind="bullseye"]')).not.toHaveCount(
+    0,
+  );
+
+  // Yard's disconnect is Yard's: the grid of several cameras has none.
+  await page.goto(`./#/live?at=${String(Date.now() - 9.5 * HOUR)}`);
+  await expect(grid.getByRole('slider', { name: 'Time on the scale' })).toBeVisible();
+  await page.waitForTimeout(1000);
+  await expect(grid.locator('[data-testid="offline-band"][data-kind="camera"]')).toHaveCount(0);
+  await expect(labelsOf(grid).filter({ hasText: 'Camera disconnected' })).toHaveCount(0);
+});

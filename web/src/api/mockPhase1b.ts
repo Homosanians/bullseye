@@ -413,6 +413,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     startOffset: number,
     durationMs: number | null,
     message: string,
+    reason?: string,
   ) => {
     events.push({
       id: next('event'),
@@ -423,6 +424,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       start: at(startOffset),
       end: durationMs === null ? null : at(startOffset + durationMs),
       message,
+      ...(reason === undefined ? {} : { reason }),
     });
   };
   addEvent(
@@ -529,6 +531,38 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   addEvent('onvif_profile_t', 'tamper', 'gate', 'warning', -45 * MINUTE_MS, null, 'Gate: tamper');
   addEvent('onvif_profile_m', 'person', 'gate', 'info', -20 * MINUTE_MS, 8000, 'Gate: person');
   addEvent('onvif_profile_t', 'motion', 'gate', 'info', -10 * MINUTE_MS, 14_000, 'Gate: motion');
+  // Bullseye's outages (everyone sees them) and a disconnect of Yard, where the footage is not:
+  // the power was lost until the footage begins six hours ago, it was stopped inside the gap two
+  // hours ago, and Yard was away for an hour before both. The timeline draws them as gray bands.
+  addEvent(
+    'system',
+    'bullseye_offline',
+    null,
+    'error',
+    -(7 * HOUR_MS + 50 * MINUTE_MS),
+    HOUR_MS + 50 * MINUTE_MS,
+    'Bullseye was down: the power was lost.',
+    'lost_power',
+  );
+  addEvent(
+    'system',
+    'bullseye_offline',
+    null,
+    'error',
+    -118 * MINUTE_MS,
+    6 * MINUTE_MS,
+    'Bullseye was down: it was stopped.',
+    'stopped',
+  );
+  addEvent(
+    'system',
+    'camera_offline',
+    'yard',
+    'error',
+    -10 * HOUR_MS,
+    HOUR_MS,
+    'Yard was offline for an hour.',
+  );
   // Newest first, whatever order they were made in.
   events.sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
 

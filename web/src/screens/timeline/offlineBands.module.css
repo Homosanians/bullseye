@@ -1,0 +1,58 @@
+/*
+ * A stretch when Bullseye or the camera was offline: a gray band across the scale, quieter than
+ * the footage, under the labels, the track and the marks (drawn first in the scale, with no
+ * z-index), and never in the way of a press. Its words lie once in its part on screen, at the
+ * track's side (where the band has no footage and no marks), placed by `labelTop`.
+ */
+.band {
+  position: absolute;
+  right: 0;
+  left: 0;
+  background: var(--color-surface-offline);
+  pointer-events: none;
+}
+
+.label {
+  position: absolute;
+  right: var(--space-1);
+  max-width: calc(100% - var(--space-2));
+  overflow: hidden;
+  padding: 0 var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+/* Shorter than its words: a thin row, its words level with its middle. */
+.band[data-row] .label {
+  top: 50%;
+  border-radius: var(--radius-round);
+  background: var(--color-surface-offline);
+  transform: translateY(-50%);
+}
+
+/* On its side the band runs across the scale's height, and its words lie at the events lane. */
+.band[data-horizontal] {
+  top: 0;
+  bottom: 0;
+  left: auto;
+}
+
+.band[data-horizontal] .label {
+  right: auto;
+  bottom: 0;
+  max-width: none;
+}
+
+.band[data-horizontal]:not([data-row]) .label {
+  max-width: 100%;
+}
+
+.band[data-horizontal][data-row] .label {
+  top: auto;
+  right: 0;
+  transform: none;
+}

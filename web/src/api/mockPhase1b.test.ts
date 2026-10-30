@@ -163,13 +163,20 @@ test('the events are the system ones and the front gate ones, newest first', asy
 
   expect(events.filter((event) => event.source === 'system').map((event) => event.kind)).toEqual([
     'camera_offline',
+    'bullseye_offline',
     'recorder_unreachable',
     'storage_problem',
+    'bullseye_offline',
+    'camera_offline',
     'camera_offline',
     'storage_problem',
     'storage_problem',
     'camera_offline',
   ]);
+  // Why Bullseye was down, for its outages only.
+  expect(
+    events.filter((event) => event.kind === 'bullseye_offline').map((event) => event.reason),
+  ).toEqual(['stopped', 'lost_power']);
   expect(
     events.filter((event) => event.kind === 'camera_offline' && event.end === null),
   ).toHaveLength(1);
@@ -219,10 +226,12 @@ test('a live-only user sees only the events of the cameras in their scope', asyn
   const events = await client.listEvents({});
   const kinds = await client.listEventKinds();
 
-  // The one event without a camera that everyone sees is `system.recorder_unreachable`.
+  // The events without a camera that everyone sees are `system.recorder_unreachable` and Bullseye's outages.
   expect(new Set(events.map((event) => event.cameraId))).toEqual(new Set(['gate', null]));
   expect(events.filter((event) => event.cameraId === null).map((event) => event.kind)).toEqual([
+    'bullseye_offline',
     'recorder_unreachable',
+    'bullseye_offline',
   ]);
   // Each with its class: a camera's status reports are not alarms, and the server's own are status.
   expect(kinds).toEqual([
@@ -252,6 +261,7 @@ test('a live-only user sees only the events of the cameras in their scope', asyn
       kind: 'vendor.RuleEngine/MyRuleDetector/ObjectLeftBehindNearTheSouthLoadingBayGate',
       class: 'alarm',
     },
+    { source: 'system', kind: 'bullseye_offline', class: 'status' },
     { source: 'system', kind: 'recorder_unreachable', class: 'status' },
   ]);
 });

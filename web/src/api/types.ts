@@ -1390,6 +1390,8 @@ export interface BoxEventModel {
   message: string;
   /** `cap` when the box ended the event because it had been open for `events.max_duration`; absent when its camera ended it. */
   ended?: string;
+  /** Why Bullseye was down, for a `system`/`bullseye_offline` event: `stopped`, `updated`, `lost_power` or `stopped_unexpectedly`; absent otherwise. */
+  reason?: string;
 }
 /** `limit` is 1 to 500 (100 by default); `before` is an event id to page from. */
 export interface EventQuery {

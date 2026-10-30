@@ -103,6 +103,8 @@ import { EventStrip, STRIP_THUMB_PX } from './timeline/EventStrip';
 import pictureStyles from './timeline/eventPictures.module.css';
 import { usePreRoll } from './timeline/usePreRoll';
 import { useGridEventMarks } from './timeline/useGridEventMarks';
+import { useOfflineBands } from './timeline/useOfflineBands';
+import { OfflineBands } from './timeline/OfflineBands';
 import { StageMenuSlotContext } from './timeline/stageMenuSlot';
 import { ZoomSlider } from './timeline/ZoomSlider';
 import { useDismiss } from './useDismiss';
@@ -1115,6 +1117,13 @@ export function TimeScroller({
   const marksOn = singleMarks || gridMarksOn;
   const markFilter = useMarkFilter();
   const single = useEventMarks(deviceId, singleMarks, view.topMs - span, view.topMs);
+  // Where Bullseye was down (every timeline) or this camera was disconnected (its own only); the
+  // grid's scale is several cameras', so it has Bullseye's outages only.
+  const offline = useOfflineBands(
+    cameras === undefined ? deviceId : null,
+    view.topMs - span,
+    view.topMs,
+  );
   const shared = gridMarks?.shared;
   const own = useGridEventMarks(
     gridMarks?.cameraIds ?? NO_CAMERAS,
@@ -2269,6 +2278,17 @@ export function TimeScroller({
             {...(marksOn ? {} : pointerHandlers)}
             data-panning={panning ? '' : undefined}
           >
+            {/* First, so that the labels, the track, the playhead and the marks lie over the bands. */}
+            {loaded !== null && (
+              <OfflineBands
+                bands={offline}
+                footage={footageSpans}
+                view={view}
+                height={height}
+                inset={inset}
+                horizontal={horizontal}
+              />
+            )}
             {minors.map((tick) => (
               <span
                 key={tick.timeMs}

@@ -1,0 +1,252 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useApi } from '../../api/context';
+import type { BoxEventModel } from '../../api/types';
+import { useEventStream } from '../logsData';
+import { EVENT_DELAY_MS, EVENT_LOOKBACK_MS, keepNewer } from './useEventMarks';
+
+/**
+ * A stretch when Bullseye was down (`system`/`bullseye_offline`, on every camera's timeline and
+ * the grid's) or a camera was disconnected (`system`/`camera_offline`, its own timeline only),
+ * drawn as a gray band on the scale with its words once.
+ */
+export interface OfflineBand {
+  id: string;
+  startMs: number;
+  endMs: number;
+  label: string;
+  kind: 'bullseye' | 'camera';
+}
+
+/** Why Bullseye was down, in the band's words (the outage's `reason`). */
+export const OFFLINE_REASON_LABELS: Readonly<Record<string, string>> = {
+  stopped: 'Stopped',
+  updated: 'Updated',
+  lost_power: 'Lost power',
+  stopped_unexpectedly: 'Stopped unexpectedly',
+};
+/** An outage whose reason is not known (an older event, or a reason this page has no words for). */
+export const OFFLINE_UNKNOWN_LABEL = 'Bullseye offline';
+export const CAMERA_OFFLINE_LABEL = 'Camera disconnected';
+
+const LIMIT = 500;
+
+const isOutage = (event: BoxEventModel) =>
+  event.source === 'system' && event.kind === 'bullseye_offline' && event.cameraId === null;
+const isDisconnect = (event: BoxEventModel, deviceId: string | null) =>
+  deviceId !== null &&
+  event.source === 'system' &&
+  event.kind === 'camera_offline' &&
+  event.cameraId === deviceId;
+
+/** The band of an event; one still open runs to `openEndMs`. Null for an event of no band. */
+export function bandOf(
+  event: BoxEventModel,
+  deviceId: string | null,
+  openEndMs: number,
+): OfflineBand | null {
+  const outage = isOutage(event);
+  if (!outage && !isDisconnect(event, deviceId)) return null;
+  const startMs = Date.parse(event.start);
+  const endMs = event.end === null ? Math.max(startMs, openEndMs) : Date.parse(event.end);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return null;
+  return {
+    id: event.id,
+    startMs,
+    endMs,
+    label: outage
+      ? (OFFLINE_REASON_LABELS[event.reason ?? ''] ?? OFFLINE_UNKNOWN_LABEL)
+      : CAMERA_OFFLINE_LABEL,
+    kind: outage ? 'bullseye' : 'camera',
+  };
+}
+
+/**
+ * The bands with the footage inside them cut out: where there is footage the box was not down for
+ * it. A band cut in parts keeps its words on its largest part only (the others have none), so that
+ * they are drawn once; the parts' ids are the band's with `#1`, `#2` and so on after it.
+ */
+export function clipBands(
+  bands: OfflineBand[],
+  footage: { startMs: number; endMs: number }[],
+): OfflineBand[] {
+  const sorted = [...footage].sort((a, b) => a.startMs - b.startMs);
+  const out: OfflineBand[] = [];
+  for (const band of bands) {
+    const parts: { startMs: number; endMs: number }[] = [];
+    let from = band.startMs;
+    for (const span of sorted) {
+      if (span.endMs <= from || span.startMs >= band.endMs) continue;
+      if (span.startMs > from) parts.push({ startMs: from, endMs: span.startMs });
+      from = Math.max(from, span.endMs);
+      if (from >= band.endMs) break;
+    }
+    if (from < band.endMs) parts.push({ startMs: from, endMs: band.endMs });
+    if (parts.length === 1 && parts[0]?.startMs === band.startMs && parts[0].endMs === band.endMs) {
+      out.push(band);
+      continue;
+    }
+    let largest = 0;
+    parts.forEach((part, index) => {
+      const best = parts[largest];
+      if (best !== undefined && part.endMs - part.startMs > best.endMs - best.startMs) {
+        largest = index;
+      }
+    });
+    parts.forEach((part, index) => {
+      out.push({
+        ...band,
+        id: `${band.id}#${String(index + 1)}`,
+        startMs: part.startMs,
+        endMs: part.endMs,
+        label: index === largest ? band.label : '',
+      });
+    });
+  }
+  return out;
+}
+
+/**
+ * Where a band's words go along the scale (pixels from its now end): at the start of the band's
+ * visible part, and never past its far end (less the words' own length), so that they stay in
+ * the part on screen as the view moves. A band shorter than its words has them at its start.
+ */
+export function labelTop(
+  bandTopPx: number,
+  bandBottomPx: number,
+  viewTopPx: number,
+  viewBottomPx: number,
+  labelPx: number,
+): number {
+  const visibleTop = Math.min(Math.max(bandTopPx, viewTopPx), viewBottomPx);
+  return Math.max(bandTopPx, Math.min(visibleTop, bandBottomPx - labelPx));
+}
+
+interface Asked {
+  deviceId: string | null;
+  fromMs: number;
+  toMs: number;
+}
+
+const covers = (asked: Asked | null, deviceId: string | null, fromMs: number, toMs: number) =>
+  asked !== null && asked.deviceId === deviceId && asked.fromMs <= fromMs && asked.toMs >= toMs;
+
+/**
+ * The offline bands for the time the scale shows: Bullseye's outages, and with a camera that
+ * camera's disconnects (`deviceId` null: the outages only, as on the grid). They are asked for as
+ * the event marks are (once the view has rested, a span either side, from `EVENT_LOOKBACK_MS`
+ * earlier), and the events socket brings new and ended ones. An open one runs to `toMs`.
+ */
+export function useOfflineBands(
+  deviceId: string | null,
+  fromMs: number,
+  toMs: number,
+): OfflineBand[] {
+  const api = useApi();
+  const [held, setHeld] = useState<{
+    deviceId: string | null;
+    events: ReadonlyMap<string, BoxEventModel>;
+  }>({ deviceId, events: new Map() });
+  const asked = useRef<Asked | null>(null);
+  const view = useRef({ fromMs, toMs });
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Which ask is the latest: an answer of an earlier one is ignored. */
+  const ticket = useRef(0);
+  const [attempt, setAttempt] = useState(0);
+
+  if (held.deviceId !== deviceId) setHeld({ deviceId, events: new Map() });
+
+  useEffect(() => {
+    view.current = { fromMs, toMs };
+  });
+
+  const run = useCallback(() => {
+    const { fromMs: from, toMs: to } = view.current;
+    if (covers(asked.current, deviceId, from, to)) return;
+    const span = Math.max(1, to - from);
+    const range: Asked = { deviceId, fromMs: from - span, toMs: to + span };
+    asked.current = range;
+    const mine = ++ticket.current;
+    const stretch = {
+      from: new Date(range.fromMs - EVENT_LOOKBACK_MS).toISOString(),
+      to: new Date(range.toMs).toISOString(),
+      limit: LIMIT,
+    };
+    void Promise.all([
+      api.listEvents({ source: 'system', kind: 'bullseye_offline', ...stretch }),
+      deviceId === null
+        ? Promise.resolve([])
+        : api.listEvents({
+            source: 'system',
+            kind: 'camera_offline',
+            camera: deviceId,
+            ...stretch,
+          }),
+    ]).then(
+      ([outages, disconnects]) => {
+        if (mine !== ticket.current) return;
+        setHeld((last) => {
+          if (last.deviceId !== deviceId) return last;
+          const next = new Map<string, BoxEventModel>();
+          for (const event of [...outages, ...disconnects]) {
+            if (isOutage(event) || isDisconnect(event, deviceId)) {
+              next.set(event.id, keepNewer(last.events.get(event.id), event));
+            }
+          }
+          return { deviceId, events: next };
+        });
+      },
+      () => {
+        // Asked again with the next change of the view.
+        if (mine === ticket.current) asked.current = null;
+      },
+    );
+  }, [api, deviceId]);
+
+  useEffect(() => {
+    if (timer.current !== null) return;
+    if (covers(asked.current, deviceId, fromMs, toMs)) return;
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      run();
+    }, EVENT_DELAY_MS);
+  }, [deviceId, fromMs, toMs, run, attempt]);
+
+  // Another camera: what was asked for and what is waiting is dropped.
+  useEffect(
+    () => () => {
+      if (timer.current !== null) clearTimeout(timer.current);
+      timer.current = null;
+      asked.current = null;
+      ticket.current += 1;
+    },
+    [deviceId],
+  );
+
+  const onEvent = useCallback(
+    (event: BoxEventModel) => {
+      if (!isOutage(event) && !isDisconnect(event, deviceId)) return;
+      setHeld((last) => {
+        if (last.deviceId !== deviceId) return last;
+        const next = new Map(last.events);
+        next.set(event.id, event);
+        return { deviceId, events: next };
+      });
+    },
+    [deviceId],
+  );
+  const onResync = useCallback(() => {
+    asked.current = null;
+    setAttempt((count) => count + 1);
+  }, []);
+  useEventStream(true, api.eventsSocketUrl(), onEvent, onResync);
+
+  return useMemo(() => {
+    if (held.deviceId !== deviceId) return [];
+    const bands: OfflineBand[] = [];
+    for (const event of held.events.values()) {
+      const band = bandOf(event, deviceId, toMs);
+      if (band !== null) bands.push(band);
+    }
+    return bands.sort((a, b) => b.startMs - a.startMs);
+  }, [held, deviceId, toMs]);
+}
