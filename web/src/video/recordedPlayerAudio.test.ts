@@ -324,7 +324,9 @@ test('a non pass view is followed by after and never by a byte range', async () 
   expect(box.made[0]?.buffer.ranges.at(-1)?.[1]).toBe(80);
 });
 
-test('a pass view of a growing file is followed by range, as the file itself is', async () => {
+test('a sound run always follows a growing file by after, whatever its format is called', async () => {
+  // `recordedFormatFor` never gives `pass` any more; were a run to carry it, it still pages by
+  // `after`: the both-tracks view has no Range.
   vi.setSystemTime(T0 + 75 * SECOND);
   const head = bothTracks(12);
   const tail = bothTracks(20, 2, 12, false);
@@ -332,9 +334,9 @@ test('a pass view of a growing file is followed by range, as the file itself is'
   const footage = [segment(0, 60, false, AAC), open];
   const box = setup(
     footage,
-    (start, _url, init) => {
+    (start, url) => {
       if (start === T0) return bothTracks(60);
-      return (init.from ?? 0) === 0 ? head : tail;
+      return url.includes('after=') ? tail : head;
     },
     { audio: { audio: 'pass', mime: 'audio/mp4; codecs="mp4a.40.2"' } },
   );
@@ -348,7 +350,7 @@ test('a pass view of a growing file is followed by range, as the file itself is'
   expect(box.fetched).toEqual([
     { url: '0?tracks=all&audio=pass', from: undefined },
     { url: '60?tracks=all&audio=pass', from: undefined },
-    { url: '60?tracks=all&audio=pass', from: head.byteLength },
+    { url: '60?tracks=all&audio=pass&after=12', from: undefined },
   ]);
 });
 

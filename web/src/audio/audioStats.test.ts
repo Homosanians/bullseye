@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import type { CameraAudio } from '../api/types';
-import { liveSoundReading, recordedSoundReading } from './audioStats';
+import { formatName, liveSoundReading, recordedSoundReading, soundWords } from './audioStats';
+import { FELL_BEHIND, NO_AUDIO_RECORDED, UNAVAILABLE_IN_BROWSER } from './useTileAudio';
 import { audioInitFormat } from './liveAudio';
 
 const camera = (codec: string, sampleRate: number, channels: number): CameraAudio => ({
@@ -63,4 +64,16 @@ test('live transcoded sound takes its channels from the socket init, not the cam
     format: 'Opus 48 kHz mono',
     how: 'transcoded from G.711 A-law',
   });
+});
+
+test('the overlay flags a codec the box does not know', () => {
+  expect(formatName('unsupported:G729', 8000, 1)).toBe('unsupported (G729) 8 kHz mono');
+  expect(formatName('PCMA', 8000, 1)).toBe('G.711 A-law 8 kHz mono');
+});
+
+test('the overlay says an unavailable sound in the speaker’s own words', () => {
+  for (const reason of [FELL_BEHIND, NO_AUDIO_RECORDED, UNAVAILABLE_IN_BROWSER]) {
+    expect(soundWords({ sound: 'unavailable', reason })).toBe(reason);
+  }
+  expect(soundWords({ sound: 'unavailable', reason: null })).toBe(UNAVAILABLE_IN_BROWSER);
 });

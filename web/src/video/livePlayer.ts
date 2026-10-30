@@ -417,26 +417,31 @@ export class LivePlayer {
    * the stream on screen, or of the one being switched to, handed over to as a quality change is
    * (D6): the picture on screen plays on until the new pair is lined up with it. A hand-over that
    * fails says so by `onSwitchFailed` with that stream's address, and the picture stays as it was.
+   *
+   * True when it began such a hand-over; false when none is under way for it (nothing on screen,
+   * the same sound, or a lead-in, whose hand-over to the stream asked for carries the sound), and
+   * then a failed switch is not the sound's.
    */
-  setAudio(audio: LiveAudio | null): void {
+  setAudio(audio: LiveAudio | null): boolean {
     this.options.audio = audio ?? undefined;
-    if (this.shown === null) return;
+    if (this.shown === null) return false;
     if (this.current === null) {
       // Nothing on screen yet: start over with the sound as it is now.
       this.start();
-      return;
+      return false;
     }
     // A stream prepared and not asked for is let go: it was made with the sound as it was, and
     // the new pair takes the element behind (`begin` drops it).
     const target = this.incoming !== null && this.committed ? this.incoming : this.shown;
     // Compared by value: a tile may build the setting anew at every render.
     if (target.audio?.url === audio?.url && target.audio?.expectedCodec === audio?.expectedCodec) {
-      return;
+      return false;
     }
     // A lead-in hands over to the stream asked for, which is made with the sound as set now.
-    if (this.leadingTo !== null) return;
+    if (this.leadingTo !== null) return false;
     const codec = target.url === this.options.url ? (this.options.codec ?? null) : null;
     this.begin(target.url, codec, true);
+    return true;
   }
 
   /** A stream to connect to; `ask`: with the camera asked for a keyframe (`KEYFRAME_QUERY`). */

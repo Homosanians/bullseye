@@ -411,7 +411,13 @@ export function usePlayback({
             heardSound === null
               ? undefined
               : (failure) => {
-                  if (player.current?.player === created) heardSound.onFailed(failure);
+                  if (player.current?.player !== created) return;
+                  // The player owns the restart: it plays on muted by itself (`soundRefused`).
+                  // It is now this run's player without sound, so the `setSound(null)` the
+                  // failure brings changes nothing and builds no second player.
+                  sound.current = null;
+                  player.current.sound = null;
+                  heardSound.onFailed(failure);
                 },
           fetchBytes,
           onFetched: (startMs, fetchMs) => {

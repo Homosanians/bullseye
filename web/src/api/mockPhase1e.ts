@@ -7,7 +7,7 @@
  * - `gate` has AAC at 16 kHz on both streams;
  * - `yard` has PCMA at 8 kHz, with AAC offered (so the encoder recommends AAC);
  * - `dune` has no audio input, and neither has any camera not named here;
- * - `porch` has G.726 (`recordable: false`);
+ * - `porch` has G.726, recorded as on the server (only an `unsupported:<x>` codec is not);
  * - `orchard` has PCMA on its main stream, offers AAC and keeps PCMA whatever is asked (a refused
  *   switch), and its sub stream is off with audio that can be turned on;
  * - `gantry` has an input and both streams off, and does not let ONVIF turn audio on;
@@ -16,7 +16,7 @@
  * - talk: `gate` by its ONVIF backchannel, `yard` by its maker's audio API, `dune` and `porch`
  *   not supported, and null (never checked) for any other camera.
  *
- * `transcodeTarget` is null everywhere (Task 8 sets it).
+ * `transcodeTarget` is 'opus' everywhere, as the server's (`AudioEncoderApi.TranscodeTarget`).
  * Refusals: an unknown camera is a 404; a camera the user may not watch (the audio facts) or tune
  * (the refresh and the encoder) is a 403.
  */
@@ -201,7 +201,8 @@ export function createMockPhase1e(env: Phase1eEnv): {
       codec,
       sampleRate: (current.sampleRateKhz ?? 0) * 1000,
       channels: 1,
-      recordable: codec !== 'G726',
+      // As the server: every codec it knows is recorded; only an unknown one is not.
+      recordable: codec === null || !codec.startsWith('unsupported:'),
     };
   };
 
@@ -212,7 +213,8 @@ export function createMockPhase1e(env: Phase1eEnv): {
       hasInput: streams.some((stream) => stream.state !== 'none'),
       streams,
       readAt: heldOf(cameraId, 'main').readAt,
-      transcodeTarget: null,
+      // As the server, always (`AudioEncoderApi.TranscodeTarget`).
+      transcodeTarget: 'opus',
       talk: TALK[cameraId] ?? null,
     };
   };

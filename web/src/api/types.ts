@@ -1025,7 +1025,7 @@ export interface StreamAudio {
   codec: string | null;
   sampleRate: number | null;
   channels: number | null;
-  /** False for G.726 (D4). */
+  /** False only for a codec the box does not know (`unsupported:<x>`): every other one is recorded, G.726 included. */
   recordable: boolean;
 }
 
@@ -1054,7 +1054,7 @@ export interface CameraAudio {
   hasInput: boolean;
   streams: StreamAudio[];
   readAt: string | null;
-  /** The box's MSE codec string for G.711 and G.726 ('opus', 'flac' or 'mp4a.40.2'); null until Task 8. */
+  /** The box's MSE codec string for G.711 and G.726 ('opus', 'flac' or 'mp4a.40.2'): 'opus' on today's server; null from a box that transcodes none. */
   transcodeTarget: string | null;
   /** Whether and how the camera can be talked through; null until the camera has been checked. */
   talk: TalkFacts | null;

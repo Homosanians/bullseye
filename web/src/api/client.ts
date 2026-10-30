@@ -343,8 +343,6 @@ export interface ApiClient {
 
   /** What a camera's streams carry as audio (`ViewLive`). */
   getCameraAudio(deviceId: string): Promise<CameraAudio>;
-  /** Reads the camera's audio again (`EditCamera`). */
-  refreshCameraAudio(deviceId: string): Promise<CameraAudio>;
   /** What a stream's audio encoder holds and offers, over ONVIF (`TuneStream`). */
   getAudioEncoder(deviceId: string, role: StreamRole): Promise<AudioEncoder>;
   /** Sets the audio encoder and reads it back; only the members that change are sent. */
@@ -365,8 +363,8 @@ export interface ApiClient {
   talkUrl(deviceId: string): string;
   /**
    * D19: with no view, the address of today's recording (video only). `{ tracks: 'all', audio }` is the
-   * both-tracks view: `audio` is `pass` or `<codec>@<rate>/<channels>`, and `after` (the last
-   * fragment received) is carried only when given.
+   * both-tracks view: `audio` is `<codec>@<rate>/<channels>`, and `after` (the last fragment
+   * received) is carried only when given. The view has no Range: a growing file is followed by `after`.
    */
   recordingUrl(
     deviceId: string,
@@ -1029,9 +1027,6 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     getCameraAudio(deviceId) {
       return call('GET devices/{id}/audio', deviceId, undefined);
-    },
-    refreshCameraAudio(deviceId) {
-      return call('POST devices/{id}/audio/refresh', deviceId, undefined);
     },
     getAudioEncoder(deviceId, role) {
       return call(

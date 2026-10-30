@@ -27,7 +27,7 @@ test('the mock gives gate aac on both streams and dune no audio', async () => {
     ['AAC', 16_000],
     ['AAC', 16_000],
   ]);
-  expect(gate.transcodeTarget).toBeNull();
+  expect(gate.transcodeTarget).toBe('opus');
   expect(gate.talk).toEqual({
     supported: true,
     how: 'onvif_backchannel',
@@ -41,12 +41,12 @@ test('the mock gives gate aac on both streams and dune no audio', async () => {
   expect(dune.talk).toEqual({ supported: false });
 });
 
-test('the mock gives yard pcma at 8 khz and porch g726 that is not recordable', async () => {
+test('the mock gives yard pcma at 8 khz and porch g726 that is recordable, as on the server', async () => {
   const { client } = box();
   const yard = await client.getCameraAudio('yard');
   expect(yard.streams[0]).toMatchObject({ codec: 'PCMA', sampleRate: 8000, recordable: true });
   const porch = await client.getCameraAudio('porch');
-  expect(porch.streams[0]).toMatchObject({ codec: 'G726', recordable: false });
+  expect(porch.streams[0]).toMatchObject({ codec: 'G726', recordable: true });
 });
 
 test('the mock recommends aac for yard and not for gate', async () => {
@@ -80,11 +80,13 @@ test('an unknown camera is a 404 and a camera with no input refuses an encoder c
 });
 
 test('a live-only user sees the audio of gate but may not tune it', async () => {
-  const { client } = box({ as: 'live' });
+  const { client, plane } = box({ as: 'live' });
   expect((await client.getCameraAudio('gate')).hasInput).toBe(true);
   const refused = await problemOf(client.getAudioEncoder('gate', 'main'));
   expect(refused.problem.type).toBe(PROBLEM_FORBIDDEN);
-  expect((await problemOf(client.refreshCameraAudio('gate'))).problem.type).toBe(PROBLEM_FORBIDDEN);
+  // The server's refresh, which no screen calls: the mock refuses it as the server would.
+  const refresh = await plane.fetch('/api/v1/devices/gate/audio/refresh', { method: 'POST' });
+  expect(refresh.status).toBe(403);
 });
 
 test('half the segments of gate have audio and no other camera has any', async () => {

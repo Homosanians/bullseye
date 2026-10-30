@@ -153,7 +153,7 @@ export interface ByteStream {
 
 /**
  * The view of a segment that carries its sound (D19): both tracks, the audio in one format for
- * the whole run. `after`, for a view other than `pass`: only the fragments after that many.
+ * the whole run. `after`: only the fragments after that many (the view has no Range).
  */
 export interface RecordingView {
   tracks: 'all';
@@ -176,10 +176,10 @@ export interface RecordedPlayerOptions {
   url: (segment: RecordedSegment, view?: RecordingView) => string;
   /**
    * The sound of the run, in the one format asked of every segment (`recordedFormatFor`): `audio`
-   * is the view's `audio=` (`pass`, or `aac@16000/1`), `mime` the audio's own MSE type. With it,
-   * every file is fetched through the both-tracks view into one SourceBuffer that names both
-   * codecs; `pass` follows a growing file by Range as the video does, any other format by
-   * `after`. Without it, the requests are exactly those of a player without sound.
+   * is the view's `audio=` (`aac@16000/1`), `mime` the audio's own MSE type. With it, every file
+   * is fetched through the both-tracks view into one SourceBuffer that names both codecs, and a
+   * growing file is followed by `after`. Without it, the requests are exactly those of a player
+   * without sound.
    */
   audio?: { audio: string; mime: string };
   /**
@@ -478,10 +478,9 @@ export class RecordedPlayer {
     return this.muted ? undefined : this.options.audio;
   }
 
-  /** The run's view has no Range (D19): a growing file is followed by `after`. */
+  /** A sound run's view has no Range (D19): a growing file is followed by `after`. */
   private byAfter(): boolean {
-    const sound = this.sound;
-    return sound !== undefined && sound.audio !== 'pass';
+    return this.sound !== undefined;
   }
 
   /** The wall-clock time on screen, or null when nothing plays. */
@@ -1041,8 +1040,8 @@ export class RecordedPlayer {
 
     const asked = typeof performance === 'undefined' ? Date.now() : performance.now();
     const sound = this.sound;
-    // A view other than `pass` has no Range: the rest of a growing file is the fragments after
-    // those had.
+    // A sound run's view has no Range: the rest of a growing file is the fragments after those
+    // had. The plain view of a run without sound follows it by Range.
     const byAfter = this.byAfter();
     const url =
       sound === undefined

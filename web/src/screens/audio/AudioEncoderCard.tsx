@@ -11,6 +11,7 @@ import type {
   StreamRole,
 } from '../../api/types';
 import { AUDIO_ENCODINGS } from '../../api/types';
+import { audioCodecWords } from '../../audio/audioWords';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { InfoTip } from '../../components/InfoTip';
@@ -20,7 +21,6 @@ import { Status } from '../../components/Status';
 import { ErrorAlert } from '../ErrorAlert';
 import { describeError } from '../errors';
 import { ENCODER_READ_FOR_MS } from '../encoderReading';
-import { audioCodecWords } from './CameraAudioCard';
 import styles from './AudioEncoderCard.module.css';
 
 export const AAC_RECOMMENDED =
