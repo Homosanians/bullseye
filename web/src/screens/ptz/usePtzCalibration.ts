@@ -80,6 +80,15 @@ export const CalibrationTimingContext = createContext<CalibrationTiming>({
   limitMs: CATCH_UP_LIMIT_MS,
 });
 /**
+ * Whether the guide offers the automatic measurement (the choice, "Try automatic again", "Refine automatically"). Off: the owner,
+ * 2026-10-30, after it could not measure the Dahua ("Lets make it manual then. Maybe later again will make automatic again"): the
+ * pan peak stayed faint (scores 4 to 5 under the gate of 9) and the tilt's middle patch matched weakly. The code and its tests stay,
+ * behind this switch; tests turn it on.
+ */
+export const CalibrationMethodsContext = createContext<{ automatic: boolean }>({
+  automatic: false,
+});
+/**
  * The share of the usual turn the automatic measurement asks for: about 12% of the picture rather than a quarter, so that a share
  * stored far too large still moves the picture less than `MAX_SHIFT`, short of where the correlation wraps round.
  */
@@ -396,6 +405,7 @@ export function usePtzCalibration(
 ): PtzCalibration {
   const api = useApi();
   const timing = useContext(CalibrationTimingContext);
+  const { automatic } = useContext(CalibrationMethodsContext);
   /** The camera the guide is open for; null when it is shut. Set in render when a request comes, so the guide holds from that render on. */
   const [openFor, setOpenFor] = useState<string | null>(null);
   const [phase, setPhase] = useState<CalibrationPhase>({ kind: 'choose' });
@@ -1053,6 +1063,12 @@ export function usePtzCalibration(
           return;
         }
         if (session.current !== open) return;
+        if (method.current === 'hand' && !automatic) {
+          // Manual only (the automatic measurement is switched off): the clicks' share is kept, as a Skip would.
+          setMessage(null);
+          measured(axis, share);
+          return;
+        }
         if (method.current === 'hand') {
           // By hand the fine measurement is offered, not run: the person may skip it.
           offered.current = turned;
@@ -1063,7 +1079,7 @@ export function usePtzCalibration(
         await refine(open, axis, mine, share, turned ?? 'unreadable');
       });
     },
-    [api, failed, refine, run],
+    [api, automatic, failed, measured, refine, run],
   );
 
   /** By hand: the fine measurement from the picture, as after a measurement by hand in the automatic method. */
@@ -1096,6 +1112,12 @@ export function usePtzCalibration(
     setPending(true);
     setStarts((count) => count + 1);
   }, []);
+
+  // Manual only: the choice is not shown; the guide goes straight to By hand when it opens and again after Calibrate again (once
+  // the end it waits for has answered, so the camera is back at the start).
+  useEffect(() => {
+    if (!automatic && openFor !== null && phase.kind === 'choose' && !pending) choose('hand');
+  }, [automatic, openFor, phase.kind, pending, choose]);
 
   /**
    * From the result: the session ends (the camera goes back to the start) and the guide shows the choice again, its buttons

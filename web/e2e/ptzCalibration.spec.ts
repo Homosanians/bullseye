@@ -3,8 +3,8 @@ import { expect, test } from './fixtures';
 
 /*
  * The click-to-move calibration, in a real browser on the mocked box: from the camera's PTZ settings to its large picture in Live,
- * the choice of method (By hand here: the mocked box has no picture to measure from), each turn measured by two clicks on one
- * thing with the fine measurement skipped, the result, and Calibrate again. The mocked Yard's widest picture spans 41% of its pan
+ * the clicks (manual only for now: ), each turn measured by two clicks on one
+ * thing, the result, and Calibrate again. The mocked Yard's widest picture spans 41% of its pan
  * range and 27% of its tilt range; never calibrated, the box turns it by the built-in shares (0.25 and 0.15), so a thing marked at
  * the middle lands at these points (a point at the middle counts as the right half and the lower one, so pan turns right and tilt
  * down). Calibrated, it turns by the stored shares, so the second run's points lie a quarter of the
@@ -46,7 +46,7 @@ async function axisByHand(
   await guide.getByRole('button', { name: /^Turn the camera (right|down)$/ }).click();
   await expect(guide).toContainText('Click the same thing again.');
   await clickAt(picture, landing);
-  await guide.getByRole('button', { name: 'Skip' }).click();
+  // Manual only: no offer to refine automatically, so nothing to skip.
 }
 
 const callsOf = (log: string[]) =>
@@ -64,13 +64,12 @@ test('Calibrate click to move, from the camera’s PTZ settings to the result in
   await camera.getByRole('button', { name: 'Calibrate click to move…' }).click();
 
   const guide = page.getByRole('complementary', { name: 'Calibrate click to move' });
-  await expect(guide).toContainText('How should the turns be measured?');
+  // Manual only: no choice of method; the guide opens on the clicks.
   await expect(page).toHaveURL(/#\/live\/yard$/);
-  // Nothing is sent until a method is chosen.
-  expect(callsOf(await sent(page))).toEqual([]);
+  // The session starts on open, as By hand did.
+  await expect.poll(async () => callsOf(await sent(page))).toEqual(['POST calibration/start']);
   const picture = page.getByRole('group', { name: /^Picture of Yard/ });
 
-  await guide.getByRole('button', { name: 'By hand' }).click();
   await axisByHand(page, guide, picture, PAN_LANDING);
   await expect(guide).toContainText('2 of 2: up and down');
   await axisByHand(page, guide, picture, TILT_LANDING);
@@ -78,10 +77,9 @@ test('Calibrate click to move, from the camera’s PTZ settings to the result in
     'The picture spans 41% of the pan range and 27% of the tilt range.',
   );
 
-  // Calibrate again: the camera goes back, the choice comes again in the same guide, and a second run stores again.
+  // Calibrate again: the camera goes back, the clicks start again in the same guide, and a second run stores again.
   await guide.getByRole('button', { name: 'Calibrate again' }).click();
-  await expect(guide).toContainText('How should the turns be measured?');
-  await guide.getByRole('button', { name: 'By hand' }).click();
+  // Manual only: no choice of method; the guide opens on the clicks.
   await axisByHand(page, guide, picture, PAN_LANDING_CALIBRATED);
   await expect(guide).toContainText('2 of 2: up and down');
   await axisByHand(page, guide, picture, TILT_LANDING_CALIBRATED);

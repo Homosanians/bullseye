@@ -1,10 +1,15 @@
 import { X } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Status } from '../../components/Status';
 import styles from './ptz.module.css';
-import { movesAcross, wayOf, type PtzCalibration } from './usePtzCalibration';
+import {
+  CalibrationMethodsContext,
+  movesAcross,
+  wayOf,
+  type PtzCalibration,
+} from './usePtzCalibration';
 
 const percent = (share: number) => `${String(Math.round(share * 100))}%`;
 
@@ -12,10 +17,11 @@ const percent = (share: number) => `${String(Math.round(share * 100))}%`;
 const NO_POINT = 'Click a point in the picture first';
 
 /** The words of a step, short and plain: what happens, or where to click. */
-function stepText(phase: PtzCalibration['phase'], swapped: boolean): string {
+function stepText(phase: PtzCalibration['phase'], swapped: boolean, automatic: boolean): string {
   switch (phase.kind) {
     case 'choose':
-      return 'How should the turns be measured?';
+      // Manual only: the guide goes on to By hand at once, so this shows for a moment at most.
+      return automatic ? 'How should the turns be measured?' : 'Getting the camera ready…';
     case 'starting':
       return 'Getting the camera ready…';
     case 'ready':
@@ -106,6 +112,7 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
   const otherWayLine = useId();
   const refineLine = useId();
   const { phase, pending } = calibration;
+  const { automatic } = useContext(CalibrationMethodsContext);
   const axis = axisText(phase, calibration.swapped);
   const root = useRef<HTMLElement>(null);
   /** The step's body: its choices and its buttons. */
@@ -156,11 +163,11 @@ export function PtzCalibrationPanel({ calibration }: { calibration: PtzCalibrati
       </div>
       <div ref={body} className={styles.ptzPresets}>
         <p className={styles.ptzCalibrationStep} aria-live="polite">
-          {stepText(phase, calibration.swapped)}
+          {stepText(phase, calibration.swapped, automatic)}
         </p>
         {axis !== null && <p className={styles.ptzHint}>{axis}</p>}
         <Status className={styles.ptzResult}>{calibration.message}</Status>
-        {phase.kind === 'choose' && <MethodChoice calibration={calibration} />}
+        {phase.kind === 'choose' && automatic && <MethodChoice calibration={calibration} />}
         <div className={styles.ptzPresetsActions}>
           {phase.kind === 'ready' && (
             <Button variant="primary" disabled={pending} onClick={calibration.turn}>
