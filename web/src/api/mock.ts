@@ -835,7 +835,7 @@ export function createMockControlPlane(
     usedBytes: role === 'main' ? 4.6e11 : 9e10,
     bytesPerDay: null,
     estimatedDays: null,
-    oldest: new Date(now - 19 * 24 * HOUR_MS).toISOString(),
+    oldest: new Date(now - 12 * 24 * HOUR_MS).toISOString(),
     settled: true,
   }));
 
