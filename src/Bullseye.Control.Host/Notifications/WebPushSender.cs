@@ -179,7 +179,7 @@ public sealed class WebPushSender : IPushSender
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
-            // The send's limit ran out while reading: the answer is already known, only its reason is lost.
+            // The limit ran out or the caller gave up while reading: the answer is already known, only its reason is lost.
             return null;
         }
 #pragma warning disable CA1031 // The reason is only for the log; a body that cannot be read or parsed changes nothing.
