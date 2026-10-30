@@ -53,7 +53,7 @@ import { useNow } from './useNow';
 import { useZoneClock } from './useZoneClock';
 import { autoColumns, pageColumns, type ColumnsChoice } from './live/layout';
 import { GridTimelineDock } from './live/GridTimelineDock';
-import { PhoneAlerts, TODAY_TICK_MS } from './live/PhoneAlerts';
+import { AlertTypeChips, PhoneAlerts, TODAY_TICK_MS, useTodayAlerts } from './live/PhoneAlerts';
 import { useGridEventMarks } from './timeline/useGridEventMarks';
 import { StageMenuSlotContext } from './timeline/stageMenuSlot';
 import { LiveHeader } from './live/LiveHeader';
@@ -974,6 +974,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     shareAlerts && shownFromMs !== null ? Math.min(todayFromMs, shownFromMs) : todayFromMs,
     alertNow,
   );
+  // Today's Alerts and their type filter: the chips in the header's "⋯", the strip in the page.
+  const todayAlerts = useTodayAlerts(alertMarks, todayFromMs);
   const page = useRef<HTMLDivElement>(null);
   // One camera full screen on a phone (its own button): the controls over the picture fade as sideways.
   const [stageFull, setStageFull] = useState(false);
@@ -1278,6 +1280,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           <LiveHeader
             enterButton={enterButton}
             {...(statusInMenu ? { systemStatus: openStatusSheet } : {})}
+            {...(layout.alertsOverGrid && !stagedMode && todayAlerts.types.length > 0
+              ? { menuTop: <AlertTypeChips today={todayAlerts} /> }
+              : {})}
             fullscreen={
               stagedMode
                 ? null
@@ -1324,8 +1329,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           <>
             {layout.alertsOverGrid && (
               <PhoneAlerts
-                marks={alertMarks}
-                todayFromMs={todayFromMs}
+                today={todayAlerts}
                 nameOf={nameOfCamera}
                 clock={clock}
                 onOpen={openAtEvent}
