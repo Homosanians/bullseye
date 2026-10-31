@@ -111,6 +111,16 @@ public static class SettingsResolver
             TimeZone = SettingTimeZones.Find(pass.Reference(SettingCatalog.TimeZone, layer => layer.TimeZone, null)) ?? defaults.TimeZone,
             TimeClockFormat = pass.Value(SettingCatalog.TimeClockFormat, layer => layer.TimeClockFormat, defaults.TimeClockFormat),
             TimeDateFormat = pass.Value(SettingCatalog.TimeDateFormat, layer => layer.TimeDateFormat, defaults.TimeDateFormat),
+            DetectionEnabled = pass.Value(SettingCatalog.DetectionEnabled, layer => layer.DetectionEnabled, defaults.DetectionEnabled),
+            MotionSource = pass.Value(SettingCatalog.MotionSource, layer => layer.MotionSource, defaults.MotionSource),
+            MotionSensitivity = pass.Value(SettingCatalog.MotionSensitivity, layer => layer.MotionSensitivity, defaults.MotionSensitivity),
+            DetectionRateFps = pass.Value(SettingCatalog.DetectionRateFps, layer => layer.DetectionRateFps, defaults.DetectionRateFps),
+            DetectionLabels = pass.Reference(SettingCatalog.DetectionLabels, layer => layer.DetectionLabels, defaults.DetectionLabels) ?? defaults.DetectionLabels,
+            DetectionMinScore = pass.Value(SettingCatalog.DetectionMinScore, layer => layer.DetectionMinScore, defaults.DetectionMinScore),
+            DetectionMinBoxHeight = pass.Value(SettingCatalog.DetectionMinBoxHeight, layer => layer.DetectionMinBoxHeight, defaults.DetectionMinBoxHeight),
+            PtzAwayAlerts = pass.Value(SettingCatalog.PtzAwayAlerts, layer => layer.PtzAwayAlerts, defaults.PtzAwayAlerts),
+            HardwareDecode = pass.Value(SettingCatalog.HardwareDecode, layer => layer.HardwareDecode, defaults.HardwareDecode),
+            DetectionModel = pass.Reference(SettingCatalog.DetectionModel, layer => layer.DetectionModel, defaults.DetectionModel) ?? defaults.DetectionModel,
             EventRecording = pass.Entries(SettingCatalog.EventRecord, layer => layer.EventRecording, defaults.EventRecording),
         };
 

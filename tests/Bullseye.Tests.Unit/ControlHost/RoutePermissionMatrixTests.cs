@@ -44,9 +44,14 @@ public sealed class RoutePermissionMatrixTests(ITestOutputHelper output)
                     continue;
                 }
 
+                // A route that hides cameras (1d Tasks 12a, 13 and 15) answers a camera outside the user's view as one that does not exist,
+                // and may be allowed by a second action too.
+                Access.HidesCameraMetadata? hides = route.Metadata.GetMetadata<Access.HidesCameraMetadata>();
                 foreach (string camera in new[] { "gate", "yard" })
                 {
-                    bool allowed = AccessControl.Decide(principal, action, AccessControl.ConcernsCamera(action) ? camera : null).Allowed;
+                    bool allowed = AccessControl.Decide(principal, action, AccessControl.ConcernsCamera(action) ? camera : null).Allowed
+                        || (hides?.Alternative is { } alternative && AccessControl.Decide(principal, alternative, camera).Allowed);
+                    HttpStatusCode refusal = hides is not null && !AccessControl.Decide(principal, AccessAction.ViewLive, camera).Allowed ? HttpStatusCode.NotFound : HttpStatusCode.Forbidden;
                     string method = RouteRequests.MethodOf(route);
                     if (allowed && method != "GET")
                     {
@@ -63,7 +68,7 @@ public sealed class RoutePermissionMatrixTests(ITestOutputHelper output)
                     }
                     else
                     {
-                        Assert.True(response.StatusCode == HttpStatusCode.Forbidden, row + ", but the decision refuses it");
+                        Assert.True(response.StatusCode == refusal, row + $", but the decision refuses it with {(int)refusal}");
                     }
                 }
             }

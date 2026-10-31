@@ -79,8 +79,14 @@ public sealed class StillService : IStillReadiness
     /// <param name="camera">A canonical camera id.</param>
     /// <param name="stream"><c>main</c> or <c>sub</c>.</param>
     /// <param name="atMs">The moment, in Unix milliseconds.</param>
-    public async Task<StillResult> GetAsync(string viewer, string camera, string stream, long atMs, CancellationToken cancellation)
+    /// <param name="widthPx">The picture's width, one of <see cref="StillWidths"/>; each width is a picture of its own.</param>
+    public async Task<StillResult> GetAsync(string viewer, string camera, string stream, long atMs, int widthPx, CancellationToken cancellation)
     {
+        if (!StillWidths.IsAllowed(widthPx))
+        {
+            throw new ArgumentOutOfRangeException(nameof(widthPx), widthPx, "A still is 320 or 640 pixels wide.");
+        }
+
         try
         {
             // 1. Where the keyframe is, from the media core, whether the picture is cached or not.
@@ -98,7 +104,7 @@ public sealed class StillService : IStillReadiness
             }
 
             // 2. A picture made before.
-            if (_cache.TryGet(camera, stream, keyframeMs) is { } cached)
+            if (_cache.TryGet(camera, stream, keyframeMs, widthPx) is { } cached)
             {
                 _measurements.CacheHit();
                 _measurements.Served();
@@ -107,7 +113,7 @@ public sealed class StillService : IStillReadiness
             }
             // 3. The slice and the encoder, made once for all who ask for the same keyframe at the same time (single-flight): the
             // work has its own bounds (the slice and encoder timeouts), so one asker giving up does not stop the others.
-            var key = new Flight(camera, stream, keyframeMs);
+            var key = new Flight(camera, stream, keyframeMs, widthPx);
             Lazy<Task<StillResult>> flight = _flights.GetOrAdd(key, _ => new Lazy<Task<StillResult>>(() => MakeAsync(key, viewer, atMs)));
             return await flight.Value.WaitAsync(cancellation).ConfigureAwait(false);
         }
@@ -119,7 +125,7 @@ public sealed class StillService : IStillReadiness
         }
     }
 
-    private readonly record struct Flight(string Camera, string Stream, long KeyframeMs);
+    private readonly record struct Flight(string Camera, string Stream, long KeyframeMs, int WidthPx);
 
     /// <summary>The slice and the encoder for one keyframe; the one run that every waiting asker shares.</summary>
     private async Task<StillResult> MakeAsync(Flight key, string viewer, long atMs)
@@ -179,12 +185,12 @@ public sealed class StillService : IStillReadiness
 
             bytes.Position = 0;
             long started = _time.GetTimestamp();
-            StillEncoding encoding = await _encoder.EncodeAsync(bytes, cancellation).ConfigureAwait(false);
+            StillEncoding encoding = await _encoder.EncodeAsync(bytes, key.WidthPx, cancellation).ConfigureAwait(false);
             switch (encoding)
             {
                 case StillEncoding.Jpeg jpeg:
                     _measurements.Encoded(_time.GetElapsedTime(started));
-                    _cache.Put(camera, stream, sliceKeyframeMs, jpeg.Bytes);
+                    _cache.Put(camera, stream, sliceKeyframeMs, jpeg.Bytes, key.WidthPx);
                     _measurements.Served();
                     ControlLog.StillServed(_logger, camera, stream, "encoder", jpeg.Bytes.Length, viewer);
                     return new StillResult.Picture(jpeg.Bytes, sliceKeyframeMs);

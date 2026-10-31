@@ -766,4 +766,13 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Old share links could not be purged ({ErrorType}); it is tried again tomorrow")]
     public static partial void SharesPurgeFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The zones of {Camera} were replaced: {Zones} zones, {Points} points")]
+    public static partial void ZonesSaved(ILogger logger, string camera, int zones, int points);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Zone {ZoneId} of {Camera} could not be read and is left out; saving the camera's zones again replaces it")]
+    public static partial void ZoneUnreadable(ILogger logger, string camera, string zoneId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The snapshot of {Camera} has no closed sub-stream segment to be made from")]
+    public static partial void SnapshotNoClosedSegment(ILogger logger, string camera);
 }

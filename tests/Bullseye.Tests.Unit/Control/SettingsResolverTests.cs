@@ -33,6 +33,8 @@ public class SettingsResolverTests
     private static readonly RetentionCameraSharing[] Sharings = [RetentionCameraSharing.EqualSpace, RetentionCameraSharing.EqualTime, RetentionCameraSharing.EqualSpace];
     private static readonly RetentionQualitySplit[] Splits = [RetentionQualitySplit.Space, RetentionQualitySplit.Time, RetentionQualitySplit.Space];
     private static readonly RetentionStrategy[] Strategies = [RetentionStrategy.Days, RetentionStrategy.Space, RetentionStrategy.Days];
+    private static readonly MotionSource[] Sources = [MotionSource.Camera, MotionSource.Both, MotionSource.Camera];
+    private static readonly IReadOnlyList<string>[] LabelLists = [["person"], [], ["vehicle", "animal"]];
 
     private static readonly Dictionary<string, Probe> Probes = new Probe[]
     {
@@ -97,6 +99,16 @@ public class SettingsResolverTests
         new(SettingCatalog.TimeZone, (l, n) => l with { TimeZone = Zones[n - 1] }, s => SettingTimeZones.NameOf(s.TimeZone), n => Zones[n - 1]),
         new(SettingCatalog.TimeClockFormat, (l, n) => l with { TimeClockFormat = n == 2 ? ClockFormat.H24 : ClockFormat.H12 }, s => s.TimeClockFormat, n => n == 2 ? ClockFormat.H24 : ClockFormat.H12),
         new(SettingCatalog.TimeDateFormat, (l, n) => l with { TimeDateFormat = n == 2 ? DateFormat.Dmy : DateFormat.Mdy }, s => s.TimeDateFormat, n => n == 2 ? DateFormat.Dmy : DateFormat.Mdy),
+        new(SettingCatalog.DetectionEnabled, (l, n) => l with { DetectionEnabled = n != 2 }, s => s.DetectionEnabled, n => n != 2),
+        new(SettingCatalog.MotionSource, (l, n) => l with { MotionSource = Sources[n - 1] }, s => s.MotionSource, n => Sources[n - 1]),
+        new(SettingCatalog.MotionSensitivity, (l, n) => l with { MotionSensitivity = 60 + n }, s => s.MotionSensitivity, n => 60 + n),
+        new(SettingCatalog.DetectionRateFps, (l, n) => l with { DetectionRateFps = n + 5 }, s => s.DetectionRateFps, n => n + 5),
+        new(SettingCatalog.DetectionLabels, (l, n) => l with { DetectionLabels = LabelLists[n - 1] }, s => s.DetectionLabels, n => LabelLists[n - 1]),
+        new(SettingCatalog.DetectionMinScore, (l, n) => l with { DetectionMinScore = 0.5 + (n / 10.0) }, s => s.DetectionMinScore, n => 0.5 + (n / 10.0)),
+        new(SettingCatalog.DetectionMinBoxHeight, (l, n) => l with { DetectionMinBoxHeight = 3 + n }, s => s.DetectionMinBoxHeight, n => 3.0 + n),
+        new(SettingCatalog.PtzAwayAlerts, (l, n) => l with { PtzAwayAlerts = n != 2 }, s => s.PtzAwayAlerts, n => n != 2),
+        new(SettingCatalog.HardwareDecode, (l, n) => l with { HardwareDecode = n == 2 ? HardwareDecodeMode.Software : HardwareDecodeMode.Vaapi }, s => s.HardwareDecode, n => n == 2 ? HardwareDecodeMode.Software : HardwareDecodeMode.Vaapi),
+        new(SettingCatalog.DetectionModel, (l, n) => l with { DetectionModel = $"model-{n}" }, s => s.DetectionModel, n => $"model-{n}"),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
 
     public static TheoryData<string, bool, bool, bool> EveryLayerCombination
@@ -236,6 +248,17 @@ public class SettingsResolverTests
         Assert.Equal(ClockSyncMode.Box, d.ClockSync);
         Assert.Null(d.ClockNtpServer);
         Assert.Equal((ClockFormat.H24, DateFormat.Dmy), (d.TimeClockFormat, d.TimeDateFormat));
+
+        // 1d D20: detection off, the box's own motion, 50, 5 fps, every label, 0.5, 3 %, no whole-frame alerts away from home;
+        // the decoder picks itself and the model is the registry's default (Task 9).
+        Assert.False(d.DetectionEnabled);
+        Assert.Equal(MotionSource.Server, d.MotionSource);
+        Assert.Equal((50, 5), (d.MotionSensitivity, d.DetectionRateFps));
+        Assert.Equal(["person", "vehicle", "animal"], d.DetectionLabels);
+        Assert.Equal((0.5, 3.0), (d.DetectionMinScore, d.DetectionMinBoxHeight));
+        Assert.False(d.PtzAwayAlerts);
+        Assert.Equal(HardwareDecodeMode.Auto, d.HardwareDecode);
+        Assert.Equal("yolo11n", d.DetectionModel);
 
         // Nothing is switched off or added until someone does so.
         Assert.Empty(d.DisabledAlertRules);

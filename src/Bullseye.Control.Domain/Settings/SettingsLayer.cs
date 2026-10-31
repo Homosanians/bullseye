@@ -210,6 +210,36 @@ public sealed record SettingsLayer
     /// <summary><c>time.date_format</c>: the order of day, month and year. Global only.</summary>
     public DateFormat? TimeDateFormat { get; init; }
 
+    /// <summary><c>detection.enabled</c>: the detector runs on the camera.</summary>
+    public bool? DetectionEnabled { get; init; }
+
+    /// <summary><c>detection.motion_source</c>: what wakes the detector.</summary>
+    public MotionSource? MotionSource { get; init; }
+
+    /// <summary><c>detection.motion_sensitivity</c>: 1 to 100.</summary>
+    public int? MotionSensitivity { get; init; }
+
+    /// <summary><c>detection.rate_fps</c>: the detector's frame-rate cap, 1 to 10.</summary>
+    public int? DetectionRateFps { get; init; }
+
+    /// <summary><c>detection.labels</c>: the labels reported; an empty list reports none.</summary>
+    public IReadOnlyList<string>? DetectionLabels { get; init; }
+
+    /// <summary><c>detection.min_score</c>: 0.3 to 0.85.</summary>
+    public double? DetectionMinScore { get; init; }
+
+    /// <summary><c>detection.min_box_height</c>: percent of the frame height, 0 to 30.</summary>
+    public double? DetectionMinBoxHeight { get; init; }
+
+    /// <summary><c>detection.ptz_away_alerts</c>: alert on the whole picture while a PTZ camera is away from home.</summary>
+    public bool? PtzAwayAlerts { get; init; }
+
+    /// <summary><c>analysis.hw_decode</c>: the AI host's decoder. Global only.</summary>
+    public HardwareDecodeMode? HardwareDecode { get; init; }
+
+    /// <summary><c>detection.model</c>: a model registry entry's name. Global only.</summary>
+    public string? DetectionModel { get; init; }
+
     /// <summary>
     /// <c>events.record.&lt;source&gt;.&lt;kind&gt;</c> (<see cref="EventRecordPaths"/>): the kinds this layer switches on or off, by path.
     /// Unlike a list setting, the entries layer one by one: a camera that sets motion still inherits every other kind. Null or
@@ -357,6 +387,28 @@ public sealed record EffectiveSettings
 
     public required DateFormat TimeDateFormat { get; init; }
 
+    public required bool DetectionEnabled { get; init; }
+
+    public required MotionSource MotionSource { get; init; }
+
+    public required int MotionSensitivity { get; init; }
+
+    public required int DetectionRateFps { get; init; }
+
+    /// <summary>The labels the detector reports, each once; empty reports none.</summary>
+    public required IReadOnlyList<string> DetectionLabels { get; init; }
+
+    public required double DetectionMinScore { get; init; }
+
+    /// <summary>Percent of the frame height (D27); the AI host's own fraction is made from it there.</summary>
+    public required double DetectionMinBoxHeight { get; init; }
+
+    public required bool PtzAwayAlerts { get; init; }
+
+    public required HardwareDecodeMode HardwareDecode { get; init; }
+
+    public required string DetectionModel { get; init; }
+
     /// <summary>
     /// The kinds some layer switches on or off, by <see cref="EventRecordPaths"/> path, with every layer applied entry by entry. A kind
     /// that is not here has its default: on, except those of <see cref="Events.DetectOffByDefault"/> (<see cref="RecordsEvent"/>).
@@ -458,6 +510,18 @@ public sealed record EffectiveSettings
         TimeZone = SettingTimeZones.NameOf(TimeZone),
         TimeClockFormat = TimeClockFormat,
         TimeDateFormat = TimeDateFormat,
+        DetectionEnabled = DetectionEnabled,
+        MotionSource = MotionSource,
+        MotionSensitivity = MotionSensitivity,
+        DetectionRateFps = DetectionRateFps,
+
+        // An empty list is a value here (no label reported), unlike the alert rules a mode switches off.
+        DetectionLabels = DetectionLabels,
+        DetectionMinScore = DetectionMinScore,
+        DetectionMinBoxHeight = DetectionMinBoxHeight,
+        PtzAwayAlerts = PtzAwayAlerts,
+        HardwareDecode = HardwareDecode,
+        DetectionModel = DetectionModel,
         EventRecording = EventRecording.Count > 0 ? EventRecording : null,
     };
 }
@@ -551,5 +615,18 @@ public static class BuiltInDefaults
         TimeZone = SettingTimeZones.ContainerZoneOrUtc(TimeZoneInfo.Local),
         TimeClockFormat = ClockFormat.H24,
         TimeDateFormat = DateFormat.Dmy,
+        // 1d D20: detection off until switched on; the box's own motion wakes it; every label; the ByteTrack thresholds of D13
+        // derive from 0.5; objects under 3 % of the picture's height dropped (D27). D4: the decoder picks itself. The model is the
+        // registry's default (Task 9's ruling: yolo11n, src/Bullseye.Ai.Inference/models.json).
+        DetectionEnabled = false,
+        MotionSource = Bullseye.Control.Domain.Settings.MotionSource.Server,
+        MotionSensitivity = 50,
+        DetectionRateFps = 5,
+        DetectionLabels = Analysis.DetectorLabels.All,
+        DetectionMinScore = 0.5,
+        DetectionMinBoxHeight = 3,
+        PtzAwayAlerts = false,
+        HardwareDecode = HardwareDecodeMode.Auto,
+        DetectionModel = "yolo11n",
     };
 }

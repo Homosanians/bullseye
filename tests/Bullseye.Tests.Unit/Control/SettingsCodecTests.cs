@@ -74,6 +74,16 @@ public class SettingsCodecTests
         [SettingPaths.TimeZone] = "\"Europe/Berlin\"",
         [SettingPaths.TimeClockFormat] = "\"12h\"",
         [SettingPaths.TimeDateFormat] = "\"mdy\"",
+        [SettingPaths.DetectionEnabled] = "true",
+        [SettingPaths.MotionSource] = "\"both\"",
+        [SettingPaths.MotionSensitivity] = "70",
+        [SettingPaths.DetectionRateFps] = "3",
+        [SettingPaths.DetectionLabels] = """["person","animal"]""",
+        [SettingPaths.DetectionMinScore] = "0.6",
+        [SettingPaths.DetectionMinBoxHeight] = "4.5",
+        [SettingPaths.PtzAwayAlerts] = "true",
+        [SettingPaths.HardwareDecode] = "\"vaapi\"",
+        [SettingPaths.DetectionModel] = "\"dfine-n\"",
     };
 
     private static readonly string[] OptionalPaths = [SettingPaths.AudioRetentionDays, SettingPaths.RetentionEventDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];

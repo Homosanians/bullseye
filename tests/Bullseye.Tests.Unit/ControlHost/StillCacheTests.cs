@@ -40,6 +40,30 @@ public sealed class StillCacheTests : IDisposable
     }
 
     [Fact]
+    public void Each_width_of_a_keyframe_is_a_picture_of_its_own_kept_across_a_restart_and_deleted_together()
+    {
+        StillCache cache = Cache();
+
+        Assert.True(cache.Put("gate", "sub", 7_000, Jpeg(100)));
+        Assert.True(cache.Put("gate", "sub", 7_000, Jpeg(300), StillWidths.Large));
+        Assert.False(cache.Put("gate", "sub", 7_000, Jpeg(300), 1920));
+
+        Assert.Equal(["7000-640.jpg", "7000.jpg"], Directory.GetFiles(FolderOf()).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Equal(Jpeg(100), cache.TryGet("gate", "sub", 7_000));
+        Assert.Equal(Jpeg(300), cache.TryGet("gate", "sub", 7_000, StillWidths.Large));
+
+        // A restart reads both names back, within the cap.
+        StillCache again = Cache();
+        Assert.Equal((2, 400L), (again.Count, again.Bytes));
+        Assert.Equal(Jpeg(300), again.TryGet("gate", "sub", 7_000, StillWidths.Large));
+
+        // A moment with no footage takes every width of its keyframe with it.
+        again.DeleteAtOrBefore("gate", "sub", 7_500);
+        Assert.Equal(0, again.Count);
+        Assert.Empty(Directory.GetFiles(FolderOf()));
+    }
+
+    [Fact]
     public void A_picture_is_written_under_a_temporary_name_and_no_half_file_is_left()
     {
         StillCache cache = Cache();

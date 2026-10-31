@@ -38,7 +38,7 @@ public sealed class StillServiceTests : IDisposable
     }
 
     private Task<StillResult> AskAsync(string camera = "gate", string stream = "sub", long at = Moment) =>
-        _service.GetAsync("amy", camera, stream, at, CancellationToken.None);
+        _service.GetAsync("amy", camera, stream, at, StillWidths.Default, CancellationToken.None);
 
     private string CachedFile(long keyframe = Keyframe) => Path.Combine(_directory.Path, "stills", "gate", "sub", $"{keyframe}.jpg");
 
@@ -80,7 +80,7 @@ public sealed class StillServiceTests : IDisposable
     {
         _encoder.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var gone = new CancellationTokenSource();
-        Task<StillResult> leaving = _service.GetAsync("amy", "gate", "sub", Moment, gone.Token);
+        Task<StillResult> leaving = _service.GetAsync("amy", "gate", "sub", Moment, StillWidths.Default, gone.Token);
         Task<StillResult> staying = AskAsync(at: Moment + 300);
         while (_encoder.Active == 0)
         {

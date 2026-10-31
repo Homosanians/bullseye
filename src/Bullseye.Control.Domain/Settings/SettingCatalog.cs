@@ -78,6 +78,16 @@ public static class SettingPaths
     public const string TimeZone = "time.zone";
     public const string TimeClockFormat = "time.clock_format";
     public const string TimeDateFormat = "time.date_format";
+    public const string DetectionEnabled = "detection.enabled";
+    public const string MotionSource = "detection.motion_source";
+    public const string MotionSensitivity = "detection.motion_sensitivity";
+    public const string DetectionRateFps = "detection.rate_fps";
+    public const string DetectionLabels = "detection.labels";
+    public const string DetectionMinScore = "detection.min_score";
+    public const string DetectionMinBoxHeight = "detection.min_box_height";
+    public const string PtzAwayAlerts = "detection.ptz_away_alerts";
+    public const string HardwareDecode = "analysis.hw_decode";
+    public const string DetectionModel = "detection.model";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -296,6 +306,37 @@ public static class SettingCatalog
     public static SettingInfo TimeDateFormat { get; } = new(
         SettingPaths.TimeDateFormat, GlobalOnly, "choice", "The order of day, month and year in dates.");
 
+    // The Detection group (1d, D20): global with a per-camera override, except the decoder and the model, which the AI host has one of.
+    public static SettingInfo DetectionEnabled { get; } = new(
+        SettingPaths.DetectionEnabled, GlobalAndCamera, "on/off", "Look for people, vehicles and animals in the camera's sub stream; off unless switched on.");
+
+    public static SettingInfo MotionSource { get; } = new(
+        SettingPaths.MotionSource, GlobalAndCamera, "source", "What wakes the detector: server (the box looks for motion in the sub stream), camera (the camera's own motion events) or both (either one).");
+
+    public static SettingInfo MotionSensitivity { get; } = new(
+        SettingPaths.MotionSensitivity, GlobalAndCamera, "sensitivity", "How little change in the picture counts as motion for the box, 1 to 100; higher finds smaller changes.");
+
+    public static SettingInfo DetectionRateFps { get; } = new(
+        SettingPaths.DetectionRateFps, GlobalAndCamera, "frames per second", "The most frames a second the detector looks at on this camera, 1 to 10.");
+
+    public static SettingInfo DetectionLabels { get; } = new(
+        SettingPaths.DetectionLabels, GlobalAndCamera, "labels", "What the detector reports: any of person, vehicle and animal. An empty list reports nothing, so only motion is recorded.");
+
+    public static SettingInfo DetectionMinScore { get; } = new(
+        SettingPaths.DetectionMinScore, GlobalAndCamera, "score", "How sure the detector must be before it reports an object, 0.3 to 0.85.");
+
+    public static SettingInfo DetectionMinBoxHeight { get; } = new(
+        SettingPaths.DetectionMinBoxHeight, GlobalAndCamera, "percent", "Objects shorter than this share of the picture's height are ignored, 0 to 30 percent; insects at the infrared lights at night are the usual reason to raise it.");
+
+    public static SettingInfo PtzAwayAlerts { get; } = new(
+        SettingPaths.PtzAwayAlerts, GlobalAndCamera, "on/off", "While a PTZ camera is away from its home position its zones pause; when on, an alert label anywhere in the picture alerts instead.");
+
+    public static SettingInfo HardwareDecode { get; } = new(
+        SettingPaths.HardwareDecode, GlobalOnly, "decoder", "How the box decodes video for detection: auto (VA-API when it works, else software), software or vaapi.");
+
+    public static SettingInfo DetectionModel { get; } = new(
+        SettingPaths.DetectionModel, GlobalOnly, "model name", "The detector model, by its name in the model registry. A change ends the objects being followed and loads the new model; stored objects keep theirs.");
+
     /// <summary>
     /// The levels, unit and description every path of <see cref="EventRecordPaths"/> shares. Not in <see cref="All"/>: the family has a
     /// path per source and kind, which the codec, the resolver and the settings list name one by one.
@@ -366,6 +407,16 @@ public static class SettingCatalog
         TimeZone,
         TimeClockFormat,
         TimeDateFormat,
+        DetectionEnabled,
+        MotionSource,
+        MotionSensitivity,
+        DetectionRateFps,
+        DetectionLabels,
+        DetectionMinScore,
+        DetectionMinBoxHeight,
+        PtzAwayAlerts,
+        HardwareDecode,
+        DetectionModel,
     ];
 }
 

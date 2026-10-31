@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using Bullseye.Control.Host.Hosting;
 
 namespace Bullseye.Control.Host.Stills;
@@ -24,8 +25,8 @@ public sealed class FfmpegStillEncoder : IStillEncoder, IDisposable
     /// <summary>How long a run may take. Unverified: Task 13 sets it from the box.</summary>
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
 
-    /// <summary>The width of the picture; the height keeps the aspect ratio and is even.</summary>
-    public const int WidthPx = 320;
+    /// <summary>The width of a picture unless one is asked for (<see cref="StillWidths"/>); the height keeps the aspect ratio and is even.</summary>
+    public const int WidthPx = StillWidths.Default;
 
     /// <summary>The most bytes of a picture that are read from stdout.</summary>
     public const int MaxPictureBytes = 1024 * 1024;
@@ -34,18 +35,25 @@ public sealed class FfmpegStillEncoder : IStillEncoder, IDisposable
     public const int MaxErrorBytes = 8 * 1024;
 
     /// <summary>
-    /// The arguments of every run, exactly: stdin is the input (so no <c>-nostdin</c>), one frame is made, scaled to
-    /// <see cref="WidthPx"/>, as a JPEG on stdout. No argument names a file.
+    /// The arguments of a run at <see cref="WidthPx"/>, exactly: stdin is the input (so no <c>-nostdin</c>), one frame is made, scaled to
+    /// the width, as a JPEG on stdout. No argument names a file.
     /// </summary>
-    public static IReadOnlyList<string> Arguments { get; } =
-    [
-        "-hide_banner", "-loglevel", "error",
-        "-f", "mp4", "-i", "pipe:0",
-        "-frames:v", "1",
-        "-vf", $"scale={WidthPx}:-2",
-        "-q:v", "5",
-        "-f", "image2", "-c:v", "mjpeg", "pipe:1",
-    ];
+    public static IReadOnlyList<string> Arguments { get; } = ArgumentsFor(WidthPx);
+
+    /// <summary>The arguments of a run at <paramref name="widthPx"/>, one of <see cref="StillWidths"/>: <see cref="Arguments"/> with the width changed.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The width is not one of <see cref="StillWidths"/>.</exception>
+    public static IReadOnlyList<string> ArgumentsFor(int widthPx) =>
+        StillWidths.IsAllowed(widthPx)
+            ?
+            [
+                "-hide_banner", "-loglevel", "error",
+                "-f", "mp4", "-i", "pipe:0",
+                "-frames:v", "1",
+                "-vf", string.Create(CultureInfo.InvariantCulture, $"scale={widthPx}:-2"),
+                "-q:v", "5",
+                "-f", "image2", "-c:v", "mjpeg", "pipe:1",
+            ]
+            : throw new ArgumentOutOfRangeException(nameof(widthPx), widthPx, "A still is 320 or 640 pixels wide.");
 
     private readonly SemaphoreSlim _places = new(MaxRuns, MaxRuns);
     private readonly Lock _gate = new();
@@ -80,9 +88,10 @@ public sealed class FfmpegStillEncoder : IStillEncoder, IDisposable
 
     public void Dispose() => _places.Dispose();
 
-    public async Task<StillEncoding> EncodeAsync(Stream slice, CancellationToken cancellation)
+    public async Task<StillEncoding> EncodeAsync(Stream slice, int widthPx, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(slice);
+        IReadOnlyList<string> arguments = ArgumentsFor(widthPx);
         using IDisposable? place = await EnterAsync(cancellation).ConfigureAwait(false);
         if (place is null)
         {
@@ -117,7 +126,7 @@ public sealed class FfmpegStillEncoder : IStillEncoder, IDisposable
                 }
             }
         }
-        foreach (string argument in Arguments)
+        foreach (string argument in arguments)
         {
             start.ArgumentList.Add(argument);
         }
