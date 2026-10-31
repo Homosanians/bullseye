@@ -11,7 +11,6 @@ import {
   ZOOM_SPANS_MS,
   clampLevel,
   clampTop,
-  clampZoom,
   spanAt,
   spanOf,
   timeAt,
@@ -139,23 +138,24 @@ export function flickMoves(velocity: number): boolean {
 }
 
 /**
- * One zoom level for a pinch: the level whose span is nearest (in ratio) to the span that the
- * fingers' distance asks for. Moving the fingers apart (`distance` over `startDistance`) shows
- * less time. The zoom is an index, so the pinch is stepped, not continuous.
+ * The zoom for a pinch, continuous: the zoom (maybe between two levels) whose span is the start's
+ * span by the ratio of the fingers' distances. Moving the fingers apart (`distance` over
+ * `startDistance`) shows less time. Between two levels the span is read in log space, as `spanAt`
+ * draws it, so the scale follows the fingers without steps; it stays within the list's ends.
+ * The zoom settles on a level only once the fingers lift, as the wheel's does.
  */
 export function pinchZoom(startZoom: number, startDistance: number, distance: number): number {
-  if (startDistance <= 0 || distance <= 0) return clampZoom(startZoom);
-  const wanted = spanOf({ topMs: 0, zoom: startZoom }) * (startDistance / distance);
-  let best = clampZoom(startZoom);
-  let bestOff = Infinity;
-  ZOOM_SPANS_MS.forEach((span, level) => {
-    const off = Math.abs(Math.log(span / wanted));
-    if (off < bestOff) {
-      best = level;
-      bestOff = off;
-    }
-  });
-  return best;
+  const start = clampLevel(startZoom);
+  if (startDistance <= 0 || distance <= 0) return start;
+  const wanted = spanAt(start) * (startDistance / distance);
+  const last = ZOOM_SPANS_MS.length - 1;
+  if (wanted <= ZOOM_SPANS_MS[0]) return 0;
+  for (let level = 0; level < last; level++) {
+    const low = ZOOM_SPANS_MS[level] ?? wanted;
+    const high = ZOOM_SPANS_MS[level + 1] ?? low;
+    if (wanted <= high) return level + Math.log(wanted / low) / Math.log(high / low);
+  }
+  return last;
 }
 
 /**

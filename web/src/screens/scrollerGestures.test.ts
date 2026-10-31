@@ -26,7 +26,7 @@ import {
   zoomAround,
   type Bounds,
 } from './scrollerGestures';
-import { ZOOM_SPANS_MS, positionOf, timeAt, type ScaleView } from './timeScale';
+import { ZOOM_SPANS_MS, positionOf, spanAt, timeAt, type ScaleView } from './timeScale';
 
 const NOW = Date.parse('2026-10-13T12:00:00Z');
 const MINUTE = 60_000;
@@ -136,18 +136,30 @@ test('a pinch near now cannot show the future', () => {
   expect(next.topMs).toBe(NOW);
 });
 
-test('fingers moving apart show less time, together more, one level at a time as the span asks', () => {
+test('fingers moving apart show less time, together more, by the ratio of their distances', () => {
   expect(pinchZoom(3, 100, 100)).toBe(3);
   // Twice as far apart: half the span, an hour to 30 minutes.
   expect(pinchZoom(3, 100, 200)).toBe(2);
   expect(pinchZoom(3, 100, 400)).toBe(1);
   expect(pinchZoom(3, 100, 5000)).toBe(0);
-  // Closer together: more time.
-  expect(pinchZoom(3, 200, 100)).toBe(4);
-  expect(pinchZoom(3, 800, 100)).toBe(5);
+  // Closer together: more time. Two hours lie between the hour and the three hours.
+  expect(pinchZoom(3, 200, 100)).toBeCloseTo(3 + Math.log(2) / Math.log(3), 9);
+  expect(spanAt(pinchZoom(3, 200, 100))).toBeCloseTo(2 * HOUR, 3);
+  expect(spanAt(pinchZoom(3, 800, 100))).toBeCloseTo(8 * HOUR, 3);
   expect(pinchZoom(3, 1000, 1)).toBe(ZOOM_SPANS_MS.length - 1);
   // A degenerate distance changes nothing.
   expect(pinchZoom(3, 0, 100)).toBe(3);
+});
+
+test('a pinch is continuous: a small movement of the fingers is a small change of the span, not a step', () => {
+  const start = spanAt(3);
+  // Fingers a hundred pixels apart move one pixel further: the span is one percent shorter.
+  const level = pinchZoom(3, 100, 101);
+  expect(level).toBeGreaterThan(2.9);
+  expect(level).toBeLessThan(3);
+  expect(spanAt(level)).toBeCloseTo((start * 100) / 101, 3);
+  // From between two levels it goes on from where it is drawn.
+  expect(spanAt(pinchZoom(2.5, 100, 50))).toBeCloseTo(spanAt(2.5) * 2, 3);
 });
 
 test('A Ctrl+wheel notch is one level, up zooming in, and a trackpad delta a small part of one', () => {

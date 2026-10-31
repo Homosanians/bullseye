@@ -460,8 +460,12 @@ test('a second finger turns a handle drag into a pinch, without a seek', () => {
     clientX: 50,
     clientY: y(30) + 40 + 480,
   });
-  expect(onZoom).toHaveBeenLastCalledWith(1);
+  expect(span()).toBeCloseTo(20 * MINUTE, -1);
+  expect(onZoom).not.toHaveBeenCalled();
   fireEvent.pointerUp(slider(), { pointerId: 2, pointerType: 'touch' });
+  // Twenty minutes settle on the nearest level, fifteen.
+  expect(onZoom).toHaveBeenLastCalledWith(1);
+  expect(span()).toBe(15 * MINUTE);
   fireEvent.pointerUp(slider(), { pointerId: 1, pointerType: 'touch' });
   expect(onPlayAt).not.toHaveBeenCalled();
 });
@@ -478,14 +482,86 @@ test('two fingers on the track zoom the scale around the middle between them', (
   // Twice as far apart: half the span, thirty minutes.
   fireEvent.pointerMove(slider(), { pointerId: 1, ...touch, clientY: y(30) - 100 });
   fireEvent.pointerMove(slider(), { pointerId: 2, ...touch, clientY: y(50) + 100 });
-  expect(onZoom).toHaveBeenLastCalledWith(2);
+  expect(span()).toBe(30 * MINUTE);
   // The middle is still 40 minutes ago, still at the same place: the window is 20 minutes ago
   // down to fifty.
   expect(bottom()).toBe(NOW - 50 * MINUTE);
 
   fireEvent.pointerUp(slider(), { pointerId: 2, pointerType: 'touch' });
+  expect(onZoom).toHaveBeenLastCalledWith(2);
+  expect(bottom()).toBe(NOW - 50 * MINUTE);
   fireEvent.pointerUp(slider(), { pointerId: 1, pointerType: 'touch' });
   expect(onPlayAt).not.toHaveBeenCalled();
+});
+
+test('a pinch follows the fingers smoothly, between levels, and settles on a level once they lift', () => {
+  measure();
+  const { onZoom } = inPlayback();
+  const touch = { pointerType: 'touch', clientX: 50 };
+  const middle = y(40);
+  const under = () => top() - ((middle - 12) / 600) * span();
+  const before = under();
+  fireEvent.pointerDown(slider(), { pointerId: 1, ...touch, clientY: middle - 50 });
+  fireEvent.pointerDown(slider(), { pointerId: 2, ...touch, clientY: middle + 50 });
+
+  let last = span();
+  for (let step = 1; step <= 4; step++) {
+    // Each two pixels further apart are a little less time: two percent of a span, not a level's
+    // half.
+    fireEvent.pointerMove(slider(), { pointerId: 1, ...touch, clientY: middle - 50 - step });
+    fireEvent.pointerMove(slider(), { pointerId: 2, ...touch, clientY: middle + 50 + step });
+    expect(span()).toBeLessThan(last);
+    expect(span()).toBeGreaterThan(last * 0.97);
+    // The moment under the fingers' middle stays under it.
+    expect(Math.abs(under() - before)).toBeLessThan(1000);
+    last = span();
+  }
+  // The scale is between levels while the fingers move: the screen hears of no zoom yet.
+  expect(span()).toBeGreaterThan(30 * MINUTE);
+  expect(span()).toBeLessThan(HOUR_MS);
+  expect(onZoom).not.toHaveBeenCalled();
+
+  fireEvent.pointerUp(slider(), { pointerId: 1, pointerType: 'touch' });
+  // Eight percent closer settles back on the nearest level, the hour, around the same moment.
+  expect(span()).toBe(HOUR_MS);
+  expect(Math.abs(under() - before)).toBeLessThan(1000);
+  fireEvent.pointerUp(slider(), { pointerId: 2, pointerType: 'touch' });
+});
+
+test('with motion allowed, a pinch released between levels eases onto the nearest, without a jump', () => {
+  measure();
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+  );
+  try {
+    const { onZoom } = inPlayback();
+    const touch = { pointerType: 'touch', clientX: 50 };
+    fireEvent.pointerDown(slider(), { pointerId: 1, ...touch, clientY: y(30) });
+    fireEvent.pointerDown(slider(), { pointerId: 2, ...touch, clientY: y(50) });
+    // From 200 pixels apart to 300: two thirds of the hour, forty minutes, between two levels.
+    fireEvent.pointerMove(slider(), { pointerId: 1, ...touch, clientY: y(30) - 50 });
+    fireEvent.pointerMove(slider(), { pointerId: 2, ...touch, clientY: y(50) + 50 });
+    const released = span();
+    expect(released).toBeCloseTo(40 * MINUTE, -1);
+    fireEvent.pointerUp(slider(), { pointerId: 1, pointerType: 'touch' });
+    // No snap at the lift: the span is where the fingers left it, then eases to half an hour.
+    expect(span()).toBeCloseTo(released, -1);
+    act(() => {
+      vi.advanceTimersByTime(48);
+    });
+    expect(span()).toBeLessThan(released);
+    expect(span()).toBeGreaterThan(30 * MINUTE);
+    expect(onZoom).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(span()).toBe(30 * MINUTE);
+    expect(onZoom).toHaveBeenLastCalledWith(2);
+    fireEvent.pointerUp(slider(), { pointerId: 2, pointerType: 'touch' });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test('Ctrl+wheel zooms and keeps the page from zooming; the plain wheel only scrolls', () => {

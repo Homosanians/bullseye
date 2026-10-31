@@ -528,6 +528,8 @@ type Gesture =
       startDistance: number;
       startZoom: number;
       anchorMs: number;
+      /** The middle between the fingers, along the scale, when they last moved: the settle keeps it. */
+      middle: number;
     };
 
 /** The time of a frame or a pointer event, in milliseconds (a function of its own: read when a gesture moves, never when drawing). */
@@ -1466,6 +1468,30 @@ export function TimeScroller({
     return moving;
   };
   /**
+   * The wheel has rested, or the fingers of a pinch have lifted: the zoom eases from where it is
+   * drawn to the nearest level, and the screen around hears of it when it arrives.
+   */
+  const settleZoom = (moving: ZoomMotion) => {
+    moving.set({
+      idle: null,
+      from: latest.current.level,
+      target: clampZoom(moving.target),
+      startedAt: frameClock(),
+    });
+    runZoom(moving);
+  };
+  /** A pinch takes the zoom where it is drawn: a zoom on its way stops there, without settling. */
+  const holdZoom = () => {
+    zoomMotion.current?.cancel();
+    zoomMotion.current = null;
+  };
+  /** The pinch's fingers have lifted: it settles on a level, around the middle where they were. */
+  const settlePinch = (pinch: { middle: number }) => {
+    const here = latest.current;
+    const anchorMs = timeAt(pinch.middle, here.view, here.height);
+    settleZoom(aimZoom(here.level, anchorMs, pinch.middle, here.live));
+  };
+  /**
    * The viewer has taken the scale while a zoom was on its way: it goes no further than the
    * nearest level to where it is drawn, and eases there (no snap) without waiting for the wheel.
    */
@@ -1574,6 +1600,8 @@ export function TimeScroller({
     const g = gesture.current;
     gesture.current = null;
     stopEdge();
+    // A pinch lost on its way still settles on a level: the scale is never left between two.
+    if (g?.kind === 'pinch') settlePinch(g);
     if (g?.kind === 'handle' && g.moved) callbacks.current.onPreviewCancel?.();
     dragging.current = null;
     setDrag(null);
@@ -1648,14 +1676,7 @@ export function TimeScroller({
         const moving = aimZoom(target, timeAt(along, here.view, here.height), along, here.live);
         if (moving.idle !== null) clearTimeout(moving.idle);
         const idle = setTimeout(() => {
-          if (zoomMotion.current !== moving) return;
-          moving.set({
-            idle: null,
-            from: latest.current.level,
-            target: clampZoom(moving.target),
-            startedAt: frameClock(),
-          });
-          runZoom(moving);
+          if (zoomMotion.current === moving) settleZoom(moving);
         }, WHEEL_SETTLE_MS);
         moving.set({ idle });
         runZoom(moving);
@@ -1813,12 +1834,15 @@ export function TimeScroller({
         const middle = middleOf(first[1], second[1], event.currentTarget);
         capture(event.currentTarget, first[0]);
         if (onMark.current !== null || fromMark) suppressClick.current = true;
+        // The fingers take the zoom from where it is drawn, between two levels or not.
+        holdZoom();
         gesture.current = {
           kind: 'pinch',
           ids: [first[0], second[0]],
           startDistance: apart(first[1], second[1]),
-          startZoom: zoom,
-          anchorMs: timeAt(middle, view, height),
+          startZoom: latest.current.level,
+          anchorMs: timeAt(middle, latest.current.view, height),
+          middle,
         };
         return;
       }
@@ -1872,11 +1896,14 @@ export function TimeScroller({
       if (g?.kind === 'pinch') {
         const [first, second] = g.ids.map((id) => pointers.current.get(id));
         if (!first || !second || !g.ids.includes(event.pointerId)) return;
+        // The scale follows the fingers' distance continuously (between levels too), around the
+        // moment under their middle; it settles on a level when they lift, as the wheel's does.
         const here = latest.current;
-        const level = pinchZoom(g.startZoom, g.startDistance, apart(first, second));
+        const at = pinchZoom(g.startZoom, g.startDistance, apart(first, second));
         const middle = middleOf(first, second, event.currentTarget);
-        const next = zoomAround(level, g.anchorMs, middle, here.height, here.bounds);
-        if (level !== clampZoom(here.zoom)) setZoom(level);
+        g.middle = middle;
+        const next = zoomAround(at, g.anchorMs, middle, here.height, here.bounds);
+        setShownZoom(next.zoom);
         settleTop(next.topMs, here.live);
         setWheeledAt(here.now);
         return;
@@ -1944,7 +1971,9 @@ export function TimeScroller({
       const g = gesture.current;
       if (g === null) return;
       if (g.kind === 'pinch') {
-        if (g.ids.includes(event.pointerId)) gesture.current = null;
+        if (!g.ids.includes(event.pointerId)) return;
+        gesture.current = null;
+        settlePinch(g);
         return;
       }
       if (g.id !== event.pointerId) return;
