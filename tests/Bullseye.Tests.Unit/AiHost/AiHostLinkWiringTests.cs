@@ -25,6 +25,19 @@ public sealed class AiHostLinkWiringTests
     }
 
     [Fact]
+    public async Task A_remote_ai_host_presents_its_own_certificate_and_not_the_shared_one()
+    {
+        await using AiLinkRig rig = await AiLinkRig.StartTcpAsync();
+        using var shared = SharedIdentity.LoadOrCreate(Path.Combine(rig.Keys, SharedIdentity.FileName), TimeProvider.System);
+
+        await rig.Client().GetStatusAsync(new AiStatusRequest(), rig.Identity());
+
+        Assert.NotNull(rig.PresentedCertificate);
+        Assert.True(SharedIdentity.IsSame(rig.Pin!, rig.PresentedCertificate));
+        Assert.False(SharedIdentity.IsSame(shared, rig.PresentedCertificate));
+    }
+
+    [Fact]
     public async Task A_remote_call_without_the_control_host_identity_is_refused()
     {
         await using AiLinkRig rig = await AiLinkRig.StartTcpAsync();

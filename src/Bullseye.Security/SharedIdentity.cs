@@ -85,10 +85,16 @@ public static class SharedIdentity
     }
 
     /// <summary>A new identity as the bytes of a PKCS#12 store. They hold the private key; the caller wipes them.</summary>
-    private static byte[] Create(DateTimeOffset now)
+    private static byte[] Create(DateTimeOffset now) => SelfSigned("CN=bullseye-interprocess", now);
+
+    /// <summary>
+    /// A self-signed certificate named <paramref name="subject"/>, for this machine's names, valid for ten years, as the bytes of a
+    /// PKCS#12 store with its private key; the caller wipes them. The shared identity and the AI host's own (<see cref="AiIdentity"/>) are made so.
+    /// </summary>
+    internal static byte[] SelfSigned(string subject, DateTimeOffset now)
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var request = new CertificateRequest("CN=bullseye-interprocess", key, HashAlgorithmName.SHA256);
+        var request = new CertificateRequest(subject, key, HashAlgorithmName.SHA256);
         var names = new SubjectAlternativeNameBuilder();
         names.AddDnsName("localhost");
         names.AddIpAddress(IPAddress.Loopback);
