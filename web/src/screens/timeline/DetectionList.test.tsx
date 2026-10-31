@@ -113,7 +113,8 @@ function page(events: readonly BoxEventModel[], query: URLSearchParams) {
   return { items: rows.slice(0, limit) };
 }
 
-function scroller(events: BoxEventModel[]) {
+function scroller(events: BoxEventModel[], options: { holdFirstNext?: boolean } = {}) {
+  let holding = options.holdFirstNext === true;
   const asked: URLSearchParams[] = [];
   const box = createMockControlPlane(NOW);
   const fetch: Fetch = async (input, init) => {
@@ -121,6 +122,11 @@ function scroller(events: BoxEventModel[]) {
       const query = new URL(input, 'http://x/').searchParams;
       // The list's own asks; the marks of the scale ask for their own pages too.
       if (query.get('limit') === String(DETECTION_PAGE)) asked.push(query);
+      if (holding && query.get('before') !== null) {
+        // The second page never answers: the tab is closed while it is on its way.
+        holding = false;
+        return new Promise<Response>(() => undefined);
+      }
       return json(page(events, query));
     }
     return box.fetch(input, init);
@@ -263,5 +269,27 @@ test('the event filter holds across pages, and a page it hides entirely is follo
     expect(rows()).toHaveLength(20);
   });
   for (const row of rows()) expect(row).toHaveAccessibleName(/^Vehicle at /);
+  await screen.findByText("End of the day's detections.");
+});
+
+test('closing the tab while a page is on its way and opening it again reads the day afresh', async () => {
+  scroller(day(120), { holdFirstNext: true });
+  await openDetections();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(DETECTION_PAGE);
+  });
+  scrollToEnd();
+  await screen.findByText('Loading more detections…');
+  await userEvent.click(screen.getByRole('tab', { name: 'Timeline' }));
+  await openDetections();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(DETECTION_PAGE);
+  });
+  expect(screen.queryByText('Loading more detections…')).toBeNull();
+  scrollToEnd();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(2 * DETECTION_PAGE);
+  });
+  scrollToEnd();
   await screen.findByText("End of the day's detections.");
 });

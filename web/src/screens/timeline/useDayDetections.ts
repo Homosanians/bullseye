@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../../api/context';
 import type { BoxEventModel } from '../../api/types';
+import { isMarkSource } from '../../events/eventKinds';
 import { drawsMark, useEventKinds } from '../../events/useKindClasses';
 import { useEventStream } from '../logsData';
 import { keepNewer } from './useEventMarks';
@@ -51,8 +52,9 @@ export function useDayDetections(
   toMs: number,
 ): DayDetections {
   const api = useApi();
-  const { classes } = useEventKinds(enabled);
-  const key = `${deviceId}|${String(fromMs)}|${String(toMs)}`;
+  const { classes, note } = useEventKinds(enabled);
+  // Closing the tab drops what is held: reopened, the day is read again from its first page.
+  const key = `${deviceId}|${String(fromMs)}|${String(toMs)}|${String(enabled)}`;
   const [held, setHeld] = useState<Held>(() => fresh(key));
   /** Which ask is the latest: an answer for an earlier camera, day or reset is ignored. */
   const ticket = useRef(0);
@@ -155,6 +157,13 @@ export function useDayDetections(
           ),
     [enabled, held, key, deviceId, classes],
   );
+  // A camera kind the server has not classed yet asks for the kinds again (once), so it is listed
+  // when it is an alarm without waiting for a reload.
+  useEffect(() => {
+    for (const event of held.events.values()) {
+      if (isMarkSource(event.source)) note(event.source, event.kind);
+    }
+  }, [held, note]);
   const current = enabled && held.key === key;
   return {
     events,
