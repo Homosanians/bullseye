@@ -2,10 +2,13 @@
 # Starts the image through deploy/docker-compose.yml and checks that it becomes healthy, runs as an
 # unprivileged user, serves the web app and the API over HTTPS, links the control plane to the
 # media core, restarts either process alone when it dies, and stops in order (exit 0).
+# Then the AI host: it starts, answers --health and runs one inference on the CPU, the models are there at their pinned
+# hashes, every licence is shipped, and the release image holds no test detector. Prints the image's size.
 # No camera is needed; recording is the end-to-end test's.
-# usage: deploy/smoke.sh <image>
+# usage: deploy/smoke.sh <image> [<baseline image>]   (the second one only for the size: what the first grew by against it)
 set -euo pipefail
-image="${1:?usage: deploy/smoke.sh <image>}"
+image="${1:?usage: deploy/smoke.sh <image> [<baseline image>]}"
+baseline="${2:-}"
 cd "$(dirname "$0")"
 # A project name of its own, so that the cleanup removes only what this run created.
 export COMPOSE_PROJECT_NAME=bullseye-smoke
@@ -83,8 +86,54 @@ linked || fail "the control plane did not link to the media core again"
 # The killed core left its socket file behind; the new one removed it and listens again.
 feed_socket_ok || fail "the media core started again without the analysis feed's socket"
 
+# The AI host (Phase 1d Task 11). It runs only while its marker exists; made here, the supervisor starts it within a
+# poll, and the stop below then proves that the three processes stop in order.
+in_box 'mkdir -p /data/ai && touch /data/ai/run'
+ai_up() { in_box 'test -s /tmp/bullseye-ai.pid && dotnet /app/ai/Bullseye.Ai.Host.dll --health' >/dev/null 2>&1 </dev/null; }
+for _ in $(seq 1 60); do ai_up && break; sleep 1; done
+ai_up || fail "the AI host did not start in the image, or its --health does not answer"
+# One inference on a blank frame with the default model, on ONNX Runtime's CPU execution provider (the image is CPU only).
+self_test="$(in_box 'dotnet /app/ai/Bullseye.Ai.Host.dll --self-test' 2>&1 </dev/null)" || fail "the AI host's self-test failed: $self_test"
+[[ "$self_test" == *"on device cpu"* ]] || fail "the AI host's self-test did not run on the CPU: $self_test"
+echo "$self_test"
+
+# The_image_holds_the_model_at_its_pinned_hash: /app/models/models.json is the repository's, and every file it names is
+# there at its SHA-256, with nothing beside them that it does not name.
+image_models="$(in_box 'cat /app/models/models.json' </dev/null || true)"
+[ "$image_models" = "$(cat ../src/Bullseye.Ai.Inference/models.json)" ] || fail "/app/models/models.json is not src/Bullseye.Ai.Inference/models.json"
+listed="$(bash fetch-models.sh --list - <<<"$image_models")" || fail "the models.json in the image cannot be read"
+[ -n "$listed" ] || fail "the models.json in the image names no model file"
+while read -r name file sha; do
+  actual="$(in_box "sha256sum '/app/models/$file'" </dev/null | cut -d' ' -f1 || true)"
+  [ "$actual" = "$sha" ] || fail "The_image_holds_the_model_at_its_pinned_hash: /app/models/$file ($name) is '$actual', not $sha"
+  # Every shipped model carries its licence, its card and where the file came from.
+  in_box "test -s '/app/licenses/models/$name/LICENSE' && test -s '/app/licenses/models/$name/MODEL.md' && grep -q '$sha' '/app/licenses/models/$name/SOURCE.txt'" </dev/null ||
+    fail "the licence, the model card or the SOURCE.txt of $name is missing from /app/licenses/models/$name"
+done <<<"$listed"
+for present in $(in_box 'ls /app/models' </dev/null); do
+  [ "$present" = models.json ] || grep -q " $present " <<<"$listed" || fail "/app/models/$present is not named by models.json"
+done
+
+# The other licences: ONNX Runtime's, with its third-party notices, and FFmpeg.AutoGen's (FFmpeg's is checked above).
+in_box 'test -s /app/licenses/onnxruntime/LICENSE && test -s /app/licenses/onnxruntime/ThirdPartyNotices.txt' </dev/null ||
+  fail "ONNX Runtime's licence or its ThirdPartyNotices.txt is missing from /app/licenses/onnxruntime"
+in_box 'test -s /app/licenses/ffmpeg-autogen/LICENSE.txt' </dev/null || fail "FFmpeg.AutoGen's licence is missing from /app/licenses/ffmpeg-autogen"
+
+# The_release_image_holds_no_test_detector (D19): no colorblob family and no user entry for it; those are the e2e image's.
+[ -z "$(in_box 'find /app -name Bullseye.Ai.Testing.dll' </dev/null)" ] || fail "The_release_image_holds_no_test_detector: Bullseye.Ai.Testing.dll is in the image"
+in_box 'test ! -e /data/models/models.json' </dev/null || fail "The_release_image_holds_no_test_detector: the image seeds /data/models/models.json"
+
 # The supervisor exits 0 only when both processes stopped in order.
 compose stop --timeout 25
 code="$(docker inspect --format '{{.State.ExitCode}}' "$(compose ps --all --quiet bullseye)")"
 [ "$code" = 0 ] || fail "the container stopped with exit code $code, not 0"
+
+# What the image weighs, and with a second image named, what it grew by against that one (Task 1's V4 expects the CPU-only
+# image to grow by about 200 MB; over 600 MB is the owner's call, Q4).
+size="$(docker image inspect --format '{{.Size}}' "$image")"
+echo "image size: $((size / 1000000)) MB ($size bytes)"
+if [ -n "$baseline" ]; then
+  before="$(docker image inspect --format '{{.Size}}' "$baseline")"
+  echo "image growth: $(((size - before) / 1000000)) MB against $baseline ($((before / 1000000)) MB)"
+fi
 echo "image OK"

@@ -15,3 +15,9 @@ services:
     ports: !reset []
     environment:
       BULLSEYE_PUBLIC_HTTPS_PORT: ${BULLSEYE_HTTPS_PORT:-8443}
+    # The Intel GPU, for the later image tag that uses it (this image is CPU only). The group is the one of the machine's
+    # render node: `stat -c %g /dev/dri/renderD128`. Never leave group_add empty: Compose would pass an empty group.
+    # devices:
+    #   - /dev/dri:/dev/dri
+    # group_add:
+    #   - "993"

@@ -26,6 +26,9 @@ bullseye.env
 # The end-to-end test's recordings and scratch (deploy/e2e.sh)
 .e2e/
 
+# The detector model files for the image build, put here by deploy/fetch-models.sh from the models-<date> release
+/models/
+
 # Local code graphs (graphify, code-review-graph) and their outputs
 graphify-out/
 src/graphify-out/

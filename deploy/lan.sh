@@ -76,13 +76,21 @@ update() {
     rm -rf src; mv src.new src
     echo '$sha' > src/COMMIT"
 
+  # A clean copy of the commit, kept under .superpowers (git-ignored, outside %TEMP%), with the detector model files its
+  # models.json names (they are not in git, D25): this checkout's models/ is reused and deploy/fetch-models.sh adds the rest.
+  local src="$root/.superpowers/ci/lan-src"
+  rm -rf "$src"; mkdir -p "$src/models"
+  git -C "$root" archive --format=tar "$sha" | tar -x -C "$src"
+  if [[ -d "$root/models" ]]; then cp "$root/models/"* "$src/models/" 2>/dev/null || true; fi
+  bash "$src/deploy/fetch-models.sh"
+
   local up="up --build"
-  if [[ "${BULLSEYE_LAN_BUILD:-local}" != "remote" ]]; then
-    # Build from a clean copy of the commit, kept under .superpowers (git-ignored, outside %TEMP%).
-    local src="$root/.superpowers/ci/lan-src"
+  if [[ "${BULLSEYE_LAN_BUILD:-local}" == "remote" ]]; then
+    echo "lan: sending the detector models to the machine"
+    tar -c -C "$src" models | remote "tar -x -C '$dir/src'"
+    rm -rf "$src"
+  else
     echo "lan: building ${sha:0:7} here"
-    rm -rf "$src"; mkdir -p "$src"
-    git -C "$root" archive --format=tar "$sha" | tar -x -C "$src"
     docker build --tag bullseye:lan --label "bullseye.commit=$sha" "$src"
     rm -rf "$src"
     echo "lan: sending the image to the machine"
