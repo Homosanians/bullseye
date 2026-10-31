@@ -73,4 +73,7 @@ internal static partial class AiLog
 
     [LoggerMessage(EventId = 24, Level = LogLevel.Information, Message = "Analysis runs on {Cameras} camera(s); {Stopped} stopped, {Refused} refused")]
     public static partial void CamerasApplied(ILogger logger, int cameras, int stopped, int refused);
+
+    [LoggerMessage(EventId = 25, Level = LogLevel.Warning, Message = "Camera {Camera} decodes {Fps} frames a second, under the {Minimum} server motion needs; set its sub stream to 5-10 fps")]
+    public static partial void DecodedRateLow(ILogger logger, string camera, double fps, int minimum);
 }

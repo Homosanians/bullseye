@@ -45,6 +45,10 @@ public sealed class AnalysisRuntime : IDisposable
     private readonly Lock _gate = new();
     private readonly Dictionary<string, CameraRunner> _runners = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PtzCommandState> _ptz = new(StringComparer.Ordinal);
+
+    // The camera's part of the configuration its runner runs with: protobuf messages compare by value, so an unchanged camera
+    // in a new push is left alone and keeps its tracks.
+    private readonly Dictionary<string, CameraAnalysis> _applied = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _applying = new(1, 1);
     private IReadOnlyList<(string Camera, string State, int Rate)> _cameras = [];
     private HardwareDecode _hardware = HardwareDecode.Auto;
@@ -264,7 +268,7 @@ public sealed class AnalysisRuntime : IDisposable
 
     private List<CameraRunner> ApplyCameras(AnalysisConfiguration configuration, ApplyAnalysisReply reply)
     {
-        var wanted = new Dictionary<string, CameraSettings>(StringComparer.Ordinal);
+        var wanted = new Dictionary<string, (CameraSettings Settings, CameraAnalysis Source)>(StringComparer.Ordinal);
         var cameras = new List<(string Camera, string State, int Rate)>();
         foreach (CameraAnalysis camera in configuration.Cameras)
         {
@@ -276,7 +280,7 @@ public sealed class AnalysisRuntime : IDisposable
 
             if (Parse(camera, out string? problem) is { } settings)
             {
-                wanted[camera.CameraId] = settings;
+                wanted[camera.CameraId] = (settings, camera);
                 cameras.Add((camera.CameraId, _decoders is null ? _decoderProblem : "starting", settings.RateFps));
             }
             else
@@ -301,21 +305,27 @@ public sealed class AnalysisRuntime : IDisposable
                 if (redecode || !wanted.ContainsKey(id))
                 {
                     _runners.Remove(id);
+                    _applied.Remove(id);
                     stopped.Add(runner);
                 }
             }
 
             _feed.SetCameras(wanted.Keys);
-            foreach ((string id, CameraSettings settings) in wanted)
+            foreach ((string id, (CameraSettings settings, CameraAnalysis source)) in wanted)
             {
                 if (_runners.TryGetValue(id, out CameraRunner? running))
                 {
-                    running.Configure(settings);
+                    if (!source.Equals(_applied[id]))
+                    {
+                        running.Configure(settings);
+                        _applied[id] = source.Clone();
+                    }
                 }
                 else if (_decoders is not null && _feed.Feed(id) is { } feed)
                 {
                     CameraRunner runner = Start(settings, feed, _decoders(hardware));
                     _runners[id] = runner;
+                    _applied[id] = source.Clone();
                 }
             }
         }

@@ -178,15 +178,13 @@ public sealed class CameraPipeline
         }
     }
 
-    /// <summary>New settings for the camera: its live tracks end, and the stages start again with them; motion keeps its background.</summary>
+    /// <summary>
+    /// Changed settings for the camera: its live tracks end, and the stages start again with them; motion keeps its background.
+    /// The caller sends only a real change (the AI host compares the configuration it was pushed).
+    /// </summary>
     public void Configure(CameraSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        if (settings == _settings)
-        {
-            return;
-        }
-
         if (settings.CameraId != _settings.CameraId)
         {
             throw new ArgumentException("A pipeline belongs to one camera.", nameof(settings));

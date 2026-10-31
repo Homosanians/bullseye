@@ -24,6 +24,9 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     /// <summary>The analysis size's width (the golden clips and the registry's entries are 640 wide; the decoder keeps the aspect).</summary>
     public const int AnalysisWidth = 640;
 
+    /// <summary>Server motion samples 5 times a second (D12); fewer decoded frames than this and it misses motion.</summary>
+    public const int MinMotionFps = 5;
+
     private readonly CameraPipeline _pipeline;
     private readonly LatestFrameSlot _slot;
     private readonly CameraDecoding _decoding;
@@ -42,6 +45,10 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     private bool _motion;
     private bool _ptzAway;
     private string _feedState = "waiting";
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+    private long _frames;
+    private long _lastRateWarning = long.MinValue;
 
     /// <param name="decoder">The camera's decoder; the runner owns it.</param>
     /// <param name="encoder">The camera's JPEG encoder, owned by the runner; null when FFmpeg is not available (no best-frame picture).</param>
@@ -61,6 +68,8 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         _encoder = encoder;
         _trackPrefix = trackPrefix;
         _order = order;
+        _time = time;
+        _logger = logger;
         _pipeline = new CameraPipeline(settings, nextTrackNumber, this);
         _slot = new LatestFrameSlot(settings.CameraId);
         _decoding = new CameraDecoding(feed, decoder, AnalysisWidth, metrics, time, logger, OnFrame, OnEnded);
@@ -200,9 +209,29 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
             }
 
             _lastFrameAt = frame.At;
+            _frames++;
             _motion = _pipeline.MotionActive;
             _ptzAway = _pipeline.Ptz.Away;
             _feedState = "open";
+        }
+
+        WarnOfLowRate();
+    }
+
+    // Task 6's ruling: server motion needs 5 decoded frames a second; fewer (a keyframe-only or slow sub stream) leaves it blind
+    // with no error. Said at most once a minute per camera.
+    private void WarnOfLowRate()
+    {
+        if (_pipeline.Settings.MotionSource == MotionSource.Camera || _frames < 32 || _frameInterval <= 1.0 / MinMotionFps)
+        {
+            return;
+        }
+
+        long now = _time.GetTimestamp();
+        if (_lastRateWarning == long.MinValue || _time.GetElapsedTime(_lastRateWarning, now) >= TimeSpan.FromMinutes(1))
+        {
+            _lastRateWarning = now;
+            AiLog.DecodedRateLow(_logger, CameraId, Math.Round(1 / _frameInterval, 1), MinMotionFps);
         }
     }
 

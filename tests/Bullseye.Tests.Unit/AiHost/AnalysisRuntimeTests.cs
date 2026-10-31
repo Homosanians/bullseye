@@ -44,6 +44,25 @@ public class AnalysisRuntimeTests
     }
 
     [Fact]
+    public async Task Applying_an_unchanged_camera_again_keeps_its_tracks_and_a_change_ends_them()
+    {
+        await using var rig = new RuntimeRig();
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera("gate")));
+        Walk(rig, "gate", 0);
+
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(2, "blob-a", RuntimeRig.Camera("gate")));
+        rig.Pump("gate", 3, 4);
+        Assert.DoesNotContain(rig.Tracks("gate"), t => t.Phase == "ended");
+
+        CameraAnalysis stricter = RuntimeRig.Camera("gate");
+        stricter.MinScore = 0.7;
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(3, "blob-a", stricter));
+        rig.Pump("gate", 4, 5);
+        RuntimeRig.Until(() => rig.Tracks("gate").Any(t => t.Phase == "ended"), "the ended change");
+        Assert.Single(rig.Tracks("gate"), t => t.Phase == "ended");
+    }
+
+    [Fact]
     public async Task The_model_loads_at_the_first_trigger_and_unloads_after_ten_idle_minutes()
     {
         var time = new ManualTimeProvider(RuntimeRig.Start);
