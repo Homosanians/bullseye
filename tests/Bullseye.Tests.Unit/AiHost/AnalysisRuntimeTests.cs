@@ -210,6 +210,32 @@ public class AnalysisRuntimeTests
     }
 
     [Fact]
+    public async Task The_analysis_width_is_the_model_s_input_width()
+    {
+        await using var rig = new RuntimeRig();
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera("gate")));
+
+        Walk(rig, "gate", 0);
+
+        // blob-a's entry takes 512 px; the stream is 640 wide, so it is scaled down to the model's width.
+        Assert.Equal([FakeDetectorFactory.EntryA.InputWidth], rig.OpenWidths("gate"));
+    }
+
+    [Fact]
+    public async Task A_model_switch_to_another_input_width_changes_the_decode_width()
+    {
+        await using var rig = new RuntimeRig();
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera("gate")));
+        Walk(rig, "gate", 0);
+
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(2, "blob-b", RuntimeRig.Camera("gate")));
+        rig.Pump("gate", 3, 4);
+
+        Assert.Equal([FakeDetectorFactory.EntryA.InputWidth, FakeDetectorFactory.EntryB.InputWidth], rig.OpenWidths("gate"));
+        Assert.False(rig.Runtime.Runner("gate")!.Failed);
+    }
+
+    [Fact]
     public async Task A_camera_whose_decoder_failed_decodes_again_after_a_hw_decode_push()
     {
         int made = 0;

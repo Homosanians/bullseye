@@ -69,6 +69,9 @@ internal sealed class RuntimeRig : IAsyncDisposable
     /// <summary>The meter the runtime's instruments are on.</summary>
     public Meter Meter => _meter;
 
+    /// <summary>Each time a camera's decoder was opened, with the width asked for.</summary>
+    public List<(string Camera, int Width)> Opens { get; } = [];
+
     /// <summary>Each decoder the runtime made: for which camera, on which path.</summary>
     public List<(string Camera, HardwareDecode Hardware)> DecodersMade { get; } = [];
 
@@ -125,6 +128,22 @@ internal sealed class RuntimeRig : IAsyncDisposable
             Until(() => Feeds.Decoded(camera) >= (long)sequence, $"{camera} to decode unit {sequence}");
             CameraRunner? runner = Runtime.Runner(camera);
             Until(() => runner is null || runner.Slot.Waiting is null, $"the worker to take {camera}'s frame");
+        }
+    }
+
+    public void Opened(string camera, int width)
+    {
+        lock (Opens)
+        {
+            Opens.Add((camera, width));
+        }
+    }
+
+    public List<int> OpenWidths(string camera)
+    {
+        lock (Opens)
+        {
+            return [.. Opens.Where(o => o.Camera == camera).Select(o => o.Width)];
         }
     }
 
@@ -246,6 +265,7 @@ internal sealed class RuntimeRig : IAsyncDisposable
 
         public void Open(StreamFormat format, int analysisWidth)
         {
+            rig.Opened(camera, analysisWidth);
         }
 
         public DecodedFrame? Decode(in EncodedUnit unit)

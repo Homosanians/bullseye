@@ -57,6 +57,7 @@ public sealed class AnalysisRuntime : IDisposable
     private string _requestedModel = string.Empty;
     private string _refusedModel = string.Empty;
     private long _trackNumbers;
+    private int _analysisWidth;
     private long _order;
     private bool _disposed;
 
@@ -86,6 +87,7 @@ public sealed class AnalysisRuntime : IDisposable
         _time = time;
         _logger = logger;
         _worker = new InferenceWorker(factory, detectorMetrics, time, logger);
+        _analysisWidth = WidthOf(factory.DefaultModel);
         meter?.CreateObservableCounter("bullseye.ai.detect.too_small", ObserveTooSmall, unit: "{detection}", description: "Detections dropped under the minimum box height before the tracker (D27), per camera.");
     }
 
@@ -122,6 +124,7 @@ public sealed class AnalysisRuntime : IDisposable
             StartAgain(restarts);
 
             await ApplyModelAsync(configuration.Model, reply).ConfigureAwait(false);
+            FollowModelWidth();
             return reply;
         }
         finally
@@ -384,6 +387,7 @@ public sealed class AnalysisRuntime : IDisposable
             () => Interlocked.Increment(ref _trackNumbers),
             TrackPrefix,
             () => Interlocked.Increment(ref _order),
+            _analysisWidth,
             _decoderMetrics, _time, _logger, format);
         if (_ptz.TryGetValue(settings.CameraId, out PtzCommandState ptz))
         {
@@ -449,6 +453,31 @@ public sealed class AnalysisRuntime : IDisposable
         {
             _refusedModel = model;
             reply.RefusedModel = model;
+        }
+    }
+
+    /// <summary>
+    /// The owner's ruling: the analysis width is the input width of the model in force (its registry entry), or of the registry's
+    /// default before one is named; with no entry known, the stream's own width. Never a constant.
+    /// </summary>
+    private int WidthOf(string? model) => _factory.Known.FirstOrDefault(entry => entry.Name == model)?.InputWidth ?? int.MaxValue;
+
+    // After a model switch to another input width, every camera decodes at the new one from its next unit; its tracks stay.
+    private void FollowModelWidth()
+    {
+        lock (_gate)
+        {
+            int width = WidthOf(_requestedModel.Length > 0 ? _requestedModel : _factory.DefaultModel);
+            if (width == _analysisWidth)
+            {
+                return;
+            }
+
+            _analysisWidth = width;
+            foreach (CameraRunner runner in _runners.Values)
+            {
+                runner.SetAnalysisWidth(width);
+            }
         }
     }
 

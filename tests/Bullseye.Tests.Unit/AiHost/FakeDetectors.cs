@@ -19,9 +19,9 @@ internal sealed class FakeDetectorFactory : IDetectorFactory
         Refused = [.. refused];
     }
 
-    public static ModelEntry EntryA { get; } = DetectorFactoryTests.ColorBlobEntry with { Name = "blob-a", Version = "1", Family = "fam-a" };
+    public static ModelEntry EntryA { get; } = DetectorFactoryTests.ColorBlobEntry with { Name = "blob-a", Version = "1", Family = "fam-a", InputWidth = 512, InputHeight = 288 };
 
-    public static ModelEntry EntryB { get; } = DetectorFactoryTests.ColorBlobEntry with { Name = "blob-b", Version = "2", Family = "fam-b" };
+    public static ModelEntry EntryB { get; } = DetectorFactoryTests.ColorBlobEntry with { Name = "blob-b", Version = "2", Family = "fam-b", InputWidth = 384, InputHeight = 384 };
 
     /// <summary>Names that are known but fail to load, as a model no device can run.</summary>
     public HashSet<string> Refused { get; }

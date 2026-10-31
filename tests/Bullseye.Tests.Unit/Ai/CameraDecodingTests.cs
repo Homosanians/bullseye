@@ -178,6 +178,30 @@ public sealed class CameraDecodingTests : IDisposable
     }
 
     [Fact]
+    public void A_stream_narrower_than_the_analysis_width_is_not_scaled_up()
+    {
+        var feed = new MemoryFeed("cam1");
+        var decoder = new FakeDecoder();
+        int width = 0;
+        using var done = new ManualResetEventSlim();
+        using (var decoding = new CameraDecoding(feed, decoder, 1280, new DecoderMetrics(_meter), TimeProvider.System, NullLogger.Instance, frame =>
+        {
+            width = frame.Width;
+            done.Set();
+        }))
+        {
+            decoding.Start();
+
+            // The model takes 1280 px; the stream is 640 wide, and is analysed at its own width.
+            feed.Write(new FeedItem.Format(Format(StreamFormat.H264)));
+            feed.Write(Unit(1, keyframe: true));
+            Assert.True(done.Wait(TimeSpan.FromSeconds(10)));
+        }
+
+        Assert.Equal(640, width);
+    }
+
+    [Fact]
     public void A_replacement_decoder_given_after_the_run_ended_is_disposed_once()
     {
         var feed = new MemoryFeed("cam1");

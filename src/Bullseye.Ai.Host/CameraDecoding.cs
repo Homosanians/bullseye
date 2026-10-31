@@ -30,7 +30,8 @@ public sealed class CameraDecoding : IDisposable
     private StreamFormat? _format;
     private string? _lastError;
     private long _lastErrorLog = long.MinValue;
-    private readonly int _analysisWidth;
+    private int _analysisWidth;
+    private int _openedWidth;
     private readonly DecoderMetrics _metrics;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
@@ -78,6 +79,16 @@ public sealed class CameraDecoding : IDisposable
 
     /// <summary>The format in force on the feed, for a stage started again on it; null before the first.</summary>
     public StreamFormat? Format => Volatile.Read(ref _format);
+
+    /// <summary>
+    /// The model's input width changed (a model switch): the camera's thread opens the decoder again at it before its next item,
+    /// from the next keyframe. A stream narrower than it stays at its own width.
+    /// </summary>
+    public void SetAnalysisWidth(int width)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        Volatile.Write(ref _analysisWidth, width);
+    }
 
     /// <summary>
     /// A new decoder for the camera (another <c>analysis.hw_decode</c>): the camera's thread takes it before its next item, opens it
@@ -211,6 +222,11 @@ public sealed class CameraDecoding : IDisposable
                 Open(current);
             }
         }
+        else if (_open && _format is { } inForce && WidthFor(inForce) != _openedWidth)
+        {
+            _decoder.Flush();
+            Open(inForce);
+        }
 
         switch (item)
         {
@@ -257,7 +273,9 @@ public sealed class CameraDecoding : IDisposable
     {
         try
         {
-            _decoder.Open(format, _analysisWidth);
+            int width = WidthFor(format);
+            _decoder.Open(format, width);
+            _openedWidth = width;
             _open = true;
             Opens++;
         }
@@ -267,6 +285,9 @@ public sealed class CameraDecoding : IDisposable
             AiLog.DecoderOpenFailed(_logger, _feed.CameraId, format.Codec, error.Message);
         }
     }
+
+    // The model's input width, never past the stream's own: a picture is scaled down to the model, never up.
+    private int WidthFor(StreamFormat format) => Math.Min(Volatile.Read(ref _analysisWidth), format.Width);
 
     // Task 8's N3: the decoder's last error is kept for the status, and said at most once a minute per camera.
     private void Said(string error, long failures)

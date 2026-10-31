@@ -21,9 +21,6 @@ namespace Bullseye.Ai.Host;
 /// </summary>
 public sealed class CameraRunner : IDisposable, IPipelineSink
 {
-    /// <summary>The analysis size's width (the golden clips and the registry's entries are 640 wide; the decoder keeps the aspect).</summary>
-    public const int AnalysisWidth = 640;
-
     /// <summary>Server motion samples 5 times a second (D12); fewer decoded frames than this and it misses motion.</summary>
     public const int MinMotionFps = 5;
 
@@ -54,9 +51,10 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     /// <param name="encoder">The camera's JPEG encoder, owned by the runner; null when FFmpeg is not available (no best-frame picture).</param>
     /// <param name="trackPrefix">D30's <c>&lt;site id&gt;:&lt;start id&gt;</c>, read for each change.</param>
     /// <param name="order">A number rising across every camera, for the worker's oldest-first choice.</param>
+    /// <param name="analysisWidth">The model's input width: frames are decoded and scaled to it, never past the stream's own width.</param>
     public CameraRunner(
         CameraSettings settings, IAnalysisFeed feed, IDecoder decoder, InferenceWorker worker, ResultQueue results, BestFrameEncoder? encoder,
-        Func<long> nextTrackNumber, Func<string> trackPrefix, Func<long> order, DecoderMetrics metrics, TimeProvider time, ILogger logger,
+        Func<long> nextTrackNumber, Func<string> trackPrefix, Func<long> order, int analysisWidth, DecoderMetrics metrics, TimeProvider time, ILogger logger,
         StreamFormat? initialFormat = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -73,7 +71,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         _logger = logger;
         _pipeline = new CameraPipeline(settings, nextTrackNumber, this);
         _slot = new LatestFrameSlot(settings.CameraId);
-        _decoding = new CameraDecoding(feed, decoder, AnalysisWidth, metrics, time, logger, OnFrame, OnEnded, initialFormat);
+        _decoding = new CameraDecoding(feed, decoder, analysisWidth, metrics, time, logger, OnFrame, OnEnded, initialFormat);
     }
 
     public string CameraId => _pipeline.CameraId;
@@ -96,6 +94,9 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
     /// <summary>Another <c>analysis.hw_decode</c>: the camera keeps its feed and tracks, and decodes with <paramref name="decoder"/> from its next unit.</summary>
     public void ReplaceDecoder(IDecoder decoder) => _decoding.ReplaceDecoder(decoder);
+
+    /// <summary>The model's input width changed: the camera decodes at it from its next unit.</summary>
+    public void SetAnalysisWidth(int width) => _decoding.SetAnalysisWidth(width);
 
     public void Start()
     {
