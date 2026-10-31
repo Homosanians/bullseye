@@ -52,6 +52,30 @@ public sealed class AiHostClientCallTests
         Assert.Equal("slow-model", reply.RefusedModel);
     }
 
+    [Fact]
+    public async Task A_call_on_a_channel_dropped_at_the_off_edge_comes_back_as_unavailable()
+    {
+        await using AiLinkRig rig = await AiLinkRig.StartTcpAsync();
+        string address = rig.App.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        using var meter = new Meter("test.ai.dropped");
+        using var marker = new AnalysisSupervisorMarker(null, NullLogger.Instance);
+        marker.Update(true);
+        var options = new ControlOptions { DataDirectory = rig.Root, KeyDirectory = rig.Keys, AiAddress = new Uri(address) };
+
+        // Between taking the channel and calling on it, the last camera goes off and on again: the channel taken is disposed.
+        await using var client = new AiHostClient(options, marker, TimeProvider.System, NullLoggerFactory.Instance, meter)
+        {
+            BeforeCall = () =>
+            {
+                marker.Update(false);
+                marker.Update(true);
+            },
+        };
+
+        Assert.Null(await client.StatusAsync(CancellationToken.None));
+        await Assert.ThrowsAsync<AiHostUnavailableException>(() => client.ApplyAsync(new AnalysisConfiguration { Version = 1 }, CancellationToken.None));
+    }
+
     /// <summary>Holds the AI host's answer to Apply until the test gives one.</summary>
     private sealed class HeldApply : Interceptor
     {

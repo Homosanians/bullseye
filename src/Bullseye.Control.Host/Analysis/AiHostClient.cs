@@ -106,12 +106,18 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
     /// <summary>Called at every dial, before the connection is opened: a test counts with it.</summary>
     internal Action? Dialling { get; init; }
 
-    public async Task<ApplyAnalysisReply> ApplyAsync(AnalysisConfiguration configuration, CancellationToken cancellation)
+    /// <summary>Called in every unary call between taking the channel and calling on it: a test drops the channel there.</summary>
+    internal Action? BeforeCall { get; init; }
+
+    /// <summary>Sends the configuration within <see cref="ApplyTimeout"/>, long enough for a model switch.</summary>
+    public Task<ApplyAnalysisReply> ApplyAsync(AnalysisConfiguration configuration, CancellationToken cancellation) =>
+        ApplyAsync(configuration, ApplyTimeout, cancellation);
+
+    public async Task<ApplyAnalysisReply> ApplyAsync(AnalysisConfiguration configuration, TimeSpan limit, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         RequireWanted();
-        AiHostControl.AiHostControlClient client = Current.Client;
-        ApplyAnalysisReply reply = await CallAsync(options => client.ApplyAsync(configuration, options), ApplyTimeout, cancellation).ConfigureAwait(false);
+        ApplyAnalysisReply reply = await CallAsync((client, options) => client.ApplyAsync(configuration, options), limit, cancellation).ConfigureAwait(false);
         Interlocked.Exchange(ref _appliedVersion, reply.AppliedVersion);
         return reply;
     }
@@ -125,8 +131,7 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
 
         try
         {
-            AiHostControl.AiHostControlClient client = Current.Client;
-            return await CallAsync(options => client.GetStatusAsync(new AiStatusRequest(), options), CallTimeout, cancellation).ConfigureAwait(false);
+            return await CallAsync((client, options) => client.GetStatusAsync(new AiStatusRequest(), options), CallTimeout, cancellation).ConfigureAwait(false);
         }
         catch (AiHostUnavailableException)
         {
@@ -143,8 +148,7 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
         }
 
         var request = new TriggerRequest { CameraId = cameraId, UntilUnixMs = until.ToUnixTimeMilliseconds(), Source = source ?? string.Empty, Kind = kind ?? string.Empty };
-        AiHostControl.AiHostControlClient client = Current.Client;
-        await CallAsync(options => client.TriggerAsync(request, options), CallTimeout, cancellation).ConfigureAwait(false);
+        await CallAsync((client, options) => client.TriggerAsync(request, options), CallTimeout, cancellation).ConfigureAwait(false);
     }
 
     public async Task SetPtzStateAsync(string cameraId, bool atHome, bool moving, CancellationToken cancellation)
@@ -156,8 +160,7 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
         }
 
         var request = new PtzStateRequest { CameraId = cameraId, AtHome = atHome, Moving = moving, AtUnixMs = _time.GetUtcNow().ToUnixTimeMilliseconds() };
-        AiHostControl.AiHostControlClient client = Current.Client;
-        await CallAsync(options => client.SetPtzStateAsync(request, options), CallTimeout, cancellation).ConfigureAwait(false);
+        await CallAsync((client, options) => client.SetPtzStateAsync(request, options), CallTimeout, cancellation).ConfigureAwait(false);
     }
 
     public async IAsyncEnumerable<AnalysisResult> WatchAsync([EnumeratorCancellation] CancellationToken cancellation)
@@ -181,11 +184,11 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
             try
             {
                 // The status first: an answer says the link is up before any result comes, so the configuration can go at once.
-                AiStatusReply status = await CallAsync(options => client.GetStatusAsync(new AiStatusRequest(), options), CallTimeout, link.Token).ConfigureAwait(false);
+                AiStatusReply status = await CallAsync((_, options) => client.GetStatusAsync(new AiStatusRequest(), options), CallTimeout, link.Token).ConfigureAwait(false);
                 call = client.WatchResults(new WatchResultsRequest(), Options(link.Token));
                 ControlLog.AiHostLinked(_logger, status.StartId);
             }
-            catch (Exception error) when (error is OperationCanceledException or AiHostUnavailableException && !cancellation.IsCancellationRequested && link.IsCancellationRequested)
+            catch (Exception error) when (error is OperationCanceledException or AiHostUnavailableException or ObjectDisposedException && !cancellation.IsCancellationRequested && link.IsCancellationRequested)
             {
                 // Closed because no camera uses the detector any more: back to waiting for one, without a backoff. Only then: any
                 // other cancellation goes the backoff's way below, so the loop cannot spin.
@@ -193,7 +196,7 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
                 link.Dispose();
                 continue;
             }
-            catch (Exception error) when (error is OperationCanceledException or AiHostUnavailableException && !cancellation.IsCancellationRequested)
+            catch (Exception error) when (error is OperationCanceledException or AiHostUnavailableException or ObjectDisposedException && !cancellation.IsCancellationRequested)
             {
                 call?.Dispose();
                 link.Dispose();
@@ -320,14 +323,16 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
     private CallOptions Options(CancellationToken cancellation) =>
         new(headers: new Metadata { { "authorization", "Bearer " + _token } }, cancellationToken: cancellation);
 
-    private async Task<T> CallAsync<T>(Func<CallOptions, AsyncUnaryCall<T>> call, TimeSpan limit, CancellationToken cancellation)
+    private async Task<T> CallAsync<T>(Func<AiHostControl.AiHostControlClient, CallOptions, AsyncUnaryCall<T>> call, TimeSpan limit, CancellationToken cancellation)
     {
         // The limit is a cancellation on the injected clock, not a gRPC deadline, which is a point on the wall clock.
         using var timeout = new CancellationTokenSource(limit, _time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, timeout.Token);
+        AiHostControl.AiHostControlClient client = Current.Client;
+        BeforeCall?.Invoke();
         try
         {
-            using AsyncUnaryCall<T> running = call(Options(linked.Token));
+            using AsyncUnaryCall<T> running = call(client, Options(linked.Token));
             return await running.ResponseAsync.ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellation.IsCancellationRequested)
@@ -342,6 +347,11 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
         catch (Exception error) when (error is HttpRequestException or IOException or AuthenticationException)
         {
             throw new AiHostUnavailableException("The AI host did not answer.", error);
+        }
+        catch (ObjectDisposedException error)
+        {
+            // The channel taken was dropped meanwhile (the last camera left the detector, DropConnections): not reachable now.
+            throw new AiHostUnavailableException("The link to the AI host was closed meanwhile.", error);
         }
     }
 

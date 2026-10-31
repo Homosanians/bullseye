@@ -87,7 +87,7 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
 
             Wire.AnalysisConfiguration sending = content.Clone();
             sending.Version = _version;
-            await PushAsync(sending, retry: true, cancellation).ConfigureAwait(false);
+            await PushAsync(sending, retry: true, limit: null, cancellation).ConfigureAwait(false);
         }
         finally
         {
@@ -104,16 +104,24 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
     private async Task LetGoAsync(AnalysisPlan plan, CancellationToken cancellation)
     {
         CancelRetry();
-        if (_content is { } previous && previous.Cameras.Any(camera => camera.Detector))
+        try
         {
-            var empty = new Wire.AnalysisConfiguration { SiteId = plan.SiteId, Model = plan.Model, HwDecode = plan.HardwareDecode };
-            NewVersion(empty);
-            Wire.AnalysisConfiguration sending = empty.Clone();
-            sending.Version = _version;
-            await PushAsync(sending, retry: false, cancellation).ConfigureAwait(false);
-        }
+            if (_content is { } previous && previous.Cameras.Any(camera => camera.Detector))
+            {
+                var empty = new Wire.AnalysisConfiguration { SiteId = plan.SiteId, Model = plan.Model, HwDecode = plan.HardwareDecode };
+                NewVersion(empty);
+                Wire.AnalysisConfiguration sending = empty.Clone();
+                sending.Version = _version;
 
-        _marker.Update(false);
+                // It switches no model, so the short limit: a hung AI host must not hold the off edge for the model's wait.
+                await PushAsync(sending, retry: false, AiHostClient.CallTimeout, cancellation).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            // Whatever the final push came to, the marker goes: no camera uses the detector.
+            _marker.Update(false);
+        }
     }
 
     private void NewVersion(Wire.AnalysisConfiguration content)
@@ -189,12 +197,12 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
         }
     }
 
-    private async Task PushAsync(Wire.AnalysisConfiguration sending, bool retry, CancellationToken cancellation)
+    private async Task PushAsync(Wire.AnalysisConfiguration sending, bool retry, TimeSpan? limit, CancellationToken cancellation)
     {
         Wire.ApplyAnalysisReply reply;
         try
         {
-            reply = await _ai.ApplyAsync(sending, cancellation).ConfigureAwait(false);
+            reply = await (limit is { } bound ? _ai.ApplyAsync(sending, bound, cancellation) : _ai.ApplyAsync(sending, cancellation)).ConfigureAwait(false);
         }
         catch (AiHostUnavailableException error)
         {

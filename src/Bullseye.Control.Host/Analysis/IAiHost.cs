@@ -16,6 +16,10 @@ public interface IAiHost
     /// <exception cref="AiHostUnavailableException">The AI host is not dialled now, cannot be reached, or is not the AI host.</exception>
     Task<ApplyAnalysisReply> ApplyAsync(AnalysisConfiguration configuration, CancellationToken cancellation);
 
+    /// <summary>The same within <paramref name="limit"/>: shorter for a configuration that switches no model, such as the final empty one.</summary>
+    /// <exception cref="AiHostUnavailableException">As for the other overload, or the AI host did not answer within the limit.</exception>
+    Task<ApplyAnalysisReply> ApplyAsync(AnalysisConfiguration configuration, TimeSpan limit, CancellationToken cancellation);
+
     /// <summary>The AI host's status; null when it is not running, not reached, or not dialled now.</summary>
     Task<AiStatusReply?> StatusAsync(CancellationToken cancellation);
 

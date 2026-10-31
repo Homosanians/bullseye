@@ -109,6 +109,43 @@ public sealed class AnalysisConfigurationPusherTests
     }
 
     [Fact]
+    public async Task The_final_push_is_bounded_by_the_short_call_limit_as_it_switches_no_model()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        var ai = (FakeAiHost)host.Services.GetRequiredService<IAiHost>();
+        var settings = host.Services.GetRequiredService<SettingsStore>();
+        MediaLinkTests.AddCamera(host, "gate");
+        settings.SaveCamera("gate", new SettingsLayer { DetectionEnabled = true });
+        await ai.NextAsync(pushed => pushed.Cameras.Any(camera => camera.Detector));
+
+        settings.SaveCamera("gate", SettingsLayer.Empty);
+        await ai.NextAsync(pushed => pushed.Cameras.Count == 0);
+
+        // The pushes with cameras may wait for a model switch (the default, long limit); the final one may not.
+        Assert.All(ai.Limits.SkipLast(1), limit => Assert.Null(limit));
+        Assert.Equal(AiHostClient.CallTimeout, ai.Limits[^1]);
+    }
+
+    [Fact]
+    public async Task A_final_push_that_breaks_unexpectedly_still_turns_the_marker_off()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        var ai = (FakeAiHost)host.Services.GetRequiredService<IAiHost>();
+        var settings = host.Services.GetRequiredService<SettingsStore>();
+        var marker = host.Services.GetRequiredService<AnalysisSupervisorMarker>();
+        MediaLinkTests.AddCamera(host, "gate");
+        settings.SaveCamera("gate", new SettingsLayer { DetectionEnabled = true });
+        await ai.NextAsync(pushed => pushed.Cameras.Any(camera => camera.Detector));
+        Assert.True(marker.IsWanted);
+
+        ai.BreakNext = () => new InvalidOperationException("The fake AI host broke.");
+        settings.SaveCamera("gate", SettingsLayer.Empty);
+
+        await ClockRig.UntilAsync(() => !marker.IsWanted);
+        Assert.Null(ai.BreakNext);
+    }
+
+    [Fact]
     public async Task A_watch_that_faults_is_started_again_after_a_backoff()
     {
         var ai = new FakeAiHost { WatchFailuresLeft = 1 };

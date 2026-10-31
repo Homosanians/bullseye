@@ -85,11 +85,39 @@ internal sealed class FakeAiHost : IAiHost
     private int _attempts;
     private int _watches;
 
-    public Task<ApplyAnalysisReply> ApplyAsync(AnalysisConfiguration configuration, CancellationToken cancellation)
+    /// <summary>The time limit each apply was asked with, in order; null for the default one.</summary>
+    public IReadOnlyList<TimeSpan?> Limits
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _limits];
+            }
+        }
+    }
+
+    /// <summary>When set, the next apply throws what it makes, as an AI host that breaks in an unexpected way.</summary>
+    public Func<Exception>? BreakNext { get; set; }
+
+    private readonly List<TimeSpan?> _limits = [];
+
+    public Task<ApplyAnalysisReply> ApplyAsync(AnalysisConfiguration configuration, CancellationToken cancellation) => Apply(configuration, null);
+
+    public Task<ApplyAnalysisReply> ApplyAsync(AnalysisConfiguration configuration, TimeSpan limit, CancellationToken cancellation) => Apply(configuration, limit);
+
+    private Task<ApplyAnalysisReply> Apply(AnalysisConfiguration configuration, TimeSpan? limit)
     {
         Interlocked.Increment(ref _attempts);
         lock (_gate)
         {
+            _limits.Add(limit);
+            if (BreakNext is { } make)
+            {
+                BreakNext = null;
+                return Task.FromException<ApplyAnalysisReply>(make());
+            }
+
             if (FailuresLeft > 0)
             {
                 FailuresLeft--;
