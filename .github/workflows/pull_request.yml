@@ -118,6 +118,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The detector model files (D25): the assets of this repository's private models release, into the git-ignored models/,
+      # each checked against its SHA-256 in models.json. The build checks them again.
+      - name: Fetch the detector models
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash deploy/fetch-models.sh
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # Built for the runner's architecture only and loaded into Docker; never pushed.
       # The cache is read, not written: a pull request must not be able to fill main's cache.
@@ -133,7 +139,10 @@ jobs:
       # shellcheck: installed here when the self-hosted runner lacks it. Warnings and errors fail; notes such as "no expansion in
       # single quotes" (the commands smoke.sh runs inside the container) do not.
       - name: Check the shell scripts
-        run: command -v shellcheck >/dev/null || (sudo -n true 2>/dev/null && sudo apt-get update && sudo apt-get install --yes --no-install-recommends shellcheck) || { echo "::error::Install shellcheck on the self-hosted runner (sudo needs a password here)"; exit 1; }; shellcheck --severity=warning deploy/supervisor.sh deploy/smoke.sh deploy/e2e.sh
+        run: command -v shellcheck >/dev/null || (sudo -n true 2>/dev/null && sudo apt-get update && sudo apt-get install --yes --no-install-recommends shellcheck) || { echo "::error::Install shellcheck on the self-hosted runner (sudo needs a password here)"; exit 1; }; shellcheck --severity=warning deploy/supervisor.sh deploy/smoke.sh deploy/e2e.sh deploy/fetch-models.sh deploy/fetch-models.test.sh
+      # How fetch-models.sh reads models.json and which model the build takes: no network, no Docker.
+      - name: Test the model fetch script
+        run: bash deploy/fetch-models.test.sh
       # The whole box through deploy/docker-compose.yml: healthy, linked, either process restarted alone,
       # a clean stop. No camera: recording in the image is the end-to-end test's (Task 36).
       - name: Smoke-test the image
@@ -161,19 +170,25 @@ jobs:
           DOTNET_INSTALL_DIR: ${{ runner.tool_cache }}/dotnet
         with:
           global-json-file: global.json
+      - name: Fetch the detector models
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash deploy/fetch-models.sh
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      # Read from the cache, never written to it, as in the image job.
+      # Read from the cache, never written to it, as in the image job. The e2e image: the image job's, with the colorblob
+      # fake detector (D19) built in and its entry seeded, under a tag of its own.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           load: true
           push: false
-          tags: bullseye:pr
+          tags: bullseye:pr-e2e
+          build-args: BULLSEYE_E2E=true
           cache-from: type=gha
       - name: Check the compose files
         run: BULLSEYE_E2E_RECORDINGS=/tmp/recordings docker compose --file deploy/docker-compose.yml --file deploy/docker-compose.e2e.yml config --quiet
       - name: Start CameraSim and the image, and test through the API
-        run: bash deploy/e2e.sh bullseye:pr
+        run: bash deploy/e2e.sh bullseye:pr-e2e
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -185,7 +200,7 @@ jobs:
       # The runner's installed Chrome, not Playwright's Chromium: it decodes H.264, which is
       # what CameraSim's cam1 sends.
       - name: The same stack through a browser
-        run: bash deploy/e2e.sh bullseye:pr --browser
+        run: bash deploy/e2e.sh bullseye:pr-e2e --browser
       - name: Upload test results
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

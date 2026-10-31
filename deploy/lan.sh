@@ -46,7 +46,8 @@ docker_cmd="docker"
 
 # OpenSSH refuses a private key that others may read. Use a private copy, removed on exit.
 keydir="$(mktemp -d)"
-trap 'rm -rf "$keydir"' EXIT
+lan_src=""  # an update's clean copy of the commit, removed on exit too, even after a failure
+trap 'rm -rf "$keydir"; [[ -z "$lan_src" ]] || rm -rf "$lan_src"' EXIT
 tr -d '\r' < "$here/key.secret" > "$keydir/key"
 chmod 600 "$keydir/key"
 if command -v icacls >/dev/null 2>&1; then
@@ -68,8 +69,25 @@ update() {
     echo "lan: note: uncommitted changes are not copied; only commit ${sha:0:7} is"
   fi
 
+  # A clean copy of the commit, kept under .superpowers (git-ignored, outside %TEMP%) and removed on exit, with the detector
+  # model files its models.json names (they are not in git, D25). They are fetched before anything on the machine changes,
+  # and kept between updates in lan-models beside it, so that only a new or changed file is downloaded.
+  lan_src="$root/.superpowers/ci/lan-src"
+  local src="$lan_src" models="$root/.superpowers/ci/lan-models" file
+  rm -rf "$src"; mkdir -p "$src/models" "$models"
+  git -C "$root" archive --format=tar "$sha" | tar -x -C "$src"
+  while read -r _ file _; do
+    if [[ -f "$models/$file" ]]; then cp "$models/$file" "$src/models/"
+    elif [[ -f "$root/models/$file" ]]; then cp "$root/models/$file" "$src/models/"; fi
+  done < <(bash "$src/deploy/fetch-models.sh" --default "$src/src/Bullseye.Ai.Inference/models.json")
+  bash "$src/deploy/fetch-models.sh"
+  cp "$src/models/"* "$models/"
+
   echo "lan: copying ${sha:0:7} to the machine"
-  git -C "$root" archive --format=tar "$sha" | remote "set -e
+  # Built there, the copy takes the models along; built here, the machine needs only the compose files.
+  local copy=(git -C "$root" archive --format=tar "$sha")
+  [[ "${BULLSEYE_LAN_BUILD:-local}" == "remote" ]] && copy=(tar -c -C "$src" .)
+  "${copy[@]}" | remote "set -e
     mkdir -p '$dir'; cd '$dir'
     rm -rf src.new; mkdir src.new
     tar -x -C src.new
@@ -78,13 +96,8 @@ update() {
 
   local up="up --build"
   if [[ "${BULLSEYE_LAN_BUILD:-local}" != "remote" ]]; then
-    # Build from a clean copy of the commit, kept under .superpowers (git-ignored, outside %TEMP%).
-    local src="$root/.superpowers/ci/lan-src"
     echo "lan: building ${sha:0:7} here"
-    rm -rf "$src"; mkdir -p "$src"
-    git -C "$root" archive --format=tar "$sha" | tar -x -C "$src"
     docker build --tag bullseye:lan --label "bullseye.commit=$sha" "$src"
-    rm -rf "$src"
     echo "lan: sending the image to the machine"
     docker save bullseye:lan | gzip -1 | remote "gunzip | $docker_cmd load"
     up="up --no-build --pull never"
