@@ -199,14 +199,6 @@ public sealed class CameraClockWatch : BackgroundService
                 using var bound = new CancellationTokenSource(limit, _time);
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(bound.Token, cancellation);
                 EffectiveSettings effective = _settings.Snapshot().Resolve(cameraId).Settings;
-
-                // The settings this look follows are the ones a later change is told from: a change made before the first pass sees the
-                // stored camera is a change, not the first settings seen.
-                lock (_gate)
-                {
-                    entry.Fingerprint = Fingerprint(effective);
-                }
-
                 await LookAsync(cameraId, deviceService, new CameraLogin(userName, password), entry, effective, forceSet: true, linked.Token).ConfigureAwait(false);
                 outcome = Describe(entry);
             }

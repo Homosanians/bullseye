@@ -51,25 +51,6 @@ public sealed class CameraClockWatchTests
     }
 
     [Fact]
-    public async Task A_change_of_clock_sync_made_before_the_first_pass_after_adoption_is_measured_at_that_pass()
-    {
-        await using ClockRig rig = await ClockRig.StartAsync();
-        OnvifResponder sim = rig.Simulate(Behind(12), Port);
-        await rig.Watch.SyncNewAsync("gate", ClockRig.DeviceService(Port), ClockRig.Login, ClockRig.Password, TimeSpan.FromSeconds(10), CancellationToken.None);
-        rig.AddCamera("gate", "Gate", Behind(12), Port);
-        Assert.Equal(ClockState.InSync, rig.Watch.StatusOf("gate")!.State);
-
-        // The camera goes out and the mode is set to off before the watch's first tick has seen the camera.
-        sim.CameraClock.Offset = TimeSpan.FromSeconds(12);
-        rig.SetCamera("gate", new SettingsLayer { ClockSync = ClockSyncMode.Off });
-        await rig.PassAsync();
-
-        CameraClockStatus status = rig.Watch.StatusOf("gate")!;
-        Assert.Equal((ClockSyncMode.Off, ClockState.Drifting, (TimeSpan?)TimeSpan.FromSeconds(12)), (status.Mode, status.State, status.Offset));
-        Assert.Single(rig.Writes);
-    }
-
-    [Fact]
     public async Task A_new_camera_in_mode_off_is_read_at_adoption_and_nothing_is_written_to_it()
     {
         await using ClockRig rig = await ClockRig.StartAsync();

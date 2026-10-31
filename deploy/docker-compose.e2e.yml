@@ -1,49 +1,10 @@
 # Only for the end-to-end test (deploy/e2e.sh): puts the box on CameraSim's network, where the
 # simulated cameras are the host "camera", and keeps the recordings where the test can read them.
-# Phase 1b adds a mail server with STARTTLS (mailpit) and a way to the tests' push listener on the
-# machine that runs them, both behind a test CA that e2e.sh makes for the run in BULLSEYE_E2E_TLS.
 services:
   bullseye:
     networks: [default, camerasim]
-    # The tests' push listener runs on this machine, outside Docker.
-    extra_hosts: ["host.docker.internal:host-gateway"]
-    environment:
-      # The tests read the served OpenAPI document to find every route that serves footage.
-      BULLSEYE_OPENAPI: "1"
-      # Test only: the push listener is added to the push services the box may send to. An entry
-      # without a port means 443, so the listener's port is named.
-      BULLSEYE_PUSH_EXTRA_HOSTS: host.docker.internal:${BULLSEYE_E2E_PUSH_PORT:-28444}
-      # The image's system CAs and the run's test CA (e2e.sh), so that mailpit's and the push
-      # listener's certificates are trusted as a real server's would be: no check is turned off.
-      SSL_CERT_FILE: /e2e-tls/ca-bundle.crt
     volumes:
       - ${BULLSEYE_E2E_RECORDINGS:?}:/recordings
-      - ${BULLSEYE_E2E_TLS:?}:/e2e-tls:ro
-
-  # The mail server of the e-mail check: STARTTLS with the run's leaf certificate, any login taken
-  # (the box sends one, so its password is in the run), its API on this machine only.
-  mailpit:
-    # v1.32.0
-    image: axllent/mailpit:v1.32.0@sha256:0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498
-    environment:
-      MP_SMTP_TLS_CERT: /tls/mailpit.crt
-      MP_SMTP_TLS_KEY: /tls/mailpit.key
-      MP_SMTP_REQUIRE_STARTTLS: "true"
-      MP_SMTP_AUTH_ACCEPT_ANY: "true"
-    volumes:
-      - ${BULLSEYE_E2E_TLS:?}:/tls:ro
-    ports:
-      - "127.0.0.1:${BULLSEYE_E2E_MAILPIT_PUBLISH:-28025}:8025"
-
-  # The test CA's CRL at http://crl/e2e.crl, the distribution point mailpit's certificate names, so
-  # that the box's mail client checks revocation as it does for a real server. On the e2e network
-  # only (no published port), and only the CRL is mounted: never the keys beside it.
-  crl:
-    # 1.37.0
-    image: busybox:1.37.0@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e
-    command: ["httpd", "-f", "-p", "80", "-h", "/srv"]
-    volumes:
-      - ${BULLSEYE_E2E_TLS:?}/crl:/srv:ro
 
 networks:
   camerasim:

@@ -92,7 +92,6 @@ public static class GapScanner
     /// <param name="expectedTo">When given, a stream that ends earlier than this has a gap at its end.</param>
     /// <param name="stallFactor">A sample is a stall when it lasts more than this many times the stream's typical interval (at least 1).</param>
     /// <param name="stallFloor">...and also more than this; null means 250 ms.</param>
-    /// <param name="includeCamera">When given, only the cameras it answers true for are scanned: other cameras' footage under the same root is left out.</param>
     public static GapReport Scan(
         string root,
         TimeSpan tolerance,
@@ -101,8 +100,7 @@ public static class GapScanner
         double stallFactor = GapCheckOptions.DefaultStallFactor,
         TimeSpan? stallFloor = null,
         int maxStallBuckets = GapCheckOptions.DefaultMaxStallBuckets,
-        int maxStallEvents = GapCheckOptions.DefaultMaxStallEvents,
-        Func<string, bool>? includeCamera = null)
+        int maxStallEvents = GapCheckOptions.DefaultMaxStallEvents)
     {
         ArgumentException.ThrowIfNullOrEmpty(root);
         if (!double.IsFinite(stallFactor) || stallFactor < 1)
@@ -127,10 +125,7 @@ public static class GapScanner
             string relative = Path.GetRelativePath(root, file).Replace('\\', '/');
             if (SegmentPath.TryParse(relative, out SegmentId id))
             {
-                if (includeCamera is null || includeCamera(id.CameraId))
-                {
-                    segments.Add((id, file));
-                }
+                segments.Add((id, file));
             }
             else
             {

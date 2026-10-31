@@ -208,13 +208,13 @@ public sealed class BasicNotificationTests
     }
 
     [Fact]
-    public async Task When_the_box_cannot_be_reached_from_the_camera_the_path_says_so()
+    public async Task When_the_box_cannot_be_reached_from_the_camera_it_is_blocked_with_the_reason_never_none()
     {
         // No address of the box on the camera's network: nothing is asked of the camera.
         await using (Rig lost = await Rig.StartAsync(route: null))
         {
             lost.Watch.Pass();
-            await Rig.UntilAsync(() => lost.Paths.Find(CameraId) is { Path: "none" });
+            await Rig.UntilAsync(() => lost.Paths.Find(CameraId) is { Path: null, State: "blocked" });
             Assert.Contains("needs the server reachable from the camera", lost.Paths.Find(CameraId)!.Reason, StringComparison.Ordinal);
             Assert.Equal(0, lost.Camera.BasicSubscribes);
         }
@@ -223,7 +223,7 @@ public sealed class BasicNotificationTests
         // reach the box (a bridged container's own address, say). The subscription is let go, and its id with it.
         await using Rig silent = await Rig.StartAsync();
         Uri consumer = await silent.SubscribedAsync();
-        await silent.AdvanceUntilAsync(() => silent.Paths.Find(CameraId) is { Path: "none" }, TimeSpan.FromMinutes(3));
+        await silent.AdvanceUntilAsync(() => silent.Paths.Find(CameraId) is { Path: null, State: "blocked" }, TimeSpan.FromMinutes(3));
 
         Assert.Contains("needs the server reachable from the camera", silent.Paths.Find(CameraId)!.Reason, StringComparison.Ordinal);
         Assert.Equal(1, silent.Camera.Syncs);

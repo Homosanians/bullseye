@@ -186,7 +186,7 @@ jobs:
           build-args: BULLSEYE_E2E=true
           cache-from: type=gha
       - name: Check the compose files
-        run: BULLSEYE_E2E_RECORDINGS=/tmp/recordings BULLSEYE_E2E_TLS=/tmp/tls docker compose --file deploy/docker-compose.yml --file deploy/docker-compose.e2e.yml config --quiet
+        run: BULLSEYE_E2E_RECORDINGS=/tmp/recordings docker compose --file deploy/docker-compose.yml --file deploy/docker-compose.e2e.yml config --quiet
       - name: Start CameraSim and the image, and test through the API
         run: bash deploy/e2e.sh bullseye:pr-e2e
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

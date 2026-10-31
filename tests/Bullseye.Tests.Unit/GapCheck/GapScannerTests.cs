@@ -49,21 +49,6 @@ public sealed class GapScannerTests : IDisposable
     }
 
     [Fact]
-    public void A_camera_left_out_of_the_scan_brings_neither_its_segments_nor_its_gaps()
-    {
-        Write("gate", StreamRole.Main, T0, Seconds(60));
-        Write("door", StreamRole.Main, T0, Seconds(10));
-        Write("door", StreamRole.Main, T0.AddSeconds(30), Seconds(10));
-
-        GapReport all = GapScanner.Scan(_root, Tolerance, expectedTo: T0.AddSeconds(60));
-        GapReport gate = GapScanner.Scan(_root, Tolerance, expectedTo: T0.AddSeconds(60), includeCamera: camera => camera == "gate");
-
-        Assert.Equal((3, 2), (all.Segments, all.Gaps.Count));
-        Assert.Equal((1, true), (gate.Segments, gate.IsClean));
-        Assert.Equal("gate", Assert.Single(gate.Coverage).CameraId);
-    }
-
-    [Fact]
     public void A_segment_that_starts_late_is_a_gap_with_exact_bounds()
     {
         Write("gate", StreamRole.Main, T0, Seconds(60));
