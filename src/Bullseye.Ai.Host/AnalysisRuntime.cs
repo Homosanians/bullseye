@@ -111,13 +111,15 @@ public sealed class AnalysisRuntime : IDisposable
         try
         {
             var reply = new ApplyAnalysisReply { AppliedVersion = configuration.Version };
-            List<CameraRunner> stopped = ApplyCameras(configuration, reply);
+            (List<CameraRunner> stopped, List<Restart> restarts) = ApplyCameras(configuration, reply);
 
             // Outside the lock: each waits for its camera's thread, then queues the ended changes of its live tracks.
             foreach (CameraRunner runner in stopped)
             {
                 runner.Dispose();
             }
+
+            StartAgain(restarts);
 
             await ApplyModelAsync(configuration.Model, reply).ConfigureAwait(false);
             return reply;
@@ -268,7 +270,7 @@ public sealed class AnalysisRuntime : IDisposable
         _ => HardwareDecode.Auto,
     };
 
-    private List<CameraRunner> ApplyCameras(AnalysisConfiguration configuration, ApplyAnalysisReply reply)
+    private (List<CameraRunner> Stopped, List<Restart> Restarts) ApplyCameras(AnalysisConfiguration configuration, ApplyAnalysisReply reply)
     {
         var wanted = new Dictionary<string, (CameraSettings Settings, CameraAnalysis Source)>(StringComparer.Ordinal);
         var cameras = new List<(string Camera, string State, int Rate)>();
@@ -295,6 +297,7 @@ public sealed class AnalysisRuntime : IDisposable
 
         HardwareDecode hardware = Hardware(configuration.HwDecode);
         var stopped = new List<CameraRunner>();
+        var restarts = new List<Restart>();
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -317,7 +320,16 @@ public sealed class AnalysisRuntime : IDisposable
             {
                 if (_runners.TryGetValue(id, out CameraRunner? running))
                 {
-                    // A camera's feed has one reader: another decode path changes the runner's decoder, never the runner.
+                    // A camera's feed has one reader: another decode path changes a healthy runner's decoder in place. One whose
+                    // decoding failed has ended its run, so it is started again on its feed, after it is gone.
+                    if (redecode && _decoders is not null && running.Failed)
+                    {
+                        _runners.Remove(id);
+                        _applied.Remove(id);
+                        restarts.Add(new Restart(running, settings, source.Clone()));
+                        continue;
+                    }
+
                     if (redecode && _decoders is not null)
                     {
                         running.ReplaceDecoder(_decoders(id, hardware));
@@ -343,18 +355,36 @@ public sealed class AnalysisRuntime : IDisposable
             AiLog.CamerasApplied(_logger, wanted.Count, stopped.Count, reply.RefusedCameras.Count);
         }
 
-        return stopped;
+        return (stopped, restarts);
+    }
+
+    private void StartAgain(List<Restart> restarts)
+    {
+        foreach (Restart restart in restarts)
+        {
+            // Its thread has ended already; this joins it, so the feed has no reader before the new runner reads it.
+            restart.Old.Dispose();
+            lock (_gate)
+            {
+                string id = restart.Settings.CameraId;
+                if (!_disposed && _decoders is not null && !_runners.ContainsKey(id) && _feed.Feed(id) is { } feed)
+                {
+                    _runners[id] = Start(restart.Settings, feed, _decoders(id, _hardware), restart.Old.Format);
+                    _applied[id] = restart.Source;
+                }
+            }
+        }
     }
 
     // Under the gate.
-    private CameraRunner Start(CameraSettings settings, IAnalysisFeed feed, IDecoder decoder)
+    private CameraRunner Start(CameraSettings settings, IAnalysisFeed feed, IDecoder decoder, StreamFormat? format = null)
     {
         var runner = new CameraRunner(
             settings, feed, decoder, _worker, _results, _encoders(),
             () => Interlocked.Increment(ref _trackNumbers),
             TrackPrefix,
             () => Interlocked.Increment(ref _order),
-            _decoderMetrics, _time, _logger);
+            _decoderMetrics, _time, _logger, format);
         if (_ptz.TryGetValue(settings.CameraId, out PtzCommandState ptz))
         {
             runner.SetPtz(ptz.AtHome, ptz.Moving);
@@ -441,6 +471,8 @@ public sealed class AnalysisRuntime : IDisposable
             return [.. _runners.Values.Select(runner => new Measurement<long>(runner.TooSmall, new KeyValuePair<string, object?>("camera", runner.CameraId)))];
         }
     }
+
+    private sealed record Restart(CameraRunner Old, CameraSettings Settings, CameraAnalysis Source);
 
     private readonly record struct PtzCommandState(bool AtHome, bool Moving);
 }

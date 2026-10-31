@@ -56,7 +56,8 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     /// <param name="order">A number rising across every camera, for the worker's oldest-first choice.</param>
     public CameraRunner(
         CameraSettings settings, IAnalysisFeed feed, IDecoder decoder, InferenceWorker worker, ResultQueue results, BestFrameEncoder? encoder,
-        Func<long> nextTrackNumber, Func<string> trackPrefix, Func<long> order, DecoderMetrics metrics, TimeProvider time, ILogger logger)
+        Func<long> nextTrackNumber, Func<string> trackPrefix, Func<long> order, DecoderMetrics metrics, TimeProvider time, ILogger logger,
+        StreamFormat? initialFormat = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(worker);
@@ -72,7 +73,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         _logger = logger;
         _pipeline = new CameraPipeline(settings, nextTrackNumber, this);
         _slot = new LatestFrameSlot(settings.CameraId);
-        _decoding = new CameraDecoding(feed, decoder, AnalysisWidth, metrics, time, logger, OnFrame, OnEnded);
+        _decoding = new CameraDecoding(feed, decoder, AnalysisWidth, metrics, time, logger, OnFrame, OnEnded, initialFormat);
     }
 
     public string CameraId => _pipeline.CameraId;
@@ -89,6 +90,9 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
     /// <summary>The camera's decoder's last error (Task 8's N3); null before any.</summary>
     public string? LastDecoderError => _decoding.LastDecoderError;
+
+    /// <summary>The format in force on the camera's feed; a runner started again on the feed opens it first.</summary>
+    public StreamFormat? Format => _decoding.Format;
 
     /// <summary>Another <c>analysis.hw_decode</c>: the camera keeps its feed and tracks, and decodes with <paramref name="decoder"/> from its next unit.</summary>
     public void ReplaceDecoder(IDecoder decoder) => _decoding.ReplaceDecoder(decoder);

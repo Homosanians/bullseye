@@ -178,6 +178,25 @@ public sealed class CameraDecodingTests : IDisposable
     }
 
     [Fact]
+    public void A_replacement_decoder_given_after_the_run_ended_is_disposed_once()
+    {
+        var feed = new MemoryFeed("cam1");
+        var first = new FakeDecoder();
+        var second = new FakeDecoder();
+        var decoding = new CameraDecoding(feed, first, 320, new DecoderMetrics(_meter), TimeProvider.System, NullLogger.Instance, _ => { });
+        decoding.Start();
+        feed.Complete();
+
+        // The run has ended (it disposed its decoder); a hw_decode push still hands over a new one.
+        Assert.True(SpinWait.SpinUntil(() => first.Disposals == 1, TimeSpan.FromSeconds(10)));
+        decoding.ReplaceDecoder(second);
+        decoding.Dispose();
+
+        Assert.Equal(1, first.Disposals);
+        Assert.Equal(1, second.Disposals);
+    }
+
+    [Fact]
     public void A_decoder_error_is_kept_and_said_with_its_camera_at_most_once_a_minute()
     {
         var feed = new MemoryFeed("cam1");
@@ -214,6 +233,8 @@ public sealed class CameraDecodingTests : IDisposable
         public string CameraId { get; } = cameraId;
 
         public void Write(FeedItem item) => _items.Writer.TryWrite(item);
+
+        public void Complete() => _items.Writer.TryComplete();
 
         public async IAsyncEnumerable<FeedItem> ReadAsync([EnumeratorCancellation] CancellationToken cancellation)
         {

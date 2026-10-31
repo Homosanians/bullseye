@@ -210,6 +210,26 @@ public class AnalysisRuntimeTests
     }
 
     [Fact]
+    public async Task A_camera_whose_decoder_failed_decodes_again_after_a_hw_decode_push()
+    {
+        int made = 0;
+        await using var rig = new RuntimeRig(decoders: _ => Interlocked.Increment(ref made) == 1 ? new BrokenDecoder() : null);
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera("gate")));
+        RuntimeRig.MemoryFeed feed = rig.Feeds.Get("gate");
+        feed.Write(new FeedItem.Format(new StreamFormat(StreamFormat.H264, 640, 360, new byte[] { 1 }, [new byte[] { 0, 0, 0, 1, 0x67 }])));
+        feed.Write(new FeedItem.Unit(new EncodedUnit(1000, RuntimeRig.Start, true, false, new byte[] { 1 })));
+        RuntimeRig.Until(() => rig.Runtime.Runner("gate")!.Failed, "the decoder to fail");
+
+        AnalysisConfiguration software = RuntimeRig.Configuration(2, "blob-a", RuntimeRig.Camera("gate"));
+        software.HwDecode = "software";
+        await rig.Runtime.ApplyAsync(software);
+
+        Walk(rig, "gate", 0);
+        Assert.False(rig.Runtime.Runner("gate")!.Failed);
+        Assert.Equal("open", rig.Runtime.GetStatus().Cameras.Single().Feed);
+    }
+
+    [Fact]
     public async Task A_refused_model_ends_tracks_at_most_once_and_a_later_push_keeps_them()
     {
         await using var rig = new RuntimeRig(factory: new FakeDetectorFactory("blob-b"));

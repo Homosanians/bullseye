@@ -103,5 +103,11 @@ internal sealed class FakeDecoder : IDecoder
         _waitingForKeyframe = true;
     }
 
-    public void Dispose() => _open = false;
+    public int Disposals { get; private set; }
+
+    public void Dispose()
+    {
+        _open = false;
+        Disposals++;
+    }
 }

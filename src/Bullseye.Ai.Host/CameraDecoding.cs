@@ -47,7 +47,8 @@ public sealed class CameraDecoding : IDisposable
     /// <param name="decoder">The camera's decoder; this stage owns it and disposes of it.</param>
     /// <param name="onFrame">Called on the camera's thread with each frame, which is valid until the call returns.</param>
     /// <param name="onEnded">Called on the camera's thread when the media core ends the camera's feed, with its reason.</param>
-    public CameraDecoding(IAnalysisFeed feed, IDecoder decoder, int analysisWidth, DecoderMetrics metrics, TimeProvider time, ILogger logger, Action<DecodedFrame> onFrame, Action<string>? onEnded = null)
+    /// <param name="initialFormat">The format in force on the feed already (a camera started again on its feed): opened first, since the feed sends it only once.</param>
+    public CameraDecoding(IAnalysisFeed feed, IDecoder decoder, int analysisWidth, DecoderMetrics metrics, TimeProvider time, ILogger logger, Action<DecodedFrame> onFrame, Action<string>? onEnded = null, StreamFormat? initialFormat = null)
     {
         ArgumentNullException.ThrowIfNull(feed);
         ArgumentNullException.ThrowIfNull(decoder);
@@ -63,6 +64,7 @@ public sealed class CameraDecoding : IDisposable
         _logger = logger;
         _onFrame = onFrame;
         _onEnded = onEnded;
+        _format = initialFormat;
     }
 
     /// <summary>Formats opened so far: the first, and one per new format.</summary>
@@ -74,6 +76,9 @@ public sealed class CameraDecoding : IDisposable
     /// <summary>The decoder's last error, kept from the unit it failed on (Task 8's N3); null before any.</summary>
     public string? LastDecoderError => Volatile.Read(ref _lastError);
 
+    /// <summary>The format in force on the feed, for a stage started again on it; null before the first.</summary>
+    public StreamFormat? Format => Volatile.Read(ref _format);
+
     /// <summary>
     /// A new decoder for the camera (another <c>analysis.hw_decode</c>): the camera's thread takes it before its next item, opens it
     /// with the format in force, and disposes of the old one. The feed and its one reader stay as they are.
@@ -81,13 +86,17 @@ public sealed class CameraDecoding : IDisposable
     public void ReplaceDecoder(IDecoder decoder)
     {
         ArgumentNullException.ThrowIfNull(decoder);
-        Interlocked.Exchange(ref _replacement, decoder)?.Dispose();
         lock (_gate)
         {
-            if (_disposed && _thread is null)
+            if (_disposed)
             {
-                Interlocked.Exchange(ref _replacement, null)?.Dispose();
+                decoder.Dispose();
+                return;
             }
+
+            // Under the gate, so a Dispose begun later finds it after its join. If the run has already ended, nothing else takes
+            // it: Dispose does. Exchange gives each decoder one owner.
+            Interlocked.Exchange(ref _replacement, decoder)?.Dispose();
         }
     }
 
@@ -139,6 +148,7 @@ public sealed class CameraDecoding : IDisposable
         else if (thread != Thread.CurrentThread)
         {
             thread.Join();
+            Interlocked.Exchange(ref _replacement, null)?.Dispose();
             _stop.Dispose();
         }
 
@@ -150,6 +160,11 @@ public sealed class CameraDecoding : IDisposable
         IAsyncEnumerator<FeedItem> items = _feed.ReadAsync(_stop.Token).GetAsyncEnumerator(_stop.Token);
         try
         {
+            if (_format is { } inForce)
+            {
+                Open(inForce);
+            }
+
             // The camera's thread waits for its next item; the wait is the channel's, completed by the feed's read loop.
             while (items.MoveNextAsync().AsTask().GetAwaiter().GetResult())
             {
@@ -205,7 +220,7 @@ public sealed class CameraDecoding : IDisposable
                     _decoder.Flush();
                 }
 
-                _format = format.Value;
+                Volatile.Write(ref _format, format.Value);
                 Open(format.Value);
                 break;
             case FeedItem.Unit unit when _open:
