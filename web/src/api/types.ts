@@ -1830,8 +1830,14 @@ export interface CameraClock {
   problem: string | null;
 }
 export interface CameraEventPath {
-  path: 'pullpoint' | 'basic' | 'none';
-  state: 'receiving' | 'subscribing' | 'failing' | 'none';
+  /** Null until the box has looked at the camera; `none` only once the camera confirmed it has no events. */
+  path: 'pullpoint' | 'basic' | 'none' | null;
+  /**
+   * `checking` until the box has heard from the camera; `blocked` (path null) when the box cannot
+   * check it, such as a login it cannot open or its camera limit; `subscribing` and `failing` only
+   * after it worked.
+   */
+  state: 'checking' | 'blocked' | 'receiving' | 'subscribing' | 'failing' | 'none';
   lastEventAt: string | null;
   /** Such as "This camera sends no events". */
   reason: string | null;

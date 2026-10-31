@@ -177,7 +177,7 @@ internal sealed class CameraEventLoop(
                 CameraEventTarget? login = target();
                 if (login is null)
                 {
-                    paths.None(camera.Id, "The camera's login cannot be opened. Give it again in the camera's settings.");
+                    paths.Blocked(camera.Id, CameraEventPaths.LoginCannotBeOpenedReason);
                     EndLeftovers();
                     await Task.Delay(options.RecheckNone, time, stopping).ConfigureAwait(false);
                     continue;
@@ -582,9 +582,18 @@ internal sealed class CameraEventLoop(
     }
 
     // The camera's events cannot be taken now: its path says why, what an earlier run left open is ended, and it is looked at again much later.
+    // A camera that cannot reach the box has events the box cannot take: blocked, never none (2026-10-31).
     private async Task NoneForNowAsync(string reason, CancellationToken stopping)
     {
-        paths.None(camera.Id, reason);
+        if (reason == CameraEventPaths.BasicNeedsReachReason)
+        {
+            paths.Blocked(camera.Id, reason);
+        }
+        else
+        {
+            paths.None(camera.Id, reason);
+        }
+
         EndLeftovers();
         ControlLog.CameraEventsNone(logger, camera.Id, reason, (int)options.RecheckNone.TotalHours);
         await Task.Delay(options.RecheckNone, time, stopping).ConfigureAwait(false);

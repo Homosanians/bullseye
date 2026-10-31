@@ -12183,7 +12183,10 @@
         "type": "object",
         "properties": {
           "path": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "state": {
             "type": "string"

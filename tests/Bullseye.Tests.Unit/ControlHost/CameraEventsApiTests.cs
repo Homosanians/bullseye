@@ -48,7 +48,7 @@ public sealed class CameraEventsApiTests
     }
 
     [Fact]
-    public async Task A_camera_the_watch_has_not_looked_at_yet_is_being_subscribed_to()
+    public async Task A_camera_the_watch_has_not_looked_at_yet_has_no_path_and_is_checking()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         await host.SignInAsync();
@@ -56,7 +56,68 @@ public sealed class CameraEventsApiTests
 
         JsonElement gate = await GetAsync(host.Client, "api/v1/devices/gate/events");
 
-        Assert.Equal("subscribing", gate.GetProperty("state").GetString());
+        Assert.Equal((JsonValueKind.Null, "checking", JsonValueKind.Null), (gate.GetProperty("path").ValueKind, gate.GetProperty("state").GetString(), gate.GetProperty("reason").ValueKind));
+    }
+
+    [Fact]
+    public async Task An_event_seen_before_the_watch_found_a_path_leaves_the_camera_checking_not_none()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        host.Services.GetRequiredService<CameraEventPaths>().EventSeen("gate", host.Time.GetUtcNow());
+
+        JsonElement gate = await GetAsync(host.Client, "api/v1/devices/gate/events");
+
+        Assert.Equal((JsonValueKind.Null, "checking"), (gate.GetProperty("path").ValueKind, gate.GetProperty("state").GetString()));
+    }
+
+    [Fact]
+    public async Task A_camera_that_never_worked_is_checking_while_subscribing_and_failing_and_reconnecting_only_after_it_worked()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        var paths = host.Services.GetRequiredService<CameraEventPaths>();
+
+        paths.Subscribing("gate");
+        JsonElement subscribing = await GetAsync(host.Client, "api/v1/devices/gate/events");
+        paths.Failed("gate", "The camera does not answer.");
+        JsonElement failed = await GetAsync(host.Client, "api/v1/devices/gate/events");
+        paths.Receiving("gate");
+        paths.Failed("gate", "The camera does not answer.");
+        JsonElement reconnecting = await GetAsync(host.Client, "api/v1/devices/gate/events");
+
+        Assert.Equal((JsonValueKind.Null, "checking"), (subscribing.GetProperty("path").ValueKind, subscribing.GetProperty("state").GetString()));
+        Assert.Equal((JsonValueKind.Null, "checking", "The camera does not answer."), (failed.GetProperty("path").ValueKind, failed.GetProperty("state").GetString(), failed.GetProperty("reason").GetString()));
+        Assert.Equal(("pullpoint", "failing"), (reconnecting.GetProperty("path").GetString(), reconnecting.GetProperty("state").GetString()));
+    }
+
+    [Fact]
+    public async Task A_camera_confirmed_to_have_no_events_service_answers_none_with_its_reason()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        host.Services.GetRequiredService<CameraEventPaths>().None("gate", CameraEventPaths.NoEventsReason);
+
+        JsonElement gate = await GetAsync(host.Client, "api/v1/devices/gate/events");
+
+        Assert.Equal(("none", "none", CameraEventPaths.NoEventsReason), (gate.GetProperty("path").GetString(), gate.GetProperty("state").GetString(), gate.GetProperty("reason").GetString()));
+    }
+
+    [Fact]
+    public async Task A_camera_still_checking_or_that_never_worked_raises_no_events_alert_however_long_it_takes()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        MediaLinkTests.AddCamera(host, "yard");
+        host.Services.GetRequiredService<CameraEventPaths>().Failed("yard", "The camera does not answer.");
+
+        host.Time.Advance(TimeSpan.FromHours(1));
+
+        Assert.Empty(await AlertCameras(host));
     }
 
     [Fact]

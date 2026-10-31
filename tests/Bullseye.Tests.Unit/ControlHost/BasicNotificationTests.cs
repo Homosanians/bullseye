@@ -67,7 +67,7 @@ public sealed class BasicNotificationTests
         Assert.Equal(HttpStatusCode.NotFound, stranger.Status);
         Assert.Equal(unknown, stranger);
         Assert.Empty(rig.Host.Events.List(new EventQuery(null, null, null, null, null, null, 10)));
-        Assert.Equal("subscribing", rig.Paths.Find(CameraId)!.State);
+        Assert.Equal("checking", rig.Paths.Find(CameraId)!.State);
     }
 
     [Fact]
@@ -208,13 +208,13 @@ public sealed class BasicNotificationTests
     }
 
     [Fact]
-    public async Task When_the_box_cannot_be_reached_from_the_camera_the_path_says_so()
+    public async Task When_the_box_cannot_be_reached_from_the_camera_it_is_blocked_with_the_reason_never_none()
     {
         // No address of the box on the camera's network: nothing is asked of the camera.
         await using (Rig lost = await Rig.StartAsync(route: null))
         {
             lost.Watch.Pass();
-            await Rig.UntilAsync(() => lost.Paths.Find(CameraId) is { Path: "none" });
+            await Rig.UntilAsync(() => lost.Paths.Find(CameraId) is { Path: null, State: "blocked" });
             Assert.Contains("needs the server reachable from the camera", lost.Paths.Find(CameraId)!.Reason, StringComparison.Ordinal);
             Assert.Equal(0, lost.Camera.BasicSubscribes);
         }
@@ -223,7 +223,7 @@ public sealed class BasicNotificationTests
         // reach the box (a bridged container's own address, say). The subscription is let go, and its id with it.
         await using Rig silent = await Rig.StartAsync();
         Uri consumer = await silent.SubscribedAsync();
-        await silent.AdvanceUntilAsync(() => silent.Paths.Find(CameraId) is { Path: "none" }, TimeSpan.FromMinutes(3));
+        await silent.AdvanceUntilAsync(() => silent.Paths.Find(CameraId) is { Path: null, State: "blocked" }, TimeSpan.FromMinutes(3));
 
         Assert.Contains("needs the server reachable from the camera", silent.Paths.Find(CameraId)!.Reason, StringComparison.Ordinal);
         Assert.Equal(1, silent.Camera.Syncs);
@@ -416,7 +416,7 @@ public sealed class BasicNotificationTests
         try
         {
             watch.Pass();
-            await Rig.UntilAsync(() => paths.Find(CameraId) is { Path: "basic" });
+            // Until the first notification the camera is still checking, with no path: the live subscription is what is waited on.
             await Rig.UntilAsync(() => responder.CameraEvents.LiveSubscriptions > 0);
 
             await responder.CameraEvents.RaiseAsync(SimEvent.Motion(true));
@@ -703,7 +703,8 @@ public sealed class BasicNotificationTests
         public async Task<Uri> SubscribedAsync(int count = 1)
         {
             Watch.Pass();
-            await UntilAsync(() => Camera.BasicSubscribes >= count && Paths.Find(CameraId) is { Path: "basic" });
+            // A camera that has not received yet is still checking with no path; one that worked shows basic again.
+            await UntilAsync(() => Camera.BasicSubscribes >= count && Paths.Find(CameraId) is { Path: "basic" } or { Path: null, State: "checking" });
             await UntilAsync(() => Camera.Syncs >= count);
             return Camera.Consumers[count - 1];
         }

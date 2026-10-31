@@ -71,20 +71,21 @@ public sealed class CameraEventsComponentTests
     /// The simulator's camera with Basic Notification only, subscribed over real HTTP: it takes the subscription, and the consumer address it
     /// is given is the box's loopback address on port 1, where nothing listens and which the camera in its container could not reach anyway.
     /// No box receives here. What this shows is the loop's side only: Subscribe is accepted, no first notification comes within the window,
-    /// the path turns to none with the reason, and the id is let go. (That a notification the camera posts becomes an event is
-    /// <c>BasicNotificationTests</c>, with the simulator's camera in process and the host on real sockets.)
+    /// the camera is blocked (no path) with the reason, and the id is let go. It has events; the box cannot take them, so it is never
+    /// none (2026-10-31). (That a notification the camera posts becomes an event is <c>BasicNotificationTests</c>, with the simulator's
+    /// camera in process and the host on real sockets.)
     /// </summary>
     [OnvifSimulatorFact]
-    public async Task A_camera_with_basic_notification_only_that_cannot_reach_the_box_has_path_none_and_says_why()
+    public async Task A_camera_with_basic_notification_only_that_cannot_reach_the_box_is_blocked_and_says_why()
     {
         var basic = new BasicNotificationSubscriptions(() => 1, BasicNotificationSubscriptions.FindRouteAsync);
         using var rig = new Rig(OnvifSim.EventsDeviceService(1), new CameraEventOptions { Jitter = 0, StartSpread = TimeSpan.Zero, FirstNotificationWithin = TimeSpan.FromSeconds(3) }, basic);
 
         rig.Watch.Pass();
-        await Rig.UntilAsync(() => rig.Paths.Find(CameraId) is { Path: "basic" });
-        await Rig.UntilAsync(() => rig.Paths.Find(CameraId) is { Path: "none" });
+        await Rig.UntilAsync(() => rig.Paths.Find(CameraId) is { State: "blocked" });
 
-        Assert.Equal(CameraEventPaths.BasicNeedsReachReason, rig.Paths.Find(CameraId)!.Reason);
+        CameraEventPathModel path = rig.Paths.Find(CameraId)!;
+        Assert.Equal((null, "blocked", CameraEventPaths.BasicNeedsReachReason), (path.Path, path.State, path.Reason));
         await Rig.UntilAsync(() => basic.Count == 0);
     }
 

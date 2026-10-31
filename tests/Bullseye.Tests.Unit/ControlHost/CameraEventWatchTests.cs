@@ -472,14 +472,15 @@ public sealed class CameraEventWatchTests
         await Rig.UntilAsync(() => camera.Subscribes == 1);
 
         camera.Break();
-        await Rig.UntilAsync(() => rig.Paths.Find("gate")?.State == "failing");
+        // It never received, so a failure keeps it checking, with the reason; the ended session is the sign the failure was seen.
+        await Rig.UntilAsync(() => camera.Unsubscribes == 1 && rig.Paths.Find("gate") is { State: "checking", Reason: not null });
         await rig.AdvanceAsync(TimeSpan.FromMilliseconds(500), step: TimeSpan.FromMilliseconds(100));
         Assert.Equal(1, camera.Subscribes);
         await rig.AdvanceUntilAsync(() => camera.Subscribes == 2, TimeSpan.FromSeconds(5), step: TimeSpan.FromMilliseconds(100));
 
         // Broken at once again, the wait is 2 s: the first second is not enough.
         camera.Break();
-        await Rig.UntilAsync(() => rig.Paths.Find("gate")?.State == "failing");
+        await Rig.UntilAsync(() => camera.Unsubscribes == 2 && rig.Paths.Find("gate") is { State: "checking", Reason: not null });
         await rig.AdvanceAsync(TimeSpan.FromSeconds(1.2), step: TimeSpan.FromMilliseconds(100));
         Assert.Equal(2, camera.Subscribes);
         await rig.AdvanceUntilAsync(() => camera.Subscribes == 3, TimeSpan.FromSeconds(5), step: TimeSpan.FromMilliseconds(100));
@@ -488,6 +489,21 @@ public sealed class CameraEventWatchTests
         await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1);
         await Rig.UntilAsync(() => rig.Paths.Find("gate")?.State == "receiving");
         Assert.Equal(2, camera.Unsubscribes);
+    }
+
+    [Fact]
+    public async Task A_camera_that_never_answered_stays_checking_with_no_path_and_says_why_never_reconnecting()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        camera.ConnectFails = true;
+        rig.Watch.Pass();
+
+        await rig.AdvanceUntilAsync(() => camera.Connects >= 2, TimeSpan.FromMinutes(1), step: TimeSpan.FromMilliseconds(500));
+
+        CameraEventPathModel path = rig.Paths.Find("gate")!;
+        Assert.Equal((null, "checking"), (path.Path, path.State));
+        Assert.NotNull(path.Reason);
     }
 
     [Fact]
@@ -647,6 +663,33 @@ public sealed class CameraEventWatchTests
         Assert.NotNull(Assert.Single(rig.Events()).EndUtc);
         Assert.Equal(1, camera.Unsubscribes);
         Assert.Null(rig.Paths.Find("gate"));
+    }
+
+    [Fact]
+    public void A_camera_whose_login_cannot_be_opened_is_blocked_with_its_reason_never_none()
+    {
+        using var rig = new Rig();
+        rig.AddCamera("gate", "Gate");
+        rig.AddCamera("yard", "Yard");
+        rig.SpoilSecret("yard", from: "gate");
+
+        rig.Watch.Pass();
+
+        CameraEventPathModel yard = rig.Paths.Find("yard")!;
+        Assert.Equal((null, "blocked", "The camera's login cannot be opened. Give it again in the camera's settings."), (yard.Path, yard.State, yard.Reason));
+    }
+
+    [Fact]
+    public void A_camera_beyond_the_servers_limit_is_blocked_with_its_reason_never_none()
+    {
+        using var rig = new Rig(new CameraEventOptions { Jitter = 0, StartSpread = TimeSpan.Zero, MaxLoops = 1 });
+        rig.AddCamera("gate", "Gate");
+        rig.AddCamera("yard", "Yard");
+
+        rig.Watch.Pass();
+
+        CameraEventPathModel yard = rig.Paths.Find("yard")!;
+        Assert.Equal((null, "blocked", "This server takes events from a limited number of cameras, and this one is beyond it."), (yard.Path, yard.State, yard.Reason));
     }
 
     [Fact]
@@ -1230,7 +1273,7 @@ public sealed class CameraEventWatchTests
         rig.Watch.Pass();
 
         Assert.Equal(64, rig.Watch.RunningLoops);
-        Assert.Equal(6, Enumerable.Range(0, 70).Count(i => rig.Paths.Find($"cam{i:00}") is { Path: "none" }));
+        Assert.Equal(6, Enumerable.Range(0, 70).Count(i => rig.Paths.Find($"cam{i:00}") is { Path: null, State: "blocked" }));
         Assert.Contains("limited number", rig.Paths.Find("cam69")!.Reason, StringComparison.Ordinal);
     }
 
@@ -1259,7 +1302,7 @@ public sealed class CameraEventWatchTests
         camera.ConnectFailureText = $"Could not reach http://{Rig.Host}/onvif/device_service as {Rig.User}:{Rig.Password}";
         camera.ConnectFails = true;
         rig.Watch.Pass();
-        await Rig.UntilAsync(() => rig.Paths.Find("gate")?.State == "failing");
+        await Rig.UntilAsync(() => rig.Paths.Find("gate") is { State: "checking", Reason: not null });
 
         camera.ConnectFails = false;
         await rig.AdvanceUntilAsync(() => camera.Subscribes == 1, TimeSpan.FromSeconds(5), step: TimeSpan.FromMilliseconds(100));
@@ -1597,6 +1640,17 @@ public sealed class CameraEventWatchTests
                 new CameraRecord(id, name, manufacturer, "Dome", Host, deviceService ? new Uri($"http://{Host}/onvif/{id}") : null, null, null, Now),
                 new CameraSecret(User, Password, new Uri($"rtsp://{Host}/{id}"), null));
             return fake;
+        }
+
+        /// <summary>Copies another camera's sealed login onto this camera's row, so this one's login no longer opens.</summary>
+        public void SpoilSecret(string id, string from)
+        {
+            using Microsoft.Data.Sqlite.SqliteConnection connection = _control.Connect();
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "UPDATE cameras SET secret = (SELECT secret FROM cameras WHERE id = $from) WHERE id = $id;";
+            command.Parameters.AddWithValue("$from", from);
+            command.Parameters.AddWithValue("$id", id);
+            command.ExecuteNonQuery();
         }
 
         public IReadOnlyList<BoxEvent> Events() => Logs.Events.List(new EventQuery(null, null, null, null, null, null, 1000));
