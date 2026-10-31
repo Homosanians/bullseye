@@ -1140,8 +1140,18 @@ public sealed partial class PtzService(
     /// </summary>
     public event Action<PtzCommandFact>? CommandSent;
 
-    private void Report(string cameraId, PtzCommandKind kind, PtzOperation operation, bool homeMatches = false) =>
-        CommandSent?.Invoke(new PtzCommandFact(cameraId, kind, operation, leases.Current(cameraId)?.Holder, time.GetUtcNow(), homeMatches));
+    private void Report(string cameraId, PtzCommandKind kind, PtzOperation operation, bool homeMatches = false)
+    {
+        try
+        {
+            CommandSent?.Invoke(new PtzCommandFact(cameraId, kind, operation, leases.Current(cameraId)?.Holder, time.GetUtcNow(), homeMatches));
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            // What the AI host is told never stops a camera command; a later fact or poll sets it right.
+            ControlLog.PtzHomePassFailed(_logger, error.GetType().Name);
+        }
+    }
 
     /// <summary>
     /// The home a read is compared with (1b PTZ rules): the camera's own, where it works and its position was read when it was set, or else the one Bullseye

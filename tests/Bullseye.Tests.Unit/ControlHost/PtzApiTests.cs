@@ -931,6 +931,28 @@ public class PtzApiTests
     }
 
     [Fact]
+    public async Task A_move_made_by_others_is_caught_by_the_poll_and_the_ai_host_is_told_the_camera_is_away()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        await SelfTestAsync(rig);
+        var ai = (FakeAiHost)rig.Host.Services.GetRequiredService<Bullseye.Control.Host.Analysis.IAiHost>();
+        await PostAsync(rig, "home/set");
+        rig.Host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new Bullseye.Control.Domain.Settings.SettingsLayer { DetectionEnabled = true });
+        await ClockRig.UntilAsync(() => ai.PtzStates.Count > 0 && ai.PtzStates[^1].AtHome);
+
+        // The camera's own app turns it: no command of Bullseye's, no lease.
+        using (OnvifPtz driver = await DriverAsync(rig.Responder))
+        {
+            await driver.AbsoluteMoveAsync(new PtzPosition(0.5, 0.2, null), CancellationToken.None);
+        }
+
+        await PositionAsync(rig.Responder);
+        rig.Host.Time.Advance(Bullseye.Control.Host.Analysis.PtzHomeTracker.PollEvery);
+
+        await ClockRig.UntilAsync(() => ai.PtzStates[^1] == ("gate", false, false));
+    }
+
+    [Fact]
     public async Task An_untested_camera_has_no_home_to_show_and_a_tested_one_with_a_working_home_may_go_there_and_set_it()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);

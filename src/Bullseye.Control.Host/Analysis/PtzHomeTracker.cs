@@ -53,11 +53,14 @@ public sealed class PtzHomeTracker : BackgroundService
         _settings.Changed += Wake;
     }
 
-    /// <summary>A fact from the box's own PTZ commands. Called on the sending thread: it only notes the fact and wakes the loop.</summary>
+    /// <summary>
+    /// A fact from the box's own PTZ commands. Called on the sending thread: a move only notes the fact and wakes the loop, with no read of the store, since a
+    /// joystick send waits for it (Task 89). A go-home is rare and reads whether the camera reports its position, which its read-back depends on.
+    /// </summary>
     public void Record(PtzCommandFact fact)
     {
         ArgumentNullException.ThrowIfNull(fact);
-        bool reports = _store.Capabilities(fact.CameraId)?.CanReportPosition == true;
+        bool? reports = fact.Kind == PtzCommandKind.Move ? null : _store.Capabilities(fact.CameraId)?.CanReportPosition == true;
         lock (_gate)
         {
             PtzHomeState state = StateOf(fact.CameraId, reports);
@@ -137,6 +140,7 @@ public sealed class PtzHomeTracker : BackgroundService
     {
         while (true)
         {
+            bool failed = false;
             try
             {
                 await RunOnceAsync(stoppingToken).ConfigureAwait(false);
@@ -144,9 +148,15 @@ public sealed class PtzHomeTracker : BackgroundService
             catch (Exception error) when (error is not OperationCanceledException)
             {
                 ControlLog.PtzHomePassFailed(_logger, error.GetType().Name);
+                failed = true;
             }
 
-            TimeSpan wait = NextDue() - _time.GetUtcNow();
+            // A pass that failed waits for the next poll or change, never runs again at once.
+            TimeSpan wait = (failed ? _nextPoll : NextDue()) - _time.GetUtcNow();
+            if (failed && wait <= TimeSpan.Zero)
+            {
+                wait = PollEvery;
+            }
             if (wait <= TimeSpan.Zero)
             {
                 continue;
@@ -179,7 +189,17 @@ public sealed class PtzHomeTracker : BackgroundService
     {
         foreach (string camera in PollTargets())
         {
-            bool? atHome = await _ptz.ReadAtHomeAsync(camera, cancellationToken).ConfigureAwait(false);
+            bool? atHome;
+            try
+            {
+                atHome = await _ptz.ReadAtHomeAsync(camera, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                // One camera's read never stops the others, and nothing is logged per poll: it is read again on the next one.
+                atHome = null;
+            }
+
             if (atHome is not { } matches)
             {
                 // Can't tell is not away: the state stays as it was.
@@ -274,16 +294,20 @@ public sealed class PtzHomeTracker : BackgroundService
         return next;
     }
 
-    private PtzHomeState StateOf(string camera, bool reportsPosition)
+    /// <summary>The camera's state, made on its first fact. <paramref name="reportsPosition"/>, when read, updates it: a camera tested after its first move.</summary>
+    private PtzHomeState StateOf(string camera, bool? reportsPosition)
     {
         if (!_states.TryGetValue(camera, out PtzHomeState? state))
         {
-            state = new PtzHomeState(reportsPosition);
+            state = new PtzHomeState(reportsPosition ?? false);
             _states[camera] = state;
         }
 
-        // A camera tested after its first move: its state follows what is now known of it.
-        state.ReportsPosition = reportsPosition;
+        if (reportsPosition is { } reports)
+        {
+            state.ReportsPosition = reports;
+        }
+
         return state;
     }
 
