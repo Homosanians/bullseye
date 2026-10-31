@@ -7,6 +7,7 @@ import {
   HardDrive,
   Info,
   Mail,
+  Pencil,
   Search,
   SlidersHorizontal,
   Video,
@@ -549,6 +550,9 @@ function Atoms() {
           <Button variant="link">Open in timeline</Button>
           <Button variant="linkDanger">Remove</Button>
           <Button variant="destructive">Remove camera</Button>
+          <Button icon aria-label="Rename" title="Rename">
+            <Icon icon={Pencil} />
+          </Button>
           <Button variant="primary" disabled>
             Save
           </Button>
