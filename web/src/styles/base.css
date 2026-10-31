@@ -15,6 +15,14 @@ body,
   margin: 0;
 }
 
+/*
+ * The page covers the whole screen (viewport-fit=cover): the bottom bar pads itself over the
+ * home indicator, and on a phone held sideways the app keeps clear of the camera notch.
+ */
+#root {
+  padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+}
+
 body {
   background: var(--color-surface-page);
   color: var(--color-text-secondary);

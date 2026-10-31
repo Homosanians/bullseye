@@ -4,12 +4,14 @@
     <meta charset="utf-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
+      content="width=device-width, initial-scale=1, interactive-widget=resizes-content, viewport-fit=cover"
     />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="apple-touch-icon" href="./icons/180.png" />
-    <meta name="theme-color" content="#131416" />
+    <!-- The status bar takes the top bar's colour (--color-surface-bar); theme.ts keeps it in step. -->
+    <meta name="theme-color" content="#f3f5f8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1c1e21" media="(prefers-color-scheme: dark)" />
     <title>Bullseye</title>
   </head>
   <body>

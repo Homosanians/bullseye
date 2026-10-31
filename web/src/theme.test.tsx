@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { ThemeToggle } from './components/ThemeToggle';
-import { applyThemeChoice, readThemeChoice } from './theme';
+import { applyThemeChoice, readThemeChoice, watchThemeColor } from './theme';
 
 afterEach(() => {
   applyThemeChoice('system');
@@ -43,4 +43,24 @@ test('the top bar toggle is a pressed-state button that flips the theme', async 
   expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await user.click(toggle);
   expect(document.documentElement).toHaveAttribute('data-theme', 'light');
+});
+
+test('the status bar takes the top bar colour of the theme chosen now', () => {
+  const meta = document.createElement('meta');
+  meta.name = 'theme-color';
+  document.head.append(meta);
+  const style = document.createElement('style');
+  style.textContent =
+    ":root { --color-surface-bar: #f3f5f8; } :root[data-theme='dark'] { --color-surface-bar: #1c1e21; }";
+  document.head.append(style);
+
+  watchThemeColor();
+  expect(meta.content).toBe('#f3f5f8');
+  applyThemeChoice('dark', false);
+  expect(meta.content).toBe('#1c1e21');
+  applyThemeChoice('light', false);
+  expect(meta.content).toBe('#f3f5f8');
+
+  meta.remove();
+  style.remove();
 });
