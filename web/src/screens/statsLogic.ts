@@ -249,7 +249,7 @@ export function copyText({ role, recording, stats, browser, at }: CopyInput): st
   lines.push(
     `cpu recorder / web: ${percent(box.mediaCpuPercent)} / ${percent(box.controlCpuPercent)}`,
   );
-  lines.push(`cpu system: ${percent(box.systemCpuPercent)}`);
+  lines.push(`cpu box: ${percent(box.systemCpuPercent)}`);
   lines.push(
     `memory recorder / web: ${megabytes(box.mediaWorkingSetBytes)} / ${megabytes(box.controlWorkingSetBytes)}`,
   );
