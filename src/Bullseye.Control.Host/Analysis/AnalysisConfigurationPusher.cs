@@ -34,6 +34,8 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
     private long _version;
     private int _owed;
     private ApplyOutcome? _last;
+    private ITimer? _retry;
+    private TimeSpan _retryDelay = AiHostClient.FirstBackoff;
 
     public AnalysisConfigurationPusher(IAiHost ai, AnalysisSupervisorMarker marker, SettingsStore settings, ZoneStore zones, CameraStore cameras, PtzStore ptz, ControlDatabase database, TimeProvider time, ILogger logger)
     {
@@ -62,11 +64,13 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
         try
         {
             AnalysisPlan plan = Build();
-            _marker.Update(plan.AnyDetector);
             if (!plan.AnyDetector)
             {
+                await LetGoAsync(plan, cancellation).ConfigureAwait(false);
                 return;
             }
+
+            _marker.Update(true);
 
             Wire.AnalysisConfiguration content = AnalysisWire.ToWire(plan, version: 0);
             bool changed = _content is null || !_content.Equals(content);
@@ -78,19 +82,45 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
 
             if (changed)
             {
-                // Grows with every change, and across restarts of the control host, which keeps no counter: the clock's milliseconds.
-                _version = Math.Max(_version + 1, _time.GetUtcNow().ToUnixTimeMilliseconds());
-                _content = content;
+                NewVersion(content);
             }
 
             Wire.AnalysisConfiguration sending = content.Clone();
             sending.Version = _version;
-            await PushAsync(sending, plan, cancellation).ConfigureAwait(false);
+            await PushAsync(sending, retry: true, cancellation).ConfigureAwait(false);
         }
         finally
         {
             _pass.Release();
         }
+    }
+
+    /// <summary>
+    /// The change to no camera on the detector: one final configuration without cameras, under a new
+    /// version, so that an AI host on another machine stops reading the feeds, then the marker goes, which closes the watch and drops the
+    /// pooled connection. A local AI host gets the same push before the supervisor stops it: one way for both, and harmless. The final
+    /// push is tried once; after it nothing dials.
+    /// </summary>
+    private async Task LetGoAsync(AnalysisPlan plan, CancellationToken cancellation)
+    {
+        CancelRetry();
+        if (_content is { } previous && previous.Cameras.Any(camera => camera.Detector))
+        {
+            var empty = new Wire.AnalysisConfiguration { SiteId = plan.SiteId, Model = plan.Model, HwDecode = plan.HardwareDecode };
+            NewVersion(empty);
+            Wire.AnalysisConfiguration sending = empty.Clone();
+            sending.Version = _version;
+            await PushAsync(sending, retry: false, cancellation).ConfigureAwait(false);
+        }
+
+        _marker.Update(false);
+    }
+
+    private void NewVersion(Wire.AnalysisConfiguration content)
+    {
+        // Grows with every change, and across restarts of the control host, which keeps no counter: the clock's milliseconds.
+        _version = Math.Max(_version + 1, _time.GetUtcNow().ToUnixTimeMilliseconds());
+        _content = content;
     }
 
     public override void Dispose()
@@ -99,6 +129,7 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
         _zones.Changed -= ZonesChanged;
         _cameras.Changed -= Wake;
         _ai.Connected -= Reconnected;
+        CancelRetry();
         _wake.Dispose();
         _pass.Dispose();
         base.Dispose();
@@ -125,19 +156,40 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
         }
         finally
         {
+            CancelRetry();
             await watching.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
 
+    /// <summary>Keeps the watch open: one that faults or ends is opened again after the client's backoff, never left dead until shutdown.</summary>
     private async Task WatchAsync(CancellationToken cancellation)
     {
-        await foreach (Wire.AnalysisResult _ in _ai.WatchAsync(cancellation).ConfigureAwait(false))
+        TimeSpan backoff = AiHostClient.FirstBackoff;
+        while (true)
         {
-            // Task 13 stores them as events and objects.
+            string ended;
+            try
+            {
+                await foreach (Wire.AnalysisResult _ in _ai.WatchAsync(cancellation).ConfigureAwait(false))
+                {
+                    // Task 13 stores them as events and objects.
+                    backoff = AiHostClient.FirstBackoff;
+                }
+
+                ended = "end of the watch";
+            }
+            catch (Exception error) when (!cancellation.IsCancellationRequested)
+            {
+                ended = error.GetType().Name;
+            }
+
+            ControlLog.AiWatchFailed(_logger, ended, backoff.TotalSeconds);
+            await Task.Delay(backoff, _time, cancellation).ConfigureAwait(false);
+            backoff = AiHostClient.NextBackoff(backoff);
         }
     }
 
-    private async Task PushAsync(Wire.AnalysisConfiguration sending, AnalysisPlan plan, CancellationToken cancellation)
+    private async Task PushAsync(Wire.AnalysisConfiguration sending, bool retry, CancellationToken cancellation)
     {
         Wire.ApplyAnalysisReply reply;
         try
@@ -146,14 +198,20 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
         }
         catch (AiHostUnavailableException error)
         {
-            // Owed: it goes with the next change or when the AI host is reached again.
-            Volatile.Write(ref _owed, 1);
             ControlLog.AiConfigurationNotApplied(_logger, sending.Version, (error.InnerException ?? error).GetType().Name);
+            if (retry)
+            {
+                // Owed: it goes with the next change, when the AI host is reached again, or after the backoff, whichever is first.
+                Volatile.Write(ref _owed, 1);
+                ArmRetry();
+            }
+
             return;
         }
 
-        int detecting = plan.Cameras.Count(camera => camera.Detector);
-        ControlLog.AiConfigurationApplied(_logger, reply.AppliedVersion, plan.Cameras.Count, detecting, plan.Model);
+        CancelRetry();
+        int detecting = sending.Cameras.Count(camera => camera.Detector);
+        ControlLog.AiConfigurationApplied(_logger, reply.AppliedVersion, sending.Cameras.Count, detecting, sending.Model);
         foreach (string camera in reply.RefusedCameras)
         {
             ControlLog.AiCameraRefused(_logger, camera, sending.Version);
@@ -183,6 +241,21 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
         }
 
         return AnalysisConfigurationBuilder.Build(_database.SiteId(), global, cameras);
+    }
+
+    /// <summary>Wakes a pass after the backoff, which doubles from the client's first to its longest with every failure in a row.</summary>
+    private void ArmRetry()
+    {
+        TimeSpan delay = _retryDelay;
+        _retryDelay = AiHostClient.NextBackoff(delay);
+        ITimer timer = _time.CreateTimer(_ => Reconnected(), null, delay, Timeout.InfiniteTimeSpan);
+        Interlocked.Exchange(ref _retry, timer)?.Dispose();
+    }
+
+    private void CancelRetry()
+    {
+        Interlocked.Exchange(ref _retry, null)?.Dispose();
+        _retryDelay = AiHostClient.FirstBackoff;
     }
 
     private void ZonesChanged(string cameraId) => Wake();

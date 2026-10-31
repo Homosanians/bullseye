@@ -4,6 +4,7 @@ using System.Text.Json;
 using Bullseye.Contracts.Ai;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Analysis;
+using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Store;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -78,6 +79,30 @@ public sealed class IntelligenceApiTests
         await large.SignInAsync();
         JsonElement roomy = await large.Client.GetFromJsonAsync<JsonElement>("api/v1/intelligence");
         Assert.Equal(JsonValueKind.Null, Assert.Single(roomy.GetProperty("cameras").EnumerateArray()).GetProperty("note").ValueKind);
+    }
+
+    [Fact]
+    public async Task A_model_refused_at_the_last_push_is_named_even_when_the_status_does_not_list_it()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        var ai = (FakeAiHost)host.Services.GetRequiredService<IAiHost>();
+        MediaLinkTests.AddCamera(host, "gate");
+        ai.Reply = _ => new ApplyAnalysisReply { RefusedModel = "slow-model" };
+        var settings = host.Services.GetRequiredService<SettingsStore>();
+        settings.SaveGlobal(settings.Global() with { DetectionEnabled = true, DetectionModel = "slow-model" });
+        await host.Services.GetRequiredService<AnalysisConfigurationPusher>().SyncOnceAsync(CancellationToken.None);
+        await host.SignInAsync();
+
+        // Not running now (null status), and so no registry to list the name in.
+        JsonElement away = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/intelligence");
+        JsonElement named = Assert.Single(away.GetProperty("models").EnumerateArray());
+        Assert.Equal("slow-model", named.GetProperty("name").GetString());
+        Assert.Equal(IntelligenceApi.RefusedAtPush, named.GetProperty("refused").GetString());
+
+        // Running, with a registry that does not hold the name.
+        ai.Status = new AiStatusReply { Device = "cpu", Models = { new ModelInfo { Name = "yolo11n", Version = "1", Family = "yolo", Licence = "AGPL-3.0", TrainingData = "COCO" } } };
+        JsonElement running = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/intelligence");
+        Assert.Contains(running.GetProperty("models").EnumerateArray(), model => model.GetProperty("name").GetString() == "slow-model" && model.GetProperty("refused").GetString() == IntelligenceApi.RefusedAtPush);
     }
 
     [Fact]

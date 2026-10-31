@@ -70,8 +70,33 @@ internal sealed class FakeAiHost : IAiHost
     /// <summary>Says the AI host is reachable again, as the client does when a watch opens.</summary>
     public void RaiseConnected() => Connected?.Invoke();
 
+    /// <summary>How many of the next applies fail as an AI host that does not answer.</summary>
+    public int FailuresLeft { get; set; }
+
+    /// <summary>Every apply asked for, failed ones too.</summary>
+    public int Attempts => Volatile.Read(ref _attempts);
+
+    /// <summary>How many of the next watches fault at once, as a broken link would.</summary>
+    public int WatchFailuresLeft { get; set; }
+
+    /// <summary>Every watch opened.</summary>
+    public int Watches => Volatile.Read(ref _watches);
+
+    private int _attempts;
+    private int _watches;
+
     public Task<ApplyAnalysisReply> ApplyAsync(AnalysisConfiguration configuration, CancellationToken cancellation)
     {
+        Interlocked.Increment(ref _attempts);
+        lock (_gate)
+        {
+            if (FailuresLeft > 0)
+            {
+                FailuresLeft--;
+                return Task.FromException<ApplyAnalysisReply>(new AiHostUnavailableException("The fake AI host does not answer."));
+            }
+        }
+
         TaskCompletionSource<AnalysisConfiguration> done;
         lock (_gate)
         {
@@ -90,6 +115,22 @@ internal sealed class FakeAiHost : IAiHost
 
     public async IAsyncEnumerable<AnalysisResult> WatchAsync([EnumeratorCancellation] CancellationToken cancellation)
     {
+        Interlocked.Increment(ref _watches);
+        bool fail;
+        lock (_gate)
+        {
+            fail = WatchFailuresLeft > 0;
+            if (fail)
+            {
+                WatchFailuresLeft--;
+            }
+        }
+
+        if (fail)
+        {
+            throw new InvalidOperationException("The fake watch broke.");
+        }
+
         await foreach (AnalysisResult result in _results.Reader.ReadAllAsync(cancellation))
         {
             yield return result;

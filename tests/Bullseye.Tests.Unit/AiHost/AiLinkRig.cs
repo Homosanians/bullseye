@@ -91,11 +91,15 @@ internal sealed class AiLinkRig : IAsyncDisposable
     }
 
     /// <summary>The link of a remote AI box: a loopback TCP port with mutual TLS, the client presenting the shared identity.</summary>
-    public static async Task<AiLinkRig> StartTcpAsync()
+    /// <param name="prepareKeys">Runs on the key directory before the host starts: a test puts files of its own there.</param>
+    /// <param name="configure">Changes to the AI host's builder (<see cref="AiComposition.Build"/>'s seam).</param>
+    public static async Task<AiLinkRig> StartTcpAsync(Action<string>? prepareKeys = null, Action<WebApplicationBuilder>? configure = null)
     {
         string root = NewRoot();
         var options = Options(root) with { TcpListen = new IPEndPoint(IPAddress.Loopback, 0) };
-        WebApplication app = AiComposition.Build(options, console: TextWriter.Null);
+        Directory.CreateDirectory(options.Keys);
+        prepareKeys?.Invoke(options.Keys);
+        WebApplication app = AiComposition.Build(options, configure, console: TextWriter.Null);
         await app.StartAsync().ConfigureAwait(false);
 
         string address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();

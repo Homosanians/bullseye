@@ -72,8 +72,15 @@ public sealed class AnalysisSupervisorMarker : IDisposable
         release?.TrySetResult();
 
         // Outside the lock: a link held open on the token closes now. The source is not disposed, so a token already handed out stays usable.
-        end?.Cancel();
+        if (end is not null)
+        {
+            end.Cancel();
+            Released?.Invoke();
+        }
     }
+
+    /// <summary>Raised when the AI host stops being wanted (the last camera left the detector), after <see cref="WantedToken"/> is cancelled.</summary>
+    public event Action? Released;
 
     /// <summary>
     /// A token for as long as the AI host stays wanted: cancelled when no camera uses the detector any more (already cancelled while none

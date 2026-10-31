@@ -86,6 +86,40 @@ public sealed class AiHostPeerTests : IDisposable
         Assert.NotNull(await known.StatusAsync(CancellationToken.None));
     }
 
+    [Fact]
+    public async Task A_server_that_presents_the_shared_identity_is_refused_even_when_it_is_pinned()
+    {
+        // An AI host started with the box's shared identity as its own certificate: its pin file then holds the shared certificate.
+        await using AiLinkRig rig = await AiLinkRig.StartTcpAsync(prepareKeys: keys =>
+        {
+            using X509Certificate2 shared = SharedIdentity.LoadOrCreate(Path.Combine(keys, SharedIdentity.FileName), TimeProvider.System);
+            File.Copy(Path.Combine(keys, SharedIdentity.FileName), Path.Combine(keys, AiIdentity.CertificateFileName));
+        });
+        string address = rig.App.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        ControlOptions options = new() { DataDirectory = _directory.Path, KeyDirectory = rig.Keys, AiAddress = new Uri(address) };
+
+        await using AiHostClient client = Client(options);
+
+        Assert.Null(await client.StatusAsync(CancellationToken.None));
+    }
+
+    [UnixSocketFact]
+    public async Task Without_the_supervisors_pid_file_the_peer_on_the_socket_is_refused()
+    {
+        await using AiLinkRig rig = await AiLinkRig.StartAsync(readPeer: _ => ThisProcess, uid: 1000);
+        ControlOptions options = new()
+        {
+            DataDirectory = _directory.Path,
+            KeyDirectory = rig.Keys,
+            AiSocketPath = rig.SocketPath,
+            AiPidFile = Path.Combine(_directory.Path, "no-such.pid"),
+        };
+
+        await using AiHostClient client = Client(options);
+
+        Assert.Null(await client.StatusAsync(CancellationToken.None));
+    }
+
     private AiHostClient Client(ControlOptions options)
     {
         var marker = new AnalysisSupervisorMarker(null, NullLogger.Instance);

@@ -84,6 +84,12 @@ public static class IntelligenceApi
             models.Add(new IntelligenceModelEntry(model.Name, model.Version, model.Family, model.Licence, model.TrainingData, refused));
         }
 
+        // A refused name the status does not list (the AI host is away, or its registry has no such entry) is still named for the admin.
+        if (last?.RefusedModel is { } refusedName && !models.Exists(model => model.Name == refusedName))
+        {
+            models.Add(new IntelligenceModelEntry(refusedName, string.Empty, string.Empty, string.Empty, string.Empty, RefusedAtPush));
+        }
+
         var rows = new List<IntelligenceCameraModel>(cameras.Count);
         foreach (CameraRecord camera in cameras)
         {

@@ -31,6 +31,13 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
     /// <summary>How long a call may take before the AI host counts as not answering.</summary>
     public static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// How long an apply may take. Above the AI host's own wait for a model switch (<c>AnalysisRuntime.SwitchWait</c>, 30 s, in
+    /// <c>Bullseye.Ai.Host</c>, which this project does not reference; a unit test holds the two apart), so a slow or timed-out switch
+    /// still brings its <c>refused_model</c> back to the admin.
+    /// </summary>
+    public static readonly TimeSpan ApplyTimeout = TimeSpan.FromSeconds(45);
+
     /// <summary>The first wait before the link is dialled again; it doubles up to <see cref="LongestBackoff"/>.</summary>
     public static readonly TimeSpan FirstBackoff = TimeSpan.FromSeconds(1);
 
@@ -44,9 +51,9 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
     private readonly string _pidFile;
     private readonly string _token;
     private readonly X509Certificate2? _shared;
-    private readonly SocketsHttpHandler _handler;
-    private readonly GrpcChannel _channel;
-    private readonly AiHostControl.AiHostControlClient _client;
+    private readonly Uri _address;
+    private readonly ILoggerFactory _loggers;
+    private Link _link;
     private int _connected;
     private long _appliedVersion;
 
@@ -68,41 +75,22 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
         _keys = options.Keys;
         _pidFile = options.AiPidFile;
         _token = SharedIdentity.ControlToken(Path.Combine(options.Keys, SharedIdentity.FileName), time);
-        Uri address;
+        _loggers = loggers;
         if (options.AiAddress is { } remote)
         {
-            address = remote;
+            _address = remote;
             _shared = SharedIdentity.LoadOrCreate(Path.Combine(options.Keys, SharedIdentity.FileName), time);
         }
         else
         {
-            address = new Uri("http://localhost");
+            _address = new Uri("http://localhost");
             _socket = options.AiSocket;
         }
 
-        _handler = new SocketsHttpHandler
-        {
-            PooledConnectionIdleTimeout = TimeSpan.FromMinutes(5),
-            ConnectTimeout = TimeSpan.FromSeconds(5),
-            ConnectCallback = ConnectAsync,
-        };
-        if (_shared is not null)
-        {
-            _handler.SslOptions = new SslClientAuthenticationOptions
-            {
-                ClientCertificates = [_shared],
-                RemoteCertificateValidationCallback = (_, presented, _, _) => IsTheAiHost(presented),
-            };
-        }
+        _link = NewLink();
 
-        _channel = GrpcChannel.ForAddress(address, new GrpcChannelOptions
-        {
-            HttpHandler = _handler,
-            DisposeHttpClient = false,
-            LoggerFactory = loggers,
-            ThrowOperationCanceledOnCancellation = true,
-        });
-        _client = new AiHostControl.AiHostControlClient(_channel);
+        // The last camera off the detector: the pooled connection goes with the watch, so nothing stays open to the AI host.
+        _marker.Released += DropConnections;
         meter.CreateObservableGauge("bullseye.control.ai.connected", () => Volatile.Read(ref _connected), "{link}", "1 while the control host watches the AI host's results, else 0.");
         meter.CreateObservableGauge("bullseye.control.ai.applied_version", () => Interlocked.Read(ref _appliedVersion), "{version}", "The analysis configuration version the AI host last said is in force; 0 before the first.");
     }
@@ -122,7 +110,8 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(configuration);
         RequireWanted();
-        ApplyAnalysisReply reply = await CallAsync(options => _client.ApplyAsync(configuration, options), cancellation).ConfigureAwait(false);
+        AiHostControl.AiHostControlClient client = Current.Client;
+        ApplyAnalysisReply reply = await CallAsync(options => client.ApplyAsync(configuration, options), ApplyTimeout, cancellation).ConfigureAwait(false);
         Interlocked.Exchange(ref _appliedVersion, reply.AppliedVersion);
         return reply;
     }
@@ -136,7 +125,8 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
 
         try
         {
-            return await CallAsync(options => _client.GetStatusAsync(new AiStatusRequest(), options), cancellation).ConfigureAwait(false);
+            AiHostControl.AiHostControlClient client = Current.Client;
+            return await CallAsync(options => client.GetStatusAsync(new AiStatusRequest(), options), CallTimeout, cancellation).ConfigureAwait(false);
         }
         catch (AiHostUnavailableException)
         {
@@ -153,7 +143,8 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
         }
 
         var request = new TriggerRequest { CameraId = cameraId, UntilUnixMs = until.ToUnixTimeMilliseconds(), Source = source ?? string.Empty, Kind = kind ?? string.Empty };
-        await CallAsync(options => _client.TriggerAsync(request, options), cancellation).ConfigureAwait(false);
+        AiHostControl.AiHostControlClient client = Current.Client;
+        await CallAsync(options => client.TriggerAsync(request, options), CallTimeout, cancellation).ConfigureAwait(false);
     }
 
     public async Task SetPtzStateAsync(string cameraId, bool atHome, bool moving, CancellationToken cancellation)
@@ -165,7 +156,8 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
         }
 
         var request = new PtzStateRequest { CameraId = cameraId, AtHome = atHome, Moving = moving, AtUnixMs = _time.GetUtcNow().ToUnixTimeMilliseconds() };
-        await CallAsync(options => _client.SetPtzStateAsync(request, options), cancellation).ConfigureAwait(false);
+        AiHostControl.AiHostControlClient client = Current.Client;
+        await CallAsync(options => client.SetPtzStateAsync(request, options), CallTimeout, cancellation).ConfigureAwait(false);
     }
 
     public async IAsyncEnumerable<AnalysisResult> WatchAsync([EnumeratorCancellation] CancellationToken cancellation)
@@ -184,28 +176,30 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
 
             // The link lives only while a camera uses the detector: the last one turned off closes it, local or remote.
             var link = CancellationTokenSource.CreateLinkedTokenSource(cancellation, _marker.WantedToken);
+            AiHostControl.AiHostControlClient client = Current.Client;
             AsyncServerStreamingCall<AnalysisResult>? call = null;
             try
             {
                 // The status first: an answer says the link is up before any result comes, so the configuration can go at once.
-                AiStatusReply status = await CallAsync(options => _client.GetStatusAsync(new AiStatusRequest(), options), link.Token).ConfigureAwait(false);
-                call = _client.WatchResults(new WatchResultsRequest(), Options(link.Token));
+                AiStatusReply status = await CallAsync(options => client.GetStatusAsync(new AiStatusRequest(), options), CallTimeout, link.Token).ConfigureAwait(false);
+                call = client.WatchResults(new WatchResultsRequest(), Options(link.Token));
                 ControlLog.AiHostLinked(_logger, status.StartId);
             }
-            catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+            catch (Exception error) when (error is OperationCanceledException or AiHostUnavailableException && !cancellation.IsCancellationRequested && link.IsCancellationRequested)
             {
-                // No camera uses the detector any more: back to waiting for one, without a backoff.
+                // Closed because no camera uses the detector any more: back to waiting for one, without a backoff. Only then: any
+                // other cancellation goes the backoff's way below, so the loop cannot spin.
                 call?.Dispose();
                 link.Dispose();
                 continue;
             }
-            catch (AiHostUnavailableException error)
+            catch (Exception error) when (error is OperationCanceledException or AiHostUnavailableException && !cancellation.IsCancellationRequested)
             {
                 call?.Dispose();
                 link.Dispose();
                 ControlLog.AiHostLost(_logger, (error.InnerException ?? error).GetType().Name, backoff.TotalSeconds);
                 await Task.Delay(backoff, _time, cancellation).ConfigureAwait(false);
-                backoff = Next(backoff);
+                backoff = NextBackoff(backoff);
                 continue;
             }
 
@@ -224,8 +218,8 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
                     }
                     catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
                     {
-                        // Closed because no camera uses the detector: not a loss.
-                        ended = null;
+                        // Closed because no camera uses the detector: not a loss. Any other cancellation is, with its backoff.
+                        ended = link.IsCancellationRequested ? null : "cancelled";
                         more = false;
                     }
                     catch (RpcException error) when (!cancellation.IsCancellationRequested)
@@ -256,19 +250,64 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
 
             ControlLog.AiHostLost(_logger, ended, backoff.TotalSeconds);
             await Task.Delay(backoff, _time, cancellation).ConfigureAwait(false);
-            backoff = Next(backoff);
+            backoff = NextBackoff(backoff);
         }
     }
 
     public ValueTask DisposeAsync()
     {
-        _channel.Dispose();
-        _handler.Dispose();
+        _marker.Released -= DropConnections;
+        Volatile.Read(ref _link).Dispose();
         _shared?.Dispose();
         return ValueTask.CompletedTask;
     }
 
-    private static TimeSpan Next(TimeSpan backoff) => backoff * 2 < LongestBackoff ? backoff * 2 : LongestBackoff;
+    private Link Current => Volatile.Read(ref _link);
+
+    /// <summary>A new handler and channel: what the client speaks through until the next time no camera uses the detector.</summary>
+    private Link NewLink()
+    {
+        var handler = new SocketsHttpHandler
+        {
+            PooledConnectionIdleTimeout = TimeSpan.FromMinutes(5),
+            ConnectTimeout = TimeSpan.FromSeconds(5),
+            ConnectCallback = ConnectAsync,
+        };
+        if (_shared is not null)
+        {
+            handler.SslOptions = new SslClientAuthenticationOptions
+            {
+                ClientCertificates = [_shared],
+                RemoteCertificateValidationCallback = (_, presented, _, _) => IsTheAiHost(presented),
+            };
+        }
+
+        GrpcChannel channel = GrpcChannel.ForAddress(_address, new GrpcChannelOptions
+        {
+            HttpHandler = handler,
+            DisposeHttpClient = false,
+            LoggerFactory = _loggers,
+            ThrowOperationCanceledOnCancellation = true,
+        });
+        return new Link(handler, channel);
+    }
+
+    /// <summary>Drops the pooled connections with the handler that holds them; the next dial, once a camera is on again, opens a new one.</summary>
+    private void DropConnections() => Interlocked.Exchange(ref _link, NewLink()).Dispose();
+
+    private sealed class Link(SocketsHttpHandler handler, GrpcChannel channel) : IDisposable
+    {
+        public AiHostControl.AiHostControlClient Client { get; } = new(channel);
+
+        public void Dispose()
+        {
+            channel.Dispose();
+            handler.Dispose();
+        }
+    }
+
+    /// <summary>The backoff after <paramref name="backoff"/>: twice as long, up to <see cref="LongestBackoff"/>.</summary>
+    public static TimeSpan NextBackoff(TimeSpan backoff) => backoff * 2 < LongestBackoff ? backoff * 2 : LongestBackoff;
 
     private void RequireWanted()
     {
@@ -281,10 +320,10 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
     private CallOptions Options(CancellationToken cancellation) =>
         new(headers: new Metadata { { "authorization", "Bearer " + _token } }, cancellationToken: cancellation);
 
-    private async Task<T> CallAsync<T>(Func<CallOptions, AsyncUnaryCall<T>> call, CancellationToken cancellation)
+    private async Task<T> CallAsync<T>(Func<CallOptions, AsyncUnaryCall<T>> call, TimeSpan limit, CancellationToken cancellation)
     {
         // The limit is a cancellation on the injected clock, not a gRPC deadline, which is a point on the wall clock.
-        using var timeout = new CancellationTokenSource(CallTimeout, _time);
+        using var timeout = new CancellationTokenSource(limit, _time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, timeout.Token);
         try
         {
@@ -375,6 +414,13 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
     /// <summary>The TLS check of a remote AI host: exactly the pinned certificate, read at each handshake so a pin put in later counts.</summary>
     private bool IsTheAiHost(X509Certificate? presented)
     {
+        // The box's shared identity is every process's, so it never proves the AI host, even when a pin file names it.
+        if (_shared is not null && SharedIdentity.IsSame(_shared, presented))
+        {
+            ControlLog.AiHostRefused(_logger, "the server presented the box's shared identity, not the AI host's own certificate");
+            return false;
+        }
+
         using X509Certificate2? pin = AiIdentity.LoadPin(_keys);
         if (pin is null)
         {

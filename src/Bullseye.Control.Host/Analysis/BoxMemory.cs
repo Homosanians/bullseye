@@ -3,9 +3,9 @@ using System.Globalization;
 namespace Bullseye.Control.Host.Analysis;
 
 /// <summary>
-/// How much memory this box has for the Intelligence page's note (1d Q13): the container's limit from its cgroup
-/// (<c>memory.max</c>) first, and the machine's <c>MemTotal</c> from <c>/proc/meminfo</c> only when there is no limit. Inside a
-/// container <c>/proc/meminfo</c> shows the host's memory, so the figure is approximate. Null where neither can be read (not Linux).
+/// How much memory this box has for the Intelligence page's note (1d Q13): the smaller of the container's limit from its cgroup
+/// (<c>memory.max</c>) and the machine's <c>MemTotal</c> from <c>/proc/meminfo</c>, or the one that can be read. Inside a container
+/// <c>/proc/meminfo</c> shows the host's memory, so without a limit the figure is approximate. Null where neither can be read (not Linux).
 /// </summary>
 public sealed class BoxMemory(Func<long?> bytes)
 {
@@ -26,8 +26,18 @@ public sealed class BoxMemory(Func<long?> bytes)
         : null;
 
     /// <summary>This machine's memory, read as the class says.</summary>
-    public static long? Read() =>
-        ParseCgroupMax(ReadText("/sys/fs/cgroup/memory.max")) ?? ParseMemTotal(ReadText("/proc/meminfo"));
+    public static long? Read() => FromTexts(ReadText("/sys/fs/cgroup/memory.max"), ReadText("/proc/meminfo"));
+
+    /// <summary>
+    /// From the texts of <c>memory.max</c> and <c>/proc/meminfo</c>, either of which may be missing: the smaller of the two, since a
+    /// container's limit set above the machine's memory gives no more of it.
+    /// </summary>
+    public static long? FromTexts(string? cgroupMax, string? meminfo) =>
+        (ParseCgroupMax(cgroupMax), ParseMemTotal(meminfo)) switch
+        {
+            ({ } limit, { } total) => Math.Min(limit, total),
+            (var limit, var total) => limit ?? total,
+        };
 
     /// <summary>A cgroup v2 <c>memory.max</c>: a number of bytes, or <c>max</c> for none (null).</summary>
     public static long? ParseCgroupMax(string? text) =>

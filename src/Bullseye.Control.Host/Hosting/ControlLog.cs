@@ -806,6 +806,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "The AI host's marker {Path} could not be changed ({ErrorType}); the supervisor keeps it as it is")]
     public static partial void AiMarkerFailed(ILogger logger, string path, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The watch of the AI host's results stopped ({ErrorType}); it is opened again in {RetrySeconds} s")]
+    public static partial void AiWatchFailed(ILogger logger, string errorType, double retrySeconds);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "The analysis configuration could not be built ({ErrorType}); it is tried again with the next change")]
     public static partial void AiConfigurationFailed(ILogger logger, string errorType);
 }

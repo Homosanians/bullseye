@@ -5,6 +5,7 @@ using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 using Google.Protobuf;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using AnalysisConfiguration = Bullseye.Contracts.Ai.AnalysisConfiguration;
 
 namespace Bullseye.Tests.Unit.ControlHost;
@@ -54,5 +55,75 @@ public sealed class AnalysisConfigurationPusherTests
         AnalysisConfiguration again = await ai.NextAsync(_ => ai.Applied.Count > pushes);
 
         Assert.Equal(current, again);
+    }
+
+    [Fact]
+    public async Task A_failed_push_is_sent_again_with_no_change_and_no_reconnection()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        var ai = (FakeAiHost)host.Services.GetRequiredService<IAiHost>();
+        var settings = host.Services.GetRequiredService<SettingsStore>();
+        MediaLinkTests.AddCamera(host, "gate");
+        ai.FailuresLeft = 1;
+
+        settings.SaveGlobal(settings.Global() with { DetectionEnabled = true });
+        await ClockRig.UntilAsync(() => ai.Attempts >= 1);
+
+        // Nothing changes and the link does not come back: only the clock moves, by the client's backoff.
+        await ClockRig.UntilAsync(() =>
+        {
+            host.Time.Advance(AiHostClient.FirstBackoff);
+            return ai.Applied.Count == 1;
+        });
+
+        Assert.True(ai.Attempts >= 2);
+        Assert.Contains(ai.Last!.Cameras, camera => camera.CameraId == "gate" && camera.Detector);
+    }
+
+    [Fact]
+    public async Task Turning_the_last_camera_off_sends_one_final_empty_configuration_and_then_nothing()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        var ai = (FakeAiHost)host.Services.GetRequiredService<IAiHost>();
+        var settings = host.Services.GetRequiredService<SettingsStore>();
+        var pusher = host.Services.GetRequiredService<AnalysisConfigurationPusher>();
+        MediaLinkTests.AddCamera(host, "gate");
+        settings.SaveCamera("gate", new SettingsLayer { DetectionEnabled = true });
+        AnalysisConfiguration on = await ai.NextAsync(pushed => pushed.Cameras.Any(camera => camera.Detector));
+
+        settings.SaveCamera("gate", SettingsLayer.Empty);
+        AnalysisConfiguration off = await ai.NextAsync(pushed => pushed.Cameras.Count == 0);
+        await pusher.SyncOnceAsync(CancellationToken.None);
+
+        // Once: later changes, with every camera still off, send nothing more.
+        settings.SaveCamera("gate", new SettingsLayer { DetectionRateFps = 7 });
+        await pusher.SyncOnceAsync(CancellationToken.None);
+        ai.RaiseConnected();
+        await pusher.SyncOnceAsync(CancellationToken.None);
+
+        Assert.True(off.Version > on.Version);
+        Assert.Equal(on.SiteId, off.SiteId);
+        Assert.Equal(2, ai.Applied.Count);
+        Assert.Equal(2, ai.Attempts);
+        Assert.False(host.Services.GetRequiredService<AnalysisSupervisorMarker>().IsWanted);
+    }
+
+    [Fact]
+    public async Task A_watch_that_faults_is_started_again_after_a_backoff()
+    {
+        var ai = new FakeAiHost { WatchFailuresLeft = 1 };
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
+        {
+            services.RemoveAll<IAiHost>();
+            services.AddSingleton<IAiHost>(ai);
+        });
+
+        await ClockRig.UntilAsync(() =>
+        {
+            host.Time.Advance(AiHostClient.FirstBackoff);
+            return ai.Watches >= 2;
+        });
+
+        Assert.Equal(0, ai.WatchFailuresLeft);
     }
 }
