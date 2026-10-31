@@ -99,6 +99,7 @@ import { formatDateWords } from '../time/boxTime';
 import { EventMarks, EventMarksMenu } from './timeline/EventMarks';
 import { RangeLayer } from './timeline/RangeLayer';
 import type { ClipRange, RangeMove } from './timeline/rangeSelect';
+import { useDayDetections } from './timeline/useDayDetections';
 import { useEventMarks, useMarkFilter, type EventMarks as MarkSet } from './timeline/useEventMarks';
 import { DetectionList } from './timeline/DetectionList';
 import { EventStrip, STRIP_THUMB_PX } from './timeline/EventStrip';
@@ -1203,15 +1204,12 @@ export function TimeScroller({
   const listing = tabsOn && tab === 'detections';
   const shownDay = clock.dayOfDateValue(clock.dateValue(at));
   const dayFrom = shownDay?.fromMs ?? at;
-  const dayEvents = useEventMarks(
-    deviceId,
-    listing,
-    dayFrom,
-    Math.max(dayFrom + 1, Math.min(shownDay?.toMs ?? at, now)),
-  );
-  // The answer covers a margin either side of the day: the list keeps to the day itself, and to
-  // the kinds the timeline's event filter shows.
-  const dayTo = shownDay?.toMs ?? at;
+  const dayTo = shownDay?.toMs ?? at + 1;
+  // The day is read a page at a time, newest first, as the list scrolls (a busy
+  // day lists its detections and loads more, never "too many").
+  const dayEvents = useDayDetections(deviceId, listing && shownDay !== null, dayFrom, dayTo);
+  // The list keeps to the day itself, and to the kinds the timeline's event filter shows (owner,
+  // 2026-10-31).
   const showsKind = markFilter.shows;
   const dayList = useMemo(
     () =>
@@ -1221,11 +1219,6 @@ export function TimeScroller({
       }),
     [dayEvents.events, dayFrom, dayTo, showsKind],
   );
-  // Waiting while the answer held does not cover the day shown yet (another day was just chosen).
-  const dayLoading =
-    dayEvents.loaded === null ||
-    dayEvents.loaded.fromMs > dayFrom ||
-    dayEvents.loaded.toMs < Math.min(dayTo, now);
   // On a phone the pictures are bigger than the desktop's but no wider than `--size-phone-picture`, so that three or four show at
   // once on the short scale, as in his reference; never wider than the strip but its gutter, nor
   // smaller than the usual size. The overlap merge uses that size.
@@ -2550,9 +2543,10 @@ export function TimeScroller({
             clock={clock}
             leadInMs={leadInMs}
             onPlay={playEvent}
-            loading={dayLoading}
-            failed={dayEvents.failed && !dayLoading}
-            tooMany={dayEvents.tooMany}
+            loading={dayEvents.loading}
+            done={dayEvents.done}
+            failed={dayEvents.failed}
+            onMore={dayEvents.more}
           />
         </TabPanel>
       )}

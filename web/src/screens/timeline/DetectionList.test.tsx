@@ -1,0 +1,267 @@
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { render } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createApiClient, type Fetch } from '../../api/client';
+import { ApiContext } from '../../api/context';
+import { createMockControlPlane } from '../../api/mock';
+import type { BoxEventModel } from '../../api/types';
+import { STILL_AT_HEADER, StillLoader, StillLoaderContext } from '../../search/stills';
+import { LiveSocketContext } from '../../video/context';
+import { fakeSockets } from '../../video/fakes';
+import { TimeScroller } from '../TimeScroller';
+import { DETECTION_PAGE } from './useDayDetections';
+
+const NOW = Date.parse('2026-10-13T12:00:00Z');
+const MINUTE = 60_000;
+
+/** An IntersectionObserver the test drives: `tell` says whether the watched element is in view. */
+class FakeObserver {
+  static all = new Set<FakeObserver>();
+  element: Element | null = null;
+  constructor(private readonly callback: (entries: { isIntersecting: boolean }[]) => void) {}
+  observe(element: Element) {
+    this.element = element;
+    FakeObserver.all.add(this);
+  }
+  disconnect() {
+    FakeObserver.all.delete(this);
+  }
+  unobserve() {
+    // Not used.
+  }
+  tell(isIntersecting: boolean) {
+    this.callback([{ isIntersecting }]);
+  }
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+  window.localStorage.clear();
+  FakeObserver.all.clear();
+  vi.stubGlobal('IntersectionObserver', FakeObserver);
+  vi.stubGlobal(
+    'URL',
+    Object.assign(URL, { createObjectURL: () => 'blob:still', revokeObjectURL: () => undefined }),
+  );
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private readonly callback: () => void) {}
+      observe() {
+        this.callback();
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get: () => 624,
+  });
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    get: () => 624,
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight');
+  Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
+});
+
+/** `count` events of the gate, one a minute back from now: ids sort as their starts do. */
+function day(count: number, kindOf: (index: number) => string = () => 'person'): BoxEventModel[] {
+  return Array.from({ length: count }, (_, index) => {
+    const start = NOW - (index + 1) * MINUTE;
+    return {
+      id: `e${String(count - index).padStart(5, '0')}`,
+      source: 'onvif_profile_m',
+      kind: kindOf(index),
+      cameraId: 'gate',
+      severity: 'info',
+      start: new Date(start).toISOString(),
+      end: new Date(start + 30_000).toISOString(),
+      message: 'Gate: event',
+    };
+  });
+}
+
+const json = (body: unknown) =>
+  new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+
+/** `GET events` as the server answers it: by camera and start, newest id first, below `before`. */
+function page(events: readonly BoxEventModel[], query: URLSearchParams) {
+  const from = query.get('from');
+  const to = query.get('to');
+  const before = query.get('before');
+  const limit = Number(query.get('limit') ?? '100');
+  const rows = events
+    .filter((event) => {
+      const start = Date.parse(event.start);
+      return (
+        (query.get('camera') === null || event.cameraId === query.get('camera')) &&
+        (from === null || start >= Date.parse(from)) &&
+        (to === null || start < Date.parse(to)) &&
+        (before === null || event.id < before)
+      );
+    })
+    .sort((a, b) => (a.id < b.id ? 1 : -1));
+  return { items: rows.slice(0, limit) };
+}
+
+function scroller(events: BoxEventModel[]) {
+  const asked: URLSearchParams[] = [];
+  const box = createMockControlPlane(NOW);
+  const fetch: Fetch = async (input, init) => {
+    if (/\/events\?/.test(input)) {
+      const query = new URL(input, 'http://x/').searchParams;
+      // The list's own asks; the marks of the scale ask for their own pages too.
+      if (query.get('limit') === String(DETECTION_PAGE)) asked.push(query);
+      return json(page(events, query));
+    }
+    return box.fetch(input, init);
+  };
+  const loader = new StillLoader({
+    fetch: (url) =>
+      Promise.resolve({
+        status: 200,
+        headers: {
+          get: (name: string) =>
+            name === STILL_AT_HEADER ? new URL(url, 'http://x/').searchParams.get('at') : null,
+        },
+        blob: () => Promise.resolve(new Blob(['jpeg'])),
+      }),
+  });
+  render(
+    <ApiContext value={createApiClient({ fetch })}>
+      <LiveSocketContext value={fakeSockets().create}>
+        <StillLoaderContext value={loader}>
+          <TimeScroller
+            deviceId="gate"
+            eventMarks
+            cameraName="Gate"
+            onPlayAt={vi.fn()}
+            onLive={vi.fn()}
+          />
+        </StillLoaderContext>
+      </LiveSocketContext>
+    </ApiContext>,
+  );
+  return { asked };
+}
+
+async function openDetections() {
+  await userEvent.click(await screen.findByRole('tab', { name: 'Detections' }));
+}
+
+/** The end of the list comes into view: the latest watcher of it is told so. */
+function scrollToEnd() {
+  const end = screen.getByTestId('detection-list-end');
+  const watcher = [...FakeObserver.all].filter((one) => one.element === end).at(-1);
+  if (!watcher) throw new Error('the end of the list is not watched');
+  act(() => {
+    watcher.tell(true);
+  });
+}
+
+const rows = () =>
+  within(screen.getByRole('list', { name: 'Detections' })).getAllByTestId('detection-row');
+
+test('the Detections tab shows the first page of the day, newest first, for the day alone', async () => {
+  const { asked } = scroller(day(120));
+  await openDetections();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(DETECTION_PAGE);
+  });
+  const first = asked[0];
+  expect(first?.get('camera')).toBe('gate');
+  expect(first?.get('before')).toBeNull();
+  // The day itself is asked for, with no span either side of it.
+  expect(
+    Date.parse(first?.get('to') ?? '') - Date.parse(first?.get('from') ?? ''),
+  ).toBeLessThanOrEqual(24 * 60 * MINUTE);
+  // Newest first: the one a minute ago heads the list.
+  expect(rows()[0]).toHaveAccessibleName(/^Person at /);
+  expect(screen.queryByText(/No more|End of the day/)).toBeNull();
+});
+
+test('scrolling to the end of the list loads the next page below the last one read', async () => {
+  const { asked } = scroller(day(120));
+  await openDetections();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(DETECTION_PAGE);
+  });
+  scrollToEnd();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(2 * DETECTION_PAGE);
+  });
+  // A keyset cursor: the next page continues below the last id of the one before.
+  expect(asked[1]?.get('before')).toBe('e00071');
+});
+
+test('at the end of the day the list says so, and asks for nothing more', async () => {
+  const { asked } = scroller(day(120));
+  await openDetections();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(DETECTION_PAGE);
+  });
+  scrollToEnd();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(2 * DETECTION_PAGE);
+  });
+  scrollToEnd();
+  await screen.findByText("End of the day's detections.");
+  expect(rows()).toHaveLength(120);
+  // Nothing watches the end any more.
+  const end = screen.getByTestId('detection-list-end');
+  expect([...FakeObserver.all].some((one) => one.element === end)).toBe(false);
+  expect(asked).toHaveLength(3);
+  expect(screen.queryByText('No detections on this day.')).toBeNull();
+});
+
+test('a day without detections says so once it is read', async () => {
+  scroller([]);
+  await openDetections();
+  expect(await screen.findByText('No detections on this day.')).toBeInTheDocument();
+  expect(screen.queryByTestId('skeleton-group')).toBeNull();
+  expect(screen.queryByRole('list', { name: 'Detections' })).toBeNull();
+  expect(screen.queryByText(/End of the day/)).toBeNull();
+});
+
+test('a busy day lists its detections, never with a "too many" note or the empty line', async () => {
+  scroller(day(2500));
+  await openDetections();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(DETECTION_PAGE);
+  });
+  expect(screen.queryByText(/Too many/)).toBeNull();
+  expect(screen.queryByText('No detections on this day.')).toBeNull();
+});
+
+test('the event filter holds across pages, and a page it hides entirely is followed by the next', async () => {
+  // The newest page is all people; vehicles come after.
+  scroller(day(70, (index) => (index < DETECTION_PAGE ? 'person' : 'vehicle')));
+  await screen.findAllByTestId('event-mark');
+  await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
+  const menu = screen.getByRole('dialog', { name: 'Event marks' });
+  await userEvent.click(within(menu).getByRole('checkbox', { name: 'Person' }));
+  await userEvent.keyboard('{Escape}');
+  await openDetections();
+  // The first page shows nothing, so its end is in view: the next page comes.
+  await waitFor(() => {
+    expect(screen.getByTestId('detection-list-end')).toBeInTheDocument();
+    expect(
+      [...FakeObserver.all].some((one) => one.element === screen.getByTestId('detection-list-end')),
+    ).toBe(true);
+  });
+  scrollToEnd();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(20);
+  });
+  for (const row of rows()) expect(row).toHaveAccessibleName(/^Vehicle at /);
+  await screen.findByText("End of the day's detections.");
+});

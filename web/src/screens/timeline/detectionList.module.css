@@ -83,3 +83,26 @@
   color: var(--color-status-danger);
   font-size: var(--font-size-sm);
 }
+
+/* The first page's skeleton: rows of a picture and two lines, as the rows that come. */
+.boneRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1);
+}
+
+.stillBone {
+  flex: none;
+  width: 96px;
+  aspect-ratio: 16 / 9;
+}
+
+/* Below the rows: the next page on its way, the end of the day, or a failure and Try again. The
+   next page is asked for when it nears the bottom of the panel. */
+.foot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-row);
+}
