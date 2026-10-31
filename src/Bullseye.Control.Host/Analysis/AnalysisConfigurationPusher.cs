@@ -13,13 +13,14 @@ namespace Bullseye.Control.Host.Analysis;
 /// differs from the last one pushed (a new version) or the AI host is new to it (the same version again). While nothing changes it does
 /// nothing, and while no camera uses the detector it pushes nothing and the AI host is not dialled.
 /// <para>
-/// It also keeps the watch of the AI host's results open, which is what notices the AI host coming and going. Storing the results is
-/// Task 13's; until then they are read and let go.
+/// It also keeps the one watch of the AI host's results open, which is what notices the AI host coming and going, and hands each result
+/// to <see cref="AnalysisResultsIngest"/> (Task 13): one stream, so no result is read twice and none is missed between two watchers.
 /// </para>
 /// </summary>
 public sealed class AnalysisConfigurationPusher : BackgroundService
 {
     private readonly IAiHost _ai;
+    private readonly AnalysisResultsIngest _results;
     private readonly AnalysisSupervisorMarker _marker;
     private readonly SettingsStore _settings;
     private readonly ZoneStore _zones;
@@ -37,9 +38,10 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
     private ITimer? _retry;
     private TimeSpan _retryDelay = AiHostClient.FirstBackoff;
 
-    public AnalysisConfigurationPusher(IAiHost ai, AnalysisSupervisorMarker marker, SettingsStore settings, ZoneStore zones, CameraStore cameras, PtzStore ptz, ControlDatabase database, TimeProvider time, ILogger logger)
+    public AnalysisConfigurationPusher(IAiHost ai, AnalysisResultsIngest results, AnalysisSupervisorMarker marker, SettingsStore settings, ZoneStore zones, CameraStore cameras, PtzStore ptz, ControlDatabase database, TimeProvider time, ILogger logger)
     {
         _ai = ai ?? throw new ArgumentNullException(nameof(ai));
+        _results = results ?? throw new ArgumentNullException(nameof(results));
         _marker = marker ?? throw new ArgumentNullException(nameof(marker));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _zones = zones ?? throw new ArgumentNullException(nameof(zones));
@@ -178,9 +180,11 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
             string ended;
             try
             {
-                await foreach (Wire.AnalysisResult _ in _ai.WatchAsync(cancellation).ConfigureAwait(false))
+                await foreach (Wire.AnalysisResult result in _ai.WatchAsync(cancellation).ConfigureAwait(false))
                 {
-                    // Task 13 stores them as events and objects.
+                    // Stored as events, objects, links and best frames (Task 13), one at a time and in order; a result the log cannot
+                    // take is logged by the ingest and let go, and the watch goes on.
+                    _results.Apply(result);
                     backoff = AiHostClient.FirstBackoff;
                 }
 

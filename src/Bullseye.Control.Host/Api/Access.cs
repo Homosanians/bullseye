@@ -101,36 +101,43 @@ public static class Access
                     return Problems.NoSession();
                 }
 
-                string? cameraId = http.GetRouteValue("id") as string;
-                bool known = cameraId is not null && CameraIds.IsCanonical(cameraId) && http.RequestServices.GetRequiredService<CameraStore>().Find(cameraId) is not null;
-                AccessDecision sees = AccessControl.Decide(principal, AccessAction.ViewLive, cameraId);
-                if (!known || !sees.Allowed)
-                {
-                    // A hidden camera is logged and audited as what was refused, seeing it, and answered as one that does not exist.
-                    if (known)
-                    {
-                        _ = Refuse(http, principal, AccessAction.ViewLive, cameraId, sees.Reason);
-                    }
-
-                    return Problems.Missing("The device");
-                }
-
-                AccessDecision decision = AccessControl.Decide(principal, action, cameraId);
-                if (!decision.Allowed && alternative is { } second && AccessControl.Decide(principal, second, cameraId) is { Allowed: true } allowed)
-                {
-                    decision = allowed;
-                }
-
-                if (!decision.Allowed)
-                {
-                    return Refuse(http, principal, action, cameraId, decision.Reason);
-                }
-
-                return await next(context).ConfigureAwait(false);
+                return CameraRefusal(http, principal, action, alternative, http.GetRouteValue("id") as string, "The device")
+                    ?? await next(context).ConfigureAwait(false);
             })
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
+    }
+
+    /// <summary>
+    /// The decision of <see cref="RequireCameraAccess"/> for a camera a handler has found itself (the camera of an object, 1d Task 13):
+    /// an unknown camera and one outside the user's view answer the same 404 for <paramref name="missing"/>, a visible camera without
+    /// <paramref name="action"/> (nor <paramref name="alternative"/>) answers 403, logged and audited as every refusal is; null when allowed.
+    /// </summary>
+    public static IResult? CameraRefusal(HttpContext http, Principal principal, AccessAction action, AccessAction? alternative, string? cameraId, string missing)
+    {
+        ArgumentNullException.ThrowIfNull(http);
+        ArgumentNullException.ThrowIfNull(principal);
+        bool known = cameraId is not null && CameraIds.IsCanonical(cameraId) && http.RequestServices.GetRequiredService<CameraStore>().Find(cameraId) is not null;
+        AccessDecision sees = AccessControl.Decide(principal, AccessAction.ViewLive, cameraId);
+        if (!known || !sees.Allowed)
+        {
+            // A hidden camera is logged and audited as what was refused, seeing it, and answered as one that does not exist.
+            if (known)
+            {
+                _ = Refuse(http, principal, AccessAction.ViewLive, cameraId, sees.Reason);
+            }
+
+            return Problems.Missing(missing);
+        }
+
+        AccessDecision decision = AccessControl.Decide(principal, action, cameraId);
+        if (!decision.Allowed && alternative is { } second && AccessControl.Decide(principal, second, cameraId) is { Allowed: true } allowed)
+        {
+            decision = allowed;
+        }
+
+        return decision.Allowed ? null : Refuse(http, principal, action, cameraId, decision.Reason);
     }
 
     /// <summary>

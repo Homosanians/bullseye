@@ -1,0 +1,531 @@
+using System.Security.Cryptography;
+using Bullseye.Contracts.Ai;
+using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Host.Events;
+using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Store;
+using Bullseye.Security;
+using Microsoft.Data.Sqlite;
+
+namespace Bullseye.Control.Host.Analysis;
+
+/// <summary>
+/// The AI host's results as the box keeps them (1d Task 13; D7, D8, D15, D16): our motion and our tracks become events of their own
+/// sources (<see cref="AnalysisSources"/>), each track an object with its paths, zones and best frame, linked to the camera's own objects
+/// of the same moment and never merged with them. The results come from the one watch <see cref="AnalysisConfigurationPusher"/> keeps
+/// open, which hands each to <see cref="Apply"/>.
+/// <list type="bullet">
+/// <item>Motion: a start begins the camera's <c>server_motion.motion</c> event, a stop ends it at the stop unless motion starts again
+/// within <see cref="MotionFold"/>, which keeps the same event.</item>
+/// <item>A track: <c>confirmed</c> makes the <c>server_analytics.&lt;label&gt;</c> event and the object, placed in a review item;
+/// <c>updated</c> raises the score, appends the path's tail and keeps the zones and best frame; <c>ended</c> writes the whole path, ends
+/// the object and its event, and links it (D16). An <c>ended</c> whose <c>confirmed</c> was lost makes the whole object; an
+/// <c>updated</c> before any <c>confirmed</c> waits for the <c>ended</c>, which carries everything (D6).</item>
+/// <item>Every change is applied by (camera, track id): one seen twice changes nothing, and none changes an ended object.</item>
+/// <item>A newer start id of the AI host (start ids are global ids and sort by time; from a track's id or its status when the watch opens
+/// again) ends every open object of an older start at its last update, with its event, and our open motion events: the process that
+/// tracked them is gone. A late result of an older start is dropped: it makes nothing and ends nothing.</item>
+/// </list>
+/// <para>
+/// Each change reads, decides and writes under one lock, and each write is one transaction of the log database's writer, through
+/// <see cref="ObjectStore"/> and <see cref="OpenEvents"/>; nothing is held across an await. The best frame's bytes are written by
+/// <see cref="BestFrameStore"/> alone.
+/// </para>
+/// </summary>
+public sealed class AnalysisResultsIngest : IDisposable
+{
+    /// <summary>D7: motion that starts again within this of a stop is the same event.</summary>
+    public static readonly TimeSpan MotionFold = TimeSpan.FromSeconds(10);
+
+    /// <summary>The stream the detector reads (D3), kept with every object.</summary>
+    public const string DetectorStream = "sub";
+
+    /// <summary>The key of a camera's motion event: it has one at a time.</summary>
+    public const string MotionKey = "motion";
+
+    /// <summary>The names the model and its version are kept under in an event's data.</summary>
+    public const string ModelData = "model", ModelVersionData = "modelVersion";
+
+    private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
+
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, (DateTimeOffset At, ITimer Timer)> _motionStops = new(StringComparer.Ordinal);
+    private readonly ObjectStore _objects;
+    private readonly OpenEvents _events;
+    private readonly BestFrameStore _frames;
+    private readonly IAiHost _ai;
+    private readonly string _site;
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+    private string? _startId;
+
+    public AnalysisResultsIngest(ObjectStore objects, OpenEvents events, BestFrameStore frames, IAiHost ai, string siteId, TimeProvider time, ILoggerFactory loggers)
+    {
+        _objects = objects ?? throw new ArgumentNullException(nameof(objects));
+        _events = events ?? throw new ArgumentNullException(nameof(events));
+        _frames = frames ?? throw new ArgumentNullException(nameof(frames));
+        _ai = ai ?? throw new ArgumentNullException(nameof(ai));
+        ArgumentException.ThrowIfNullOrEmpty(siteId);
+        _site = siteId;
+        _time = time ?? throw new ArgumentNullException(nameof(time));
+        _logger = (loggers ?? throw new ArgumentNullException(nameof(loggers))).CreateLogger(ControlLog.AiCategory);
+        _ai.Connected += Reconnected;
+    }
+
+    public void Dispose()
+    {
+        _ai.Connected -= Reconnected;
+        lock (_gate)
+        {
+            foreach ((DateTimeOffset _, ITimer timer) in _motionStops.Values)
+            {
+                timer.Dispose();
+            }
+
+            _motionStops.Clear();
+        }
+    }
+
+    /// <summary>Stores one result. A result the log cannot take is logged and let go: the watch goes on.</summary>
+    public void Apply(AnalysisResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        string camera = result.ResultCase switch
+        {
+            AnalysisResult.ResultOneofCase.Motion => result.Motion.CameraId,
+            AnalysisResult.ResultOneofCase.Track => result.Track.CameraId,
+            _ => string.Empty,
+        };
+        try
+        {
+            lock (_gate)
+            {
+                switch (result.ResultCase)
+                {
+                    case AnalysisResult.ResultOneofCase.Motion:
+                        ApplyMotion(result.Motion);
+                        break;
+                    case AnalysisResult.ResultOneofCase.Track:
+                        ApplyTrack(result.Track);
+                        break;
+                    default:
+                        // A feed's state is the status page's (Task 12b), not an event.
+                        break;
+                }
+            }
+        }
+        catch (Exception error) when (error is SqliteException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            NotStored(camera, error);
+        }
+    }
+
+    /// <summary>The AI host's start id from its status: a newer one ends the open objects of the older starts.</summary>
+    internal void StartIdSeen(string startId)
+    {
+        ArgumentNullException.ThrowIfNull(startId);
+        if (!IsStartId(startId))
+        {
+            MalformedStart("-");
+            return;
+        }
+
+        lock (_gate)
+        {
+            if (IsNewer(startId))
+            {
+                EndOlderStarts(startId);
+            }
+        }
+    }
+
+    /// <summary>How often, at most, each warning of the ingest is logged: the cases between are counted into the next line.</summary>
+    public static readonly TimeSpan NotStoredWarningEvery = TimeSpan.FromMinutes(1);
+
+    private readonly WarningLimit _notStored = new();
+    private readonly WarningLimit _malformedStart = new();
+
+    /// <summary>A result the log could not take: warned of at once, then at most once a minute with how many there were since.</summary>
+    private void NotStored(string camera, Exception error)
+    {
+        if (_notStored.Due(_time.GetUtcNow(), out int count))
+        {
+            ControlLog.AnalysisResultsNotStored(_logger, count, camera, error.GetType().Name);
+        }
+    }
+
+    /// <summary>A start id that is not a global id (D30): never the current start; warned of as <see cref="NotStored"/> is.</summary>
+    private void MalformedStart(string camera)
+    {
+        if (_malformedStart.Due(_time.GetUtcNow(), out int count))
+        {
+            ControlLog.AiStartIdMalformed(_logger, count, camera);
+        }
+    }
+
+    /// <summary>A warning logged at once, then at most once per <see cref="NotStoredWarningEvery"/>, with how many cases there were since.</summary>
+    private sealed class WarningLimit
+    {
+        private readonly Lock _gate = new();
+        private DateTimeOffset? _warnedAt;
+        private int _count;
+
+        public bool Due(DateTimeOffset now, out int count)
+        {
+            lock (_gate)
+            {
+                _count++;
+                if (_warnedAt is { } at && now - at < NotStoredWarningEvery)
+                {
+                    count = 0;
+                    return false;
+                }
+
+                count = _count;
+                _count = 0;
+                _warnedAt = now;
+                return true;
+            }
+        }
+    }
+
+    private void Reconnected() => _ = CheckStartAsync();
+
+    /// <summary>Asks the AI host's status when the watch opens again; run on its own, so it catches and logs whatever it meets.</summary>
+    private async Task CheckStartAsync()
+    {
+        try
+        {
+            if (await _ai.StatusAsync(CancellationToken.None).ConfigureAwait(false) is { StartId.Length: > 0 } status)
+            {
+                StartIdSeen(status.StartId);
+            }
+        }
+#pragma warning disable CA1031 // Nothing awaits this task: every failure is logged here, never left unobserved.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            ControlLog.AiStartNotChecked(_logger, error.GetType().Name);
+        }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="startId"/> is the AI host's latest start: start ids are global ids, which sort by the time of the start
+    /// (D30), so an older one is a late result of a process that is gone.
+    /// </summary>
+    private bool IsNewer(string startId) => _startId is null || string.CompareOrdinal(startId, _startId) > 0;
+
+    /// <summary>Whether <paramref name="startId"/> has a global id's shape: 32 lower-case hex digits (D30).</summary>
+    private static bool IsStartId(string startId) =>
+        startId.Length == GlobalIds.Length && startId.All(c => c is (>= '0' and <= '9') or (>= 'a' and <= 'f'));
+
+    private void ApplyMotion(MotionChange change)
+    {
+        string camera = change.CameraId;
+        if (camera.Length == 0)
+        {
+            return;
+        }
+
+        DateTimeOffset at = change.AtUnixMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(change.AtUnixMs) : _time.GetUtcNow();
+        if (change.Started)
+        {
+            // A start within the fold keeps the event the stop would have ended.
+            if (_motionStops.Remove(camera, out (DateTimeOffset At, ITimer Timer) stop))
+            {
+                stop.Timer.Dispose();
+            }
+
+            _events.Ensure(AnalysisSources.ServerMotion, CameraEventKinds.Motion, camera, MotionKey, EventSeverity.Info, "Detector: motion", at);
+            return;
+        }
+
+        // A stop seen twice keeps the first; a stop with no event open has nothing to end.
+        if (_motionStops.ContainsKey(camera) || _events.Find(AnalysisSources.ServerMotion, CameraEventKinds.Motion, camera, MotionKey) is null)
+        {
+            return;
+        }
+
+        ITimer timer = _time.CreateTimer(_ => EndMotion(camera), null, MotionFold, Timeout.InfiniteTimeSpan);
+        _motionStops[camera] = (at, timer);
+    }
+
+    private void EndMotion(string camera)
+    {
+        try
+        {
+            lock (_gate)
+            {
+                if (_motionStops.Remove(camera, out (DateTimeOffset At, ITimer Timer) stop))
+                {
+                    stop.Timer.Dispose();
+                    _events.Close(AnalysisSources.ServerMotion, CameraEventKinds.Motion, camera, MotionKey, stop.At);
+                }
+            }
+        }
+        catch (Exception error) when (error is SqliteException or IOException or InvalidOperationException)
+        {
+            NotStored(camera, error);
+        }
+    }
+
+    private void ApplyTrack(TrackChange change)
+    {
+        string camera = change.CameraId;
+        if (camera.Length == 0 || StartIdOf(change.TrackId) is not { } startId || change.Label.Length == 0)
+        {
+            ControlLog.AnalysisTrackRefused(_logger, camera.Length == 0 ? "-" : camera);
+            return;
+        }
+
+        if (!IsStartId(startId))
+        {
+            // Not a global id: it never becomes the current start, so it can neither end nor block a valid one.
+            MalformedStart(camera);
+            return;
+        }
+
+        if (startId != _startId)
+        {
+            if (!IsNewer(startId))
+            {
+                // A late result of an older start: its objects were ended when the newer start was seen, and nothing of it is made.
+                ControlLog.AnalysisTrackRefused(_logger, camera);
+                return;
+            }
+
+            EndOlderStarts(startId);
+        }
+
+        DateTimeOffset start = DateTimeOffset.FromUnixTimeMilliseconds(change.StartUnixMs);
+        ObjectRow? existing = _objects.ByTrack(camera, change.TrackId, start);
+        if (existing?.End is not null)
+        {
+            // Ended: every later change of the track is one seen again.
+            return;
+        }
+
+        switch (change.Phase)
+        {
+            case "confirmed":
+                if (existing is null)
+                {
+                    Make(change, start, ended: false);
+                }
+                else
+                {
+                    // A confirmed change seen again: its whole path is the start of the one held, which the updates since have grown.
+                    Change(existing, change, wholePath: false, ended: false);
+                }
+
+                break;
+            case "updated":
+                if (existing is not null)
+                {
+                    Change(existing, change, wholePath: false, ended: false);
+                }
+
+                break;
+            case "ended":
+                if (existing is null)
+                {
+                    Make(change, start, ended: true);
+                }
+                else
+                {
+                    Change(existing, change, wholePath: true, ended: true);
+                }
+
+                break;
+            default:
+                ControlLog.AnalysisTrackRefused(_logger, camera);
+                break;
+        }
+    }
+
+    /// <summary>Makes the event and the object of a track first seen; an ended change makes both whole, already ended.</summary>
+    private void Make(TrackChange change, DateTimeOffset start, bool ended)
+    {
+        string camera = change.CameraId;
+        string id = GlobalIds.New(start, Random);
+        var data = new Dictionary<string, string>(StringComparer.Ordinal) { [ModelData] = change.Model, [ModelVersionData] = change.ModelVersion };
+        BoxEvent e = _events.Ensure(AnalysisSources.ServerAnalytics, change.Label, camera, change.TrackId, EventSeverity.Info, $"Detector: {CameraEventKinds.PlainWords(change.Label)}", start, data);
+        DateTimeOffset? end = ended ? EndOf(change, start) : null;
+        var row = new ObjectRow(id, camera, AnalysisSources.ServerAnalytics, change.Label, change.SubLabel.Length > 0 ? change.SubLabel : null,
+            start, end, ended ? ObjectStore.EndedByEvent : null, change.MaxScore > 0 ? change.MaxScore : null, change.TrackId, e.Id, null, _time.GetUtcNow(),
+            BoxPath: change.BoxPath.ToByteArray(), GroundPointPath: change.GroundPointPath.ToByteArray(), ZonesEntered: Zones(null, change),
+            Stream: DetectorStream, Model: change.Model, ModelVersion: change.ModelVersion, PtzAway: change.PtzAway);
+        row = WithBestFrame(row, change);
+        WriteBestFrame(row, change);
+        ObjectRow? stored = _objects.UpsertDetector(row);
+        if (ended)
+        {
+            _events.Close(AnalysisSources.ServerAnalytics, change.Label, camera, change.TrackId, end);
+            if (stored is not null)
+            {
+                _objects.LinkSameMoment(stored);
+            }
+        }
+    }
+
+    /// <summary>Changes the object of a known track; nothing is written when the change tells nothing new.</summary>
+    private void Change(ObjectRow existing, TrackChange change, bool wholePath, bool ended)
+    {
+        ObjectRow changed = existing with
+        {
+            MaxScore = Highest(existing.MaxScore, change.MaxScore > 0 ? change.MaxScore : null),
+            SubLabel = change.SubLabel.Length > 0 ? change.SubLabel : existing.SubLabel,
+            BoxPath = wholePath ? change.BoxPath.ToByteArray() : Append(existing.BoxPath, change.BoxPath.Span),
+            GroundPointPath = wholePath ? change.GroundPointPath.ToByteArray() : Append(existing.GroundPointPath, change.GroundPointPath.Span),
+            ZonesEntered = Zones(existing.ZonesEntered, change),
+            PtzAway = existing.PtzAway || change.PtzAway,
+        };
+        changed = WithBestFrame(changed, change);
+        if (ended)
+        {
+            changed = changed with { End = EndOf(change, existing.Start), EndReason = ObjectStore.EndedByEvent };
+        }
+
+        if (Same(changed, existing))
+        {
+            // Nothing new, the best frame included: no row and no file is written.
+            return;
+        }
+
+        if (changed.BestFrameAt != existing.BestFrameAt || changed.BestFrameRef != existing.BestFrameRef)
+        {
+            WriteBestFrame(changed, change);
+        }
+
+        ObjectRow? stored = _objects.UpsertDetector(changed with { LastUpdate = Latest(existing.LastUpdate, _time.GetUtcNow()) });
+        if (ended)
+        {
+            _events.Close(AnalysisSources.ServerAnalytics, existing.Label, existing.CameraId, change.TrackId, changed.End);
+            if (stored is not null)
+            {
+                _objects.LinkSameMoment(stored);
+            }
+        }
+    }
+
+    /// <summary>Ends every open object of ours whose track is of an older start of the AI host, at its last update, and our motion events.</summary>
+    private void EndOlderStarts(string startId)
+    {
+        _startId = startId;
+        int ended = 0;
+        foreach (ObjectRow open in _objects.OpenDetector())
+        {
+            // The current start's own, and any of a start that sorts after it, stay open.
+            if (open.TrackId is { } track && StartIdOf(track) is { } of && IsStartId(of) && string.CompareOrdinal(of, startId) >= 0)
+            {
+                continue;
+            }
+
+            DateTimeOffset end = Latest(open.LastUpdate, open.Start);
+            ObjectRow? stored = _objects.UpsertDetector(open with { End = end, EndReason = ObjectStore.EndedByEvent });
+            if (open.TrackId is { } key)
+            {
+                _events.Close(AnalysisSources.ServerAnalytics, open.Label, open.CameraId, key, end);
+            }
+
+            if (stored is not null)
+            {
+                _objects.LinkSameMoment(stored);
+            }
+
+            ended++;
+        }
+
+        foreach ((string _, BoxEvent motion) in _events.OpenOf(AnalysisSources.ServerMotion, CameraEventKinds.Motion))
+        {
+            if (motion.CameraId is { } camera)
+            {
+                DateTimeOffset? at = null;
+                if (_motionStops.Remove(camera, out (DateTimeOffset At, ITimer Timer) stop))
+                {
+                    stop.Timer.Dispose();
+                    at = stop.At;
+                }
+
+                _events.Close(AnalysisSources.ServerMotion, CameraEventKinds.Motion, camera, MotionKey, at);
+            }
+        }
+
+        ControlLog.AiHostStartSeen(_logger, startId, ended);
+    }
+
+    /// <summary>The AI host's start id in a track id, <c>&lt;site id&gt;:&lt;start id&gt;:&lt;n&gt;</c> (D30); null for one of another site or shape.</summary>
+    private string? StartIdOf(string trackId)
+    {
+        string[] parts = trackId.Split(':');
+        return parts.Length == 3 && parts[0] == _site && parts[1].Length > 0 && parts[2].Length > 0 ? parts[1] : null;
+    }
+
+    /// <summary>The row referring to the change's best frame, when it carries one; the row as it was otherwise. Nothing is written yet.</summary>
+    private static ObjectRow WithBestFrame(ObjectRow row, TrackChange change)
+    {
+        if (change.BestFrameJpeg.IsEmpty)
+        {
+            return row;
+        }
+
+        DateTimeOffset at = change.BestFrameAtUnixMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(change.BestFrameAtUnixMs) : row.Start;
+        return row with { BestFrameRef = BestFrameStore.ReferenceOf(row.CameraId, row.Id, row.Start), BestFrameAt = at };
+    }
+
+    /// <summary>Writes the change's best frame, when it carries one, to the file the row refers to.</summary>
+    private void WriteBestFrame(ObjectRow row, TrackChange change)
+    {
+        if (!change.BestFrameJpeg.IsEmpty)
+        {
+            _frames.Write(row.CameraId, row.Id, row.Start, change.BestFrameJpeg.Span);
+        }
+    }
+
+    private DateTimeOffset EndOf(TrackChange change, DateTimeOffset start)
+    {
+        DateTimeOffset end = change.EndUnixMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(change.EndUnixMs) : _time.GetUtcNow();
+        return Latest(end, start);
+    }
+
+    /// <summary>The zones the object was in so far, in the order first seen: the known ones, then the change's visits and its new entries.</summary>
+    private static string[] Zones(IReadOnlyList<string>? known, TrackChange change)
+    {
+        var zones = new List<string>(known ?? []);
+        foreach (string zone in change.Zones.Select(visit => visit.ZoneId).Concat(change.EnteredNow))
+        {
+            if (zone.Length > 0 && !zones.Contains(zone, StringComparer.Ordinal))
+            {
+                zones.Add(zone);
+            }
+        }
+
+        return [.. zones];
+    }
+
+    /// <summary>
+    /// The path with the tail after it; the same path when the tail is empty, is already its end (an update seen twice), or is its start
+    /// (a confirmed change, whose whole path it is, seen twice).
+    /// </summary>
+    private static byte[] Append(byte[]? path, ReadOnlySpan<byte> tail)
+    {
+        byte[] head = path ?? [];
+        if (tail.IsEmpty || head.AsSpan().EndsWith(tail) || head.AsSpan().StartsWith(tail))
+        {
+            return head;
+        }
+
+        return [.. head, .. tail];
+    }
+
+    private static bool Same(ObjectRow a, ObjectRow b) =>
+        a with { BoxPath = null, GroundPointPath = null, ZonesEntered = null } == b with { BoxPath = null, GroundPointPath = null, ZonesEntered = null }
+        && (a.BoxPath ?? []).AsSpan().SequenceEqual(b.BoxPath ?? [])
+        && (a.GroundPointPath ?? []).AsSpan().SequenceEqual(b.GroundPointPath ?? [])
+        && (a.ZonesEntered ?? []).SequenceEqual(b.ZonesEntered ?? [], StringComparer.Ordinal);
+
+    private static double? Highest(double? a, double? b) => a is { } x && b is { } y ? Math.Max(x, y) : a ?? b;
+
+    private static DateTimeOffset Latest(DateTimeOffset a, DateTimeOffset b) => a >= b ? a : b;
+}

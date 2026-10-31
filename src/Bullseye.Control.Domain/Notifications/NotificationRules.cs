@@ -124,6 +124,12 @@ public static class NotificationRules
     {
         ArgumentNullException.ThrowIfNull(change);
         BoxEvent e = change.Event;
+        if (e.Source == Analysis.AnalysisSources.ServerAnalytics)
+        {
+            // D24: our detector's events notify nobody until the alert gate (1d Task 14) replaces this.
+            return null;
+        }
+
         if (CameraEventSources.IsKnown(e.Source))
         {
             // A camera event is a trigger once, at its start; an update or the end is not told again.

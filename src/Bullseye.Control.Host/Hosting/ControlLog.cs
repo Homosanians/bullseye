@@ -824,4 +824,28 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A PTZ command to {Camera} could not be noted for the AI host ({ErrorType}); the command went, and this is logged once a minute at most")]
     public static partial void PtzHomeReportFailed(ILogger logger, string camera, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} results of the AI host could not be stored since the last warning, the latest for {Camera} ({ErrorType}); they are let go")]
+    public static partial void AnalysisResultsNotStored(ILogger logger, int count, string camera, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} results of the AI host since the last warning, the latest for {Camera}, named a start id that is not a global id; they are let go")]
+    public static partial void AiStartIdMalformed(ILogger logger, int count, string camera);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The AI host's start could not be checked after it was reached again ({ErrorType}); the next track's id tells it")]
+    public static partial void AiStartNotChecked(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A track change of the AI host for {Camera} was not taken: no camera, no label, a phase it does not know, a track id of another site, or a late result of an older start")]
+    public static partial void AnalysisTrackRefused(ILogger logger, string camera);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The AI host's start {StartId} was seen: {Ended} open objects of an older start were ended")]
+    public static partial void AiHostStartSeen(ILogger logger, string startId, int ended);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A best frame could not be deleted ({ErrorType}); it goes with its day's folder once that day's footage is gone, or with the cap")]
+    public static partial void BestFrameNotDeleted(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The best frames went over their cap of {CapMiB} MiB: the oldest {Days} days and {Files} files of the newest were deleted")]
+    public static partial void BestFramesCapped(ILogger logger, int days, int files, long capMiB);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The best frames of {Camera} could not be swept ({ErrorType}); the next sweep tries again")]
+    public static partial void BestFramesNotSwept(ILogger logger, string camera, string errorType);
 }

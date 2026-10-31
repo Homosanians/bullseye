@@ -384,8 +384,24 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>(),
             services.GetRequiredService<Meter>()));
+        // 1d Task 13: the results of the pusher's one watch become events, objects, links and best frames; the best frames are swept.
+        builder.Services.AddSingleton(services => new AnalysisResultsIngest(
+            services.GetRequiredService<ObjectStore>(),
+            services.GetRequiredService<OpenEvents>(),
+            services.GetRequiredService<BestFrameStore>(),
+            services.GetRequiredService<IAiHost>(),
+            services.GetRequiredService<ControlDatabase>().SiteId(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddHostedService(services => new BestFrameSweep(
+            services.GetRequiredService<ObjectStore>(),
+            services.GetRequiredService<BestFrameStore>(),
+            services.GetRequiredService<IMediaCore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddSingleton(services => new AnalysisConfigurationPusher(
             services.GetRequiredService<IAiHost>(),
+            services.GetRequiredService<AnalysisResultsIngest>(),
             services.GetRequiredService<AnalysisSupervisorMarker>(),
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<ZoneStore>(),
@@ -443,7 +459,9 @@ public static class ControlApp
             Path.Combine(options.DataDirectory, LogDatabase.FileName),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
-        builder.Services.AddSingleton(services => new EventStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
+        // 1d Task 13: the one owner of <data>/objects/, whose files the purge deletes after it commits.
+        builder.Services.AddSingleton(services => new BestFrameStore(options.DataDirectory, services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services => new EventStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<BestFrameStore>()));
         builder.Services.AddSingleton(services => new AuditStore(services.GetRequiredService<LogDatabase>()));
         builder.Services.AddSingleton(services => new SeenKindStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
 
@@ -794,6 +812,7 @@ public static class ControlApp
         NetworkApi.Map(api);
         SearchApi.Map(api);
         CasesApi.Map(api);
+        ObjectsApi.Map(api);
         SharedApi.Map(api);
         ClipApi.Map(api);
         TimeApi.Map(api);
