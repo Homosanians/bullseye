@@ -10,7 +10,7 @@
 
 # The web app. Only web/ is needed: the design tokens' source under design-system/ is compared
 # with web/'s copy by a unit test, which CI runs, not by the build.
-FROM --platform=$BUILDPLATFORM node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 AS web
+FROM --platform=$BUILDPLATFORM node:26.12.1-bookworm-slim@sha256:88e480776c6149ff1d098cd304f44bf18057fb5d284a3329b78162d29821e28c AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json web/.npmrc ./
 RUN npm ci --ignore-scripts
@@ -20,11 +20,11 @@ RUN npm run build && npm run build:check
 
 # Only the project files of src/, with their directories: lets the restore layer be cached until
 # a project file or a package version changes, whatever projects the two hosts come to use.
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.401@sha256:e70cdb7f80b0348f5cb85f19a8f670fca061f033d57eed12fa003d58b0e06317 AS manifests
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.403@sha256:de4fe90a98845d75910b9769662465c84de1a934665c431279d1382b2bddc02b AS manifests
 COPY src/ /s/
 RUN mkdir /m && cd /s && find . -name '*.csproj' -exec cp --parents '{}' /m ';'
 
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.401@sha256:e70cdb7f80b0348f5cb85f19a8f670fca061f033d57eed12fa003d58b0e06317 AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.403@sha256:de4fe90a98845d75910b9769662465c84de1a934665c431279d1382b2bddc02b AS build
 ARG TARGETARCH
 # true for the end-to-end test's image only (--build-arg BULLSEYE_E2E=true): the AI host is then built with the colorblob
 # fake family (Bullseye.Ai.Testing, D19) and the image seeds its entry. The release image never holds either.
@@ -86,7 +86,7 @@ RUN chmod 0755 /out/supervisor.sh
 # FFMPEG_BUILD and FFMPEG_COMMIT, copy the two SHA-256 values of the lgpl-shared-9.0 files for linux64 and linuxarm64 from that
 # release's checksums.sha256, build the image, rerun deploy/smoke.sh (it runs ffmpeg -version and looks for the licence files) and
 # redo gate B8's timing. A hash that does not match fails the build.
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.401@sha256:e70cdb7f80b0348f5cb85f19a8f670fca061f033d57eed12fa003d58b0e06317 AS ffmpeg
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.403@sha256:de4fe90a98845d75910b9769662465c84de1a934665c431279d1382b2bddc02b AS ffmpeg
 ARG TARGETARCH
 ARG FFMPEG_RELEASE=autobuild-2026-09-30-13-08
 ARG FFMPEG_BUILD=n9.0.2-17-g2a571b6068
@@ -152,7 +152,7 @@ RUN --mount=type=bind,target=/context bash /context/deploy/fetch-models.sh --sta
 
 # The ASP.NET runtime image, not a chiseled or globalization-invariant one: the account store
 # normalises user names with ICU and refuses to start without it, so ICU stays in the image.
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.12@sha256:222759b391a1aaf241166672c8f99b2d4ada452e7b5319f3c6e8f265a37b5ad4 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.14@sha256:de0ee358cdd672f7017a003bed21e9ac9ed48a27c922a59b18175b6e82fa7fee AS final
 # The .NET images ship the unprivileged user "app" with this id.
 ARG APP_UID=1654
 # Both processes read the same data and key directories: the shared identity of their mutual-TLS
