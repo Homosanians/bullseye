@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# The one Bullseye image: the media core, the control plane and the web app, under a small
+# The one Bullseye image: the media core, the control plane, the AI host with its models and the web app, under a small
 # supervisor (deploy/supervisor.sh). The build stages run on the build machine's own architecture
 # and cross-publish, so a second architecture needs no emulation; the final stage has no RUN for
 # the same reason. Only linux/amd64 is built and published until the repository is public.
@@ -26,20 +26,53 @@ RUN mkdir /m && cd /s && find . -name '*.csproj' -exec cp --parents '{}' /m ';'
 
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.401@sha256:e70cdb7f80b0348f5cb85f19a8f670fca061f033d57eed12fa003d58b0e06317 AS build
 ARG TARGETARCH
+# true for the end-to-end test's image only (--build-arg BULLSEYE_E2E=true): the AI host is then built with the colorblob
+# fake family (Bullseye.Ai.Testing, D19) and the image seeds its entry. The release image never holds either.
+ARG BULLSEYE_E2E=false
 WORKDIR /src
 # Docker names the architectures amd64 and arm64; dotnet names them x64 and arm64.
 RUN case "$TARGETARCH" in amd64) echo x64 ;; arm64) echo arm64 ;; *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; esac > /arch
+RUN case "$BULLSEYE_E2E" in true | false) ;; *) echo "BULLSEYE_E2E must be true or false, not '$BULLSEYE_E2E'" >&2; exit 1 ;; esac
 COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY --from=manifests /m/ src/
+# The AI host's restore takes BULLSEYE_E2E too: the property decides whether it references Bullseye.Ai.Testing.
 RUN dotnet restore src/Bullseye.Media.Host/Bullseye.Media.Host.csproj --runtime "linux-$(cat /arch)" \
- && dotnet restore src/Bullseye.Control.Host/Bullseye.Control.Host.csproj --runtime "linux-$(cat /arch)"
+ && dotnet restore src/Bullseye.Control.Host/Bullseye.Control.Host.csproj --runtime "linux-$(cat /arch)" \
+ && dotnet restore src/Bullseye.Ai.Host/Bullseye.Ai.Host.csproj --runtime "linux-$(cat /arch)" -p:BULLSEYE_E2E="$BULLSEYE_E2E"
 COPY src/ src/
+# The AI host brings ONNX Runtime's native library for the architecture through the package's runtimes/<rid>/native/. Its
+# built-in models.json is not kept beside it: /app/models holds the one copy, with the model files (the models stage).
 RUN dotnet publish src/Bullseye.Media.Host/Bullseye.Media.Host.csproj \
       --no-restore --configuration Release --runtime "linux-$(cat /arch)" --no-self-contained --output /out/media \
  && dotnet publish src/Bullseye.Control.Host/Bullseye.Control.Host.csproj \
-      --no-restore --configuration Release --runtime "linux-$(cat /arch)" --no-self-contained --output /out/control
-# Empty directories for the volumes, so that the final stage can copy them with an owner.
-RUN mkdir -p /out/data /out/recordings
+      --no-restore --configuration Release --runtime "linux-$(cat /arch)" --no-self-contained --output /out/control \
+ && dotnet publish src/Bullseye.Ai.Host/Bullseye.Ai.Host.csproj -p:BULLSEYE_E2E="$BULLSEYE_E2E" \
+      --no-restore --configuration Release --runtime "linux-$(cat /arch)" --no-self-contained --output /out/ai \
+ && rm -rf /out/ai/models \
+ && test -s /out/ai/libonnxruntime.so
+# Empty directories for the volumes, so that the final stage can copy them with an owner. The e2e image seeds the colorblob
+# entry as a user entry (<data>/models/models.json), so detection.model can name it; the release image seeds nothing.
+RUN mkdir -p /out/data /out/recordings \
+ && if [ "$BULLSEYE_E2E" = true ]; then \
+      test -s /out/ai/colorblob.models.json && mkdir -p /out/data/models && mv /out/ai/colorblob.models.json /out/data/models/models.json; \
+    elif [ -n "$(find /out -name 'Bullseye.Ai.Testing.dll' -o -name 'colorblob.models.json')" ]; then \
+      echo "the release build holds the test detector" >&2; exit 1; \
+    fi
+# The licences of the AI host's packages, from the restored packages themselves: ONNX Runtime's licence and third-party
+# notices, and FFmpeg.AutoGen's licence (FFmpeg's own comes with FFmpeg, in the ffmpeg stage).
+RUN <<'EOF'
+set -eu
+packages="${NUGET_PACKAGES:-$HOME/.nuget/packages}"
+mkdir -p /out/licenses/onnxruntime /out/licenses/ffmpeg-autogen
+for file in "$packages"/microsoft.ml.onnxruntime/*/LICENSE "$packages"/microsoft.ml.onnxruntime/*/ThirdPartyNotices.txt; do
+  test -s "$file"; cp "$file" /out/licenses/onnxruntime/
+done
+for file in "$packages"/ffmpeg.autogen/*/LICENSE.txt; do
+  test -s "$file"; cp "$file" /out/licenses/ffmpeg-autogen/
+done
+# One version of each, so that the licence copied is the one of the package in the image.
+test "$(ls "$packages"/microsoft.ml.onnxruntime | wc -l)" = 1 && test "$(ls "$packages"/ffmpeg.autogen | wc -l)" = 1
+EOF
 COPY deploy/supervisor.sh /out/supervisor.sh
 RUN chmod 0755 /out/supervisor.sh
 
@@ -108,6 +141,15 @@ TXT
 ls /x /out/ffmpeg/lib
 EOF
 
+# The detector model (D25): only the default one, the entry src/Bullseye.Ai.Inference/models.json's "default" names
+# (the other entries come later from an admin, and the registry lists them as not present until then). Its
+# file comes from the build context's git-ignored models/ folder, which deploy/fetch-models.sh fills from this repository's
+# models-<date> release before the build, and is checked against its SHA-256 in models.json; a missing file or another
+# hash fails the build and says to run the script. The file, models.json and the model's licence, card and SOURCE.txt go
+# on; nothing is downloaded here or at run time.
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.401@sha256:e70cdb7f80b0348f5cb85f19a8f670fca061f033d57eed12fa003d58b0e06317 AS models
+RUN --mount=type=bind,target=/context bash /context/deploy/fetch-models.sh --stage /context /out
+
 # The ASP.NET runtime image, not a chiseled or globalization-invariant one: the account store
 # normalises user names with ICU and refuses to start without it, so ICU stays in the image.
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.12@sha256:222759b391a1aaf241166672c8f99b2d4ada452e7b5319f3c6e8f265a37b5ad4 AS final
@@ -123,15 +165,23 @@ ENV DOTNET_gcServer=0 \
     BULLSEYE_KEY_DIR=/data/keys \
     BULLSEYE_RECORDINGS=/recordings \
     BULLSEYE_WEB_ROOT=/app/web
-# The control host starts ffmpeg by this name (stills); the AI host finds the libraries in /app/ffmpeg/lib.
-ENV PATH="/app/ffmpeg/bin:${PATH}"
+# The control host starts ffmpeg by this name (stills); the AI host links the libraries in /app/ffmpeg/lib and reads its
+# built-in models (models.json and the files it names) from /app/models.
+ENV PATH="/app/ffmpeg/bin:${PATH}" \
+    BULLSEYE_FFMPEG_LIB=/app/ffmpeg/lib \
+    BULLSEYE_AI_MODELS=/app/models
 COPY --from=build --chown=${APP_UID}:${APP_UID} /out/data /data
 COPY --from=build --chown=${APP_UID}:${APP_UID} /out/recordings /recordings
 COPY --from=build /out/media /app/media
 COPY --from=build /out/control /app/control
+COPY --from=build /out/ai /app/ai
 COPY --from=web /src/web/dist /app/web
 COPY --from=ffmpeg --chown=0:0 /out/ffmpeg /app/ffmpeg
+COPY --from=models --chown=0:0 /out/models /app/models
+# The licences: FFmpeg's, ONNX Runtime's and FFmpeg.AutoGen's, and each model's (its licence, card and SOURCE.txt).
 COPY --from=ffmpeg --chown=0:0 /out/licenses /app/licenses
+COPY --from=build --chown=0:0 /out/licenses /app/licenses
+COPY --from=models --chown=0:0 /out/licenses /app/licenses
 COPY --from=build /out/supervisor.sh /app/supervisor.sh
 USER ${APP_UID}
 WORKDIR /data

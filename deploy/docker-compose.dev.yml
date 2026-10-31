@@ -1,7 +1,8 @@
 # Bullseye built from this checkout, for trying a change on your own machine: the same box as
 # docker-compose.yml, but the image is built from the Dockerfile here instead of pulled.
 #
-# From the repository root:
+# From the repository root, the detector models first (into the git-ignored models/; they are not in git):
+#   bash deploy/fetch-models.sh
 #   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml up --build --detach
 # then open https://localhost:8443 (the box's own certificate: accept it once in the browser).
 # Stop it with the same two -f options and `down`; add --volumes to forget its data and recordings.
@@ -22,3 +23,9 @@ services:
     ports: !override
       - "${BULLSEYE_DEV_HTTPS_PUBLISH:-8443}:8443"
       - "${BULLSEYE_DEV_HTTP_PUBLISH:-8080}:8080"
+    # The Intel GPU, for the later image tag that uses it (this image is CPU only). The group is the one of this machine's
+    # render node: `stat -c %g /dev/dri/renderD128`. Never leave group_add empty: Compose would pass an empty group.
+    # devices:
+    #   - /dev/dri:/dev/dri
+    # group_add:
+    #   - "<render gid>"
