@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Objects;
 using Bullseye.Control.Host.Events;
@@ -147,6 +148,12 @@ public sealed class ProfileMObjects(ObjectStore objects, EventStore events, IEve
             {
                 foreach (ObjectRow open in objects.StaleOpen(time.GetUtcNow() - ReviewGrouping.StaleAfter))
                 {
+                    // Our detector's objects end with their tracks, or when the AI host restarts (1d Task 13), never by this rule.
+                    if (open.Source == AnalysisSources.ServerAnalytics)
+                    {
+                        continue;
+                    }
+
                     ObjectRow idle = open with { End = Latest(open.Start, open.LastUpdate), EndReason = ObjectStore.EndedIdle };
                     objects.Upsert(idle);
                     ended++;
@@ -223,8 +230,14 @@ public sealed class ProfileMObjects(ObjectStore objects, EventStore events, IEve
         if (existing is null)
         {
             DateTimeOffset seen = phase is null ? e.EndUtc ?? e.StartUtc : now;
-            objects.Place(new ObjectRow(GlobalIds.New(e.StartUtc, Random), camera, e.Source, label, null, e.StartUtc, e.EndUtc,
+            ObjectRow placed = objects.Place(new ObjectRow(GlobalIds.New(e.StartUtc, Random), camera, e.Source, label, null, e.StartUtc, e.EndUtc,
                 e.EndUtc is null ? null : ObjectStore.EndedByEvent, score, null, e.Id, null, Latest(seen, e.StartUtc)));
+            if (placed.EndReason == ObjectStore.EndedByEvent)
+            {
+                // First seen ended (its start was lost, or the catch-up repairs it): D16's reverse link all the same (1d Task 13).
+                objects.LinkSameMoment(placed);
+            }
+
             return true;
         }
 
@@ -257,6 +270,12 @@ public sealed class ProfileMObjects(ObjectStore objects, EventStore events, IEve
 
         // The write settles the object's item in the same transaction.
         objects.Upsert(changed);
+        if (changed.EndReason == ObjectStore.EndedByEvent && existing.EndReason != ObjectStore.EndedByEvent)
+        {
+            // D16's reverse direction (1d Task 13): the ended object is linked to our detector's of the same moment.
+            objects.LinkSameMoment(changed);
+        }
+
         return true;
     }
 

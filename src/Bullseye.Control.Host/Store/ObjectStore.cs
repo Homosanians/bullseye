@@ -1,21 +1,38 @@
 using System.Security.Cryptography;
+using System.Text.Json;
+using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Objects;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Security;
 using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Store;
 
 /// <summary>
-/// An object as 1c fills it: from an event of the camera's (Profile M). The table has every column of a project decision; this names
-/// only those 1c writes, and an upsert leaves the others (the detector's columns, <c>zones_entered</c>) as they are.
+/// An object: from an event of the camera's (Profile M, 1c), or a track of our detector (1d Task 13). The first thirteen columns are
+/// those both write; the rest are the detector's, which <see cref="ObjectStore.Upsert(ObjectRow)"/> leaves as they are and only
+/// <see cref="ObjectStore.UpsertDetector"/> writes. The readers of 1c (<see cref="ObjectStore.ByEvent"/>, <see cref="ObjectStore.InItem"/>,
+/// <see cref="ObjectStore.StaleOpen"/>) leave them unset; <see cref="ObjectStore.ByTrack"/> and <see cref="ObjectStore.Find"/> read them all.
 /// </summary>
 /// <param name="Source">The source of the event the object comes from, never rewritten: two sources never share a row.</param>
 /// <param name="EndReason"><c>event</c> when its event ended, <c>idle</c> when the idle rule ended it, null while it is open.</param>
 /// <param name="MaxScore">The highest confidence seen, from 0 to 1; null when none was given.</param>
 /// <param name="LastUpdate">When the object last changed (<c>updated_ms</c>): what the idle rule reads.</param>
+/// <param name="BoxPath">D8's box records, as the AI host sends them.</param>
+/// <param name="GroundPointPath">D8's ground-point records, the same way.</param>
+/// <param name="ZonesEntered">The ids of the zones the object was in (D10).</param>
+/// <param name="BestFrameAt">When the best frame was taken, on the unified timeline (D15).</param>
+/// <param name="BestFrameRef">The best frame's file, relative to <c>&lt;data&gt;/objects/</c> (<c>BestFrameStore</c>).</param>
+/// <param name="Stream">The stream the detector read: <c>sub</c>.</param>
+/// <param name="Model">The model that made the object, and its version: on every derived value.</param>
+/// <param name="PtzAway">Seen while the PTZ camera was away from its home preset (D26).</param>
 public sealed record ObjectRow(string Id, string CameraId, string Source, string Label, string? SubLabel,
     DateTimeOffset Start, DateTimeOffset? End, string? EndReason, double? MaxScore, string? TrackId,
-    string? EventId, string? ReviewItemId, DateTimeOffset LastUpdate);
+    string? EventId, string? ReviewItemId, DateTimeOffset LastUpdate,
+    byte[]? BoxPath = null, byte[]? GroundPointPath = null, IReadOnlyList<string>? ZonesEntered = null,
+    DateTimeOffset? BestFrameAt = null, string? BestFrameRef = null, string? Stream = null, string? Model = null,
+    string? ModelVersion = null, bool PtzAway = false);
 
 /// <summary>
 /// A review item: a span of a camera's time that holds objects. Its end is null while it is open: one of its objects is.
@@ -50,6 +67,7 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
     public const string EndedIdle = "idle";
 
     private const string ObjectColumns = "id, camera_id, source, label, sub_label, start_ms, end_ms, end_reason, max_score, track_id, event_id, review_item_id, updated_ms";
+    private const string FullColumns = ObjectColumns + ", box_path, ground_point_path, zones_entered, best_frame_at_ms, best_frame_ref, stream, model, model_version, ptz_away";
     private const string ItemColumns = "id, camera_id, start_ms, end_ms, severity";
 
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
@@ -70,44 +88,57 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
                 return existing;
             }
 
-            (ReviewItemRow? before, ReviewItemRow? after) = ItemsAround(connection, transaction, made.CameraId, made.Start);
-            string itemId;
-            switch (ReviewGrouping.Choose(made.Start, made.End, Span(before), Span(after)))
+            return PlaceIn(connection, transaction, made, WriteObject);
+        });
+    }
+
+    /// <summary>
+    /// Writes an object of our detector with every column, in one transaction: a new one is placed in the review item its times choose,
+    /// as <see cref="Place"/> places one; a known one (by id) is changed and its item settled. Nothing is written when the object's event
+    /// is no longer in the log (a purge came between the caller's read and this write), so a purged object is never made again.
+    /// </summary>
+    /// <returns>The object as stored, with its review item; null when its event is gone.</returns>
+    public ObjectRow? UpsertDetector(ObjectRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return database.Write((connection, transaction) =>
+        {
+            if (!EventExists(connection, transaction, row.EventId))
             {
-                case ReviewChoice.Into into:
-                    itemId = into.ItemId;
-                    ReviewItemRow joined = into.ItemId == before?.Id ? before : after!;
-                    WriteItem(connection, transaction, joined with { Start = into.NewStart, End = into.NewEnd });
-                    break;
-                case ReviewChoice.New fresh:
-                    itemId = GlobalIds.New(fresh.Start, Random);
-                    WriteItem(connection, transaction, new ReviewItemRow(itemId, made.CameraId, fresh.Start, fresh.End, Detection));
-                    break;
-                default:
-                    throw new InvalidOperationException("Not a review choice.");
+                return null;
             }
 
-            ObjectRow placed = made with { ReviewItemId = itemId };
-            WriteObject(connection, transaction, placed);
-            Settle(connection, transaction, itemId);
-            if (before is not null && before.Id != itemId)
+            if (ById(connection, transaction, row.Id) is not { } existing)
             {
-                Settle(connection, transaction, before.Id);
+                return PlaceIn(connection, transaction, row, WriteDetector);
             }
 
-            return placed;
+            ObjectRow kept = row with { ReviewItemId = existing.ReviewItemId ?? row.ReviewItemId };
+            WriteDetector(connection, transaction, kept);
+            if (kept.ReviewItemId is { } item)
+            {
+                Settle(connection, transaction, item);
+            }
+
+            return kept;
         });
     }
 
     /// <summary>
     /// Changes an object (or makes one without placing it), and settles its review item in the same transaction. An object's camera
-    /// and source are fixed when it is made; the columns <see cref="ObjectRow"/> does not name are left as they are.
+    /// and source are fixed when it is made; the columns <see cref="ObjectRow"/> does not name are left as they are. Nothing is written
+    /// when the object's event is no longer in the log: a purge between the caller's read and this write does not make the object again.
     /// </summary>
     public void Upsert(ObjectRow row)
     {
         ArgumentNullException.ThrowIfNull(row);
         database.Write((connection, transaction) =>
         {
+            if (!EventExists(connection, transaction, row.EventId))
+            {
+                return 0;
+            }
+
             WriteObject(connection, transaction, row);
             if (row.ReviewItemId is { } item)
             {
@@ -139,6 +170,144 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
         ArgumentNullException.ThrowIfNull(eventId);
         using SqliteConnection connection = database.Connect();
         return ByEvent(connection, null, eventId);
+    }
+
+    /// <summary>
+    /// Our detector's object of the track <paramref name="trackId"/> on the camera; null when there is none. An open one is found through
+    /// <c>objects_open_detector</c>, an ended one through <c>objects_by_camera</c> by its id, which begins with the track's start.
+    /// </summary>
+    public ObjectRow? ByTrack(string cameraId, string trackId, DateTimeOffset start)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        ArgumentNullException.ThrowIfNull(trackId);
+        using SqliteConnection connection = database.Connect();
+        using (SqliteCommand open = connection.CreateCommand())
+        {
+            open.CommandText = OpenByTrackQuery;
+            open.Parameters.AddWithValue("$camera", cameraId);
+            open.Parameters.AddWithValue("$track", trackId);
+            if (ReadObjects(open, full: true).FirstOrDefault() is { } found)
+            {
+                return found;
+            }
+        }
+
+        using SqliteCommand ended = connection.CreateCommand();
+        ended.CommandText = EndedByTrackQuery;
+        ended.Parameters.AddWithValue("$camera", cameraId);
+        ended.Parameters.AddWithValue("$track", trackId);
+        ended.Parameters.AddWithValue("$from", GlobalIds.Prefix(start));
+        ended.Parameters.AddWithValue("$to", GlobalIds.Prefix(start.AddMilliseconds(1)));
+        return ReadObjects(ended, full: true).FirstOrDefault();
+    }
+
+    /// <summary>The query of <see cref="ByTrack"/> for an open object: the detector's open index.</summary>
+    internal const string OpenByTrackQuery = $"SELECT {FullColumns} FROM objects INDEXED BY objects_open_detector WHERE camera_id = $camera AND track_id = $track AND end_ms IS NULL AND source = '{AnalysisSources.ServerAnalytics}' LIMIT 1;";
+
+    /// <summary>The query of <see cref="ByTrack"/> for an ended object: the ids of one millisecond of the camera's objects.</summary>
+    internal const string EndedByTrackQuery = $"SELECT {FullColumns} FROM objects INDEXED BY objects_by_camera WHERE camera_id = $camera AND id >= $from AND id < $to AND track_id = $track AND source = '{AnalysisSources.ServerAnalytics}' LIMIT 1;";
+
+    /// <summary>Our detector's open objects, on every camera (objects_open_detector): what an AI host's restart ends.</summary>
+    public IReadOnlyList<ObjectRow> OpenDetector()
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {FullColumns} FROM objects INDEXED BY objects_open_detector WHERE end_ms IS NULL AND source = '{AnalysisSources.ServerAnalytics}';";
+        return ReadObjects(command, full: true);
+    }
+
+    /// <summary>The object of id <paramref name="id"/> with every column; null when there is none.</summary>
+    public ObjectRow? Find(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        using SqliteConnection connection = database.Connect();
+        return ById(connection, null, id);
+    }
+
+    /// <summary>
+    /// The best frames of a camera's objects taken before <paramref name="before"/>: their refs are cleared in one transaction and returned,
+    /// for the caller to delete the files after it (the sweep, D15), and so are those of every object that started before the UTC day of
+    /// <paramref name="before"/>, whose day folders the sweep deletes. It reads the camera's objects that started before then, by id.
+    /// </summary>
+    public IReadOnlyList<string> TakeBestFramesBefore(string cameraId, DateTimeOffset before)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                SELECT id, best_frame_ref FROM objects INDEXED BY objects_by_camera
+                WHERE camera_id = $camera AND id < $below AND best_frame_ref IS NOT NULL AND (id < $day OR best_frame_at_ms < $before);
+                """;
+            command.Parameters.AddWithValue("$camera", cameraId);
+            command.Parameters.AddWithValue("$below", GlobalIds.Prefix(before));
+
+            // A file's folder is the UTC day of its object's start, and the sweep deletes the folders of the days before that of the
+            // footage: every object that started before that day loses its ref with them, whenever its best frame was taken.
+            command.Parameters.AddWithValue("$day", GlobalIds.Prefix(new DateTimeOffset(before.UtcDateTime.Date, TimeSpan.Zero)));
+            command.Parameters.AddWithValue("$before", before.ToUnixTimeMilliseconds());
+            var taken = new List<(string Id, string Ref)>();
+            using (SqliteDataReader reader = command.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    taken.Add((reader.GetString(0), reader.GetString(1)));
+                }
+            }
+
+            foreach ((string id, _) in taken)
+            {
+                using SqliteCommand clear = connection.CreateCommand();
+                clear.Transaction = transaction;
+                clear.CommandText = "UPDATE objects SET best_frame_ref = NULL WHERE id = $id;";
+                clear.Parameters.AddWithValue("$id", id);
+                clear.ExecuteNonQuery();
+            }
+
+            return (IReadOnlyList<string>)[.. taken.Select(row => row.Ref)];
+        });
+    }
+
+    /// <summary>
+    /// D16 from the side of an object that has just ended: links it to each object of the other source (ours and the camera's Profile M)
+    /// on its camera that <see cref="ObjectLinker.Links"/> pairs it with, in one transaction. The candidates are read by id, from those that
+    /// started up to the longest a camera event lasts (<see cref="SettingLimits.MaxEventDuration"/>) before it to those that started within
+    /// <see cref="ObjectLinker.StartWithin"/> after its end. Neither object changes.
+    /// </summary>
+    /// <returns>How many links were written; none for an object still open or of another source.</returns>
+    public int LinkSameMoment(ObjectRow ended)
+    {
+        ArgumentNullException.ThrowIfNull(ended);
+        string? other = ended.Source switch
+        {
+            AnalysisSources.ServerAnalytics => CameraEventSources.ProfileM,
+            CameraEventSources.ProfileM => AnalysisSources.ServerAnalytics,
+            _ => null,
+        };
+        if (ended.End is not { } end || other is null)
+        {
+            return 0;
+        }
+
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"SELECT {ObjectColumns} FROM objects INDEXED BY objects_by_camera WHERE camera_id = $camera AND id >= $from AND id < $to AND source = $source;";
+            command.Parameters.AddWithValue("$camera", ended.CameraId);
+            command.Parameters.AddWithValue("$from", GlobalIds.Prefix(ended.Start - SettingLimits.MaxEventDuration));
+            command.Parameters.AddWithValue("$to", GlobalIds.Prefix(end + ObjectLinker.StartWithin + TimeSpan.FromMilliseconds(1)));
+            command.Parameters.AddWithValue("$source", other);
+            LinkCandidate[] candidates = [.. ReadObjects(command).Select(row => new LinkCandidate(row.Id, row.Label, row.Start, row.End))];
+            IReadOnlyList<(string ObjectId, double Score)> links = ObjectLinker.Links(new LinkCandidate(ended.Id, ended.Label, ended.Start, end), candidates);
+            foreach ((string objectId, double score) in links)
+            {
+                InsertLink(connection, transaction, ended.Id, objectId, ObjectLinker.SameMoment, score);
+            }
+
+            return links.Count;
+        });
     }
 
     /// <summary>The objects of a review item (objects_by_review_item).</summary>
@@ -179,7 +348,7 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
 
     /// <summary>
     /// Links two objects, the pair in ordinal order so that it has one row whatever the order it is given in; a second link of the
-    /// pair changes its reason and score and keeps the time it was made. Nothing calls it in 1c.
+    /// pair changes its reason and score and keeps the time it was made.
     /// </summary>
     public void Link(string objectIdA, string objectIdB, string reason, double? score)
     {
@@ -191,22 +360,108 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
             throw new ArgumentException("An object is not linked to itself.", nameof(objectIdB));
         }
 
+        database.Write((connection, transaction) => InsertLink(connection, transaction, objectIdA, objectIdB, reason, score));
+    }
+
+    private int InsertLink(SqliteConnection connection, SqliteTransaction transaction, string objectIdA, string objectIdB, string reason, double? score)
+    {
         (string a, string b) = string.CompareOrdinal(objectIdA, objectIdB) < 0 ? (objectIdA, objectIdB) : (objectIdB, objectIdA);
-        database.Write((connection, transaction) =>
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO object_links (object_id_a, object_id_b, reason, score, created_ms) VALUES ($a, $b, $reason, $score, $created)
+            ON CONFLICT (object_id_a, object_id_b) DO UPDATE SET reason = excluded.reason, score = excluded.score;
+            """;
+        command.Parameters.AddWithValue("$a", a);
+        command.Parameters.AddWithValue("$b", b);
+        command.Parameters.AddWithValue("$reason", reason);
+        command.Parameters.AddWithValue("$score", score is { } value ? value : DBNull.Value);
+        command.Parameters.AddWithValue("$created", time.GetUtcNow().ToUnixTimeMilliseconds());
+        return command.ExecuteNonQuery();
+    }
+
+    /// <summary>Places <paramref name="made"/> in the item its times choose and writes it with <paramref name="write"/>; within the caller's transaction.</summary>
+    private ObjectRow PlaceIn(SqliteConnection connection, SqliteTransaction transaction, ObjectRow made, Action<SqliteConnection, SqliteTransaction, ObjectRow> write)
+    {
+        (ReviewItemRow? before, ReviewItemRow? after) = ItemsAround(connection, transaction, made.CameraId, made.Start);
+        string itemId;
+        switch (ReviewGrouping.Choose(made.Start, made.End, Span(before), Span(after)))
         {
-            using SqliteCommand command = connection.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = """
-                INSERT INTO object_links (object_id_a, object_id_b, reason, score, created_ms) VALUES ($a, $b, $reason, $score, $created)
-                ON CONFLICT (object_id_a, object_id_b) DO UPDATE SET reason = excluded.reason, score = excluded.score;
-                """;
-            command.Parameters.AddWithValue("$a", a);
-            command.Parameters.AddWithValue("$b", b);
-            command.Parameters.AddWithValue("$reason", reason);
-            command.Parameters.AddWithValue("$score", score is { } value ? value : DBNull.Value);
-            command.Parameters.AddWithValue("$created", time.GetUtcNow().ToUnixTimeMilliseconds());
-            return command.ExecuteNonQuery();
-        });
+            case ReviewChoice.Into into:
+                itemId = into.ItemId;
+                ReviewItemRow joined = into.ItemId == before?.Id ? before : after!;
+                WriteItem(connection, transaction, joined with { Start = into.NewStart, End = into.NewEnd });
+                break;
+            case ReviewChoice.New fresh:
+                itemId = GlobalIds.New(fresh.Start, Random);
+                WriteItem(connection, transaction, new ReviewItemRow(itemId, made.CameraId, fresh.Start, fresh.End, Detection));
+                break;
+            default:
+                throw new InvalidOperationException("Not a review choice.");
+        }
+
+        ObjectRow placed = made with { ReviewItemId = itemId };
+        write(connection, transaction, placed);
+        Settle(connection, transaction, itemId);
+        if (before is not null && before.Id != itemId)
+        {
+            Settle(connection, transaction, before.Id);
+        }
+
+        return placed;
+    }
+
+    /// <summary>True when <paramref name="eventId"/> is null or names an event in the log.</summary>
+    private static bool EventExists(SqliteConnection connection, SqliteTransaction transaction, string? eventId)
+    {
+        if (eventId is null)
+        {
+            return true;
+        }
+
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT 1 FROM events WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", eventId);
+        return command.ExecuteScalar() is not null;
+    }
+
+    private static ObjectRow? ById(SqliteConnection connection, SqliteTransaction? transaction, string id)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"SELECT {FullColumns} FROM objects WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        return ReadObjects(command, full: true).FirstOrDefault();
+    }
+
+    /// <summary>Writes every column of a detector's object; its camera and source stay what they were made with.</summary>
+    private static void WriteDetector(SqliteConnection connection, SqliteTransaction transaction, ObjectRow row)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"""
+            INSERT INTO objects ({FullColumns})
+            VALUES ($id, $camera, $source, $label, $sub, $start, $end, $reason, $score, $track, $event, $item, $updated,
+                $box, $ground, $zones, $best_at, $best_ref, $stream, $model, $model_version, $ptz_away)
+            ON CONFLICT (id) DO UPDATE SET label = excluded.label, sub_label = excluded.sub_label, start_ms = excluded.start_ms,
+                end_ms = excluded.end_ms, end_reason = excluded.end_reason, max_score = excluded.max_score, track_id = excluded.track_id,
+                event_id = excluded.event_id, review_item_id = excluded.review_item_id, updated_ms = excluded.updated_ms,
+                box_path = excluded.box_path, ground_point_path = excluded.ground_point_path, zones_entered = excluded.zones_entered,
+                best_frame_at_ms = excluded.best_frame_at_ms, best_frame_ref = excluded.best_frame_ref, stream = excluded.stream,
+                model = excluded.model, model_version = excluded.model_version, ptz_away = excluded.ptz_away;
+            """;
+        Bind(command, row);
+        command.Parameters.AddWithValue("$box", (object?)row.BoxPath ?? DBNull.Value);
+        command.Parameters.AddWithValue("$ground", (object?)row.GroundPointPath ?? DBNull.Value);
+        command.Parameters.AddWithValue("$zones", JsonSerializer.Serialize(row.ZonesEntered ?? []));
+        command.Parameters.AddWithValue("$best_at", row.BestFrameAt is { } at ? at.ToUnixTimeMilliseconds() : DBNull.Value);
+        command.Parameters.AddWithValue("$best_ref", (object?)row.BestFrameRef ?? DBNull.Value);
+        command.Parameters.AddWithValue("$stream", (object?)row.Stream ?? DBNull.Value);
+        command.Parameters.AddWithValue("$model", (object?)row.Model ?? DBNull.Value);
+        command.Parameters.AddWithValue("$model_version", (object?)row.ModelVersion ?? DBNull.Value);
+        command.Parameters.AddWithValue("$ptz_away", row.PtzAway ? 1 : 0);
+        command.ExecuteNonQuery();
     }
 
     private void Settle(SqliteConnection connection, SqliteTransaction transaction, string itemId)
@@ -242,6 +497,13 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
                 end_ms = excluded.end_ms, end_reason = excluded.end_reason, max_score = excluded.max_score, track_id = excluded.track_id,
                 event_id = excluded.event_id, review_item_id = excluded.review_item_id, updated_ms = excluded.updated_ms;
             """;
+        Bind(command, row);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>Binds the thirteen columns both sources write.</summary>
+    private static void Bind(SqliteCommand command, ObjectRow row)
+    {
         command.Parameters.AddWithValue("$id", row.Id);
         command.Parameters.AddWithValue("$camera", row.CameraId);
         command.Parameters.AddWithValue("$source", row.Source);
@@ -255,7 +517,6 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
         command.Parameters.AddWithValue("$event", (object?)row.EventId ?? DBNull.Value);
         command.Parameters.AddWithValue("$item", (object?)row.ReviewItemId ?? DBNull.Value);
         command.Parameters.AddWithValue("$updated", row.LastUpdate.ToUnixTimeMilliseconds());
-        command.ExecuteNonQuery();
     }
 
     private int WriteItem(SqliteConnection connection, SqliteTransaction transaction, ReviewItemRow row)
@@ -340,13 +601,14 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
 
     private static ReviewSpan? Span(ReviewItemRow? row) => row is null ? null : new ReviewSpan(row.Id, row.Start, row.End);
 
-    private static List<ObjectRow> ReadObjects(SqliteCommand command)
+    /// <param name="full">True when the command reads <see cref="FullColumns"/>: the detector's columns are read too.</param>
+    private static List<ObjectRow> ReadObjects(SqliteCommand command, bool full = false)
     {
         var rows = new List<ObjectRow>();
         using SqliteDataReader reader = command.ExecuteReader();
         while (reader.Read())
         {
-            rows.Add(new ObjectRow(
+            ObjectRow row = new(
                 reader.GetString(0),
                 reader.GetString(1),
                 reader.GetString(2),
@@ -359,7 +621,24 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
                 reader.IsDBNull(9) ? null : reader.GetString(9),
                 reader.IsDBNull(10) ? null : reader.GetString(10),
                 reader.IsDBNull(11) ? null : reader.GetString(11),
-                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(12))));
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(12)));
+            if (full)
+            {
+                row = row with
+                {
+                    BoxPath = reader.IsDBNull(13) ? null : (byte[])reader.GetValue(13),
+                    GroundPointPath = reader.IsDBNull(14) ? null : (byte[])reader.GetValue(14),
+                    ZonesEntered = JsonSerializer.Deserialize<string[]>(reader.GetString(15)) ?? [],
+                    BestFrameAt = reader.IsDBNull(16) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(16)),
+                    BestFrameRef = reader.IsDBNull(17) ? null : reader.GetString(17),
+                    Stream = reader.IsDBNull(18) ? null : reader.GetString(18),
+                    Model = reader.IsDBNull(19) ? null : reader.GetString(19),
+                    ModelVersion = reader.IsDBNull(20) ? null : reader.GetString(20),
+                    PtzAway = reader.GetInt64(21) != 0,
+                };
+            }
+
+            rows.Add(row);
         }
 
         return rows;

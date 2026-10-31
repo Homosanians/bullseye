@@ -1,6 +1,7 @@
 
 using System.Text.Json;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Host.Analysis;
 using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Store;
@@ -16,7 +17,8 @@ public sealed record EventQuery(DateTimeOffset? From, DateTimeOffset? To, string
 /// The event log: <c>events</c> in <c>logs.sqlite</c>. Events are listed newest first by id, and ids sort by
 /// the time an event started (<see cref="EventIds"/>), so a page is "the rows below this id".
 /// </summary>
-public sealed class EventStore(LogDatabase database, TimeProvider time)
+/// <param name="bestFrames">Where the best frames of the purged objects are deleted, after the purge commits; none when null.</param>
+public sealed class EventStore(LogDatabase database, TimeProvider time, BestFrameStore? bestFrames = null)
 {
     private static readonly JsonSerializerOptions DataOptions = new() { WriteIndented = false };
 
@@ -251,14 +253,16 @@ public sealed class EventStore(LogDatabase database, TimeProvider time)
     /// <returns>How many rows went.</returns>
     /// <remarks>
     /// The objects of exactly the events removed go in the same transaction (Phase 1c Task 14), found by their event ids through
-    /// <c>objects_by_event</c>, and then the closed review items those objects leave empty: the work is proportional to the rows
-    /// removed, and the <c>objects</c> table is never scanned.
+    /// <c>objects_by_event</c>, with their links, and then the closed review items those objects leave empty, with their review marks
+    /// (1d Task 13): the work is proportional to the rows removed, and the <c>objects</c> table is never scanned. The best frames of
+    /// the objects removed are deleted once the transaction has committed, so a purge undone leaves every file.
     /// </remarks>
     public int Purge(DateTimeOffset olderThan, int keepAtMost, IReadOnlyCollection<KeptEvents>? kept = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(keepAtMost);
         kept ??= [];
-        return database.Write((connection, transaction) =>
+        var frames = new List<string>();
+        int purged = database.Write((connection, transaction) =>
         {
             var removed = new List<string>();
             using (SqliteCommand byAge = connection.CreateCommand())
@@ -284,9 +288,17 @@ public sealed class EventStore(LogDatabase database, TimeProvider time)
                 """;
             byCount.Parameters.AddWithValue("$keep", keepAtMost);
             ReadIds(byCount, removed);
-            PurgeObjects(connection, transaction, removed);
+            frames.Clear();
+            PurgeObjects(connection, transaction, removed, frames);
             return removed.Count;
         });
+
+        if (frames.Count > 0)
+        {
+            bestFrames?.Delete(frames);
+        }
+
+        return purged;
     }
 
     /// <summary>How many ids one statement of the objects purge names.</summary>
@@ -296,9 +308,10 @@ public sealed class EventStore(LogDatabase database, TimeProvider time)
     /// Removes the objects of the events <paramref name="eventIds"/>, in batches through <c>objects_by_event</c>, then those of the
     /// review items they belonged to that are closed and hold no object any more. Runs in the purge's own transaction.
     /// </summary>
-    private static void PurgeObjects(SqliteConnection connection, SqliteTransaction transaction, List<string> eventIds)
+    private static void PurgeObjects(SqliteConnection connection, SqliteTransaction transaction, List<string> eventIds, List<string> frames)
     {
         var items = new List<string>();
+        var objects = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         for (int at = 0; at < eventIds.Count; at += ObjectBatch)
         {
@@ -318,34 +331,87 @@ public sealed class EventStore(LogDatabase database, TimeProvider time)
                 {
                     items.Add(reader.GetString(0));
                 }
+
+                objects.Add(reader.GetString(1));
+                if (!reader.IsDBNull(2))
+                {
+                    frames.Add(reader.GetString(2));
+                }
             }
+        }
+
+        // The links of the objects removed, from either side (the key, then object_links_by_b).
+        for (int at = 0; at < objects.Count; at += ObjectBatch)
+        {
+            int count = Math.Min(ObjectBatch, objects.Count - at);
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = LinksDelete(count);
+            for (int n = 0; n < count; n++)
+            {
+                command.Parameters.AddWithValue($"$o{n}", objects[at + n]);
+            }
+
+            command.ExecuteNonQuery();
         }
 
         for (int at = 0; at < items.Count; at += ObjectBatch)
         {
             int count = Math.Min(ObjectBatch, items.Count - at);
-            using SqliteCommand command = connection.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = ItemsDelete(count);
-            for (int n = 0; n < count; n++)
+            var gone = new List<string>();
+            using (SqliteCommand command = connection.CreateCommand())
             {
-                command.Parameters.AddWithValue($"$i{n}", items[at + n]);
+                command.Transaction = transaction;
+                command.CommandText = ItemsDelete(count);
+                for (int n = 0; n < count; n++)
+                {
+                    command.Parameters.AddWithValue($"$i{n}", items[at + n]);
+                }
+
+                ReadIds(command, gone);
             }
 
-            command.ExecuteNonQuery();
+            if (gone.Count == 0)
+            {
+                continue;
+            }
+
+            // The review marks of the items removed go with them.
+            using SqliteCommand marks = connection.CreateCommand();
+            marks.Transaction = transaction;
+            marks.CommandText = $"DELETE FROM review_marks WHERE review_item_id IN ({Names("$m", gone.Count)});";
+            for (int n = 0; n < gone.Count; n++)
+            {
+                marks.Parameters.AddWithValue($"$m{n}", gone[n]);
+            }
+
+            marks.ExecuteNonQuery();
         }
     }
 
-    /// <summary>The statement that removes the objects of <paramref name="count"/> events, <c>$e0</c> on, and returns their review items.</summary>
+    /// <summary>
+    /// The statement that removes the objects of <paramref name="count"/> events, <c>$e0</c> on, and returns the review item, id and best
+    /// frame of each.
+    /// </summary>
     internal static string ObjectsDelete(int count) =>
-        $"DELETE FROM objects WHERE event_id IN ({Names("$e", count)}) RETURNING review_item_id;";
+        $"DELETE FROM objects WHERE event_id IN ({Names("$e", count)}) RETURNING review_item_id, id, best_frame_ref;";
 
-    /// <summary>The statement that removes those of <paramref name="count"/> review items, <c>$i0</c> on, that are closed and hold no object.</summary>
+    /// <summary>The statement that removes the links of <paramref name="count"/> objects, <c>$o0</c> on, from either side.</summary>
+    internal static string LinksDelete(int count)
+    {
+        string names = Names("$o", count);
+        return $"DELETE FROM object_links WHERE object_id_a IN ({names}) OR object_id_b IN ({names});";
+    }
+
+    /// <summary>
+    /// The statement that removes those of <paramref name="count"/> review items, <c>$i0</c> on, that are closed and hold no object, and
+    /// returns their ids.
+    /// </summary>
     internal static string ItemsDelete(int count)
     {
         string names = Names("$i", count);
         return $"DELETE FROM review_items WHERE id IN ({names}) AND end_ms IS NOT NULL"
-            + $" AND id NOT IN (SELECT review_item_id FROM objects WHERE review_item_id IN ({names}));";
+            + $" AND id NOT IN (SELECT review_item_id FROM objects WHERE review_item_id IN ({names})) RETURNING id;";
     }
 
     private static string Names(string prefix, int count) => string.Join(", ", Enumerable.Range(0, count).Select(n => prefix + n.ToString(System.Globalization.CultureInfo.InvariantCulture)));

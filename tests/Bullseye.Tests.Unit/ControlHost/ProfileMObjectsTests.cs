@@ -1,3 +1,4 @@
+using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Objects;
 using Bullseye.Control.Host.Objects;
@@ -334,5 +335,29 @@ public sealed class ProfileMObjectsTests : IDisposable
         Assert.Equal(2, _harness.Rows("objects").Count);
         Assert.Equal(ObjectStore.EndedIdle, _objects.ByEvent(open.Id)!.EndReason);
         Assert.Equal(before, _harness.Rows("events"));
+    }
+
+    [Fact]
+    public async Task Profile_m_objects_never_make_an_object_from_a_server_analytics_event()
+    {
+        _harness.Open.Ensure(AnalysisSources.ServerAnalytics, Person, "gate", "site:start:1", EventSeverity.Info, "A person.", B, Facts());
+        await Handled();
+        _service.CatchUpNow();
+
+        Assert.Empty(_harness.Rows("objects"));
+    }
+
+    [Fact]
+    public void The_1c_idle_rule_never_ends_a_server_analytics_object()
+    {
+        string eventId = EventIds.Prefix(B) + "00000000000000000001";
+        _harness.Events.Insert(new BoxEvent(eventId, AnalysisSources.ServerAnalytics, Person, "gate", EventSeverity.Info, B, null, "A person.", new Dictionary<string, string>()));
+        _objects.UpsertDetector(new ObjectRow(Bullseye.Security.GlobalIds.Prefix(B) + "00000000000000000001", "gate", AnalysisSources.ServerAnalytics, Person, null, B, null, null, 0.8, "site:start:1", eventId, null, B));
+
+        _harness.Time.Advance(TimeSpan.FromMinutes(11));
+        _service.SweepNow();
+
+        ObjectRow open = Assert.Single(_objects.OpenDetector());
+        Assert.Null(open.End);
     }
 }

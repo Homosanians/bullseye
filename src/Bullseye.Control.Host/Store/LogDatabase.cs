@@ -158,6 +158,23 @@ public sealed class LogDatabase : IDisposable
             PRIMARY KEY (camera_id, source, kind)
         ) WITHOUT ROWID;
         """,
+
+        // Phase 1d, one entry for the whole plan (Task 13): the review marks of Task 15, the wrong detections of Tasks 15 and 17 (D29),
+        // the index the detector ingest reads its open objects through, and D26's PTZ column. Review marks go with their review items
+        // in the events purge; a wrong detection keeps its own copy of the objects, so it outlives them.
+        """
+        CREATE TABLE review_marks (
+            review_item_id TEXT NOT NULL, user_id TEXT NOT NULL, reviewed_ms INTEGER NOT NULL,
+            PRIMARY KEY (review_item_id, user_id)) WITHOUT ROWID;
+        CREATE TABLE wrong_detections (
+            id TEXT PRIMARY KEY,                  -- GlobalIds (D30)
+            review_item_id TEXT NOT NULL, user_id TEXT NOT NULL, camera_id TEXT NOT NULL,
+            marked_ms INTEGER NOT NULL,
+            objects TEXT NOT NULL,                -- JSON: id, label, sub_label, max_score, best box, model, model_version, best_frame_at_ms
+            UNIQUE (review_item_id, user_id)) WITHOUT ROWID;
+        CREATE INDEX objects_open_detector ON objects (camera_id, track_id) WHERE end_ms IS NULL AND source = 'server_analytics';
+        ALTER TABLE objects ADD COLUMN ptz_away INTEGER NOT NULL DEFAULT 0;   -- D26
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;
