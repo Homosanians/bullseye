@@ -31,6 +31,18 @@ public sealed record AiHostOptions
     /// <summary><c>BULLSEYE_AI_CONTROL_PID_FILE</c>: the supervisor's pid file of the control plane. Default <c>/tmp/bullseye-control.pid</c>.</summary>
     public string ControlPidFile { get; init; } = "/tmp/bullseye-control.pid";
 
+    /// <summary>
+    /// <c>BULLSEYE_MEDIA_FEED_SOCKET</c>: the media core's analysis feed socket (D3), which the AI host dials. Default
+    /// <c>&lt;data&gt;/run/media-feed.sock</c>; <c>off</c> dials nothing (cameras then get no frames).
+    /// </summary>
+    public string? FeedSocketPath { get; init; }
+
+    /// <summary><c>BULLSEYE_MEDIA_FEED_SOCKET=off</c>: no feed is dialled.</summary>
+    public bool FeedOff { get; init; }
+
+    /// <summary><c>BULLSEYE_AI_MODELS</c>: the built-in models directory with its <c>models.json</c> (the image's <c>/app/models</c>). Default: <c>models</c> beside the program.</summary>
+    public string? ModelsDirectory { get; init; }
+
     /// <summary><c>BULLSEYE_LOG_LEVEL</c>: the default log level. Default Information.</summary>
     public LogLevel LogLevel { get; init; } = LogLevel.Information;
 
@@ -46,6 +58,13 @@ public sealed record AiHostOptions
     public string Keys => KeyDirectory ?? Path.Combine(DataDirectory, "keys");
 
     public string Socket => SocketPath ?? Path.Combine(DataDirectory, "run", "ai.sock");
+
+    public string FeedSocket => FeedSocketPath ?? Path.Combine(DataDirectory, "run", "media-feed.sock");
+
+    public string BuiltInModels => ModelsDirectory ?? Path.Combine(AppContext.BaseDirectory, "models");
+
+    /// <summary>The user's own model entries and files (D2), <c>&lt;data&gt;/models</c>.</summary>
+    public string UserModels => Path.Combine(DataDirectory, "models");
 
     /// <exception cref="AiHostOptionsException">A variable is set to something that cannot be used.</exception>
     public static AiHostOptions FromEnvironment(Func<string, string?> environment)
@@ -89,6 +108,9 @@ public sealed record AiHostOptions
             SocketPath = Value("BULLSEYE_AI_SOCKET"),
             TcpListen = listen,
             ControlPidFile = Value("BULLSEYE_AI_CONTROL_PID_FILE") ?? defaults.ControlPidFile,
+            FeedSocketPath = Value("BULLSEYE_MEDIA_FEED_SOCKET") is { } feed && !string.Equals(feed, "off", StringComparison.OrdinalIgnoreCase) ? feed : null,
+            FeedOff = string.Equals(Value("BULLSEYE_MEDIA_FEED_SOCKET"), "off", StringComparison.OrdinalIgnoreCase),
+            ModelsDirectory = Value("BULLSEYE_AI_MODELS"),
             LogLevel = level,
         };
     }

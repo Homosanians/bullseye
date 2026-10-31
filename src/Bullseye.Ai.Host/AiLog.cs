@@ -32,9 +32,6 @@ internal static partial class AiLog
     [LoggerMessage(EventId = 9, Level = LogLevel.Warning, Message = "The key file or directory {Path} can be read by others than its owner")]
     public static partial void SecretOpenToOthers(ILogger logger, string path);
 
-    [LoggerMessage(EventId = 10, Level = LogLevel.Debug, Message = "Trigger for a camera until {Until} ignored: tier 1 is not built yet")]
-    public static partial void TriggerIgnored(ILogger logger, long until);
-
     [LoggerMessage(EventId = 11, Level = LogLevel.Information, Message = "The analysis feed call to the media core is open")]
     public static partial void FeedOpened(ILogger logger);
 
@@ -55,4 +52,34 @@ internal static partial class AiLog
 
     [LoggerMessage(EventId = 17, Level = LogLevel.Error, Message = "The decoding of camera {Camera} stopped on {Error}; the other cameras go on: {Reason}")]
     public static partial void DecodingFailed(ILogger logger, string camera, string error, string reason);
+
+    [LoggerMessage(EventId = 18, Level = LogLevel.Error, Message = "The inference worker's turn failed on {Error}; it goes on: {Reason}")]
+    public static partial void WorkerStepFailed(ILogger logger, string error, string reason);
+
+    [LoggerMessage(EventId = 19, Level = LogLevel.Warning, Message = "The model {Model} is refused and the model in force is kept: {Reason}")]
+    public static partial void ModelRefused(ILogger logger, string model, string reason);
+
+    [LoggerMessage(EventId = 20, Level = LogLevel.Information, Message = "The detection model is switched from {Old} to {Replacement}; the live tracks ended with the old one")]
+    public static partial void ModelSwitched(ILogger logger, string old, string replacement);
+
+    [LoggerMessage(EventId = 21, Level = LogLevel.Information, Message = "The model {Model} is unloaded after {Minutes} idle minutes; it loads again at the next trigger")]
+    public static partial void ModelIdleUnloaded(ILogger logger, string model, long minutes);
+
+    [LoggerMessage(EventId = 22, Level = LogLevel.Warning, Message = "An inference of camera {Camera} failed ({Failures} so far, said at most once a minute) on {Error}: {Reason}")]
+    public static partial void InferenceFailed(ILogger logger, string camera, long failures, string error, string reason);
+
+    [LoggerMessage(EventId = 23, Level = LogLevel.Warning, Message = "Camera {Camera} is refused for analysis: {Reason}")]
+    public static partial void CameraRefused(ILogger logger, string camera, string reason);
+
+    [LoggerMessage(EventId = 24, Level = LogLevel.Information, Message = "Analysis runs on {Cameras} camera(s); {Stopped} stopped, {Refused} refused")]
+    public static partial void CamerasApplied(ILogger logger, int cameras, int stopped, int refused);
+
+    [LoggerMessage(EventId = 25, Level = LogLevel.Warning, Message = "Camera {Camera} decodes {Fps} frames a second, under the {Minimum} server motion needs; set its sub stream to 5-10 fps")]
+    public static partial void DecodedRateLow(ILogger logger, string camera, double fps, int minimum);
+
+    [LoggerMessage(EventId = 26, Level = LogLevel.Warning, Message = "The decoder of camera {Camera} could not decode a unit ({Failures} so far, said at most once a minute): {Reason}")]
+    public static partial void DecoderUnitFailed(ILogger logger, string camera, long failures, string reason);
+
+    [LoggerMessage(EventId = 27, Level = LogLevel.Warning, Message = "The analysis configuration names no detection model; the registry's default runs: {Model}")]
+    public static partial void NoModelNamed(ILogger logger, string model);
 }

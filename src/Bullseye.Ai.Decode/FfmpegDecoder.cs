@@ -78,6 +78,9 @@ public sealed unsafe class FfmpegDecoder : IDecoder
 
     public long Failures { get; private set; }
 
+    /// <summary>Why the last failed unit failed, in FFmpeg's words; kept for the camera's status (Task 8's N3).</summary>
+    public string? LastError { get; private set; }
+
     /// <summary>The size of the frames, once opened.</summary>
     public (int Width, int Height) FrameSize => (_width, _height);
 
@@ -178,6 +181,7 @@ public sealed unsafe class FfmpegDecoder : IDecoder
             // A unit that does not decode, or one refused as EAGAIN (which one thread and a drain after every send should never
             // see): it is lost, so its group has a hole. Start again at the next keyframe, and count it.
             Failures++;
+            LastError = "send: " + Describe(sent);
             Flush();
             return null;
         }
@@ -199,6 +203,7 @@ public sealed unsafe class FfmpegDecoder : IDecoder
                 if (ffmpeg.av_hwframe_transfer_data(_cpuFrame, _frame, 0) < 0)
                 {
                     Failures++;
+                    LastError = "the VA-API frame could not be copied to the CPU";
                     ffmpeg.av_frame_unref(_frame);
                     continue;
                 }
@@ -226,6 +231,7 @@ public sealed unsafe class FfmpegDecoder : IDecoder
         {
             // No scaler for this picture: the buffers hold an older frame, which must not go out with this time.
             Failures++;
+            LastError = "no scaler for the decoded picture";
             return null;
         }
 

@@ -1,9 +1,13 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using Bullseye.Ai.Decode;
+using Bullseye.Ai.Domain.Detection;
+using Bullseye.Ai.Inference;
 using Bullseye.Contracts.Ai;
 using Bullseye.Diagnostics;
 using Bullseye.Security;
+using Grpc.Net.Client;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Microsoft.Extensions.Logging;
@@ -13,7 +17,8 @@ namespace Bullseye.Ai.Host;
 /// <summary>
 /// The composition root of the AI host in serve mode: Kestrel on the control link (a Unix socket in a directory for its
 /// owner only, or, for a remote AI box, a TCP port with mutual TLS), the peer check in front of HTTP, the control host's
-/// identity on every call, the service, the result queue and the meter. A test changes single services in
+/// identity on every call, the service, the result queue and the meter, and the analysis: the feed client, the decoders, the
+/// detector families and their factory, the inference worker and one runner per camera. A test changes single services in
 /// <c>configure</c>, which runs after the root's own registrations.
 /// </summary>
 public static class AiComposition
@@ -87,11 +92,13 @@ public static class AiComposition
         builder.Services.AddSingleton<ResultQueue>();
         builder.Services.AddSingleton(services => new AiMetrics(services.GetRequiredService<ResultQueue>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new StartId(GlobalIds.New(services.GetRequiredService<TimeProvider>().GetUtcNow(), RandomNumberGenerator.Create())));
+        AddAnalysis(builder.Services, options);
         builder.Services.AddSingleton(services => new AiHostService(
             options.DataDirectory,
             services.GetRequiredService<ResultQueue>(),
             services.GetRequiredService<StartId>().Value,
-            services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host")));
+            services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host"),
+            services.GetRequiredService<AnalysisRuntime>()));
         configure?.Invoke(builder);
 
         WebApplication app = builder.Build();
@@ -121,7 +128,74 @@ public static class AiComposition
         AiLog.Starting(logger, startId, listen, savedVersion, savedCameras);
         _ = app.Services.GetRequiredService<AiMetrics>();
         WarnOfOpenSecrets(logger, options);
+
+        // The analysis starts now: the worker, the feed call, and the cameras of the saved configuration.
+        app.Services.GetRequiredService<AnalysisRuntime>().Start();
+        (app.Services.GetRequiredService<IFeedSource>() as FeedClient)?.Start();
+        service.ResumeAsync().GetAwaiter().GetResult();
         return app;
+    }
+
+    /// <summary>
+    /// The analysis (Task 10a): FFmpeg's libraries checked once, the detector families (the ONNX one; the <c>colorblob</c> fake in
+    /// e2e builds only, D19) with the registry and the factory, the feed client on its one channel to the media core, and the
+    /// runtime. The container disposes them in reverse: the runtime (its runners and the worker) before the feed client, the
+    /// client before its channel.
+    /// </summary>
+    private static void AddAnalysis(IServiceCollection services, AiHostOptions options)
+    {
+        services.AddSingleton(_ => FfmpegLibraries.Load());
+        services.AddSingleton(services => new DecoderMetrics(services.GetRequiredService<AiMetrics>().Meter));
+        services.AddSingleton(services => new DetectorMetrics(services.GetRequiredService<AiMetrics>().Meter));
+        services.AddSingleton<IReadOnlyList<IDetectorFamily>>(services =>
+        {
+            ILogger logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Inference");
+            var families = new List<IDetectorFamily> { new OnnxDetectorFamily(DetectorOptions.FromEnvironment(options.DataDirectory, Environment.GetEnvironmentVariable), logger) };
+#if BULLSEYE_E2E
+            families.Add(new Bullseye.Ai.Testing.ColorBlobFamily());
+#endif
+            return families;
+        });
+        services.AddSingleton<IDetectorFactory>(services =>
+        {
+            ILogger logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Inference");
+            IReadOnlyList<IDetectorFamily> families = services.GetRequiredService<IReadOnlyList<IDetectorFamily>>();
+            ModelRegistry registry = ModelRegistry.Load(options.BuiltInModels, options.UserModels, families, logger);
+            return new DetectorFactory(registry, families, services.GetRequiredService<DetectorMetrics>(), services.GetRequiredService<TimeProvider>(), logger);
+        });
+        if (options.FeedOff)
+        {
+            services.AddSingleton<IFeedSource, NoFeed>();
+        }
+        else
+        {
+            services.AddSingleton(_ => FeedClient.UnixSocketChannel(options.FeedSocket));
+            services.AddSingleton<IFeedSource>(services => new FeedClient(
+                new Bullseye.Contracts.Media.MediaCoreControl.MediaCoreControlClient(services.GetRequiredService<GrpcChannel>()),
+                AiIdentity.LoadOrCreate(options.Keys).Token,
+                services.GetRequiredService<TimeProvider>(),
+                services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host.Feed"),
+                services.GetRequiredService<AiMetrics>().Meter));
+        }
+
+        services.AddSingleton(services =>
+        {
+            FfmpegAvailability ffmpeg = services.GetRequiredService<FfmpegAvailability>();
+            Func<string, HardwareDecode, Bullseye.Ai.Domain.Decode.IDecoder>? decoders = ffmpeg.Available ? (_, hardware) => new FfmpegDecoder(hardware) : null;
+            return new AnalysisRuntime(
+                services.GetRequiredService<IFeedSource>(),
+                decoders,
+                ffmpeg.Available ? null : "decoder unavailable: " + ffmpeg.Problem,
+                () => ffmpeg.Available ? BestFrameEncoder.Ffmpeg() : null,
+                services.GetRequiredService<IDetectorFactory>(),
+                services.GetRequiredService<ResultQueue>(),
+                services.GetRequiredService<StartId>().Value,
+                services.GetRequiredService<DecoderMetrics>(),
+                services.GetRequiredService<DetectorMetrics>(),
+                services.GetRequiredService<TimeProvider>(),
+                services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host"),
+                services.GetRequiredService<AiMetrics>().Meter);
+        });
     }
 
     /// <summary>
@@ -167,4 +241,14 @@ public static class AiComposition
     }
 
     private sealed record StartId(string Value);
+
+    /// <summary><c>BULLSEYE_MEDIA_FEED_SOCKET=off</c>: no feed, so no camera gets a frame.</summary>
+    private sealed class NoFeed : IFeedSource
+    {
+        public void SetCameras(IEnumerable<string> cameras)
+        {
+        }
+
+        public Bullseye.Ai.Domain.Feed.IAnalysisFeed? Feed(string cameraId) => null;
+    }
 }

@@ -177,6 +177,79 @@ public sealed class CameraDecodingTests : IDisposable
         }
     }
 
+    [Fact]
+    public void A_stream_narrower_than_the_analysis_width_is_not_scaled_up()
+    {
+        var feed = new MemoryFeed("cam1");
+        var decoder = new FakeDecoder();
+        int width = 0;
+        using var done = new ManualResetEventSlim();
+        using (var decoding = new CameraDecoding(feed, decoder, 1280, new DecoderMetrics(_meter), TimeProvider.System, NullLogger.Instance, frame =>
+        {
+            width = frame.Width;
+            done.Set();
+        }))
+        {
+            decoding.Start();
+
+            // The model takes 1280 px; the stream is 640 wide, and is analysed at its own width.
+            feed.Write(new FeedItem.Format(Format(StreamFormat.H264)));
+            feed.Write(Unit(1, keyframe: true));
+            Assert.True(done.Wait(TimeSpan.FromSeconds(10)));
+        }
+
+        Assert.Equal(640, width);
+    }
+
+    [Fact]
+    public void A_replacement_decoder_given_after_the_run_ended_is_disposed_once()
+    {
+        var feed = new MemoryFeed("cam1");
+        var first = new FakeDecoder();
+        var second = new FakeDecoder();
+        var decoding = new CameraDecoding(feed, first, 320, new DecoderMetrics(_meter), TimeProvider.System, NullLogger.Instance, _ => { });
+        decoding.Start();
+        feed.Complete();
+
+        // The run has ended (it disposed its decoder); a hw_decode push still hands over a new one.
+        Assert.True(SpinWait.SpinUntil(() => first.Disposals == 1, TimeSpan.FromSeconds(10)));
+        decoding.ReplaceDecoder(second);
+        decoding.Dispose();
+
+        Assert.Equal(1, first.Disposals);
+        Assert.Equal(1, second.Disposals);
+    }
+
+    [Fact]
+    public void A_decoder_error_is_kept_and_said_with_its_camera_at_most_once_a_minute()
+    {
+        var feed = new MemoryFeed("cam1");
+        var decoder = new FakeDecoder();
+        using var logs = new ControlHost.CapturedLogs();
+        int frames = 0;
+        using var done = new ManualResetEventSlim();
+        using (var decoding = new CameraDecoding(feed, decoder, 320, new DecoderMetrics(_meter), TimeProvider.System, logs.CreateLogger("test"), _ =>
+        {
+            if (++frames == 2)
+            {
+                done.Set();
+            }
+        }))
+        {
+            decoding.Start();
+            feed.Write(new FeedItem.Format(Format(StreamFormat.H264)));
+            feed.Write(Unit(1, keyframe: true));
+            feed.Write(new FeedItem.Unit(new EncodedUnit(2, Start, false, false, ReadOnlyMemory<byte>.Empty)));
+            feed.Write(new FeedItem.Unit(new EncodedUnit(3, Start, true, false, ReadOnlyMemory<byte>.Empty)));
+            feed.Write(Unit(4, keyframe: true));
+            Assert.True(done.Wait(TimeSpan.FromSeconds(10)));
+            Assert.Contains("unit 3", decoding.LastDecoderError, StringComparison.Ordinal);
+        }
+
+        ControlHost.CapturedLogs.Line said = Assert.Single(logs.Lines, l => l.Message.Contains("decode", StringComparison.OrdinalIgnoreCase) && l.Values.Contains("Camera=cam1"));
+        Assert.Contains(said.Values, v => v.Contains("unit 2", StringComparison.Ordinal));
+    }
+
     private sealed class MemoryFeed(string cameraId) : IAnalysisFeed
     {
         private readonly Channel<FeedItem> _items = Channel.CreateUnbounded<FeedItem>();
@@ -184,6 +257,8 @@ public sealed class CameraDecodingTests : IDisposable
         public string CameraId { get; } = cameraId;
 
         public void Write(FeedItem item) => _items.Writer.TryWrite(item);
+
+        public void Complete() => _items.Writer.TryComplete();
 
         public async IAsyncEnumerable<FeedItem> ReadAsync([EnumeratorCancellation] CancellationToken cancellation)
         {

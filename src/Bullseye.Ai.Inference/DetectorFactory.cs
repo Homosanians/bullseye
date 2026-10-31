@@ -46,6 +46,8 @@ public sealed class DetectorFactory : IDetectorFactory
 
     public IReadOnlyList<ModelEntry> Known => _registry.Known;
 
+    public string? DefaultModel => _registry.Default;
+
     /// <summary>The registry, with its refusals, for the Intelligence page.</summary>
     public ModelRegistry Registry => _registry;
 

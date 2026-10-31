@@ -33,6 +33,12 @@ The tolerance (Review Focus 6, made strict in review): the track count per clip 
 of the same label whose first and last frames are within 2 frames, with no track left over; and on every frame where both
 are alive, the same frames matched, each pair of boxes at an IoU of at least 0.5.
 
+## The PTZ moves
+
+`ptz-moves.json` holds the times the PTZ clip's camera moves, which `PtzClipTests` (Task 10a, D26) replays as the camera's PTZ
+state. They were measured, not marked by hand: ffmpeg's scene score between frames at 5 fps. The walking person moves the score
+too, so the owner should confirm them against the clip.
+
 ## Running and recording
 
 ```
