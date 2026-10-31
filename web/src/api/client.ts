@@ -357,6 +357,8 @@ export interface ApiClient {
 
   /** What a camera's streams carry as audio (`ViewLive`). */
   getCameraAudio(deviceId: string): Promise<CameraAudio>;
+  /** Reads the camera's audio and its talk side again, over ONVIF (`EditCamera`). */
+  refreshCameraAudio(deviceId: string): Promise<CameraAudio>;
   /** What a stream's audio encoder holds and offers, over ONVIF (`TuneStream`). */
   getAudioEncoder(deviceId: string, role: StreamRole): Promise<AudioEncoder>;
   /** Sets the audio encoder and reads it back; only the members that change are sent. */
@@ -1059,6 +1061,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     getCameraAudio(deviceId) {
       return call('GET devices/{id}/audio', deviceId, undefined);
+    },
+    refreshCameraAudio(deviceId) {
+      return call('POST devices/{id}/audio/refresh', deviceId, undefined);
     },
     getAudioEncoder(deviceId, role) {
       return call(

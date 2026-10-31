@@ -520,7 +520,8 @@ test('the overview shows the picture, readings, the recordings link and the fact
   expect(facts).toHaveTextContent('3840×2160 · H.265 · 20 fps');
   expect(facts).toHaveTextContent('640×360 · H.264 · 15 fps');
   expect(facts).toHaveTextContent('Runs what was asked');
-  expect(panel).not.toHaveTextContent(/password|user name|onvif/i);
+  // No login in any form; "ONVIF backchannel" (how the camera is talked through) is a capability, not a login.
+  expect(panel).not.toHaveTextContent(/password|user ?name|onvif (user|login|account|credential)/i);
 });
 
 test('a camera health speaks about says why, in words', async () => {

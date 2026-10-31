@@ -109,6 +109,74 @@ test('a stream the box reports not recordable says its audio cannot be stored', 
   ).toBeInTheDocument();
 });
 
+test('a camera talked through its onvif backchannel says so with the codec it takes', async () => {
+  renderCard('gate');
+  const card = await screen.findByRole('region', { name: 'Audio' });
+  expect(within(card).getByText('Talk')).toBeInTheDocument();
+  expect(within(card).getByText('ONVIF backchannel, G.711 µ-law, 8 kHz')).toBeInTheDocument();
+});
+
+test('a camera talked through its maker’s audio api names the maker', async () => {
+  renderCard('yard');
+  const card = await screen.findByRole('region', { name: 'Audio' });
+  expect(within(card).getByText('Dahua audio API, G.711 A-law, 8 kHz')).toBeInTheDocument();
+});
+
+test('a camera that cannot be talked through says not supported', async () => {
+  renderCard('porch');
+  const card = await screen.findByRole('region', { name: 'Audio' });
+  expect(within(card).getByText('not supported')).toBeInTheDocument();
+});
+
+const GATE_UNCHECKED: CameraAudio = {
+  deviceId: 'gate',
+  hasInput: true,
+  streams: [
+    { role: 'main', state: 'on', codec: 'AAC', sampleRate: 16000, channels: 1, recordable: true },
+  ],
+  readAt: null,
+  transcodeTarget: 'opus',
+  talk: null,
+};
+
+test('a camera never checked says so and an editor checks it again', async () => {
+  const { asked } = renderCard('gate', { override: GATE_UNCHECKED });
+  const card = await screen.findByRole('region', { name: 'Audio' });
+  expect(within(card).getByText('not checked')).toBeInTheDocument();
+  within(card).getByRole('button', { name: 'Check again' }).click();
+  expect(
+    await within(card).findByText('ONVIF backchannel, G.711 µ-law, 8 kHz'),
+  ).toBeInTheDocument();
+  expect(asked.some((path) => path.endsWith('devices/gate/audio/refresh'))).toBe(true);
+});
+
+test('a viewer of a camera never checked gets no check button', async () => {
+  renderCard('gate', { override: GATE_UNCHECKED, viewer: true });
+  const card = await screen.findByRole('region', { name: 'Audio' });
+  expect(within(card).getByText('not checked')).toBeInTheDocument();
+  expect(within(card).queryByRole('button', { name: 'Check again' })).toBeNull();
+});
+
+test('a camera with a speaker and no microphone still shows its talk line', async () => {
+  renderCard('gate', {
+    override: {
+      ...GATE_UNCHECKED,
+      hasInput: false,
+      streams: [],
+      talk: {
+        supported: true,
+        how: 'onvif_backchannel',
+        vendorApi: null,
+        codec: 'PCMU',
+        sampleRate: 8000,
+      },
+    },
+  });
+  const card = await screen.findByRole('region', { name: 'Audio' });
+  expect(within(card).getByText('ONVIF backchannel, G.711 µ-law, 8 kHz')).toBeInTheDocument();
+  expect(within(card).queryByText('AAC, 16 kHz')).toBeNull();
+});
+
 test('a viewer sees the facts and no buttons', async () => {
   renderCard('yard', { viewer: true });
   const card = await screen.findByRole('region', { name: 'Audio' });
