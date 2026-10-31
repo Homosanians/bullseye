@@ -1,5 +1,8 @@
 /* The Detections tab of one camera's time panel: a scrolling list of its events, newest first. */
+/* The width of a row's picture, and of its skeleton. */
 .list {
+  --detection-still-width: 96px;
+
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -45,7 +48,7 @@
 
 .still {
   flex: none;
-  width: 96px;
+  width: var(--detection-still-width);
   border-radius: var(--radius-control);
 }
 
@@ -94,7 +97,7 @@
 
 .stillBone {
   flex: none;
-  width: 96px;
+  width: var(--detection-still-width);
   aspect-ratio: 16 / 9;
 }
 

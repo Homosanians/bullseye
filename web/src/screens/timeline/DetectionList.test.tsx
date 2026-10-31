@@ -113,7 +113,11 @@ function page(events: readonly BoxEventModel[], query: URLSearchParams) {
   return { items: rows.slice(0, limit) };
 }
 
-function scroller(events: BoxEventModel[], options: { holdFirstNext?: boolean } = {}) {
+function scroller(
+  events: BoxEventModel[],
+  options: { holdFirstNext?: boolean; failFirst?: boolean } = {},
+) {
+  let failing = options.failFirst === true;
   let holding = options.holdFirstNext === true;
   const asked: URLSearchParams[] = [];
   const box = createMockControlPlane(NOW);
@@ -122,6 +126,10 @@ function scroller(events: BoxEventModel[], options: { holdFirstNext?: boolean } 
       const query = new URL(input, 'http://x/').searchParams;
       // The list's own asks; the marks of the scale ask for their own pages too.
       if (query.get('limit') === String(DETECTION_PAGE)) asked.push(query);
+      if (failing && query.get('limit') === String(DETECTION_PAGE)) {
+        failing = false;
+        return new Response('{}', { status: 500 });
+      }
       if (holding && query.get('before') !== null) {
         // The second page never answers: the tab is closed while it is on its way.
         holding = false;
@@ -291,5 +299,35 @@ test('closing the tab while a page is on its way and opening it again reads the 
     expect(rows()).toHaveLength(2 * DETECTION_PAGE);
   });
   scrollToEnd();
+  await screen.findByText("End of the day's detections.");
+});
+
+test('a Load more button loads the next page without scrolling, for a keyboard or a screen reader', async () => {
+  const { asked } = scroller(day(120));
+  await openDetections();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(DETECTION_PAGE);
+  });
+  await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+  await waitFor(() => {
+    expect(rows()).toHaveLength(2 * DETECTION_PAGE);
+  });
+  expect(asked[1]?.get('before')).toBe('e00071');
+  await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+  await screen.findByText("End of the day's detections.");
+  // At the end there is nothing more to load.
+  expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+});
+
+test('a page that failed says so, and Try again loads it', async () => {
+  scroller(day(30), { failFirst: true });
+  await openDetections();
+  expect(await screen.findByText('Detections could not be loaded.')).toBeInTheDocument();
+  expect(screen.queryByText('No detections on this day.')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => {
+    expect(rows()).toHaveLength(30);
+  });
+  expect(screen.queryByText('Detections could not be loaded.')).toBeNull();
   await screen.findByText("End of the day's detections.");
 });

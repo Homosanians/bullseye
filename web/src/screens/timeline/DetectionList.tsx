@@ -124,10 +124,12 @@ export function DetectionList({
             </p>
             <Button onClick={onMore}>Try again</Button>
           </>
-        ) : count > 0 && loading ? (
-          <p className={styles.empty} role="status">
-            Loading more detections…
-          </p>
+        ) : count > 0 && !done ? (
+          // The scroll loads the next page by itself; the button is there for a keyboard or a
+          // screen reader, which may never bring the end into view.
+          <Button onClick={onMore} disabled={loading}>
+            {loading ? 'Loading more detections…' : 'Load more'}
+          </Button>
         ) : count > 0 && done ? (
           <p className={styles.empty}>End of the day&apos;s detections.</p>
         ) : null}
