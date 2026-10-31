@@ -811,4 +811,22 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The analysis configuration could not be built ({ErrorType}); it is tried again with the next change")]
     public static partial void AiConfigurationFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A result of the AI host for {Camera} could not be stored ({ErrorType}); it is let go")]
+    public static partial void AnalysisResultNotStored(ILogger logger, string camera, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A track change of the AI host for {Camera} was not taken: no camera, no label, a phase it does not know, or a track id of another site")]
+    public static partial void AnalysisTrackRefused(ILogger logger, string camera);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The AI host's start {StartId} was seen: {Ended} open objects of an older start were ended")]
+    public static partial void AiHostStartSeen(ILogger logger, string startId, int ended);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A best frame could not be deleted ({ErrorType}); the next sweep tries again")]
+    public static partial void BestFrameNotDeleted(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The best frames went over their cap of {CapMiB} MiB: the oldest {Days} days were deleted")]
+    public static partial void BestFramesCapped(ILogger logger, int days, long capMiB);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The best frames of {Camera} could not be swept ({ErrorType}); the next sweep tries again")]
+    public static partial void BestFramesNotSwept(ILogger logger, string camera, string errorType);
 }

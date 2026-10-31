@@ -1,0 +1,200 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Host.Hosting;
+
+namespace Bullseye.Control.Host.Analysis;
+
+/// <summary>
+/// The one owner of <c>&lt;data&gt;/objects/</c> (VMS-1): the best frames of our detector's objects, written from the bytes a
+/// result carries (D15). A file is <c>&lt;camera&gt;/&lt;yyyy-MM-dd&gt;/&lt;object id&gt;.jpg</c>, the day of the object's start in UTC, and
+/// an object's <c>best_frame_ref</c> is that path. A ref is served or deleted only when it has exactly that shape and resolves inside the
+/// folder, so no ref can name a file outside it.
+/// <para>
+/// The folder is held under <see cref="Cap"/>: past it the oldest day goes, on every camera, until it is under again; the newest day is
+/// never taken, so the frame just written stays. An object whose file went that way keeps its ref, and its best frame answers 404.
+/// </para>
+/// </summary>
+public sealed partial class BestFrameStore
+{
+    /// <summary>The folder's name under the data directory.</summary>
+    public const string FolderName = "objects";
+
+    /// <summary>The most the folder holds (D15: 1 GiB), a constant of the plan, not a setting.</summary>
+    public const long DefaultCap = 1L << 30;
+
+    private readonly Lock _gate = new();
+    private readonly ILogger _logger;
+    private long _bytes = -1;
+
+    public BestFrameStore(string dataDirectory, ILoggerFactory loggers, long cap = DefaultCap)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(dataDirectory);
+        ArgumentNullException.ThrowIfNull(loggers);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(cap);
+        Folder = Path.GetFullPath(Path.Combine(dataDirectory, FolderName));
+        Cap = cap;
+        _logger = loggers.CreateLogger(ControlLog.AiCategory);
+    }
+
+    /// <summary>The folder, as a full path.</summary>
+    public string Folder { get; }
+
+    /// <summary>The most the folder holds, in bytes.</summary>
+    public long Cap { get; }
+
+    /// <summary>Writes an object's best frame, replacing the one it had, through a file beside it that is moved over it.</summary>
+    /// <returns>The ref to keep in <c>best_frame_ref</c>.</returns>
+    /// <exception cref="ArgumentException">The camera or object id cannot be part of a path.</exception>
+    public string Write(string cameraId, string objectId, DateTimeOffset start, ReadOnlySpan<byte> jpeg)
+    {
+        if (!CameraIds.IsCanonical(cameraId) || !ObjectIdShape().IsMatch(objectId ?? string.Empty))
+        {
+            throw new ArgumentException("A best frame is kept under a camera id and an object id.");
+        }
+
+        string reference = string.Create(CultureInfo.InvariantCulture, $"{cameraId}/{start.UtcDateTime:yyyy-MM-dd}/{objectId}.jpg");
+        string path = Path.Combine(Folder, reference);
+        lock (_gate)
+        {
+            long before = _bytes < 0 ? Measure() : _bytes;
+            long replaced = File.Exists(path) ? new FileInfo(path).Length : 0;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            string partial = path + ".partial";
+            using (var file = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                file.Write(jpeg);
+            }
+
+            File.Move(partial, path, overwrite: true);
+            _bytes = before - replaced + jpeg.Length;
+            if (_bytes > Cap)
+            {
+                KeepUnderCapLocked();
+            }
+        }
+
+        return reference;
+    }
+
+    /// <summary>The full path of a ref's file; null when the ref is not one this store makes, or its file is gone.</summary>
+    public string? PathOf(string reference)
+    {
+        string? path = Resolve(reference);
+        return path is not null && File.Exists(path) ? path : null;
+    }
+
+    /// <summary>Deletes the files of <paramref name="references"/>; a ref this store does not make, or a file already gone, is passed over.</summary>
+    public void Delete(IEnumerable<string> references)
+    {
+        ArgumentNullException.ThrowIfNull(references);
+        lock (_gate)
+        {
+            foreach (string reference in references)
+            {
+                if (Resolve(reference) is not { } path)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    long length = File.Exists(path) ? new FileInfo(path).Length : 0;
+                    File.Delete(path);
+                    if (_bytes >= 0)
+                    {
+                        _bytes = Math.Max(0, _bytes - length);
+                    }
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    ControlLog.BestFrameNotDeleted(_logger, error.GetType().Name);
+                }
+            }
+        }
+    }
+
+    /// <summary>The cameras that have a folder here: what the sweep asks the media core about.</summary>
+    public IReadOnlyList<string> Cameras()
+    {
+        if (!Directory.Exists(Folder))
+        {
+            return [];
+        }
+
+        return [.. Directory.EnumerateDirectories(Folder).Select(Path.GetFileName).OfType<string>().Where(CameraIds.IsCanonical).Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>Measures the folder again and takes the oldest days while it is over the cap.</summary>
+    public void KeepUnderCap()
+    {
+        lock (_gate)
+        {
+            _bytes = Measure();
+            if (_bytes > Cap)
+            {
+                KeepUnderCapLocked();
+            }
+        }
+    }
+
+    private void KeepUnderCapLocked()
+    {
+        // The day folders of every camera, oldest day first; the newest day is never taken.
+        IGrouping<string, string>[] days = [.. Cameras()
+            .SelectMany(camera => Directory.EnumerateDirectories(Path.Combine(Folder, camera)))
+            .Where(day => DayShape().IsMatch(Path.GetFileName(day)))
+            .GroupBy(day => Path.GetFileName(day), StringComparer.Ordinal)
+            .OrderBy(day => day.Key, StringComparer.Ordinal)];
+        int taken = 0;
+        for (int n = 0; n < days.Length - 1 && _bytes > Cap; n++)
+        {
+            foreach (string folder in days[n])
+            {
+                long length = Size(folder);
+                try
+                {
+                    Directory.Delete(folder, recursive: true);
+                    _bytes -= length;
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    ControlLog.BestFrameNotDeleted(_logger, error.GetType().Name);
+                }
+            }
+
+            taken++;
+        }
+
+        if (taken > 0)
+        {
+            ControlLog.BestFramesCapped(_logger, taken, Cap / (1024 * 1024));
+        }
+    }
+
+    private long Measure() => Directory.Exists(Folder) ? Size(Folder) : 0;
+
+    private static long Size(string folder) =>
+        Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Sum(file => new FileInfo(file).Length);
+
+    /// <summary>The full path of a ref of this store's shape that resolves inside the folder; null for any other.</summary>
+    private string? Resolve(string? reference)
+    {
+        if (reference is null || !ReferenceShape().IsMatch(reference) || !CameraIds.IsCanonical(reference[..reference.IndexOf('/', StringComparison.Ordinal)]))
+        {
+            return null;
+        }
+
+        string path = Path.GetFullPath(Path.Combine(Folder, reference));
+        return path.StartsWith(Folder + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? path : null;
+    }
+
+    [GeneratedRegex("^[0-9a-f]{32}$", RegexOptions.CultureInvariant)]
+    private static partial Regex ObjectIdShape();
+
+    [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}$", RegexOptions.CultureInvariant)]
+    private static partial Regex DayShape();
+
+    [GeneratedRegex(@"^[^/\\.][^/\\]*/\d{4}-\d{2}-\d{2}/[0-9a-f]{32}\.jpg$", RegexOptions.CultureInvariant)]
+    private static partial Regex ReferenceShape();
+}

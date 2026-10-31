@@ -403,5 +403,9 @@ public sealed class EventStoreTests
         List<string> itemPlan = Plan(harness, EventStore.ItemsDelete(10), "$i", 10);
         Assert.Contains(itemPlan, step => step.Contains("objects_by_review_item", StringComparison.Ordinal));
         Assert.DoesNotContain(itemPlan, step => step.StartsWith("SCAN", StringComparison.Ordinal));
+
+        // The links of the objects removed are found by either side's index, never by reading the table.
+        List<string> linkPlan = Plan(harness, EventStore.LinksDelete(10), "$o", 10);
+        Assert.DoesNotContain(linkPlan, step => step.StartsWith("SCAN", StringComparison.Ordinal));
     }
 }

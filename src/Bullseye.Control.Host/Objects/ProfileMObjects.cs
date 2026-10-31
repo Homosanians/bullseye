@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Objects;
 using Bullseye.Control.Host.Events;
@@ -147,6 +148,12 @@ public sealed class ProfileMObjects(ObjectStore objects, EventStore events, IEve
             {
                 foreach (ObjectRow open in objects.StaleOpen(time.GetUtcNow() - ReviewGrouping.StaleAfter))
                 {
+                    // Our detector's objects end with their tracks, or when the AI host restarts (1d Task 13), never by this rule.
+                    if (open.Source == AnalysisSources.ServerAnalytics)
+                    {
+                        continue;
+                    }
+
                     ObjectRow idle = open with { End = Latest(open.Start, open.LastUpdate), EndReason = ObjectStore.EndedIdle };
                     objects.Upsert(idle);
                     ended++;
@@ -257,6 +264,12 @@ public sealed class ProfileMObjects(ObjectStore objects, EventStore events, IEve
 
         // The write settles the object's item in the same transaction.
         objects.Upsert(changed);
+        if (changed.EndReason == ObjectStore.EndedByEvent && existing.EndReason != ObjectStore.EndedByEvent)
+        {
+            // D16's reverse direction (1d Task 13): the ended object is linked to our detector's of the same moment.
+            objects.LinkSameMoment(changed);
+        }
+
         return true;
     }
 

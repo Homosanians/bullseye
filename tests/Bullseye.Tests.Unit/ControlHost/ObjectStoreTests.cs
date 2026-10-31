@@ -8,13 +8,14 @@ public sealed class ObjectStoreTests
     private static readonly DateTimeOffset T0 = LogsHarness.Start;
 
     private static ObjectRow Row(string id, DateTimeOffset start, DateTimeOffset updated, DateTimeOffset? end = null, string camera = "gate", string? item = null) =>
-        new(id, camera, "onvif_profile_m", "person", null, start, end, end is null ? null : ObjectStore.EndedByEvent, 0.5, null, "event-" + id, item, updated);
+        new(id, camera, "onvif_profile_m", "person", null, start, end, end is null ? null : ObjectStore.EndedByEvent, 0.5, null, null, item, updated);
 
     [Fact]
     public void An_object_is_stored_with_every_column_and_read_back_by_its_event()
     {
         using var harness = new LogsHarness();
         var store = new ObjectStore(harness.Database, harness.Time);
+        harness.Events.Insert(LogsHarness.Event("e1", T0, T0.AddSeconds(20), "gate", "vehicle", "onvif_profile_m"));
         var row = new ObjectRow("o1", "gate", "onvif_profile_m", "vehicle", "car", T0, T0.AddSeconds(20), ObjectStore.EndedByEvent, 0.875, "t7", "e1", "r1", T0.AddSeconds(21));
 
         store.Upsert(row);
@@ -34,6 +35,67 @@ public sealed class ObjectStoreTests
         // An upsert changes the row, its source and camera staying what they were made with.
         store.Upsert(row with { End = null, EndReason = null, MaxScore = 0.9, Source = "server_analytics", CameraId = "yard" });
         Assert.Equal(row with { End = null, EndReason = null, MaxScore = 0.9 }, store.ByEvent("e1"));
+    }
+
+    [Fact]
+    public void An_upsert_after_its_event_was_purged_inserts_nothing()
+    {
+        using var harness = new LogsHarness();
+        var store = new ObjectStore(harness.Database, harness.Time);
+        string old = Bullseye.Control.Domain.Events.EventIds.Prefix(T0.AddDays(-30)) + "00000000000000000001";
+        harness.Events.Insert(LogsHarness.Event(old, T0.AddDays(-30), T0.AddDays(-30).AddMinutes(1), "gate", "person", "onvif_profile_m"));
+        var row = new ObjectRow("o1", "gate", "onvif_profile_m", "person", null, T0.AddDays(-30), null, null, 0.5, null, old, null, T0.AddDays(-30));
+        store.Upsert(row);
+        ObjectRow read = store.ByEvent(old)!;
+
+        // The purge comes between the read and the write that would end the object.
+        harness.Events.Purge(T0, keepAtMost: 1000);
+        store.Upsert(read with { End = T0.AddDays(-30).AddMinutes(1), EndReason = ObjectStore.EndedByEvent });
+        Assert.Null(store.UpsertDetector(read with { Id = "o2", Source = "server_analytics" }));
+
+        Assert.Empty(harness.Rows("objects"));
+    }
+
+    [Fact]
+    public void A_detector_object_is_written_with_every_column_and_found_by_its_track_open_or_ended()
+    {
+        using var harness = new LogsHarness();
+        var store = new ObjectStore(harness.Database, harness.Time);
+        harness.Events.Insert(LogsHarness.Event("e1", T0, null, "gate", "person", "server_analytics"));
+        var made = new ObjectRow(Bullseye.Security.GlobalIds.Prefix(T0) + "0000000000000000000a", "gate", "server_analytics", "person", null, T0, null, null, 0.7, "site:start:1", "e1", null, T0,
+            BoxPath: [1, 2], GroundPointPath: [3], ZonesEntered: ["z1"], BestFrameAt: T0.AddSeconds(1), BestFrameRef: "2026-10-24/a.jpg",
+            Stream: "sub", Model: "yolo", ModelVersion: "11n", PtzAway: true);
+
+        ObjectRow placed = store.UpsertDetector(made)!;
+
+        Assert.NotNull(placed.ReviewItemId);
+        ObjectRow open = store.ByTrack("gate", "site:start:1", T0)!;
+        Assert.Equal([1, 2], open.BoxPath);
+        Assert.Equal(["z1"], open.ZonesEntered);
+        Assert.Equal((T0.AddSeconds(1), "2026-10-24/a.jpg", "sub", "yolo", "11n", true), (open.BestFrameAt, open.BestFrameRef, open.Stream, open.Model, open.ModelVersion, open.PtzAway));
+        Assert.Equal(open.Id, Assert.Single(store.OpenDetector()).Id);
+
+        ObjectRow ended = store.UpsertDetector(open with { End = T0.AddSeconds(5), EndReason = ObjectStore.EndedByEvent, BoxPath = [1, 2, 4] })!;
+        Assert.Equal(placed.ReviewItemId, ended.ReviewItemId);
+        Assert.Equal([1, 2, 4], store.ByTrack("gate", "site:start:1", T0)!.BoxPath);
+        Assert.Empty(store.OpenDetector());
+        Assert.Null(store.ByTrack("gate", "site:start:2", T0));
+
+        // Both lookups read an index, never the table.
+        foreach (string query in new[] { ObjectStore.OpenByTrackQuery, ObjectStore.EndedByTrackQuery })
+        {
+            using SqliteConnection connection = harness.Database.Connect();
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "EXPLAIN QUERY PLAN " + query;
+            foreach (string name in new[] { "$camera", "$track", "$from", "$to" })
+            {
+                command.Parameters.AddWithValue(name, "x");
+            }
+
+            using SqliteDataReader reader = command.ExecuteReader();
+            Assert.True(reader.Read());
+            Assert.Contains("USING INDEX", reader.GetString(3), StringComparison.Ordinal);
+        }
     }
 
     [Fact]
