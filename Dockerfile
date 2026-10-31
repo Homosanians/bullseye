@@ -141,10 +141,12 @@ TXT
 ls /x /out/ffmpeg/lib
 EOF
 
-# The detector models (D25): every file src/Bullseye.Ai.Inference/models.json names, from the build context's git-ignored
-# models/ folder, which deploy/fetch-models.sh fills from this repository's models-<date> release before the build. Each is
-# checked against its SHA-256 in models.json; a missing file or another hash fails the build and says to run the script. The
-# files, models.json and each model's licence, card and SOURCE.txt go on; nothing is downloaded here or at run time.
+# The detector model (D25): only the default one, the entry src/Bullseye.Ai.Inference/models.json's "default" names
+# (the other entries come later from an admin, and the registry lists them as not present until then). Its
+# file comes from the build context's git-ignored models/ folder, which deploy/fetch-models.sh fills from this repository's
+# models-<date> release before the build, and is checked against its SHA-256 in models.json; a missing file or another
+# hash fails the build and says to run the script. The file, models.json and the model's licence, card and SOURCE.txt go
+# on; nothing is downloaded here or at run time.
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.401@sha256:e70cdb7f80b0348f5cb85f19a8f670fca061f033d57eed12fa003d58b0e06317 AS models
 RUN --mount=type=bind,target=/context bash /context/deploy/fetch-models.sh --stage /context /out
 

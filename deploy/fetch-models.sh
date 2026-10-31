@@ -3,15 +3,19 @@
 # release models-<date>, and src/Bullseye.Ai.Inference/models.json pins each one by SHA-256. Every path that builds the image
 # runs this first; the Dockerfile's models stage then runs it again, offline, with --stage.
 #
-#   deploy/fetch-models.sh                  puts every file models.json names in models/ (git-ignored) at its pinned hash,
-#                                           downloading only what is missing or differs. Running it again changes nothing.
+# The image ships only the default model, the entry models.json's "default" names; the others are listed in
+# models.json and their files come later from an admin.
+#
+#   deploy/fetch-models.sh                  puts the default model's file in models/ (git-ignored) at its pinned hash,
+#                                           downloading it only when it is missing or differs. Running it again changes nothing.
 #                                           The token is GH_TOKEN or GITHUB_TOKEN (the release is private); gh's own sign-in
 #                                           does when neither is set and gh is installed.
 #   deploy/fetch-models.sh --list <file|->  prints "<name> <file> <sha256>" for each entry of a models.json with a file
+#   deploy/fetch-models.sh --default <file|->  the same for the default entry only: the one the image ships
 #   deploy/fetch-models.sh --stage <context> <out>
-#                                           the image build: checks <context>/models/ against the models.json, and copies the
-#                                           files and models.json to <out>/models/ and each entry's licence, card and
-#                                           SOURCE.txt to <out>/licenses/models/<name>/. Never downloads.
+#                                           the image build: checks the default model's file in <context>/models/ against the
+#                                           models.json, and copies it and models.json to <out>/models/ and its licence, card
+#                                           and SOURCE.txt to <out>/licenses/models/<name>/. Never downloads.
 # Exits 1 with the reason when a file is missing, its hash differs or the download fails; 2 on bad arguments.
 set -euo pipefail
 
@@ -23,9 +27,13 @@ models_json=src/Bullseye.Ai.Inference/models.json
 fail() { echo "fetch-models: $1" >&2; exit 1; }
 
 # models.json has // comments, so it is read here line by line and not as JSON: each entry's "name", then its "file" and
-# "sha256" (an entry without a file, such as colorblob's, is skipped). Prints "<name> <file> <sha256>".
+# "sha256" (an entry without a file, such as colorblob's, is skipped). Prints "<name> <file> <sha256>". An entry whose file
+# has no sha256 is refused where it ends (at the next entry's name, or at the end), so that its name is never paired with
+# the next entry's file or hash.
 list() {
   awk '
+    function refuse(why) { print "fetch-models: " why > "/dev/stderr"; bad = 1 }
+    function no_hash() { if (file != "") refuse("the entry " name " names the file " file " but no sha256") }
     { sub(/\r$/, "") }
     /^[[:space:]]*\/\// { next }
     {
@@ -35,19 +43,36 @@ list() {
         line = substr(line, RSTART + RLENGTH)
         key = pair; sub(/^"/, "", key); sub(/".*$/, "", key)
         value = pair; sub(/^"[a-z0-9]*"[[:space:]]*:[[:space:]]*"/, "", value); sub(/"$/, "", value)
-        if (key == "name" && file == "") { name = value }
-        else if (key == "file") { file = value }
-        else if (key == "sha256") {
-          if (name == "" || file == "") { print "an sha256 without its entry name or file: " value > "/dev/stderr"; bad = 1 }
-          else if (value !~ /^[0-9a-f]+$/ || length(value) != 64) { print "the sha256 of " name " is not 64 hex digits: " value > "/dev/stderr"; bad = 1 }
-          else if (file ~ /\// || file ~ /^\./) { print "the file of " name " is not a plain file name: " file > "/dev/stderr"; bad = 1 }
-          else { print name, file, value }
+        if (key == "name") { no_hash(); name = value; file = "" }
+        else if (key == "file") {
+          if (file != "") refuse("the entry " name " names two files, " file " and " value)
+          file = value
+        }
+        else {
+          if (name == "" || file == "") refuse("an sha256 without its entry name or file: " value)
+          else if (value !~ /^[0-9a-f]+$/ || length(value) != 64) refuse("the sha256 of " name " is not 64 hex digits: " value)
+          else if (file ~ /\// || file ~ /^\./) refuse("the file of " name " is not a plain file name: " file)
+          else print name, file, value
           name = ""; file = ""
         }
       }
     }
-    END { exit bad }
+    END { no_hash(); exit bad }
   ' "$1"
+}
+
+# The entry the image ships: only the one models.json's "default" names. The other entries
+# stay in models.json; their files come later, from an admin, and until then the registry lists them as not present.
+# Prints "<name> <file> <sha256>"; every entry is still read, so a malformed one fails here too.
+shipped() {
+  local text entries name
+  # Standard input is read as it is: Git Bash cannot reopen /dev/stdin when it is a here-string.
+  if [ "$1" = /dev/stdin ]; then text="$(tr -d '\r')"; else text="$(tr -d '\r' < "$1")"; fi
+  entries="$(list /dev/stdin <<<"$text")" || return 1
+  name="$(sed -n -e '/^[[:space:]]*\/\//d' -e 's/^[[:space:]]*"default"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' <<<"$text" | head -n 1)"
+  [ -n "$name" ] || { echo "fetch-models: models.json names no default model" >&2; return 1; }
+  awk -v want="$name" '$1 == want { print; found = 1 } END { exit !found }' <<<"$entries" ||
+    { echo "fetch-models: the default model $name has no entry with a file and a sha256" >&2; return 1; }
 }
 
 hash_of() { sha256sum "$1" | cut -d' ' -f1 | tr -d '\\*'; }
@@ -60,15 +85,17 @@ download() {
   fi
   local token="${GH_TOKEN:-${GITHUB_TOKEN:-}}" api="https://api.github.com/repos/$repository" url
   [ -n "$token" ] || fail "neither gh nor GH_TOKEN/GITHUB_TOKEN: cannot download $1 from the private release $release"
+  # The token goes to curl on its standard input (-H @-), never on its command line, where other users could read it.
   # The release's assets as "<api url> <name>" pairs: in the API's answer each asset's "url" comes before its "name".
-  url="$(curl --silent --show-error --fail --location -H "Authorization: Bearer $token" -H 'Accept: application/vnd.github+json' \
-      "$api/releases/tags/$release" |
+  url="$(printf 'Authorization: Bearer %s\n' "$token" |
+    curl --silent --show-error --fail --location -H @- -H 'Accept: application/vnd.github+json' "$api/releases/tags/$release" |
     grep -o -E '"url": *"[^"]*/releases/assets/[0-9]+"|"name": *"[^"]*"' |
     awk -v want="$1" '/"url"/ { sub(/^"url": *"/, ""); sub(/"$/, ""); url = $0; next }
                       /"name"/ { sub(/^"name": *"/, ""); sub(/"$/, ""); if (url != "" && $0 == want) { print url; exit } url = "" }')" ||
     fail "cannot read the release $release of $repository"
   [ -n "$url" ] || fail "the release $release of $repository has no asset $1"
-  curl --silent --show-error --fail --location -H "Authorization: Bearer $token" -H 'Accept: application/octet-stream' --output "$2" "$url"
+  printf 'Authorization: Bearer %s\n' "$token" |
+    curl --silent --show-error --fail --location -H @- -H 'Accept: application/octet-stream' --output "$2" "$url"
 }
 
 case "${1:-}" in
@@ -77,11 +104,16 @@ case "${1:-}" in
     if [ "$2" = - ]; then list /dev/stdin; else list "$2"; fi
     ;;
 
+  --default)
+    [ $# = 2 ] || { echo "usage: deploy/fetch-models.sh --default <models.json|->" >&2; exit 2; }
+    if [ "$2" = - ]; then shipped /dev/stdin; else shipped "$2"; fi
+    ;;
+
   --stage)
     [ $# = 3 ] || { echo "usage: deploy/fetch-models.sh --stage <context> <out>" >&2; exit 2; }
     context="$2"; out="$3"
     [ -d "$context/models" ] || fail "the build context has no models/ folder: run deploy/fetch-models.sh before building the image"
-    entries="$(list "$context/$models_json")" || fail "$models_json cannot be read"
+    entries="$(shipped "$context/$models_json")" || fail "$models_json has no default model the image can ship"
     [ -n "$entries" ] || fail "$models_json names no model file"
     mkdir -p "$out/models"
     cp "$context/$models_json" "$out/models/models.json"
@@ -110,7 +142,7 @@ TXT
 
   "")
     root="$(cd "$(dirname "$0")/.." && pwd)"
-    entries="$(list "$root/$models_json")" || fail "$models_json cannot be read"
+    entries="$(shipped "$root/$models_json")" || fail "$models_json has no default model the image can ship"
     [ -n "$entries" ] || fail "$models_json names no model file"
     mkdir -p "$root/models"
     while read -r name file sha; do
@@ -129,7 +161,7 @@ TXT
     ;;
 
   *)
-    echo "usage: deploy/fetch-models.sh [--list <models.json|-> | --stage <context> <out>]" >&2
+    echo "usage: deploy/fetch-models.sh [--list <models.json|-> | --default <models.json|-> | --stage <context> <out>]" >&2
     exit 2
     ;;
 esac

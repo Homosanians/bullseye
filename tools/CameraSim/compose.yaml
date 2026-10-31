@@ -97,6 +97,9 @@
 # the Compose network and on the host with the default ports. A host that reaches RTSP on
 # another port says so with CAMERASIM_ONVIF_RTSP_PORT.
 # WS-Discovery is not answered here: multicast does not cross the Compose network.
+# The project's own name, bullseye-sim, wherever it is started from (COMPOSE_PROJECT_NAME or --project-name still win): the
+# CI, deploy/e2e.sh (its network bullseye-sim_default) and the component tests that restart it all use this one.
+name: bullseye-sim
 services:
   # Runs once and exits. Live H.265 encoding cannot hold 25 fps on a two-CPU Docker
   # machine, so cam2 loops clips that are encoded here, before the cameras start.

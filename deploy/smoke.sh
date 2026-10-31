@@ -97,22 +97,23 @@ self_test="$(in_box 'dotnet /app/ai/Bullseye.Ai.Host.dll --self-test' 2>&1 </dev
 [[ "$self_test" == *"on device cpu"* ]] || fail "the AI host's self-test did not run on the CPU: $self_test"
 echo "$self_test"
 
-# The_image_holds_the_model_at_its_pinned_hash: /app/models/models.json is the repository's, and every file it names is
-# there at its SHA-256, with nothing beside them that it does not name.
+# The image ships only the default model: the other entries of models.json have no file here yet.
+# The_image_holds_the_model_at_its_pinned_hash: /app/models/models.json is the repository's, and the default entry's file
+# is there at its SHA-256, with its licence, its card and where it came from.
 image_models="$(in_box 'cat /app/models/models.json' </dev/null || true)"
 [ "$image_models" = "$(cat ../src/Bullseye.Ai.Inference/models.json)" ] || fail "/app/models/models.json is not src/Bullseye.Ai.Inference/models.json"
-listed="$(bash fetch-models.sh --list - <<<"$image_models")" || fail "the models.json in the image cannot be read"
-[ -n "$listed" ] || fail "the models.json in the image names no model file"
-while read -r name file sha; do
-  actual="$(in_box "sha256sum '/app/models/$file'" </dev/null | cut -d' ' -f1 || true)"
-  [ "$actual" = "$sha" ] || fail "The_image_holds_the_model_at_its_pinned_hash: /app/models/$file ($name) is '$actual', not $sha"
-  # Every shipped model carries its licence, its card and where the file came from.
-  in_box "test -s '/app/licenses/models/$name/LICENSE' && test -s '/app/licenses/models/$name/MODEL.md' && grep -q '$sha' '/app/licenses/models/$name/SOURCE.txt'" </dev/null ||
-    fail "the licence, the model card or the SOURCE.txt of $name is missing from /app/licenses/models/$name"
-done <<<"$listed"
-for present in $(in_box 'ls /app/models' </dev/null); do
-  [ "$present" = models.json ] || grep -q " $present " <<<"$listed" || fail "/app/models/$present is not named by models.json"
-done
+read -r name file sha <<<"$(bash fetch-models.sh --default - <<<"$image_models")" || fail "the models.json in the image has no default model"
+[ -n "${sha:-}" ] || fail "the models.json in the image has no default model"
+actual="$(in_box "sha256sum '/app/models/$file'" </dev/null | cut -d' ' -f1 || true)"
+[ "$actual" = "$sha" ] || fail "The_image_holds_the_model_at_its_pinned_hash: /app/models/$file ($name) is '$actual', not $sha"
+in_box "test -s '/app/licenses/models/$name/LICENSE' && test -s '/app/licenses/models/$name/MODEL.md' && grep -q '$sha' '/app/licenses/models/$name/SOURCE.txt'" </dev/null ||
+  fail "the licence, the model card or the SOURCE.txt of $name is missing from /app/licenses/models/$name"
+# The_image_holds_no_model_but_the_default: nothing in /app/models beside models.json and that file, and no other model's
+# licence folder.
+others="$(in_box "ls -A /app/models | grep -v -x -e models.json -e '$file' || true" </dev/null)"
+[ -z "$others" ] || fail "The_image_holds_no_model_but_the_default: /app/models also holds $(tr '\n' ' ' <<<"$others")"
+licences="$(in_box 'ls -A /app/licenses/models' </dev/null)"
+[ "$licences" = "$name" ] || fail "The_image_holds_no_model_but_the_default: /app/licenses/models holds '$(tr '\n' ' ' <<<"$licences")', not $name alone"
 
 # The other licences: ONNX Runtime's, with its third-party notices, and FFmpeg.AutoGen's (FFmpeg's is checked above).
 in_box 'test -s /app/licenses/onnxruntime/LICENSE && test -s /app/licenses/onnxruntime/ThirdPartyNotices.txt' </dev/null ||

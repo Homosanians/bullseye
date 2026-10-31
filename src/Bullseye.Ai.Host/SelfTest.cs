@@ -55,7 +55,9 @@ internal static class SelfTest
             output.WriteLine($"The self-test passed: the model {detector.Model} ({detector.ModelVersion}, {detector.Family}) ran on device {detector.Device}, {found} detections on a blank frame in {elapsed} ms.");
             return 0;
         }
-        catch (Exception failure) when (failure is DetectorLoadException or OnnxRuntimeException or InvalidDataException or IOException)
+        // The registry already reports an unreadable models.json as InvalidDataException; JsonException is caught too, so that
+        // no read of it can end in a stack trace.
+        catch (Exception failure) when (failure is DetectorLoadException or OnnxRuntimeException or InvalidDataException or IOException or System.Text.Json.JsonException)
         {
             error.WriteLine($"The self-test failed: {failure.Message}");
             return 1;

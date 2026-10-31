@@ -65,12 +65,12 @@ services:
     # network, work in any network mode.
     # No devices: this image runs the detector on the CPU. An Intel GPU is for a later image tag of its own. For it, pass the
     # GPU in, with the group that owns its render node on this machine. Find the group's number with
-    # `stat -c %g /dev/dri/renderD128` and put the number itself in group_add. Never leave group_add empty: Compose would
+    # `stat -c %g /dev/dri/renderD128` and put that number in place of <render gid>. Never leave group_add empty: Compose would
     # pass an empty group.
     # devices:
     #   - /dev/dri:/dev/dri
     # group_add:
-    #   - "993"
+    #   - "<render gid>"
 
 volumes:
   data:

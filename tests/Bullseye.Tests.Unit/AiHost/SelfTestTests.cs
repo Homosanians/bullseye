@@ -46,6 +46,21 @@ public sealed class SelfTestTests : IDisposable
         Assert.Contains("tiny", error, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("{ \"default\": \"tiny\", \"models\": [ ")]
+    [InlineData("{ \"default\": \"tiny\", \"models\": [ { \"name\": \"tiny\", \"inputWidth\": \"wide\" } ] }")]
+    [InlineData("not json at all")]
+    public void The_self_test_fails_and_says_why_when_models_json_cannot_be_read(string text)
+    {
+        File.WriteAllText(Path.Combine(_directory.Path, "models.json"), text);
+
+        int code = Run(out string output, out string error);
+
+        Assert.Equal(1, code);
+        Assert.Empty(output);
+        Assert.StartsWith("The self-test failed:", error, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void The_self_test_fails_and_says_why_when_the_models_directory_has_no_models_json()
     {

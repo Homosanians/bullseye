@@ -20,4 +20,4 @@ services:
     # devices:
     #   - /dev/dri:/dev/dri
     # group_add:
-    #   - "993"
+    #   - "<render gid>"
