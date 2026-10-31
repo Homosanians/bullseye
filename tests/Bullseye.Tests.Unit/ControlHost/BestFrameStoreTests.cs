@@ -9,6 +9,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 public sealed class BestFrameStoreTests : IDisposable
 {
     private const string Site = "0123456789abcdef";
+    private const string S1 = AnalysisResultsIngestTests.S1;
     private static readonly DateTimeOffset B = LogsHarness.Start.AddMinutes(-30);
 
     private readonly LogsHarness _harness = new();
@@ -40,7 +41,7 @@ public sealed class BestFrameStoreTests : IDisposable
     [Fact]
     public void A_best_frame_is_deleted_with_its_object()
     {
-        ObjectRow row = Track("ended", $"{Site}:s1:1", B, [0xff, 0xd8, 1], end: B.AddSeconds(5));
+        ObjectRow row = Track("ended", $"{Site}:{S1}:1", B, [0xff, 0xd8, 1], end: B.AddSeconds(5));
         string file = _frames.PathOf(row.BestFrameRef!)!;
         Assert.True(File.Exists(file));
         RunSql($"INSERT INTO review_marks (review_item_id, user_id, reviewed_ms) VALUES ('{row.ReviewItemId}', 'u', 1);");
@@ -59,8 +60,8 @@ public sealed class BestFrameStoreTests : IDisposable
     [Fact]
     public async Task The_sweep_deletes_best_frames_older_than_the_oldest_footage()
     {
-        ObjectRow old = Track("ended", $"{Site}:s1:1", B, [0xff, 0xd8, 1], end: B.AddSeconds(5));
-        ObjectRow kept = Track("ended", $"{Site}:s1:2", B.AddMinutes(20), [0xff, 0xd8, 2], end: B.AddMinutes(20).AddSeconds(5));
+        ObjectRow old = Track("ended", $"{Site}:{S1}:1", B, [0xff, 0xd8, 1], end: B.AddSeconds(5));
+        ObjectRow kept = Track("ended", $"{Site}:{S1}:2", B.AddMinutes(20), [0xff, 0xd8, 2], end: B.AddMinutes(20).AddSeconds(5));
         string oldFile = _frames.PathOf(old.BestFrameRef!)!;
         var media = new FakeMediaCore
         {
@@ -105,8 +106,8 @@ public sealed class BestFrameStoreTests : IDisposable
     [Fact]
     public async Task A_camera_without_a_sub_range_falls_back_to_the_main_stream()
     {
-        ObjectRow old = Track("ended", $"{Site}:s1:1", B, [0xff, 0xd8, 1], end: B.AddSeconds(5));
-        ObjectRow kept = Track("ended", $"{Site}:s1:2", B.AddMinutes(20), [0xff, 0xd8, 2], end: B.AddMinutes(20).AddSeconds(5));
+        ObjectRow old = Track("ended", $"{Site}:{S1}:1", B, [0xff, 0xd8, 1], end: B.AddSeconds(5));
+        ObjectRow kept = Track("ended", $"{Site}:{S1}:2", B.AddMinutes(20), [0xff, 0xd8, 2], end: B.AddMinutes(20).AddSeconds(5));
         var media = new FakeMediaCore { Extent = _ => new Wire.ExtentReply { Streams = { Extent(Wire.StreamRole.Main, B.AddMinutes(10)) } } };
         using var sweep = new BestFrameSweep(_objects, _frames, media, _harness.Time, _harness.Loggers);
 
@@ -117,9 +118,66 @@ public sealed class BestFrameStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task A_camera_with_no_footage_on_either_stream_keeps_its_best_frames_and_refs()
+    {
+        // Recording set to Never with detection on, or a camera just adopted: its best frames are the only evidence there is.
+        ObjectRow today = Track("ended", $"{Site}:{S1}:1", B, [0xff, 0xd8, 1], end: B.AddSeconds(5));
+        string older = _frames.Write("gate", new string('1', 32), B.AddDays(-3), [0xff, 0xd8, 2]);
+        using var sweep = new BestFrameSweep(_objects, _frames, new FakeMediaCore(), _harness.Time, _harness.Loggers);
+
+        await sweep.SweepOnceAsync(CancellationToken.None);
+
+        Assert.Equal(today.BestFrameRef, _objects.Find(today.Id)!.BestFrameRef);
+        Assert.NotNull(_frames.PathOf(today.BestFrameRef!));
+        Assert.NotNull(_frames.PathOf(older));
+    }
+
+    [Fact]
+    public async Task An_object_that_starts_before_midnight_loses_its_ref_with_its_day_folder()
+    {
+        DateTimeOffset midnight = new(B.UtcDateTime.Date, TimeSpan.Zero);
+        TrackChange late = AnalysisResultsIngestTests.Track("ended", trackId: $"{Site}:{S1}:1", start: midnight.AddSeconds(-10), end: midnight.AddSeconds(20), jpeg: [0xff, 0xd8, 1]);
+        late.BestFrameAtUnixMs = midnight.AddSeconds(5).ToUnixTimeMilliseconds();
+        _ingest.Apply(new AnalysisResult { Track = late });
+        ObjectRow row = _objects.ByTrack("gate", $"{Site}:{S1}:1", midnight.AddSeconds(-10))!;
+        string file = _frames.PathOf(row.BestFrameRef!)!;
+
+        // The footage starts after midnight and before the best frame: the object's day folder (the day before) goes.
+        var media = new FakeMediaCore { Extent = _ => new Wire.ExtentReply { Streams = { Extent(Wire.StreamRole.Sub, midnight.AddSeconds(1)) } } };
+        using var sweep = new BestFrameSweep(_objects, _frames, media, _harness.Time, _harness.Loggers);
+        await sweep.SweepOnceAsync(CancellationToken.None);
+
+        Assert.False(File.Exists(file));
+        Assert.Null(_objects.Find(row.Id)!.BestFrameRef);
+    }
+
+    [Fact]
+    public async Task A_camera_whose_files_cannot_be_deleted_does_not_stop_the_sweep_of_the_others()
+    {
+        string stuck = _frames.Write("gate", new string('1', 32), B.AddDays(-3), [0xff, 0xd8, 1]);
+        string swept = _frames.Write("yard", new string('2', 32), B.AddDays(-3), [0xff, 0xd8, 2]);
+        string path = _frames.PathOf(stuck)!;
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        var media = new FakeMediaCore { Extent = _ => new Wire.ExtentReply { Streams = { Extent(Wire.StreamRole.Sub, B) } } };
+        using var sweep = new BestFrameSweep(_objects, _frames, media, _harness.Time, _harness.Loggers);
+
+        try
+        {
+            await sweep.SweepOnceAsync(CancellationToken.None);
+
+            Assert.Null(_frames.PathOf(swept));
+            Assert.Contains(_harness.Logs.Lines, line => line.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
+        }
+        finally
+        {
+            File.SetAttributes(path, FileAttributes.Normal);
+        }
+    }
+
+    [Fact]
     public async Task A_camera_the_media_core_does_not_answer_for_keeps_its_files()
     {
-        ObjectRow old = Track("ended", $"{Site}:s1:1", B, [0xff, 0xd8, 1], end: B.AddSeconds(5));
+        ObjectRow old = Track("ended", $"{Site}:{S1}:1", B, [0xff, 0xd8, 1], end: B.AddSeconds(5));
         string orphan = _frames.Write("gate", new string('1', 32), B.AddDays(-2), [0xff, 0xd8, 1]);
         var media = new FakeMediaCore { Down = true };
         using var sweep = new BestFrameSweep(_objects, _frames, media, _harness.Time, _harness.Loggers);
@@ -185,7 +243,7 @@ public sealed class BestFrameStoreTests : IDisposable
     {
         byte[] jpeg = [0xff, 0xd8, 0xff, 0xe0, 5, 6, 7];
 
-        ObjectRow row = Track("confirmed", $"{Site}:s1:1", B, jpeg);
+        ObjectRow row = Track("confirmed", $"{Site}:{S1}:1", B, jpeg);
 
         // The bytes come over the contract and this host writes the one file, under <data>/objects/.
         Assert.Equal(jpeg, File.ReadAllBytes(_frames.PathOf(row.BestFrameRef!)!));
@@ -195,7 +253,7 @@ public sealed class BestFrameStoreTests : IDisposable
         Assert.Equal(B.AddSeconds(1), row.BestFrameAt);
 
         // A later best frame replaces the file in place.
-        TrackChange better = AnalysisResultsIngestTests.Track("updated", trackId: $"{Site}:s1:1", start: B, box: [4], jpeg: [0xff, 0xd8, 9]);
+        TrackChange better = AnalysisResultsIngestTests.Track("updated", trackId: $"{Site}:{S1}:1", start: B, box: [4], jpeg: [0xff, 0xd8, 9]);
         better.BestFrameAtUnixMs = B.AddSeconds(3).ToUnixTimeMilliseconds();
         _ingest.Apply(new AnalysisResult { Track = better });
         Assert.Equal([0xff, 0xd8, 9], File.ReadAllBytes(_frames.PathOf(row.BestFrameRef!)!));

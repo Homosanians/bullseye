@@ -226,7 +226,8 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
 
     /// <summary>
     /// The best frames of a camera's objects taken before <paramref name="before"/>: their refs are cleared in one transaction and returned,
-    /// for the caller to delete the files after it (the sweep, D15). It reads the camera's objects that started before then, by id.
+    /// for the caller to delete the files after it (the sweep, D15), and so are those of every object that started before the UTC day of
+    /// <paramref name="before"/>, whose day folders the sweep deletes. It reads the camera's objects that started before then, by id.
     /// </summary>
     public IReadOnlyList<string> TakeBestFramesBefore(string cameraId, DateTimeOffset before)
     {
@@ -237,10 +238,14 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
             command.Transaction = transaction;
             command.CommandText = """
                 SELECT id, best_frame_ref FROM objects INDEXED BY objects_by_camera
-                WHERE camera_id = $camera AND id < $below AND best_frame_ref IS NOT NULL AND best_frame_at_ms < $before;
+                WHERE camera_id = $camera AND id < $below AND best_frame_ref IS NOT NULL AND (id < $day OR best_frame_at_ms < $before);
                 """;
             command.Parameters.AddWithValue("$camera", cameraId);
             command.Parameters.AddWithValue("$below", GlobalIds.Prefix(before));
+
+            // A file's folder is the UTC day of its object's start, and the sweep deletes the folders of the days before that of the
+            // footage: every object that started before that day loses its ref with them, whenever its best frame was taken.
+            command.Parameters.AddWithValue("$day", GlobalIds.Prefix(new DateTimeOffset(before.UtcDateTime.Date, TimeSpan.Zero)));
             command.Parameters.AddWithValue("$before", before.ToUnixTimeMilliseconds());
             var taken = new List<(string Id, string Ref)>();
             using (SqliteDataReader reader = command.ExecuteReader())

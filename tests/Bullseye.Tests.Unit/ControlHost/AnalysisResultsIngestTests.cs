@@ -14,6 +14,9 @@ namespace Bullseye.Tests.Unit.ControlHost;
 public sealed class AnalysisResultsIngestTests : IDisposable
 {
     private const string Site = "0123456789abcdef";
+
+    /// <summary>Two start ids of the AI host, global ids (D30), the first older.</summary>
+    internal const string S1 = "019a1111111100000000000000000001", S2 = "019a2222222200000000000000000002";
     private const string Camera = "gate";
 
     private static readonly DateTimeOffset B = LogsHarness.Start.AddMinutes(-30);
@@ -37,7 +40,7 @@ public sealed class AnalysisResultsIngestTests : IDisposable
         _harness.Dispose();
     }
 
-    internal static TrackChange Track(string phase, string trackId = $"{Site}:s1:1", string label = "person", double score = 0.8, DateTimeOffset? start = null, DateTimeOffset? end = null,
+    internal static TrackChange Track(string phase, string trackId = $"{Site}:{S1}:1", string label = "person", double score = 0.8, DateTimeOffset? start = null, DateTimeOffset? end = null,
         byte[]? box = null, string[]? zones = null, byte[]? jpeg = null, bool ptzAway = false)
     {
         DateTimeOffset from = start ?? B;
@@ -89,7 +92,7 @@ public sealed class AnalysisResultsIngestTests : IDisposable
         BoxEvent e = Assert.Single(EventsOf(AnalysisSources.ServerAnalytics));
         Assert.Equal(("person", Camera, B, (DateTimeOffset?)null), (e.Kind, e.CameraId, e.StartUtc, e.EndUtc));
         Assert.Equal(("yolo11n", "2026.10"), (e.Data["model"], e.Data["modelVersion"]));
-        ObjectRow row = _objects.ByTrack(Camera, $"{Site}:s1:1", B)!;
+        ObjectRow row = _objects.ByTrack(Camera, $"{Site}:{S1}:1", B)!;
         Assert.Equal((AnalysisSources.ServerAnalytics, e.Id, "person", 0.8), (row.Source, row.EventId, row.Label, row.MaxScore));
         Assert.Equal(("sub", "yolo11n", "2026.10"), (row.Stream, row.Model, row.ModelVersion));
         Assert.NotNull(row.ReviewItemId);
@@ -104,7 +107,7 @@ public sealed class AnalysisResultsIngestTests : IDisposable
         Apply(Track("confirmed"));
         Apply(Track("ended", end: B.AddSeconds(4)));
 
-        ObjectRow ours = _objects.ByTrack(Camera, $"{Site}:s1:1", B)!;
+        ObjectRow ours = _objects.ByTrack(Camera, $"{Site}:{S1}:1", B)!;
         Assert.Equal(2, _harness.Rows("objects").Count);
         string link = Assert.Single(_harness.Rows("object_links").Values);
         (string a, string b) = string.CompareOrdinal(ours.Id, theirs.Id) < 0 ? (ours.Id, theirs.Id) : (theirs.Id, ours.Id);
@@ -124,7 +127,7 @@ public sealed class AnalysisResultsIngestTests : IDisposable
         Dictionary<string, string> before = _harness.Rows("objects");
         _harness.Time.Advance(TimeSpan.FromMinutes(1));
 
-        ObjectRow ours = _objects.ByTrack(Camera, $"{Site}:s1:1", B)!;
+        ObjectRow ours = _objects.ByTrack(Camera, $"{Site}:{S1}:1", B)!;
         Assert.Equal(1, _objects.LinkSameMoment(ours));
 
         Assert.Equal(before, _harness.Rows("objects"));
@@ -136,11 +139,11 @@ public sealed class AnalysisResultsIngestTests : IDisposable
     {
         Apply(Track("confirmed", box: [1], zones: ["z1"]));
         Apply(Track("updated", box: [2], zones: ["z2"]));
-        Assert.Equal([1, 2], _objects.ByTrack(Camera, $"{Site}:s1:1", B)!.BoxPath);
+        Assert.Equal([1, 2], _objects.ByTrack(Camera, $"{Site}:{S1}:1", B)!.BoxPath);
 
         Apply(Track("ended", end: B.AddSeconds(9), box: [1, 2, 3], zones: ["z2", "z3"]));
 
-        ObjectRow row = _objects.ByTrack(Camera, $"{Site}:s1:1", B)!;
+        ObjectRow row = _objects.ByTrack(Camera, $"{Site}:{S1}:1", B)!;
         Assert.Equal([1, 2, 3], row.BoxPath);
         Assert.Equal([9], row.GroundPointPath);
         Assert.Equal(["z1", "z2", "z3"], row.ZonesEntered);
@@ -183,7 +186,7 @@ public sealed class AnalysisResultsIngestTests : IDisposable
         Apply(Track("updated", box: [2]));
         Assert.Equal(objects, _harness.Rows("objects"));
         Assert.Equal(events, _harness.Rows("events"));
-        Assert.Equal([1, 2], _objects.ByTrack(Camera, $"{Site}:s1:1", B)!.BoxPath);
+        Assert.Equal([1, 2], _objects.ByTrack(Camera, $"{Site}:{S1}:1", B)!.BoxPath);
 
         Apply(Track("ended", end: B.AddSeconds(3), box: [1, 2]));
         objects = _harness.Rows("objects");
@@ -200,16 +203,16 @@ public sealed class AnalysisResultsIngestTests : IDisposable
     [Fact]
     public void An_ai_host_restart_ends_every_open_object_of_an_older_start_id_at_its_last_update()
     {
-        Apply(Track("confirmed", trackId: $"{Site}:s1:1"));
+        Apply(Track("confirmed", trackId: $"{Site}:{S1}:1"));
         DateTimeOffset lastUpdate = _harness.Time.GetUtcNow();
         _harness.Time.Advance(TimeSpan.FromMinutes(2));
 
-        Apply(Track("confirmed", trackId: $"{Site}:s2:1", start: B.AddMinutes(2)));
+        Apply(Track("confirmed", trackId: $"{Site}:{S2}:1", start: B.AddMinutes(2)));
 
-        ObjectRow old = _objects.ByTrack(Camera, $"{Site}:s1:1", B)!;
+        ObjectRow old = _objects.ByTrack(Camera, $"{Site}:{S1}:1", B)!;
         Assert.Equal((lastUpdate, ObjectStore.EndedByEvent), (old.End, old.EndReason));
         ObjectRow fresh = Assert.Single(_objects.OpenDetector());
-        Assert.Equal($"{Site}:s2:1", fresh.TrackId);
+        Assert.Equal($"{Site}:{S2}:1", fresh.TrackId);
         BoxEvent oldEvent = _harness.Events.Find(old.EventId!)!;
         Assert.Equal(lastUpdate, oldEvent.EndUtc);
     }
@@ -217,26 +220,43 @@ public sealed class AnalysisResultsIngestTests : IDisposable
     [Fact]
     public void A_late_result_of_an_older_start_ends_nothing_of_the_newer_start()
     {
-        Apply(Track("confirmed", trackId: $"{Site}:s1:1"));
-        Apply(Track("confirmed", trackId: $"{Site}:s2:1", start: B.AddMinutes(2)));
+        Apply(Track("confirmed", trackId: $"{Site}:{S1}:1"));
+        Apply(Track("confirmed", trackId: $"{Site}:{S2}:1", start: B.AddMinutes(2)));
 
         // s1's process is gone, but a result of it was still on its way.
-        Apply(Track("updated", trackId: $"{Site}:s1:1", box: [7]));
-        Apply(Track("ended", trackId: $"{Site}:s1:3", end: B.AddSeconds(4)));
+        Apply(Track("updated", trackId: $"{Site}:{S1}:1", box: [7]));
+        Apply(Track("ended", trackId: $"{Site}:{S1}:3", end: B.AddSeconds(4)));
 
         ObjectRow open = Assert.Single(_objects.OpenDetector());
-        Assert.Equal($"{Site}:s2:1", open.TrackId);
+        Assert.Equal($"{Site}:{S2}:1", open.TrackId);
         Assert.Null(_harness.Events.Find(open.EventId!)!.EndUtc);
+    }
+
+    [Fact]
+    public void A_malformed_start_id_neither_ends_nor_blocks_a_later_valid_start()
+    {
+        Apply(Track("confirmed", trackId: $"{Site}:{S1}:1"));
+
+        // "zz…" sorts after every global id; taken as the current start, it would end S1's object and block S2.
+        Apply(Track("confirmed", trackId: $"{Site}:zzzz:1"));
+        Apply(Track("confirmed", trackId: $"{Site}:ZZZZ1111111100000000000000000001:2"));
+        _ingest.StartIdSeen("not-a-global-id");
+        Assert.Equal($"{Site}:{S1}:1", Assert.Single(_objects.OpenDetector()).TrackId);
+        Assert.Single(_harness.Logs.Lines, line => line.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
+
+        Apply(Track("confirmed", trackId: $"{Site}:{S2}:1", start: B.AddMinutes(1)));
+
+        Assert.Equal($"{Site}:{S2}:1", Assert.Single(_objects.OpenDetector()).TrackId);
     }
 
     [Fact]
     public void A_late_confirmed_of_an_older_start_creates_nothing()
     {
-        Apply(Track("confirmed", trackId: $"{Site}:s2:1"));
+        Apply(Track("confirmed", trackId: $"{Site}:{S2}:1"));
         Dictionary<string, string> objects = _harness.Rows("objects");
         Dictionary<string, string> events = _harness.Rows("events");
 
-        Apply(Track("confirmed", trackId: $"{Site}:s1:9"));
+        Apply(Track("confirmed", trackId: $"{Site}:{S1}:9"));
 
         Assert.Equal(objects, _harness.Rows("objects"));
         Assert.Equal(events, _harness.Rows("events"));
@@ -245,14 +265,14 @@ public sealed class AnalysisResultsIngestTests : IDisposable
     [Fact]
     public void The_newer_start_s_updates_and_end_still_apply_after_a_late_older_result()
     {
-        Apply(Track("confirmed", trackId: $"{Site}:s2:1", box: [1]));
-        Apply(Track("confirmed", trackId: $"{Site}:s1:9"));
+        Apply(Track("confirmed", trackId: $"{Site}:{S2}:1", box: [1]));
+        Apply(Track("confirmed", trackId: $"{Site}:{S1}:9"));
 
-        Apply(Track("updated", trackId: $"{Site}:s2:1", box: [2]));
-        Assert.Equal([1, 2], _objects.ByTrack(Camera, $"{Site}:s2:1", B)!.BoxPath);
-        Apply(Track("ended", trackId: $"{Site}:s2:1", end: B.AddSeconds(8), box: [1, 2, 3]));
+        Apply(Track("updated", trackId: $"{Site}:{S2}:1", box: [2]));
+        Assert.Equal([1, 2], _objects.ByTrack(Camera, $"{Site}:{S2}:1", B)!.BoxPath);
+        Apply(Track("ended", trackId: $"{Site}:{S2}:1", end: B.AddSeconds(8), box: [1, 2, 3]));
 
-        ObjectRow row = _objects.ByTrack(Camera, $"{Site}:s2:1", B)!;
+        ObjectRow row = _objects.ByTrack(Camera, $"{Site}:{S2}:1", B)!;
         Assert.Equal((B.AddSeconds(8), ObjectStore.EndedByEvent), (row.End, row.EndReason));
         Assert.Equal([1, 2, 3], row.BoxPath);
     }
@@ -261,7 +281,7 @@ public sealed class AnalysisResultsIngestTests : IDisposable
     public void An_unchanged_change_writes_no_best_frame_file()
     {
         Apply(Track("confirmed", jpeg: [0xff, 0xd8, 1]));
-        string file = _frames.PathOf(_objects.ByTrack(Camera, $"{Site}:s1:1", B)!.BestFrameRef!)!;
+        string file = _frames.PathOf(_objects.ByTrack(Camera, $"{Site}:{S1}:1", B)!.BestFrameRef!)!;
         var old = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(file, old);
 
@@ -283,12 +303,12 @@ public sealed class AnalysisResultsIngestTests : IDisposable
 
         for (int n = 1; n <= 5; n++)
         {
-            Apply(Track("confirmed", trackId: $"{Site}:s1:{n}"));
+            Apply(Track("confirmed", trackId: $"{Site}:{S1}:{n}"));
         }
 
         Assert.Single(_harness.Logs.Lines, line => line.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
         _harness.Time.Advance(TimeSpan.FromMinutes(1));
-        Apply(Track("confirmed", trackId: $"{Site}:s1:6"));
+        Apply(Track("confirmed", trackId: $"{Site}:{S1}:6"));
 
         CapturedLogs.Line[] warnings = [.. _harness.Logs.Lines.Where(line => line.Level == Microsoft.Extensions.Logging.LogLevel.Warning)];
         Assert.Equal(2, warnings.Length);
@@ -300,7 +320,7 @@ public sealed class AnalysisResultsIngestTests : IDisposable
     {
         Apply(Track("ended", end: B.AddSeconds(6), box: [1, 2, 3], zones: ["z1"], jpeg: [0xff, 0xd8, 7]));
 
-        ObjectRow row = _objects.ByTrack(Camera, $"{Site}:s1:1", B)!;
+        ObjectRow row = _objects.ByTrack(Camera, $"{Site}:{S1}:1", B)!;
         Assert.Equal((B, (DateTimeOffset?)B.AddSeconds(6), ObjectStore.EndedByEvent), (row.Start, row.End, row.EndReason));
         Assert.Equal([1, 2, 3], row.BoxPath);
         Assert.Equal(["z1"], row.ZonesEntered);
@@ -319,7 +339,7 @@ public sealed class AnalysisResultsIngestTests : IDisposable
 
         Apply(Track("confirmed"));
         Apply(Track("ended", end: B.AddSeconds(4)));
-        Apply(Track("confirmed", trackId: $"{Site}:s2:1"));
+        Apply(Track("confirmed", trackId: $"{Site}:{S2}:1"));
         Motion(true, B);
 
         Dictionary<string, string> after = _harness.Rows("events");
@@ -359,7 +379,7 @@ public sealed class AnalysisResultsIngestTests : IDisposable
     public void Our_object_ids_are_global_ids_and_track_ids_carry_the_site_id()
     {
         Apply(Track("confirmed"));
-        Apply(Track("confirmed", trackId: "another-site:s1:2"));
+        Apply(Track("confirmed", trackId: $"another-site:{S1}:2"));
 
         ObjectRow row = Assert.Single(_objects.OpenDetector());
         Assert.Equal(GlobalIds.Length, row.Id.Length);
@@ -373,11 +393,11 @@ public sealed class AnalysisResultsIngestTests : IDisposable
     public void A_track_seen_away_from_home_is_stored_with_ptz_away()
     {
         Apply(Track("confirmed", ptzAway: true));
-        Apply(Track("confirmed", trackId: $"{Site}:s1:2"));
+        Apply(Track("confirmed", trackId: $"{Site}:{S1}:2"));
 
-        Assert.True(_objects.ByTrack(Camera, $"{Site}:s1:1", B)!.PtzAway);
-        Assert.False(_objects.ByTrack(Camera, $"{Site}:s1:2", B)!.PtzAway);
+        Assert.True(_objects.ByTrack(Camera, $"{Site}:{S1}:1", B)!.PtzAway);
+        Assert.False(_objects.ByTrack(Camera, $"{Site}:{S1}:2", B)!.PtzAway);
         // ptz_away is the table's last column.
-        Assert.EndsWith("|1", _harness.Rows("objects")[_objects.ByTrack(Camera, $"{Site}:s1:1", B)!.Id], StringComparison.Ordinal);
+        Assert.EndsWith("|1", _harness.Rows("objects")[_objects.ByTrack(Camera, $"{Site}:{S1}:1", B)!.Id], StringComparison.Ordinal);
     }
 }

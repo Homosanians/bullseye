@@ -124,7 +124,13 @@ public sealed class AnalysisResultsIngest : IDisposable
     /// <summary>The AI host's start id from its status: a newer one ends the open objects of the older starts.</summary>
     internal void StartIdSeen(string startId)
     {
-        ArgumentException.ThrowIfNullOrEmpty(startId);
+        ArgumentNullException.ThrowIfNull(startId);
+        if (!IsStartId(startId))
+        {
+            MalformedStart("-");
+            return;
+        }
+
         lock (_gate)
         {
             if (IsNewer(startId))
@@ -134,32 +140,54 @@ public sealed class AnalysisResultsIngest : IDisposable
         }
     }
 
-    /// <summary>How often, at most, a result the log could not take is warned of: the others are counted into the next line.</summary>
+    /// <summary>How often, at most, each warning of the ingest is logged: the cases between are counted into the next line.</summary>
     public static readonly TimeSpan NotStoredWarningEvery = TimeSpan.FromMinutes(1);
 
-    private readonly Lock _warning = new();
-    private DateTimeOffset? _warnedAt;
-    private int _notStored;
+    private readonly WarningLimit _notStored = new();
+    private readonly WarningLimit _malformedStart = new();
 
     /// <summary>A result the log could not take: warned of at once, then at most once a minute with how many there were since.</summary>
     private void NotStored(string camera, Exception error)
     {
-        DateTimeOffset now = _time.GetUtcNow();
-        int count;
-        lock (_warning)
+        if (_notStored.Due(_time.GetUtcNow(), out int count))
         {
-            _notStored++;
-            if (_warnedAt is { } at && now - at < NotStoredWarningEvery)
-            {
-                return;
-            }
-
-            count = _notStored;
-            _notStored = 0;
-            _warnedAt = now;
+            ControlLog.AnalysisResultsNotStored(_logger, count, camera, error.GetType().Name);
         }
+    }
 
-        ControlLog.AnalysisResultsNotStored(_logger, count, camera, error.GetType().Name);
+    /// <summary>A start id that is not a global id (D30): never the current start; warned of as <see cref="NotStored"/> is.</summary>
+    private void MalformedStart(string camera)
+    {
+        if (_malformedStart.Due(_time.GetUtcNow(), out int count))
+        {
+            ControlLog.AiStartIdMalformed(_logger, count, camera);
+        }
+    }
+
+    /// <summary>A warning logged at once, then at most once per <see cref="NotStoredWarningEvery"/>, with how many cases there were since.</summary>
+    private sealed class WarningLimit
+    {
+        private readonly Lock _gate = new();
+        private DateTimeOffset? _warnedAt;
+        private int _count;
+
+        public bool Due(DateTimeOffset now, out int count)
+        {
+            lock (_gate)
+            {
+                _count++;
+                if (_warnedAt is { } at && now - at < NotStoredWarningEvery)
+                {
+                    count = 0;
+                    return false;
+                }
+
+                count = _count;
+                _count = 0;
+                _warnedAt = now;
+                return true;
+            }
+        }
     }
 
     private void Reconnected() => _ = CheckStartAsync();
@@ -187,6 +215,10 @@ public sealed class AnalysisResultsIngest : IDisposable
     /// (D30), so an older one is a late result of a process that is gone.
     /// </summary>
     private bool IsNewer(string startId) => _startId is null || string.CompareOrdinal(startId, _startId) > 0;
+
+    /// <summary>Whether <paramref name="startId"/> has a global id's shape: 32 lower-case hex digits (D30).</summary>
+    private static bool IsStartId(string startId) =>
+        startId.Length == GlobalIds.Length && startId.All(c => c is (>= '0' and <= '9') or (>= 'a' and <= 'f'));
 
     private void ApplyMotion(MotionChange change)
     {
@@ -244,6 +276,13 @@ public sealed class AnalysisResultsIngest : IDisposable
         if (camera.Length == 0 || StartIdOf(change.TrackId) is not { } startId || change.Label.Length == 0)
         {
             ControlLog.AnalysisTrackRefused(_logger, camera.Length == 0 ? "-" : camera);
+            return;
+        }
+
+        if (!IsStartId(startId))
+        {
+            // Not a global id: it never becomes the current start, so it can neither end nor block a valid one.
+            MalformedStart(camera);
             return;
         }
 
@@ -378,7 +417,7 @@ public sealed class AnalysisResultsIngest : IDisposable
         foreach (ObjectRow open in _objects.OpenDetector())
         {
             // The current start's own, and any of a start that sorts after it, stay open.
-            if (open.TrackId is { } track && StartIdOf(track) is { } of && string.CompareOrdinal(of, startId) >= 0)
+            if (open.TrackId is { } track && StartIdOf(track) is { } of && IsStartId(of) && string.CompareOrdinal(of, startId) >= 0)
             {
                 continue;
             }

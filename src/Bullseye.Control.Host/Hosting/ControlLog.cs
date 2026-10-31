@@ -815,6 +815,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} results of the AI host could not be stored since the last warning, the latest for {Camera} ({ErrorType}); they are let go")]
     public static partial void AnalysisResultsNotStored(ILogger logger, int count, string camera, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} results of the AI host since the last warning, the latest for {Camera}, named a start id that is not a global id; they are let go")]
+    public static partial void AiStartIdMalformed(ILogger logger, int count, string camera);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "The AI host's start could not be checked after it was reached again ({ErrorType}); the next track's id tells it")]
     public static partial void AiStartNotChecked(ILogger logger, string errorType);
 

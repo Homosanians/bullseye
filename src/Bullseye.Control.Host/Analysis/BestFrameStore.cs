@@ -86,11 +86,11 @@ public sealed partial class BestFrameStore
     }
 
     /// <summary>
-    /// Deletes a camera's day folders before the UTC day of <paramref name="before"/>, whatever refers to them, or all of its folder when
-    /// <paramref name="before"/> is null (the camera has no footage at all): the sweep's way to the files no row refers to any more.
+    /// Deletes a camera's day folders before the UTC day of <paramref name="before"/>, whatever refers to them: the sweep's way to the files
+    /// no row refers to any more. A folder that cannot be listed or deleted is logged and left for the next sweep.
     /// </summary>
     /// <returns>How many files went.</returns>
-    public int DeleteDaysBefore(string cameraId, DateTimeOffset? before)
+    public int DeleteDaysBefore(string cameraId, DateTimeOffset before)
     {
         if (!CameraIds.IsCanonical(cameraId))
         {
@@ -98,29 +98,36 @@ public sealed partial class BestFrameStore
         }
 
         string camera = Path.Combine(Folder, cameraId);
-        string? day = before is { } at ? at.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null;
+        string day = DayOf(before);
         int deleted = 0;
         lock (_gate)
         {
-            if (!Directory.Exists(camera))
+            string[] folders;
+            try
             {
+                folders = Directory.Exists(camera) ? [.. Directory.EnumerateDirectories(camera)] : [];
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                ControlLog.BestFrameNotDeleted(_logger, error.GetType().Name);
                 return 0;
             }
 
-            foreach (string folder in Directory.EnumerateDirectories(camera).ToArray())
+            foreach (string folder in folders)
             {
                 string name = Path.GetFileName(folder);
-                if (!DayShape().IsMatch(name) || (day is not null && string.CompareOrdinal(name, day) >= 0))
+                if (DayShape().IsMatch(name) && string.CompareOrdinal(name, day) < 0)
                 {
-                    continue;
+                    deleted += DeleteFolder(folder);
                 }
-
-                deleted += DeleteFolder(folder);
             }
         }
 
         return deleted;
     }
+
+    /// <summary>The name of the day folder <paramref name="at"/> falls in: its UTC day, as an object's start names its folder.</summary>
+    public static string DayOf(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     /// <summary>The full path of a ref's file; null when the ref is not one this store makes, or its file is gone.</summary>
     public string? PathOf(string reference)
@@ -213,10 +220,10 @@ public sealed partial class BestFrameStore
     /// <summary>Deletes a day folder, keeping the measured size; returns how many files it held.</summary>
     private int DeleteFolder(string folder)
     {
-        int count = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Count();
-        long length = Size(folder);
         try
         {
+            int count = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Count();
+            long length = Size(folder);
             Directory.Delete(folder, recursive: true);
             if (_bytes >= 0)
             {
