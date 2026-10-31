@@ -70,6 +70,16 @@ public class SettingsComparisonTests
         [SettingPaths.TimeZone] = s => s with { TimeZone = TimeZoneInfo.FindSystemTimeZoneById(s.TimeZone.Id == "Asia/Tokyo" ? "UTC" : "Asia/Tokyo") },
         [SettingPaths.TimeClockFormat] = s => s with { TimeClockFormat = ClockFormat.H12 },
         [SettingPaths.TimeDateFormat] = s => s with { TimeDateFormat = DateFormat.Ymd },
+        [SettingPaths.DetectionEnabled] = s => s with { DetectionEnabled = true },
+        [SettingPaths.MotionSource] = s => s with { MotionSource = MotionSource.Both },
+        [SettingPaths.MotionSensitivity] = s => s with { MotionSensitivity = 80 },
+        [SettingPaths.DetectionRateFps] = s => s with { DetectionRateFps = 2 },
+        [SettingPaths.DetectionLabels] = s => s with { DetectionLabels = ["person"] },
+        [SettingPaths.DetectionMinScore] = s => s with { DetectionMinScore = 0.7 },
+        [SettingPaths.DetectionMinBoxHeight] = s => s with { DetectionMinBoxHeight = 8 },
+        [SettingPaths.PtzAwayAlerts] = s => s with { PtzAwayAlerts = true },
+        [SettingPaths.HardwareDecode] = s => s with { HardwareDecode = HardwareDecodeMode.Vaapi },
+        [SettingPaths.DetectionModel] = s => s with { DetectionModel = "dfine-n" },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];

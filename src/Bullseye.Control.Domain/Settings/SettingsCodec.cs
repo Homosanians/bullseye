@@ -100,6 +100,16 @@ public static class SettingsCodec
         new Reference<string>(SettingPaths.TimeZone, layer => layer.TimeZone, (layer, value) => layer with { TimeZone = value }, Kinds.Text, settings => SettingTimeZones.NameOf(settings.TimeZone)),
         new Plain<ClockFormat>(SettingPaths.TimeClockFormat, layer => layer.TimeClockFormat, (layer, value) => layer with { TimeClockFormat = value }, Kinds.ClockFormat, settings => settings.TimeClockFormat),
         new Plain<DateFormat>(SettingPaths.TimeDateFormat, layer => layer.TimeDateFormat, (layer, value) => layer with { TimeDateFormat = value }, Kinds.DateFormat, settings => settings.TimeDateFormat),
+        new Plain<bool>(SettingPaths.DetectionEnabled, layer => layer.DetectionEnabled, (layer, value) => layer with { DetectionEnabled = value }, Kinds.Boolean, settings => settings.DetectionEnabled),
+        new Plain<MotionSource>(SettingPaths.MotionSource, layer => layer.MotionSource, (layer, value) => layer with { MotionSource = value }, Kinds.MotionSource, settings => settings.MotionSource),
+        new Plain<int>(SettingPaths.MotionSensitivity, layer => layer.MotionSensitivity, (layer, value) => layer with { MotionSensitivity = value }, Kinds.Int, settings => settings.MotionSensitivity),
+        new Plain<int>(SettingPaths.DetectionRateFps, layer => layer.DetectionRateFps, (layer, value) => layer with { DetectionRateFps = value }, Kinds.Int, settings => settings.DetectionRateFps),
+        new Reference<IReadOnlyList<string>>(SettingPaths.DetectionLabels, layer => layer.DetectionLabels, (layer, value) => layer with { DetectionLabels = value }, Kinds.Labels, settings => settings.DetectionLabels),
+        new Plain<double>(SettingPaths.DetectionMinScore, layer => layer.DetectionMinScore, (layer, value) => layer with { DetectionMinScore = value }, Kinds.Number, settings => settings.DetectionMinScore),
+        new Plain<double>(SettingPaths.DetectionMinBoxHeight, layer => layer.DetectionMinBoxHeight, (layer, value) => layer with { DetectionMinBoxHeight = value }, Kinds.Number, settings => settings.DetectionMinBoxHeight),
+        new Plain<bool>(SettingPaths.PtzAwayAlerts, layer => layer.PtzAwayAlerts, (layer, value) => layer with { PtzAwayAlerts = value }, Kinds.Boolean, settings => settings.PtzAwayAlerts),
+        new Plain<HardwareDecodeMode>(SettingPaths.HardwareDecode, layer => layer.HardwareDecode, (layer, value) => layer with { HardwareDecode = value }, Kinds.HardwareDecode, settings => settings.HardwareDecode),
+        new Reference<string>(SettingPaths.DetectionModel, layer => layer.DetectionModel, (layer, value) => layer with { DetectionModel = value }, Kinds.Text, settings => settings.DetectionModel),
     ];
 
     private static readonly Dictionary<string, Binding> ByPath = Bindings.ToDictionary(binding => binding.Path, StringComparer.Ordinal);
@@ -510,6 +520,19 @@ public static class SettingsCodec
             value => value.IsIndefinite ? "indefinite" : (long)value.Days);
 
         public static readonly Codec<IReadOnlyList<string>> RuleIds = List(Text);
+
+        /// <summary>Detector labels; which ones a list may hold is the validator's.</summary>
+        public static readonly Codec<IReadOnlyList<string>> Labels = List(Text);
+
+        public static readonly Codec<MotionSource> MotionSource = Names(
+            ("server", Settings.MotionSource.Server),
+            ("camera", Settings.MotionSource.Camera),
+            ("both", Settings.MotionSource.Both));
+
+        public static readonly Codec<HardwareDecodeMode> HardwareDecode = Names(
+            ("auto", HardwareDecodeMode.Auto),
+            ("software", HardwareDecodeMode.Software),
+            ("vaapi", HardwareDecodeMode.Vaapi));
 
         public static readonly Codec<IReadOnlyList<CountedEvent>> CountedEvents = List(new Codec<CountedEvent>(
             ReadCountedEvent,

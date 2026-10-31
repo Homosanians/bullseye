@@ -295,6 +295,32 @@ public enum PtzPad
     Buttons,
 }
 
+/// <summary>What wakes a camera's detector (<c>detection.motion_source</c>, 1d Q5).</summary>
+public enum MotionSource
+{
+    /// <summary>The box looks for motion in the sub stream.</summary>
+    Server,
+
+    /// <summary>The camera's own motion events.</summary>
+    Camera,
+
+    /// <summary>Either of the two.</summary>
+    Both,
+}
+
+/// <summary>How the AI host decodes video (<c>analysis.hw_decode</c>, 1d D4).</summary>
+public enum HardwareDecodeMode
+{
+    /// <summary>VA-API when it works on the box, else software.</summary>
+    Auto,
+
+    /// <summary>Software, one thread per camera.</summary>
+    Software,
+
+    /// <summary>VA-API only.</summary>
+    Vaapi,
+}
+
 /// <summary>
 /// How a click on the picture (click to move) and a tap of a pad button move a PTZ camera (PTZ round 2, as another recorder has them). The joystick and a held
 /// button are always a continuous move in the generic velocity space; these are for moves by an amount, which autotracking will use too. The generic mode

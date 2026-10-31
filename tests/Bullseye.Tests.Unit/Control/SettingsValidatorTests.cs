@@ -73,6 +73,12 @@ public class SettingsValidatorTests
             ],
             Jurisdiction = "eu-gdpr",
             UnknownFaceRetention = UnknownFaceRetention.OfDays(0),
+            MotionSensitivity = SettingLimits.MaxMotionSensitivity,
+            DetectionRateFps = SettingLimits.MinDetectionRateFps,
+            DetectionLabels = [],
+            DetectionMinScore = SettingLimits.MaxDetectionScore,
+            DetectionMinBoxHeight = SettingLimits.MinBoxHeightPercent,
+            DetectionModel = new string('m', SettingLimits.MaxModelNameLength),
         };
 
         Assert.Empty(SettingsValidator.Validate(layer, SettingLayer.Global));

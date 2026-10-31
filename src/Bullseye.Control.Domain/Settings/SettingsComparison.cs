@@ -111,6 +111,18 @@ public static class SettingsComparison
         Live(SettingPaths.TimeClockFormat, before.TimeClockFormat == after.TimeClockFormat);
         Live(SettingPaths.TimeDateFormat, before.TimeDateFormat == after.TimeDateFormat);
 
+        // Detection is the AI host's: no media session reads it.
+        Live(SettingPaths.DetectionEnabled, before.DetectionEnabled == after.DetectionEnabled);
+        Live(SettingPaths.MotionSource, before.MotionSource == after.MotionSource);
+        Live(SettingPaths.MotionSensitivity, before.MotionSensitivity == after.MotionSensitivity);
+        Live(SettingPaths.DetectionRateFps, before.DetectionRateFps == after.DetectionRateFps);
+        Live(SettingPaths.DetectionLabels, SameSet(before.DetectionLabels, after.DetectionLabels));
+        Live(SettingPaths.DetectionMinScore, before.DetectionMinScore == after.DetectionMinScore);
+        Live(SettingPaths.DetectionMinBoxHeight, before.DetectionMinBoxHeight == after.DetectionMinBoxHeight);
+        Live(SettingPaths.PtzAwayAlerts, before.PtzAwayAlerts == after.PtzAwayAlerts);
+        Live(SettingPaths.HardwareDecode, before.HardwareDecode == after.HardwareDecode);
+        Live(SettingPaths.DetectionModel, string.Equals(before.DetectionModel, after.DetectionModel, StringComparison.Ordinal));
+
         // One change per kind switched on or off; a kind no layer names has its default (EventRecordPaths.DefaultOf), so naming it with that value changes nothing.
         foreach (string path in before.EventRecording.Keys.Union(after.EventRecording.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {
