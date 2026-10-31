@@ -65,6 +65,19 @@ p {
   text-decoration: underline;
 }
 
+/*
+ * An empty live region (Status, ErrorAlert, kept mounted so it is announced) takes no room: out
+ * of the flow, it gets no gap of its column either (the "This device" card
+ * ended with 24 px of nothing). Filled, it is in the flow again.
+ */
+:where([role='status'], [role='alert']):empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 /* Text for assistive technology only. */
 .sr-only {
   position: absolute;

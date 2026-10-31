@@ -12,6 +12,7 @@ How the app answers an action. Quiet, where the eye already is, and gone when it
 | A field saved on blur (case notes) | Nothing visible; a failure is said under the field and the typing stays | |
 
 - Every confirmation is also said: a `Status` (polite live region). When the button or the toast shows it, the `Status` gets `className="sr-only"`.
+- **An empty `Status` or `ErrorAlert` takes no room** (a card ended in 24 px of nothing). They stay mounted to be announced; `base.css` takes an empty `[role=status]` or `[role=alert]` out of the flow, so a column gives it no gap. Never reserve space for a message that is not there.
 - A failure is always visible, next to what failed, with what to do ("Try again"), and takes the focus only if the person must act.
 - A destructive action confirms first (`ConfirmAction` / `ConfirmDialog`), never after.
 

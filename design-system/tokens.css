@@ -429,7 +429,8 @@
     --size-control: 44px;
     --size-control-sm: 40px;
     --size-row: 44px;
-    --size-list-row: 44px;
-    --size-list-row-dense: 44px;
+    /* A list of ticks is read as one list: 36 px, the whole row the target. */
+    --size-list-row: 36px;
+    --size-list-row-dense: 36px;
   }
 }

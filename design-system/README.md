@@ -31,7 +31,7 @@ Sleek, dense, quiet: a dark-first NVR interface in the manner of the reference, 
 7. **Feedback where the action was, and quiet.** Saving is shown by the button and the save bar, never by a lingering "Saved." line ([patterns/feedback.md](patterns/feedback.md)).
 8. **Colour carries meaning, always with a word.** Accent for the one primary action, the selection and links; status colours only for status.
 9. **Popups never leave the screen:** `Popover` / `InfoTip` (Floating UI, portal), never `position: absolute` from a button.
-10. **Touch gets 44 px.** On a coarse pointer every control and row grows (the tokens do it); never fix a height in px.
+10. **Touch gets 44 px.** On a coarse pointer every control and row grows (the tokens do it; list rows of ticks to 36 px); never fix a height in px. A control never shrinks below its height in a short column.
 11. **Motion is short and optional.** Every animation has a reduced-motion form; hover feedback scales, never pulses.
 12. **Both themes, AA contrast.** Text 4.5:1, control edges and dots 3:1; check light and dark.
 13. **Owner rulings win.** A dated "(owner, …)" rule in a pattern file overrides anything general here.
