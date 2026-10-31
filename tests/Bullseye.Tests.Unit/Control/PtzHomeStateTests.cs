@@ -31,6 +31,39 @@ public class PtzHomeStateTests
     }
 
     [Fact]
+    public void A_held_move_is_moving_until_its_stop_and_then_for_the_settle_time()
+    {
+        var state = new PtzHomeState(reportsPosition: true);
+
+        // A joystick held for ten seconds: the actor refreshes it about every 2.5 s, each with the camera's 5 s timeout.
+        for (double at = 0; at < 10; at += 2.5)
+        {
+            state.MoveHeld(Start.AddSeconds(at), TimeSpan.FromSeconds(5));
+        }
+
+        for (double at = 0; at < 10; at += 0.25)
+        {
+            Assert.True(state.At(Start.AddSeconds(at)).Moving, $"moving at {at} s");
+        }
+
+        state.MoveEnded(Start.AddSeconds(10));
+        Assert.True(state.At(Start.AddSeconds(11.9)).Moving);
+        Assert.False(state.At(Start.AddSeconds(12)).Moving);
+        Assert.Equal(Start.AddSeconds(12), state.SettlesAt);
+    }
+
+    [Fact]
+    public void A_held_move_with_no_stop_ends_when_the_cameras_timeout_runs_out()
+    {
+        var state = new PtzHomeState(reportsPosition: true);
+
+        state.MoveHeld(Start, TimeSpan.FromSeconds(5));
+
+        Assert.True(state.At(Start.AddSeconds(6.9)).Moving);
+        Assert.Equal((false, false), state.At(Start.AddSeconds(7)));
+    }
+
+    [Fact]
     public void A_go_home_with_a_matching_read_back_makes_it_home()
     {
         var state = new PtzHomeState(reportsPosition: true);

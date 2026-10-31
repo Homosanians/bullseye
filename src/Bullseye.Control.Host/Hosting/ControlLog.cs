@@ -821,4 +821,7 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Error, Message = "A pass of the PTZ home state failed ({ErrorType}); it runs again with the next change or poll")]
     public static partial void PtzHomePassFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A PTZ command to {Camera} could not be noted for the AI host ({ErrorType}); the command went, and this is logged once a minute at most")]
+    public static partial void PtzHomeReportFailed(ILogger logger, string camera, string errorType);
 }

@@ -21,6 +21,22 @@ public sealed class PtzHomeTrackerTests
         public PtzCommandFact Move(string camera) => new(camera, PtzCommandKind.Move, PtzOperation.Move, PtzHolder.Session("alice"), Host.Time.GetUtcNow());
 
         public PtzCommandFact Home(string camera, bool matches) => new(camera, PtzCommandKind.HomeReached, PtzOperation.GoHome, PtzHolder.Session("alice"), Host.Time.GetUtcNow(), matches);
+
+        public PtzCommandFact Held(string camera) => new(camera, PtzCommandKind.Move, PtzOperation.Move, PtzHolder.Session("alice"), Host.Time.GetUtcNow(), Holds: TimeSpan.FromSeconds(5));
+
+        public PtzCommandFact Stop(string camera) => new(camera, PtzCommandKind.Stop, PtzOperation.Stop, PtzHolder.Session("alice"), Host.Time.GetUtcNow());
+
+        /// <summary>A second tracker on the same stores, with its own AI host in memory and the poll's reads from <paramref name="read"/>; a test drives its passes.</summary>
+        public PtzHomeTracker Own(FakeAiHost ai, Func<string, CancellationToken, Task<bool?>> read) => new(
+            Host.Services.GetRequiredService<PtzService>(),
+            Host.Services.GetRequiredService<PtzStore>(),
+            Host.Services.GetRequiredService<PtzLeases>(),
+            Host.Services.GetRequiredService<CameraStore>(),
+            Host.Services.GetRequiredService<SettingsStore>(),
+            ai,
+            Host.Time,
+            Host.Logs.CreateLogger("test"),
+            read);
     }
 
     private static async Task<Rig> RigAsync()
@@ -89,22 +105,124 @@ public sealed class PtzHomeTrackerTests
     }
 
     [Fact]
-    public async Task An_ai_host_that_is_not_dialled_is_not_asked_again_until_it_connects()
+    public async Task An_ai_host_that_does_not_answer_is_asked_again_on_the_next_pass_but_never_in_a_loop()
     {
         await using Rig rig = await RigAsync();
         AddPtzCamera(rig, "gate", detection: true, Reporting);
         rig.Ai.PtzUnavailable = true;
 
         rig.Tracker.Record(rig.Move("gate"));
-        await ClockRig.UntilAsync(() => rig.Ai.PtzAttempts == 1);
-        await rig.Tracker.RunOnceAsync(CancellationToken.None);
-        await rig.Tracker.RunOnceAsync(CancellationToken.None);
-        Assert.Equal(1, rig.Ai.PtzAttempts);
+        await ClockRig.UntilAsync(() => rig.Ai.PtzAttempts >= 1);
+
+        // A wake already pending may be one more pass (one more try); after that nothing wakes the loop, and it does not try again by itself.
+        await Task.Delay(200);
+        int attempts = rig.Ai.PtzAttempts;
+        await Task.Delay(300);
+        Assert.Equal(attempts, rig.Ai.PtzAttempts);
+        Assert.InRange(attempts, 1, 2);
         Assert.DoesNotContain(rig.Host.Logs.Lines, line => line.Level >= LogLevel.Warning && line.Message.Contains("PTZ", StringComparison.Ordinal));
 
+        // A call that timed out on a live link raises no reconnection: the next pass tries once more.
         rig.Ai.PtzUnavailable = false;
-        rig.Ai.RaiseConnected();
-        await ClockRig.UntilAsync(() => rig.Ai.PtzStates.Contains(("gate", false, true)));
+        await rig.Tracker.RunOnceAsync(CancellationToken.None);
+        Assert.Equal([("gate", false, true)], rig.Ai.PtzStates);
+    }
+
+    [Fact]
+    public async Task A_held_joystick_move_is_one_move_to_the_ai_host_until_its_stop()
+    {
+        await using Rig rig = await RigAsync();
+        AddPtzCamera(rig, "gate", detection: true, Reporting);
+
+        // Held for ten seconds, refreshed every 2.5 s: longer than the settle time, shorter than the camera's timeout.
+        for (int refresh = 0; refresh < 4; refresh++)
+        {
+            // Each refresh is passed on before the clock moves, so that no refresh can hide a state between two.
+            rig.Tracker.Record(rig.Held("gate"));
+            await rig.Tracker.RunOnceAsync(CancellationToken.None);
+            rig.Host.Time.Advance(TimeSpan.FromSeconds(2.5));
+            await rig.Tracker.RunOnceAsync(CancellationToken.None);
+        }
+
+        rig.Tracker.Record(rig.Stop("gate"));
+        await rig.Tracker.RunOnceAsync(CancellationToken.None);
+        rig.Host.Time.Advance(PtzHomeState.SettleAfter);
+        await ClockRig.UntilAsync(() => rig.Ai.PtzStates.Count >= 2);
+        await rig.Tracker.RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal([("gate", false, true), ("gate", false, false)], rig.Ai.PtzStates);
+    }
+
+    [Fact]
+    public async Task A_held_move_with_no_stop_ends_when_the_cameras_timeout_runs_out()
+    {
+        await using Rig rig = await RigAsync();
+        AddPtzCamera(rig, "gate", detection: true, Reporting);
+
+        rig.Tracker.Record(rig.Held("gate"));
+        await ClockRig.UntilAsync(() => rig.Ai.PtzStates.Count == 1);
+        rig.Host.Time.Advance(TimeSpan.FromSeconds(5));
+        await rig.Tracker.RunOnceAsync(CancellationToken.None);
+        Assert.Equal([("gate", false, true)], rig.Ai.PtzStates);
+
+        rig.Host.Time.Advance(PtzHomeState.SettleAfter);
+        await ClockRig.UntilAsync(() => rig.Ai.PtzStates.Count == 2);
+        Assert.Equal(("gate", false, false), rig.Ai.PtzStates[1]);
+    }
+
+    [Fact]
+    public async Task A_read_that_hangs_on_one_camera_does_not_hold_back_another_cameras_move()
+    {
+        await using Rig rig = await RigAsync();
+        AddPtzCamera(rig, "gate", detection: true, Reporting);
+        AddPtzCamera(rig, "yard", detection: true, Reporting);
+        var ai = new FakeAiHost();
+        var hung = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using PtzHomeTracker tracker = rig.Own(ai, (camera, _) => camera == "gate" ? hung.Task : Task.FromResult<bool?>(true));
+
+        // The first pass starts the poll: the gate's read never answers.
+        await tracker.RunOnceAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+        tracker.Record(rig.Move("yard"));
+        await tracker.RunOnceAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Contains(("yard", false, true), ai.PtzStates);
+        hung.SetResult(null);
+    }
+
+    [Fact]
+    public async Task A_camera_whose_detection_is_switched_on_is_read_at_once_not_at_the_next_poll()
+    {
+        await using Rig rig = await RigAsync();
+        AddPtzCamera(rig, "gate", detection: false, Reporting);
+        var ai = new FakeAiHost();
+        int reads = 0;
+        using PtzHomeTracker tracker = rig.Own(ai, (_, _) =>
+        {
+            Interlocked.Increment(ref reads);
+            return Task.FromResult<bool?>(true);
+        });
+        await tracker.RunOnceAsync(CancellationToken.None);
+        Assert.Equal(0, Volatile.Read(ref reads));
+
+        rig.Host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { DetectionEnabled = true });
+        await tracker.RunOnceAsync(CancellationToken.None);
+
+        await ClockRig.UntilAsync(() => Volatile.Read(ref reads) == 1);
+        await ClockRig.UntilAsync(() => ai.PtzStates.Contains(("gate", true, false)));
+    }
+
+    [Fact]
+    public async Task A_deleted_camera_is_forgotten()
+    {
+        await using Rig rig = await RigAsync();
+        AddPtzCamera(rig, "gate", detection: true, Reporting);
+        rig.Tracker.Record(rig.Move("gate"));
+        await ClockRig.UntilAsync(() => rig.Ai.PtzStates.Count == 1);
+
+        rig.Host.Services.GetRequiredService<CameraStore>().Delete("gate");
+        await rig.Tracker.RunOnceAsync(CancellationToken.None);
+
+        Assert.Null(rig.Tracker.LastMove("gate"));
     }
 
     [Fact]

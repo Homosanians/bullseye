@@ -11,8 +11,8 @@ namespace Bullseye.Control.Host.Analysis;
 /// Tells the AI host whether each PTZ camera is at its home preset and whether it moves (1d D26, Q20), so that it pauses the camera's zones while it is
 /// away and keeps detecting. The facts are the commands the box sends (<see cref="PtzService.CommandSent"/>) and, for cameras that report where they point, a
 /// read every <see cref="PollEvery"/> that catches moves made by others (the camera's own app, its patrol). Only PTZ cameras with detection on matter to the AI
-/// host: only theirs are sent and only they are read. A change goes once; an AI host that is not dialled now is not asked again until it connects, when every
-/// state goes again.
+/// host: only theirs are sent and only they are read. A change goes once; a send that fails is tried once more on the next pass, and every state goes again
+/// when the AI host connects.
 /// </summary>
 public sealed class PtzHomeTracker : BackgroundService
 {
@@ -27,17 +27,34 @@ public sealed class PtzHomeTracker : BackgroundService
     private readonly IAiHost _ai;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
+    private readonly Func<string, CancellationToken, Task<bool?>> _readAtHome;
 
     private readonly Lock _gate = new();
     private readonly Dictionary<string, PtzHomeState> _states = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PtzCommandFact> _lastMoves = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (bool AtHome, bool Moving)> _sent = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _reading = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _wake = new(0, 1);
     private readonly SemaphoreSlim _pass = new(1, 1);
     private DateTimeOffset _nextPoll = DateTimeOffset.MinValue;
 
-    public PtzHomeTracker(PtzService ptz, PtzStore store, PtzLeases leases, CameraStore cameras, SettingsStore settings, IAiHost ai, TimeProvider time, ILogger logger)
+    /// <summary>The PTZ cameras with detection on, as last read; null when a change may have made it stale. Read from the stores only when needed, not per move.</summary>
+    private HashSet<string>? _relevant;
+    private HashSet<string> _relevantBefore = new(StringComparer.Ordinal);
+
+    /// <param name="readAtHome">Where a poll's read comes from; <see cref="PtzService.ReadAtHomeAsync"/> unless a test holds a read back.</param>
+    public PtzHomeTracker(
+        PtzService ptz,
+        PtzStore store,
+        PtzLeases leases,
+        CameraStore cameras,
+        SettingsStore settings,
+        IAiHost ai,
+        TimeProvider time,
+        ILogger logger,
+        Func<string, CancellationToken, Task<bool?>>? readAtHome = null)
     {
+        _readAtHome = readAtHome ?? ptz.ReadAtHomeAsync;
         _ptz = ptz;
         _store = store;
         _leases = leases;
@@ -49,33 +66,55 @@ public sealed class PtzHomeTracker : BackgroundService
         _ptz.CommandSent += Record;
         _ai.Connected += Reconnected;
 
-        // A camera whose detection is switched on while the link is up gets its state on this wake, with no reconnection.
-        _settings.Changed += Wake;
+        // A camera whose detection is switched on while the link is up gets its state on this wake, with no reconnection; one deleted is forgotten.
+        _settings.Changed += Restudy;
+        _cameras.Changed += Restudy;
     }
 
     /// <summary>
-    /// A fact from the box's own PTZ commands. Called on the sending thread: a move only notes the fact and wakes the loop, with no read of the store, since a
-    /// joystick send waits for it (Task 89). A go-home is rare and reads whether the camera reports its position, which its read-back depends on.
+    /// A fact from the box's own PTZ commands. Called on the sending thread: a move only notes the fact, with no read of the store, since a joystick send
+    /// waits for it (Task 89), and wakes the loop only when the AI host has yet to hear the camera's state. A go-home is rare and reads whether the camera
+    /// reports its position, which its read-back depends on.
     /// </summary>
     public void Record(PtzCommandFact fact)
     {
         ArgumentNullException.ThrowIfNull(fact);
-        bool? reports = fact.Kind == PtzCommandKind.Move ? null : _store.Capabilities(fact.CameraId)?.CanReportPosition == true;
+        bool? reports = fact.Kind == PtzCommandKind.HomeReached ? _store.Capabilities(fact.CameraId)?.CanReportPosition == true : null;
+        bool wake;
         lock (_gate)
         {
             PtzHomeState state = StateOf(fact.CameraId, reports);
-            if (fact.Kind == PtzCommandKind.Move)
+            switch (fact.Kind)
             {
-                state.MoveSent(fact.At);
-                _lastMoves[fact.CameraId] = fact;
+                case PtzCommandKind.Move when fact.Holds is { } holds:
+                    state.MoveHeld(fact.At, holds);
+                    _lastMoves[fact.CameraId] = fact;
+                    break;
+                case PtzCommandKind.Move:
+                    state.MoveSent(fact.At);
+                    _lastMoves[fact.CameraId] = fact;
+                    break;
+                case PtzCommandKind.Stop:
+                    state.MoveEnded(fact.At);
+                    break;
+                default:
+                    state.HomeReached(fact.At, fact.HomeMatches);
+
+                    // A home set or gone to may follow a self-test that changed what the camera is: the next pass reads the stores afresh.
+                    _relevant = null;
+                    break;
             }
-            else
-            {
-                state.HomeReached(fact.At, fact.HomeMatches);
-            }
+
+            // A stop or a move that ends by itself moves the end of the settle the loop waits for; a joystick refresh matters only when it changes what was sent.
+            bool matters = _relevant is not { } relevant || relevant.Contains(fact.CameraId);
+            bool refresh = fact.Kind == PtzCommandKind.Move && fact.Holds is not null;
+            wake = matters && (!refresh || !_sent.TryGetValue(fact.CameraId, out (bool, bool) sent) || sent != state.At(fact.At));
         }
 
-        Wake();
+        if (wake)
+        {
+            Wake();
+        }
     }
 
     /// <summary>The last move the box sent a camera, with its origin (block 1k tells its own moves by it); null before any.</summary>
@@ -88,8 +127,8 @@ public sealed class PtzHomeTracker : BackgroundService
     }
 
     /// <summary>
-    /// The cameras the next poll reads: PTZ with detection on, reporting where they point, with a home to compare with, and neither moving nor held by
-    /// anyone (a read in the middle of an operator's moves would only compete with them).
+    /// The cameras the next poll reads: PTZ with detection on, reporting where they point, with a home to compare with, not being read already, and neither
+    /// moving nor held by anyone (a read in the middle of an operator's moves would only compete with them).
     /// </summary>
     public IReadOnlyList<string> PollTargets()
     {
@@ -104,7 +143,7 @@ public sealed class PtzHomeTracker : BackgroundService
 
             lock (_gate)
             {
-                if (_states.TryGetValue(camera, out PtzHomeState? state) && state.At(now).Moving)
+                if (_reading.Contains(camera) || (_states.TryGetValue(camera, out PtzHomeState? state) && state.At(now).Moving))
                 {
                     continue;
                 }
@@ -116,18 +155,16 @@ public sealed class PtzHomeTracker : BackgroundService
         return targets;
     }
 
-    /// <summary>One pass: the poll when it is due, then every change since the last pass to the AI host. The loop runs it on each wake; a test calls it.</summary>
+    /// <summary>
+    /// One pass: the poll's reads when it is due, each started on its own (a camera that does not answer holds back no other), then every change since the last
+    /// pass to the AI host. The loop runs it on each wake; a test calls it.
+    /// </summary>
     public async Task RunOnceAsync(CancellationToken cancellationToken)
     {
+        StartDuePolls(cancellationToken);
         await _pass.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (_time.GetUtcNow() >= _nextPoll)
-            {
-                _nextPoll = _time.GetUtcNow() + PollEvery;
-                await PollAsync(cancellationToken).ConfigureAwait(false);
-            }
-
             await SendChangesAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -152,11 +189,12 @@ public sealed class PtzHomeTracker : BackgroundService
             }
 
             // A pass that failed waits for the next poll or change, never runs again at once.
-            TimeSpan wait = (failed ? _nextPoll : NextDue()) - _time.GetUtcNow();
+            TimeSpan wait = (failed ? NextPoll() : NextDue()) - _time.GetUtcNow();
             if (failed && wait <= TimeSpan.Zero)
             {
                 wait = PollEvery;
             }
+
             if (wait <= TimeSpan.Zero)
             {
                 continue;
@@ -179,44 +217,96 @@ public sealed class PtzHomeTracker : BackgroundService
     {
         _ptz.CommandSent -= Record;
         _ai.Connected -= Reconnected;
-        _settings.Changed -= Wake;
+        _settings.Changed -= Restudy;
+        _cameras.Changed -= Restudy;
         _wake.Dispose();
         _pass.Dispose();
         base.Dispose();
     }
 
-    private async Task PollAsync(CancellationToken cancellationToken)
+    private void StartDuePolls(CancellationToken cancellationToken)
     {
-        foreach (string camera in PollTargets())
+        DateTimeOffset now = _time.GetUtcNow();
+        bool due;
+        lock (_gate)
         {
-            bool? atHome;
-            try
+            due = now >= _nextPoll;
+        }
+
+        // Each poll also reads the stores afresh: a camera tested since now reports its position. A camera that has just come to matter is read at once.
+        if (due)
+        {
+            Invalidate();
+        }
+
+        _ = Relevant();
+        lock (_gate)
+        {
+            if (now < _nextPoll)
             {
-                atHome = await _ptz.ReadAtHomeAsync(camera, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception error) when (error is not OperationCanceledException)
-            {
-                // One camera's read never stops the others, and nothing is logged per poll: it is read again on the next one.
-                atHome = null;
+                return;
             }
 
-            if (atHome is not { } matches)
+            _nextPoll = now + PollEvery;
+        }
+
+        foreach (string camera in PollTargets())
+        {
+            lock (_gate)
+            {
+                if (!_reading.Add(camera))
+                {
+                    continue;
+                }
+            }
+
+            _ = ReadAsync(camera, cancellationToken);
+        }
+    }
+
+    /// <summary>One camera's read, on its own: its result is noted under the lock and wakes the loop. Never throws, and logs nothing per poll.</summary>
+    private async Task ReadAsync(string camera, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (await _readAtHome(camera, cancellationToken).ConfigureAwait(false) is not { } matches)
             {
                 // Can't tell is not away: the state stays as it was.
-                continue;
+                return;
             }
 
             bool reports = _store.Capabilities(camera)?.CanReportPosition == true;
+            bool changed;
             lock (_gate)
             {
-                StateOf(camera, reports).PositionRead(_time.GetUtcNow(), matches);
+                PtzHomeState state = StateOf(camera, reports);
+                (bool, bool) before = state.At(_time.GetUtcNow());
+                bool wasKnown = state.Known;
+                state.PositionRead(_time.GetUtcNow(), matches);
+                changed = !wasKnown || before != state.At(_time.GetUtcNow());
+            }
+
+            if (changed)
+            {
+                Wake();
+            }
+        }
+        catch (Exception)
+        {
+            // A camera that does not answer, or the box shutting down: it is read again on the next poll.
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _reading.Remove(camera);
             }
         }
     }
 
     private async Task SendChangesAsync(CancellationToken cancellationToken)
     {
-        HashSet<string> relevant = [.. Relevant()];
+        HashSet<string> relevant = Relevant();
         DateTimeOffset now = _time.GetUtcNow();
         var due = new List<(string Camera, (bool AtHome, bool Moving) State, bool? WasHome)>();
         lock (_gate)
@@ -240,48 +330,116 @@ public sealed class PtzHomeTracker : BackgroundService
                 {
                     due.Add((camera, current, known ? last.AtHome : null));
 
-                    // Noted as sent before it goes: a send that fails is not tried again in a loop, but with the next change or reconnection.
+                    // Noted as sent before it goes, so that a fact that changes nothing meanwhile does not wake the loop for it.
                     _sent[camera] = current;
                 }
             }
         }
 
-        foreach ((string camera, (bool atHome, bool moving), bool? wasHome) in due)
+        foreach ((string camera, (bool AtHome, bool Moving) state, bool? wasHome) in due)
         {
             try
             {
-                await _ai.SetPtzStateAsync(camera, atHome, moving, cancellationToken).ConfigureAwait(false);
-                if (wasHome is { } before && before != atHome)
+                await _ai.SetPtzStateAsync(camera, state.AtHome, state.Moving, cancellationToken).ConfigureAwait(false);
+                if (wasHome is { } before && before != state.AtHome)
                 {
-                    ControlLog.PtzHomeChanged(_logger, camera, atHome ? "home" : "away");
+                    ControlLog.PtzHomeChanged(_logger, camera, state.AtHome ? "home" : "away");
                 }
             }
             catch (AiHostUnavailableException)
             {
-                // Normal while no camera uses the detector or the AI host is down: the reconnection sends every state again.
+                // Normal while no camera uses the detector, the AI host is down, or a call timed out on a live link. No log: it is tried once more
+                // on the next pass (a change, a poll, a move ending), never in a loop, and a reconnection sends every state again.
+                Unsent(camera, state);
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
                 ControlLog.PtzHomeSendFailed(_logger, camera, error.GetType().Name);
+                Unsent(camera, state);
             }
         }
     }
 
-    /// <summary>The PTZ cameras with detection on: what the AI host treats as PTZ is what the pusher sends it (a capability that says the camera moves).</summary>
-    private List<string> Relevant()
+    private void Unsent(string camera, (bool AtHome, bool Moving) tried)
     {
+        lock (_gate)
+        {
+            if (_sent.TryGetValue(camera, out (bool, bool) noted) && noted == tried)
+            {
+                _sent.Remove(camera);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The PTZ cameras with detection on: what the AI host treats as PTZ is what the pusher sends it (a capability that says the camera moves). Read afresh
+    /// after a change of settings or cameras and at each poll; a camera deleted since is forgotten then, and one that has just come to matter is polled at once.
+    /// </summary>
+    private HashSet<string> Relevant()
+    {
+        lock (_gate)
+        {
+            if (_relevant is { } cached)
+            {
+                return cached;
+            }
+        }
+
         StoredSettings stored = _settings.Snapshot();
-        return [.. _cameras.List()
-            .Where(camera => _store.Capabilities(camera.Id)?.CanMove == true && stored.Resolve(camera.Id).Settings.DetectionEnabled)
-            .Select(camera => camera.Id)];
+        IReadOnlyList<CameraRecord> all = _cameras.List();
+        HashSet<string> relevant = new(
+            all.Where(camera => _store.Capabilities(camera.Id)?.CanMove == true && stored.Resolve(camera.Id).Settings.DetectionEnabled).Select(camera => camera.Id),
+            StringComparer.Ordinal);
+        var present = new HashSet<string>(all.Select(camera => camera.Id), StringComparer.Ordinal);
+        lock (_gate)
+        {
+            foreach (string gone in _states.Keys.Where(camera => !present.Contains(camera)).ToList())
+            {
+                _states.Remove(gone);
+                _lastMoves.Remove(gone);
+                _sent.Remove(gone);
+            }
+
+            if (relevant.Any(camera => !_relevantBefore.Contains(camera)))
+            {
+                _nextPoll = DateTimeOffset.MinValue;
+            }
+
+            _relevantBefore = relevant;
+            _relevant = relevant;
+        }
+
+        return relevant;
+    }
+
+    private void Invalidate()
+    {
+        lock (_gate)
+        {
+            _relevant = null;
+        }
+    }
+
+    private void Restudy()
+    {
+        Invalidate();
+        Wake();
+    }
+
+    private DateTimeOffset NextPoll()
+    {
+        lock (_gate)
+        {
+            return _nextPoll;
+        }
     }
 
     /// <summary>The next poll, or sooner the end of a move the AI host was told of: "no longer moving" has no command of its own.</summary>
     private DateTimeOffset NextDue()
     {
-        DateTimeOffset next = _nextPoll;
         lock (_gate)
         {
+            DateTimeOffset next = _nextPoll;
             foreach ((string camera, (bool _, bool moving)) in _sent)
             {
                 if (moving && _states.TryGetValue(camera, out PtzHomeState? state) && state.SettlesAt is { } settles && settles < next)
@@ -289,9 +447,9 @@ public sealed class PtzHomeTracker : BackgroundService
                     next = settles;
                 }
             }
-        }
 
-        return next;
+            return next;
+        }
     }
 
     /// <summary>The camera's state, made on its first fact. <paramref name="reportsPosition"/>, when read, updates it: a camera tested after its first move.</summary>

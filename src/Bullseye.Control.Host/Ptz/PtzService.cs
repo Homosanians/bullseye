@@ -1140,18 +1140,26 @@ public sealed partial class PtzService(
     /// </summary>
     public event Action<PtzCommandFact>? CommandSent;
 
-    private void Report(string cameraId, PtzCommandKind kind, PtzOperation operation, bool homeMatches = false)
+    private void Report(string cameraId, PtzCommandKind kind, PtzOperation operation, bool homeMatches = false, TimeSpan? holds = null)
     {
         try
         {
-            CommandSent?.Invoke(new PtzCommandFact(cameraId, kind, operation, leases.Current(cameraId)?.Holder, time.GetUtcNow(), homeMatches));
+            CommandSent?.Invoke(new PtzCommandFact(cameraId, kind, operation, leases.Current(cameraId)?.Holder, time.GetUtcNow(), homeMatches, holds));
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
-            // What the AI host is told never stops a camera command; a later fact or poll sets it right.
-            ControlLog.PtzHomePassFailed(_logger, error.GetType().Name);
+            // What the AI host is told never stops a camera command; a later fact or poll sets it right. Once a minute at most: a joystick refreshes every 2 s.
+            long now = time.GetTimestamp();
+            long last = Interlocked.Read(ref _reportWarned);
+            if ((last == 0 || time.GetElapsedTime(last, now) >= ReportWarnEvery) && Interlocked.CompareExchange(ref _reportWarned, now, last) == last)
+            {
+                ControlLog.PtzHomeReportFailed(_logger, cameraId, error.GetType().Name);
+            }
         }
     }
+
+    private static readonly TimeSpan ReportWarnEvery = TimeSpan.FromMinutes(1);
+    private long _reportWarned;
 
     /// <summary>
     /// The home a read is compared with (1b PTZ rules): the camera's own, where it works and its position was read when it was set, or else the one Bullseye
@@ -1228,7 +1236,7 @@ public sealed partial class PtzService(
             // The one door every command goes through to the camera: each move is reported from here (1d D26), whoever sent it.
             IPtz? session = await sessions.GetAsync(camera.Id, target, cancellationToken).ConfigureAwait(false);
             string cameraId = camera.Id;
-            return session is null ? null : new ReportingPtz(session, () => Report(cameraId, PtzCommandKind.Move, operation));
+            return session is null ? null : new ReportingPtz(session, (kind, holds) => Report(cameraId, kind, operation, holds: holds));
         }
         catch (Exception error) when (error is OnvifException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {

@@ -11,6 +11,9 @@ public enum PtzCommandKind
 
     /// <summary>A go-home (or a new home set where the camera points) that the camera took, with what its read-back came to.</summary>
     HomeReached,
+
+    /// <summary>The box sent the camera a stop.</summary>
+    Stop,
 }
 
 /// <summary>
@@ -18,7 +21,8 @@ public enum PtzCommandKind
 /// lease holder (an operator's session, the idle return home, a rule) and what was asked for. Server-driven autotrack (block 1k) will mark its own moves by them.
 /// </summary>
 /// <param name="HomeMatches">For <see cref="PtzCommandKind.HomeReached"/>: false only when a read-back saw the camera somewhere other than its home.</param>
-public sealed record PtzCommandFact(string CameraId, PtzCommandKind Kind, PtzOperation Operation, PtzHolder? Holder, DateTimeOffset At, bool HomeMatches = false);
+/// <param name="Holds">For a continuous <see cref="PtzCommandKind.Move"/>: how long the camera keeps moving on it unless stopped (its own timeout); null for a move that ends by itself.</param>
+public sealed record PtzCommandFact(string CameraId, PtzCommandKind Kind, PtzOperation Operation, PtzHolder? Holder, DateTimeOffset At, bool HomeMatches = false, TimeSpan? Holds = null);
 
 /// <summary>Which of a camera's PTZ commands move it. Every method of <see cref="IPtz"/> is in exactly one set; a test fails for one that is in neither.</summary>
 public static class PtzCommandKinds
@@ -33,10 +37,15 @@ public static class PtzCommandKinds
         nameof(IPtz.GotoHomeAsync),
     };
 
-    /// <summary>A stop, reads, and writes to the camera's preset list and home, which leave it where it points.</summary>
-    public static IReadOnlySet<string> NotMoves { get; } = new HashSet<string>(StringComparer.Ordinal)
+    /// <summary>A stop ends a move (a continuous move of all zeros is one too): the settle starts from it.</summary>
+    public static IReadOnlySet<string> Stops { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         nameof(IPtz.StopAsync),
+    };
+
+    /// <summary>Reads, and writes to the camera's preset list and home, which leave it where it points.</summary>
+    public static IReadOnlySet<string> NotMoves { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
         nameof(IPtz.GetStatusAsync),
         nameof(IPtz.GetPresetsAsync),
         nameof(IPtz.SetPresetAsync),
@@ -48,8 +57,9 @@ public static class PtzCommandKinds
 /// <summary>
 /// The camera's session as <see cref="PtzService"/> hands it out: each moving command is reported before it goes, whoever sends it (the actor's joystick moves,
 /// click-to-move, presets, home, calibration, the self-test). Before, because a send that times out may still have moved the camera, and away is the safe side.
+/// A continuous move carries the camera's own timeout, so that a held joystick reads as one move; each stop is reported too, since it ends one.
 /// </summary>
-internal sealed class ReportingPtz(IPtz inner, Action moved) : IPtz
+internal sealed class ReportingPtz(IPtz inner, Action<PtzCommandKind, TimeSpan?> report) : IPtz
 {
     public PtzNode Node => inner.Node;
 
@@ -57,23 +67,31 @@ internal sealed class ReportingPtz(IPtz inner, Action moved) : IPtz
     {
         if (pan != 0 || tilt != 0 || zoom != 0)
         {
-            moved();
+            report(PtzCommandKind.Move, PtzMessages.CameraTimeout(timeout));
+        }
+        else
+        {
+            report(PtzCommandKind.Stop, null);
         }
 
         return inner.ContinuousMoveAsync(pan, tilt, zoom, timeout, cancellationToken);
     }
 
-    public Task StopAsync(bool panTilt, bool zoom, CancellationToken cancellationToken) => inner.StopAsync(panTilt, zoom, cancellationToken);
+    public Task StopAsync(bool panTilt, bool zoom, CancellationToken cancellationToken)
+    {
+        report(PtzCommandKind.Stop, null);
+        return inner.StopAsync(panTilt, zoom, cancellationToken);
+    }
 
     public Task RelativeMoveAsync(PtzRelativeMove move, CancellationToken cancellationToken)
     {
-        moved();
+        report(PtzCommandKind.Move, null);
         return inner.RelativeMoveAsync(move, cancellationToken);
     }
 
     public Task AbsoluteMoveAsync(PtzPosition position, CancellationToken cancellationToken)
     {
-        moved();
+        report(PtzCommandKind.Move, null);
         return inner.AbsoluteMoveAsync(position, cancellationToken);
     }
 
@@ -83,7 +101,7 @@ internal sealed class ReportingPtz(IPtz inner, Action moved) : IPtz
 
     public Task GotoPresetAsync(string token, CancellationToken cancellationToken)
     {
-        moved();
+        report(PtzCommandKind.Move, null);
         return inner.GotoPresetAsync(token, cancellationToken);
     }
 
@@ -93,7 +111,7 @@ internal sealed class ReportingPtz(IPtz inner, Action moved) : IPtz
 
     public Task GotoHomeAsync(CancellationToken cancellationToken)
     {
-        moved();
+        report(PtzCommandKind.Move, null);
         return inner.GotoHomeAsync(cancellationToken);
     }
 

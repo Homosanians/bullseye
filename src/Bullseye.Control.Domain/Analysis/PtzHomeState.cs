@@ -10,12 +10,12 @@ namespace Bullseye.Control.Domain.Analysis;
 /// </param>
 public sealed class PtzHomeState(bool reportsPosition)
 {
-    /// <summary>No new move for this long is a camera that no longer moves (the plan's D26 constant; no setting holds it).</summary>
+    /// <summary>How long a camera counts as moving after a move that ends by itself, or after a held move ended (the plan's D26 constant; no setting holds it).</summary>
     public static readonly TimeSpan SettleAfter = TimeSpan.FromSeconds(2);
 
     private DateTimeOffset? _lastMove;
+    private DateTimeOffset? _heldUntil;
     private bool? _atHome;
-    private DateTimeOffset? _lastFact;
 
     /// <summary>Whether the camera says where it points; its owner updates it when a test finds out more.</summary>
     public bool ReportsPosition { get; set; } = reportsPosition;
@@ -23,23 +23,41 @@ public sealed class PtzHomeState(bool reportsPosition)
     /// <summary>Whether any fact has been seen: before that the AI host keeps its own default, home.</summary>
     public bool Known => _atHome is not null;
 
-    /// <summary>When the last move stops counting as moving; null before any move.</summary>
-    public DateTimeOffset? SettlesAt => _lastMove + SettleAfter;
+    /// <summary>When the camera stops counting as moving, as things stand; null before any move.</summary>
+    public DateTimeOffset? SettlesAt => _lastMove is { } last ? (_heldUntil is { } held && held > last ? held : last) + SettleAfter : null;
 
-    /// <summary>The box sent the camera a move: it is away from that moment, and moving until <see cref="SettleAfter"/> passes without another.</summary>
+    /// <summary>The box sent the camera a move that ends by itself (relative, absolute, a preset, home): away from that moment, moving for <see cref="SettleAfter"/>.</summary>
     public void MoveSent(DateTimeOffset at)
     {
         _lastMove = at;
-        _lastFact = at;
+        _heldUntil = null;
         _atHome = false;
     }
 
-    /// <summary>A go-home the camera took, and its read-back (1b PTZ rules). <paramref name="positionMatches"/> is false only when the read saw the camera elsewhere.</summary>
-    public void HomeReached(DateTimeOffset at, bool positionMatches)
+    /// <summary>
+    /// The box sent a continuous move, which the camera keeps for <paramref name="holds"/> (its own timeout) unless it is stopped or sent again. Moving until
+    /// then, and for <see cref="SettleAfter"/> after: a joystick held down is one move however the refreshes fall.
+    /// </summary>
+    public void MoveHeld(DateTimeOffset at, TimeSpan holds)
     {
-        _atHome = positionMatches || !ReportsPosition;
-        _lastFact = at;
+        _lastMove = at;
+        _heldUntil = at + holds;
+        _atHome = false;
     }
+
+    /// <summary>The box sent a stop: a move still under way ends here, and the settle starts from it.</summary>
+    public void MoveEnded(DateTimeOffset at)
+    {
+        if (Moving(at))
+        {
+            _lastMove = at;
+        }
+
+        _heldUntil = null;
+    }
+
+    /// <summary>A go-home the camera took, and its read-back (1b PTZ rules). <paramref name="positionMatches"/> is false only when the read saw the camera elsewhere.</summary>
+    public void HomeReached(DateTimeOffset at, bool positionMatches) => _atHome = positionMatches || !ReportsPosition;
 
     /// <summary>The poll's read of where the camera points, against its home. A read while a move still counts is not where it rests and changes nothing.</summary>
     public void PositionRead(DateTimeOffset at, bool matchesHome)
@@ -50,13 +68,9 @@ public sealed class PtzHomeState(bool reportsPosition)
         }
 
         _atHome = matchesHome;
-        _lastFact = at;
     }
-
-    /// <summary>When the last fact was seen; null before any.</summary>
-    public DateTimeOffset? LastFact => _lastFact;
 
     public (bool AtHome, bool Moving) At(DateTimeOffset now) => (_atHome ?? true, Moving(now));
 
-    private bool Moving(DateTimeOffset now) => _lastMove is { } last && now - last < SettleAfter;
+    private bool Moving(DateTimeOffset now) => SettlesAt is { } settles && now < settles;
 }
