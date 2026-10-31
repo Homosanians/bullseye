@@ -73,7 +73,8 @@
 @media (max-width: 599px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
   .scrim {
     align-items: stretch;
-    padding: 0;
+    /* The app is drawn under the phone status bar: the dialog starts below it. */
+    padding: env(safe-area-inset-top, 0px) 0 0;
   }
 
   .modal {

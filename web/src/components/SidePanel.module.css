@@ -1,7 +1,7 @@
 /* The layer covers the page under the top bar; it is transparent, so the table stays in view. */
 .layer {
   position: fixed;
-  inset: var(--size-topbar) 0 0 0;
+  inset: var(--shell-top) 0 0 0;
   z-index: var(--z-panel);
   display: flex;
   justify-content: flex-end;
@@ -30,7 +30,7 @@
 /* Docked: fixed at the right under the top bar, beside the page, which stays usable. */
 .docked {
   position: fixed;
-  top: var(--size-topbar);
+  top: var(--shell-top);
   right: 0;
   bottom: 0;
   z-index: var(--z-docked);
