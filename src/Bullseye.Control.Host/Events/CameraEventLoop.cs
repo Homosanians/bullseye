@@ -177,7 +177,7 @@ internal sealed class CameraEventLoop(
                 CameraEventTarget? login = target();
                 if (login is null)
                 {
-                    paths.None(camera.Id, "The camera's login cannot be opened. Give it again in the camera's settings.");
+                    paths.Blocked(camera.Id, CameraEventPaths.LoginCannotBeOpenedReason);
                     EndLeftovers();
                     await Task.Delay(options.RecheckNone, time, stopping).ConfigureAwait(false);
                     continue;

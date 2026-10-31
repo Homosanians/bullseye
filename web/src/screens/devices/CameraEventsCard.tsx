@@ -11,6 +11,7 @@ import timeStyles from '../settings/time.module.css';
  * A camera the box has not looked at yet is checking, never "sends no events".
  */
 export function eventPathText(path: CameraEventPath): string {
+  if (path.state === 'blocked') return "Can't check for events";
   if (path.path === null || path.state === 'checking') return 'Checking for events…';
   if (path.path === 'none') return 'This camera sends no events';
   if (path.state === 'subscribing' || path.state === 'failing') return 'Reconnecting…';
@@ -18,31 +19,60 @@ export function eventPathText(path: CameraEventPath): string {
 }
 
 /**
+ * A path still being found is read again this often, as often as the Devices screen reads its
+ * list (`DEVICES_REFRESH_MS`, the "Live updates" rule of patterns/devices.md).
+ */
+export const EVENTS_RECHECK_MS = 10_000;
+
+/** Receiving, confirmed without events, or not checkable by the box: nothing more to wait for. */
+const isSettled = (path: CameraEventPath) =>
+  path.state === 'receiving' || path.state === 'none' || path.state === 'blocked';
+
+/**
  * "Events" in the camera's panel Overview: how the camera's events reach the box, when the last
  * one came, and the reason when there is one (such as a camera that needs the box reachable).
+ * While the box is still checking or subscribing it reads the path again, and stops once settled.
  */
-export function CameraEventsCard({ cameraId }: { cameraId: string }) {
+export function CameraEventsCard({
+  cameraId,
+  refreshMs = EVENTS_RECHECK_MS,
+}: {
+  cameraId: string;
+  refreshMs?: number;
+}) {
   const api = useApi();
   const [path, setPath] = useState<CameraEventPath | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     let live = true;
-    api.getCameraEventPath(cameraId).then(
-      (answer) => {
-        if (live) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const again = () => {
+      timer = setTimeout(() => {
+        // While the tab is hidden nothing is read; the next turn looks again.
+        if (document.visibilityState === 'hidden') again();
+        else read();
+      }, refreshMs);
+    };
+    const read = () => {
+      api.getCameraEventPath(cameraId).then(
+        (answer) => {
+          if (!live) return;
           setPath(answer);
           setLoadFailed(false);
-        }
-      },
-      () => {
-        if (live) setLoadFailed(true);
-      },
-    );
+          if (!isSettled(answer)) again();
+        },
+        () => {
+          if (live) setLoadFailed(true);
+        },
+      );
+    };
+    read();
     return () => {
       live = false;
+      clearTimeout(timer);
     };
-  }, [api, cameraId]);
+  }, [api, cameraId, refreshMs]);
 
   if (path === null) {
     return (

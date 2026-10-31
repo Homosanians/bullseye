@@ -124,7 +124,7 @@ public sealed class CameraEventWatch : BackgroundService
                 string? fingerprint = FingerprintOf(camera);
                 if (fingerprint is null)
                 {
-                    _paths.None(camera.Id, "The camera's login cannot be opened. Give it again in the camera's settings.");
+                    _paths.Blocked(camera.Id, CameraEventPaths.LoginCannotBeOpenedReason);
                     continue;
                 }
 
@@ -158,7 +158,7 @@ public sealed class CameraEventWatch : BackgroundService
                 if (_running.Count >= _options.MaxLoops)
                 {
                     skipped++;
-                    _paths.None(id, "This server takes events from a limited number of cameras, and this one is beyond it.");
+                    _paths.Blocked(id, CameraEventPaths.BeyondLimitReason);
                     continue;
                 }
 

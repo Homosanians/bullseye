@@ -102,6 +102,17 @@ When Basic Notification cannot work, the card says why, in one of these lines:
 - "This camera has no PullPoint, and Basic Notification needs the server to listen on HTTP": the
   server takes nothing over plain HTTP.
 
+Until the server has heard from the camera, the card says **Checking for events…** and refreshes
+itself. It goes on saying so while the camera does not answer, with the reason under it. It never
+says the camera sends no events before the camera has confirmed it.
+
+When the server itself cannot check a camera, the card says **Can't check for events**, with the
+reason under it:
+
+- "The camera's login cannot be opened. Give it again in the camera's settings." The camera
+  panel also offers **Replace login**.
+- "This server takes events from a limited number of cameras, and this one is beyond it."
+
 A camera whose events worked and then fail for 5 minutes raises the `camera-events-failing` alert
 in the health indicator. Meanwhile the card says **Reconnecting…**, and the server keeps trying.
 

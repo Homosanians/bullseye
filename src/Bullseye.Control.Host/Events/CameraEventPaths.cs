@@ -3,8 +3,8 @@ namespace Bullseye.Control.Host.Events;
 /// <summary>
 /// How a camera's events reach the box, as <c>GET devices/{id}/events</c> says it. <paramref name="Path"/> is
 /// <c>pullpoint</c>, <c>basic</c> or <c>none</c>, and null until the box has looked at the camera; <paramref name="State"/> is
-/// <c>checking</c> (not looked at yet), <c>receiving</c> (the subscription is alive), <c>subscribing</c>, <c>failing</c> or
-/// <c>none</c>. <c>none</c> is only said once the camera confirmed it, never for a camera not looked at yet.
+/// <c>checking</c> (not looked at yet, or never answered), <c>receiving</c> (the subscription is alive), <c>subscribing</c>, <c>failing</c>
+/// (both only after it worked), <c>blocked</c> (the box cannot check it, path null) or <c>none</c>. <c>none</c> is only said once the camera confirmed it, never for a camera not looked at yet.
 /// <paramref name="Reason"/> is fixed words, such as "This camera sends no events".
 /// </summary>
 public sealed record CameraEventPathModel(string? Path, string State, DateTimeOffset? LastEventAt, string? Reason);
@@ -26,6 +26,12 @@ public sealed class CameraEventPaths(TimeProvider time)
 
     /// <summary>The reason shown when the camera cannot post to the box: no address of the box on its network, or no first notification in time.</summary>
     public const string BasicNeedsReachReason = "This camera has no PullPoint, and Basic Notification needs the server reachable from the camera";
+
+    /// <summary>The reason shown for a camera whose saved login cannot be opened: the box cannot ask it (state <c>blocked</c>).</summary>
+    public const string LoginCannotBeOpenedReason = "The camera's login cannot be opened. Give it again in the camera's settings.";
+
+    /// <summary>The reason shown for a camera beyond the box's limit of cameras it takes events from (state <c>blocked</c>).</summary>
+    public const string BeyondLimitReason = "This server takes events from a limited number of cameras, and this one is beyond it.";
 
     /// <summary>How long a camera that had a working subscription must fail before the box says so.</summary>
     public static readonly TimeSpan FailingAlertAfter = TimeSpan.FromMinutes(5);
@@ -58,12 +64,39 @@ public sealed class CameraEventPaths(TimeProvider time)
         }
     }
 
-    /// <summary>A subscription is being made.</summary>
+    /// <summary>
+    /// The box cannot check the camera for a cause of its own (a login it cannot open, its camera limit): no path, state <c>blocked</c>,
+    /// and the reason. Not <c>none</c>, which only the camera's answer gives.
+    /// </summary>
+    public void Blocked(string cameraId, string reason)
+    {
+        lock (_gate)
+        {
+            Entry entry = Of(cameraId);
+            entry.Path = null;
+            entry.State = "blocked";
+            entry.Reason = reason;
+            entry.FailingSince = null;
+        }
+    }
+
+    /// <summary>
+    /// A subscription is being made. A camera that has never worked stays checking with no path: only a camera that worked is
+    /// subscribing again (the card's "Reconnecting…").
+    /// </summary>
     public void Subscribing(string cameraId, string path = "pullpoint")
     {
         lock (_gate)
         {
             Entry entry = Of(cameraId);
+            if (!entry.EverWorked)
+            {
+                entry.Path = null;
+                entry.State = "checking";
+                entry.Reason = null;
+                return;
+            }
+
             entry.Path = path;
             if (entry.State != "failing")
             {
@@ -89,14 +122,17 @@ public sealed class CameraEventPaths(TimeProvider time)
         }
     }
 
-    /// <summary>The subscription failed or could not be made.</summary>
+    /// <summary>
+    /// The subscription failed or could not be made. A camera that has never worked is still checking, with no path and this reason; only
+    /// one that worked is failing.
+    /// </summary>
     public void Failed(string cameraId, string reason, string path = "pullpoint")
     {
         lock (_gate)
         {
             Entry entry = Of(cameraId);
-            entry.Path = path;
-            entry.State = "failing";
+            entry.Path = entry.EverWorked ? path : null;
+            entry.State = entry.EverWorked ? "failing" : "checking";
             entry.Reason = reason;
             entry.FailingSince ??= time.GetUtcNow();
         }

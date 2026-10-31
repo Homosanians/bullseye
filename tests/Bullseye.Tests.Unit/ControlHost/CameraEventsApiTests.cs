@@ -73,6 +73,27 @@ public sealed class CameraEventsApiTests
     }
 
     [Fact]
+    public async Task A_camera_that_never_worked_is_checking_while_subscribing_and_failing_and_reconnecting_only_after_it_worked()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        var paths = host.Services.GetRequiredService<CameraEventPaths>();
+
+        paths.Subscribing("gate");
+        JsonElement subscribing = await GetAsync(host.Client, "api/v1/devices/gate/events");
+        paths.Failed("gate", "The camera does not answer.");
+        JsonElement failed = await GetAsync(host.Client, "api/v1/devices/gate/events");
+        paths.Receiving("gate");
+        paths.Failed("gate", "The camera does not answer.");
+        JsonElement reconnecting = await GetAsync(host.Client, "api/v1/devices/gate/events");
+
+        Assert.Equal((JsonValueKind.Null, "checking"), (subscribing.GetProperty("path").ValueKind, subscribing.GetProperty("state").GetString()));
+        Assert.Equal((JsonValueKind.Null, "checking", "The camera does not answer."), (failed.GetProperty("path").ValueKind, failed.GetProperty("state").GetString(), failed.GetProperty("reason").GetString()));
+        Assert.Equal(("pullpoint", "failing"), (reconnecting.GetProperty("path").GetString(), reconnecting.GetProperty("state").GetString()));
+    }
+
+    [Fact]
     public async Task A_camera_confirmed_to_have_no_events_service_answers_none_with_its_reason()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

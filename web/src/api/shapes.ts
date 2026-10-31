@@ -1379,6 +1379,7 @@ export function isCameraEventPath(value: unknown): value is CameraEventPath {
       value.path === 'none' ||
       value.path === null) &&
     (value.state === 'checking' ||
+      value.state === 'blocked' ||
       value.state === 'receiving' ||
       value.state === 'subscribing' ||
       value.state === 'failing' ||
