@@ -51,15 +51,17 @@ public static class TalkApi
             return Problems.NoSession();
         }
 
-        if (!context.WebSockets.IsWebSocketRequest)
-        {
-            return VideoApi.NotASocket();
-        }
-
+        // Access is decided before the request's shape, as on every other route: a user who may not talk is told so (403), never
+        // that the request was not a socket (400). The ticket is only signed, so one issued to a plain request just expires.
         string? source = ClientAddress.Of(context)?.ToString();
         if (TalkAudit.TryIssueTicket(user, null, camera, tickets, audit, source) is not { } ticket)
         {
             return Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "You may not do this", "You may not talk through this camera.");
+        }
+
+        if (!context.WebSockets.IsWebSocketRequest)
+        {
+            return VideoApi.NotASocket();
         }
 
         if (cameras.AudioFacts(id)?.Talk is not { Supported: true, How: { } how })
