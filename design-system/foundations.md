@@ -43,7 +43,7 @@ One line, cut with an ellipsis (`Truncate`), for names in rows, tiles and chips.
 
 ## Sizes
 
-Controls, rows and buttons `--size-control` (32; 44 on touch), compact `--size-control-sm`, table rows `--size-row`, list rows `--size-list-row` / `-dense`, setting rows `--size-setting-row`, menu items `--size-menu-item`. Icons `--size-icon` (20), rail `--size-icon-rail` (24), touch targets `--size-touch`. Columns and panels: `--size-settings-*`, `--size-side-panel`, `--size-filter-sidebar`, `--size-modal` / `-wide`, `--size-tooltip`. A new fixed width gets a `--size-*` token.
+Controls, rows and buttons `--size-control` (32; 44 on touch), compact `--size-control-sm`, table rows `--size-row`, list rows `--size-list-row` / `-dense` (28 / 24; 36 on touch), setting rows `--size-setting-row`, menu items `--size-menu-item`. Icons `--size-icon` (20), rail `--size-icon-rail` (24), touch targets `--size-touch`. Columns and panels: `--size-settings-*`, `--size-side-panel`, `--size-filter-sidebar`, `--size-modal` / `-wide`, `--size-tooltip`. A new fixed width gets a `--size-*` token.
 
 ## Radii
 

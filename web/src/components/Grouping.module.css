@@ -43,6 +43,15 @@
   min-width: 0;
 }
 
+/*
+ * A group inside a group (the camera list that "Alerts" opens): one more control under the one
+ * that opens it, so 12 px from it, not the 4 px of a label and its control (
+ * the search "too close to other input above").
+ */
+.group > .group:not(:first-child) {
+  margin-top: calc(var(--space-3) - var(--space-row));
+}
+
 /* A group's name over its controls, with its (i) 6 px after it: body size, as a switch's words. */
 .groupLabel {
   display: flex;

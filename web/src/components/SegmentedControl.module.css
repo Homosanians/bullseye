@@ -72,6 +72,13 @@
   display: flex;
 }
 
+/* A control keeps its height in a column that is short of room (the phone Sort & filter sheet
+   squeezed Ascending / Descending to its 16 px words). */
+.outline,
+.track {
+  flex-shrink: 0;
+}
+
 .fill .item {
   flex: 1;
 }

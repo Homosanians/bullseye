@@ -21,6 +21,8 @@ import { Card } from '../components/Card';
 import { Checkbox } from '../components/Checkbox';
 import { Chip } from '../components/Chip';
 import { Collapsible } from '../components/Collapsible';
+import { CameraFilterGroup } from '../components/FilterColumn';
+import type { CameraFilter } from '../components/cameraTree';
 import { Group, Groups, Section } from '../components/Grouping';
 import { Icon } from '../components/Icon';
 import { InfoTip } from '../components/InfoTip';
@@ -864,11 +866,13 @@ function OptionsPattern() {
   const [labels, setLabels] = useState('hover');
   const [seamless, setSeamless] = useState(true);
   const [dim, setDim] = useState(false);
+  const [events, setEvents] = useState('alerts');
+  const [cameraFilter, setCameraFilter] = useState<CameraFilter>({ chosen: [], none: false });
   return (
     <Block
       id="options"
       title="Options panel"
-      rule="A popover of choices (View options): sections with a quiet heading and a divider between them; labels 14 px; choices first, switches last as one group; words left, switch right."
+      rule="A popover of choices (View options): sections with a quiet heading and a divider between them; labels 14 px; choices first, switches last as one group; words left, switch right. A list that a choice opens is a group inside its group, 12 px under the choice."
     >
       <div className={styles.optionsPanel}>
         <h3 className={styles.optionsTitle}>View options</h3>
@@ -888,6 +892,32 @@ function OptionsPattern() {
                 value={columns}
                 onChange={setColumns}
               />
+            </Group>
+            <Group label="Timeline events">
+              <SegmentedControl
+                label="Timeline events"
+                variant="track"
+                fill
+                options={[
+                  { value: 'off', label: 'Off' },
+                  { value: 'alerts', label: 'Alerts' },
+                ]}
+                value={events}
+                onChange={setEvents}
+              />
+              {events === 'alerts' && (
+                <CameraFilterGroup
+                  plain
+                  cameras={[
+                    { id: 'gate', name: 'Gate' },
+                    { id: 'yard', name: 'Yard' },
+                    { id: 'gantry', name: 'Gantry' },
+                  ]}
+                  chosen={cameraFilter.chosen}
+                  none={cameraFilter.none}
+                  onChange={setCameraFilter}
+                />
+              )}
             </Group>
           </Section>
           <Section title="For everyone">

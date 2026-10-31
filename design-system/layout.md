@@ -14,7 +14,7 @@ The numbers live in `web/src/breakpoints.ts`; a style sheet repeats them by hand
 
 Orientation and pointer are separate axes:
 - `PHONE_UPRIGHT_QUERY`, `PHONE_LANDSCAPE_QUERY` (a phone held sideways: picture full screen, controls on a tap), `STACKED_QUERY` (one camera stacks on a phone and an upright tablet).
-- `pointer: coarse` grows every control and row to 44 px through the tokens. Hover-only things (a volume slider, a revealed switch) have a touch path or are left out on touch.
+- `pointer: coarse` grows every control and row to 44 px through the tokens, except list rows of ticks and radios (`--size-list-row`, `-dense`): 36 px, the whole row the target, so a list still reads as one list. Hover-only things (a volume slider, a revealed switch) have a touch path or are left out on touch.
 
 ## Grids
 
