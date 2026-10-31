@@ -1,0 +1,153 @@
+using System.Globalization;
+using System.Text.Json;
+using Bullseye.Control.Domain.Analysis;
+using Microsoft.Data.Sqlite;
+
+namespace Bullseye.Control.Host.Store;
+
+/// <summary>
+/// Each camera's zones (1d D9), in the order they were saved. A camera's list is only ever replaced whole, in one transaction, by a
+/// list <see cref="ZoneRules"/> has checked. A camera's removal deletes its zones (<see cref="CameraStore.Delete"/>). Nothing here is
+/// secret. May be used from several threads at once.
+/// </summary>
+public sealed class ZoneStore(ControlDatabase database, TimeProvider time)
+{
+    private const string Columns = "id, name, kind, points, labels, schedule, min_box_height, color";
+
+    /// <summary>The camera's zones, oldest saved first; empty for a camera with none or no such camera. A row that cannot be read is left out.</summary>
+    public IReadOnlyList<Zone> List(string cameraId)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        var zones = new List<Zone>();
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {Columns} FROM zones WHERE camera_id = $camera ORDER BY rowid;";
+        command.Parameters.AddWithValue("$camera", cameraId);
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            if (Read(reader) is { } zone)
+            {
+                zones.Add(zone);
+            }
+        }
+
+        return zones;
+    }
+
+    /// <summary>The ids of the camera's zones, for <see cref="ZoneRules.Check"/>.</summary>
+    public IReadOnlyCollection<string> Ids(string cameraId)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT id FROM zones WHERE camera_id = $camera;";
+        command.Parameters.AddWithValue("$camera", cameraId);
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            ids.Add(reader.GetString(0));
+        }
+
+        return ids;
+    }
+
+    /// <summary>
+    /// Replaces the camera's whole list with <paramref name="zones"/>, in one transaction: either the new list is kept, or the old one
+    /// stays as it was.
+    /// </summary>
+    /// <returns>False when there is no such camera (it may have been removed a moment ago); nothing is written then.</returns>
+    public bool Replace(string cameraId, IReadOnlyList<Zone> zones)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        ArgumentNullException.ThrowIfNull(zones);
+        long now = time.GetUtcNow().ToUnixTimeMilliseconds();
+        return database.Write((connection, transaction) =>
+        {
+            using (SqliteCommand exists = connection.CreateCommand())
+            {
+                exists.Transaction = transaction;
+                exists.CommandText = "SELECT 1 FROM cameras WHERE id = $camera;";
+                exists.Parameters.AddWithValue("$camera", cameraId);
+                if (exists.ExecuteScalar() is null)
+                {
+                    return false;
+                }
+            }
+
+            using (SqliteCommand clear = connection.CreateCommand())
+            {
+                clear.Transaction = transaction;
+                clear.CommandText = "DELETE FROM zones WHERE camera_id = $camera;";
+                clear.Parameters.AddWithValue("$camera", cameraId);
+                clear.ExecuteNonQuery();
+            }
+
+            foreach (Zone zone in zones)
+            {
+                using SqliteCommand insert = connection.CreateCommand();
+                insert.Transaction = transaction;
+                insert.CommandText = """
+                    INSERT INTO zones (id, camera_id, name, kind, points, labels, schedule, min_box_height, color, updated_ms)
+                    VALUES ($id, $camera, $name, $kind, $points, $labels, $schedule, $min, $color, $updated);
+                    """;
+                insert.Parameters.AddWithValue("$id", zone.Id);
+                insert.Parameters.AddWithValue("$camera", cameraId);
+                insert.Parameters.AddWithValue("$name", zone.Name);
+                insert.Parameters.AddWithValue("$kind", ZoneRules.NameOf(zone.Kind));
+                insert.Parameters.AddWithValue("$points", PointsText(zone.Points));
+                insert.Parameters.AddWithValue("$labels", JsonSerializer.Serialize(zone.Labels));
+                insert.Parameters.AddWithValue("$schedule", zone.Schedule is { } schedule ? JsonSerializer.Serialize(schedule.Days) : DBNull.Value);
+                insert.Parameters.AddWithValue("$min", zone.MinBoxHeight is { } min ? min : DBNull.Value);
+                insert.Parameters.AddWithValue("$color", zone.Color);
+                insert.Parameters.AddWithValue("$updated", now);
+                insert.ExecuteNonQuery();
+            }
+
+            return true;
+        });
+    }
+
+    /// <summary>The points as the column holds them: <c>[[x,y],…]</c>, numbers written so they read back the same.</summary>
+    private static string PointsText(IReadOnlyList<ZonePoint> points) =>
+        "[" + string.Join(',', points.Select(point => string.Create(CultureInfo.InvariantCulture, $"[{point.X:R},{point.Y:R}]"))) + "]";
+
+    private static Zone? Read(SqliteDataReader reader)
+    {
+        try
+        {
+            if (!ZoneRules.TryParseKind(reader.GetString(2), out ZoneKind kind))
+            {
+                return null;
+            }
+
+            double[][]? points = JsonSerializer.Deserialize<double[][]>(reader.GetString(3));
+            string[]? labels = JsonSerializer.Deserialize<string[]>(reader.GetString(4));
+            WeekSchedule? schedule = null;
+            if (!reader.IsDBNull(5) && !WeekSchedule.TryParse(JsonSerializer.Deserialize<string[]>(reader.GetString(5)), out schedule))
+            {
+                return null;
+            }
+
+            if (points is null || labels is null || points.Any(point => point is not { Length: 2 }))
+            {
+                return null;
+            }
+
+            return new Zone(
+                reader.GetString(0),
+                reader.GetString(1),
+                kind,
+                [.. points.Select(point => new ZonePoint(point[0], point[1]))],
+                labels,
+                schedule,
+                reader.IsDBNull(6) ? null : reader.GetDouble(6),
+                reader.GetString(7));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+}

@@ -734,7 +734,7 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
     }
 
     /// <summary>
-    /// Forgets the camera, its secret and its settings layer, and retires its id, all in one
+    /// Forgets the camera, its secret, its settings layer and its zones, and retires its id, all in one
     /// transaction. Its footage is not this store's and stays where it is, under the id.
     /// </summary>
     /// <returns>The new configuration version, or null when there was no such camera.</returns>
@@ -763,6 +763,15 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
                 settings.CommandText = "DELETE FROM settings WHERE scope = $scope;";
                 settings.Parameters.AddWithValue("$scope", SettingsScopePrefix + id);
                 settings.ExecuteNonQuery();
+            }
+
+            // Its zones (1d D9) have no foreign key: they go here, in the same transaction.
+            using (SqliteCommand zones = connection.CreateCommand())
+            {
+                zones.Transaction = transaction;
+                zones.CommandText = "DELETE FROM zones WHERE camera_id = $id;";
+                zones.Parameters.AddWithValue("$id", id);
+                zones.ExecuteNonQuery();
             }
 
             using (SqliteCommand retire = connection.CreateCommand())
