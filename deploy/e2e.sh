@@ -284,7 +284,13 @@ echo "e2e: the box stopped in order in $took s"
 # Every segment the stop found open was completed: no file cut short, none left half-named.
 parts="$(find "$recordings" -name '*.part' | head -5)"
 [ -z "$parts" ] || fail "segments left half-named after the stop: $parts"
-report="$(dotnet run --project "$root/tools/GapCheck" --configuration Release -- "$recordings")" || { echo "$report"; fail "gapcheck found the recordings unclean after the stop"; }
+# The cameras of the Phase 1b checks were deleted long before the stop, and the offline check's camera has a gap by design:
+# their footage is left out.
+skip=()
+for camera in "$recordings"/phase-1b-*/; do
+  [ -d "$camera" ] && skip+=(--skip-camera "$(basename "$camera")")
+done
+report="$(dotnet run --project "$root/tools/GapCheck" --configuration Release -- "$recordings" ${skip[@]+"${skip[@]}"})" || { echo "$report"; fail "gapcheck found the recordings unclean after the stop"; }
 echo "$report"
 if grep -q '^TRUNCATED' <<<"$report"; then fail "segments were cut short by the stop"; fi
 # ...and the camera left recording (the one-stream camera, camerasim-h264-single) still recorded

@@ -412,9 +412,10 @@ public class Phase1bTests(ITestOutputHelper output)
             Step("event camera 3 has no Events service: its path is none, with the reason, and no alert");
             noneId = await AdoptAsync(admin, EventCamera(3), "Phase 1b no events");
             JsonElement none = default;
-            await UntilAsync(async () => (none = await admin.SendAsync(HttpMethod.Get, $"devices/{noneId}/events")).GetProperty("path").GetString() == "none", "camera 3's path to be none", TimeSpan.FromSeconds(60));
+            await UntilAsync(async () => (none = await admin.SendAsync(HttpMethod.Get, $"devices/{noneId}/events")).GetProperty("state").GetString() == "none", "camera 3's path to be none", TimeSpan.FromSeconds(60));
+            // The route answers path none, state subscribing for a camera its event loop has not looked at yet: only state none is settled.
             // CameraEventPaths.NoEventsReason.
-            Assert.True(none.GetProperty("reason").GetString() == "This camera sends no events", none.GetRawText());
+            Assert.True(none.GetProperty("path").GetString() == "none" && none.GetProperty("reason").GetString() == "This camera sends no events", none.GetRawText());
             Assert.Empty(await AlertsAsync(admin, noneId, "camera-events-failing"));
 
             Step("event camera 2 has Basic Notification only: in a bridged Docker network it is reported as needing the server reachable, or it delivers");
@@ -425,7 +426,7 @@ public class Phase1bTests(ITestOutputHelper output)
                 async () =>
                 {
                     basic = await admin.SendAsync(HttpMethod.Get, $"devices/{basicId}/events");
-                    return basic.GetProperty("state").GetString() == "receiving" || basic.GetProperty("path").GetString() == "none";
+                    return basic.GetProperty("state").GetString() is "receiving" or "none";
                 },
                 "camera 2's path to settle",
                 TimeSpan.FromSeconds(180));
