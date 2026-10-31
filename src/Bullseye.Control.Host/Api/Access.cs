@@ -66,11 +66,7 @@ public static class Access
                 AccessDecision decision = AccessControl.Decide(principal, action, cameraId);
                 if (!decision.Allowed)
                 {
-                    ILogger logger = http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
-                    ControlLog.AccessDenied(logger, principal.User.Id, action, cameraId is null ? "-" : CameraIds.IsCanonical(cameraId) ? cameraId : "(not a camera id)", decision.Reason);
-                    http.RequestServices.GetRequiredService<ApiMeasurements>().Refused("forbidden");
-                    AuditRefusal(http, principal, action, cameraId);
-                    return Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "You may not do this", decision.Reason.ToString());
+                    return Refuse(http, principal, action, cameraId, decision.Reason);
                 }
 
                 return await next(context).ConfigureAwait(false);
@@ -110,12 +106,10 @@ public static class Access
                 AccessDecision sees = AccessControl.Decide(principal, AccessAction.ViewLive, cameraId);
                 if (!known || !sees.Allowed)
                 {
+                    // A hidden camera is logged and audited as what was refused, seeing it, and answered as one that does not exist.
                     if (known)
                     {
-                        ILogger hidden = http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
-                        ControlLog.AccessDenied(hidden, principal.User.Id, action, cameraId!, sees.Reason);
-                        http.RequestServices.GetRequiredService<ApiMeasurements>().Refused("forbidden");
-                        AuditRefusal(http, principal, action, cameraId);
+                        _ = Refuse(http, principal, AccessAction.ViewLive, cameraId, sees.Reason);
                     }
 
                     return Problems.Missing("The device");
@@ -129,11 +123,7 @@ public static class Access
 
                 if (!decision.Allowed)
                 {
-                    ILogger logger = http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
-                    ControlLog.AccessDenied(logger, principal.User.Id, action, cameraId!, decision.Reason);
-                    http.RequestServices.GetRequiredService<ApiMeasurements>().Refused("forbidden");
-                    AuditRefusal(http, principal, action, cameraId);
-                    return Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "You may not do this", decision.Reason.ToString());
+                    return Refuse(http, principal, action, cameraId, decision.Reason);
                 }
 
                 return await next(context).ConfigureAwait(false);
@@ -141,6 +131,19 @@ public static class Access
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
+    }
+
+    /// <summary>
+    /// A refusal: the log line (with the camera id only when it is in canonical form), the measurement and the audit row, and the
+    /// 403 it answers. Every access filter refuses through here.
+    /// </summary>
+    private static IResult Refuse(HttpContext http, Principal principal, AccessAction action, string? cameraId, AccessReason reason)
+    {
+        ILogger logger = http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
+        ControlLog.AccessDenied(logger, principal.User.Id, action, cameraId is null ? "-" : CameraIds.IsCanonical(cameraId) ? cameraId : "(not a camera id)", reason);
+        http.RequestServices.GetRequiredService<ApiMeasurements>().Refused("forbidden");
+        AuditRefusal(http, principal, action, cameraId);
+        return Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "You may not do this", reason.ToString());
     }
 
     /// <summary>How long refusals of the same user, action and camera fold into one audit row.</summary>

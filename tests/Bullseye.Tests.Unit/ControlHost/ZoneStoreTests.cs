@@ -14,6 +14,7 @@ public sealed class ZoneStoreTests : IDisposable
 
     private readonly TempDirectory _directory = new();
     private readonly ManualTimeProvider _time = new(Now);
+    private readonly CapturedLogs _logs = new();
     private readonly ControlDatabase _database;
     private readonly CameraStore _cameras;
     private readonly ZoneStore _zones;
@@ -22,7 +23,7 @@ public sealed class ZoneStoreTests : IDisposable
     {
         _database = ControlDatabase.Open(Path.Combine(_directory.Path, ControlDatabase.FileName));
         _cameras = new CameraStore(_database, new SecretBox(Key, SecretPurposes.CameraCredential), _time);
-        _zones = new ZoneStore(_database, _time);
+        _zones = new ZoneStore(_database, _time, _logs.CreateLogger("test"));
         _cameras.Add(Camera("gate"), Secret());
         _cameras.Add(Camera("yard"), Secret());
     }
@@ -87,6 +88,24 @@ public sealed class ZoneStoreTests : IDisposable
         // No camera, nothing written.
         Assert.False(_zones.Replace("nowhere", [Zone("n1", "Drive")]));
         Assert.Equal(0, Count("nowhere"));
+    }
+
+    [Fact]
+    public void A_row_that_cannot_be_read_is_left_out_with_a_warning_that_names_the_camera_and_the_zone()
+    {
+        Assert.True(_zones.Replace("gate", [Zone("z1", "Drive")]));
+        using (SqliteConnection connection = _database.Connect())
+        using (SqliteCommand command = connection.CreateCommand())
+        {
+            command.CommandText = "INSERT INTO zones (id, camera_id, name, kind, points, color, updated_ms) VALUES ('z2', 'gate', 'Broken', 'alert', '{}', 'zone-blue', 0);";
+            command.ExecuteNonQuery();
+        }
+
+        Assert.Equal(["z1"], _zones.List("gate").Select(zone => zone.Id));
+
+        CapturedLogs.Line warning = Assert.Single(_logs.Lines, line => line.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
+        Assert.Contains("Camera=gate", warning.Values);
+        Assert.Contains("ZoneId=z2", warning.Values);
     }
 
     [Fact]

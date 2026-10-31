@@ -367,7 +367,10 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new PtzReadGate(services.GetRequiredService<TimeProvider>(), services.GetRequiredService<PtzOptions>()));
         builder.Services.AddSingleton(services => new PtzStore(services.GetRequiredService<ControlDatabase>()));
         // 1d D9: each camera's zones.
-        builder.Services.AddSingleton(services => new ZoneStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new ZoneStore(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton<IPtzPresetUsers>(services => new HomePresetUsers(services.GetRequiredService<SettingsStore>()));
         builder.Services.AddSingleton<IPtzQuirkProfiles, NoPtzQuirkProfiles>();
         builder.Services.AddSingleton<PtzService>();

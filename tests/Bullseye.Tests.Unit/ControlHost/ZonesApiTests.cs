@@ -48,6 +48,51 @@ public sealed class ZonesApiTests
     private static async Task<JsonElement> JsonOf(HttpResponseMessage response) =>
         JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone();
 
+    /// <summary>A problem body without <c>traceId</c> and <c>instance</c>, its keys in order, as text.</summary>
+    private static string WithoutRequest(JsonElement problem) =>
+        JsonSerializer.Serialize(problem.EnumerateObject()
+            .Where(property => property.Name is not ("traceId" or "instance"))
+            .OrderBy(property => property.Name, StringComparer.Ordinal)
+            .ToDictionary(property => property.Name, property => property.Value));
+
+    [Fact]
+    public async Task A_point_without_both_coordinates_is_refused_on_that_point()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        object[] zones =
+        [
+            new { name = "Drive", kind = "exclude", points = new object[] { new { x = 0.1, y = 0.1 }, new { x = 0.5 }, new { } }, labels = Array.Empty<string>(), color = "zone-blue" },
+        ];
+
+        using HttpResponseMessage response = await host.Client.PutAsJsonAsync(GateZones, zones);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(
+            ["zones[0].points[1]", "zones[0].points[2]"],
+            (await JsonOf(response)).GetProperty("errors").EnumerateArray().Select(error => error.GetProperty("path").GetString()));
+        Assert.Empty(host.Services.GetRequiredService<ZoneStore>().List("gate"));
+    }
+
+    [Fact]
+    public async Task The_document_lets_a_new_zone_be_sent_without_an_id()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        JsonElement document = JsonDocument.Parse(await host.Client.GetStringAsync("openapi/v1.json")).RootElement;
+        JsonElement items = document.GetProperty("paths").GetProperty("/api/v1/devices/{id}/zones").GetProperty("put")
+            .GetProperty("requestBody").GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("items");
+        // The items are written in place or as a reference to a component.
+        if (items.TryGetProperty("$ref", out JsonElement reference))
+        {
+            items = document.GetProperty("components").GetProperty("schemas").GetProperty(reference.GetString()!.Split('/')[^1]);
+        }
+
+        string[] required = [.. items.GetProperty("required").EnumerateArray().Select(name => name.GetString()!)];
+
+        Assert.DoesNotContain("id", required);
+        Assert.Contains("name", required);
+    }
+
     [Fact]
     public async Task A_viewer_reads_the_zones_of_a_camera_in_scope()
     {
@@ -114,14 +159,10 @@ public sealed class ZonesApiTests
         Assert.Equal(HttpStatusCode.NotFound, hiddenRead.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, hiddenWrite.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
-        JsonElement asUnknown = await JsonOf(unknown);
-        JsonElement asHidden = await JsonOf(hiddenRead);
-        Assert.Equal(
-            (asUnknown.GetProperty("type").GetString(), asUnknown.GetProperty("title").GetString()),
-            (asHidden.GetProperty("type").GetString(), asHidden.GetProperty("title").GetString()));
-        Assert.Equal(
-            asUnknown.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal),
-            asHidden.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
+        // The two bodies are the same but for what names the request itself.
+        string unknownBody = WithoutRequest(await JsonOf(unknown));
+        Assert.Equal(unknownBody, WithoutRequest(await JsonOf(hiddenRead)));
+        Assert.Equal(unknownBody, WithoutRequest(await JsonOf(hiddenWrite)));
 
         // Nothing of the hidden camera's zones was changed.
         Assert.Equal(2, host.Services.GetRequiredService<ZoneStore>().List("yard").Count);

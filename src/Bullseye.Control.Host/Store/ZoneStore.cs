@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Host.Hosting;
 using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Store;
@@ -10,11 +11,13 @@ namespace Bullseye.Control.Host.Store;
 /// list <see cref="ZoneRules"/> has checked. A camera's removal deletes its zones (<see cref="CameraStore.Delete"/>). Nothing here is
 /// secret. May be used from several threads at once.
 /// </summary>
-public sealed class ZoneStore(ControlDatabase database, TimeProvider time)
+public sealed class ZoneStore(ControlDatabase database, TimeProvider time, ILogger logger)
 {
+    private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+
     private const string Columns = "id, name, kind, points, labels, schedule, min_box_height, color";
 
-    /// <summary>The camera's zones, oldest saved first; empty for a camera with none or no such camera. A row that cannot be read is left out.</summary>
+    /// <summary>The camera's zones, oldest saved first; empty for a camera with none or no such camera. A row that cannot be read is left out, with a warning that names it.</summary>
     public IReadOnlyList<Zone> List(string cameraId)
     {
         ArgumentNullException.ThrowIfNull(cameraId);
@@ -29,6 +32,10 @@ public sealed class ZoneStore(ControlDatabase database, TimeProvider time)
             if (Read(reader) is { } zone)
             {
                 zones.Add(zone);
+            }
+            else
+            {
+                ControlLog.ZoneUnreadable(_logger, cameraId, reader.GetString(0));
             }
         }
 

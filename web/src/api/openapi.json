@@ -8323,7 +8323,6 @@
                 "type": "array",
                 "items": {
                   "required": [
-                    "id",
                     "name",
                     "kind",
                     "points",
@@ -8334,9 +8333,6 @@
                   ],
                   "type": "object",
                   "properties": {
-                    "id": {
-                      "type": "string"
-                    },
                     "name": {
                       "type": "string"
                     },
@@ -8355,6 +8351,7 @@
                           "x": {
                             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
                             "type": [
+                              "null",
                               "number",
                               "string"
                             ],
@@ -8363,6 +8360,7 @@
                           "y": {
                             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
                             "type": [
+                              "null",
                               "number",
                               "string"
                             ],
@@ -8397,6 +8395,12 @@
                     },
                     "color": {
                       "type": "string"
+                    },
+                    "id": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
                     }
                   }
                 }

@@ -33,6 +33,23 @@ public sealed record ZoneModel(
     double? MinBoxHeight,
     string Color);
 
+/// <summary>A corner of a zone as sent: both coordinates are needed, so one left out is refused on its point rather than read as 0.</summary>
+public sealed record ZonePointRequest(double? X, double? Y);
+
+/// <summary>
+/// A zone as <c>PUT devices/{id}/zones</c> takes it: <see cref="ZoneModel"/>, with the id optional. A new zone is sent without one,
+/// and a zone keeps its id only when it is one of this camera's (the server makes the others).
+/// </summary>
+public sealed record ZoneRequest(
+    string Name,
+    string Kind,
+    IReadOnlyList<ZonePointRequest> Points,
+    IReadOnlyList<string> Labels,
+    IReadOnlyList<string>? Schedule,
+    double? MinBoxHeight,
+    string Color,
+    string? Id = null);
+
 /// <summary>
 /// A camera's zones, and the zone editor's picture (1d Task 12a). A camera the user may not see answers 404, as one that does not
 /// exist; a camera they see with a right missing answers 403 (<see cref="Access.RequireCameraAccess"/>).
@@ -70,7 +87,7 @@ public static class ZonesApi
         api.MapPut("devices/{id}/zones", PutAsync)
             .WithName("PutZones").WithTags("Zones")
             .RequireCameraAccess(AccessAction.EditCamera)
-            .TakesJson<List<ZoneModel>>()
+            .TakesJson<List<ZoneRequest>>()
             .Produces<IReadOnlyList<ZoneModel>>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
@@ -91,7 +108,7 @@ public static class ZonesApi
 
     private static async Task<IResult> PutAsync(string id, HttpContext context, ZoneStore zones, CameraStore cameras, TimeProvider time, ILoggerFactory loggers)
     {
-        JsonBody.Read<List<ZoneModel?>> body = await JsonBody.ReadAsync<List<ZoneModel?>>(context, MaxBodyBytes).ConfigureAwait(false);
+        JsonBody.Read<List<ZoneRequest?>> body = await JsonBody.ReadAsync<List<ZoneRequest?>>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is { } problem)
         {
             return problem;
@@ -210,13 +227,13 @@ public static class ZonesApi
         zone.Color);
 
     /// <summary>A zone as sent, with whatever is missing left null for the rules to name.</summary>
-    private static ZoneDraft? Draft(ZoneModel? model) => model is null
+    private static ZoneDraft? Draft(ZoneRequest? model) => model is null
         ? null
         : new ZoneDraft(
             model.Id,
             model.Name,
             model.Kind,
-            model.Points is null ? null : [.. model.Points.Select(point => point is null ? (ZonePoint?)null : new ZonePoint(point.X, point.Y))],
+            model.Points is null ? null : [.. model.Points.Select(point => point is { X: double x, Y: double y } ? new ZonePoint(x, y) : (ZonePoint?)null)],
             model.Labels,
             model.Schedule,
             model.MinBoxHeight,

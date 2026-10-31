@@ -49,6 +49,19 @@ public sealed class SnapshotTests
         await ScopedUser.LiveOnly("ben", "gate").SignInAsync(host, ben);
         HttpClient cora = host.NewBrowser(IPAddress.Parse("192.0.2.34"));
         await ScopedUser.Custom("cora", Permissions.Live | Permissions.EditDeviceSettings, "gate").SignInAsync(host, cora);
+        int lookups = 0;
+        Func<Wire.PreviousFootageRequest, Wire.FootageReply> footage = host.Media.PreviousFootage;
+        Func<Wire.SegmentsRequest, Wire.SegmentsReply> segments = host.Media.Segments;
+        host.Media.PreviousFootage = request =>
+        {
+            Interlocked.Increment(ref lookups);
+            return footage(request);
+        };
+        host.Media.Segments = request =>
+        {
+            Interlocked.Increment(ref lookups);
+            return segments(request);
+        };
 
         using HttpResponseMessage refused = await ben.GetAsync(Path);
         using HttpResponseMessage hidden = await ben.GetAsync("api/v1/devices/yard/snapshot");
@@ -57,6 +70,7 @@ public sealed class SnapshotTests
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
         Assert.Empty(host.Media.StillRequests);
+        Assert.Equal(0, Volatile.Read(ref lookups));
 
         // Whoever may edit the camera may have its picture without the right to watch recordings (the zone editor).
         using HttpResponseMessage editor = await cora.GetAsync(Path);
