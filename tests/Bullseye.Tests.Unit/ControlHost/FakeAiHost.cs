@@ -167,7 +167,42 @@ internal sealed class FakeAiHost : IAiHost
 
     public Task TriggerAsync(string cameraId, DateTimeOffset until, string source, string kind, CancellationToken cancellation) => Task.CompletedTask;
 
-    public Task SetPtzStateAsync(string cameraId, bool atHome, bool moving, CancellationToken cancellation) => Task.CompletedTask;
+    /// <summary>Every PTZ state sent, in order (Task 12c).</summary>
+    public IReadOnlyList<(string CameraId, bool AtHome, bool Moving)> PtzStates
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _ptzStates];
+            }
+        }
+    }
+
+    /// <summary>Every PTZ state asked for, refused ones too.</summary>
+    public int PtzAttempts => Volatile.Read(ref _ptzAttempts);
+
+    /// <summary>While set, a PTZ state is refused as by an AI host that is not dialled.</summary>
+    public bool PtzUnavailable { get; set; }
+
+    private readonly List<(string, bool, bool)> _ptzStates = [];
+    private int _ptzAttempts;
+
+    public Task SetPtzStateAsync(string cameraId, bool atHome, bool moving, CancellationToken cancellation)
+    {
+        Interlocked.Increment(ref _ptzAttempts);
+        if (PtzUnavailable)
+        {
+            return Task.FromException(new AiHostUnavailableException("The fake AI host is not dialled."));
+        }
+
+        lock (_gate)
+        {
+            _ptzStates.Add((cameraId, atHome, moving));
+        }
+
+        return Task.CompletedTask;
+    }
 
     private static TaskCompletionSource<AnalysisConfiguration> NewNext() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 }

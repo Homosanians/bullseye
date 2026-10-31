@@ -914,15 +914,19 @@ public sealed partial class PtzService(
             if (status?.Position is { } now && caps.HomePosition is { } home)
             {
                 bool there = PtzGeometry.Within(Point(now), home, Tolerance(caps.Node).PanTilt, Tolerance(caps.Node).Zoom);
+                Report(cameraId, PtzCommandKind.HomeReached, PtzOperation.GoHome, there);
                 return new PtzActionResult(true, there, there ? "The camera went home and is at its home position." : "The camera took the command but is not at its home position.", Position: Point(now));
             }
 
+            // Where the camera's own home is was never read: the go-home it took is the fact. A camera whose read failed is left for the poll to settle.
+            Report(cameraId, PtzCommandKind.HomeReached, PtzOperation.GoHome, caps.HomePosition is null);
             return new PtzActionResult(true, false, "The camera took the command. It does not report where it points, so arrival can't be confirmed.");
         }
 
         if (store.Find(cameraId, PtzKeys.Home) is { Position: { } stored } && caps.CanKeepPositions)
         {
             PtzActionResult went = await ArriveAtPositionAsync(cameraId, ptz, script, stored, cancellationToken).ConfigureAwait(false);
+            Report(cameraId, PtzCommandKind.HomeReached, PtzOperation.GoHome, went.Verified);
             return went with { Note = "This camera's own home does not work, so Bullseye went to the home position it keeps. " + went.Note };
         }
 
@@ -982,6 +986,8 @@ public sealed partial class PtzService(
                 store.SaveCapabilities(cameraId, caps with { HomePosition = remembered });
             }
 
+            // The camera's home is now where it points.
+            Report(cameraId, PtzCommandKind.HomeReached, PtzOperation.SetHome, true);
             return new PtzActionResult(true, false, "The camera took the new home position. Bullseye can't check it without moving the camera; use Go home to try it.", Position: here);
         }
 
@@ -993,6 +999,11 @@ public sealed partial class PtzService(
         var home = new StoredPreset(PtzKeys.Home, PtzPresetKind.Position, "Home", point, null, null, false, time.GetUtcNow());
         store.Save(cameraId, [home]);
         bool kept = store.Find(cameraId, PtzKeys.Home)?.Position == point;
+        if (kept)
+        {
+            Report(cameraId, PtzCommandKind.HomeReached, PtzOperation.SetHome, true);
+        }
+
         return new PtzActionResult(kept, kept, kept ? "Bullseye keeps this position as the camera's home. Nothing was written to the camera." : "The home position could not be read back from Bullseye's store.", View(home), point);
     }
 
@@ -1121,6 +1132,57 @@ public sealed partial class PtzService(
         }
     }
 
+    // ---- the home state the AI host is told (1d D26)
+
+    /// <summary>
+    /// Raised on the sending thread for each moving command, just before it goes to the camera, and for each go-home (or home set) the camera took. A handler
+    /// must be quick and must not throw: a joystick move waits for it.
+    /// </summary>
+    public event Action<PtzCommandFact>? CommandSent;
+
+    private void Report(string cameraId, PtzCommandKind kind, PtzOperation operation, bool homeMatches = false) =>
+        CommandSent?.Invoke(new PtzCommandFact(cameraId, kind, operation, leases.Current(cameraId)?.Holder, time.GetUtcNow(), homeMatches));
+
+    /// <summary>
+    /// The home a read is compared with (1b PTZ rules): the camera's own, where it works and its position was read when it was set, or else the one Bullseye
+    /// keeps. Null when there is none to compare with.
+    /// </summary>
+    public PtzPoint? HomePosition(string cameraId)
+    {
+        if (cameras.Find(cameraId) is not { } camera || store.Capabilities(cameraId) is not { } stored)
+        {
+            return null;
+        }
+
+        PtzCapabilities caps = Effective(camera, stored);
+        return caps.HomeWorks ? caps.HomePosition : caps.CanKeepPositions ? store.Find(cameraId, PtzKeys.Home)?.Position : null;
+    }
+
+    /// <summary>Reads where the camera points and says whether that is its home. A read, so no lease. Null when it can't tell: no home, no position, or no answer.</summary>
+    public async Task<bool?> ReadAtHomeAsync(string cameraId, CancellationToken cancellationToken)
+    {
+        if (cameras.Find(cameraId) is not { } camera || HomePosition(cameraId) is not { } home)
+        {
+            return null;
+        }
+
+        try
+        {
+            IPtz? ptz = await OpenOrNullAsync(camera, PtzOperation.ReadStatus, cancellationToken).ConfigureAwait(false);
+            if (ptz is null || await TryStatusAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false) is not { Position: { } position })
+            {
+                return null;
+            }
+
+            (double panTilt, double zoom) = Tolerance(store.Capabilities(cameraId)?.Node);
+            return PtzGeometry.Within(Point(position), home, panTilt, zoom);
+        }
+        catch (PtzProblemException)
+        {
+            return null;
+        }
+    }
+
     // ---- plumbing
 
     private CameraRecord Camera(string cameraId) => cameras.Find(cameraId) ?? throw PtzProblemException.Missing("The device");
@@ -1153,7 +1215,10 @@ public sealed partial class PtzService(
 
         try
         {
-            return await sessions.GetAsync(camera.Id, target, cancellationToken).ConfigureAwait(false);
+            // The one door every command goes through to the camera: each move is reported from here (1d D26), whoever sent it.
+            IPtz? session = await sessions.GetAsync(camera.Id, target, cancellationToken).ConfigureAwait(false);
+            string cameraId = camera.Id;
+            return session is null ? null : new ReportingPtz(session, () => Report(cameraId, PtzCommandKind.Move, operation));
         }
         catch (Exception error) when (error is OnvifException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {

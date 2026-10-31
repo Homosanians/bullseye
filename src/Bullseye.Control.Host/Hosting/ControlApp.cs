@@ -405,6 +405,18 @@ public static class ControlApp
         builder.Services.AddHostedService(services => new PtzShutdown(services.GetRequiredService<PtzService>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<PtzIdleHome>());
 
+        // 1d Task 12c: whether each PTZ camera is at home and moving, for the AI host (D26).
+        builder.Services.AddSingleton(services => new PtzHomeTracker(
+            services.GetRequiredService<PtzService>(),
+            services.GetRequiredService<PtzStore>(),
+            services.GetRequiredService<PtzLeases>(),
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<IAiHost>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AiCategory)));
+        builder.Services.AddHostedService(services => services.GetRequiredService<PtzHomeTracker>());
+
         // The box's time and the cameras' clocks (Phase 1b, Task 34). A test swaps NtpQuery, so no test sends to a network.
         builder.Services.AddSingleton(services => new SntpClient(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton<NtpQuery>(services =>
