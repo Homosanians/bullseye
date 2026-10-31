@@ -812,6 +812,19 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "The analysis configuration could not be built ({ErrorType}); it is tried again with the next change")]
     public static partial void AiConfigurationFailed(ILogger logger, string errorType);
 
+    // 1d Task 12c: the PTZ home state the AI host is told (D26). Moving and still are not logged: a joystick would flood the log.
+    [LoggerMessage(Level = LogLevel.Information, Message = "The AI host was told PTZ camera {Camera} is {Where}")]
+    public static partial void PtzHomeChanged(ILogger logger, string camera, string where);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The PTZ state of {Camera} could not be sent to the AI host ({ErrorType}); it goes with the next change or reconnection")]
+    public static partial void PtzHomeSendFailed(ILogger logger, string camera, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A pass of the PTZ home state failed ({ErrorType}); it runs again with the next change or poll")]
+    public static partial void PtzHomePassFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A PTZ command to {Camera} could not be noted for the AI host ({ErrorType}); the command went, and this is logged once a minute at most")]
+    public static partial void PtzHomeReportFailed(ILogger logger, string camera, string errorType);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} results of the AI host could not be stored since the last warning, the latest for {Camera} ({ErrorType}); they are let go")]
     public static partial void AnalysisResultsNotStored(ILogger logger, int count, string camera, string errorType);
 
