@@ -11,7 +11,7 @@ namespace Bullseye.Media.Host;
 /// before the index was opened (<see cref="OpenIndex"/>), and the core reconciles the index with the files itself,
 /// beside the recording.
 /// </summary>
-internal sealed class MediaCoreService(MediaCore core, TimeProvider time, RetentionExecutor? retention = null, ILogger<MediaCoreService>? logger = null) : BackgroundService
+internal sealed class MediaCoreService(MediaCore core, TimeProvider time, RetentionExecutor? retention = null, ILogger<MediaCoreService>? logger = null, RunJournalService? journal = null) : BackgroundService
 {
     private static readonly TimeSpan StatusInterval = TimeSpan.FromSeconds(60);
 
@@ -104,6 +104,9 @@ internal sealed class MediaCoreService(MediaCore core, TimeProvider time, Retent
             Task stopping = core.StopAsync();
             await StopRetentionAsync(retaining).ConfigureAwait(false);
             await stopping.ConfigureAwait(false);
+
+            // Only once every segment is completed: a stop that never gets here reads as unexpected at the next start.
+            journal?.MarkStopped();
             core.LogStatus();
         }
     }

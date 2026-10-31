@@ -16,12 +16,14 @@
     "test": "vitest run",
     "tokens:sync": "node scripts/sync-tokens.mjs",
     "tokens:check": "vitest run src/styles/tokens.test.ts",
+    "ds:build": "vite build -c vite.design-system.config.ts",
     "build:check": "node scripts/check-bundle.mjs",
     "e2e:build": "tsc --noEmit && vite build --mode e2e",
     "e2e": "playwright test",
     "e2e:full": "playwright test --config playwright.full.config.ts"
   },
   "dependencies": {
+    "@floating-ui/react": "0.27.20",
     "@fontsource/lato": "5.3.0",
     "lucide-react": "1.55.0",
     "react": "19.3.0",
@@ -50,5 +52,8 @@
     "typescript-eslint": "8.71.2",
     "vite": "8.3.4",
     "vitest": "5.0.4"
+  },
+  "overrides": {
+    "tabbable": "6.5.0"
   }
 }

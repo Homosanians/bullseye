@@ -241,6 +241,56 @@ public sealed class WriteQueueBudget
         return reservation is not null;
     }
 
+    /// <summary>
+    /// Takes <paramref name="bytes"/> for an audio frame of a stream, or refuses and takes nothing (D5: audio gives way before
+    /// any video, whatever the priority). Audio is taken only while, with it, all the queues hold at most half the budget and
+    /// the frame's class at most half of what it may hold. A video frame is refused only when the budget is full or its class is
+    /// at its share, so audio of either class is refused well before any video frame is. The bytes count for the class and are
+    /// released as a video frame's are.
+    /// </summary>
+    /// <param name="role">The class of the frame's stream.</param>
+    /// <param name="bytes">The frame's size; more than nothing.</param>
+    /// <param name="reservation">What to release once the frame is written or abandoned; null when refused.</param>
+    public bool TryReserveAudio(StreamRole role, long bytes, [NotNullWhen(true)] out WriteQueueReservation? reservation)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bytes);
+        if (role is not (StreamRole.Main or StreamRole.Sub))
+        {
+            throw new ArgumentOutOfRangeException(nameof(role), role, "There is no such stream.");
+        }
+
+        bool taken;
+        lock (_gate)
+        {
+            bool givesWay = _priority switch
+            {
+                WriteQueuePriority.ProtectLowQuality => role == StreamRole.Main,
+                WriteQueuePriority.ProtectHighQuality => role == StreamRole.Sub,
+                _ => false,
+            };
+            long held = role == StreamRole.Main ? _usedMain : _usedSub;
+            long share = givesWay ? _givingWayShare : _total;
+
+            // Room, never sums: see Refusal.
+            taken = bytes <= (_total / 2) - (_usedMain + _usedSub) && bytes <= (share / 2) - held;
+            if (taken)
+            {
+                if (role == StreamRole.Main)
+                {
+                    _usedMain += bytes;
+                }
+                else
+                {
+                    _usedSub += bytes;
+                }
+            }
+        }
+
+        // Made outside the lock, as in TryReserve.
+        reservation = taken ? new WriteQueueReservation(this, role, bytes) : null;
+        return taken;
+    }
+
     /// <summary>Total, used, used by each class, priority and double releases, all read at the same instant.</summary>
     public WriteQueueUsage Snapshot()
     {

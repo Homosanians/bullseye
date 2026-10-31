@@ -300,13 +300,20 @@ public sealed class MediaCore : IAsyncDisposable
         return new WriteQueueStatus(Budget.Snapshot(), configured, feeds.Sum(feed => feed.QueuedBytes), feeds.Count(feed => feed.SlowDisk.Dropping));
     }
 
-    /// <summary>What every stream is doing right now, in the order of <see cref="Streams"/>.</summary>
-    public IReadOnlyList<StreamStatus> Status() =>
+    /// <summary>
+    /// What every stream is doing right now, in the order of <see cref="Streams"/>. With <paramref name="transcodes"/>, each
+    /// stream's live audio transcodes too, and its live audio listeners are those given its audio as it came: every
+    /// transcode listens to the stream's audio hub once, and is not counted as a listener of it.
+    /// </summary>
+    public IReadOnlyList<StreamStatus> Status(AudioTranscodes? transcodes = null) =>
     [
         .. Streams.Select(stream =>
         {
             (string Codec, int Width, int Height)? picture = stream.Picture;
             RecorderCounters counters = stream.Recorder.Counters;
+            (string Codec, AudioFormat? Format) audio = stream.Audio;
+            AudioRecorderCounters audioCounters = stream.Recorder.AudioCounters;
+            IReadOnlyList<AudioTranscodeStats> running = transcodes?.Stats(stream.CameraId, stream.Role, stream.AudioHub) ?? [];
             return new StreamStatus(
                 stream.CameraId,
                 stream.Role,
@@ -329,6 +336,16 @@ public sealed class MediaCore : IAsyncDisposable
                 LiveViewers = stream.Hub.Viewers,
                 LiveWaitingBytes = stream.Hub.MaxViewerWaitingBytes,
                 LiveViewersTooSlow = stream.Hub.SlowViewersEnded,
+                AudioCodec = audio.Codec,
+                AudioSampleRate = audio.Format?.SampleRate ?? 0,
+                AudioChannels = audio.Format?.Channels ?? 0,
+                AudioFramesDropped = stream.Feed.AudioFramesDropped + audioCounters.FramesDropped + stream.AudioFramesFaulted,
+                AudioFramesReceived = stream.AudioFramesReceived,
+                AudioBitsPerSecond = stream.AudioMeter.Read().BitsPerSecond,
+                AudioFramesFilled = audioCounters.FramesFilled,
+                AudioRecorded = stream.Recorder.RecordsAudio,
+                AudioListeners = Math.Max(0, stream.AudioHub.Listeners - running.Count),
+                AudioTranscodes = running,
             };
         }),
     ];
@@ -423,6 +440,11 @@ public sealed class MediaCore : IAsyncDisposable
             }),
             unit: "{frame}",
             description: "Frames a stream dropped before they reached its recorder, by cause: disk_too_slow (the write queues were full), budget_too_small (a frame larger than the budget can hold), writer_stopped.");
+        _meter.CreateObservableCounter(
+            "bullseye.recorder.audio.dropped",
+            () => Streams.Select(stream => new Measurement<long>(stream.Feed.AudioFramesDropped + stream.Recorder.AudioCounters.FramesDropped, Tags(stream.CameraId, stream.Role))),
+            unit: "{frame}",
+            description: "Audio frames a recorded stream received and wrote to no file (D5): refused by the write queues, which give audio up before any video, dropped with a dropped group of pictures, or refused by the audio writer. The holes they leave in written video are filled with silence.");
     }
 
     /// <summary>
@@ -1358,6 +1380,13 @@ public sealed class MediaCore : IAsyncDisposable
                 ? "its silence timeout changed and it is recorded from the next keyframe"
                 : "its silence timeout changed and it is no longer recorded, and its segment is completed",
         };
+        if (running.RecordAudio != wanted.RecordAudio)
+        {
+            // Read when the next segment opens: no new session.
+            string audio = wanted.RecordAudio ? "its audio is recorded from the next segment" : "its audio is no longer recorded from the next segment";
+            change = change is null ? audio : change + ", and " + audio;
+        }
+
         if (running.Timestamps == wanted.Timestamps)
         {
             return change;

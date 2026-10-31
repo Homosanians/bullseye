@@ -66,17 +66,92 @@ public static class Access
                 AccessDecision decision = AccessControl.Decide(principal, action, cameraId);
                 if (!decision.Allowed)
                 {
-                    ILogger logger = http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
-                    ControlLog.AccessDenied(logger, principal.User.Id, action, cameraId is null ? "-" : CameraIds.IsCanonical(cameraId) ? cameraId : "(not a camera id)", decision.Reason);
-                    http.RequestServices.GetRequiredService<ApiMeasurements>().Refused("forbidden");
-                    AuditRefusal(http, principal, action, cameraId);
-                    return Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "You may not do this", decision.Reason.ToString());
+                    return Refuse(http, principal, action, cameraId, decision.Reason);
                 }
 
                 return await next(context).ConfigureAwait(false);
             })
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden);
+
+    /// <summary>
+    /// The access decision for a route about the camera in its <c>id</c> that does not tell a camera the user may not see from one
+    /// that does not exist (the carried ruling of 1d Tasks 12a, 13 and 15): an id that names no camera, and a camera outside the
+    /// user's view, both answer the same 404; a camera the user sees but may not do <paramref name="action"/> on answers 403.
+    /// <paramref name="alternative"/>, when given, is a second action that allows the route too (the snapshot: recordings or
+    /// editing the camera). The route states <paramref name="action"/> like any other (<see cref="ActionMetadata"/>), and says
+    /// it hides cameras with <see cref="HidesCameraMetadata"/>.
+    /// </summary>
+    public static RouteHandlerBuilder RequireCameraAccess(this RouteHandlerBuilder route, AccessAction action, AccessAction? alternative = null)
+    {
+        if (!AccessControl.ConcernsCamera(action) || (alternative is { } other && !AccessControl.ConcernsCamera(other)))
+        {
+            throw new ArgumentException("Only an action that concerns a camera can hide one.", nameof(action));
+        }
+
+        return route
+            .WithMetadata(new ActionMetadata(action))
+            .WithMetadata(new HidesCameraMetadata(alternative))
+            .AddEndpointFilter(async (context, next) =>
+            {
+                HttpContext http = context.HttpContext;
+                if (http.Principal() is not { } principal)
+                {
+                    http.RequestServices.GetRequiredService<ApiMeasurements>().Refused("session_required");
+                    return Problems.NoSession();
+                }
+
+                return CameraRefusal(http, principal, action, alternative, http.GetRouteValue("id") as string, "The device")
+                    ?? await next(context).ConfigureAwait(false);
+            })
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+    }
+
+    /// <summary>
+    /// The decision of <see cref="RequireCameraAccess"/> for a camera a handler has found itself (the camera of an object, 1d Task 13):
+    /// an unknown camera and one outside the user's view answer the same 404 for <paramref name="missing"/>, a visible camera without
+    /// <paramref name="action"/> (nor <paramref name="alternative"/>) answers 403, logged and audited as every refusal is; null when allowed.
+    /// </summary>
+    public static IResult? CameraRefusal(HttpContext http, Principal principal, AccessAction action, AccessAction? alternative, string? cameraId, string missing)
+    {
+        ArgumentNullException.ThrowIfNull(http);
+        ArgumentNullException.ThrowIfNull(principal);
+        bool known = cameraId is not null && CameraIds.IsCanonical(cameraId) && http.RequestServices.GetRequiredService<CameraStore>().Find(cameraId) is not null;
+        AccessDecision sees = AccessControl.Decide(principal, AccessAction.ViewLive, cameraId);
+        if (!known || !sees.Allowed)
+        {
+            // A hidden camera is logged and audited as what was refused, seeing it, and answered as one that does not exist.
+            if (known)
+            {
+                _ = Refuse(http, principal, AccessAction.ViewLive, cameraId, sees.Reason);
+            }
+
+            return Problems.Missing(missing);
+        }
+
+        AccessDecision decision = AccessControl.Decide(principal, action, cameraId);
+        if (!decision.Allowed && alternative is { } second && AccessControl.Decide(principal, second, cameraId) is { Allowed: true } allowed)
+        {
+            decision = allowed;
+        }
+
+        return decision.Allowed ? null : Refuse(http, principal, action, cameraId, decision.Reason);
+    }
+
+    /// <summary>
+    /// A refusal: the log line (with the camera id only when it is in canonical form), the measurement and the audit row, and the
+    /// 403 it answers. Every access filter refuses through here.
+    /// </summary>
+    private static IResult Refuse(HttpContext http, Principal principal, AccessAction action, string? cameraId, AccessReason reason)
+    {
+        ILogger logger = http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.ApiCategory);
+        ControlLog.AccessDenied(logger, principal.User.Id, action, cameraId is null ? "-" : CameraIds.IsCanonical(cameraId) ? cameraId : "(not a camera id)", reason);
+        http.RequestServices.GetRequiredService<ApiMeasurements>().Refused("forbidden");
+        AuditRefusal(http, principal, action, cameraId);
+        return Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "You may not do this", reason.ToString());
+    }
 
     /// <summary>How long refusals of the same user, action and camera fold into one audit row.</summary>
     private static readonly TimeSpan RefusalFold = TimeSpan.FromSeconds(60);
@@ -110,6 +185,12 @@ public static class Access
 
     /// <summary>The access action a route states.</summary>
     public sealed record ActionMetadata(AccessAction Action);
+
+    /// <summary>
+    /// A route that answers a camera outside the user's view as one that does not exist (<see cref="RequireCameraAccess"/>), and the
+    /// second action that allows it too, if any.
+    /// </summary>
+    public sealed record HidesCameraMetadata(AccessAction? Alternative);
 
     /// <summary>A route that answers without a session.</summary>
     public sealed class OpenRouteMetadata;

@@ -452,7 +452,8 @@ test('the shortcuts popover from the question mark lists the keys, closes with E
 
   await user.click(within(bar).getByRole('button', { name: 'Keyboard shortcuts' }));
 
-  const help = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  // Found once Floating UI has placed it: it is not shown before.
+  const help = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' });
   for (const text of [
     'Play or pause',
     'Step back or forward by the button’s step',

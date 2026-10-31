@@ -38,5 +38,6 @@ export function stats(change: Partial<StreamStats['ingest']> = {}): StreamStats 
       mediaWorkingSetBytes: 200 * 1024 * 1024,
       controlWorkingSetBytes: 100 * 1024 * 1024,
     },
+    audio: null,
   };
 }

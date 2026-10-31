@@ -1,0 +1,146 @@
+using Bullseye.Control.Domain.Settings;
+
+namespace Bullseye.Tests.Unit.Control;
+
+/// <summary>The ten settings of the Detection group (1d D20): where each may be set, and the ranges the validator holds them to.</summary>
+public class DetectionSettingsTests
+{
+    private static readonly string[] GlobalOnly = [SettingPaths.HardwareDecode, SettingPaths.DetectionModel];
+
+    private static readonly string[] Detection =
+    [
+        SettingPaths.DetectionEnabled,
+        SettingPaths.MotionSource,
+        SettingPaths.MotionSensitivity,
+        SettingPaths.DetectionRateFps,
+        SettingPaths.DetectionLabels,
+        SettingPaths.DetectionMinScore,
+        SettingPaths.DetectionMinBoxHeight,
+        SettingPaths.PtzAwayAlerts,
+        SettingPaths.HardwareDecode,
+        SettingPaths.DetectionModel,
+    ];
+
+    private static IReadOnlyList<SettingProblem> Global(SettingsLayer layer) => SettingsValidator.Validate(layer, SettingLayer.Global);
+
+    [Fact]
+    public void Every_detection_setting_has_a_global_value_and_a_camera_override_except_the_two_global_ones()
+    {
+        string[] inCatalog = [.. SettingCatalog.All.Select(info => info.Path).Where(path => path.StartsWith("detection.", StringComparison.Ordinal) || path == SettingPaths.HardwareDecode)];
+        Assert.Equal(Detection.Order(StringComparer.Ordinal), inCatalog.Order(StringComparer.Ordinal));
+
+        foreach (string path in Detection)
+        {
+            SettingInfo info = SettingCatalog.All.Single(info => info.Path == path);
+            Assert.True(info.AllowedAt(SettingLayer.Global), path);
+            Assert.Equal(!GlobalOnly.Contains(path), info.AllowedAt(SettingLayer.Camera));
+
+            // A mode changes recording and alerts only (owner ruling, 2026-10-13).
+            Assert.False(info.AllowedAt(SettingLayer.Mode), path);
+        }
+
+        // The validator says the same at a camera: each override is taken, and the two global ones are refused by path.
+        var camera = new SettingsLayer
+        {
+            DetectionEnabled = true,
+            MotionSource = MotionSource.Camera,
+            MotionSensitivity = 20,
+            DetectionRateFps = 2,
+            DetectionLabels = ["person"],
+            DetectionMinScore = 0.6,
+            DetectionMinBoxHeight = 1.5,
+            PtzAwayAlerts = true,
+            HardwareDecode = HardwareDecodeMode.Software,
+            DetectionModel = "dfine-n",
+        };
+        Assert.Equal(GlobalOnly.Order(StringComparer.Ordinal), SettingsValidator.Validate(camera, SettingLayer.Camera).Select(problem => problem.Path).Order(StringComparer.Ordinal));
+
+        // And a camera's override wins over the global value, with the camera as its source.
+        ResolvedSettings resolved = SettingsResolver.Resolve(BuiltInDefaults.Settings, new SettingsLayer { DetectionRateFps = 8 }, new SettingsLayer { DetectionRateFps = 2 });
+        Assert.Equal(2, resolved.Settings.DetectionRateFps);
+        Assert.Equal(new SettingSource(SettingLayer.Camera, SettingPaths.DetectionRateFps), resolved.Sources[SettingPaths.DetectionRateFps]);
+    }
+
+    [Fact]
+    public void A_min_score_above_eighty_five_hundredths_is_refused()
+    {
+        SettingProblem problem = Assert.Single(Global(new SettingsLayer { DetectionMinScore = 0.86 }));
+
+        Assert.Equal(SettingPaths.DetectionMinScore, problem.Path);
+        Assert.Equal("Must be a number from 0.3 to 0.85.", problem.Message);
+        Assert.Empty(Global(new SettingsLayer { DetectionMinScore = 0.85 }));
+        Assert.Empty(Global(new SettingsLayer { DetectionMinScore = 0.3 }));
+        Assert.Single(Global(new SettingsLayer { DetectionMinScore = 0.29 }));
+        Assert.Single(Global(new SettingsLayer { DetectionMinScore = double.NaN }));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(101)]
+    public void A_motion_sensitivity_outside_one_to_a_hundred_is_refused(int sensitivity)
+    {
+        SettingProblem problem = Assert.Single(Global(new SettingsLayer { MotionSensitivity = sensitivity }));
+
+        Assert.Equal(SettingPaths.MotionSensitivity, problem.Path);
+        Assert.Equal("Must be a whole number from 1 to 100.", problem.Message);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(11)]
+    public void A_detection_rate_outside_one_to_ten_frames_a_second_is_refused(int fps)
+    {
+        SettingProblem problem = Assert.Single(Global(new SettingsLayer { DetectionRateFps = fps }));
+
+        Assert.Equal(SettingPaths.DetectionRateFps, problem.Path);
+        Assert.Equal("Must be a whole number from 1 to 10 frames a second.", problem.Message);
+    }
+
+    [Theory]
+    [InlineData(-0.1)]
+    [InlineData(30.5)]
+    public void A_minimum_size_outside_zero_to_thirty_percent_is_refused(double percent)
+    {
+        SettingProblem problem = Assert.Single(Global(new SettingsLayer { DetectionMinBoxHeight = percent }));
+
+        Assert.Equal(SettingPaths.DetectionMinBoxHeight, problem.Path);
+        Assert.Equal("Must be a number from 0 to 30 percent of the picture's height.", problem.Message);
+    }
+
+    [Fact]
+    public void Labels_are_person_vehicle_and_animal_each_once_and_an_empty_list_reports_none()
+    {
+        IReadOnlyList<SettingProblem> problems = Global(new SettingsLayer { DetectionLabels = ["person", "cat", "person"] });
+
+        Assert.Equal(
+            [
+                new SettingProblem("detection.labels[1]", "Must be person, vehicle or animal."),
+                new SettingProblem("detection.labels[2]", "Each label may be listed once."),
+            ],
+            problems);
+        Assert.Empty(Global(new SettingsLayer { DetectionLabels = [] }));
+        Assert.Empty(Global(new SettingsLayer { DetectionLabels = ["vehicle", "animal", "person"] }));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("a model")]
+    [InlineData("../models/x")]
+    [InlineData("an-entry-name-that-is-longer-than-sixty-four-characters-of-letters")]
+    public void A_model_name_that_no_registry_entry_could_have_is_refused(string name)
+    {
+        SettingProblem problem = Assert.Single(Global(new SettingsLayer { DetectionModel = name }));
+
+        Assert.Equal(SettingPaths.DetectionModel, problem.Path);
+    }
+
+    [Theory]
+    [InlineData("yolo11n")]
+    [InlineData("dfine-n")]
+    [InlineData("colorblob")]
+    [InlineData("my_model.v2")]
+    public void A_model_is_any_registry_name_the_ai_host_may_have(string name)
+    {
+        Assert.Empty(Global(new SettingsLayer { DetectionModel = name }));
+    }
+}

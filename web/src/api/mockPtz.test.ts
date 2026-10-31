@@ -1,10 +1,16 @@
 import { expect, test } from 'vitest';
 import { ApiError, createApiClient } from './client';
 import { createMockControlPlane } from './mock';
-import { applyAxes } from './mockPtz';
+import { BUILT_IN_SHARES, MOCK_TRUE_SHARES, applyAxes, calibrationLanding } from './mockPtz';
 import {
   PROBLEM_PTZ_BUSY,
+  PROBLEM_PTZ_CALIBRATION_INVERTED,
+  PROBLEM_PTZ_CALIBRATION_NOT_STARTED,
+  PROBLEM_PTZ_CALIBRATION_NO_ROOM,
+  PROBLEM_PTZ_CALIBRATION_UNCLEAR,
   PROBLEM_PTZ_CANNOT_SAVE_PRESETS,
+  PROBLEM_PTZ_PRESET_IN_USE,
+  PROBLEM_PTZ_SLOT_TAKEN,
   PROBLEM_PTZ_UNSUPPORTED,
   PROBLEM_VALIDATION,
 } from './types';
@@ -117,6 +123,48 @@ test('a camera with fixed slots keeps the name given in Bullseye and shows the o
       type: PROBLEM_PTZ_UNSUPPORTED,
     },
   );
+});
+
+test('a slot camera saves in the slot asked, refuses one it lists, and picks the next free one when none is asked', async () => {
+  const { client } = box();
+  await client.testPtz('orchard', true);
+
+  const asked = await client.savePtzPreset('orchard', 'Porch', '7');
+  expect(asked.preset).toMatchObject({ key: 'slot:7', token: '7', name: 'Porch' });
+
+  const taken = await problemOf(client.savePtzPreset('orchard', 'Again', '7'));
+  expect(taken).toMatchObject({ status: 409, type: PROBLEM_PTZ_SLOT_TAKEN });
+  expect(taken.title).toContain('Porch');
+
+  // Slots 1 and 2 are seeded: the camera picks 3, then 4.
+  const picked = await client.savePtzPreset('orchard', 'Gate');
+  expect(picked.preset?.token).toBe('3');
+  const empty = await client.savePtzPreset('orchard', 'Shed', '');
+  expect(empty.preset?.token).toBe('4');
+  const tokens = (await client.listPtzPresets('orchard')).presets.map((preset) => preset.token);
+  expect(tokens).toEqual(['1', '2', '7', '3', '4']);
+});
+
+test('a rewrite saves the current view over a preset, and one that something uses needs force', async () => {
+  const { client } = box();
+  await client.testPtz('yard', true);
+
+  await client.nudgePtz('yard', { pan: 1 });
+  const rewritten = await client.rewritePtzPreset('yard', 'slot:1');
+  expect(rewritten.result).toMatchObject({ ok: true, verified: true });
+  expect(rewritten.result.preset).toMatchObject({ key: 'slot:1', name: 'Door' });
+  const door = (await client.listPtzPresets('yard')).presets.find(
+    (preset) => preset.key === 'slot:1',
+  );
+  expect(door?.position).toEqual(rewritten.result.position);
+
+  await client.setPtzHome('yard');
+  const used = await problemOf(client.rewritePtzPreset('yard', 'pos:home'));
+  expect(used).toMatchObject({ status: 409, type: PROBLEM_PTZ_PRESET_IN_USE });
+  expect(used.uses?.length).toBeGreaterThan(0);
+  const forced = await client.rewritePtzPreset('yard', 'pos:home', true);
+  expect(forced.result.ok).toBe(true);
+  expect(forced.uses.length).toBeGreaterThan(0);
 });
 
 test('home on a camera that reports its position is set and gone to, and a camera that cannot has none', async () => {
@@ -247,4 +295,131 @@ test('the camera follows the axis settings saved for it, and goes back to a plai
     { pan: 0, tilt: -1, zoom: 0, kind: 'move' },
     { pan: 1, tilt: 0, zoom: 0, kind: 'move' },
   ]);
+});
+
+test('a calibration turns the camera, measures each share from the click and stores it in the camera’s setting', async () => {
+  const { client } = box();
+
+  expect(await client.startPtzCalibration('yard')).toEqual({
+    panShare: BUILT_IN_SHARES.pan,
+    tiltShare: BUILT_IN_SHARES.tilt,
+    panCalibrated: false,
+    tiltCalibrated: false,
+    swapAxes: false,
+  });
+  expect(await client.stepPtzCalibration('yard', 'pan')).toEqual({
+    axis: 'pan',
+    direction: 'positive',
+    reached: 1,
+  });
+  const pan = await client.pointPtzCalibration(
+    'yard',
+    'pan',
+    calibrationLanding('pan', BUILT_IN_SHARES.pan),
+  );
+  expect(pan).toEqual({ axis: 'pan', share: MOCK_TRUE_SHARES.pan, measured: MOCK_TRUE_SHARES.pan });
+
+  // "I can't find it": half the turn, and the old middle lands half as far.
+  await client.stepPtzCalibration('yard', 'tilt', 0.5);
+  const tilt = await client.pointPtzCalibration(
+    'yard',
+    'tilt',
+    calibrationLanding('tilt', BUILT_IN_SHARES.tilt, 0.5),
+  );
+  expect(tilt).toEqual({
+    axis: 'tilt',
+    share: MOCK_TRUE_SHARES.tilt,
+    measured: MOCK_TRUE_SHARES.tilt,
+  });
+  await client.endPtzCalibration('yard');
+
+  const settings = await client.getCameraSettings('yard');
+  const value = (path: string) => settings.values.find((entry) => entry.path === path);
+  expect(value('ptz.view_pan_share')).toMatchObject({ value: 0.41, source: 'camera' });
+  expect(value('ptz.view_tilt_share')).toMatchObject({ value: 0.27, source: 'camera' });
+  // The next start says what was measured.
+  expect(await client.startPtzCalibration('yard')).toEqual({
+    panShare: 0.41,
+    tiltShare: 0.27,
+    panCalibrated: true,
+    tiltCalibrated: true,
+    swapAxes: false,
+  });
+});
+
+test('a click on the wrong side says which Invert setting to turn on, and a click at the middle is unclear', async () => {
+  const { client } = box();
+  await client.startPtzCalibration('yard');
+  await client.stepPtzCalibration('yard', 'pan');
+
+  const inverted = await problemOf(client.pointPtzCalibration('yard', 'pan', { x: 0.7, y: 0.5 }));
+  expect(inverted).toMatchObject({ status: 422, type: PROBLEM_PTZ_CALIBRATION_INVERTED });
+  expect(inverted.detail).toContain('Turn on Invert left and right');
+  expect(inverted).toMatchObject({ setting: 'ptz.invert_pan', turnOn: true });
+
+  const unclear = await problemOf(client.pointPtzCalibration('yard', 'pan', { x: 0.49, y: 0.5 }));
+  expect(unclear).toMatchObject({ status: 422, type: PROBLEM_PTZ_CALIBRATION_UNCLEAR });
+});
+
+test('a step or a point without a started calibration is a 409, and a camera that cannot go to a position cannot start one', async () => {
+  const { client } = box();
+
+  expect(await problemOf(client.stepPtzCalibration('yard', 'pan'))).toMatchObject({
+    status: 409,
+    type: PROBLEM_PTZ_CALIBRATION_NOT_STARTED,
+  });
+  await client.startPtzCalibration('yard');
+  await client.endPtzCalibration('yard');
+  expect(
+    await problemOf(client.pointPtzCalibration('yard', 'pan', { x: 0.3, y: 0.5 })),
+  ).toMatchObject({ status: 409, type: PROBLEM_PTZ_CALIBRATION_NOT_STARTED });
+  expect(await problemOf(client.startPtzCalibration('orchard'))).toMatchObject({
+    status: 422,
+    type: PROBLEM_PTZ_UNSUPPORTED,
+  });
+});
+
+test('a turn smaller than a tenth of the first is refused', async () => {
+  const { client } = box();
+  await client.startPtzCalibration('yard');
+  expect(await problemOf(client.stepPtzCalibration('yard', 'pan', 0.05))).toMatchObject({
+    status: 422,
+    type: PROBLEM_VALIDATION,
+  });
+});
+
+test('a step asked one way turns that way, the click is measured either way, and the share the other way is averaged in', async () => {
+  const { client } = box();
+  await client.startPtzCalibration('yard');
+
+  expect(await client.stepPtzCalibration('yard', 'pan', 1, undefined, 'negative')).toEqual({
+    axis: 'pan',
+    direction: 'negative',
+    reached: 1,
+  });
+  const back = await client.pointPtzCalibration(
+    'yard',
+    'pan',
+    calibrationLanding('pan', BUILT_IN_SHARES.pan, 1, 'negative'),
+    undefined,
+    0.45,
+  );
+  expect(back).toEqual({ axis: 'pan', share: 0.43, measured: MOCK_TRUE_SHARES.pan });
+});
+
+test('a step toward an end with no room is refused and the other way still turns', async () => {
+  const { client } = box();
+  for (let i = 0; i < 4; i++) await client.centerPtz('yard', { x: 1, y: 0.5 });
+  await client.startPtzCalibration('yard');
+
+  expect(
+    await problemOf(client.stepPtzCalibration('yard', 'pan', 1, undefined, 'positive')),
+  ).toMatchObject({
+    status: 422,
+    type: PROBLEM_PTZ_CALIBRATION_NO_ROOM,
+    detail: 'The camera is at the end of its turn this way. Turn the other way.',
+  });
+  expect(await client.stepPtzCalibration('yard', 'pan', 1, undefined, 'negative')).toMatchObject({
+    direction: 'negative',
+  });
 });

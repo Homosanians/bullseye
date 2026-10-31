@@ -18,6 +18,8 @@ public sealed class OnvifCameraSession : ICameraSession, IEventsSession
     private readonly string _host;
     private readonly Uri _deviceService;
     private ProfilesFound? _found;
+    private readonly TimeProvider _time;
+    private TimeSpan _clockOffset;
 
     public OnvifCameraSession(DiscoveredDevice device, ProbeLogin login, TimeProvider time, ILoggerFactory loggers)
     {
@@ -26,6 +28,7 @@ public sealed class OnvifCameraSession : ICameraSession, IEventsSession
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(loggers);
         _login = login;
+        _time = time;
         _credentials = new NetworkCredential(login.UserName, login.Password);
         _cache = new CredentialCache();
         _host = device.DeviceService.Host;
@@ -50,7 +53,7 @@ public sealed class OnvifCameraSession : ICameraSession, IEventsSession
 
     public async Task<DeviceInformation> LogInAsync(CancellationToken cancellation)
     {
-        await _client.SyncClockAsync(cancellation).ConfigureAwait(false);
+        _clockOffset = await _client.SyncClockAsync(cancellation).ConfigureAwait(false);
         _client.SetCredentials(_login.UserName, _login.Password);
         DeviceInformation information = await _client.GetDeviceInformationAsync(cancellation).ConfigureAwait(false);
         _media = await _client.GetMediaServiceAsync(cancellation).ConfigureAwait(false);
@@ -161,6 +164,83 @@ public sealed class OnvifCameraSession : ICameraSession, IEventsSession
         }
 
         return new EventsReading(true, true, advertised, seen);
+    }
+
+    /// <summary>
+    /// V8: the ONVIF audio calls of the first media service, and a DESCRIBE of each profile's stream. A call the camera refuses
+    /// leaves its column "not read"; a stream that cannot be described is a note in fixed words.
+    /// </summary>
+    public async Task<AudioReading> ReadAudioAsync(CancellationToken cancellation)
+    {
+        var notes = new List<string>();
+        string? sources = await SignedOrNullAsync(AudioProbe.GetAudioSources, cancellation).ConfigureAwait(false);
+        string? configurations = await SignedOrNullAsync(AudioProbe.GetAudioEncoderConfigurations, cancellation).ConfigureAwait(false);
+        string? options = await SignedOrNullAsync(AudioProbe.GetAudioEncoderConfigurationOptions, cancellation).ConfigureAwait(false);
+        string? outputs = await SignedOrNullAsync(AudioProbe.GetAudioOutputs, cancellation).ConfigureAwait(false);
+        var streams = new List<AudioStreamLine>();
+        foreach (MediaProfile profile in await GetProfilesAsync(cancellation).ConfigureAwait(false))
+        {
+            try
+            {
+                Uri address = await GetStreamUriAsync(profile.Token, cancellation).ConfigureAwait(false);
+                (string? sdp, string? problem) = await AudioProbe.DescribeAsync(address, _login.UserName, _login.Password, cancellation).ConfigureAwait(false);
+                if (sdp is null)
+                {
+                    notes.Add($"stream {profile.Name}: {problem}");
+                    continue;
+                }
+
+                streams.AddRange(AudioProbe.ParseSdp(profile.Name, sdp));
+            }
+            catch (Exception e) when (e is OnvifException or IOException or System.Net.Sockets.SocketException or OperationCanceledException or UriFormatException)
+            {
+                notes.Add($"stream {profile.Name}: could not be described ({e.GetType().Name})");
+            }
+        }
+
+        return new AudioReading(
+            sources is null ? null : AudioProbe.CountElements(sources, "AudioSources"),
+            configurations is null ? [] : AudioProbe.ParseEncoderConfigurations(configurations),
+            options is null ? [] : AudioProbe.ParseEncoderOptions(options),
+            outputs is null ? null : AudioProbe.CountElements(outputs, "AudioOutputs"),
+            streams,
+            notes);
+    }
+
+    /// <summary>V10: a read of the Dahua talk collection. Nothing is played; only GET is sent.</summary>
+    public async Task<TalkReading> ReadTalkAsync(CancellationToken cancellation)
+    {
+        var address = new Uri(_deviceService, AudioProbe.TalkPath);
+        AllowLogin(address);
+        try
+        {
+            using HttpResponseMessage response = await _http.GetAsync(address, cancellation).ConfigureAwait(false);
+            string body = await response.Content.ReadAsStringAsync(cancellation).ConfigureAwait(false);
+            return new TalkReading((int)response.StatusCode, AudioProbe.ParseTalk(body), null);
+        }
+        catch (HttpRequestException e)
+        {
+            return new TalkReading(null, [], $"no answer ({e.GetType().Name})");
+        }
+    }
+
+    /// <summary>A signed request to the first media service; null when the camera refuses or answers with a fault.</summary>
+    private async Task<string?> SignedOrNullAsync(string body, CancellationToken cancellation)
+    {
+        byte[] nonce = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
+        string security = OnvifMessages.UsernameToken(_login.UserName, _login.Password, nonce, _time.GetUtcNow() + _clockOffset);
+        using var content = new StringContent(OnvifMessages.Envelope(body, security), System.Text.Encoding.UTF8);
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/soap+xml") { CharSet = "utf-8" };
+        try
+        {
+            using HttpResponseMessage response = await _http.PostAsync(Media, content, cancellation).ConfigureAwait(false);
+            string reply = await response.Content.ReadAsStringAsync(cancellation).ConfigureAwait(false);
+            return response.IsSuccessStatusCode && OnvifMessages.ParseFaultParts(reply) is null ? reply : null;
+        }
+        catch (HttpRequestException)
+        {
+            return null;
+        }
     }
 
     public void Dispose()

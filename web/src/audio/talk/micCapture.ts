@@ -1,0 +1,126 @@
+// Never inlined: a worklet is loaded from this origin as a file, not from a data: address.
+import workletUrl from './talkWorklet.js?url&no-inline';
+
+/**
+ * Why the microphone could not be had: the browser (or the person) refused it, or the page is not
+ * on a secure address, where a browser offers no microphone at all.
+ */
+export type MicFailure = 'refused' | 'insecure';
+
+export class MicError extends Error {
+  constructor(readonly failure: MicFailure) {
+    super(`microphone ${failure}`);
+  }
+}
+
+export interface MicHandlers {
+  /** A frame of 20 ms of 16 kHz mono signed 16-bit little-endian PCM: 640 bytes (D15). */
+  onFrame: (frame: ArrayBuffer) => void;
+  /** The level of the last frame, 0 to 1. */
+  onLevel: (level: number) => void;
+}
+
+export interface MicCapture {
+  /** Resolves once frames flow; rejects with a `MicError`. */
+  ready: Promise<void>;
+  /** Stops every track of the microphone and closes the audio; safe at any time, and twice. */
+  stop: () => void;
+}
+
+export type StartMicrophone = (handlers: MicHandlers) => MicCapture;
+
+/** The voice cleaned up by the browser: no echo of the camera's sound, no hiss, an even level. */
+export const MIC_CONSTRAINTS: MediaTrackConstraints = {
+  echoCancellation: true,
+  noiseSuppression: true,
+  autoGainControl: true,
+  channelCount: 1,
+};
+
+/**
+ * The microphone through the talk worklet. Called in the press itself: the audio context is made
+ * and resumed before the first wait, as Safari wants of a context that is to run. A stop before
+ * the browser has answered stops the tracks as soon as they come.
+ */
+export const startMicrophone: StartMicrophone = ({ onFrame, onLevel }) => {
+  // Read through a function: the checks after each wait see what `stop` set meanwhile.
+  const state = { stopped: false };
+  const stopped = () => state.stopped;
+  let stream: MediaStream | null = null;
+  let context: AudioContext | null = null;
+  let source: MediaStreamAudioSourceNode | null = null;
+  let node: AudioWorkletNode | null = null;
+
+  const release = () => {
+    if (stream) for (const track of stream.getTracks()) track.stop();
+    stream = null;
+    if (node) node.port.onmessage = null;
+    source?.disconnect();
+    node?.disconnect();
+    source = null;
+    node = null;
+    if (context && context.state !== 'closed') void context.close().catch(() => undefined);
+    context = null;
+  };
+
+  const devices = typeof navigator === 'undefined' ? undefined : navigator.mediaDevices;
+  if (!window.isSecureContext || typeof devices?.getUserMedia !== 'function') {
+    return { ready: Promise.reject(new MicError('insecure')), stop: () => undefined };
+  }
+  try {
+    context = new AudioContext();
+    void context.resume().catch(() => undefined);
+  } catch {
+    return { ready: Promise.reject(new MicError('refused')), stop: () => undefined };
+  }
+  const audio = context;
+
+  const ready = (async () => {
+    try {
+      stream = await devices.getUserMedia({ audio: MIC_CONSTRAINTS });
+    } catch {
+      // Refused by the person or the browser's settings, or no microphone to give: no talk.
+      release();
+      throw new MicError('refused');
+    }
+    if (stopped()) {
+      release();
+      return;
+    }
+    await audio.audioWorklet.addModule(workletUrl);
+    if (stopped()) {
+      release();
+      return;
+    }
+    source = audio.createMediaStreamSource(stream);
+    // One output, connected to the speakers and silent (the worklet writes zeros): a node that
+    // reaches no destination may never be run (WebKit), and then no frame would go out.
+    node = new AudioWorkletNode(audio, 'bullseye-talk', {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
+      channelCount: 1,
+      channelCountMode: 'explicit',
+      channelInterpretation: 'speakers',
+    });
+    node.port.onmessage = (event: MessageEvent<{ frame: ArrayBuffer; level: number }>) => {
+      if (stopped()) return;
+      onFrame(event.data.frame);
+      onLevel(event.data.level);
+    };
+    source.connect(node);
+    node.connect(audio.destination);
+  })();
+  // A failure after the microphone was had (the worklet would not load) stops it too.
+  ready.catch(() => {
+    release();
+  });
+
+  return {
+    ready,
+    stop: () => {
+      state.stopped = true;
+      release();
+    },
+  };
+};

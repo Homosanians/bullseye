@@ -220,7 +220,22 @@ public sealed record StorageHealthModel(long LimitBytes, long UsedBytes, long? F
 
     /// <summary>Under <c>space</c>: what each stream is given and how long that holds.</summary>
     public IReadOnlyList<StreamEstimateModel> Streams { get; init; } = [];
+
+    /// <summary>The deleted cameras whose footage is in <see cref="Streams"/> until it ages out, by id.</summary>
+    public IReadOnlyList<DeletedCameraModel> DeletedCameras { get; init; } = [];
+
+    /// <summary>
+    /// Whether expiring audio (D18) frees disk space here: false when the filesystem refuses hole punching, so expired audio
+    /// keeps its space until its footage goes. Null while no audio has been expired since the media core started.
+    /// </summary>
+    public bool? AudioSpaceFreed { get; init; }
 }
+
+/// <summary>
+/// A deleted camera whose footage is still on the volume. <paramref name="Name"/> is the name it had when it was deleted,
+/// null for a camera deleted before names were kept.
+/// </summary>
+public sealed record DeletedCameraModel(string CameraId, string? Name, DateTimeOffset DeletedAt);
 
 /// <summary>
 /// The space strategy's figures for one stream. <paramref name="EstimatedDays"/> and
@@ -432,4 +447,15 @@ public sealed record FootageExtentModel(IReadOnlyList<StreamExtentModel> Streams
 /// <paramref name="DurationMs"/> and <paramref name="SizeBytes"/> are as of its last whole
 /// fragment, and grow. The file is <c>devices/{id}/recordings/{stream}/{start in Unix ms}.mp4</c>.
 /// </summary>
-public sealed record RecordedSegmentModel(DateTimeOffset Start, long DurationMs, long SizeBytes, bool Open);
+/// <remarks>
+/// <paramref name="Audio"/>: the segment's recorded audio (Phase 1e, D3), or null when it has none. A share link's
+/// listing says null for every segment: a share serves the video only.
+/// </remarks>
+public sealed record RecordedSegmentModel(DateTimeOffset Start, long DurationMs, long SizeBytes, bool Open, SegmentAudioModel? Audio);
+
+/// <summary>
+/// The audio a segment recorded: the codec as the camera sent it (<c>PCMA</c>, <c>PCMU</c>, <c>AAC</c>, <c>OPUS</c>,
+/// <c>G726-32</c> …), its rate in hertz and channels. <paramref name="Expired"/>: the audio was removed by its own
+/// retention (D18) and the segment plays without sound.
+/// </summary>
+public sealed record SegmentAudioModel(string Codec, int SampleRate, int Channels, bool Expired);

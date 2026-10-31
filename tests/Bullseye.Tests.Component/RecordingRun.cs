@@ -33,6 +33,9 @@ internal sealed record SimulatedStream(string Camera, StreamRole Role, string Pa
     /// <summary>smart/main whose timestamps jump forward 8 s every 140 frames, as an encoder that restarts its counter does (Task 73).</summary>
     public static readonly SimulatedStream LeapMain = new("leap", StreamRole.Main, "leap/main", "h264", 1280, 720, Silence: TimeSpan.FromSeconds(20));
 
+    /// <summary>H.264 with a 1 kHz tone in G.726 at 32 kbit/s, 8 kHz, mono (Phase 1e).</summary>
+    public static readonly SimulatedStream Audio726Main = new("audio726", StreamRole.Main, "audio726/main", "h264", 640, 360);
+
     public static IReadOnlyList<SimulatedStream> Three { get; } = [Cam1Main, Cam1Sub, Cam2Main];
 
     /// <summary>

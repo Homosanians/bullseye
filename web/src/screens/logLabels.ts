@@ -1,6 +1,6 @@
 import type { AUDIT_ACTIONS, BoxEventModel, EventSeverity } from '../api/types';
 import { kindLabel, plainWords } from '../events/eventWords';
-import { boxFormat, formatClock, formatDateWords, type BoxFormat } from '../time/boxTime';
+import { boxFormat, cached, formatClock, formatDateWords, type BoxFormat } from '../time/boxTime';
 
 /*
  * The words of the logs screen. Kinds and actions are open sets on the wire, so a name this app
@@ -33,6 +33,8 @@ export const AUDIT_ACTION_LABEL: Record<(typeof AUDIT_ACTIONS)[number], string> 
   media_replaced: 'Replaced recorder settings',
   mail_settings_changed: 'Changed the mail server',
   access_refused: 'Access refused',
+  talk_session: 'Talked through a camera',
+  talk_refused: 'Talk refused',
 };
 
 export const SEVERITY_LABEL: Record<EventSeverity, string> = {
@@ -52,13 +54,17 @@ export function actionLabel(action: string): string {
 export const kindKey = (source: string, kind: string) => `${source}|${kind}`;
 
 /** The calendar day of a moment in the box's zone (the browser's before the box has answered), to compare days. */
-const dayKey = (ms: number) =>
-  new Intl.DateTimeFormat('en-CA', {
-    ...zoneOf(boxFormat()),
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
+const dayKey = (ms: number) => {
+  const zone = zoneOf(boxFormat());
+  return cached(`day-key-${zone.timeZone ?? ''}`, () => {
+    return new Intl.DateTimeFormat('en-CA', {
+      ...zone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
   }).format(ms);
+};
 
 const zoneOf = (box: BoxFormat | null) => (box ? { timeZone: box.zone } : {});
 

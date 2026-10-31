@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { useApi } from '../../api/context';
 import type { PtzCapabilities } from '../../api/types';
 import { Button } from '../../components/Button';
-import { SettingGroup } from '../../components/SettingRow';
+import { SettingGroup, SettingRow } from '../../components/SettingRow';
 import { PtzCapabilityList, PtzSelfTestDialog } from '../ptz/PtzSelfTest';
 import ptzStyles from '../ptz/ptz.module.css';
+import { navigate } from '../../navigation';
+import { calibrateHref } from '../liveAddress';
 import { PtzControlRows, ReturnHomeSetting } from './sections';
 import { formatDateTime } from '../../time/boxTime';
 import type { SettingsScope } from './useSettingsScope';
@@ -14,6 +16,10 @@ const testedText = (caps: PtzCapabilities) =>
   caps.tested && caps.testedAt !== null
     ? `Tested ${formatDateTime(caps.testedAt)}.`
     : 'Not tested yet.';
+
+/** The (i) of the calibration row. */
+export const CALIBRATE_INFO =
+  'Measures how much of the pan and tilt range the picture spans, in the camera’s Live picture: the camera turns a little, and you click where the middle of the picture went, once for left and right and once for up and down. The Absolute move mode uses the result, and so does Auto once both are measured. Calibrate at the tilt you usually watch at.';
 
 /**
  * The PTZ section of a camera's Settings: what the camera does (the capability record, as the box tested it), the
@@ -51,7 +57,23 @@ export function PtzSettings({ deviceId, scope }: { deviceId: string; scope: Sett
         )}
       </div>
       <ReturnHomeSetting scope={scope} layer="camera" />
-      <PtzControlRows scope={scope} layer="camera" moveModes={caps.moveModes} />
+      <PtzControlRows
+        scope={scope}
+        layer="camera"
+        moveModes={caps.moveModes}
+        calibrate={
+          // A row like the others: its words behind the (i), the button as its control.
+          <SettingRow label="Calibration" info={CALIBRATE_INFO} labelFor="group">
+            <Button
+              onClick={() => {
+                navigate(calibrateHref(deviceId));
+              }}
+            >
+              Calibrate click to move…
+            </Button>
+          </SettingRow>
+        }
+      />
       {testing && (
         <PtzSelfTestDialog
           deviceId={deviceId}

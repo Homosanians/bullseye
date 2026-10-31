@@ -90,6 +90,25 @@ public sealed class AppliedConfigurationFileTests : IDisposable
     }
 
     [Fact]
+    public void A_cameras_talk_target_survives_a_restart_and_the_file_shows_no_talk_login()
+    {
+        AppliedConfigurationFile file = File();
+        CoreConfiguration sample = Sample();
+        var talk = new CoreTalk(CoreTalkMethod.HttpPost, new Uri("http://192.0.2.10/cgi-bin/audio.cgi?action=postAudio&channel=1"), "PCMA", 8000, "Audio/G.711A", "talker", Password);
+        CoreConfiguration saved = sample with { Cameras = [new CoreCamera("gate", null, null, sample.Cameras[0].Streams, sample.Cameras[0].Retention) { Talk = talk }, sample.Cameras[1]] };
+
+        file.Save(saved);
+        CoreConfiguration loaded = file.Load(out bool unreadable)!;
+
+        Assert.False(unreadable);
+        Assert.True(talk.SameAs(loaded.Cameras[0].Talk));
+        Assert.Null(loaded.Cameras[1].Talk);
+        string text = Encoding.UTF8.GetString(System.IO.File.ReadAllBytes(FilePath));
+        Assert.DoesNotContain(Password, text, StringComparison.Ordinal);
+        Assert.DoesNotContain("audio.cgi", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Locked_ranges_survive_a_restart()
     {
         AppliedConfigurationFile file = File();
@@ -121,6 +140,18 @@ public sealed class AppliedConfigurationFileTests : IDisposable
         Assert.Equal(Bullseye.Media.Retention.RetentionStrategy.Space, loaded.RetentionStrategy);
         Assert.Equal((60, 90), (loaded.GlobalRetention.HighQualityShare, loaded.GlobalRetention.MaxDays));
         Assert.Equal((Bullseye.Media.Retention.CameraSharing.EqualSpace, Bullseye.Media.Retention.QualitySplit.Space), (loaded.CameraSharing, loaded.GlobalRetention.QualitySplit));
+    }
+
+    [Fact]
+    public void The_audio_retention_survives_a_restart_and_an_older_file_has_none()
+    {
+        AppliedConfigurationFile file = File();
+        file.Save(Sample() with { GlobalRetention = CoreConfiguration.DefaultRetention with { AudioRetentionDays = 7 } });
+
+        Assert.Equal(7, file.Load(out _)!.GlobalRetention.AudioRetentionDays);
+
+        file.Save(Sample());
+        Assert.Null(file.Load(out _)!.GlobalRetention.AudioRetentionDays);
     }
 
     [Fact]

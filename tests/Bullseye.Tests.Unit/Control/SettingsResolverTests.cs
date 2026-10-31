@@ -24,7 +24,7 @@ public class SettingsResolverTests
     private static readonly LiveQuality[] Qualities = [LiveQuality.High, LiveQuality.Low, LiveQuality.High];
     private static readonly LiveLabels[] LabelChoices = [LiveLabels.Always, LiveLabels.Off, LiveLabels.Always];
     private static readonly PtzPad[] Pads = [PtzPad.Buttons, PtzPad.Joystick, PtzPad.Buttons];
-    private static readonly PtzMoveMode[] MoveModes = [PtzMoveMode.Fov, PtzMoveMode.Generic, PtzMoveMode.Absolute];
+    private static readonly PtzMoveMode[] MoveModes = [PtzMoveMode.Fov, PtzMoveMode.Absolute, PtzMoveMode.Fov];
     private static readonly PictureFit[] Fits = [PictureFit.Cover, PictureFit.Stretch, PictureFit.Cover];
     private static readonly CameraTimestamps[] Stamps = [CameraTimestamps.Camera, CameraTimestamps.Arrival, CameraTimestamps.Camera];
     private static readonly CameraTlsTrust[] Trusts = [CameraTlsTrust.RequireTrusted, CameraTlsTrust.TrustOnFirstUse, CameraTlsTrust.RequireTrusted];
@@ -33,12 +33,16 @@ public class SettingsResolverTests
     private static readonly RetentionCameraSharing[] Sharings = [RetentionCameraSharing.EqualSpace, RetentionCameraSharing.EqualTime, RetentionCameraSharing.EqualSpace];
     private static readonly RetentionQualitySplit[] Splits = [RetentionQualitySplit.Space, RetentionQualitySplit.Time, RetentionQualitySplit.Space];
     private static readonly RetentionStrategy[] Strategies = [RetentionStrategy.Days, RetentionStrategy.Space, RetentionStrategy.Days];
+    private static readonly MotionSource[] Sources = [MotionSource.Camera, MotionSource.Both, MotionSource.Camera];
+    private static readonly IReadOnlyList<string>[] LabelLists = [["person"], [], ["vehicle", "animal"]];
 
     private static readonly Dictionary<string, Probe> Probes = new Probe[]
     {
         new(SettingCatalog.Mode, (l, n) => l with { Mode = Modes[n - 1] }, s => s.Mode, n => Modes[n - 1]),
         new(SettingCatalog.Streams, (l, n) => l with { Streams = StreamChoices[n - 1] }, s => s.Streams, n => StreamChoices[n - 1]),
         new(SettingCatalog.Audio, (l, n) => l with { Audio = n != 2 }, s => s.Audio, n => n != 2),
+        new(SettingCatalog.AutoAac, (l, n) => l with { AutoAac = n != 2 }, s => s.AutoAac, n => n != 2),
+        new(SettingCatalog.AudioRetentionDays, (l, n) => l with { AudioRetentionDays = 3 + n }, s => s.AudioRetentionDays, n => 3 + n),
         new(SettingCatalog.SegmentLength, (l, n) => l with { SegmentLength = Seconds(20 + n) }, s => s.SegmentLength, n => Seconds(20 + n)),
         new(SettingCatalog.PreRoll, (l, n) => l with { PreRoll = Seconds(20 + n) }, s => s.PreRoll, n => Seconds(20 + n)),
         new(SettingCatalog.PostRoll, (l, n) => l with { PostRoll = Seconds(30 + n) }, s => s.PostRoll, n => Seconds(30 + n)),
@@ -82,6 +86,8 @@ public class SettingsResolverTests
         new(SettingCatalog.PtzInvertTilt, (l, n) => l with { PtzInvertTilt = n != 2 }, s => s.PtzInvertTilt, n => n != 2),
         new(SettingCatalog.PtzPad, (l, n) => l with { PtzPad = Pads[n - 1] }, s => s.PtzPad, n => Pads[n - 1]),
         new(SettingCatalog.PtzMoveMode, (l, n) => l with { PtzMoveMode = MoveModes[n - 1] }, s => s.PtzMoveMode, n => MoveModes[n - 1]),
+        new(SettingCatalog.PtzViewPanShare, (l, n) => l with { PtzViewPanShare = 0.1 * n }, s => s.PtzViewPanShare, n => 0.1 * n),
+        new(SettingCatalog.PtzViewTiltShare, (l, n) => l with { PtzViewTiltShare = 0.05 * n }, s => s.PtzViewTiltShare, n => 0.05 * n),
         new(SettingCatalog.PtzButtonSpeed, (l, n) => l with { PtzButtonSpeed = 0.2 + (n / 10.0) }, s => s.PtzButtonSpeed, n => 0.2 + (n / 10.0)),
         new(SettingCatalog.Timestamps, (l, n) => l with { Timestamps = Stamps[n - 1] }, s => s.Timestamps, n => Stamps[n - 1]),
         new(SettingCatalog.OfflineAfter, (l, n) => l with { OfflineAfter = TimeSpan.FromSeconds(10 * n + 5) }, s => s.OfflineAfter, n => TimeSpan.FromSeconds(10 * n + 5)),
@@ -93,6 +99,16 @@ public class SettingsResolverTests
         new(SettingCatalog.TimeZone, (l, n) => l with { TimeZone = Zones[n - 1] }, s => SettingTimeZones.NameOf(s.TimeZone), n => Zones[n - 1]),
         new(SettingCatalog.TimeClockFormat, (l, n) => l with { TimeClockFormat = n == 2 ? ClockFormat.H24 : ClockFormat.H12 }, s => s.TimeClockFormat, n => n == 2 ? ClockFormat.H24 : ClockFormat.H12),
         new(SettingCatalog.TimeDateFormat, (l, n) => l with { TimeDateFormat = n == 2 ? DateFormat.Dmy : DateFormat.Mdy }, s => s.TimeDateFormat, n => n == 2 ? DateFormat.Dmy : DateFormat.Mdy),
+        new(SettingCatalog.DetectionEnabled, (l, n) => l with { DetectionEnabled = n != 2 }, s => s.DetectionEnabled, n => n != 2),
+        new(SettingCatalog.MotionSource, (l, n) => l with { MotionSource = Sources[n - 1] }, s => s.MotionSource, n => Sources[n - 1]),
+        new(SettingCatalog.MotionSensitivity, (l, n) => l with { MotionSensitivity = 60 + n }, s => s.MotionSensitivity, n => 60 + n),
+        new(SettingCatalog.DetectionRateFps, (l, n) => l with { DetectionRateFps = n + 5 }, s => s.DetectionRateFps, n => n + 5),
+        new(SettingCatalog.DetectionLabels, (l, n) => l with { DetectionLabels = LabelLists[n - 1] }, s => s.DetectionLabels, n => LabelLists[n - 1]),
+        new(SettingCatalog.DetectionMinScore, (l, n) => l with { DetectionMinScore = 0.5 + (n / 10.0) }, s => s.DetectionMinScore, n => 0.5 + (n / 10.0)),
+        new(SettingCatalog.DetectionMinBoxHeight, (l, n) => l with { DetectionMinBoxHeight = 3 + n }, s => s.DetectionMinBoxHeight, n => 3.0 + n),
+        new(SettingCatalog.PtzAwayAlerts, (l, n) => l with { PtzAwayAlerts = n != 2 }, s => s.PtzAwayAlerts, n => n != 2),
+        new(SettingCatalog.HardwareDecode, (l, n) => l with { HardwareDecode = n == 2 ? HardwareDecodeMode.Software : HardwareDecodeMode.Vaapi }, s => s.HardwareDecode, n => n == 2 ? HardwareDecodeMode.Software : HardwareDecodeMode.Vaapi),
+        new(SettingCatalog.DetectionModel, (l, n) => l with { DetectionModel = $"model-{n}" }, s => s.DetectionModel, n => $"model-{n}"),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
 
     public static TheoryData<string, bool, bool, bool> EveryLayerCombination
@@ -167,6 +183,8 @@ public class SettingsResolverTests
         Assert.Equal(Seconds(5), d.PreRoll);
         Assert.Equal(Seconds(10), d.PostRoll);
         Assert.False(d.Audio);
+        Assert.False(d.AutoAac);
+        Assert.Null(d.AudioRetentionDays);
         Assert.Equal(Seconds(60), d.SegmentLength);
         Assert.Equal(SlowDiskPriority.ProtectLowQuality, d.SlowDiskPriority);
         Assert.Null(d.WriteQueueBudgetBytes);
@@ -211,6 +229,10 @@ public class SettingsResolverTests
         Assert.Equal(PtzPad.Joystick, d.PtzPad);
         Assert.Equal(PtzMoveMode.Auto, d.PtzMoveMode);
         Assert.Equal(0.5, d.PtzButtonSpeed);
+
+        // The PTZ view shares are unset until a camera is calibrated: the absolute move then takes the rough ones.
+        Assert.Null(d.PtzViewPanShare);
+        Assert.Null(d.PtzViewTiltShare);
         Assert.Equal(CameraTimestamps.Auto, d.Timestamps);
 
         // Task 63 and Task 79: labels on hover, no dimming, stretched pictures.
@@ -226,6 +248,17 @@ public class SettingsResolverTests
         Assert.Equal(ClockSyncMode.Box, d.ClockSync);
         Assert.Null(d.ClockNtpServer);
         Assert.Equal((ClockFormat.H24, DateFormat.Dmy), (d.TimeClockFormat, d.TimeDateFormat));
+
+        // 1d D20: detection off, the box's own motion, 50, 5 fps, every label, 0.5, 3 %, no whole-frame alerts away from home;
+        // the decoder picks itself and the model is the registry's default (Task 9).
+        Assert.False(d.DetectionEnabled);
+        Assert.Equal(MotionSource.Server, d.MotionSource);
+        Assert.Equal((50, 5), (d.MotionSensitivity, d.DetectionRateFps));
+        Assert.Equal(["person", "vehicle", "animal"], d.DetectionLabels);
+        Assert.Equal((0.5, 3.0), (d.DetectionMinScore, d.DetectionMinBoxHeight));
+        Assert.False(d.PtzAwayAlerts);
+        Assert.Equal(HardwareDecodeMode.Auto, d.HardwareDecode);
+        Assert.Equal("yolo11n", d.DetectionModel);
 
         // Nothing is switched off or added until someone does so.
         Assert.Empty(d.DisabledAlertRules);

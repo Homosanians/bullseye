@@ -17,6 +17,10 @@
   <ItemGroup>
     <!-- The still moment's table, shared with the web app's own test (one rule, one table). -->
     <None Include="..\..\web\src\search\stillMoment.vectors.json" Link="Control\stillMoment.vectors.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- G.726 tones made once with CameraSim's ffmpeg; Audio/Fixtures/README.md has the command. -->
+    <None Include="Audio\Fixtures\*.g726" CopyToOutputDirectory="PreserveNewest" />
+    <!-- A segment recorded before audio could be recorded (Phase 1e, Task 6): with recording.audio off the recorder still writes it byte for byte. -->
+    <None Include="Recording\Fixtures\*.mp4" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Bullseye.Ai.Domain\Bullseye.Ai.Domain.csproj" />
@@ -24,6 +28,7 @@
     <ProjectReference Include="..\..\src\Bullseye.Ai.Inference\Bullseye.Ai.Inference.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Ai.Testing\Bullseye.Ai.Testing.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Media.Domain\Bullseye.Media.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Bullseye.Media.Audio\Bullseye.Media.Audio.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Control.Domain\Bullseye.Control.Domain.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Media.Mp4\Bullseye.Media.Mp4.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Media.Retention\Bullseye.Media.Retention.csproj" />
@@ -35,6 +40,7 @@
     <ProjectReference Include="..\..\src\Bullseye.Diagnostics\Bullseye.Diagnostics.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Control.Onvif\Bullseye.Control.Onvif.csproj" />
     <ProjectReference Include="..\..\tools\CameraProbe\CameraProbe.csproj" />
+    <ProjectReference Include="..\..\tools\AudioSpike\AudioSpike.csproj" />
     <!-- The spike's packages carry native libraries for every platform (640 MB); the test only reads the assembly. -->
     <ProjectReference Include="..\..\tools\AiSpike\AiSpike.csproj" ExcludeAssets="all" />
     <ProjectReference Include="..\..\src\Bullseye.Security\Bullseye.Security.csproj" />

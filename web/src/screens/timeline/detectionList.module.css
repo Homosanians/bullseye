@@ -1,0 +1,111 @@
+/* The Detections tab of one camera's time panel: a scrolling list of its events, newest first. */
+/* The width of a row's picture, and of its skeleton. */
+.list {
+  --detection-still-width: 96px;
+
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A row: the picture at the left, the kind and under it the time and source. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--color-surface-hover);
+}
+
+.row:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.still {
+  flex: none;
+  width: var(--detection-still-width);
+  border-radius: var(--radius-control);
+}
+
+.words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kind {
+  overflow: hidden;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta {
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.empty {
+  margin: 0;
+  padding: var(--space-2) var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.note {
+  margin: 0;
+  color: var(--color-status-danger);
+  font-size: var(--font-size-sm);
+}
+
+/* The first page's skeleton: rows of a picture and two lines, as the rows that come. */
+.boneRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1);
+}
+
+.stillBone {
+  flex: none;
+  width: var(--detection-still-width);
+  aspect-ratio: 16 / 9;
+}
+
+/* Below the rows: the next page on its way, the end of the day, or a failure and Try again. The
+   next page is asked for when it nears the bottom of the panel. */
+.foot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-row);
+}

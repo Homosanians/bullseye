@@ -179,6 +179,9 @@ public sealed class AccountStore
     // The stored "hash" of a user who has no password yet. It is no hash of ours, so no password matches it.
     private const string NoPassword = "!";
 
+    // The meta key that says Phase 1e's one-time grant of Talk has run (GrantTalkOnce).
+    private const string TalkGrantedKey = "talk_granted";
+
     private const string UserColumns =
         "users.id, users.name, users.role, users.permissions, users.view_scope, users.edit_scope, users.email, users.status, users.must_change_password, users.last_active_ms";
 
@@ -563,6 +566,82 @@ public sealed class AccountStore
         }
 
         return users;
+    }
+
+    /// <summary>
+    /// Phase 1e's one-time grant of <see cref="Permissions.Talk"/> (Task 17, Q3). A stored set equal to every permission there was
+    /// before Talk (<see cref="PermissionRules.AllBeforeTalk"/>), or to the editor's default then
+    /// (<see cref="PermissionRules.EditorBeforeTalk"/>), gains Talk; an empty stored set (a row from before Phase 1b) counts as its
+    /// role's default then. Every other set is left alone. It runs once per database: a <c>meta</c> key, written in the same
+    /// transaction, says it has, so a set an admin later makes equal to an old one on purpose keeps what the admin chose.
+    /// </summary>
+    /// <returns>The users who gained Talk, as they are now; empty when the grant had already run.</returns>
+    public IReadOnlyList<UserRecord> GrantTalkOnce()
+    {
+        IReadOnlyList<string> granted = _database.Write((connection, transaction) =>
+        {
+            using (SqliteCommand done = connection.CreateCommand())
+            {
+                done.Transaction = transaction;
+                done.CommandText = "SELECT 1 FROM meta WHERE key = $key;";
+                done.Parameters.AddWithValue("$key", TalkGrantedKey);
+                if (done.ExecuteScalar() is not null)
+                {
+                    return (IReadOnlyList<string>)[];
+                }
+            }
+
+            var changes = new List<(string Id, Permissions Set)>();
+            using (SqliteCommand read = connection.CreateCommand())
+            {
+                read.Transaction = transaction;
+                read.CommandText = "SELECT id, role, permissions FROM users ORDER BY name_key;";
+                using SqliteDataReader reader = read.ExecuteReader();
+                while (reader.Read())
+                {
+                    if (!Enum.TryParse(reader.GetString(1), out Role role) || !Enum.IsDefined(role))
+                    {
+                        continue;
+                    }
+
+                    string stored = reader.GetString(2);
+                    Permissions before = stored.Length == 0
+                        ? role switch
+                        {
+                            Role.Admin => PermissionRules.AllBeforeTalk,
+                            Role.Editor => PermissionRules.EditorBeforeTalk,
+                            _ => Permissions.None,
+                        }
+                        : ReadPermissions(stored, role);
+                    if (before is PermissionRules.AllBeforeTalk or PermissionRules.EditorBeforeTalk)
+                    {
+                        changes.Add((reader.GetString(0), before | Permissions.Talk));
+                    }
+                }
+            }
+
+            foreach ((string id, Permissions set) in changes)
+            {
+                using SqliteCommand update = connection.CreateCommand();
+                update.Transaction = transaction;
+                update.CommandText = "UPDATE users SET permissions = $permissions WHERE id = $id;";
+                update.Parameters.AddWithValue("$permissions", WriteNames(set));
+                update.Parameters.AddWithValue("$id", id);
+                update.ExecuteNonQuery();
+            }
+
+            using (SqliteCommand mark = connection.CreateCommand())
+            {
+                mark.Transaction = transaction;
+                mark.CommandText = "INSERT INTO meta (key, value) VALUES ($key, '1');";
+                mark.Parameters.AddWithValue("$key", TalkGrantedKey);
+                mark.ExecuteNonQuery();
+            }
+
+            return (IReadOnlyList<string>)[.. changes.Select(change => change.Id)];
+        });
+
+        return [.. granted.Select(FindUser).OfType<UserRecord>()];
     }
 
     /// <summary>The user of this id, or null.</summary>

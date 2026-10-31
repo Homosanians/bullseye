@@ -1,0 +1,81 @@
+# Foundations
+
+Which token for which job. Values are in `tokens.css`; the guard test refuses literals.
+
+## Colour
+
+Pick by role, never by look. Every role has a light and a dark value.
+
+| Role | Tokens | Use |
+|---|---|---|
+| Surfaces, back to front | `surface-page` < `surface-raised` (cards, panels, popovers) < `surface-menu` | One step per layer; never stack two of the same |
+| Bars and fills | `surface-bar` (top bar, tracks, secondary button), `surface-control` (inputs), `surface-chip`, `surface-hover`, `surface-selected` | |
+| Callouts | `surface-warning`, `surface-danger` | With an icon and words |
+| Lines | `border` (cards, rows, dividers), `border-control` (the only edge of a checkbox or input) | Hairlines are `--border-width` |
+| Text | `text-primary` (titles, values), `text-secondary` (body, cells), `text-tertiary-small` (small grey text), `text-placeholder`, `text-accent` (links, selected item) | `text-tertiary` is for icons only, never small text |
+| Status | `status-*` for dots, icons and fills; `text-success/warning/danger` for words | Never colour alone |
+| Accent | `accent` (checked controls, active icon, focus), `accent-fill` (primary button), `accent-subtle` (selection tint), `accent-line` | One primary button per view |
+| Danger action | `danger-fill` | The confirm of a destructive dialog only |
+| Over a picture | `thumb-overlay` behind `text-on-overlay`; `overlay-hover` for a control under the pointer; `scrim` behind dialogs | Same in both themes |
+| Data | `series-1..5`, `camera-1..8` (cycle), `quality-*`, `usage-*`, `chart-*` | A series keeps its colour everywhere it appears |
+
+Contrast is tested (`tokens.test.ts`). A new text colour passes 4.5:1 on page, bar, control and selected; a new edge or dot 3:1 on the page.
+
+## Type
+
+Lato, two weights, tracking `--font-tracking`. Figures that change in place use `font-variant-numeric: tabular-nums`.
+
+| Role | Size / line | Weight | Colour |
+|---|---|---|---|
+| Body, table cell, button, input | `md` / `md` | regular | secondary (primary for values and inputs) |
+| Card, section, modal, toast title; table header | `md` / `md` | bold | primary (header: secondary) |
+| Settings section, side panel title | `lg` / `lg` | bold | primary |
+| Label, helper, axis, breadcrumb, badge | `sm` / `sm` | regular (badge, filter group title: bold) | `text-tertiary-small` |
+| Readout: a dashboard figure, a clock | `readout` / `readout` | bold | primary |
+| Phone bottom-nav name | `nav` / `nav` | bold | as the nav item |
+| Fingerprints, hashes | `--font-family-mono`, `sm` | regular | secondary |
+
+One line, cut with an ellipsis (`Truncate`), for names in rows, tiles and chips. Body text never runs wider than about 70 characters.
+
+## Spacing and grouping
+
+4 px base: `--space-0-5` (2) … `--space-6` (24), then `--space-8` (32) between page sections and `--space-10` (40) around a single centred block. Semantic: `--space-row` inside a group, `--space-group` between groups. Page padding `--space-4`; card padding `--space-4` top and bottom, `--space-5` at the sides. Grouping rules: [patterns/settings.md](patterns/settings.md#grouping-and-spacing).
+
+## Sizes
+
+Controls, rows and buttons `--size-control` (32; 44 on touch), compact `--size-control-sm`, table rows `--size-row`, list rows `--size-list-row` / `-dense` (28 / 24; 36 on touch), setting rows `--size-setting-row`, menu items `--size-menu-item`. Icons `--size-icon` (20), rail `--size-icon-rail` (24), touch targets `--size-touch`. Columns and panels: `--size-settings-*`, `--size-side-panel`, `--size-filter-sidebar`, `--size-modal` / `-wide`, `--size-tooltip`. A new fixed width gets a `--size-*` token.
+
+## Radii
+
+`--radius-control` (controls, tiles, thumbnails, small cards), `--radius-card` (setting groups, panels, popovers, callouts, capsule tracks), `--radius-round` (pills, dots, avatars). A radius is never bigger than its box's half-height.
+
+## Elevation, blur, effects
+
+- Cards are flat: a border on a raised surface, no shadow (`--shadow-card: none`).
+- Shadows only on what floats: `--shadow-pill` (selected pill), `--shadow-popover` (tips, menus), `--shadow-toast`, `--shadow-panel`, `--shadow-modal`. A ring (`0 0 0 2px`) or an inset edge may be written out.
+- Blur only on chrome over a picture (`--blur-chrome`, with `thumb-overlay`) or behind a dialog (`--blur-scrim`), inside `@supports (backdrop-filter: blur(1px))`. Never on a page surface: it costs frames over live video.
+- No gradients, glows or pulses in the UI chrome.
+- Scrollbars: a 4 px thumb (`--size-scrollbar-thumb`) in a `--size-scrollbar` room, `--color-scrollbar`, the full width and `--color-scrollbar-hover` under the pointer; no track, no arrows (`base.css`). Never style one scrollbar on its own.
+
+## Layers
+
+One ladder: `--z-sticky` < `--z-docked` < `--z-popup` < `--z-menu` < `--z-panel` < `--z-toast` < `--z-overlay` < `--z-float` < `--z-fullscreen`. A component's own stacking stays under 20.
+
+## Motion
+
+| Token | For |
+|---|---|
+| `--motion-fast` | A state change in place: switch knob, chevron, hover fill |
+| `--motion-base` | Appearing or going in place: a fade, a popover |
+| `--motion-slow` | Travelling: a panel or sheet sliding in |
+| `--motion-spin`, `--motion-skeleton`, `--motion-attention` | Spinner turn, skeleton sweep, a new row's fading highlight |
+| `--motion-switch-fade`, `--motion-arrive(-glow)`, `--motion-hover-grow`, `--motion-sheet`, `--motion-playhead-away` | The owner's named motions (live-timeline, feedback) |
+
+Easing `--ease-standard` by default, `--ease-out` for arrivals. Under `prefers-reduced-motion`: no travel and no sweep; fades may stay; a spinner turns four times slower.
+
+## Icons and assets
+
+- Lucide (`lucide-react`) through `Icon`, stroke `--icon-stroke`, `currentColor`, round caps. Box 20 (24 in the rail, 16 and 12 inline). An icon alone needs a name (`aria-label`) and a tooltip.
+- One glyph per meaning across the app (event kinds: `EventGlyph`, `web/src/events`). Never draw an icon in CSS.
+- No product pictures, logos or icons of other vendors. Device pictures are our own neutral glyphs.
+- Fonts are self-hosted (`@fontsource/lato`, 400 and 700). No external requests at runtime.

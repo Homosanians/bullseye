@@ -17,7 +17,8 @@ public static class RecordingRelay
     /// <param name="limitKey">Whose files are counted against <see cref="RecordingRelayLimit.PerSession"/>; null is turned away with 429, as a request with no place to count against.</param>
     /// <param name="who">Who asked, for the log line: a user's name, or <c>share</c>.</param>
     /// <param name="opened">Called once the media core has the file, before the first byte: the route's audit.</param>
-    public static async Task<IResult> RelayAsync(HttpContext context, string cameraId, string stream, long start, string? limitKey, string who, Action opened)
+    /// <param name="view">One of D19's views (Phase 1e), or null for the default one: the video only.</param>
+    public static async Task<IResult> RelayAsync(HttpContext context, string cameraId, string stream, long start, string? limitKey, string who, Action opened, RecordingView? view = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(cameraId);
@@ -45,7 +46,7 @@ public static class RecordingRelay
         HttpResponseMessage? upstream = null;
         try
         {
-            upstream = await GetSegmentAsync(media, tickets, measurements, cameraId, stream, start, range, context.RequestAborted).ConfigureAwait(false);
+            upstream = await GetSegmentAsync(media, tickets, measurements, cameraId, stream, start, range, view, context.RequestAborted).ConfigureAwait(false);
             int status = (int)upstream.StatusCode;
             switch (status)
             {
@@ -73,6 +74,11 @@ public static class RecordingRelay
                     measurements.RecordingAnswered(status);
                     ControlLog.RecordingServed(logger, cameraId, stream, start, status, who);
                     return Problems.Missing("The recording");
+                case StatusCodes.Status415UnsupportedMediaType:
+                    // The view asked for audio in a format the media core cannot make of this segment (D19).
+                    measurements.RecordingAnswered(status);
+                    ControlLog.RecordingServed(logger, cameraId, stream, start, status, who);
+                    return Problems.Of(status, Problems.AudioFormatUnavailable, "The recording's audio cannot be played in that format", "Play it without sound, or in a format the box can make of it.");
                 case StatusCodes.Status401Unauthorized:
                     // The relay's ticket, not the browser's session: the browser is told the recorder does not answer.
                     measurements.Refused("recording", "ticket_refused");
@@ -109,15 +115,15 @@ public static class RecordingRelay
     }
 
     /// <summary>The segment with a fresh ticket, asked once more with a ticket of a key read again when the media core refused the first.</summary>
-    private static async Task<HttpResponseMessage> GetSegmentAsync(IMediaCore media, MediaTickets tickets, VideoMeasurements measurements, string id, string stream, long start, string? range, CancellationToken cancellation)
+    private static async Task<HttpResponseMessage> GetSegmentAsync(IMediaCore media, MediaTickets tickets, VideoMeasurements measurements, string id, string stream, long start, string? range, RecordingView? view, CancellationToken cancellation)
     {
-        HttpResponseMessage first = await media.GetSegmentAsync(id, stream, start, tickets.Issue(id, stream, MediaTicket.UseRecordings), range, cancellation).ConfigureAwait(false);
+        HttpResponseMessage first = await media.GetSegmentAsync(id, stream, start, tickets.Issue(id, stream, MediaTicket.UseRecordings), range, view, cancellation).ConfigureAwait(false);
         if (first.StatusCode != System.Net.HttpStatusCode.Unauthorized || !VideoApi.Reload(tickets, measurements))
         {
             return first;
         }
 
         first.Dispose();
-        return await media.GetSegmentAsync(id, stream, start, tickets.Issue(id, stream, MediaTicket.UseRecordings), range, cancellation).ConfigureAwait(false);
+        return await media.GetSegmentAsync(id, stream, start, tickets.Issue(id, stream, MediaTicket.UseRecordings), range, view, cancellation).ConfigureAwait(false);
     }
 }

@@ -1,3 +1,4 @@
+using Bullseye.Media.Delivery;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Recording;
 
@@ -49,6 +50,39 @@ public sealed record StreamStatus(
 
     /// <summary>How many live viewers were ended as too slow since the stream was started.</summary>
     public long LiveViewersTooSlow { get; init; }
+
+    /// <summary>
+    /// The audio the session receives (<c>PCMA</c>, <c>PCMU</c>, <c>AAC</c>, <c>OPUS</c>, <c>G726-16</c> to <c>G726-40</c>),
+    /// <c>unsupported:</c> and the encoding for a track the camera described and the driver cannot read, or empty for none.
+    /// </summary>
+    public string AudioCodec { get; init; } = string.Empty;
+
+    /// <summary>The audio's sample rate in hertz; 0 when no audio is received.</summary>
+    public int AudioSampleRate { get; init; }
+
+    /// <summary>The audio's channels; 0 when no audio is received.</summary>
+    public int AudioChannels { get; init; }
+
+    /// <summary>Audio frames dropped before the disk; 0 until audio is recorded.</summary>
+    public long AudioFramesDropped { get; init; }
+
+    /// <summary>Audio frames received from the camera since the stream was started.</summary>
+    public long AudioFramesReceived { get; init; }
+
+    /// <summary>The audio's bits per second over the last seconds; null until two audio frames of the session were received.</summary>
+    public double? AudioBitsPerSecond { get; init; }
+
+    /// <summary>Silent frames the recorder wrote where the camera sent no audio (D9).</summary>
+    public long AudioFramesFilled { get; init; }
+
+    /// <summary>The segment being written has an audio track.</summary>
+    public bool AudioRecorded { get; init; }
+
+    /// <summary>Live audio listeners given the camera's audio as it came, not through a transcode.</summary>
+    public int AudioListeners { get; init; }
+
+    /// <summary>The live audio transcodes of this stream that run now.</summary>
+    public IReadOnlyList<AudioTranscodeStats> AudioTranscodes { get; init; } = [];
 }
 
 /// <summary>

@@ -151,6 +151,61 @@ public sealed class OpenEvents
         }
     }
 
+    /// <summary>
+    /// Keeps an event that is over by the time the box learns of it (an outage of the recorder), and publishes it as started. It is not held
+    /// as open. An event of the same id already in the log is kept as it is and published to no one, so a fact reported twice is one event.
+    /// </summary>
+    /// <returns>The event as the log holds it.</returns>
+    public BoxEvent Record(BoxEvent finished)
+    {
+        ArgumentNullException.ThrowIfNull(finished);
+        lock (_gate)
+        {
+            if (_store.Find(finished.Id) is { } held)
+            {
+                return held;
+            }
+
+            Write(finished, insert: true);
+            _bus.Publish(new EventChange(finished, EventPhase.Started));
+            return finished;
+        }
+    }
+
+    /// <summary>Moves the end of a recorded event out (a crash loop is one outage), with the severity, message and reason it now has, and publishes it as updated.</summary>
+    /// <returns>The event as it is now.</returns>
+    public BoxEvent Extend(BoxEvent e, DateTimeOffset endUtc, EventSeverity severity, string message, string reason)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        ArgumentNullException.ThrowIfNull(message);
+        ArgumentException.ThrowIfNullOrEmpty(reason);
+        lock (_gate)
+        {
+            BoxEvent extended = e with
+            {
+                EndUtc = endUtc,
+                Severity = severity,
+                Message = message,
+                Data = new Dictionary<string, string>(e.Data) { [OutageData.Reason] = reason },
+            };
+            Write(extended, insert: false);
+            _bus.Publish(new EventChange(extended, EventPhase.Updated));
+            return extended;
+        }
+    }
+
+    /// <summary>Marks a recorded event as settled (<see cref="OutageData.Notified"/>) and publishes it as ended: what the notifications wait for.</summary>
+    public void Settle(BoxEvent e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        lock (_gate)
+        {
+            BoxEvent settled = e with { Data = new Dictionary<string, string>(e.Data) { [OutageData.Notified] = "true" } };
+            Write(settled, insert: false);
+            _bus.Publish(new EventChange(settled, EventPhase.Ended));
+        }
+    }
+
     /// <summary>The open event for (source, kind, cameraId, key); null when none is open.</summary>
     public BoxEvent? Find(string source, string kind, string? cameraId, string key)
     {

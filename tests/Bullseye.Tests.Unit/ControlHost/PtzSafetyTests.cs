@@ -485,6 +485,31 @@ public class PtzSafetyTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal("The camera has no home position.", caps.GetProperty("reasons").GetProperty("homeWorks").GetString());
     }
 
+    // ---- a failed test keeps the controls
+
+    [Fact]
+    public async Task A_camera_whose_test_found_it_could_not_move_keeps_its_controls_and_still_moves()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        rig.Host.Services.GetRequiredService<PtzStore>().SaveCapabilities("gate", PtzSelfTestDecision.Decide(
+            new PtzSelfTestFacts { ContinuousAccepted = false },
+            rig.Host.Time.GetUtcNow()) with
+        {
+            Node = new PtzNodeFacts { ContinuousPanTilt = true, ContinuousZoom = true, RelativePanTilt = true },
+        });
+
+        JsonElement caps = JsonDocument.Parse(await rig.Client.GetStringAsync(Base + "capabilities")).RootElement;
+        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 400 });
+        await PostAsync(rig, "stop");
+
+        Assert.False(caps.GetProperty("canMove").GetBoolean());
+        Assert.True(caps.GetProperty("offer").GetProperty("move").GetBoolean());
+        Assert.True(caps.GetProperty("offer").GetProperty("zoom").GetBoolean());
+        Assert.True(caps.GetProperty("offer").GetProperty("center").GetBoolean());
+        Assert.True(caps.GetProperty("offer").GetProperty("nudge").GetBoolean());
+        Assert.Contains("ContinuousMove", rig.Camera.Calls);
+    }
+
     // ---- the move home gives way
 
     [Fact]

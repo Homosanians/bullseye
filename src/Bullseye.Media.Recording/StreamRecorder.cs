@@ -1,3 +1,4 @@
+using System.Globalization;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Mp4;
 using Bullseye.Media.Storage;
@@ -69,7 +70,14 @@ namespace Bullseye.Media.Recording;
 /// <see cref="StreamRecorderOptions.FailureLogInterval"/> of stream time, each with the number left out.
 /// </para>
 /// <para>
-/// Audio is not recorded: the MP4 writer has no audio track yet, so the recorder is given video only.
+/// Audio (D3, D9): a segment that opens while <see cref="RecordAudio"/> is on and the session has audio
+/// (<see cref="BeginAudio"/>) gets a second track, the camera's audio in the camera's codec. Its fragments
+/// (<see cref="SegmentAudioMux"/>) are appended between the video's, each just before the video fragment that follows
+/// it in time, and the segment's last ones after its last video fragment. Holes are filled with silent frames before
+/// they are written. The video fragments are the same bytes either way; with the flag off, or no audio, a segment is
+/// byte for byte what it was before audio could be recorded. Audio never costs video: a frame or a fragment the audio
+/// writer refuses is dropped and counted (<see cref="AudioCounters"/>), and the video goes on. A change of the flag
+/// applies from the next segment.
 /// </para>
 /// <para>
 /// Reports: with a <see cref="SegmentEvents"/> the recorder says what it did to the store (segment opened, grown,
@@ -162,6 +170,28 @@ public sealed class StreamRecorder
 
     private LogLimit _storageFailureLog;
     private LogLimit _groupDroppedLog;
+    private LogLimit _audioDroppedLog;
+
+    // Audio: the flag (read when a segment opens), the session's format, the frames held before a segment with audio
+    // opens, and the open segment's audio track.
+    private int _recordAudio;
+    private int _audioSegmentOpen;
+    private AudioFormat? _audioFormat;
+    private string? _audioRefusedFormat;
+    private List<AudioUnit> _audioWaiting = [];
+    private SegmentAudioMux? _mux;
+    private readonly List<AudioFragmentPlace> _audioPlaces = [];
+    private SegmentAudioInfo? _audioInfo;
+    private long _lastFragmentOffset;
+    private long _lastFragmentTicks;
+    private long _audioFramesWritten;
+    private long _audioFramesFilled;
+    private long _audioFramesDropped;
+
+    // The span the last segment with audio covered, from its start to where its audio was written: a frame of it that arrives
+    // after that segment ended is the camera's audio lost, and counted as dropped (D5).
+    private long _lateFrom;
+    private long _lateBefore;
 
     private long _segmentsCompleted;
     private long _fragmentsWritten;
@@ -252,6 +282,85 @@ public sealed class StreamRecorder
             ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(value, TimeSpan.Zero);
             Volatile.Write(ref _segmentTicks, Ticks(value));
         }
+    }
+
+    /// <summary>
+    /// Whether a segment that opens from now on records the session's audio (<c>recording.audio</c>). May be set from any
+    /// thread; the segment open now keeps what it opened with.
+    /// </summary>
+    public bool RecordAudio
+    {
+        get => Volatile.Read(ref _recordAudio) != 0;
+        set => Volatile.Write(ref _recordAudio, value ? 1 : 0);
+    }
+
+    /// <summary>True while audio frames are of use: <see cref="RecordAudio"/> is on, or the open segment has an audio track. May be read from any thread.</summary>
+    public bool WantsAudio => RecordAudio || Volatile.Read(ref _audioSegmentOpen) != 0;
+
+    /// <summary>True while the segment being written has an audio track: what <c>recording.audio</c> does now. May be read from any thread.</summary>
+    public bool RecordsAudio => Volatile.Read(ref _audioSegmentOpen) != 0;
+
+    /// <summary>What the recorder did with audio. May be read from any thread.</summary>
+    public AudioRecorderCounters AudioCounters => new(
+        Volatile.Read(ref _audioFramesWritten),
+        Volatile.Read(ref _audioFramesFilled),
+        Volatile.Read(ref _audioFramesDropped));
+
+    /// <summary>
+    /// The audio of the session that began (<see cref="BeginSession"/>), or null for none. Frames held for the session
+    /// before are let go. A segment opens with an audio track only when there is a format and <see cref="RecordAudio"/> is on.
+    /// </summary>
+    public void BeginAudio(AudioFormat? format)
+    {
+        _audioFormat = format;
+        _audioWaiting.Clear();
+
+        // A new session's timeline: the last segment's span says nothing of its frames.
+        _lateFrom = 0;
+        _lateBefore = 0;
+    }
+
+    /// <summary>
+    /// Takes the session's next audio frame, in the order received. It is held until the video passes it; a frame no segment
+    /// will take (with no audio session, or audio not recorded) is let go.
+    /// </summary>
+    public void AppendAudio(AudioUnit unit)
+    {
+        ArgumentNullException.ThrowIfNull(unit);
+        if (_audioFormat is null || unit.Samples <= 0)
+        {
+            return;
+        }
+
+        if (_mux is { } mux)
+        {
+            int lost = mux.Add(unit);
+            if (lost > 0)
+            {
+                AudioDropped(lost);
+            }
+
+            return;
+        }
+
+        if (unit.Time.Ticks >= _lateFrom && unit.Time.Ticks < _lateBefore)
+        {
+            AudioDropped(1);
+            return;
+        }
+
+        if (!RecordAudio)
+        {
+            return;
+        }
+
+        // Held for the segment that opens next; the oldest go first, and they were before that segment anyway.
+        if (_audioWaiting.Count >= SegmentAudioMux.MaxPending)
+        {
+            _audioWaiting.RemoveAt(0);
+        }
+
+        _audioWaiting.Add(unit);
     }
 
     /// <summary>
@@ -793,7 +902,8 @@ public sealed class StreamRecorder
         long bytes = fragment.Length;
         if (_segment is null)
         {
-            ReadOnlyMemory<byte> header = _writer!.CreateInitSegment();
+            SegmentAudioMux? mux = OpenAudio(units[0].Time);
+            ReadOnlyMemory<byte> header = mux is null ? _writer!.CreateInitSegment() : MuxedInitSegment.Create(_writer!.Configuration, mux.Configuration);
             _segmentStartUtc = _segmentStart!.Value.ToUtc();
             _segmentId = FileName(new SegmentId(CameraId, Stream, _segmentStartUtc));
             _segment = _store.Begin(_segmentId, header);
@@ -803,7 +913,11 @@ public sealed class StreamRecorder
             _segmentBytes = header.Length;
             bytes += header.Length;
             _report?.Opened(_segmentId, header.Length);
+            StartAudio(mux);
         }
+
+        // The audio before this fragment comes first in the file (D3). The first fragment of a segment has none before it.
+        AppendAudioBefore(units[0].Time);
 
         long offset = _segmentBytes;
         _segment.Append(fragment);
@@ -811,6 +925,8 @@ public sealed class StreamRecorder
         // Append returned: the fragment is the store's.
         _segmentBytes += fragment.Length;
         _fragmentsInSegment++;
+        _lastFragmentOffset = offset;
+        _lastFragmentTicks = units[0].Time.Ticks - _segmentOrigin.Ticks;
         Interlocked.Increment(ref _fragmentsWritten);
         Interlocked.Add(ref _framesWritten, units.Count);
         Interlocked.Add(ref _bytesWritten, bytes);
@@ -818,10 +934,221 @@ public sealed class StreamRecorder
             _segmentBytes,
             _writer!.End!.Value.Ticks - _segmentOrigin.Ticks,
             offset,
-            units[0].Time.Ticks - _segmentOrigin.Ticks,
-            _fragmentsInSegment - 1));
+            _lastFragmentTicks,
+            _fragmentsInSegment - 1)
+        { Audio = _audioInfo });
         FlushDrop(storedAt: units[0].Time);
     }
+
+    /// <summary>
+    /// The audio track of a segment about to open at <paramref name="origin"/>: null when audio is not recorded, the session
+    /// has none, or its format cannot be written (said once per format, and the segment is recorded without it).
+    /// </summary>
+    private SegmentAudioMux? OpenAudio(MediaTime origin)
+    {
+        if (!RecordAudio || _audioFormat is not { } format)
+        {
+            return null;
+        }
+
+        try
+        {
+            return new SegmentAudioMux(format, origin);
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException)
+        {
+            string said = string.Create(CultureInfo.InvariantCulture, $"{format.Codec}/{format.SampleRate}/{format.Channels}");
+            if (!string.Equals(_audioRefusedFormat, said, StringComparison.Ordinal))
+            {
+                _audioRefusedFormat = said;
+                RecorderLog.AudioNotRecordable(_logger, CameraId, _streamName, format.Codec, error.Message);
+            }
+
+            return null;
+        }
+    }
+
+    /// <summary>The segment opened with an audio track: the frames held since its first video frame are its first audio.</summary>
+    private void StartAudio(SegmentAudioMux? mux)
+    {
+        if (mux is null)
+        {
+            // A segment without audio: what was held was before it, and of use to no segment.
+            _audioWaiting.Clear();
+            return;
+        }
+
+        _mux = mux;
+        _audioPlaces.Clear();
+        _audioInfo = null;
+        Volatile.Write(ref _audioSegmentOpen, 1);
+        foreach (AudioUnit unit in _audioWaiting)
+        {
+            // Frames before the segment belong to no segment: what came before was written without audio, or is a gap.
+            if (unit.Time.Ticks >= _segmentOrigin.Ticks)
+            {
+                mux.Add(unit);
+            }
+        }
+
+        _audioWaiting = [];
+    }
+
+    /// <summary>
+    /// Appends the audio fragments of every frame held that starts before <paramref name="until"/>, holes filled. True when
+    /// any was appended. A store failure is the segment's, as for video; anything the audio writer refuses costs audio only.
+    /// </summary>
+    private bool AppendAudioBefore(MediaTime until)
+    {
+        if (_mux is not { } mux || _segment is not { } segment)
+        {
+            return false;
+        }
+
+        long filledBefore = mux.FramesFilled;
+        IReadOnlyList<MuxedAudioFragment> fragments;
+        int dropped;
+        try
+        {
+            fragments = mux.Take(until, out dropped);
+        }
+#pragma warning disable CA1031 // Audio never costs video: any fault of the audio code costs the segment's audio, and nothing else.
+        catch (Exception error) when (error is not SegmentStoreException)
+#pragma warning restore CA1031
+        {
+            if (!GiveUpAudio(mux, error))
+            {
+                return false;
+            }
+
+            // The rest of the segment is silence, from where the last fragment written ended up to this video fragment.
+            try
+            {
+                fragments = mux.Take(until, out dropped);
+            }
+#pragma warning disable CA1031 // As above: even the silence failing costs the audio, and nothing else.
+            catch (Exception again) when (again is not SegmentStoreException)
+#pragma warning restore CA1031
+            {
+                GiveUpAudio(mux, again);
+                return false;
+            }
+        }
+
+        if (dropped > 0)
+        {
+            AudioDropped(dropped);
+        }
+
+        foreach (MuxedAudioFragment audio in fragments)
+        {
+            long offset = _segmentBytes;
+            segment.Append(audio.Bytes);
+            _segmentBytes += audio.Bytes.Length;
+            Interlocked.Add(ref _bytesWritten, audio.Bytes.Length);
+            Interlocked.Add(ref _audioFramesWritten, audio.Frames);
+            _audioPlaces.Add(new AudioFragmentPlace(offset, audio.Bytes.Length, Milliseconds(audio.StartTicks), Milliseconds(audio.DurationTicks)));
+        }
+
+        Interlocked.Add(ref _audioFramesFilled, mux.FramesFilled - filledBefore);
+        if (fragments.Count == 0 && _audioInfo is not null)
+        {
+            return false;
+        }
+
+        _audioInfo = new SegmentAudioInfo(
+            mux.Format,
+            [.. _audioPlaces],
+            [.. mux.Filled.Select(span => (Milliseconds(span.Start), Milliseconds(span.Duration)))],
+            null);
+        return fragments.Count > 0;
+    }
+
+    /// <summary>
+    /// The segment ends: its last audio, up to where its video ends, is appended and reported, and the frames held past
+    /// that wait for the next segment. A store failure here abandons the segment, as one on its video would.
+    /// </summary>
+    private void FinishAudio()
+    {
+        if (_mux is null)
+        {
+            ReleaseAudio();
+            return;
+        }
+
+        try
+        {
+            if (_segment is not null && _writer?.End is { } end && AppendAudioBefore(end))
+            {
+                _report?.Grown(_segmentId, new SegmentGrowth(
+                    _segmentBytes,
+                    end.Ticks - _segmentOrigin.Ticks,
+                    _lastFragmentOffset,
+                    _lastFragmentTicks,
+                    Math.Max(0, _fragmentsInSegment - 1))
+                { Audio = _audioInfo, AudioOnly = true });
+            }
+        }
+        catch (SegmentStoreException error)
+        {
+            StorageFailed(error);
+        }
+        finally
+        {
+            ReleaseAudio();
+        }
+    }
+
+    /// <summary>The segment's audio track is done with; frames held past it wait for the next segment.</summary>
+    private void ReleaseAudio()
+    {
+        _audioPlaces.Clear();
+        _audioInfo = null;
+        Volatile.Write(ref _audioSegmentOpen, 0);
+        if (_mux is not { } mux)
+        {
+            return;
+        }
+
+        _mux = null;
+        _lateFrom = _segmentOrigin.Ticks;
+        _lateBefore = mux.WrittenTo;
+        _audioWaiting = mux.Release();
+    }
+
+    /// <summary>
+    /// The audio code failed in a way nobody foresaw: the segment goes on with its video, and with the audio fragments
+    /// already written, and records no more of the camera's audio. Its track is filled with silence to the end, in step with
+    /// each video fragment, so the pass view has no hole (D9); the next segment records audio again. The frames it held
+    /// are counted as dropped, and it is said once. True while the silence goes on; false when the silence failed too, and
+    /// the segment's track simply ends.
+    /// </summary>
+    private bool GiveUpAudio(SegmentAudioMux mux, Exception error)
+    {
+        if (mux.SilenceOnly)
+        {
+            _mux = null;
+            AudioDropped(Math.Max(1, mux.Release().Count));
+            RecorderLog.AudioSilenceFailed(_logger, error, CameraId, _streamName, _segmentStartUtc);
+            return false;
+        }
+
+        int held = mux.FillOnly();
+        AudioDropped(Math.Max(1, held));
+        RecorderLog.AudioFailed(_logger, error, CameraId, _streamName, _segmentStartUtc);
+        return true;
+    }
+
+    private void AudioDropped(int frames)
+    {
+        Interlocked.Add(ref _audioFramesDropped, frames);
+        if (_audioDroppedLog.Passes(_lastTime, _logIntervalTicks, out long suppressed))
+        {
+            RecorderLog.AudioDropped(_logger, CameraId, _streamName, frames, suppressed);
+        }
+    }
+
+    private static int Milliseconds(long ticks) => (int)Math.Clamp(ticks / (MediaTime.ClockRate / 1000), 0, int.MaxValue);
 
     /// <summary>The id as the store names the file: to the millisecond.</summary>
     private static SegmentId FileName(SegmentId id) =>
@@ -829,6 +1156,7 @@ public sealed class StreamRecorder
 
     private void CompleteSegment()
     {
+        FinishAudio();
         FlushGaps();
         ISegmentWriter? segment = _segment;
         int fragments = _fragmentsInSegment;
@@ -863,6 +1191,7 @@ public sealed class StreamRecorder
     /// <summary>Gives up the open segment without completing it. What the store already has of it stays.</summary>
     private void AbandonSegment()
     {
+        ReleaseAudio();
         FlushGaps();
         ISegmentWriter? segment = _segment;
         _segment = null;

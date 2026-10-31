@@ -71,4 +71,26 @@ public sealed class AiIdentityTests : IDisposable
         Assert.Matches("^[0-9a-f]{64}$", first);
         Assert.NotEqual(first, SharedIdentity.ControlToken(other, TimeProvider.System));
     }
+
+    [Fact]
+    public void The_ai_host_has_its_own_certificate_made_once_and_its_public_part_beside_it_for_the_control_hosts_pin()
+    {
+        using var first = AiIdentity.LoadOrCreateCertificate(_directory.Path, TimeProvider.System);
+        using var second = AiIdentity.LoadOrCreateCertificate(_directory.Path, TimeProvider.System);
+        using var shared = SharedIdentity.LoadOrCreate(Path.Combine(_directory.Path, SharedIdentity.FileName), TimeProvider.System);
+        using var pin = AiIdentity.LoadPin(_directory.Path);
+
+        Assert.True(first.HasPrivateKey);
+        Assert.True(SharedIdentity.IsSame(first, second));
+        Assert.False(SharedIdentity.IsSame(first, shared));
+        Assert.NotNull(pin);
+        Assert.False(pin.HasPrivateKey);
+        Assert.True(SharedIdentity.IsSame(first, pin));
+    }
+
+    [Fact]
+    public void Without_the_pin_file_there_is_no_ai_host_to_trust()
+    {
+        Assert.Null(AiIdentity.LoadPin(_directory.Path));
+    }
 }

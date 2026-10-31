@@ -5,10 +5,11 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane, type MockControlPlane } from '../api/mock';
-import { PROBLEM_VALIDATION, type Health } from '../api/types';
+import { PROBLEM_VALIDATION, type Health, type StorageHealth } from '../api/types';
 import { getResetButton, resetButton } from '../test/settingReset';
 import { applyThemeChoice } from '../theme';
 import { Settings } from './Settings';
+import { formatDuration } from './settings/fields';
 
 const problem = (status: number, body: object) =>
   new Response(JSON.stringify({ status, title: 'x', ...body }), {
@@ -349,6 +350,31 @@ test('edits in several sections are one save: the bar counts them all and sends 
   expect(within(await retention()).getByRole('spinbutton', { name: DAYS })).toHaveValue(21);
 });
 
+test('the global audio retention is held to the total days and saves when it fits', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSettings();
+  go('#/settings/recording');
+  const form = await recording();
+  await user.click(
+    within(form).getByRole('switch', { name: 'Remove audio sooner than the video' }),
+  );
+  const days = within(form).getByRole('spinbutton', { name: 'Audio retention in days' });
+  await user.clear(days);
+  await user.type(days, '45');
+
+  expect(within(form).getByText("At most the video's retention, 30 days.")).toBeInTheDocument();
+
+  await user.clear(days);
+  await user.type(days, '14');
+  expect(within(form).queryByText(/At most the video's retention/)).toBeNull();
+  await save(user);
+
+  await screen.findByText('Settings saved');
+  expect(patches(calls)).toEqual([
+    'PATCH api/v1/settings {"values":{"recording.audio_retention_days":14},"revision":1}',
+  ]);
+});
+
 test('the longest event shows minutes and saves seconds', async () => {
   const user = userEvent.setup();
   const { calls } = renderSettings();
@@ -367,6 +393,37 @@ test('the longest event shows minutes and saves seconds', async () => {
   expect(within(await recording()).getByRole('spinbutton', { name: 'Longest event' })).toHaveValue(
     30,
   );
+});
+
+test('the longest event takes seconds from its unit list, and shows them in their largest whole unit', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSettings();
+  go('#/settings/recording');
+  const form = await recording();
+  const unit = within(form).getByRole('combobox', { name: 'Longest event unit' });
+  expect(unit).toHaveTextContent('min');
+
+  await type(user, form, 'Longest event', '90');
+  await user.click(unit);
+  await user.click(screen.getByRole('option', { name: 'sec' }));
+  await save(user);
+
+  await screen.findByText('Settings saved');
+  expect(patches(calls)).toEqual([
+    'PATCH api/v1/settings {"values":{"events.max_duration":90},"revision":1}',
+  ]);
+  const after = await recording();
+  expect(within(after).getByRole('spinbutton', { name: 'Longest event' })).toHaveValue(90);
+  expect(within(after).getByRole('combobox', { name: 'Longest event unit' })).toHaveTextContent(
+    'sec',
+  );
+});
+
+test('a duration shows the largest unit that keeps it whole', () => {
+  expect(formatDuration(600)).toBe('10 min');
+  expect(formatDuration(90)).toBe('90 sec');
+  expect(formatDuration(7200)).toBe('2 hours');
+  expect(formatDuration(5400)).toBe('90 min');
 });
 
 test('Discard drops every unsaved change of the layer', async () => {
@@ -584,6 +641,7 @@ test('a warning is shown when the space limit holds fewer days than asked for', 
       limitedByFreeSpace: false,
       strategy: 'days',
       streams: [],
+      deletedCameras: [],
     },
   };
   renderSettings((method, path) =>
@@ -598,6 +656,53 @@ test('a warning is shown when the space limit holds fewer days than asked for', 
       name: 'Recordings volume: Recordings 900 GB, Free under the limit 100 GB, Space limit 1 TB',
     }),
   ).toBeInTheDocument();
+});
+
+test('storage says when expired audio frees no space on its disk', async () => {
+  window.location.hash = '#/settings/storage';
+  const storage: StorageHealth = {
+    limitBytes: 1e12,
+    usedBytes: 5e11,
+    filesystemBytes: 2e12,
+    reachDays: 40,
+    totalDays: 30,
+    limitedByFreeSpace: false,
+    strategy: 'days',
+    streams: [],
+    deletedCameras: [],
+    audioSpaceFreed: false,
+  };
+  renderSettings((method, path) =>
+    method === 'GET' && path === 'health'
+      ? json({ status: 'ok', alerts: [], storage } satisfies Health)
+      : undefined,
+  );
+
+  expect(await screen.findByText('Expired audio frees no space on this disk.')).toBeInTheDocument();
+});
+
+test('storage says nothing of expired audio where its space is freed', async () => {
+  window.location.hash = '#/settings/storage';
+  const storage: StorageHealth = {
+    limitBytes: 1e12,
+    usedBytes: 5e11,
+    filesystemBytes: 2e12,
+    reachDays: 40,
+    totalDays: 30,
+    limitedByFreeSpace: false,
+    strategy: 'days',
+    streams: [],
+    deletedCameras: [],
+    audioSpaceFreed: true,
+  };
+  renderSettings((method, path) =>
+    method === 'GET' && path === 'health'
+      ? json({ status: 'ok', alerts: [], storage } satisfies Health)
+      : undefined,
+  );
+
+  expect(await screen.findByText('Storage is within its limit')).toBeInTheDocument();
+  expect(screen.queryByText(/Expired audio/)).toBeNull();
 });
 
 test('settings that cannot be loaded are said so, and loading can be tried again', async () => {
@@ -641,7 +746,7 @@ test('resetting one setting keeps what was typed in another', async () => {
   await screen.findByText('Settings saved');
   const post = await type(user, form, 'Post-roll', '20');
 
-  await user.click(getResetButton(form, 'Pre-roll', 'Reset Pre-roll to default: 5 s'));
+  await user.click(getResetButton(form, 'Pre-roll', 'Reset Pre-roll to default: 5 sec'));
 
   expect(within(form).getByRole('spinbutton', { name: 'Pre-roll' })).toHaveValue(5);
   expect(post).toHaveValue(20);
@@ -665,6 +770,7 @@ const withHealth = (reachDays: number, totalDays: number) => (method: string, pa
           limitedByFreeSpace: false,
           strategy: 'days',
           streams: [],
+          deletedCameras: [],
         },
       })
     : undefined;
@@ -683,6 +789,7 @@ const withCappedHealth = (alerts: unknown[]) => (method: string, path: string) =
           limitedByFreeSpace: true,
           strategy: 'days',
           streams: [],
+          deletedCameras: [],
         },
       })
     : undefined;
@@ -1174,11 +1281,12 @@ test('in the camera panel an inherited row says nothing; an override says so and
   const { calls } = renderSettings();
   const { panel, form } = await openCamera(user, 'Gate');
 
+  expect(within(panel).getByText(/None set for this camera\./)).toBeVisible();
   expect(
-    within(panel).getByText(
-      /A dot marks a value set for this camera; the rest follow the global settings. None set/,
-    ),
-  ).toBeVisible();
+    within(panel).getByRole('button', { name: 'More about Set for this camera' }),
+  ).toHaveAccessibleDescription(
+    'A dot marks a value set for this camera; the rest follow the global settings.',
+  );
   const days = within(form).getByRole('spinbutton', { name: DAYS });
   expect(days).toHaveAccessibleDescription(
     expect.stringContaining('Follows the global setting: 30 days.'),
@@ -1400,9 +1508,10 @@ test('the panel summary says none when nothing is set for the camera', async () 
   const { panel } = await openCamera(user, 'Gate');
   expect(
     within(panel).getByText(
-      'A dot marks a value set for this camera; the rest follow the global settings. None set for this camera.',
+      'A dot marks a value set for this camera; the rest follow the global settings.',
     ),
   ).toBeInTheDocument();
+  expect(within(panel).getByText(/None set for this camera\./)).toBeInTheDocument();
 });
 
 test('a refused Alert list is said under the event types and marks the Alert boxes, the first taking the focus', async () => {
@@ -1427,4 +1536,43 @@ test('a refused Alert list is said under the event types and marks the Alert box
     'aria-invalid',
   );
   expect(alertRegion()).toBeEmptyDOMElement();
+});
+
+test('resetting a camera’s own longest event shows the global value in its own unit', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/cameras';
+  renderSettings();
+  const { panel, form } = await openCamera(user, 'Gate');
+
+  await type(user, form, 'Longest event', '2');
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await within(panel).findByText(/Saved/);
+  await user.click(getResetButton(form, 'Longest event'));
+
+  expect(within(form).getByRole('spinbutton', { name: 'Longest event' })).toHaveValue(10);
+  expect(within(form).getByRole('combobox', { name: 'Longest event unit' })).toHaveTextContent(
+    'min',
+  );
+});
+
+test('the longest event steps from 1 min down to 59 sec and from 59 sec up to 1 min', async () => {
+  const user = userEvent.setup();
+  renderSettings();
+  go('#/settings/recording');
+  const form = await recording();
+  await type(user, form, 'Longest event', '1');
+  const down = within(form).getByRole('button', { name: 'Decrease Longest event' });
+  expect(down).toBeEnabled();
+
+  await user.click(down);
+  expect(within(form).getByRole('spinbutton', { name: 'Longest event' })).toHaveValue(59);
+  expect(within(form).getByRole('combobox', { name: 'Longest event unit' })).toHaveTextContent(
+    'sec',
+  );
+
+  await user.click(within(form).getByRole('button', { name: 'Increase Longest event' }));
+  expect(within(form).getByRole('spinbutton', { name: 'Longest event' })).toHaveValue(1);
+  expect(within(form).getByRole('combobox', { name: 'Longest event unit' })).toHaveTextContent(
+    'min',
+  );
 });

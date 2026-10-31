@@ -101,6 +101,9 @@ public interface IMediaCore
     /// <summary>Replaces the footage counted events protect (revision 3). A set the media core cannot use throws <see cref="MediaRefusedException"/>.</summary>
     Task<Wire.EventFootageReply> SetEventFootageAsync(Wire.EventFootage footage, CancellationToken cancellation);
 
+    /// <summary>Drops the outages with these ids from the media core's status. Only to be called for ids the status offered.</summary>
+    Task<Wire.AcknowledgeOutagesReply> AcknowledgeOutagesAsync(Wire.AcknowledgeOutagesRequest request, CancellationToken cancellation);
+
     Task<Wire.CoverageReply> GetCoverageAsync(Wire.CoverageRequest request, CancellationToken cancellation);
 
     Task<Wire.SegmentsReply> ListSegmentsAsync(Wire.SegmentsRequest request, CancellationToken cancellation);
@@ -122,12 +125,34 @@ public interface IMediaCore
     Task StopPreviewAsync(string previewId, CancellationToken cancellation);
 
     /// <summary>
+    /// Whether a stream address offers an ONVIF audio backchannel (Phase 1e, talk): the media core's own short session, DESCRIBE only.
+    /// A camera that was not reached is <c>answered</c> false. An older media core throws <see cref="MediaUnavailableException"/>.
+    /// </summary>
+    Task<Wire.BackchannelProbeReply> ProbeBackchannelAsync(Wire.BackchannelProbeRequest request, CancellationToken cancellation);
+
+    /// <summary>
     /// A connected WebSocket to a configured camera's live stream (ticket use <c>live</c>). The caller disposes it.
     /// <paramref name="keyframeAsked"/>: the camera was just asked for a keyframe for this viewer, which the media core
     /// may wait a moment for (<see cref="KeyframeRequests"/>).
     /// </summary>
     /// <exception cref="MediaStreamRefusedException">The media core answered with a status instead (401: the ticket).</exception>
     Task<WebSocket> OpenLiveAsync(string camera, string stream, string ticket, bool keyframeAsked, CancellationToken cancellation);
+
+    /// <summary>
+    /// A connected WebSocket to the live audio of a configured camera's stream (Phase 1e, Task 5): the media core's
+    /// <c>/live/{camera}/{stream}/audio</c>, ticket use <c>live</c> for the stream with its <c>/audio</c> part. The caller disposes it.
+    /// </summary>
+    /// <param name="codec"><c>pass</c>, <c>opus</c>, <c>flac</c> or <c>aac</c>.</param>
+    /// <param name="fromMs">Where the listener's timeline starts, in Unix milliseconds: the start of its video backlog.</param>
+    /// <exception cref="MediaStreamRefusedException">The media core answered with a status instead (401: the ticket).</exception>
+    Task<WebSocket> OpenLiveAudioAsync(string camera, string stream, string codec, decimal fromMs, string ticket, CancellationToken cancellation);
+
+    /// <summary>
+    /// A connected WebSocket to the talk socket of a configured camera (Phase 1e, talk): the media core's <c>/talk/{camera}</c>, ticket
+    /// use <c>talk</c>. The caller disposes it.
+    /// </summary>
+    /// <exception cref="MediaStreamRefusedException">The media core answered with a status instead (401: the ticket).</exception>
+    Task<WebSocket> OpenTalkAsync(string camera, string ticket, CancellationToken cancellation);
 
     /// <summary>
     /// A connected WebSocket to a stream of a preview (ticket use <c>preview</c>): the media core's
@@ -139,6 +164,12 @@ public interface IMediaCore
 
     /// <summary>The media core's answer for one segment file, headers read and body not yet. The caller disposes it.</summary>
     Task<HttpResponseMessage> GetSegmentAsync(string camera, string stream, long startMs, string ticket, string? range, CancellationToken cancellation);
+
+    /// <summary>
+    /// The same in one of D19's views (Phase 1e, Task 7); a null view is the default, the one of
+    /// <see cref="GetSegmentAsync(string, string, long, string, string?, CancellationToken)"/>.
+    /// </summary>
+    Task<HttpResponseMessage> GetSegmentAsync(string camera, string stream, long startMs, string ticket, string? range, RecordingView? view, CancellationToken cancellation);
 
     /// <summary>
     /// The media core's answer for the bytes of a still at a moment (Unix milliseconds): with <paramref name="head"/> the place only

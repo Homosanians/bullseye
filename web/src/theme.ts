@@ -43,6 +43,30 @@ export function applyThemeChoice(choice: ThemeChoice, remember = true) {
   for (const listener of listeners) listener();
 }
 
+/**
+ * The phone's status bar (and the strip around the camera notch) takes the top bar's colour,
+ * `--color-surface-bar`, in the theme shown now: index.html says it per system theme, and this
+ * follows a chosen theme too. Both metas get it, so whichever the browser reads is right.
+ */
+export function syncThemeColor() {
+  const colour = getComputedStyle(document.documentElement)
+    .getPropertyValue('--color-surface-bar')
+    .trim();
+  if (colour === '') return;
+  for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+    meta.content = colour;
+  }
+}
+
+/** Keeps the status bar in step with the theme: a choice made here, or the system's changing. */
+export function watchThemeColor() {
+  syncThemeColor();
+  listeners.add(syncThemeColor);
+  if (typeof window.matchMedia === 'function') {
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncThemeColor);
+  }
+}
+
 function subscribe(onChange: () => void) {
   listeners.add(onChange);
   const query =

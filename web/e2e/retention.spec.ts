@@ -114,7 +114,10 @@ test('the same history with a split by time shows equal days in every row', asyn
   const count = await rows.count();
   const lows = new Set<string>();
   for (let index = 1; index < count; index++) {
-    lows.add(await rows.nth(index).getByRole('cell').nth(2).innerText());
+    const cells = rows.nth(index).getByRole('cell');
+    // A deleted camera's footage records nothing more: it has no days to share.
+    if ((await cells.nth(0).innerText()).includes('deleted')) continue;
+    lows.add(await cells.nth(2).innerText());
   }
   expect(count).toBeGreaterThan(2);
   expect(lows.size).toBe(1);
@@ -127,7 +130,7 @@ test('choosing Fixed days takes the split away and brings the days, and Save kee
   const form = page.getByRole('form', { name: 'Retention' });
   await expect(form.getByRole('spinbutton', { name: 'Total days' })).toHaveCount(0);
   await expect(
-    form.getByText('Fixed-day settings are kept for when you switch back.'),
+    form.getByRole('button', { name: 'Show fixed-day settings (kept, not in use)' }),
   ).toBeVisible();
 
   await form.getByText('Fixed days', { exact: true }).click();

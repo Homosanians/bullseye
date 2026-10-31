@@ -6,6 +6,7 @@ import {
   expectNoSidewaysScroll,
   expectScreenFits,
   openMoreControls,
+  pressPtz,
 } from './layout';
 import { expectBoxKept, expectBoxesKept, fontsReady, settledBox, settledBoxes } from './boxes';
 
@@ -173,8 +174,9 @@ test('the live grid is one column on a phone', async ({ page }) => {
   const second = await tiles.nth(1).boundingBox();
   expect(first && second && Math.abs(first.x - second.x)).toBeLessThan(2);
   expect(first?.width).toBeGreaterThan(340);
-  // The system cards are folded: one button opens them.
-  await expect(page.getByRole('button', { name: /System status/ })).toBeVisible();
+  // The system cards are in the header's "⋯": no row of their own.
+  await expect(page.getByRole('button', { name: /System status/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'More Live options' })).toBeVisible();
 });
 
 test('the Devices list is cards, and Sort & filter is a sheet', async ({ page }) => {
@@ -350,9 +352,14 @@ for (const size of [
         chipBox.y >= pill.y + pill.height - 1;
       expect(apart, JSON.stringify({ chipBox, pill })).toBe(true);
     }
-    // The round button is at the scroller's foot (bottom right), off the scale.
+    // The round button lies over the scale's bottom right (the scale runs to
+    // the foot), in the free column, under the chip and clear of it.
     const slot = await scroller.getByRole('button', { name: 'Back to live' }).boundingBox();
-    expect(slot && slot.y >= before.y + before.height - 1).toBe(true);
+    if (!slot) throw new Error('no box');
+    expect(slot.y + slot.height).toBeLessThanOrEqual(before.y + before.height + 1);
+    expect(slot.y + slot.height).toBeGreaterThan(before.y + before.height - 2 * 44);
+    expect(slot.x).toBeGreaterThan(track.x + track.width);
+    expect(slot.y).toBeGreaterThanOrEqual(chipBox.y + chipBox.height - 1);
 
     await chip.tap();
     await expect(scroller.getByTestId('gap-chip')).toHaveCount(0);
@@ -369,7 +376,7 @@ test('a settings section opens as its own screen with a back arrow', async ({ pa
   await expect(menu).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Recording' })).toBeVisible();
   await expectNoSidewaysScroll(page, 'a settings section');
-  // A setting row stacks its label above its control.
+  // Label left, control right: the Pre-roll field fits beside its label.
   const rows = await page.evaluate(() => {
     const label = [...document.querySelectorAll('label')].find((one) =>
       one.textContent.trim().startsWith('Pre-roll'),
@@ -377,10 +384,20 @@ test('a settings section opens as its own screen with a back arrow', async ({ pa
     const field = label?.htmlFor ? document.getElementById(label.htmlFor) : null;
     const a = label?.getBoundingClientRect();
     const b = field?.getBoundingClientRect();
-    return a && b ? { labelBottom: a.bottom, fieldTop: b.top } : null;
+    return a && b
+      ? {
+          labelRight: a.right,
+          fieldLeft: b.left,
+          labelMiddle: (a.top + a.bottom) / 2,
+          fieldTop: b.top,
+          fieldBottom: b.bottom,
+        }
+      : null;
   });
   expect(rows).not.toBeNull();
-  expect(rows?.fieldTop).toBeGreaterThanOrEqual((rows?.labelBottom ?? 0) - 2);
+  expect(rows?.fieldLeft).toBeGreaterThanOrEqual(rows?.labelRight ?? Infinity);
+  expect(rows?.labelMiddle).toBeGreaterThan(rows?.fieldTop ?? Infinity);
+  expect(rows?.labelMiddle).toBeLessThan(rows?.fieldBottom ?? -Infinity);
 
   await page.getByRole('link', { name: 'All settings' }).tap();
   await expect(menu).toBeVisible();
@@ -402,7 +419,7 @@ test('the reset of a setting stays on the label line, takes no height, and is a 
 
   const label = await boxOf(row.locator('label'));
   const mark = await boxOf(reset);
-  // On the label line (stacked layout), not under the control.
+  // On the label line, not under the control.
   expect(Math.abs(mark.y + mark.height / 2 - (label.y + label.height / 2))).toBeLessThan(8);
   const hit = await reset.evaluate((button) => {
     const box = button.getBoundingClientRect();
@@ -509,6 +526,9 @@ test('on a touch screen every button, link and field on the main screens is at l
         const reach = target.getBoundingClientRect();
         // Text links that sit in a sentence are as tall as their line: not a control.
         if (element instanceof HTMLAnchorElement && !element.closest('nav, li, button')) continue;
+        // A grid tile's name on a phone is one line of its label: the whole
+        // tile is the target that opens the camera.
+        if (element instanceof HTMLAnchorElement && element.closest('figcaption')) continue;
         if (reach.height < 43.5 || (reach.width < 43.5 && element.textContent === '')) {
           found.push(
             `${element.tagName.toLowerCase()} "${(element.getAttribute('aria-label') ?? element.textContent).trim().slice(0, 30)}" ${Math.round(reach.width)}x${Math.round(reach.height)}`,
@@ -765,7 +785,7 @@ test('PTZ on a phone: a 96 px pad (the stage is short), the presets in a sheet, 
   page,
 }) => {
   await page.goto('./#/live/yard');
-  await page.getByRole('button', { name: 'PTZ', exact: true }).tap();
+  await pressPtz(page.getByRole('toolbar', { name: 'Controls of Yard' }));
   const pad = page.getByRole('application', { name: 'PTZ pad' });
   await expect(pad).toBeVisible();
   const box = await pad.boundingBox();
@@ -804,15 +824,18 @@ for (const [name, width, height, text] of [
     await page.setViewportSize({ width, height });
     await page.goto('./#/live/yard');
     if (text) await page.evaluate((size) => (document.documentElement.style.fontSize = size), text);
-    await page.getByRole('button', { name: 'PTZ', exact: true }).tap();
+    await pressPtz(page.getByRole('toolbar', { name: 'Controls of Yard' }));
     const overlay = page.getByTestId('ptz-overlay');
     await expect(overlay).toBeVisible();
     const heading = await page.getByRole('heading', { level: 2, name: 'Yard' }).boundingBox();
     const box = await overlay.boundingBox();
     if (!heading || !box) throw new Error('no boxes');
-    // Under the name on the picture, or (an upright phone) over the name row under the picture.
-    const apart = box.y >= heading.y + heading.height || box.y + box.height <= heading.y + 1;
-    expect(apart, JSON.stringify({ box, heading })).toBe(true);
+    // Under the name on the picture. An upright phone shows no name: the
+    // heading is read out only, a 1 px box, and there is nothing to cover.
+    if (heading.width > 1) {
+      const apart = box.y >= heading.y + heading.height || box.y + box.height <= heading.y + 1;
+      expect(apart, JSON.stringify({ box, heading })).toBe(true);
+    }
     await expectNoSidewaysScroll(page, `PTZ overlay, ${name}`);
   });
 }

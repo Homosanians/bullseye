@@ -1,5 +1,7 @@
-import type { ButtonHTMLAttributes, Ref } from 'react';
+import { Check } from 'lucide-react';
+import { useCallback, useEffect, useState, type ButtonHTMLAttributes, type Ref } from 'react';
 import { cx } from './cx';
+import { Icon } from './Icon';
 import styles from './Button.module.css';
 
 /**
@@ -13,21 +15,79 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   /** Share the row's width equally with the other block buttons (modal button row). */
   block?: boolean;
+  /**
+   * An icon alone: a `--size-control` square around one `Icon`. It needs an `aria-label` and a
+   * `title` (its name and its tooltip, design-system/foundations.md › Icons).
+   */
+  icon?: boolean;
+  /**
+   * The action just succeeded: the button shows a check and this past-tense word ("Saved") in
+   * place of its label for a moment (`useConfirmation`), then its label again. It is the only
+   * visible confirmation (design-system/patterns/feedback.md); say it aloud with a `Status`.
+   */
+  confirmed?: string | null;
   ref?: Ref<HTMLButtonElement>;
 }
 
 export function Button({
   variant = 'secondary',
   block = false,
+  icon = false,
   type = 'button',
   className,
+  confirmed = null,
+  children,
   ...rest
 }: ButtonProps) {
   return (
     <button
       type={type}
-      className={cx(styles.button, styles[variant], block && styles.block, className)}
+      className={cx(
+        styles.button,
+        styles[variant],
+        block && styles.block,
+        icon && styles.icon,
+        confirmed !== null && styles.confirmed,
+        className,
+      )}
       {...rest}
-    />
+    >
+      {confirmed === null ? (
+        children
+      ) : (
+        <>
+          <Icon icon={Check} size="sm" />
+          {confirmed}
+        </>
+      )}
+    </button>
   );
+}
+
+/** How long a button shows its confirmation: long enough to see, short enough to be gone. */
+export const CONFIRMATION_MS = 2000;
+
+/**
+ * A button's moment of confirmation: `confirm('Saved')` after the action succeeded, and pass
+ * `confirmed` to the button. It clears itself after CONFIRMATION_MS, and on `clear()` (an edit).
+ */
+export function useConfirmation(): {
+  confirmed: string | null;
+  confirm: (word: string) => void;
+  clear: () => void;
+} {
+  const [confirmed, setConfirmed] = useState<string | null>(null);
+  useEffect(() => {
+    if (confirmed === null) return;
+    const timer = setTimeout(() => {
+      setConfirmed(null);
+    }, CONFIRMATION_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [confirmed]);
+  const clear = useCallback(() => {
+    setConfirmed(null);
+  }, []);
+  return { confirmed, confirm: setConfirmed, clear };
 }

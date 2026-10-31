@@ -18,6 +18,12 @@ public sealed record PtzCapabilities
 
     public bool HomeWorks { get; init; }
 
+    /// <summary>
+    /// The camera turns on both axes at once when told to: false for one that moves on one axis at a time (some cameras take a continuous move
+    /// with both pan and tilt and does not turn). True by default, for a camera nobody has tested and a record kept before this was: unknown is "try diagonal".
+    /// </summary>
+    public bool CanMoveDiagonally { get; init; } = true;
+
     /// <summary>When the self-test ran; null for a camera that has not had one.</summary>
     public DateTimeOffset? TestedAt { get; init; }
 
@@ -43,7 +49,8 @@ public sealed record PtzCapabilities
 
     /// <summary>
     /// Presets can be kept as coordinates in Bullseye: the camera reports where it points and goes to a position.
-    /// Spec rule 3. Preferred over a camera's slot, because no slot of the camera, shared with other clients, is used.
+    /// Spec rule 3. Since the owner's ruling of 2026-10-31 ("always use camera slots") a new preset goes into a slot of the camera wherever
+    /// <see cref="CanSavePreset"/> holds; a position is kept only for a camera that cannot save slots.
     /// </summary>
     public bool CanKeepPositions => CanReportPosition && CanAbsolute;
 
@@ -104,6 +111,12 @@ public sealed record PtzSelfTestFacts
     /// <summary>The position read after the nudge differed from the one before. Null where there was no position to compare.</summary>
     public bool? PositionChangedAfterNudge { get; init; }
 
+    /// <summary>
+    /// A continuous move with pan and tilt both changed both. False when one of them, or neither, changed (or the camera refused the move); null where it was not
+    /// tried (a camera not seen to move, or one that does not report where it points).
+    /// </summary>
+    public bool? MovedOnBothAxes { get; init; }
+
     public bool? AbsoluteAccepted { get; init; }
 
     /// <summary>After the absolute move the camera reported the position asked for.</summary>
@@ -163,6 +176,13 @@ public static class PtzSelfTestDecision
                 : facts.PositionChangedAfterNudge == false
                     ? "The camera reports a position that does not change when it moves."
                     : "The position could not be checked, because the camera could not be moved.";
+        }
+
+        // Only what was seen says no: a camera on which it was not tried is moved diagonally, as before.
+        bool canDiagonal = facts.MovedOnBothAxes != false;
+        if (!canDiagonal)
+        {
+            reasons["canMoveDiagonally"] = "The camera moves on one axis at a time, so Bullseye moves it left or right and then up or down.";
         }
 
         bool canAbsolute = canReport && facts.AbsoluteAccepted == true && facts.AbsoluteReached == true;
@@ -226,6 +246,7 @@ public static class PtzSelfTestDecision
             CanSavePreset = saved,
             CanRemovePreset = removed,
             HomeWorks = homeWorks,
+            CanMoveDiagonally = canDiagonal,
             TestedAt = now,
             Reasons = reasons,
             LeftoverTestPreset = leftover,

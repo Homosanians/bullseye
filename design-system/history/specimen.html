@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="../tokens.css">
 <link rel="stylesheet" href="components.css">
 <style>
   /* Specimen scaffolding only: one fixed-height frame per reference view. */
@@ -516,6 +516,14 @@
       <span class="pill"><span class="dot"></span>Yard incident</span>
       <span><span class="badge"><svg class="icon" aria-hidden="true"><use href="#i-flask-conical"/></svg>Labs</span> <span class="badge badge--subtle">New</span></span>
       <span><span class="dot"></span> <span class="dot dot--warning"></span> <span class="dot dot--danger"></span></span>
+    </div>
+    <div aria-busy="true" style="display:flex;gap:var(--space-3);align-items:center;width:320px">
+      <span class="skeleton" style="width:96px;height:54px;flex:none"></span>
+      <span style="flex:1;display:flex;flex-direction:column;gap:var(--space-1)">
+        <span class="skeleton skeleton--line" style="width:60%"></span>
+        <span class="skeleton skeleton--line" style="width:40%"></span>
+      </span>
+      <span class="skeleton skeleton--round" style="width:32px;height:18px;flex:none"></span>
     </div>
     <div class="timeline" style="width:760px">
       <div class="timeline__entry"><span class="timeline__time">02:10:01 PM</span><div class="timeline__title">Yard stairs</div>

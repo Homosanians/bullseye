@@ -1,5 +1,5 @@
 import { Maximize, Minimize, Pause, Play, Scissors } from 'lucide-react';
-import { useMemo, useState, type RefObject } from 'react';
+import { useMemo, useState, type ReactNode, type RefObject } from 'react';
 import { usePermissions } from '../api/permissions';
 import type { StreamRole } from '../api/types';
 import { PHONE_UPRIGHT_QUERY } from '../breakpoints';
@@ -101,6 +101,11 @@ export interface PlaybackControlsProps {
    * and the I and O keys begin one, and its commit bar lies over the picture above this bar.
    */
   range?: RangeSession;
+  /**
+   * The one-camera view's speaker (`SpeakerButton size="bar"`), with the recording's sound: after
+   * play/pause on a wide bar, before full screen in the phone's one row. The grid's bar has none.
+   */
+  speaker?: ReactNode;
 }
 
 /**
@@ -126,6 +131,7 @@ export function PlaybackControls({
   liveButton = false,
   caseCamera,
   range,
+  speaker,
 }: PlaybackControlsProps) {
   const clock = useZoneClock();
   const { has } = usePermissions();
@@ -413,9 +419,10 @@ export function PlaybackControls({
     </span>
   );
   /**
-   * One camera on a phone held upright: its actions on the name row under the
-   * picture (zoom and "⋯", with clip, case, stats, help and LQ/HQ in its tray), and one row of
-   * controls: back a step, play/pause, forward a step, the speed and full screen, never in "⋯".
+   * One camera on a phone held upright: one row of controls under the picture,
+   * with no name row: back a step, play/pause, forward a step, the speed, full screen (never in
+   * "⋯"), then "⋯" with clip, case, stats, help and LQ/HQ in its tray. The zoom button is not shown
+   * (a pinch zooms) but stays mounted, so that the level is still said.
    */
   const phoneStage = compact && caseCamera !== undefined;
 
@@ -448,21 +455,20 @@ export function PlaybackControls({
             aria-label={`Controls of ${name}`}
             data-overlay=""
           >
-            <div className={styles.stageActions}>
-              {zoomControl}
-              <StageOverflow menuSlot>
-                {caseButtons}
-                {zoom !== undefined && <StatsButton mode="playback" />}
-                <ShortcutsHelp mode="playback" />
-                {qualityControl}
-              </StageOverflow>
-            </div>
+            {zoomControl && <span hidden>{zoomControl}</span>}
             <span className="sr-only">{time}</span>
             {stepButton('back')}
             {phonePlayButton}
             {stepButton('forward')}
             {phoneSpeedButton}
+            {speaker}
             {fullButton}
+            <StageOverflow menuSlot>
+              {caseButtons}
+              {zoom !== undefined && <StatsButton mode="playback" />}
+              <ShortcutsHelp mode="playback" />
+              {qualityControl}
+            </StageOverflow>
           </div>
         </>
       ) : (
@@ -474,6 +480,7 @@ export function PlaybackControls({
         >
           {time}
           {playButton}
+          {speaker}
           {stepButton('back')}
           {stepButton('forward')}
           {/* The phone's four speeds on a phone held upright, the grid's bar too. */}

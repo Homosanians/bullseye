@@ -4,7 +4,9 @@ import {
   Cctv,
   File,
   FlaskConical,
+  Pencil,
   PersonStanding,
+  Plus,
   SlidersHorizontal,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -13,6 +15,7 @@ import { Breadcrumb } from '../components/Breadcrumb';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Checkbox } from '../components/Checkbox';
+import { Icon } from '../components/Icon';
 import { DatePicker, DatePickerPopover } from '../components/DatePicker';
 import { Chip, ChipField } from '../components/Chip';
 import { Modal, ModalActions } from '../components/Modal';
@@ -21,6 +24,8 @@ import { SearchField } from '../components/SearchField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { ListMenu } from '../components/ListMenu';
 import { Select } from '../components/Select';
+import { Skeleton, SkeletonGroup } from '../components/Skeleton';
+import { cx } from '../components/cx';
 import { Slider } from '../components/Slider';
 import { StatusDot } from '../components/StatusDot';
 import { TextInput } from '../components/TextInput';
@@ -32,7 +37,7 @@ import styles from './screens.module.css';
 
 /**
  * Every base component on one page, at `#/gallery`. A development page: it is how
- * a component is looked at next to design-system/specimen.html, and where the
+ * a component is looked at next to design-system/index.html, and where the
  * e2e dimension check measures the components no screen uses yet.
  */
 export function Gallery({ path = '' }: { path?: string }) {
@@ -70,6 +75,13 @@ function BaseGallery() {
             {/* Text links: no underline until pointed at or focused from the keyboard. */}
             <Button variant="link">Open in timeline</Button>
             <Button variant="linkDanger">Remove</Button>
+            {/* Icon alone: a square, with its name and tooltip. */}
+            <Button variant="primary" icon aria-label="Add" title="Add">
+              <Icon icon={Plus} size="sm" />
+            </Button>
+            <Button variant="text" icon aria-label="Rename" title="Rename">
+              <Icon icon={Pencil} size="sm" />
+            </Button>
             <Button
               onClick={() => {
                 setModalOpen(true);
@@ -237,6 +249,21 @@ function BaseGallery() {
         </Card>
 
         <DatePickerCard />
+
+        <Card title="Skeleton" icon={SlidersHorizontal}>
+          <SkeletonGroup label="Loading the example…">
+            <div className={styles.stack}>
+              <div className={cx(styles.row, styles.stretch)}>
+                <Skeleton shape="block" width={96} height={54} />
+                <span className={styles.logSkeletonText}>
+                  <Skeleton width="60%" />
+                  <Skeleton width="40%" />
+                </span>
+              </div>
+              <Skeleton shape="round" width={32} height={18} />
+            </div>
+          </SkeletonGroup>
+        </Card>
 
         <Toast title="1 clip exported">
           <ToastRow icon={File} done>

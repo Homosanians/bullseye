@@ -45,8 +45,9 @@ internal sealed partial class RtspStreamSession
 
     private void OnMessage(object? sender, RtspChunkEventArgs e)
     {
-        // Once the stream plays, only video keeps the session alive; an answer to a keep-alive must not.
-        if (!_isPlaying)
+        // Once the stream plays, only video keeps the session alive; an answer to a keep-alive must not. A backchannel receives no
+        // video: every answer of the camera's keeps it alive, as every packet sent to it does.
+        if (!_isPlaying || Backchannel)
         {
             _watchdog?.PacketReceived();
         }
@@ -94,6 +95,18 @@ internal sealed partial class RtspStreamSession
         }
 
         _loginsInARow = 0;
+        if (DescribeRequire is not null && request is RtspRequestDescribe)
+        {
+            HandleDescribeOnly(response);
+            return;
+        }
+
+        if (Backchannel)
+        {
+            HandleBackchannel(response, request, isKeepAlive);
+            return;
+        }
+
         if (!response.IsOk)
         {
             if (isKeepAlive)
@@ -126,9 +139,7 @@ internal sealed partial class RtspStreamSession
             case RtspRequestOptions:
                 _keepAliveByGetParameter = RTSPHeaderUtils.ParsePublicHeader(response)
                     .Contains("GET_PARAMETER", StringComparer.OrdinalIgnoreCase);
-                var describe = new RtspRequestDescribe { RtspUri = _address };
-                describe.Headers["Accept"] = "application/sdp";
-                Send(describe);
+                SendDescribe();
                 break;
             case RtspRequestDescribe:
                 HandleDescription(response);
@@ -198,6 +209,42 @@ internal sealed partial class RtspStreamSession
 
         again.ContextData = request.ContextData;
         Send(again);
+    }
+
+    /// <summary>Asks for the description; a session that only asks for one sends its <c>Require</c> header with it.</summary>
+    private void SendDescribe()
+    {
+        var describe = new RtspRequestDescribe { RtspUri = _address };
+        describe.Headers["Accept"] = "application/sdp";
+        if (DescribeRequire is { } require)
+        {
+            describe.Headers["Require"] = require;
+        }
+
+        Send(describe);
+    }
+
+    /// <summary>
+    /// The answer to the only request of a session that asks for the description alone: kept, and the session ends. 551 (Option not
+    /// supported), 400 (Bad Request) and 501 (Not Implemented) are answers too: a camera that does not know the <c>Require</c> header
+    /// answers one of them, so its description has none of what was asked for.
+    /// </summary>
+    private void HandleDescribeOnly(RtspResponse response)
+    {
+        if (response.ReturnCode is 551 or 400 or 501)
+        {
+            Description = ReadOnlyMemory<byte>.Empty;
+            End(RtspEndReason.Described, $"the camera does not take the option asked for ({response.ReturnCode})");
+        }
+        else if (!response.IsOk)
+        {
+            End(RtspEndReason.Refused, $"{MethodOf(response)} answered {response.ReturnCode} {response.ReturnMessage}");
+        }
+        else
+        {
+            Description = response.Data.ToArray();
+            End(RtspEndReason.Described, "described");
+        }
     }
 
     private void HandleDescription(RtspResponse response)

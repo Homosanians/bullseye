@@ -1,5 +1,5 @@
 import { Info, Search } from 'lucide-react';
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
 import inputStyles from '../../components/TextInput.module.css';
 import type { Health, HealthAlert, RetentionStrategy } from '../../api/types';
@@ -21,6 +21,7 @@ import {
   SettingSubheading,
 } from '../../components/SettingRow';
 import { Severity } from '../../components/Severity';
+import { Switch } from '../../components/Switch';
 import { Table, type TableColumn } from '../../components/Table';
 import { TabPanel } from '../../components/Tabs';
 import { FlaskConical } from 'lucide-react';
@@ -32,6 +33,7 @@ import { StorageOverview } from './StorageOverview';
 import { formatBytes as formatSize } from '../dashboardFacts';
 import { footageOlderThan } from './retentionPreview';
 import {
+  AUDIO_RETENTION_INFO,
   AUDIT_LOG_DAYS_INFO,
   AUDIT_LOG_MIN_DAYS,
   EVENT_LOG_DAYS_INFO,
@@ -53,6 +55,7 @@ import {
   ChoiceSetting,
   choiceText,
   current,
+  DurationSetting,
   NumberSetting,
   OnOffSetting,
   parseNumber,
@@ -114,6 +117,8 @@ export const RECORDING_PATHS = [
   'events.hold_window',
   'recording.streams',
   'recording.audio',
+  'recording.audio_retention_days',
+  'audio.auto_aac',
   'events.pre_roll',
   'events.post_roll',
   'recording.segment_length',
@@ -126,8 +131,111 @@ export const RECORDING_PATHS = [
   'cameras.timestamps',
 ] as const;
 
+const AUDIO_RETENTION_PATH = 'recording.audio_retention_days';
+
+/**
+ * The video's retention the audio's may not pass (D18): the total days under fixed days, the age
+ * limit under the automatic retention when one is set, else none.
+ */
+function videoRetentionDays(scope: SettingsScope, strategy: RetentionStrategy): number | null {
+  const days = current(scope, strategy === 'days' ? 'retention.total_days' : 'retention.max_days');
+  return typeof days === 'number' ? days : null;
+}
+
+/**
+ * `recording.audio_retention_days`: off is the video's retention; on, a number of days that is at
+ * most the video's. The row refuses a longer one before it is saved.
+ */
+function AudioRetentionRow({
+  scope,
+  layer,
+  strategy,
+}: {
+  scope: SettingsScope;
+  layer: Layer;
+  strategy: RetentionStrategy;
+}) {
+  const stored = scope.stored(AUDIO_RETENTION_PATH);
+  if (!stored) return null;
+  const value = current(scope, AUDIO_RETENTION_PATH);
+  const edit = scope.draft[AUDIO_RETENTION_PATH];
+  // As the age limit is: an edit decides by its kind (an emptied field stays a field), else what is stored.
+  const on = edit && !edit.inherit ? edit.text !== undefined : value !== null;
+  const text = edit?.text ?? (typeof value === 'number' ? String(value) : '');
+  const video = videoRetentionDays(scope, strategy);
+  const typed = parseNumber(text);
+  const tooLong = on && typed !== null && video !== null && typed > video;
+  const set = (next: string) => {
+    const days = parseNumber(next);
+    scope.setDraft(AUDIO_RETENTION_PATH, {
+      text: next,
+      wire: days,
+      complete: days !== null && (video === null || days <= video),
+    });
+  };
+  return (
+    <SettingRow
+      label="Audio retention"
+      labelFor="group"
+      info={AUDIO_RETENTION_INFO}
+      path={AUDIO_RETENTION_PATH}
+      error={
+        tooLong
+          ? `At most the video's retention, ${String(video)} days.`
+          : scope.errors[AUDIO_RETENTION_PATH]
+      }
+      {...caption(scope, layer, AUDIO_RETENTION_PATH, 'Audio retention', (shown) =>
+        typeof shown === 'number' ? `${String(shown)} days` : 'same as the video',
+      )}
+    >
+      {(ids) => (
+        <div className={styles.inline}>
+          <Switch
+            label="Remove audio sooner than the video"
+            hideLabel
+            checked={on}
+            invalid={ids.invalid}
+            describedBy={ids.describedBy}
+            onChange={(next) => {
+              if (next) {
+                set(String(Math.min(7, video ?? 7)));
+              } else {
+                scope.setDraft(AUDIO_RETENTION_PATH, { wire: null, complete: true });
+              }
+            }}
+          />
+          {on && (
+            <NumberField
+              label="Audio retention in days"
+              hideLabel
+              unit="days"
+              min={1}
+              max={video ?? undefined}
+              value={text}
+              invalid={ids.invalid}
+              describedBy={ids.describedBy}
+              onChange={set}
+            />
+          )}
+        </div>
+      )}
+    </SettingRow>
+  );
+}
+
 /** Recording rows shared by the global page and a camera's panel. */
-export function RecordingRows({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
+export function RecordingRows({
+  scope,
+  layer,
+  strategy,
+}: {
+  scope: SettingsScope;
+  layer: Layer;
+  /** The box's retention strategy, which says what the video's retention is; the scope's own when not given. */
+  strategy?: RetentionStrategy;
+}) {
+  const how: RetentionStrategy =
+    strategy ?? (current(scope, 'retention.strategy') === 'days' ? 'days' : 'space');
   return (
     <>
       <ChoiceSetting
@@ -142,12 +250,11 @@ export function RecordingRows({ scope, layer }: { scope: SettingsScope; layer: L
         }
       >
         {current(scope, 'recording.mode') === 'events_only' && (
-          <NumberSetting
+          <DurationSetting
             scope={scope}
             layer={layer}
             path="events.hold_window"
             label="Hold unprotected footage"
-            unit="s"
             min={0}
             max={86_400}
           />
@@ -166,24 +273,31 @@ export function RecordingRows({ scope, layer }: { scope: SettingsScope; layer: L
         layer={layer}
         path="recording.audio"
         label="Audio"
+        info="Footage recorded before this was switched on has no sound."
         look="checkbox"
         checkboxLabel="Record audio"
       />
-      <NumberSetting
+      <AudioRetentionRow scope={scope} layer={layer} strategy={how} />
+      <OnOffSetting
+        scope={scope}
+        layer={layer}
+        path="audio.auto_aac"
+        label="Switch audio to AAC automatically"
+        info="Changes the camera's own setting, which its other apps and recorders also get."
+      />
+      <DurationSetting
         scope={scope}
         layer={layer}
         path="events.pre_roll"
         label="Pre-roll"
-        unit="s"
         min={0}
         max={600}
       />
-      <NumberSetting
+      <DurationSetting
         scope={scope}
         layer={layer}
         path="events.post_roll"
         label="Post-roll"
-        unit="s"
         min={0}
         max={600}
       />
@@ -212,13 +326,12 @@ export function RecordingMainCard({ scope }: SectionProps) {
   return (
     <SettingGroup>
       <RecordingRows scope={scope} layer="global" />
-      <NumberSetting
+      <DurationSetting
         scope={scope}
         layer="global"
         path="recording.segment_length"
         label="Segment length"
         info="Footage is written in files of this length. Shorter files lose less in a power cut; longer ones are fewer files."
-        unit="s"
         min={2}
         max={600}
       />
@@ -227,21 +340,19 @@ export function RecordingMainCard({ scope }: SectionProps) {
 }
 
 export const LONGEST_EVENT_INFO =
-  'Some cameras never say an event has ended. An event still open after this long is ended here, and a new one starts only after the camera says it ended.';
+  'Some cameras never say an event has ended, or say it hours late. An event still open after this long is ended here; a new detection after that starts a new event. From 5 seconds to 2 hours.';
 
-/** `events.max_duration`, kept in seconds and shown in minutes. Shared by the global page and a camera's panel. */
+/** `events.max_duration`, kept in seconds and typed in seconds, minutes or hours. Shared by the global page and a camera's panel. */
 export function LongestEventSetting({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
   return (
-    <NumberSetting
+    <DurationSetting
       scope={scope}
       layer={layer}
       path="events.max_duration"
       label="Longest event"
       info={LONGEST_EVENT_INFO}
-      unit="min"
-      scale={60}
-      min={1}
-      max={120}
+      min={5}
+      max={7200}
     />
   );
 }
@@ -274,23 +385,21 @@ export function RecordingAdvancedCard({ scope, open = false }: AdvancedProps) {
       defaultOpen={open}
       forceOpen={refused(scope, ADVANCED_RECORDING) || asked(scope, ADVANCED_RECORDING)}
     >
-      <NumberSetting
+      <DurationSetting
         scope={scope}
         layer="global"
         path="streams.main.silence_timeout"
         label="Main stream silence"
         info="How long the main stream may send nothing before its session is restarted."
-        unit="s"
         min={1}
         max={3600}
       />
-      <NumberSetting
+      <DurationSetting
         scope={scope}
         layer="global"
         path="streams.sub.silence_timeout"
         label="Sub stream silence"
         info="How long the sub stream may send nothing before its session is restarted."
-        unit="s"
         min={1}
         max={3600}
       />
@@ -373,11 +482,7 @@ function FixedDaysDisclosure({ scope, layer }: { scope: SettingsScope; layer: La
   const highlight = useContext(RowHighlightContext);
   const searched = FIXED_DAYS_PATHS.some((path) => highlight?.rows.has(path));
   return (
-    <Collapsible
-      title="Show fixed-day settings (not in use)"
-      description="Fixed-day settings are kept for when you switch back."
-      forceOpen={searched}
-    >
+    <Collapsible title="Show fixed-day settings (kept, not in use)" forceOpen={searched}>
       <fieldset disabled className={styles.notApplied}>
         <legend className="sr-only">Fixed days, not used while the retention is automatic</legend>
         <FixedDaysRows scope={scope} layer={layer} />
@@ -430,6 +535,7 @@ function FixedDaysRows({ scope, layer }: { scope: SettingsScope; layer: Layer })
             label="Event footage"
             labelFor="group"
             info="Footage around counted events can be kept longer (or shorter) than everything else. It stays in high quality."
+            wide
             path="retention.event_days"
             error={ownDays ? undefined : scope.errors['retention.event_days']}
             {...caption(scope, layer, 'retention.event_days', 'Event footage', (value) =>
@@ -540,6 +646,7 @@ function StorageFigures({ health }: { health: Health | null }) {
         {storage.reachDays !== null && (
           <p>The space limit holds about {Math.round(storage.reachDays)} days of footage.</p>
         )}
+        {storage.audioSpaceFreed === false && <p>Expired audio frees no space on this disk.</p>}
         {short && (
           <p className={styles.warning}>
             That is fewer than the {storage.totalDays} days asked for: when space runs out, the
@@ -663,6 +770,7 @@ function WriteQueueBudget({ scope }: { scope: SettingsScope }) {
         label="Write queue memory"
         labelFor="group"
         info="Memory shared by the queues that hold footage while the disk catches up. Automatic is 1/16 of the memory, at least 64 MiB."
+        wide
         path={path}
         error={fixed ? undefined : scope.errors[path]}
         {...caption(scope, 'global', path, 'Write queue memory', (bytes) =>
@@ -904,6 +1012,7 @@ function UnknownFaces({ scope, layer }: { scope: SettingsScope; layer: Layer }) 
         label="Faces of unknown people"
         labelFor="group"
         info="How long faces nobody has named are kept. 0 days discards them at once."
+        wide
         badge={<Badge icon={FlaskConical}>Labs</Badge>}
         path={path}
         error={days ? undefined : scope.errors[path]}
@@ -1042,6 +1151,7 @@ export function ThemeCard() {
         label="Theme"
         labelFor="group"
         info="Kept in this browser only. The switch at the top right flips between light and dark."
+        wide
       >
         <RadioGroup
           label="Theme"
@@ -1243,13 +1353,12 @@ export const RETURN_HOME_INFO =
 /** The return-home row: one global value, which a camera can override. */
 export function ReturnHomeSetting({ scope, layer }: SectionProps & { layer: Layer }) {
   return (
-    <NumberSetting
+    <DurationSetting
       scope={scope}
       layer={layer}
       path="ptz.return_home_after"
       label="Return home after idle"
       info={RETURN_HOME_INFO}
-      unit="s"
       min={0}
       max={3600}
     />
@@ -1265,7 +1374,13 @@ export const PTZ_PAD_CHOICES = [
 ];
 
 export const PTZ_MOVE_MODE_INFO =
-  'How a click on the picture (click to move) moves the camera. The PTZ buttons do not use it: they move the camera from the moment one is pressed until it is let go. Auto takes the best the camera has. Generic is a short move at a speed towards the point; FOV moves by a share of the view, for a camera that has that space; Absolute goes to a position worked out from where the camera points. It is set per camera, since it depends on the camera; a mode the camera lacks is refused.';
+  'How a click on the picture (click to move) moves the camera. The PTZ buttons do not use it: they move the camera from the moment one is pressed until it is let go. Auto takes the best the camera has. FOV moves by a share of the view, for a camera that has that space; Absolute goes to a position worked out from where the camera points; once Calibrate click to move has measured the camera, Auto takes Absolute. It is set per camera, since it depends on the camera; a mode the camera lacks is refused.';
+
+export const PTZ_PAN_SHARE_INFO =
+  'The share of the pan range the camera’s widest picture spans, 0.01 to 1. The Absolute move mode uses it to aim a click, and so does Auto once both shares are set. Empty: the built-in 0.25. Calibrate click to move measures it.';
+
+export const PTZ_TILT_SHARE_INFO =
+  'The share of the tilt range the camera’s widest picture spans, 0.01 to 1. The Absolute move mode uses it to aim a click, and so does Auto once both shares are set. Empty: the built-in 0.15. Calibrate click to move measures it.';
 
 export const PTZ_BUTTON_SPEED_INFO =
   '0.1 to 1: how fast a held PTZ button moves the camera, 1 being the fastest. The joystick goes faster the further you drag it and does not use this.';
@@ -1279,15 +1394,23 @@ export const PTZ_INVERT_PAN_INFO =
 export const PTZ_INVERT_TILT_INFO =
   'For a camera that tilts the wrong way: up and down trade places. The server applies this before it sends a move.';
 
+/** True where the measured shares aim a click: the camera has Absolute, and its move mode is Absolute or Auto (unset is Auto). */
+const aimsWithShares = (moveModes: readonly string[] | undefined, mode: string) =>
+  moveModes?.includes('absolute') === true &&
+  (mode === '' || mode === 'auto' || mode === 'absolute');
+
 /** The rows that make a PTZ camera's controls fit the camera and the person: the pad, the speed of its buttons, and the axes. */
 export function PtzControlRows({
   scope,
   layer,
   moveModes,
+  calibrate,
 }: SectionProps & {
   layer: Layer;
   /** The move modes this camera supports (its capabilities' `moveModes`); undefined from an older box. */
   moveModes?: readonly string[];
+  /** A camera's "Calibrate click to move…", under the two shares it measures. */
+  calibrate?: ReactNode;
 }) {
   return (
     <>
@@ -1322,6 +1445,39 @@ export function PtzControlRows({
           look="radios"
         />
       )}
+      {/* Per camera only, as the move mode: what the widest picture spans, measured by the calibration. Shown only for the
+          modes that aim with it, Absolute and Auto (which takes Absolute once both are measured), on a camera that has Absolute
+         . */}
+      {layer === 'camera' &&
+        aimsWithShares(moveModes, choiceText(current(scope, 'ptz.move_mode'))) && (
+          <>
+            <NumberSetting
+              scope={scope}
+              layer={layer}
+              path="ptz.view_pan_share"
+              label="Picture width, share of pan"
+              info={PTZ_PAN_SHARE_INFO}
+              unit="0.01 to 1"
+              min={0.01}
+              max={1}
+              step={0.01}
+              placeholder="0.25, built in"
+            />
+            <NumberSetting
+              scope={scope}
+              layer={layer}
+              path="ptz.view_tilt_share"
+              label="Picture height, share of tilt"
+              info={PTZ_TILT_SHARE_INFO}
+              unit="0.01 to 1"
+              min={0.01}
+              max={1}
+              step={0.01}
+              placeholder="0.15, built in"
+            />
+            {calibrate}
+          </>
+        )}
       <OnOffSetting
         scope={scope}
         layer={layer}
@@ -1496,6 +1652,8 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'events.hold_window': { label: 'Hold unprotected footage', ...RECORDING_WHERE },
   'recording.streams': { label: 'Streams recorded', ...RECORDING_WHERE },
   'recording.audio': { label: 'Audio', ...RECORDING_WHERE },
+  'recording.audio_retention_days': { label: 'Audio retention', ...RECORDING_WHERE },
+  'audio.auto_aac': { label: 'Switch audio to AAC automatically', ...RECORDING_WHERE },
   'events.pre_roll': { label: 'Pre-roll', ...RECORDING_WHERE },
   'events.post_roll': { label: 'Post-roll', ...RECORDING_WHERE },
   'events.max_duration': { label: 'Longest event', ...RECORDING_WHERE },

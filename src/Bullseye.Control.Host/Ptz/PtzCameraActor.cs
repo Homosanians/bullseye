@@ -978,7 +978,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
 
     /// <summary>
     /// Wakes the loop when the move's time is up, so that a short move (a nudge) ends when it should and not at the next quarter second. A move whose time is
-    /// longer than a tick is left to the ticks, as it always was.
+    /// longer than a tick is left to the ticks until the last one before it is up, which arms this then.
     /// </summary>
     private void ArmDeadline()
     {
@@ -1204,6 +1204,14 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         long now = Now;
         if (!_wantedStopped && now <= _until)
         {
+            // The last tick before a timed move's time is up wakes the loop at that time (the PTZ timeout brief, 2026-10-29): a tap longer than a tick is stopped
+            // at its length, not at the next tick up to a quarter second later. The camera was told a timeout rounded up to whole seconds, so this stop is
+            // what ends the move.
+            if (!_lastSentHeld)
+            {
+                ArmDeadline();
+            }
+
             return null;
         }
 

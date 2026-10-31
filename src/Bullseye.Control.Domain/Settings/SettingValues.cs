@@ -295,17 +295,44 @@ public enum PtzPad
     Buttons,
 }
 
+/// <summary>What wakes a camera's detector (<c>detection.motion_source</c>, 1d Q5).</summary>
+public enum MotionSource
+{
+    /// <summary>The box looks for motion in the sub stream.</summary>
+    Server,
+
+    /// <summary>The camera's own motion events.</summary>
+    Camera,
+
+    /// <summary>Either of the two.</summary>
+    Both,
+}
+
+/// <summary>How the AI host decodes video (<c>analysis.hw_decode</c>, 1d D4).</summary>
+public enum HardwareDecodeMode
+{
+    /// <summary>VA-API when it works on the box, else software.</summary>
+    Auto,
+
+    /// <summary>Software, one thread per camera.</summary>
+    Software,
+
+    /// <summary>VA-API only.</summary>
+    Vaapi,
+}
+
 /// <summary>
 /// How a click on the picture (click to move) and a tap of a pad button move a PTZ camera (PTZ round 2, as another recorder has them). The joystick and a held
-/// button are always a continuous move in the generic velocity space; these are for moves by an amount, which autotracking will use too.
+/// button are always a continuous move in the generic velocity space; these are for moves by an amount, which autotracking will use too. The generic mode
+/// (a short velocity move) was removed by the owner on 2026-10-29; a stored <c>generic</c> is read as no value, so the camera is on auto.
 /// </summary>
 public enum PtzMoveMode
 {
-    /// <summary>The best the camera has: a move by a share of the view where it has the field-of-view space, else a relative move, else a short velocity move.</summary>
+    /// <summary>
+    /// The best the camera has: an absolute move on a calibrated camera, else a move by a share of the view where it has the field-of-view space, else a
+    /// relative move, else an absolute move.
+    /// </summary>
     Auto,
-
-    /// <summary>A short continuous move in the generic velocity space, towards the point, for a time that grows with the distance.</summary>
-    Generic,
 
     /// <summary>A relative move in the field-of-view space (a share of the picture). Refused by a camera that has none.</summary>
     Fov,

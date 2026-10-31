@@ -24,8 +24,8 @@ public sealed record SettingChange(string Path, ChangeImpact Impact, IReadOnlyLi
 /// <list type="bullet">
 /// <item>Recorded streams: a stream that starts or stops being recorded has its
 /// session restarted; the other stream's session is untouched.</item>
-/// <item>Audio: the audio track is negotiated when a session is set up, so the
-/// sessions of the recorded streams restart.</item>
+/// <item>Audio (<c>recording.audio</c>): live (D3). Every session receives the camera's audio
+/// already, for live listeners; the recorder starts or stops writing it at its next segment.</item>
 /// <item>Everything else applies live, including the segment length (from the next
 /// segment) and the silence timeouts (the watchdog reads them on each check).</item>
 /// </list>
@@ -47,10 +47,12 @@ public static class SettingsComparison
             Restart(SettingPaths.Streams, role => before.Streams.Includes(role) != after.Streams.Includes(role));
         }
 
-        if (before.Audio != after.Audio)
-        {
-            Restart(SettingPaths.Audio, role => after.Streams.Includes(role));
-        }
+        // D3: the recorder reads it when its next segment opens; the session already receives the audio for live listeners.
+        Live(SettingPaths.Audio, before.Audio == after.Audio);
+        Live(SettingPaths.AutoAac, before.AutoAac == after.AutoAac);
+
+        // D18: the retention executor reads it at its next pass.
+        Live(SettingPaths.AudioRetentionDays, before.AudioRetentionDays == after.AudioRetentionDays);
 
         Live(SettingPaths.SegmentLength, before.SegmentLength == after.SegmentLength);
         Live(SettingPaths.PreRoll, before.PreRoll == after.PreRoll);
@@ -96,6 +98,8 @@ public static class SettingsComparison
         Live(SettingPaths.PtzPad, before.PtzPad == after.PtzPad);
         Live(SettingPaths.PtzButtonSpeed, before.PtzButtonSpeed == after.PtzButtonSpeed);
         Live(SettingPaths.PtzMoveMode, before.PtzMoveMode == after.PtzMoveMode);
+        Live(SettingPaths.PtzViewPanShare, before.PtzViewPanShare == after.PtzViewPanShare);
+        Live(SettingPaths.PtzViewTiltShare, before.PtzViewTiltShare == after.PtzViewTiltShare);
         Live(SettingPaths.Timestamps, before.Timestamps == after.Timestamps);
         Live(SettingPaths.OfflineAfter, before.OfflineAfter == after.OfflineAfter);
         Live(SettingPaths.PublicUrl, before.PublicUrl == after.PublicUrl);
@@ -106,6 +110,18 @@ public static class SettingsComparison
         Live(SettingPaths.TimeZone, string.Equals(before.TimeZone.Id, after.TimeZone.Id, StringComparison.Ordinal));
         Live(SettingPaths.TimeClockFormat, before.TimeClockFormat == after.TimeClockFormat);
         Live(SettingPaths.TimeDateFormat, before.TimeDateFormat == after.TimeDateFormat);
+
+        // Detection is the AI host's: no media session reads it.
+        Live(SettingPaths.DetectionEnabled, before.DetectionEnabled == after.DetectionEnabled);
+        Live(SettingPaths.MotionSource, before.MotionSource == after.MotionSource);
+        Live(SettingPaths.MotionSensitivity, before.MotionSensitivity == after.MotionSensitivity);
+        Live(SettingPaths.DetectionRateFps, before.DetectionRateFps == after.DetectionRateFps);
+        Live(SettingPaths.DetectionLabels, SameSet(before.DetectionLabels, after.DetectionLabels));
+        Live(SettingPaths.DetectionMinScore, before.DetectionMinScore == after.DetectionMinScore);
+        Live(SettingPaths.DetectionMinBoxHeight, before.DetectionMinBoxHeight == after.DetectionMinBoxHeight);
+        Live(SettingPaths.PtzAwayAlerts, before.PtzAwayAlerts == after.PtzAwayAlerts);
+        Live(SettingPaths.HardwareDecode, before.HardwareDecode == after.HardwareDecode);
+        Live(SettingPaths.DetectionModel, string.Equals(before.DetectionModel, after.DetectionModel, StringComparison.Ordinal));
 
         // One change per kind switched on or off; a kind no layer names has its default (EventRecordPaths.DefaultOf), so naming it with that value changes nothing.
         foreach (string path in before.EventRecording.Keys.Union(after.EventRecording.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))

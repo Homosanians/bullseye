@@ -19,6 +19,30 @@ public static class SystemEventKinds
     public const string CameraOffline = "camera_offline";
     public const string RecorderUnreachable = "recorder_unreachable";
     public const string StorageProblem = "storage_problem";
+
+    /// <summary>The recorder was not running: one finished event per outage the media core reports (<see cref="OutageData"/>).</summary>
+    public const string BullseyeOffline = "bullseye_offline";
+}
+
+/// <summary>The names in <see cref="BoxEvent.Data"/> of a <see cref="SystemEventKinds.BullseyeOffline"/> event.</summary>
+public static class OutageData
+{
+    /// <summary>Why the recorder was down: <c>stopped</c>, <c>updated</c>, <c>lost_power</c> or <c>stopped_unexpectedly</c>.</summary>
+    public const string Reason = "reason";
+
+    /// <summary>"true" when a <c>recorder_unreachable</c> event already told users of this outage, so it notifies no one again.</summary>
+    public const string Quiet = "quiet";
+
+    /// <summary>"true" once the outage has settled and its <see cref="EventPhase.Ended"/> change was published.</summary>
+    public const string Notified = "notified";
+
+    /// <summary>The version an <c>updated</c> outage ended on.</summary>
+    public const string ToVersion = "to_version";
+
+    public const string Stopped = "stopped";
+    public const string Updated = "updated";
+    public const string LostPower = "lost_power";
+    public const string StoppedUnexpectedly = "stopped_unexpectedly";
 }
 
 /// <summary>How bad an event is. Written to the log as the lower-case name.</summary>

@@ -32,6 +32,8 @@ public partial class MediaCoreContractShapeTests
           rpc GetFootageDays(FootageDaysRequest) returns (FootageDaysReply)
           rpc OpenAnalysisFeed(stream FeedControl) returns (stream FeedBatch)
           rpc SetEventFootage(EventFootage) returns (EventFootageReply)
+          rpc AcknowledgeOutages(AcknowledgeOutagesRequest) returns (AcknowledgeOutagesReply)
+          rpc ProbeBackchannel(BackchannelProbeRequest) returns (BackchannelProbeReply)
         enum StreamRole
           0 STREAM_ROLE_UNSPECIFIED
           1 STREAM_ROLE_MAIN
@@ -81,6 +83,16 @@ public partial class MediaCoreContractShapeTests
           3 DROP_CAUSE_GROUP_REFUSED
           4 DROP_CAUSE_GROUP_OVERSIZE
           5 DROP_CAUSE_LONE_KEYFRAME
+        enum TalkMethod
+          0 TALK_METHOD_UNSPECIFIED
+          1 TALK_METHOD_ONVIF_BACKCHANNEL
+          2 TALK_METHOD_HTTP_POST
+        enum OutageReason
+          0 OUTAGE_REASON_UNSPECIFIED
+          1 OUTAGE_REASON_STOPPED
+          2 OUTAGE_REASON_UPDATED
+          3 OUTAGE_REASON_LOST_POWER
+          4 OUTAGE_REASON_STOPPED_UNEXPECTEDLY
         message RetentionSettings
           1 total_days int32
           2 tiered bool
@@ -89,6 +101,7 @@ public partial class MediaCoreContractShapeTests
           5 high_quality_percent optional int32
           6 max_days optional int32
           7 quality_split QualitySplit
+          8 audio_retention_days optional int32
         message StreamSettings
           1 role StreamRole
           2 address string
@@ -96,12 +109,14 @@ public partial class MediaCoreContractShapeTests
           4 recorded bool
           5 restart_generation optional uint64
           6 timestamps TimestampPolicy
+          7 record_audio bool
         message CameraSettings
           1 id string
           2 user_name string
           3 password string
           4 streams repeated StreamSettings
           5 retention RetentionSettings
+          6 talk TalkTarget
         message LockedRange
           1 camera_id string
           2 start_unix_ms int64
@@ -154,6 +169,24 @@ public partial class MediaCoreContractShapeTests
           20 live_viewers int32
           21 live_waiting_bytes int64
           22 live_viewers_too_slow int64
+          23 audio_codec string
+          24 audio_sample_rate int32
+          25 audio_channels int32
+          26 audio_frames_dropped int64
+          27 audio_frames_received int64
+          28 audio_bits_per_second optional double
+          29 audio_frames_filled int64
+          30 audio_recorded bool
+          31 audio_listeners int32
+          32 audio_transcodes repeated AudioTranscodeStatus
+        message AudioTranscodeStatus
+          1 target string
+          2 audio_sample_rate int32
+          3 audio_channels int32
+          4 bits_per_second optional double
+          5 listeners int32
+          6 cpu_seconds double
+          7 running_ms int64
         message Alert
           1 kind string
           2 severity AlertSeverity
@@ -172,6 +205,7 @@ public partial class MediaCoreContractShapeTests
           9 limit_capped bool
           10 strategy RetentionStrategy
           11 estimates repeated StreamEstimate
+          12 audio_space_freed optional bool
         message StreamEstimate
           1 camera_id string
           2 role StreamRole
@@ -199,6 +233,7 @@ public partial class MediaCoreContractShapeTests
           11 process_cpu_percent optional double
           12 system_cpu_percent optional double
           13 event_footage_digest bytes
+          14 outages repeated Outage
         message TimeRange
           1 start_unix_ms int64
           2 end_unix_ms int64
@@ -245,6 +280,10 @@ public partial class MediaCoreContractShapeTests
           2 duration_ms int64
           3 size_bytes int64
           4 open bool
+          5 audio_codec string
+          6 audio_sample_rate int32
+          7 audio_channels int32
+          8 audio_expired_unix_ms optional int64
         message SegmentsReply
           1 segments repeated Segment
         message PreviewRequest
@@ -321,6 +360,34 @@ public partial class MediaCoreContractShapeTests
           3 end_unix_ms repeated int64
           4 open_from_unix_ms optional int64
         message EventFootageReply
+        message BackchannelProbeRequest
+          1 address string
+          2 user_name string
+          3 password string
+        message BackchannelProbeReply
+          1 answered bool
+          2 has_backchannel bool
+          3 codec string
+          4 audio_sample_rate int32
+          5 problem string
+        message Outage
+          1 id string
+          2 start_unix_ms int64
+          3 end_unix_ms int64
+          4 reason OutageReason
+          5 from_version string
+          6 to_version string
+        message AcknowledgeOutagesRequest
+          1 ids repeated string
+        message AcknowledgeOutagesReply
+        message TalkTarget
+          1 method TalkMethod
+          2 address string
+          3 content_type string
+          4 codec string
+          5 audio_sample_rate int32
+          6 user_name string
+          7 password string
         """;
 
     [Fact]
@@ -367,9 +434,11 @@ public partial class MediaCoreContractShapeTests
         [
             "version", "applied_version", "runs_version", "streams_started", "streams_stopped", "streams_restarted", "contract_revision",
             "reconnects", "frames_dropped", "frames_received", "frames_written", "live_viewers", "live_viewers_too_slow", "storage_failures", "segments", "width", "height", "delete_failures", "count", "holes",
+            "audio_channels", "audio_frames_dropped", "audio_frames_received", "audio_frames_filled", "audio_listeners", "listeners",
         ];
         // The analysis feed's packet times are microseconds (the file's UNITS rule): "unix_us" and "*_unix_us".
-        string[] units = ["_unix_ms", "_ms", "_seconds", "_days", "_bytes", "_percent", "_per_second", "unix_us"];
+        // A sample rate is always in hertz, the one unit it has (Phase 1e names it audio_sample_rate in every message).
+        string[] units = ["_unix_ms", "_ms", "_seconds", "_days", "_bytes", "_percent", "_per_second", "unix_us", "_sample_rate"];
 
         string[] unclear =
         [

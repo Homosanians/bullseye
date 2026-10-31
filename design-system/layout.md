@@ -1,0 +1,36 @@
+# Layout and adaptivity
+
+The numbers live in `web/src/breakpoints.ts`; a style sheet repeats them by hand and `breakpoints.test.ts` refuses any other width in a media query. Prefer a container that fits its room (`flex-wrap`, `minmax()`, `SettingRow`'s own measuring) over a new query.
+
+## Five tiers, three layouts
+
+| Tier | Width | Layout | Navigation | What changes |
+|---|---|---|---|---|
+| Phone | < 600 (`PHONE_QUERY`) | One column | Bottom bar (`BottomNav`), `--shell-bottom` | Sheets instead of popovers and side panels; settings menu is its own page; tables become cards or keep dot, name, status; Live/Playback per [live-timeline](patterns/live-timeline.md#phone-layouts-of-live-and-playback) |
+| Tablet | 600–1023 | Desktop pages, narrower | Icon rail, names as tooltips | Side panels are modal; settings rows compact (control at the line's end); filter column folds |
+| Laptop | 1024–1439 | Desktop | Rail | Side panels dock from 1230 (Devices); content columns keep their max widths |
+| Desktop | 1440–1919 | Desktop | Rail | The reference size; nothing grows past `--size-settings-content` in settings |
+| TV / wall | ≥ 1920 (`WIDE_MIN_PX`), 4K ≥ 2560 (`XWIDE_MIN_PX`) | Desktop | Rail | The Live grid's Auto columns: 1 / 2 / 3 / 4 / 5 by tier (`autoClassColumns`); chrome stays its size, the pictures take the room |
+
+Orientation and pointer are separate axes:
+- `PHONE_UPRIGHT_QUERY`, `PHONE_LANDSCAPE_QUERY` (a phone held sideways: picture full screen, controls on a tap), `STACKED_QUERY` (one camera stacks on a phone and an upright tablet).
+- `pointer: coarse` grows every control and row to 44 px through the tokens, except list rows of ticks and radios (`--size-list-row`, `-dense`): 36 px, the whole row the target, so a list still reads as one list. Hover-only things (a volume slider, a revealed switch) have a touch path or are left out on touch.
+
+**Safe areas** (the home indicator overlapped the bottom bar; "same bg color" above the header). The page covers the whole screen (`viewport-fit=cover` in `index.html`), so every inset is ours to keep: a bottom sheet and a phone dialog pad themselves with `env(safe-area-inset-bottom)`; `#root` keeps clear of the notch sideways (`base.css`). A home-screen iPhone app is drawn under the status bar (`black-translucent`): `#root` pads `safe-area-inset-top` and paints that strip `--color-surface-status`, the dark top bar colour in both themes, since iOS draws its clock white there. A layer fixed under the top bar starts at `--shell-top` (inset + bar), never `--size-topbar`; a phone dialog starts below the inset. The bottom bar pads `--inset-bottom-nav`, the inset less 20 px, sitting on the home indicator's strip as a native tab bar does (the full inset was "too much above", less 12 px "still a bit" high). Android and desktop browsers take `--color-surface-bar` from the `theme-color` metas (`syncThemeColor` in `theme.ts`). A new edge-to-edge surface pads with the inset of its edge.
+
+## Grids
+
+- **Shell:** top bar `--size-topbar`, rail `--size-rail` (0 on a phone), content scrolls under the top bar. Page padding `--space-4` at every tier.
+- **Settings:** menu `--size-settings-menu` | content up to `--size-settings-content`, rows with a `--size-settings-label` label column (compact below 1024 and in side panels).
+- **List with filters:** `--size-filter-sidebar` column | list | optional `--size-side-panel` panel.
+- **Cards and tiles:** `repeat(auto-fill, minmax(<least width>, 1fr))` with `--space-2` gaps; the least width is a `--size-*` token (a grid tile: `--size-strip-tile`).
+- **Live grid:** columns by `autoColumns` (choice or Auto's tier, capped by the count and by the least tile width), 16:9 tiles.
+- **Dashboard rows:** equal flexible cards, `--space-2` apart, wrapping to one column on a phone.
+
+## TV and 10-foot use
+
+A wall or TV shows Live in full screen (`useWallFullscreen`): no chrome but the exit. Text on a picture uses `text-on-overlay` on `thumb-overlay`. Do not scale the whole UI up; a person who sits far away sets the browser or OS zoom, which the layout follows because every size is a token and every query a width.
+
+## Checks
+
+At 360 (narrowest phone), 768, 1280 and 1920 px, both themes: no sideways scroll except strips, the scale and wide tables in their own box; no text cut without its full text as a title; nothing under the bottom bar or a safe-area inset.

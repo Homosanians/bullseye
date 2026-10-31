@@ -1,4 +1,4 @@
-import type { ApiClient } from '../api/client';
+import { ApiError, type ApiClient } from '../api/client';
 import type { PushDevice } from '../api/types';
 
 /**
@@ -123,7 +123,7 @@ export async function turnOffPush(api: ApiClient, device: PushDevice): Promise<v
   const registration = await navigator.serviceWorker.getRegistration(workerUrl());
   const subscription = await registration?.pushManager.getSubscription();
   await subscription?.unsubscribe();
-  await api.removePushDevice(device.id);
+  await removeDevice(api, device.id);
   rememberDevice(null);
 }
 
@@ -174,4 +174,16 @@ export function listenForNotificationClicks(): void {
       window.location.hash = data.path;
     }
   });
+}
+
+/**
+ * Removes a device from the box. A device the box has already removed (it prunes one that the push service keeps
+ * refusing) answers 404, and is gone all the same.
+ */
+export async function removeDevice(api: ApiClient, deviceId: string): Promise<void> {
+  try {
+    await api.removePushDevice(deviceId);
+  } catch (failure) {
+    if (!(failure instanceof ApiError && failure.status === 404)) throw failure;
+  }
 }

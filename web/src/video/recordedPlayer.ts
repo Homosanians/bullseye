@@ -41,7 +41,13 @@
 import type { RecordedSegment } from '../api/types';
 import { canPlay, mediaSourceClass, mimeType } from './codecs';
 import { onNextFrame } from './firstFrame';
-import { FragmentSplitter, fileTimescale, fragmentStarts } from './fragment';
+import {
+  FragmentSplitter,
+  fileTimescale,
+  fileTracks,
+  fragmentStarts,
+  fragmentTrack,
+} from './fragment';
 import { MsePlayer, type MediaSourceClass, type VideoLike } from './mse';
 import {
   codecOfInit,
@@ -133,6 +139,26 @@ export interface FetchBytesInit {
 /** A file's bytes as they arrive; null at the end. */
 export interface ByteStream {
   read(): Promise<Uint8Array | null>;
+  /**
+   * For a view followed by `after` (D19): the server's `Bullseye-Fragments`, how many top-level
+   * fragments of the file it has served up to the end of this answer: the `after` to go on with.
+   */
+  fragments?: number;
+  /**
+   * The server's `Bullseye-Audio: silent`: a view with sound whose file had none to give (none
+   * recorded, expired, or not convertible), so its audio track is silence.
+   */
+  silent?: boolean;
+}
+
+/**
+ * The view of a segment that carries its sound (D19): both tracks, the audio in one format for
+ * the whole run. `after`: only the fragments after that many (the view has no Range).
+ */
+export interface RecordingView {
+  tracks: 'all';
+  audio: string;
+  after?: number;
 }
 
 /** A file, whole or as a stream. The browser's fetch streams; a test may hand the whole file. */
@@ -146,7 +172,21 @@ export interface RecordedPlayerOptions {
   segments: (fromMs: number, toMs: number) => Promise<RecordedSegment[]>;
   /** Where the next footage at or after a moment starts, for a hole longer than a listing; null when there is none. */
   nextFootage?: (afterMs: number) => Promise<number | null>;
-  url: (segment: RecordedSegment) => string;
+  /** A segment's file; with `view`, the view that carries its sound (`ApiClient.recordingUrl`). */
+  url: (segment: RecordedSegment, view?: RecordingView) => string;
+  /**
+   * The sound of the run, in the one format asked of every segment (`recordedFormatFor`): `audio`
+   * is the view's `audio=` (`aac@16000/1`), `mime` the audio's own MSE type. With it, every file
+   * is fetched through the both-tracks view into one SourceBuffer that names both codecs, and a
+   * growing file is followed by `after`. Without it, the requests are exactly those of a player
+   * without sound.
+   */
+  audio?: { audio: string; mime: string };
+  /**
+   * The browser does not take the picture's codec and the sound's in one SourceBuffer: the player
+   * plays on muted, every file through its plain view, as a player without `audio`.
+   */
+  onAudioFailed?: (failure: 'unsupported') => void;
   fetchBytes?: FetchBytes;
   onState: (state: PlaybackState, detail?: string) => void;
   /** The wall-clock time of the picture on screen, a few times a second while there is one. */
@@ -237,11 +277,17 @@ export async function fetchWhole(url: string, init: FetchBytesInit): Promise<Byt
   // Asked from the end of the file: nothing new yet.
   if (response.status === 416) return { read: () => Promise.resolve(null) };
   if (!response.ok) throw new RecordingFetchError(response.status);
+  const counted = Number.parseInt(response.headers.get('Bullseye-Fragments') ?? '', 10);
+  const fragments = {
+    ...(Number.isFinite(counted) ? { fragments: counted } : {}),
+    ...(response.headers.get('Bullseye-Audio')?.toLowerCase() === 'silent' ? { silent: true } : {}),
+  };
   const body = response.body;
   if (!body) {
     const whole = new Uint8Array(await response.arrayBuffer());
     let given = false;
     return {
+      ...fragments,
       read: () => {
         const chunk = given ? null : whole;
         given = true;
@@ -253,6 +299,7 @@ export async function fetchWhole(url: string, init: FetchBytesInit): Promise<Byt
   // A server that ignores the range sends the whole file again: what was had is skipped.
   let skip = from > 0 && response.status === 200 ? from : 0;
   return {
+    ...fragments,
     async read() {
       for (;;) {
         const { done, value } = await reader.read();
@@ -267,6 +314,12 @@ export async function fetchWhole(url: string, init: FetchBytesInit): Promise<Byt
       }
     },
   };
+}
+
+/** The type of one SourceBuffer for a picture of `videoCodec` and the sound of `audioMime`. */
+function bothTracks(videoCodec: string, audioMime: string): string {
+  const audio = /codecs="([^"]+)"/.exec(audioMime)?.[1];
+  return mimeType(audio === undefined ? videoCodec : `${videoCodec}, ${audio}`);
 }
 
 function asStream(file: ArrayBuffer | ByteStream): ByteStream {
@@ -316,12 +369,22 @@ interface Piece {
   init: boolean;
   /** Where it starts on the player's timeline; null for an init segment. */
   startS: number | null;
+  /** A fragment of the audio track of a both-tracks view: no keyframe of the picture. */
+  audio: boolean;
 }
 
 interface FileState {
   /** Bytes of the file read so far. */
   bytes: number;
   timescale: number | null;
+  /**
+   * For a view followed by `after`: the file's size in the listing when it was last fetched (the
+   * view's bytes are not the file's, so they say nothing of its growth), and the fragments had.
+   */
+  listedBytes: number;
+  fragments: number;
+  /** For a both-tracks view: its tracks (`fileTracks`), the video's first. */
+  tracks: { id: number; timescale: number | null }[];
 }
 
 interface Run {
@@ -370,6 +433,10 @@ interface Run {
   /** Where the playhead was at the last tick, and when it last moved (Date.now()): a stuck video is found by them. */
   lastAt: number;
   movedAt: number;
+  /** An init segment with both tracks was handed to the buffer: it takes no picture-only one now. */
+  sounded: boolean;
+  /** The files fetched through the view with sound, by start: true for those that came silent (`Bullseye-Audio`). */
+  soundFiles: Map<number, boolean>;
 }
 
 const bytesOf = (items: readonly { bytes: number }[]) =>
@@ -395,6 +462,8 @@ export class RecordedPlayer {
   /** The moment the last preview asked for. */
   private lastPreviewMs: number | null = null;
   private rate = 1;
+  /** The browser turned down picture and sound in one buffer: the player plays muted from then on. */
+  private muted = false;
 
   constructor(private readonly options: RecordedPlayerOptions) {
     this.previewHeld = options.holdingPicture === true;
@@ -402,6 +471,16 @@ export class RecordedPlayer {
 
   private budget(): number {
     return this.options.limits?.bufferBytes ?? BUFFER_BUDGET_BYTES;
+  }
+
+  /** The sound asked for, unless this browser turned it down (`onAudioFailed`). */
+  private get sound(): { audio: string; mime: string } | undefined {
+    return this.muted ? undefined : this.options.audio;
+  }
+
+  /** A sound run's view has no Range (D19): a growing file is followed by `after`. */
+  private byAfter(): boolean {
+    return this.sound !== undefined;
   }
 
   /** The wall-clock time on screen, or null when nothing plays. */
@@ -721,6 +800,8 @@ export class RecordedPlayer {
         capped: false,
         lastAt: Number.NaN,
         movedAt: Date.now(),
+        sounded: false,
+        soundFiles: new Map(),
       };
       this.run = run;
       this.mse = new MsePlayer(this.options.video, Source, {
@@ -805,6 +886,35 @@ export class RecordedPlayer {
         await pause(RETRY_WAIT_MS * 2 ** (attempt - 1), run.abort.signal);
       }
     }
+  }
+
+  /**
+   * The box or the browser turned the run's sound down: the player plays on muted. A buffer that
+   * has taken both tracks takes no picture-only init after them (Chrome refuses it), so a run that
+   * has had sound starts again muted, in a fresh media source, at the playhead, as a player
+   * without sound would; one that has not goes on, the file asked again for its picture alone.
+   */
+  private soundRefused(run: Run): 'read' {
+    this.muted = true;
+    this.options.onAudioFailed?.('unsupported');
+    if (!run.sounded) return 'read';
+    // Before the first picture the playhead says nothing of the moment asked for: that moment.
+    const at = this.pictureTimeMs ?? run.askedMs;
+    void this.fullSeek(at);
+    throw new Superseded();
+  }
+
+  /**
+   * The files of the run fetched with its sound, and how many of them came silent (none
+   * recorded, expired, or not convertible: `Bullseye-Audio: silent`); null for a run without
+   * sound. A file followed as it grows counts once. For the stats overlay.
+   */
+  get soundFiles(): { silent: number; fetched: number } | null {
+    const run = this.run;
+    if (run === null || this.sound === undefined) return null;
+    let silent = 0;
+    for (const quiet of run.soundFiles.values()) if (quiet) silent += 1;
+    return { silent, fetched: run.soundFiles.size };
   }
 
   /** Starts reading the next file when what is in hand runs short. */
@@ -920,7 +1030,7 @@ export class RecordedPlayer {
         return 'skipped';
       }
       item = row;
-      if (row.segment.sizeBytes <= had.bytes) {
+      if (row.segment.sizeBytes <= (this.byAfter() ? had.listedBytes : had.bytes)) {
         if (row.segment.open) return 'none';
         run.files.delete(row.startMs);
         run.fetchedThroughMs = Math.max(run.fetchedThroughMs, row.endMs);
@@ -929,8 +1039,34 @@ export class RecordedPlayer {
     }
 
     const asked = typeof performance === 'undefined' ? Date.now() : performance.now();
-    const stream = await this.open(run, this.options.url(item.segment), had?.bytes ?? 0);
+    const sound = this.sound;
+    // A sound run's view has no Range: the rest of a growing file is the fragments after those
+    // had. The plain view of a run without sound follows it by Range.
+    const byAfter = this.byAfter();
+    const url =
+      sound === undefined
+        ? this.options.url(item.segment)
+        : this.options.url(item.segment, {
+            tracks: 'all',
+            audio: sound.audio,
+            ...(byAfter && had ? { after: had.fragments } : {}),
+          });
+    let stream: ByteStream | 'gone';
+    try {
+      stream = await this.open(run, url, byAfter ? 0 : (had?.bytes ?? 0));
+    } catch (error) {
+      if (sound === undefined || !(error instanceof RecordingFetchError) || error.status !== 415) {
+        throw error;
+      }
+      // The picture is never lost over sound: a box that cannot give this file's sound in the run's
+      // format (one from before it served silence in its place) has the run play on muted. The
+      // sound is said to be unavailable.
+      return this.soundRefused(run);
+    }
     current();
+    if (stream !== 'gone' && sound !== undefined) {
+      run.soundFiles.set(item.startMs, stream.silent === true);
+    }
     if (stream !== 'gone') {
       const answered = typeof performance === 'undefined' ? Date.now() : performance.now();
       this.options.onFetched?.(item.startMs, Math.max(0, answered - asked));
@@ -942,8 +1078,10 @@ export class RecordedPlayer {
     }
 
     const splitter = new FragmentSplitter();
-    had ??= { bytes: 0, timescale: null };
+    had ??= { bytes: 0, timescale: null, listedBytes: 0, fragments: 0, tracks: [] };
     const file = had;
+    file.listedBytes = item.segment.sizeBytes;
+    let fragments = 0;
     let read = 0;
     let first = file.bytes === 0;
     for (;;) {
@@ -969,13 +1107,32 @@ export class RecordedPlayer {
             run.settle();
             throw new Finished();
           }
+          if (sound !== undefined && !run.source.isTypeSupported(bothTracks(codec, sound.mime))) {
+            // This browser plays the picture and the sound, but not the two in one buffer: the
+            // run plays muted, and the sound is said to be unavailable. Nothing of this answer
+            // is kept.
+            run.soundFiles.delete(item.startMs);
+            return this.soundRefused(run);
+          }
           file.timescale = fileTimescale(bytes);
-          run.queue.push({ bytes, item, init: true, startS: null });
+          if (sound !== undefined) {
+            file.tracks = fileTracks(bytes);
+            run.sounded = true;
+          }
+          run.queue.push({ bytes, item, init: true, startS: null, audio: false });
         } else {
-          const start = fragmentStarts(bytes, file.timescale ?? undefined)[0];
+          fragments += 1;
+          // A both-tracks view has the audio in fragments of its own, timed in its own timescale.
+          const track = sound === undefined ? null : fragmentTrack(bytes);
+          const video = file.tracks[0]?.id;
+          const audio = track !== null && video !== undefined && track !== video;
+          const scale = audio
+            ? file.tracks.find((each) => each.id === track)?.timescale
+            : file.timescale;
+          const start = fragmentStarts(bytes, scale ?? undefined)[0];
           const startS =
             start === undefined ? null : offsetSeconds(item.startMs, run.originMs) + start;
-          run.queue.push({ bytes, item, init: false, startS });
+          run.queue.push({ bytes, item, init: false, startS, audio });
         }
         this.pump(run);
       }
@@ -994,6 +1151,8 @@ export class RecordedPlayer {
       }
     }
     file.bytes += read;
+    // The server's count where it says it (`after` counts its top-level fragments), else ours.
+    file.fragments = stream.fragments ?? file.fragments + fragments;
     if (item.segment.open) {
       run.files.set(item.startMs, file);
       return read > 0 ? 'read' : 'none';
@@ -1018,7 +1177,12 @@ export class RecordedPlayer {
     // Before playback starts: pieces wholly before the moment asked for are not needed.
     if (run.targetS !== null) {
       for (;;) {
-        const [piece, next] = run.queue;
+        const piece = run.queue[0];
+        // A piece ends where the next one of its track starts (the audio's of a both-tracks view
+        // are among the picture's).
+        const next = run.queue.find(
+          (other, index) => index > 0 && (other.init || other.audio === piece?.audio),
+        );
         if (!piece || piece.init || !next || next.init || next.startS === null) break;
         if (next.startS > run.targetS) break;
         run.queue.shift();
@@ -1049,7 +1213,10 @@ export class RecordedPlayer {
     run.appending = true;
     if (piece.init) {
       const codec = codecOfInit(piece.bytes);
-      const mime = mimeType(codec ?? '');
+      // With sound, one SourceBuffer takes both tracks: its type names both codecs.
+      const sound = this.sound;
+      const mime =
+        sound === undefined ? mimeType(codec ?? '') : bothTracks(codec ?? '', sound.mime);
       if (this.mime === null) {
         void mse.start(mime);
       } else if (this.mime !== mime) {
@@ -1065,6 +1232,9 @@ export class RecordedPlayer {
     mse.append(piece.bytes);
     if (piece.startS !== null) {
       run.inBuffer.push({ startS: piece.startS, bytes: piece.bytes.byteLength });
+    }
+    // Only the picture's fragments start with a keyframe, where the buffer may be cut.
+    if (piece.startS !== null && !piece.audio) {
       const last = run.keyframes.at(-1);
       if (last !== undefined && piece.startS > last) run.pieceSeconds = piece.startS - last;
       run.keyframes.push(piece.startS);
@@ -1073,7 +1243,7 @@ export class RecordedPlayer {
     void mse.whenIdle().then(() => {
       run.appending = false;
       if (this.isOver(run) || mse.failed) return;
-      if (run.targetS !== null && piece.startS !== null) this.start(run, piece);
+      if (run.targetS !== null && piece.startS !== null && !piece.audio) this.start(run, piece);
       this.pump(run);
       this.fill(run);
     });

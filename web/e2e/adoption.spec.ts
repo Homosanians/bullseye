@@ -133,7 +133,7 @@ test('adopts a camera through the modal, after a wrong password', async ({ page 
     '192.168.1.61',
     '–',
     'Always',
-    '4K',
+    '8MP',
   ]);
 
   // A camera just added is connecting, in blue; it becomes online (green) when it receives.

@@ -131,9 +131,11 @@ test('the hover pill keeps to its side of the line unless the playhead is there,
   expect(pillSide(125, 100, 40, 20)).toBe('after');
 });
 
-test('while loading the track breathes for 1.2 s and never in the accent; reduced motion is a dotted line', () => {
+test('while loading the track breathes once per --motion-skeleton and never in the accent; reduced motion is a dotted line', () => {
   const skeleton = rule('.scrollerSkeleton');
-  expect(skeleton).toContain('animation: scroller-breathe 1.2s ease-in-out infinite');
+  expect(skeleton).toContain(
+    'animation: scroller-breathe var(--motion-skeleton) ease-in-out infinite',
+  );
   expect(skeleton).not.toContain('--color-accent');
   expect(skeleton).toContain('var(--color-border-control)');
   const media = css.indexOf('@media (prefers-reduced-motion: reduce) {\n  .scrollerSkeleton');
@@ -141,9 +143,9 @@ test('while loading the track breathes for 1.2 s and never in the accent; reduce
   const reduced = css.slice(media, css.indexOf('\n}\n', media));
   expect(reduced).toContain('dotted');
   expect(reduced).toContain('animation: none');
-  // The real track fades in over 150 ms, and only with motion.
+  // The real track fades in over --motion-base, and only with motion.
   expect(rule('.scrollerTrackBar', css.indexOf('Real footage fades in'))).toContain(
-    'animation: scroller-fade-in 150ms ease-out',
+    'animation: scroller-fade-in var(--motion-base) var(--ease-out)',
   );
 });
 

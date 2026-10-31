@@ -3,6 +3,7 @@ using System.Net.WebSockets;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Host.Adoption;
+using Bullseye.Control.Host.Audio;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
@@ -97,6 +98,7 @@ public static class VideoApi
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         MapSocket(api, "devices/{id}/live/{stream}", LiveAsync, "WatchLive", AccessAction.ViewLive);
+        MapSocket(api, "devices/{id}/live/{stream}/audio", AudioRelay.LiveAsync, "ListenLive", AccessAction.ViewLive);
 
         // The preview of a camera that is being adopted: its id is an adoption's, not a camera's, so
         // the decision is the one for adding a camera, never ViewLive (which would read it as a camera id).
@@ -109,6 +111,8 @@ public static class VideoApi
             .Produces(StatusCodes.Status206PartialContent, contentType: "video/mp4")
             .Produces(StatusCodes.Status416RangeNotSatisfiable)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
     }
@@ -197,7 +201,7 @@ public static class VideoApi
             Wire.SegmentsReply reply = await media.ListSegmentsAsync(
                 new Wire.SegmentsRequest { CameraId = id, Role = stream == "sub" ? Wire.StreamRole.Sub : Wire.StreamRole.Main, FromUnixMs = start.ToUnixTimeMilliseconds(), ToUnixMs = end.ToUnixTimeMilliseconds() },
                 cancellation).ConfigureAwait(false);
-            return Results.Ok(new ListModel<RecordedSegmentModel>([.. reply.Segments.Select(segment => new RecordedSegmentModel(Time(segment.StartUnixMs), segment.DurationMs, segment.SizeBytes, segment.Open))]));
+            return Results.Ok(new ListModel<RecordedSegmentModel>([.. reply.Segments.Select(segment => new RecordedSegmentModel(Time(segment.StartUnixMs), segment.DurationMs, segment.SizeBytes, segment.Open, AudioOf(segment)))]));
         }
         catch (MediaUnavailableException)
         {
@@ -355,11 +359,21 @@ public static class VideoApi
         return await RelayAsync(context, relay, tickets, measurements, time, loggers, ending.Token).ConfigureAwait(false);
     }
 
-    private static Task<IResult> RecordingAsync(string id, string stream, long start, HttpContext context, CameraStore cameras, ViewAuditThrottle viewed, TimeProvider time)
+    /// <summary>
+    /// A segment file in one of D19's views: <c>tracks</c>, <c>audio</c> and <c>after</c> are checked here and the media
+    /// core asked with a query built from them; its <c>Bullseye-Fragments</c> (and <c>Bullseye-Audio: silent</c> on a silent track) comes back with the bytes. Recorded audio is
+    /// footage like the picture (D12): the route's <c>ViewRecordings</c> covers both.
+    /// </summary>
+    private static Task<IResult> RecordingAsync(string id, string stream, long start, string? tracks, string? audio, string? after, HttpContext context, CameraStore cameras, ViewAuditThrottle viewed, TimeProvider time)
     {
         if (!IsDevice(id, cameras) || stream is not ("main" or "sub") || start < 0)
         {
             return Task.FromResult(Problems.Missing("The recording"));
+        }
+
+        if (!RecordingView.TryParse(tracks, audio, after, out RecordingView? view))
+        {
+            return Task.FromResult(Problems.Invalid(new FieldError("audio", "The view must be tracks=video, or tracks=all with audio=pass or audio=<codec>@<rate>/<channels> and, with a format, after=<n>.")));
         }
 
         // As many files at once as the session may have; a request with no session has no place to count against, and is turned away.
@@ -370,10 +384,14 @@ public static class VideoApi
             {
                 context.Record(AuditActions.PlaybackViewed, $"{viewer.Name} played back {cameras.Find(id)?.Name ?? id}, {stream} stream.", id);
             }
-        });
+        }, view);
     }
 
-    private static async Task<IResult> RelayAsync(HttpContext context, SocketRelay relay, MediaTickets tickets, VideoMeasurements measurements, TimeProvider time, ILoggerFactory loggers, CancellationToken ending)
+    /// <summary>A listed segment's audio, or null when the media core says it has none.</summary>
+    private static SegmentAudioModel? AudioOf(Wire.Segment segment) =>
+        string.IsNullOrEmpty(segment.AudioCodec) ? null : new SegmentAudioModel(segment.AudioCodec, segment.AudioSampleRate, segment.AudioChannels, segment.HasAudioExpiredUnixMs);
+
+    internal static async Task<IResult> RelayAsync(HttpContext context, SocketRelay relay, MediaTickets tickets, VideoMeasurements measurements, TimeProvider time, ILoggerFactory loggers, CancellationToken ending)
     {
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         WebSocket upstream;
@@ -446,11 +464,11 @@ public static class VideoApi
     {
         try
         {
-            return await relay.Open(tickets.Issue(relay.Target, relay.Stream, relay.Use), cancellation).ConfigureAwait(false);
+            return await relay.Open(tickets.Issue(relay.Target, relay.TicketStream, relay.Use), cancellation).ConfigureAwait(false);
         }
         catch (MediaStreamRefusedException refused) when (refused.Status == StatusCodes.Status401Unauthorized && Reload(tickets, measurements))
         {
-            return await relay.Open(tickets.Issue(relay.Target, relay.Stream, relay.Use), cancellation).ConfigureAwait(false);
+            return await relay.Open(tickets.Issue(relay.Target, relay.TicketStream, relay.Use), cancellation).ConfigureAwait(false);
         }
     }
 
@@ -466,10 +484,10 @@ public static class VideoApi
         return outcome.Changed;
     }
 
-    private static IResult NotASocket() =>
+    internal static IResult NotASocket() =>
         Problems.Of(StatusCodes.Status400BadRequest, Problems.Validation, "This address is a WebSocket");
 
-    private static bool IsDevice(string id, CameraStore cameras) => CameraIds.IsCanonical(id) && cameras.Find(id) is not null;
+    internal static bool IsDevice(string id, CameraStore cameras) => CameraIds.IsCanonical(id) && cameras.Find(id) is not null;
 
     private static bool TryMoment(string? value, string field, out DateTimeOffset at, out IResult problem)
     {
@@ -549,10 +567,13 @@ public static class VideoApi
     /// One socket to relay: its kind, the camera it is tagged with (none for a preview), the
     /// media core's id and stream for the ticket, and how its side is opened with a ticket.
     /// </summary>
-    private sealed record SocketRelay(string Kind, string? Camera, string Logged, string Stream, string Use, Func<string, CancellationToken, Task<WebSocket>> Open)
+    internal sealed record SocketRelay(string Kind, string? Camera, string Logged, string Stream, string Use, Func<string, CancellationToken, Task<WebSocket>> Open)
     {
         /// <summary>The id the ticket names: the camera's, or the preview's.</summary>
         public string Target { get; init; } = Camera ?? string.Empty;
+
+        /// <summary>The stream the ticket names: the stream, or for its audio the stream with the route's <c>/audio</c> part (D12).</summary>
+        public string TicketStream { get; init; } = Stream;
 
         /// <summary>Shown the media core's first text message, the stream's description, as it passes; null to look at nothing.</summary>
         public VideoRelay.Described? Described { get; init; }

@@ -176,6 +176,8 @@ export interface VideoLike {
   readonly seeking: boolean;
   /** HAVE_METADATA (1) once the init segment is taken in; HAVE_CURRENT_DATA (2) with a picture. */
   readonly readyState: number;
+  /** The browser's MediaError after a failure: its code and, in Chrome and Firefox, a reason. */
+  readonly error?: { readonly code: number; readonly message: string } | null;
   src: string;
   removeAttribute(name: string): void;
   load(): void;
@@ -223,6 +225,11 @@ export interface MsePlayerOptions {
   deliveryLead?: DeliveryLead;
   /** Called once, when the player gives up. Its owner shows why and starts over. */
   onFailed?: (reason: string) => void;
+  /**
+   * Called after every append that is in the buffer, with where the buffer ends then; not while
+   * nothing is buffered (the init segment alone). A live tile's audio feed keeps up by it.
+   */
+  onAppended?: (edge: number) => void;
   /**
    * For recordings: the latest keyframe at or before a time, or null. When the buffer is full a
    * player of recordings makes room only up to such a keyframe (a removal that ends between two
@@ -328,6 +335,11 @@ export class MsePlayer {
 
   get catchingUp(): boolean {
     return this.catching && !this.quiet;
+  }
+
+  /** The player's own media source, for a buffer beside its own (a tile's audio, added before the first append). */
+  get mediaSource(): MediaSourceInstance {
+    return this.source;
   }
 
   /** Whether the owner moves the playhead. */
@@ -589,6 +601,10 @@ export class MsePlayer {
       }
     }
     if (done !== null && done !== 'room' && done.kind === 'remove') done.done?.();
+    if (done !== null && done !== 'room' && done.kind === 'append') {
+      const edge = this.edge();
+      if (edge !== null) this.options.onAppended?.(edge);
+    }
     if (this.options.live && this.steps.length === 0) this.followEdge();
     this.pump();
   };
@@ -630,12 +646,32 @@ export class MsePlayer {
   };
 
   private readonly onBufferError = (): void => {
-    this.fail('The browser could not decode the video.');
+    this.failWithDetail('The browser could not decode the video.');
   };
 
   private readonly onVideoError = (): void => {
-    this.fail('The browser could not play the video.');
+    this.failWithDetail('The browser could not play the video.');
   };
+
+  /**
+   * A decode or playback failure. The SourceBuffer's error event says nothing; the element's
+   * MediaError names the browser's reason (Chrome's demuxer message, for one), so it goes to the
+   * console with the type the buffer was given, and its code is added to the message on screen.
+   */
+  private failWithDetail(reason: string): void {
+    if (this.stopped || this.reason !== null) return;
+    const error = this.video.error ?? null;
+    console.error(reason, {
+      mime: this.mime,
+      code: error?.code ?? null,
+      message: error?.message ?? '',
+    });
+    this.fail(
+      error
+        ? `${reason} (media error ${error.code}${error.message ? `: ${error.message}` : ''})`
+        : reason,
+    );
+  }
 
   /** A live player stalled: it ran out of video, or stands in front of a hole. */
   private readonly onWaiting = (): void => {
@@ -812,6 +848,7 @@ export class MsePlayer {
           buffer.timestampOffset = step.seconds;
         } else if (step.kind === 'type') {
           buffer.changeType(step.mime);
+          this.mime = step.mime;
         } else if (step.kind === 'mark') {
           step.done(this.edge() ?? 0);
         } else if (step.kind === 'remove') {

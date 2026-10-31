@@ -75,9 +75,9 @@ internal sealed class RecorderHarness
 
     private static readonly long Origin = MediaTime.FromUtc(StartUtc).Ticks;
 
-    public RecorderHarness(StreamRecorderOptions? options = null, VideoCodec? session = VideoCodec.H264)
+    public RecorderHarness(StreamRecorderOptions? options = null, VideoCodec? session = VideoCodec.H264, SegmentEvents? events = null)
     {
-        Recorder = new StreamRecorder("gate", StreamRole.Main, Store, options ?? new StreamRecorderOptions(), Log);
+        Recorder = new StreamRecorder("gate", StreamRole.Main, Store, options ?? new StreamRecorderOptions(), Log, events);
         if (session is { } codec)
         {
             Recorder.BeginSession(codec);

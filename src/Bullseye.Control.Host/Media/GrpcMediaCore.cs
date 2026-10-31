@@ -110,6 +110,12 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
         return CallAsync(options => _client.SetEventFootageAsync(footage, options), CallTimeout, cancellation);
     }
 
+    public Task<Wire.AcknowledgeOutagesReply> AcknowledgeOutagesAsync(Wire.AcknowledgeOutagesRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return CallAsync(options => _client.AcknowledgeOutagesAsync(request, options), CallTimeout, cancellation);
+    }
+
     public Task<Wire.CoverageReply> GetCoverageAsync(Wire.CoverageRequest request, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -166,12 +172,36 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
         await CallAsync(options => _client.StopPreviewAsync(new Wire.StopPreviewRequest { PreviewId = previewId }, options), CallTimeout, cancellation).ConfigureAwait(false);
     }
 
+    /// <summary>The longest a backchannel probe may take: the call, and the media core's handshake with the camera, a login included.</summary>
+    public static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(20);
+
+    public Task<Wire.BackchannelProbeReply> ProbeBackchannelAsync(Wire.BackchannelProbeRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return CallAsync(options => _client.ProbeBackchannelAsync(request, options), ProbeTimeout, cancellation);
+    }
+
     public Task<WebSocket> OpenLiveAsync(string camera, string stream, string ticket, bool keyframeAsked, CancellationToken cancellation)
     {
         RequireId(camera, nameof(camera));
         RequireStream(stream);
         ArgumentNullException.ThrowIfNull(ticket);
-        return OpenSocketAsync("live", camera, stream, ticket, keyframeAsked ? "keyframe=asked" : null, cancellation);
+        return OpenSocketAsync("live", camera, stream, ticket, keyframeAsked ? "keyframe=asked" : null, string.Empty, cancellation);
+    }
+
+    public Task<WebSocket> OpenLiveAudioAsync(string camera, string stream, string codec, decimal fromMs, string ticket, CancellationToken cancellation)
+    {
+        RequireId(camera, nameof(camera));
+        RequireStream(stream);
+        ArgumentNullException.ThrowIfNull(ticket);
+        if (!Wire.LiveAudioCodecs.IsServed(codec))
+        {
+            throw new ArgumentException($"A listener's codec is {Wire.LiveAudioCodecs.Named}.", nameof(codec));
+        }
+
+        ArgumentOutOfRangeException.ThrowIfNegative(fromMs);
+        string query = string.Create(CultureInfo.InvariantCulture, $"codec={codec}&from={fromMs:0.###}");
+        return OpenSocketAsync("live", camera, stream, ticket, query, "/audio", cancellation);
     }
 
     public Task<WebSocket> OpenPreviewAsync(string previewId, string stream, string ticket, CancellationToken cancellation)
@@ -179,7 +209,7 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
         RequireId(previewId, nameof(previewId));
         RequireStream(stream);
         ArgumentNullException.ThrowIfNull(ticket);
-        return OpenSocketAsync("preview", previewId, stream, ticket, query: null, cancellation);
+        return OpenSocketAsync("preview", previewId, stream, ticket, query: null, string.Empty, cancellation);
     }
 
     /// <remarks>
@@ -187,12 +217,21 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
     /// after this returns, is bounded only by the caller's token (a paused player reads nothing for
     /// as long as it likes). The time limit is let go of before this returns, so it never cuts the body.
     /// </remarks>
-    public async Task<HttpResponseMessage> GetSegmentAsync(string camera, string stream, long startMs, string ticket, string? range, CancellationToken cancellation)
+    public Task<HttpResponseMessage> GetSegmentAsync(string camera, string stream, long startMs, string ticket, string? range, CancellationToken cancellation) =>
+        GetSegmentAsync(camera, stream, startMs, ticket, range, view: null, cancellation);
+
+    /// <inheritdoc cref="GetSegmentAsync(string, string, long, string, string?, CancellationToken)"/>
+    public async Task<HttpResponseMessage> GetSegmentAsync(string camera, string stream, long startMs, string ticket, string? range, RecordingView? view, CancellationToken cancellation)
     {
         RequireId(camera, nameof(camera));
         RequireStream(stream);
         ArgumentNullException.ThrowIfNull(ticket);
         string path = string.Create(CultureInfo.InvariantCulture, $"/recordings/{Uri.EscapeDataString(camera)}/{Uri.EscapeDataString(stream)}/{startMs}");
+        if (view is not null)
+        {
+            path += "?" + view.Query;
+        }
+
         using var request = new HttpRequestMessage(HttpMethod.Get, path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ticket);
         if (range is not null)
@@ -285,14 +324,24 @@ public sealed class GrpcMediaCore : IMediaCore, IDisposable
     /// and the same check of the server as the control calls. Nothing of the browser's request
     /// (its cookies, its <c>Origin</c>, any <c>X-Forwarded-*</c>) is in it: this request is made here.
     /// </summary>
-    private async Task<WebSocket> OpenSocketAsync(string route, string id, string stream, string ticket, string? query, CancellationToken cancellation)
+    private Task<WebSocket> OpenSocketAsync(string route, string id, string stream, string ticket, string? query, string tail, CancellationToken cancellation) =>
+        OpenSocketAtAsync($"/{route}/{Uri.EscapeDataString(id)}/{Uri.EscapeDataString(stream)}{tail}", ticket, query, cancellation);
+
+    public Task<WebSocket> OpenTalkAsync(string camera, string ticket, CancellationToken cancellation)
+    {
+        RequireId(camera, nameof(camera));
+        ArgumentNullException.ThrowIfNull(ticket);
+        return OpenSocketAtAsync($"/talk/{Uri.EscapeDataString(camera)}", ticket, query: null, cancellation);
+    }
+
+    private async Task<WebSocket> OpenSocketAtAsync(string path, string ticket, string? query, CancellationToken cancellation)
     {
         var socket = new ClientWebSocket();
         socket.Options.HttpVersion = HttpVersion.Version11;
         socket.Options.HttpVersionPolicy = HttpVersionPolicy.RequestVersionExact;
         socket.Options.CollectHttpResponseDetails = true;
         socket.Options.SetRequestHeader("Authorization", "Bearer " + ticket);
-        var address = new UriBuilder(_address) { Scheme = "wss", Path = $"/{route}/{Uri.EscapeDataString(id)}/{Uri.EscapeDataString(stream)}", Query = query ?? string.Empty }.Uri;
+        var address = new UriBuilder(_address) { Scheme = "wss", Path = path, Query = query ?? string.Empty }.Uri;
         using var timeout = new CancellationTokenSource(CallTimeout, _time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, timeout.Token);
         try

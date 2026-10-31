@@ -81,7 +81,17 @@ export class ZoomStore {
     return visibleRect(this.view, this.geometry.box(), this.content());
   }
 
+  /** True while the view is held at 1x (a PTZ calibration measures the whole picture): only a reset changes it. */
+  private locked = false;
+
+  /** Holds the view at 1x while on: the wheel, a pinch, the keys and the zoom buttons change nothing. */
+  lock(on: boolean): void {
+    this.locked = on;
+    if (on) this.reset();
+  }
+
   private set(next: View): void {
+    if (this.locked && next !== IDENTITY) return;
     const same =
       Math.abs(next.scale - this.view.scale) < 1e-9 &&
       Math.abs(next.x - this.view.x) < 1e-6 &&
@@ -167,6 +177,12 @@ export class ZoomStore {
   pictureAt(point: Point): Point | null {
     const frame = frameRect(this.geometry.fit(), this.geometry.box(), this.geometry.media());
     return normalizedAt(this.view, point, frame);
+  }
+
+  /** Where a part of the picture (0 to 1) is drawn in the unzoomed box, in pixels: the inverse of `pictureAt` at 1x. */
+  boxAt(point: Point): Point {
+    const frame = frameRect(this.geometry.fit(), this.geometry.box(), this.geometry.media());
+    return { x: frame.x + point.x * frame.width, y: frame.y + point.y * frame.height };
   }
 
   toggleAt(point: Point): void {

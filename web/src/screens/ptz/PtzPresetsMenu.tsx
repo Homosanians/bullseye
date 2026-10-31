@@ -66,9 +66,12 @@ export function PtzPresetsMenu({
     // way, the rows are shown off and the reason is the first row: a pick would otherwise only close the menu.
     const off = blocked || going;
     const usable = presets.filter((preset) => !preset.missing);
+    // Slot first, then the name, as in the window; a position has no slot, and keeps the column empty when others have one.
+    const slots = usable.some((preset) => preset.token !== null);
     const listed: ListMenuOption[] = usable.slice(0, MENU_PRESETS).map((preset) => ({
       value: preset.key,
       label: preset.name,
+      ...(slots ? { lead: preset.token ?? '' } : {}),
       disabled: off,
     }));
     if (usable.length > MENU_PRESETS || usable.length === 0) {

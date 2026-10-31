@@ -120,6 +120,9 @@ public sealed class MediaLink : BackgroundService
     /// <summary>How often the media core is asked while it answers.</summary>
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(5);
 
+    /// <summary>The talk profiles a camera's maker's API is read from, for its talk target (Phase 1e): part of the build, read once.</summary>
+    private static readonly Lazy<Talk.TalkProfiles> BuiltinTalkProfiles = new(Talk.TalkProfiles.Builtin);
+
     /// <summary>The longest wait between two tries while the media core does not answer.</summary>
     public static readonly TimeSpan LongestBackoff = TimeSpan.FromSeconds(30);
 
@@ -355,6 +358,24 @@ public sealed class MediaLink : BackgroundService
         Interlocked.CompareExchange(ref _wake, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), signal);
     }
 
+    /// <summary>
+    /// Tells the media core these outages are taken, so that its status stops offering them. Call it only for ids a status
+    /// offered: an older media core offers none and does not know the method. A media core that is away throws
+    /// <see cref="MediaUnavailableException"/>; the outages stay offered and are taken again at the next pass.
+    /// </summary>
+    public async Task AcknowledgeOutagesAsync(IReadOnlyCollection<string> ids, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        if (ids.Count == 0)
+        {
+            return;
+        }
+
+        var request = new Wire.AcknowledgeOutagesRequest();
+        request.Ids.AddRange(ids);
+        await _media.AcknowledgeOutagesAsync(request, cancellation).ConfigureAwait(false);
+    }
+
     private async Task PassAsync(CancellationToken cancellation)
     {
         Wire.StatusReply status;
@@ -459,7 +480,7 @@ public sealed class MediaLink : BackgroundService
             }
 
             Publish(Snapshot with { ReplacementHeld = null });
-            Wire.DesiredConfiguration desired = DesiredConfigurationBuilder.Build(wanted, stored, settings, _cameras.RestartGenerations(), locked);
+            Wire.DesiredConfiguration desired = DesiredConfigurationBuilder.Build(wanted, stored, settings, _cameras.RestartGenerations(), locked, _cameras.AllTalkFacts(), BuiltinTalkProfiles.Value);
             int cameras = desired.Cameras.Count;
             Wire.ContractLog.Configuration(_logger, desired);
             long started = _time.GetTimestamp();

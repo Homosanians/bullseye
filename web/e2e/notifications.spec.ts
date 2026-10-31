@@ -56,7 +56,7 @@ test('a change of the camera filter enables Save, and saving keeps the rule rows
   await expect(save).toBeEnabled();
   await save.click();
 
-  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Saved' })).toBeVisible();
   // The row keeps its size (scrolling to the button may move it, so only its size is compared).
   const after = await row.boundingBox();
   expect([after?.width, after?.height]).toEqual([before.width, before.height]);

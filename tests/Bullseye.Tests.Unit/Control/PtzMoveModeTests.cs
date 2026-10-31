@@ -3,26 +3,51 @@ using Bullseye.Control.Domain.Settings;
 
 namespace Bullseye.Tests.Unit.Control;
 
-/// <summary>PTZ round 2: the move modes of click to move, the pulse and the absolute step, and the holder of a lease being the person and the tab.</summary>
+/// <summary>PTZ round 2: the move modes of click to move, the absolute step, and the holder of a lease being the person and the tab.</summary>
 public class PtzMoveModeTests
 {
-    private static readonly PtzStepSpaces Everything = new(Fov: true, Relative: true, Continuous: true, Absolute: true);
+    private static readonly PtzStepSpaces Everything = new(Fov: true, Relative: true, Absolute: true);
 
     [Theory]
     [InlineData(PtzMoveMode.Auto, PtzStepKind.Fov)]
-    [InlineData(PtzMoveMode.Generic, PtzStepKind.Pulse)]
     [InlineData(PtzMoveMode.Fov, PtzStepKind.Fov)]
     [InlineData(PtzMoveMode.Absolute, PtzStepKind.Absolute)]
     public void A_camera_that_has_every_space_moves_in_the_mode_asked(PtzMoveMode mode, PtzStepKind expected) =>
         Assert.Equal(expected, PtzStepChoice.Choose(mode, Everything));
 
     [Fact]
-    public void Auto_falls_back_from_the_fov_space_to_a_relative_move_to_a_pulse_to_an_absolute_move()
+    public void Auto_falls_back_from_the_fov_space_to_a_relative_move_to_an_absolute_move()
     {
         Assert.Equal(PtzStepKind.Relative, PtzStepChoice.Choose(PtzMoveMode.Auto, Everything with { Fov = false }));
-        Assert.Equal(PtzStepKind.Pulse, PtzStepChoice.Choose(PtzMoveMode.Auto, Everything with { Fov = false, Relative = false }));
-        Assert.Equal(PtzStepKind.Absolute, PtzStepChoice.Choose(PtzMoveMode.Auto, new PtzStepSpaces(false, false, false, true)));
+        Assert.Equal(PtzStepKind.Absolute, PtzStepChoice.Choose(PtzMoveMode.Auto, Everything with { Fov = false, Relative = false }));
+        Assert.Equal(PtzStepKind.Absolute, PtzStepChoice.Choose(PtzMoveMode.Auto, new PtzStepSpaces(false, false, true)));
         Assert.Equal(PtzStepKind.Unsupported, PtzStepChoice.Choose(PtzMoveMode.Auto, default));
+    }
+
+    [Fact]
+    public void Auto_takes_the_absolute_move_first_on_a_calibrated_camera_that_has_one()
+    {
+        Assert.Equal(PtzStepKind.Absolute, PtzStepChoice.Choose(PtzMoveMode.Auto, Everything with { Calibrated = true }));
+        Assert.Equal(PtzStepKind.Absolute, PtzStepChoice.Choose(PtzMoveMode.Auto, Everything with { Fov = false, Calibrated = true }));
+    }
+
+    [Fact]
+    public void Auto_keeps_the_old_order_on_a_camera_that_is_not_calibrated_or_has_no_absolute_move()
+    {
+        // Half calibrated (one share measured) is not calibrated: the service sets the flag only for both.
+        Assert.Equal(PtzStepKind.Fov, PtzStepChoice.Choose(PtzMoveMode.Auto, Everything));
+        Assert.Equal(PtzStepKind.Relative, PtzStepChoice.Choose(PtzMoveMode.Auto, Everything with { Fov = false }));
+        Assert.Equal(PtzStepKind.Fov, PtzStepChoice.Choose(PtzMoveMode.Auto, Everything with { Absolute = false, Calibrated = true }));
+        Assert.Equal(PtzStepKind.Relative, PtzStepChoice.Choose(PtzMoveMode.Auto, Everything with { Fov = false, Absolute = false, Calibrated = true }));
+    }
+
+    [Theory]
+    [InlineData(PtzMoveMode.Fov, PtzStepKind.Fov)]
+    [InlineData(PtzMoveMode.Absolute, PtzStepKind.Absolute)]
+    public void A_calibrated_camera_still_moves_in_the_mode_chosen_for_it_and_offers_the_same_modes(PtzMoveMode mode, PtzStepKind expected)
+    {
+        Assert.Equal(expected, PtzStepChoice.Choose(mode, Everything with { Calibrated = true }));
+        Assert.Equal(Everything.Modes, (Everything with { Calibrated = true }).Modes);
     }
 
     [Fact]
@@ -30,14 +55,13 @@ public class PtzMoveModeTests
     {
         Assert.Equal(PtzStepKind.Unsupported, PtzStepChoice.Choose(PtzMoveMode.Fov, Everything with { Fov = false }));
         Assert.Equal(PtzStepKind.Unsupported, PtzStepChoice.Choose(PtzMoveMode.Absolute, Everything with { Absolute = false }));
-        Assert.Equal(PtzStepKind.Unsupported, PtzStepChoice.Choose(PtzMoveMode.Generic, Everything with { Continuous = false }));
     }
 
     [Fact]
     public void The_supported_modes_are_named_as_the_setting_names_them()
     {
-        Assert.Equal(["generic", "fov", "absolute"], Everything.Modes);
-        Assert.Equal(["generic"], new PtzStepSpaces(false, true, true, false).Modes);
+        Assert.Equal(["fov", "absolute"], Everything.Modes);
+        Assert.Empty(new PtzStepSpaces(false, true, false).Modes);
     }
 
     [Fact]
@@ -51,22 +75,6 @@ public class PtzMoveModeTests
 
         Assert.Equal((50, 50), (wide.Pan, wide.Tilt));
         Assert.Equal((0.5, 0.5), (small.Pan, small.Tilt));
-    }
-
-    [Fact]
-    public void A_pulse_points_at_the_click_and_lasts_longer_the_further_it_is()
-    {
-        PtzPulse near = PtzGeometry.Pulse(0.6, 0.5)!.Value;
-        PtzPulse far = PtzGeometry.Pulse(0, 0)!.Value;
-
-        Assert.Equal(PtzGeometry.PulseSpeed, near.Pan, 6);
-        Assert.Equal(0, near.Tilt, 6);
-        Assert.True(far.Pan < 0 && far.Tilt > 0);
-        Assert.True(far.Length > near.Length);
-        Assert.Equal(TimeSpan.FromMilliseconds(PtzGeometry.PulseLongestMilliseconds), far.Length);
-        Assert.True(near.Length >= TimeSpan.FromMilliseconds(PtzNudge.TimedMilliseconds));
-        Assert.Null(PtzGeometry.Pulse(0.5, 0.5));
-        Assert.Null(PtzGeometry.Pulse(2, 0.5));
     }
 
     [Fact]

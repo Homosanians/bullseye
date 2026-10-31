@@ -66,6 +66,12 @@ export interface ProblemDetails {
   retryAfterSeconds?: number;
   /** Extension member of `PROBLEM_PTZ_PRESET_IN_USE`: what uses the preset. */
   uses?: { kind: string; description: string }[];
+  /** Extension member of `PROBLEM_PTZ_CALIBRATION_INVERTED`: the setting to turn on, `ptz.invert_pan` or `ptz.invert_tilt`. */
+  setting?: string;
+  /** Extension member of `PROBLEM_PTZ_CALIBRATION_INVERTED`: true to turn `setting` on, false to turn it off. */
+  turnOn?: boolean;
+  /** A calibration step is still turning the camera: the 409 leaves the session going. */
+  moving?: boolean;
 }
 
 /**
@@ -179,6 +185,8 @@ export const PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED =
 export const PROBLEM_CERTIFICATE_NOT_SHOWN = 'urn:bullseye:problem:certificate-not-shown';
 /** 503: the control plane is up and the media core does not answer. Recording may still run. */
 export const PROBLEM_MEDIA_UNAVAILABLE = 'urn:bullseye:problem:media-core-unavailable';
+/** 415: the recording cannot be served in the asked audio format (a transcode not built yet, or `pass` of G.726). */
+export const PROBLEM_AUDIO_FORMAT_UNAVAILABLE = 'urn:bullseye:problem:audio-format-unavailable';
 /**
  * 422: the camera did not take the stream settings asked of it, or has no ONVIF to set them with. The
  * `detail` is the box's own words and safe to show.
@@ -203,8 +211,19 @@ export const PROBLEM_PTZ_UNSUPPORTED = 'urn:bullseye:problem:ptz-unsupported';
 export const PROBLEM_PTZ_CANNOT_SAVE_PRESETS = 'urn:bullseye:problem:ptz-cannot-save-presets';
 /** 422: the camera answered a PTZ request with a fault or in a form this box cannot read. The words are the box's own. */
 export const PROBLEM_PTZ_CAMERA_REFUSED = 'urn:bullseye:problem:ptz-camera-refused';
-/** 409 on `DELETE …/ptz/presets/{key}`: something uses the preset (`uses`); ask again with `force=true` to go on. */
+/** 409 on `DELETE â¦/ptz/presets/{key}`: something uses the preset (`uses`); ask again with `force=true` to go on. */
 export const PROBLEM_PTZ_PRESET_IN_USE = 'urn:bullseye:problem:ptz-preset-in-use';
+/** 409 on `POST …/ptz/presets` with a `slot`: the camera already lists a preset in that slot. Rewrite that one instead. */
+export const PROBLEM_PTZ_SLOT_TAKEN = 'urn:bullseye:problem:ptz-slot-taken';
+/** 409 on a calibration step, point or end: no calibration of this camera was started, or it has ended. */
+export const PROBLEM_PTZ_CALIBRATION_NOT_STARTED =
+  'urn:bullseye:problem:ptz-calibration-not-started';
+/** 422 on a calibration point: the camera turned the other way. The detail says which Invert setting to turn on. */
+export const PROBLEM_PTZ_CALIBRATION_INVERTED = 'urn:bullseye:problem:ptz-calibration-inverted';
+/** 422 on a calibration point: the click cannot be measured. The detail says why; click again, or turn less. */
+export const PROBLEM_PTZ_CALIBRATION_UNCLEAR = 'urn:bullseye:problem:ptz-calibration-unclear';
+/** 422 on a calibration step with a direction: the camera is at the end of its turn that way. Nothing moved; turn the other way. */
+export const PROBLEM_PTZ_CALIBRATION_NO_ROOM = 'urn:bullseye:problem:ptz-calibration-no-room';
 /** 404: the device, adoption or recording asked for does not exist. */
 export const PROBLEM_NOT_FOUND = 'urn:bullseye:problem:not-found';
 /** 403: the session may not do this. */
@@ -369,7 +388,7 @@ export const RATE_CONTROLS = ['cbr', 'vbr'] as const;
 export type RateControl = (typeof RATE_CONTROLS)[number];
 
 /**
- * What a stream's video encoder is set to, and the body of a change (`PUT …/encoder`), where a member
+ * What a stream's video encoder is set to, and the body of a change (`PUT â¦/encoder`), where a member
  * that is absent or null is left as it is. A member the camera does not carry is null in an answer.
  */
 export interface EncoderValues {
@@ -496,9 +515,123 @@ export interface PtzCenterRequest {
   zoomStep?: number;
 }
 
+/** The axis a click-to-move calibration measures. */
+export type PtzCalibrationAxis = 'pan' | 'tilt';
+
+/**
+ * The way a calibration step turns the camera, as the person sees it on the axis of the picture that feeds the camera's axis:
+ * `positive` is right or up, `negative` left or down. The camera's pan is fed by left and right, its tilt by up and down, unless
+ * its axes are swapped (`swapAxes`); the box applies the inversions.
+ */
+export type PtzCalibrationDirection = 'positive' | 'negative';
+
+/**
+ * The start of a click-to-move calibration: the shares the camera uses now (`ptz.view_pan_share` and `ptz.view_tilt_share`:
+ * the share of the absolute pan or tilt range its widest picture spans), whether each was measured or is the built-in one, and
+ * whether the camera's axes are swapped (`ptz.swap_axes`: its pan then moves the picture up and down).
+ */
+export interface PtzCalibrationStart {
+  panShare: number;
+  tiltShare: number;
+  panCalibrated: boolean;
+  tiltCalibrated: boolean;
+  swapAxes: boolean;
+}
+
+/**
+ * Turns the camera from the start so that the old middle lands a quarter of the picture away, times `scale` (0.1 to 1.5): 1 by hand,
+ * halved after each "I can’t find it"; 0.5 for the first measurement from the picture and 1.1 for the fine one. `direction`: the way
+ * to turn; without it, toward the end of the range with more room. `refused`: why the page refused its last measurement from the
+ * picture, only logged.
+ */
+export interface PtzCalibrationStepRequest {
+  axis: PtzCalibrationAxis;
+  scale?: number;
+  refused?: PtzCalibrationRefused;
+  direction?: PtzCalibrationDirection;
+}
+
+/** Why the page refused a measurement from the picture, as the box logs it: a code from a fixed list, never words. */
+export type PtzCalibrationRefusal =
+  | 'low_confidence'
+  | 'too_small'
+  | 'too_large'
+  | 'crosswise'
+  | 'not_still'
+  | 'unreadable'
+  | 'refused_point'
+  | 'patch_weak'
+  | 'off_prior';
+
+/**
+ * A measurement from the picture the page refused, for the box’s log: the code, the axis, the stage (1 the first turn, 2 the fine
+ * one), the way the step turned, and what it measured when it got that far (`confidence` 0 to 1000, `dx` and `dy` shares of the
+ * picture, -1 to 1).
+ */
+export interface PtzCalibrationRefused {
+  reason: PtzCalibrationRefusal;
+  axis: PtzCalibrationAxis;
+  stage: 1 | 2;
+  direction?: PtzCalibrationDirection;
+  confidence?: number;
+  dx?: number;
+  dy?: number;
+}
+
+/**
+ * What the page measured from the picture for a point, for the box’s log: `dx` and `dy` where the old middle went (the centre
+ * patch), `coarseDx` and `coarseDy` the whole picture’s shift, `confidence` 0 to 1000, the stage, and the way the step turned.
+ */
+export interface PtzCalibrationMeasured {
+  confidence: number;
+  dx: number;
+  dy: number;
+  stage: 1 | 2;
+  coarseDx?: number;
+  coarseDy?: number;
+  direction?: PtzCalibrationDirection;
+}
+
+/** The end of a calibration: why the last measurement from the picture was refused, if one was, for the log. */
+export interface PtzCalibrationEndRequest {
+  refused?: PtzCalibrationRefused;
+}
+
+/** A step made: the way it turned as the person sees it, and the share of the turn asked the camera made (1 the whole way). */
+export interface PtzCalibrationStep {
+  axis: PtzCalibrationAxis;
+  direction: PtzCalibrationDirection;
+  reached: number;
+}
+
+/**
+ * Where the old middle of the picture is now: `x` and `y` in 0..1 from the top left, as for click-to-center. `averageWith`: the
+ * share the same axis measured turned the other way; the box keeps the mean of the two.
+ */
+export interface PtzCalibrationPointRequest {
+  axis: PtzCalibrationAxis;
+  x: number;
+  y: number;
+  measured?: PtzCalibrationMeasured;
+  averageWith?: number;
+}
+
+/** The share stored for the camera, and the share this point measured (they differ when averaged); the camera is back at the start. */
+export interface PtzCalibrationPoint {
+  axis: PtzCalibrationAxis;
+  share: number;
+  measured: number;
+}
+
 /** The name of a preset to save, or to give it. 1 to 80 characters. */
 export interface PtzNameRequest {
   name: string;
+}
+
+/** A preset to save: its name, and the camera's slot to save it in. An empty or absent `slot` lets the camera pick. */
+export interface PtzSaveRequest {
+  name: string;
+  slot?: string | null;
 }
 
 /** The self-test moves the camera and saves a test preset on it: it runs only with `consent: true`. */
@@ -553,6 +686,12 @@ export interface PtzUse {
 
 /** The answer to a delete; `uses` lists what used the preset (a delete that was forced). */
 export interface PtzDeleted {
+  result: PtzAction;
+  uses: PtzUse[];
+}
+
+/** The answer to a rewrite (the current view saved over a preset); `uses` lists what used the preset (a rewrite that was forced). */
+export interface PtzRewritten {
   result: PtzAction;
   uses: PtzUse[];
 }
@@ -616,13 +755,15 @@ export interface PtzCapabilities {
   canAbsolute: boolean;
   canSavePreset: boolean;
   canRemovePreset: boolean;
+  /** False: the camera moves on one axis at a time, and Bullseye moves it left or right, then up or down. Absent from an older box: true. */
+  canMoveDiagonally?: boolean;
   homeWorks: boolean;
   reasons: Record<string, string>;
   leftoverTestPreset: string | null;
   offer: PtzOffer;
   node: PtzNode | null;
   home: PtzHome;
-  /** The move modes the camera supports for click to move (`ptz.move_mode`): `generic`, `fov`, `absolute`; `auto` always. Older boxes leave it out. */
+  /** The move modes the camera supports for click to move (`ptz.move_mode`): `fov`, `absolute`; `auto` always. Older boxes leave it out. */
   moveModes?: string[];
 }
 
@@ -728,7 +869,7 @@ export interface ScanNetworks {
   /** True in a container, where the box cannot see the host's network. */
   inContainer: boolean;
   /**
-   * Settings › Finding cameras: false when multicast discovery is off, so the wizard
+   * Settings âº Finding cameras: false when multicast discovery is off, so the wizard
    * asks for no discovery. Absent counts as true.
    */
   multicast?: boolean;
@@ -907,6 +1048,94 @@ export interface RecordedSegment {
   sizeBytes: number;
   /** True for the segment still being written: it grows, so ask again for more. */
   open: boolean;
+  /** Phase 1e: the audio the file holds; null when it holds none. */
+  audio: SegmentAudio | null;
+}
+
+// ---------- Phase 1e: audio ----------
+
+/** What a stream carries: none (the camera has no input), off (the camera sends none) or on. */
+export type AudioState = 'none' | 'off' | 'on';
+
+export interface StreamAudio {
+  role: StreamRole;
+  state: AudioState;
+  /** As the stream carries it: 'PCMA', 'AAC', and so on, or 'unsupported:<x>'. */
+  codec: string | null;
+  sampleRate: number | null;
+  channels: number | null;
+  /** False only for a codec the box does not know (`unsupported:<x>`): every other one is recorded, G.726 included. */
+  recordable: boolean;
+}
+
+/** How a camera takes the voice: its ONVIF backchannel, or its maker's audio API. */
+export const TALK_HOWS = ['onvif_backchannel', 'vendor'] as const;
+export type TalkHow = (typeof TALK_HOWS)[number];
+
+/**
+ * What the talk (speaker) side of a camera offers, found at adoption (Task 16). Supported: how, the
+ * maker's API when `how` is `vendor` (`dahua`, â¦), and the codec and rate the camera takes. The
+ * browser always sends 16 kHz mono PCM (D15); the box converts.
+ */
+export type TalkFacts =
+  | {
+      supported: true;
+      how: TalkHow;
+      vendorApi: string | null;
+      codec: string;
+      sampleRate: number;
+    }
+  | { supported: false };
+
+export interface CameraAudio {
+  deviceId: string;
+  /** False: no speaker button anywhere. */
+  hasInput: boolean;
+  streams: StreamAudio[];
+  readAt: string | null;
+  /** The box's MSE codec string for G.711 and G.726: 'opus', the one transcode the box makes; null from a box that transcodes none. */
+  transcodeTarget: string | null;
+  /** Whether and how the camera can be talked through; null until the camera has been checked. */
+  talk: TalkFacts | null;
+}
+
+export const AUDIO_ENCODINGS = ['AAC', 'G711', 'G726', 'OPUS'] as const;
+export type AudioEncoding = (typeof AUDIO_ENCODINGS)[number];
+
+/** Only the members that change are sent. */
+export interface AudioEncoderValues {
+  encoding?: AudioEncoding;
+  sampleRateKhz?: number;
+  bitrateKbps?: number;
+}
+
+export interface AudioEncoderOption {
+  encoding: string;
+  sampleRatesKhz: number[];
+  bitratesKbps: number[];
+}
+
+export interface AudioEncoder {
+  role: StreamRole;
+  state: AudioState;
+  current: AudioEncoderValues | null;
+  options: AudioEncoderOption[];
+  canTurnOn: boolean;
+  /** The current encoding is not AAC and AAC is offered. */
+  recommendAac: boolean;
+  notes: string[];
+}
+
+export interface AudioEncoderApplied {
+  applied: AudioEncoderValues | null;
+  differences: { field: string; wanted: string; actual: string }[];
+}
+
+export interface SegmentAudio {
+  codec: string;
+  sampleRate: number;
+  channels: number;
+  expired: boolean;
 }
 
 // ---------- Settings ----------
@@ -1070,6 +1299,21 @@ export interface StorageHealth {
   strategy: RetentionStrategy;
   /** Under `space`: what each stream is given and how long that holds; empty under `days`. */
   streams: StreamEstimate[];
+  /** The deleted cameras whose footage is in `streams` until it ages out. */
+  deletedCameras: DeletedCamera[];
+  /**
+   * Whether expiring audio in place (`recording.audio_retention_days`) frees disk space: false when
+   * the filesystem refuses hole punching. Null or absent while no audio has been expired.
+   */
+  audioSpaceFreed?: boolean | null;
+}
+
+/** A deleted camera whose footage is still on the volume, with the name it had when it was deleted. */
+export interface DeletedCamera {
+  cameraId: string;
+  /** Null for a camera deleted before names were kept. */
+  name: string | null;
+  deletedAt: string;
 }
 
 export type RetentionStrategy = 'space' | 'days';
@@ -1111,6 +1355,7 @@ export const PERMISSIONS = [
   'deleteFootage',
   'editDeviceSettings',
   'removeDevice',
+  'talk',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const ACCESS_LEVELS = ['full', 'viewOnly', 'liveOnly', 'custom'] as const;
@@ -1120,10 +1365,17 @@ export interface CameraScopeModel {
   kind: 'allExcept' | 'noneExcept';
   cameras: string[];
 }
-export const EVENT_SOURCES = ['system', 'onvif_profile_t', 'onvif_profile_m'] as const; // Phase 1d Task 13 adds 'server_motion', 'server_analytics'
+export const EVENT_SOURCES = [
+  'system',
+  'onvif_profile_t',
+  'onvif_profile_m',
+  'server_motion',
+  'server_analytics',
+] as const;
 export const SYSTEM_EVENT_KINDS = [
   'camera_offline',
   'recorder_unreachable',
+  'bullseye_offline',
   'storage_problem',
 ] as const;
 /** Kinds with a matrix row (D26); other kinds are free strings, `vendor.<topic>` included. */
@@ -1140,6 +1392,7 @@ export const SYSTEM_TRIGGERS = [
   'camera_offline',
   'camera_online',
   'recorder_unreachable',
+  'bullseye_offline',
   'storage_problem',
 ] as const;
 /** A camera-event trigger is `<source>.<kind>` (D26). */
@@ -1245,6 +1498,8 @@ export interface BoxEventModel {
   message: string;
   /** `cap` when the box ended the event because it had been open for `events.max_duration`; absent when its camera ended it. */
   ended?: string;
+  /** Why Bullseye was down, for a `system`/`bullseye_offline` event: `stopped`, `updated`, `lost_power` or `stopped_unexpectedly`; absent otherwise. */
+  reason?: string;
 }
 /** `limit` is 1 to 500 (100 by default); `before` is an event id to page from. */
 export interface EventQuery {
@@ -1304,6 +1559,8 @@ export const AUDIT_ACTIONS = [
   'media_replaced',
   'mail_settings_changed',
   'access_refused',
+  'talk_session',
+  'talk_refused',
 ] as const;
 /** `description` is one plain sentence naming who and what; `count` is above 1 for refusals folded within a minute. */
 export interface AuditEntryModel {
@@ -1495,7 +1752,7 @@ export interface SharedCase {
   expiresAt: string;
   clips: SharedClip[];
 }
-/** A same-origin path, `api/v1/shared/download?ticket=…`, valid 60 s and once. */
+/** A same-origin path, `api/v1/shared/download?ticket=â¦`, valid 60 s and once. */
 export interface SharedDownload {
   url: string;
 }
@@ -1591,7 +1848,7 @@ interface Route<Request, Response> {
 
 /* Phase 1j: live view layouts (the plan's "The 1j API contract"). */
 
-/** Columns × rows, then the one-large presets (1j D2, D3). */
+/** Columns Ã rows, then the one-large presets (1j D2, D3). */
 export const LIVE_VIEW_PRESETS = [
   '1x1',
   '2x1',
@@ -1635,7 +1892,7 @@ export interface LiveView {
   mayEdit: boolean;
   layout: LiveViewLayout;
   /**
-   * Fixed: exactly pages × slots-of-preset entries, a camera id or null. Null is an empty slot, or
+   * Fixed: exactly pages Ã slots-of-preset entries, a camera id or null. Null is an empty slot, or
    * a camera the caller may not see: the two are the same. Auto: the cameras in order, no null.
    */
   slots: (string | null)[];
@@ -1729,6 +1986,39 @@ export interface StreamBoxStats {
   controlWorkingSetBytes: number;
 }
 
+/** One live audio transcode of the stream (D8). */
+export interface StreamAudioTranscodeStats {
+  /** The MSE codec string it makes: 'opus'. */
+  target: string;
+  sampleRate: number;
+  channels: number;
+  /** Measured on what it made since it started; null before its first frame. */
+  bitrateKbps: number | null;
+  /** Listeners that hold it; 0 while it waits to stop after the last one left. */
+  listeners: number;
+  /** The time its encoder took per second it has run, since it started. */
+  cpuSecondsPerSecond: number | null;
+}
+
+/** The stream's audio: what the box receives, whether it is recorded, who is given it live. */
+export interface StreamAudioStats {
+  /** As the stream carries it: 'PCMA', 'AAC'… or 'unsupported:<x>' (described, not received). */
+  codec: string;
+  sampleRate: number | null;
+  channels: number | null;
+  /** Over the last 10 s of the stream. */
+  bitrateKbps: number | null;
+  framesReceived: number;
+  /** Silent frames written into recordings where the camera sent none (D9). */
+  framesFilled: number;
+  framesDropped: number;
+  /** The segment being written has an audio track. */
+  recorded: boolean;
+  /** Live listeners given the camera's audio as it came. */
+  listeners: number;
+  transcodes: StreamAudioTranscodeStats[];
+}
+
 /** A snapshot of one stream for the stats overlay. Holds no address and no login. */
 export interface StreamStats {
   role: StreamRole;
@@ -1737,6 +2027,8 @@ export interface StreamStats {
   ingest: StreamIngestStats;
   relay: StreamRelayStats;
   box: StreamBoxStats;
+  /** Null for a stream without audio. */
+  audio: StreamAudioStats | null;
 }
 
 export interface ApiRoutes {
@@ -1806,6 +2098,14 @@ export interface ApiRoutes {
    * Every segment that overlaps the range, oldest first.
    */
   'GET devices/{id}/segments': Route<undefined, ListResponse<RecordedSegment>>;
+  /** Phase 1e. Needs 'ViewLive'. 404. */
+  'GET devices/{id}/audio': Route<undefined, CameraAudio>;
+  /** Phase 1e. Reads the camera again ('EditCamera'). 404. */
+  'POST devices/{id}/audio/refresh': Route<undefined, CameraAudio>;
+  /** Phase 1e. Needs 'TuneStream'. 404. */
+  'GET devices/{id}/streams/{role}/audio-encoder': Route<undefined, AudioEncoder>;
+  /** Phase 1e. Sends only the members that change; reads back ('TuneStream'). 404; 422 'PROBLEM_VALIDATION'. */
+  'PUT devices/{id}/streams/{role}/audio-encoder': Route<AudioEncoderValues, AudioEncoderApplied>;
   'GET discovery/cameras': Route<undefined, ListResponse<DiscoveredCamera>>;
   /**
    * 422 `PROBLEM_CAMERA_UNREACHABLE`; 409 `PROBLEM_CAMERA_EXISTS` when the camera at that
@@ -1877,8 +2177,12 @@ export interface ApiRoutes {
   'POST devices/{id}/ptz/nudge': Route<PtzNudgeRequest, PtzAction>;
   /** Reads the camera's presets now and merges them with Bullseye's names: ask when the panel opens. */
   'GET devices/{id}/ptz/presets': Route<undefined, PtzPresets>;
-  /** Saves a preset (as a position in Bullseye or in a slot of the camera, see `PtzOffer.saveStorage`); 422 `PROBLEM_PTZ_CANNOT_SAVE_PRESETS`. */
-  'POST devices/{id}/ptz/presets': Route<PtzNameRequest, PtzAction>;
+  /**
+   * Saves a preset (as a position in Bullseye or in a slot of the camera, see `PtzOffer.saveStorage`); 422 `PROBLEM_PTZ_CANNOT_SAVE_PRESETS`.
+   * `slot` names the camera's slot (empty: the camera picks); the answer's `preset.token` is the slot really used, and `note` says when it
+   * is not the one asked. A slot the camera already lists: 409 `PROBLEM_PTZ_SLOT_TAKEN`.
+   */
+  'POST devices/{id}/ptz/presets': Route<PtzSaveRequest, PtzAction>;
   /** Renames in Bullseye; nothing is written to the camera. Answers the list. 404; 422. */
   'PATCH devices/{id}/ptz/presets/{key}': Route<PtzNameRequest, PtzPresets>;
   /**
@@ -1887,11 +2191,27 @@ export interface ApiRoutes {
    */
   'DELETE devices/{id}/ptz/presets/{key}': Route<undefined, PtzDeleted>;
   'POST devices/{id}/ptz/presets/{key}/go': Route<undefined, PtzAction>;
+  /**
+   * Saves the current view over the preset, in its slot or as its position. Query `force=true` to go on when something uses the preset;
+   * without it 409 `PROBLEM_PTZ_PRESET_IN_USE` lists the uses.
+   */
+  'POST devices/{id}/ptz/presets/{key}/rewrite': Route<undefined, PtzRewritten>;
   'POST devices/{id}/ptz/home/go': Route<undefined, PtzAction>;
   /** Sets home where the camera points. Query `force=true` to replace a home that something uses; without it 409 `PROBLEM_PTZ_PRESET_IN_USE` lists the uses. */
   'POST devices/{id}/ptz/home/set': Route<undefined, PtzAction>;
   /** Admin only. Moves the camera and writes a test preset to it; 422 `PROBLEM_VALIDATION` (path `consent`) without consent. About ten seconds. */
   'POST devices/{id}/ptz/self-test': Route<PtzSelfTestRequest, PtzSelfTest>;
+  /** Starts a click-to-move calibration of the camera (the absolute move mode); 422 `PROBLEM_PTZ_UNSUPPORTED` when it cannot go to a position. */
+  'POST devices/{id}/ptz/calibration/start': Route<undefined, PtzCalibrationStart>;
+  /** Turns the camera from the start along one axis; 409 `PROBLEM_PTZ_CALIBRATION_NOT_STARTED`. */
+  'POST devices/{id}/ptz/calibration/step': Route<PtzCalibrationStepRequest, PtzCalibrationStep>;
+  /**
+   * Where the old middle went: stores the measured share in the camera's setting and returns the camera to the start.
+   * 422 `PROBLEM_PTZ_CALIBRATION_INVERTED` or `PROBLEM_PTZ_CALIBRATION_UNCLEAR` (the detail says what to do); 409 not started.
+   */
+  'POST devices/{id}/ptz/calibration/point': Route<PtzCalibrationPointRequest, PtzCalibrationPoint>;
+  /** Returns the camera to the start and lets go (204). The body is optional: why the last measurement from the picture was refused, for the log. */
+  'POST devices/{id}/ptz/calibration/end': Route<PtzCalibrationEndRequest | undefined, undefined>;
 
   // ---------- Phase 1b ----------
 
@@ -1924,7 +2244,7 @@ export interface ApiRoutes {
   'PUT notifications/rules': Route<PutNotificationRulesRequest, NotificationRules>;
   'POST notifications/test': Route<{ channel: NotificationChannel }, NotificationTestResult>;
   /** The box's public key for Web Push, base64url. */
-  'GET notifications/push/key': Route<undefined, { publicKey: string }>;
+  'GET notifications/push/key': Route<undefined, { publicKey: string; contactSet: boolean }>;
   'GET notifications/push/subscriptions': Route<undefined, ListResponse<PushDevice>>;
   /** 201; 422 `PROBLEM_PUSH_ENDPOINT_REFUSED`. */
   'POST notifications/push/subscriptions': Route<PushSubscriptionRequest, PushDevice>;
@@ -2243,9 +2563,14 @@ const PHASE_1_ROUTES = [
   'PATCH devices/{id}/ptz/presets/{key}',
   'DELETE devices/{id}/ptz/presets/{key}',
   'POST devices/{id}/ptz/presets/{key}/go',
+  'POST devices/{id}/ptz/presets/{key}/rewrite',
   'POST devices/{id}/ptz/home/go',
   'POST devices/{id}/ptz/home/set',
   'POST devices/{id}/ptz/self-test',
+  'POST devices/{id}/ptz/calibration/start',
+  'POST devices/{id}/ptz/calibration/step',
+  'POST devices/{id}/ptz/calibration/point',
+  'POST devices/{id}/ptz/calibration/end',
 ] as const satisfies readonly RouteKey[];
 
 /** The routes Phase 1b adds. */
@@ -2325,11 +2650,20 @@ export const PHASE_1J_ROUTES = [
   'PUT live-views/order',
 ] as const satisfies readonly RouteKey[];
 
+/** The routes Phase 1e adds (the audio socket is a media route, below). */
+export const PHASE_1E_ROUTES = [
+  'GET devices/{id}/audio',
+  'POST devices/{id}/audio/refresh',
+  'GET devices/{id}/streams/{role}/audio-encoder',
+  'PUT devices/{id}/streams/{role}/audio-encoder',
+] as const satisfies readonly RouteKey[];
+
 export const ROUTES = [
   ...PHASE_1_ROUTES,
   ...PHASE_1B_ROUTES,
   ...PHASE_1C_ROUTES,
   ...PHASE_1D_ROUTES,
+  ...PHASE_1E_ROUTES,
   ...PHASE_1J_ROUTES,
 ] as const satisfies readonly RouteKey[];
 
@@ -2357,6 +2691,10 @@ export const MEDIA_ROUTES = [
   'GET devices/{id}/live/{stream}',
   'GET adoptions/{id}/preview/{stream}',
   'GET devices/{id}/recordings/{stream}/{start}',
+  // Phase 1e: the live audio socket (query 'codec', 'from'), and the recording's both-tracks view (query 'tracks', 'audio', 'after').
+  'GET devices/{id}/live/{stream}/audio',
+  // Phase 1e: the talk socket (D15): first the text {"sampleRate":16000}, then 640-byte frames of 16 kHz PCM. 4004: no talk; 4009: someone talks already; 4010: the speaker was lost.
+  'GET devices/{id}/talk',
   // Phase 1b: the events socket, the case archive, and the shared case's footage and archive.
   'GET events/stream',
   'GET cases/{caseId}/download',

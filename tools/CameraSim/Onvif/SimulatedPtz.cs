@@ -15,6 +15,9 @@ public sealed record SimulatedPtz
     /// <summary>True: a ContinuousMove whose Timeout is not a whole number of seconds is refused, as a tested camera seems to do.</summary>
     public bool WholeSecondTimeoutsOnly { get; init; }
 
+    /// <summary>True: a ContinuousMove with both pan and tilt non-zero is answered as taken and does nothing; one on a single axis works (a tested camera).</summary>
+    public bool NoDiagonalMoves { get; init; }
+
     /// <summary>True: a camera with fixed slots. A name given to SetPreset is dropped and the slot is listed as <c>Preset00N</c>.</summary>
     public bool DropsPresetNames { get; init; }
 
@@ -29,6 +32,12 @@ public sealed record SimulatedPtz
 
     /// <summary>True: SetPreset and RemovePreset are refused with a fault.</summary>
     public bool RefusesPresetWrites { get; init; }
+
+    /// <summary>
+    /// True: SetPreset with a token the camera does not list is refused with a TooManyPresets fault, as ONVIF reads a token as "overwrite this one". By
+    /// default a new token is taken as a new slot while there is room, as many cameras with numbered slots do.
+    /// </summary>
+    public bool RefusesNewSlotTokens { get; init; }
 
     /// <summary>True: RemovePreset answers success and keeps the preset.</summary>
     public bool IgnoresPresetRemoval { get; init; }
@@ -226,24 +235,27 @@ internal sealed class SimulatedPtzState(SimulatedPtz behaviour, TimeProvider tim
         }
     }
 
-    /// <summary>Saves the present position. Null when there is no free slot.</summary>
+    /// <summary>
+    /// Saves the present position: over the slot of a token it lists, in a new slot of a token it does not (unless it
+    /// <see cref="SimulatedPtz.RefusesNewSlotTokens"/>), or in a slot it picks. Null when there is no free slot or the token is refused.
+    /// </summary>
     public string? SetPreset(string? name, string? token)
     {
         lock (_gate)
         {
             SimulatedPosition here = PositionAt(time.GetUtcNow());
-            if (token is not null)
+            if (token is not null && _presets.ContainsKey(token))
             {
-                if (!_presets.ContainsKey(token))
-                {
-                    return null;
-                }
-
                 _presets[token] = (Behaviour.DropsPresetNames ? _presets[token].Name : name ?? _presets[token].Name, here);
                 return token;
             }
 
-            return _presets.Count >= Behaviour.PresetSlots ? null : AddPreset(name ?? "Preset", here);
+            if (_presets.Count >= Behaviour.PresetSlots || (token is not null && Behaviour.RefusesNewSlotTokens))
+            {
+                return null;
+            }
+
+            return AddPreset(name ?? "Preset", here, token);
         }
     }
 
@@ -255,10 +267,16 @@ internal sealed class SimulatedPtzState(SimulatedPtz behaviour, TimeProvider tim
         }
     }
 
-    private string AddPreset(string name, SimulatedPosition position)
+    /// <summary>Adds a slot under <paramref name="token"/>, or under the next number no slot has.</summary>
+    private string AddPreset(string name, SimulatedPosition position, string? token = null)
     {
-        string token = _nextToken.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        _nextToken++;
+        while (token is null)
+        {
+            string next = _nextToken.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            _nextToken++;
+            token = _presets.ContainsKey(next) ? null : next;
+        }
+
         string shown = Behaviour.DropsPresetNames ? $"Preset{token.PadLeft(3, '0')}" : name;
         _presets[token] = (shown, position);
         return token;

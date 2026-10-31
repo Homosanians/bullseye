@@ -12,7 +12,7 @@ This page says what the recorder takes from a camera today. It describes the cod
 | --- | --- |
 | Protocol | RTSP (`rtsp://`), with media over the same TCP connection |
 | Video | H.264 and H.265 |
-| Audio | Received for G.711 (A-law and µ-law) and AAC; not written to the recordings |
+| Audio | G.711 (A-law and µ-law) and AAC; written to the recordings only when `recording.audio` is on, see [Sound](../sound.md) |
 | Streams per camera | One or two: main and sub |
 | Login | Digest, or Basic when the camera is known to offer nothing else |
 
@@ -37,7 +37,7 @@ The recorder takes the first H.264 or H.265 video track the camera describes. A 
 
 The recorder sets up the first audio track it can read: G.711 A-law, G.711 µ-law, or AAC. Other audio tracks are skipped.
 
-Audio is not recorded. The files hold video only, because the MP4 writer has no audio track yet. If a camera refuses to set up its audio track, the recorder continues with video alone.
+Audio is recorded only when `recording.audio` is on (it is off by default). See [Sound](../sound.md). If a camera refuses to set up its audio track, the recorder continues with video alone.
 
 ## Transport
 

@@ -18,9 +18,19 @@ import { Button } from '../components/Button';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { StatusDot, type StatusTone } from '../components/StatusDot';
 import { canPlay, codecName, mediaSourceClass } from '../video/codecs';
-import { LiveGridContext, LiveSocketContext } from '../video/context';
+import { LiveGridContext, LiveSocketContext, PictureFrameContext } from '../video/context';
 import { Lingering, OFFLINE_RETRY_MS, type ConnectionSlots, type Place } from '../video/liveGrid';
-import { LivePlayer, type SwitchFailure } from '../video/livePlayer';
+import { LivePlayer, type LiveAudio, type SwitchFailure } from '../video/livePlayer';
+import { liveSoundReading, recordedSoundReading } from '../audio/audioStats';
+import { liveSoundOf } from '../audio/liveSound';
+import { recordedFormatFor } from '../audio/recordedFormat';
+import { SpeakerButton } from '../audio/SpeakerButton';
+import { TalkButton } from '../audio/talk/TalkButton';
+import { usePermissions } from '../api/permissions';
+import { useCameraAudio } from '../audio/useCameraAudio';
+import { useTileAudio } from '../audio/useTileAudio';
+import { setVolume, useVolume } from '../audio/volume';
+import audioStyles from './liveTileAudio.module.css';
 import { NetworkTally } from '../video/statsProbe';
 import type { LiveState } from '../video/liveStream';
 import { statusDot } from './deviceLook';
@@ -42,8 +52,11 @@ import { useZoneClock } from './useZoneClock';
 import { pictureLabel, useStageZoom, useZoomedIn } from './useStageZoom';
 import { FILL_WORDS } from './holeFill';
 import { ZoomBadge, ZoomMinimap } from './ZoomControl';
+import { liveHref } from './liveAddress';
+import { PtzCalibrationMark, PtzCalibrationPanel } from './ptz/PtzCalibrationPanel';
 import { PtzLayer } from './ptz/PtzLayer';
 import { usePtz } from './ptz/usePtz';
+import { usePtzCalibration } from './ptz/usePtzCalibration';
 import { DEFAULT_LABELS, isEngaged, labelView, useEngagement, type LabelMode } from './tileLabels';
 import type { RangeSession } from './timeline/useRangeSelect';
 
@@ -156,10 +169,23 @@ export interface LiveTileProps {
   zoomUpgrade?: () => void;
   /** The tile gave back the place it held for main (its stream went back to sub): main is no longer owed it. */
   zoomRelease?: () => void;
+  /**
+   * The tile has a speaker (the Live grid and the one-camera view): in its corner, or in the bar
+   * when it is the one-camera view (D13). Thumbnails beside the large view, the grid in Playback
+   * and previews have none. A camera with no audio input has none either.
+   */
+  sound?: boolean;
 }
 
 /** How long an upgrade to main has to show before a place held for it is given back. */
 const UPGRADE_CHECK_MS = 2000;
+
+/** Unmutes a picture's element at `volume` while its sound is to be heard, else mutes it. */
+function hear(video: HTMLVideoElement | null, heard: boolean, volume: number): void {
+  if (!video) return;
+  video.muted = !heard;
+  video.volume = volume;
+}
 
 /** The one-camera view's playback, always present on the tile shown large. */
 export interface StagePlayback {
@@ -199,6 +225,8 @@ export interface TileStage {
    * again only when the zoom crosses that level anew, so a later LQ stays).
    */
   onZoomedIn?: () => void;
+  /** The address asks for the camera's click-to-move calibration (`?calibrate=ptz`, from its PTZ settings). */
+  calibrate?: boolean;
 }
 
 /** What a tile can be doing: the stream's states, or not playing because of where the tile is. */
@@ -368,6 +396,21 @@ export function switchNote(
     slow: 'it is slow to start',
   }[reason];
   return `${what}: ${because}. Showing the ${STREAM_NAME[showing].toLowerCase()}.`;
+}
+
+/**
+ * The sound's hand-over the tile tracks after `setAudio` (`began`: it began one for `wanted`, the
+ * new sound's address or 'off'). Only a hand-over begun for the sound is the sound's: during a
+ * sub→main lead-in none is, and a failed switch to main then is the picture's, said as one. The
+ * same sound again (a new object) begins none and leaves the one under way for it tracked.
+ */
+export function soundSwitchAfter(
+  began: boolean,
+  tracked: string | null,
+  wanted: string,
+): string | null {
+  if (began) return wanted;
+  return tracked === wanted ? tracked : null;
 }
 
 /**
@@ -544,6 +587,7 @@ export function LiveTile({
   zoomable = false,
   zoomUpgrade,
   zoomRelease,
+  sound = false,
 }: LiveTileProps) {
   const api = useApi();
   const createSocket = useContext(LiveSocketContext);
@@ -600,7 +644,33 @@ export function LiveTile({
   /** PTZ click to move: a single click or tap of the picture centres the camera (PTZ round 2). */
   const singleClick = useRef(false);
   const ptz = usePtz(deviceId, staged && !recording);
+  /** The video in front (of the two a hand-over plays), read again each time: the snapshot copies it, the calibration measures on it. */
+  const frontVideo = useCallback(
+    () =>
+      [first.current, second.current].find((video) => video?.hasAttribute('data-front')) ?? null,
+    [],
+  );
+  const readPicture = useContext(PictureFrameContext);
+  // The click-to-move calibration the camera's PTZ settings asked for. Once its guide is open, the address drops the ask, with no
+  // new history entry but with the hashchange that Live reads its path from (as going back to live does).
+  const calibration = usePtzCalibration(deviceId, staged && !recording, stage?.calibrate === true, {
+    onOpened: () => {
+      window.location.replace(liveHref(deviceId));
+    },
+    onFinished: ptz.reload,
+    readFrame: () => readPicture(frontVideo()),
+  });
+  const calibrating = calibration.active;
+  // A Stop (an unmount, a blur, the tab hidden) would cut the box's lease and end the calibration: none is sent while it runs.
+  // Set in render, so that it is in force before any cleanup of this render runs.
+  ptz.setCalibrating(calibrating);
   useEffect(() => {
+    if (calibrating) {
+      // While calibrating, a click of the picture (single or double) is the calibration's only: never a move, never a zoom.
+      centering.current = calibration.pick;
+      singleClick.current = true;
+      return;
+    }
     // Not while someone else has the camera: a click would only be refused again.
     centering.current = ptz.shown && ptz.offer?.center && !ptz.blocked ? ptz.centerAt : null;
     singleClick.current = ptz.clickToMove;
@@ -635,6 +705,10 @@ export function LiveTile({
   useEffect(() => {
     zoomStore.reset();
   }, [zoomStore, staged, deviceId, stagedRecording, gridRecording]);
+  // The calibration measures on the whole picture, and its clicks and mark are points of it: it holds the view at 1x (no wheel, pinch or keys).
+  useEffect(() => {
+    zoomStore.lock(calibrating);
+  }, [zoomStore, calibrating]);
   const zoomedIn = useZoomedIn(zoomStore);
   const zoomed = useSyncExternalStore(zoomStore.subscribe, () => isZoomed(zoomStore.get()));
   /** The switch to main for a zoom was made (once per zoom): a later LQ is the viewer's. */
@@ -851,6 +925,99 @@ export function LiveTile({
   }, [pictureHold, holdSource, holdCanvasMade]);
   const checkSession = grid?.checkSession;
 
+  // The tile's sound (D6, D13): muted until its speaker is pressed, one tile at a time, nothing
+  // remembered across reloads but the volume. A muted tile opens no audio socket and fetches no
+  // audio. The grid in Playback, thumbnails and previews have no speaker.
+  const speaking = sound && url === undefined && !gridRecording;
+  const camera = useCameraAudio(deviceId, speaking);
+  /** Playback: the sound of the footage at the picture; undefined until a listing says. */
+  const heardHere = stagedRecording ? playback.view.audio : undefined;
+  // Ruling: a turn belongs to the tile in one mode, live or Playback: going from one to the other
+  // mutes it, as the picture changes from the camera to its recording.
+  const tileKey = useId();
+  const tileAudio = useTileAudio(
+    `${tileKey}:${stagedRecording ? 'recording' : 'live'}`,
+    // Playback before its first listing has no speaker yet (no `recorded` is live's).
+    stagedRecording && heardHere === undefined ? null : camera.audio,
+    stagedRecording ? (heardHere ?? null) : undefined,
+  );
+  const volume = useVolume();
+  const soundOn = tileAudio.sound === 'on';
+  // Push-to-talk (Task 19): while "Hold to talk" is held, the camera's own sound is ducked in this
+  // tab (its microphone would hear the voice back), and it comes back as it was at the release.
+  const permissions = usePermissions();
+  const canTalk = camera.audio?.talk?.supported === true && permissions.has('talk');
+  const [talking, setTalking] = useState(false);
+  const heardLive = soundOn && !talking;
+  const feedFailed = useRef(tileAudio.feedFailed);
+  useEffect(() => {
+    feedFailed.current = tileAudio.feedFailed;
+  }, [tileAudio.feedFailed]);
+  const reloadAudio = camera.reload;
+  // Live: the socket of the stream whose audio is on (not always the picture's stream).
+  const liveSound =
+    soundOn && !recording && camera.audio !== null && tileAudio.codec !== null
+      ? liveSoundOf(camera.audio, tileAudio.codec)
+      : null;
+  const liveSoundUrl =
+    liveSound === null || tileAudio.codec === null
+      ? null
+      : api.liveAudioUrl(deviceId, liveSound.role, tileAudio.codec);
+  const expectedCodec = liveSound?.expectedCodec ?? null;
+  const liveAudio = useMemo<LiveAudio | null>(
+    () =>
+      liveSoundUrl === null || expectedCodec === null
+        ? null
+        : {
+            url: liveSoundUrl,
+            expectedCodec,
+            onFailed: (failure) => {
+              feedFailed.current(failure);
+              // The stream said it carries no sound (4004): the box may now say the camera has no
+              // input, and then the speaker goes instead of saying the browser cannot play it.
+              if (failure === 'unsupported') reloadAudio();
+            },
+          },
+    [liveSoundUrl, expectedCodec, reloadAudio],
+  );
+  // Read when a player starts: a tile that comes back to live keeps its sound.
+  const liveAudioNow = useRef(liveAudio);
+  useEffect(() => {
+    liveAudioNow.current = liveAudio;
+  }, [liveAudio]);
+  /** The address a hand-over for the sound was asked on, until it shows or fails. */
+  const soundSwitch = useRef<string | null>(null);
+  // Playback: the run's sound, in the one format of D19; a change is a new recorded player.
+  const recordedSound =
+    stagedRecording && soundOn && heardHere && camera.audio
+      ? recordedFormatFor([{ audio: heardHere }], camera.audio.transcodeTarget)
+      : null;
+  const setRecordedSound = playback?.view.setSound;
+  const recordedAudio = recordedSound?.audio ?? null;
+  const recordedMime = recordedSound?.mime ?? null;
+  useEffect(() => {
+    setRecordedSound?.(
+      recordedAudio === null || recordedMime === null
+        ? null
+        : {
+            audio: recordedAudio,
+            mime: recordedMime,
+            onFailed: (failure) => {
+              feedFailed.current(failure);
+            },
+          },
+    );
+  }, [setRecordedSound, recordedAudio, recordedMime]);
+  const speaker = (size: 'tile' | 'bar') => (
+    <SpeakerButton
+      sound={tileAudio.sound}
+      reason={tileAudio.reason}
+      onToggle={tileAudio.toggle}
+      size={size}
+      volume={{ value: volume, onChange: setVolume }}
+    />
+  );
+
   // A camera started on main shows its sub stream first, decoded to the live moment at once,
   // and main takes over from it (livePlayer.ts, `leadIn`): a long group of pictures on main
   // then delays main, not the picture. Read only when a player starts, like the rest below.
@@ -881,6 +1048,7 @@ export function LiveTile({
       mediaSource: mediaSourceClass(),
       codec: known.current.codec,
       leadIn: known.current.leadIn,
+      audio: liveAudioNow.current ?? undefined,
       createSocket,
       checkSession,
       waitForStreamMs: offline ? OFFLINE_RETRY_MS : undefined,
@@ -918,8 +1086,18 @@ export function LiveTile({
       onShowing: (at) => {
         setShowing(at);
         setNote(null);
+        soundSwitch.current = null;
       },
       onSwitchFailed: (at, reason, detail) => {
+        // A switch of stream is not asked while one for the sound is under way: this is its failure.
+        if (soundSwitch.current !== null) {
+          // Slow is no failure: the hand-over goes on, and the picture on screen meanwhile.
+          if (reason === 'slow') return;
+          // The new pair with the sound did not take over: the picture plays on as it was, muted.
+          soundSwitch.current = null;
+          feedFailed.current('socket');
+          return;
+        }
         setNote({ url: at, reason, detail });
       },
     });
@@ -934,6 +1112,31 @@ export function LiveTile({
       setShown((last) => (last !== null && isFinal(last.state) ? last : null));
     };
   }, [plays, offline, createSocket, checkSession, tally, restart]);
+
+  // The sound on or off: a new pair of the stream on screen, handed over to as a quality change
+  // is (D6), so the picture never blanks. Before the switch of stream below, so that a tile that
+  // now shows another camera has let go of the sound (it is muted at once) before the new
+  // camera's stream is made: that one opens no audio socket.
+  const appliedAudio = useRef(liveAudio);
+  useEffect(() => {
+    if (appliedAudio.current === liveAudio) return;
+    appliedAudio.current = liveAudio;
+    const player = playerRef.current;
+    // No player: the next one starts with the sound as it is then.
+    if (!player) return;
+    soundSwitch.current = soundSwitchAfter(
+      player.setAudio(liveAudio),
+      soundSwitch.current,
+      liveAudio?.url ?? 'off',
+    );
+  }, [liveAudio]);
+  // The elements: the one in front plays the sound while it is on, at the volume of this browser;
+  // every other one is muted. Muting is at once, without waiting for the hand-over.
+  useEffect(() => {
+    hear(first.current, heardLive && !recording && front === 0, volume);
+    hear(second.current, heardLive && !recording && front === 1, volume);
+    hear(recordedVideo?.current ?? null, soundOn && stagedRecording, volume);
+  }, [soundOn, heardLive, recording, stagedRecording, front, volume, recordedVideo]);
 
   // Another stream: a hand-over in the player that runs, not a new player.
   const codecOf = (role: StreamRole | null) =>
@@ -1200,7 +1403,7 @@ export function LiveTile({
       {/*
         Two videos, one in front: the next connection gets its picture ready in the one behind
         (see livePlayer.ts). Muted and inline, so that browsers let them start by themselves;
-        there is no audio in this version.
+        the one in front is unmuted while the tile's sound is on (the speaker, an effect above).
       */}
       <div
         ref={pictureRef}
@@ -1208,7 +1411,7 @@ export function LiveTile({
         // The large picture is a region of its own: it takes the zoom (wheel, touch, keys).
         data-zoomable={staged || zoomable ? '' : undefined}
         // PTZ click to move: the pointer says that a click moves the camera.
-        style={ptz.clickToMove ? { cursor: 'crosshair' } : undefined}
+        style={ptz.clickToMove || calibration.picking ? { cursor: 'crosshair' } : undefined}
         data-click-to-move={ptz.clickToMove ? '' : undefined}
         // A pan takes the pointer from the button, which then never sees it lift: the press ends here.
         onPointerUp={endPress}
@@ -1268,6 +1471,9 @@ export function LiveTile({
               data-held={stage.pause?.at != null ? '' : undefined}
               aria-hidden="true"
             />
+          )}
+          {calibrating && calibration.mark !== null && (
+            <PtzCalibrationMark at={calibration.mark} place={(point) => zoomStore.boxAt(point)} />
           )}
         </div>
         {onOpen && !staged && (
@@ -1329,7 +1535,14 @@ export function LiveTile({
           LQ
         </span>
       )}
-      {staged && !recording && <PtzLayer control={ptz} />}
+      {/* While calibrating, its guide takes the place of the PTZ controls and the presets: nothing else moves the camera. */}
+      {staged &&
+        !recording &&
+        (calibrating ? (
+          <PtzCalibrationPanel calibration={calibration} />
+        ) : (
+          <PtzLayer control={ptz} />
+        ))}
       <figcaption
         className={staged ? `${styles.tileCaption} ${styles.stageCaption}` : styles.tileCaption}
         // Faded, never removed: the text stays in the page for a screen reader (liveview.labels).
@@ -1394,6 +1607,24 @@ export function LiveTile({
             stagedRecording ? undefined : () => playerRef.current?.liveLatencySeconds() ?? null
           }
           segment={stagedRecording ? () => playback.view.lastFetch?.() ?? null : undefined}
+          sound={() =>
+            stagedRecording
+              ? recordedSoundReading(
+                  camera.audio,
+                  tileAudio.sound,
+                  tileAudio.reason,
+                  recordedSound?.audio ?? null,
+                  heardHere,
+                  playback.view.soundFiles?.() ?? null,
+                )
+              : liveSoundReading(
+                  camera.audio,
+                  tileAudio.sound,
+                  tileAudio.reason,
+                  tileAudio.codec,
+                  playerRef.current?.soundReading() ?? null,
+                )
+          }
           onClose={() => {
             setStatsOn(false);
           }}
@@ -1415,6 +1646,7 @@ export function LiveTile({
           zoom={zoomStore}
           onQuality={playback.onQuality}
           announce={grid?.announce}
+          speaker={speaking ? speaker('bar') : undefined}
         />
       )}
       {stage && !recording && (
@@ -1422,21 +1654,24 @@ export function LiveTile({
           name={name}
           figure={figure}
           fullscreen={fullscreen}
-          frontVideo={() =>
-            [first.current, second.current].find((video) => video?.hasAttribute('data-front')) ??
-            null
-          }
+          frontVideo={frontVideo}
           picture={state === 'playing'}
           hold={holdCanvas}
           zoom={zoomStore}
           pause={stage.pause}
           quality={stage.quality}
           ptz={
-            ptz.offer === null
+            ptz.offer === null || calibrating
               ? undefined
               : { shown: ptz.shown, onChange: ptz.setShown, lens: ptz.offer.zoom, control: ptz }
           }
           announce={grid?.announce}
+          speaker={speaking ? speaker('bar') : undefined}
+          talk={
+            speaking && canTalk ? (
+              <TalkButton deviceId={deviceId} announce={grid?.announce} onTalking={setTalking} />
+            ) : undefined
+          }
           // A step back from live is a seek into Playback, as a moment picked on the scroller is.
           seekBack={
             stage.playback
@@ -1473,6 +1708,13 @@ export function LiveTile({
           value={stream}
           onChange={onStreamChange}
         />
+      )}
+      {speaking && !staged && tileAudio.sound !== 'none' && (
+        // The speaker in the tile's corner, over the button that opens the tile; the one-camera
+        // view has it in its bar instead (D13).
+        <span className={audioStyles.tileSpeaker} data-on={soundOn ? '' : undefined}>
+          {speaker('tile')}
+        </span>
       )}
     </figure>
   );

@@ -176,16 +176,33 @@ public static class FootageSearchApi
             return Problems.Invalid(new FieldError("at", "at must be a whole number of Unix milliseconds."));
         }
 
-        ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
-        using IDisposable? place = SessionMiddleware.SessionToken(context) is { } token ? limit.TryEnter(token) : null;
+        using IDisposable? place = EnterStill(context, limit, measurements, loggers);
         if (place is null)
         {
-            measurements.Refused("too_many");
-            ControlLog.StillsBusy(logger, StillRelayLimit.PerSession);
             return Busy(context);
         }
 
-        StillResult result = await stills.GetAsync(context.SignedInUser()?.Name ?? "-", id, stream, atMs, context.RequestAborted).ConfigureAwait(false);
+        StillResult result = await stills.GetAsync(context.SignedInUser()?.Name ?? "-", id, stream, atMs, StillWidths.Default, context.RequestAborted).ConfigureAwait(false);
+        return await AnswerStillAsync(context, result, "private, max-age=3600").ConfigureAwait(false);
+    }
+
+    /// <summary>A place among the stills a session may have in the making at once (<see cref="StillRelayLimit.PerSession"/>); null when it has them all, counted and logged.</summary>
+    internal static IDisposable? EnterStill(HttpContext context, StillRelayLimit limit, StillMeasurements measurements, ILoggerFactory loggers)
+    {
+        IDisposable? place = SessionMiddleware.SessionToken(context) is { } token ? limit.TryEnter(token) : null;
+        if (place is null)
+        {
+            measurements.Refused("too_many");
+            ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
+            ControlLog.StillsBusy(logger, StillRelayLimit.PerSession);
+        }
+
+        return place;
+    }
+
+    /// <summary>A still's result as the answer: the JPEG with its keyframe's time and <paramref name="cacheControl"/>, or the problem it came to.</summary>
+    internal static async Task<IResult> AnswerStillAsync(HttpContext context, StillResult result, string cacheControl)
+    {
         switch (result)
         {
             case StillResult.Picture picture:
@@ -193,7 +210,7 @@ public static class FootageSearchApi
                 response.StatusCode = StatusCodes.Status200OK;
                 response.ContentType = "image/jpeg";
                 response.ContentLength = picture.Jpeg.Length;
-                response.Headers.CacheControl = "private, max-age=3600";
+                response.Headers.CacheControl = cacheControl;
                 response.Headers[StillService.AtHeader] = picture.KeyframeMs.ToString(CultureInfo.InvariantCulture);
                 await response.Body.WriteAsync(picture.Jpeg, context.RequestAborted).ConfigureAwait(false);
                 return Results.Empty;
@@ -212,7 +229,7 @@ public static class FootageSearchApi
         }
     }
 
-    private static IResult Busy(HttpContext context)
+    internal static IResult Busy(HttpContext context)
     {
         context.Response.Headers.RetryAfter = "1";
         return Problems.Of(StatusCodes.Status429TooManyRequests, Problems.TooManyRecordings, "Too many pictures are being made at once", "Wait for one to finish, then ask again.");

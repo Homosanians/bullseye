@@ -55,6 +55,30 @@ internal sealed class LogsHarness : IDisposable
     public static BoxEvent Event(string id, DateTimeOffset start, DateTimeOffset? end = null, string? camera = null, string kind = SystemEventKinds.CameraOffline, string source = EventSources.System) =>
         new(id, source, kind, camera, EventSeverity.Warning, start, end, "A message.", new Dictionary<string, string> { ["key"] = "camera" });
 
+    /// <summary>Every row of <paramref name="table"/>, keyed by its first column, with each column as the database holds it.</summary>
+    public Dictionary<string, string> Rows(string table)
+    {
+        using Microsoft.Data.Sqlite.SqliteConnection connection = Database.Connect();
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT * FROM {table};";
+        using Microsoft.Data.Sqlite.SqliteDataReader reader = command.ExecuteReader();
+        var rows = new Dictionary<string, string>(StringComparer.Ordinal);
+        while (reader.Read())
+        {
+            var values = new object[reader.FieldCount];
+            reader.GetValues(values);
+            rows[(string)values[0]] = string.Join("|", values.Select(value => value switch
+            {
+                DBNull => "null",
+                byte[] bytes => Convert.ToHexString(bytes),
+                IFormattable formattable => formattable.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
+                _ => value.ToString(),
+            }));
+        }
+
+        return rows;
+    }
+
     public void Dispose()
     {
         Bus.Dispose();

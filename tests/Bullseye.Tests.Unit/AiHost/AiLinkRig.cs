@@ -91,22 +91,45 @@ internal sealed class AiLinkRig : IAsyncDisposable
     }
 
     /// <summary>The link of a remote AI box: a loopback TCP port with mutual TLS, the client presenting the shared identity.</summary>
-    public static async Task<AiLinkRig> StartTcpAsync()
+    /// <param name="prepareKeys">Runs on the key directory before the host starts: a test puts files of its own there.</param>
+    /// <param name="configure">Changes to the AI host's builder (<see cref="AiComposition.Build"/>'s seam).</param>
+    public static async Task<AiLinkRig> StartTcpAsync(Action<string>? prepareKeys = null, Action<WebApplicationBuilder>? configure = null)
     {
         string root = NewRoot();
         var options = Options(root) with { TcpListen = new IPEndPoint(IPAddress.Loopback, 0) };
-        WebApplication app = AiComposition.Build(options, console: TextWriter.Null);
+        Directory.CreateDirectory(options.Keys);
+        prepareKeys?.Invoke(options.Keys);
+        WebApplication app = AiComposition.Build(options, configure, console: TextWriter.Null);
         await app.StartAsync().ConfigureAwait(false);
 
         string address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
         string identityFile = Path.Combine(options.Keys, SharedIdentity.FileName);
         X509Certificate2 identity = SharedIdentity.LoadOrCreate(identityFile, TimeProvider.System);
+
+        // The AI host's own certificate, pinned by its public part as the control host pins it (D21).
+        X509Certificate2 pin = AiIdentity.LoadPin(options.Keys) ?? throw new InvalidOperationException("The AI host wrote no certificate to pin.");
         var handler = new SocketsHttpHandler();
         handler.SslOptions.ClientCertificates = [identity];
-        handler.SslOptions.RemoteCertificateValidationCallback = (_, presented, _, _) => SharedIdentity.IsSame(identity, presented);
+        AiLinkRig? made = null;
+        handler.SslOptions.RemoteCertificateValidationCallback = (_, presented, _, _) =>
+        {
+            if (made is not null && presented is not null)
+            {
+                made.PresentedCertificate = X509CertificateLoader.LoadCertificate(presented.GetRawCertData());
+            }
+
+            return SharedIdentity.IsSame(pin, presented);
+        };
         GrpcChannel channel = GrpcChannel.ForAddress(address, new GrpcChannelOptions { HttpHandler = handler, DisposeHttpClient = true });
-        return new AiLinkRig(root, app, channel, SharedIdentity.ControlToken(identityFile, TimeProvider.System), identity);
+        made = new AiLinkRig(root, app, channel, SharedIdentity.ControlToken(identityFile, TimeProvider.System), identity) { Pin = pin };
+        return made;
     }
+
+    /// <summary>The AI host's certificate as the client pins it (TCP only).</summary>
+    public X509Certificate2? Pin { get; private init; }
+
+    /// <summary>The certificate the server presented in the last handshake (TCP only).</summary>
+    public X509Certificate2? PresentedCertificate { get; private set; }
 
     public AiHostControl.AiHostControlClient Client() => new(_channel);
 
@@ -140,6 +163,8 @@ internal sealed class AiLinkRig : IAsyncDisposable
     {
         _channel.Dispose();
         _clientCertificate?.Dispose();
+        Pin?.Dispose();
+        PresentedCertificate?.Dispose();
         await App.StopAsync().ConfigureAwait(false);
         await App.DisposeAsync().ConfigureAwait(false);
         try

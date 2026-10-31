@@ -16,6 +16,8 @@ public class SettingsCodecTests
         [SettingPaths.Mode] = "\"never\"",
         [SettingPaths.Streams] = "\"main\"",
         [SettingPaths.Audio] = "true",
+        [SettingPaths.AutoAac] = "true",
+        [SettingPaths.AudioRetentionDays] = "7",
         [SettingPaths.SegmentLength] = "30",
         [SettingPaths.PreRoll] = "5.5",
         [SettingPaths.PostRoll] = "10",
@@ -59,6 +61,8 @@ public class SettingsCodecTests
         [SettingPaths.PtzInvertTilt] = "true",
         [SettingPaths.PtzPad] = "\"buttons\"",
         [SettingPaths.PtzMoveMode] = "\"fov\"",
+        [SettingPaths.PtzViewPanShare] = "0.31",
+        [SettingPaths.PtzViewTiltShare] = "0.18",
         [SettingPaths.PtzButtonSpeed] = "0.8",
         [SettingPaths.Timestamps] = "\"arrival\"",
         [SettingPaths.OfflineAfter] = "120",
@@ -70,9 +74,19 @@ public class SettingsCodecTests
         [SettingPaths.TimeZone] = "\"Europe/Berlin\"",
         [SettingPaths.TimeClockFormat] = "\"12h\"",
         [SettingPaths.TimeDateFormat] = "\"mdy\"",
+        [SettingPaths.DetectionEnabled] = "true",
+        [SettingPaths.MotionSource] = "\"both\"",
+        [SettingPaths.MotionSensitivity] = "70",
+        [SettingPaths.DetectionRateFps] = "3",
+        [SettingPaths.DetectionLabels] = """["person","animal"]""",
+        [SettingPaths.DetectionMinScore] = "0.6",
+        [SettingPaths.DetectionMinBoxHeight] = "4.5",
+        [SettingPaths.PtzAwayAlerts] = "true",
+        [SettingPaths.HardwareDecode] = "\"vaapi\"",
+        [SettingPaths.DetectionModel] = "\"dfine-n\"",
     };
 
-    private static readonly string[] OptionalPaths = [SettingPaths.RetentionEventDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];
+    private static readonly string[] OptionalPaths = [SettingPaths.AudioRetentionDays, SettingPaths.RetentionEventDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];
 
     public static TheoryData<string, SettingLayer> EverySettingAtEveryLevelItIsAllowedAt()
     {
@@ -350,6 +364,18 @@ public class SettingsCodecTests
 
         Assert.Equal(["recording.audio", "retention.totl_days"], problems.Select(problem => problem.Path).Order());
         Assert.Equal(new SettingsLayer { RetentionTotalDays = 14 }, layer);
+    }
+
+    [Fact]
+    public void A_stored_generic_move_mode_is_read_as_no_value_and_a_change_to_it_is_a_problem()
+    {
+        (SettingsLayer stored, List<SettingProblem> storedProblems) = Parse("""{ "ptz.move_mode": "generic", "retention.total_days": 14 }""");
+        (SettingsLayer changed, List<SettingProblem> changeProblems) = Apply("""{ "ptz.move_mode": "generic" }""");
+
+        Assert.Empty(storedProblems);
+        Assert.Equal(new SettingsLayer { RetentionTotalDays = 14 }, stored);
+        Assert.Equal("ptz.move_mode", Assert.Single(changeProblems).Path);
+        Assert.Null(changed.PtzMoveMode);
     }
 
     [Fact]

@@ -7,18 +7,22 @@ using System.Text.Json.Serialization;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Host.Adoption;
+using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Audio;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Cases;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Network;
 using Bullseye.Control.Host.Notifications;
+using Bullseye.Control.Host.Objects;
 using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Host.Search;
 using Bullseye.Control.Host.Sharing;
 using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.Talk;
 using Bullseye.Control.Host.Time;
 using Bullseye.Control.Onvif;
 using Bullseye.Diagnostics;
@@ -294,6 +298,30 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddSingleton(services => new StreamTuneLimit(services.GetRequiredService<TimeProvider>()));
 
+        // A camera's audio over ONVIF (Phase 1e, Task 9): read at adoption and at each refresh, and the audio encoder of each stream.
+        builder.Services.AddSingleton(services => new AudioFactsReader(
+            services.GetRequiredService<OnvifConnector>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services => new AutoAac(
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<AudioFactsReader>(),
+            services.GetRequiredService<MediaLink>(),
+            services.GetRequiredService<IAuditLog>(),
+            services.GetRequiredService<ILoggerFactory>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<TalkCheck>()));
+
+        // Talk (Phase 1e, Task 16): the check at adoption, by the backchannel probe and the built-in talk profiles.
+        builder.Services.AddSingleton(_ => TalkProfiles.Builtin());
+        builder.Services.AddSingleton(services => new TalkCheck(
+            services.GetRequiredService<IMediaCore>().ProbeBackchannelAsync,
+            services.GetRequiredService<OnvifConnector>(),
+            services.GetRequiredService<TalkProfiles>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+
         // PTZ (Task 65): leases, one open session per camera driven, moves held to ten a second, the self-test and the presets.
         builder.Services.AddSingleton(new PtzOptions());
         builder.Services.AddSingleton<PtzStopAlerts>();
@@ -339,6 +367,51 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new PtzSessions(services.GetRequiredService<PtzConnect>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<PtzOptions>()));
         builder.Services.AddSingleton(services => new PtzReadGate(services.GetRequiredService<TimeProvider>(), services.GetRequiredService<PtzOptions>()));
         builder.Services.AddSingleton(services => new PtzStore(services.GetRequiredService<ControlDatabase>()));
+        // 1d D9: each camera's zones.
+        builder.Services.AddSingleton(services => new ZoneStore(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+
+        // 1d Task 12b: the AI host, local on its socket or remote over mutual TLS, dialled only while a camera uses the
+        // detector; the marker that has the supervisor run a local one; the pusher that keeps it at the configuration (a test swaps in its fake).
+        builder.Services.AddSingleton(services => new AnalysisSupervisorMarker(
+            options.AiAddress is null ? options.AiMarker : null,
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AiCategory)));
+        builder.Services.AddSingleton<IAiHost>(services => new AiHostClient(
+            options,
+            services.GetRequiredService<AnalysisSupervisorMarker>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>(),
+            services.GetRequiredService<Meter>()));
+        // 1d Task 13: the results of the pusher's one watch become events, objects, links and best frames; the best frames are swept.
+        builder.Services.AddSingleton(services => new AnalysisResultsIngest(
+            services.GetRequiredService<ObjectStore>(),
+            services.GetRequiredService<OpenEvents>(),
+            services.GetRequiredService<BestFrameStore>(),
+            services.GetRequiredService<IAiHost>(),
+            services.GetRequiredService<ControlDatabase>().SiteId(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddHostedService(services => new BestFrameSweep(
+            services.GetRequiredService<ObjectStore>(),
+            services.GetRequiredService<BestFrameStore>(),
+            services.GetRequiredService<IMediaCore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services => new AnalysisConfigurationPusher(
+            services.GetRequiredService<IAiHost>(),
+            services.GetRequiredService<AnalysisResultsIngest>(),
+            services.GetRequiredService<AnalysisSupervisorMarker>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<ZoneStore>(),
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<PtzStore>(),
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AiCategory)));
+        builder.Services.AddHostedService(services => services.GetRequiredService<AnalysisConfigurationPusher>());
+        builder.Services.AddSingleton(_ => new BoxMemory(BoxMemory.Read));
         builder.Services.AddSingleton<IPtzPresetUsers>(services => new HomePresetUsers(services.GetRequiredService<SettingsStore>()));
         builder.Services.AddSingleton<IPtzQuirkProfiles, NoPtzQuirkProfiles>();
         builder.Services.AddSingleton<PtzService>();
@@ -374,7 +447,9 @@ public static class ControlApp
             Path.Combine(options.DataDirectory, LogDatabase.FileName),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
-        builder.Services.AddSingleton(services => new EventStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
+        // 1d Task 13: the one owner of <data>/objects/, whose files the purge deletes after it commits.
+        builder.Services.AddSingleton(services => new BestFrameStore(options.DataDirectory, services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services => new EventStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<BestFrameStore>()));
         builder.Services.AddSingleton(services => new AuditStore(services.GetRequiredService<LogDatabase>()));
         builder.Services.AddSingleton(services => new SeenKindStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
 
@@ -394,11 +469,27 @@ public static class ControlApp
             services.GetRequiredService<IEventBus>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
+
+        // Task 14: an object and a review item for each Profile M event that names an object class. Started with the logs' services.
+        builder.Services.AddSingleton(services => new ObjectStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new ProfileMObjects(
+            services.GetRequiredService<ObjectStore>(),
+            services.GetRequiredService<EventStore>(),
+            services.GetRequiredService<IEventBus>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
+        builder.Services.AddSingleton(services => new OutageRecorder(
+            services.GetRequiredService<MediaLink>(),
+            services.GetRequiredService<EventStore>(),
+            services.GetRequiredService<OpenEvents>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddSingleton(services => new SystemEventWatch(
             services.GetRequiredService<MediaLink>(),
             services.GetRequiredService<CameraStore>(),
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<OpenEvents>(),
+            services.GetRequiredService<OutageRecorder>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
         // Camera events by PullPoint (Task 35). Events are dated by the offsets the camera clock watch (Task 34) measures; a camera whose offset is
@@ -508,10 +599,13 @@ public static class ControlApp
             .ConfigurePrimaryHttpMessageHandler(WebPushSender.CreateHandler)
             .RemoveAllLoggers();
         builder.Services.AddSingleton(new PushHosts(PushEndpoints.ExtraHostsFromEnvironment()));
+        builder.Services.AddSingleton(services => new PushContact(() => WebPushSender.ContactOf(
+            services.GetRequiredService<AccountStore>().ListUsers().FirstOrDefault(user => user.Role == Bullseye.Control.Domain.Access.Role.Admin && !string.IsNullOrEmpty(user.Email))?.Email,
+            services.GetRequiredService<MailServerStore>().Read()?.FromAddress)));
         builder.Services.AddSingleton<IPushSender>(services => new WebPushSender(
             services.GetRequiredService<IHttpClientFactory>(),
             services.GetRequiredService<VapidSigner>(),
-            () => services.GetRequiredService<AccountStore>().ListUsers().FirstOrDefault(user => user.Role == Bullseye.Control.Domain.Access.Role.Admin && !string.IsNullOrEmpty(user.Email))?.Email,
+            () => services.GetRequiredService<PushContact>().Current,
             services.GetRequiredService<PushHosts>().Extra,
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
@@ -564,7 +658,7 @@ public static class ControlApp
                 {
                     operation.RequestBody = new Microsoft.OpenApi.OpenApiRequestBody
                     {
-                        Required = true,
+                        Required = body.Required,
                         Content = new Dictionary<string, Microsoft.OpenApi.OpenApiMediaType>
                         {
                             ["application/json"] = new() { Schema = await context.GetOrCreateSchemaAsync(body.Type, null, cancellation).ConfigureAwait(false) },
@@ -687,10 +781,14 @@ public static class ControlApp
         DiscoveryApi.Map(api);
         AdoptionApi.Map(api);
         StreamTuneApi.Map(api);
+        AudioEncoderApi.Map(api);
         PtzApi.Map(api);
         SettingsApi.Map(api);
         VideoApi.Map(api);
+        Talk.TalkApi.Map(api);
         FootageSearchApi.Map(api);
+        ZonesApi.Map(api);
+        IntelligenceApi.Map(api);
         StreamStatsApi.Map(api);
         EventsApi.Map(api);
         CameraEventsApi.Map(api);
@@ -702,6 +800,7 @@ public static class ControlApp
         NetworkApi.Map(api);
         SearchApi.Map(api);
         CasesApi.Map(api);
+        ObjectsApi.Map(api);
         SharedApi.Map(api);
         ClipApi.Map(api);
         TimeApi.Map(api);
@@ -742,6 +841,9 @@ public static class ControlApp
             // Built now, not at the first request: it hashes once and checks Unicode normalisation.
             AccountStore accounts = app.Services.GetRequiredService<AccountStore>();
             app.Services.GetRequiredService<SignInService>();
+
+            // Phase 1e: existing Full and editor sets gain Talk, once, each with an audit note (queued until the writer starts).
+            TalkAudit.GrantToExistingUsers(accounts, app.Services.GetRequiredService<IAuditLog>());
             MakeFirstAdmin(logger, accounts, options);
             DescribeListeners(logger, app, options);
         }

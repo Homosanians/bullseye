@@ -57,6 +57,12 @@ const percent = (value: SettingData) =>
     ? null
     : 'Must be a number between 1 and 100 percent.';
 
+/** A share of a PTZ range, 0.01 to 1 (`ptz.view_pan_share`, `ptz.view_tilt_share`). */
+const share = (value: SettingData) =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0.01 && value <= 1
+    ? null
+    : 'Must be a number between 0.01 and 1.';
+
 const oneOf = (allowed: readonly string[]) => (value: SettingData) =>
   typeof value === 'string' && allowed.includes(value) ? null : 'Not one of the allowed values.';
 
@@ -121,6 +127,25 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     check: onOff,
   },
   {
+    path: 'recording.audio_retention_days',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['recording.audio_retention_days'] ?? null,
+    optional: true,
+    unit: 'days',
+    description:
+      "Removes the sound from older footage and keeps its picture: past this many days a segment's audio is overwritten in place. At most the video's retention; unset means the video's retention.",
+    check: days,
+  },
+  {
+    path: 'audio.auto_aac',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['audio.auto_aac'] ?? null,
+    unit: 'on/off',
+    description:
+      'Switch a stream whose audio is on to AAC when the camera offers it, at adoption and at each refresh of its audio. It never turns audio on.',
+    check: onOff,
+  },
+  {
     path: 'recording.segment_length',
     levels: GLOBAL,
     fallback: SETTING_DEFAULTS['recording.segment_length'] ?? null,
@@ -167,7 +192,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     unit: 'seconds',
     description:
       "The longest a camera event stays open; the camera's own end time is used when it comes earlier.",
-    check: seconds(60, 7200),
+    check: seconds(5, 7200),
   },
   {
     path: 'retention.total_days',
@@ -505,8 +530,28 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['ptz.move_mode'] ?? null,
     unit: 'mode',
     description:
-      'Set per camera only, since it depends on the camera. How a click on the picture moves the camera: auto (the best the camera has), generic (a short velocity move), fov (a move by a share of the view) or absolute (to a computed position). The buttons do not use it: they move the camera from the press to the release. The foundation of autotracking.',
-    check: oneOf(['auto', 'generic', 'fov', 'absolute']),
+      'Set per camera only, since it depends on the camera. How a click on the picture moves the camera: auto (the best the camera has; absolute once both view shares are measured by the calibration), fov (a move by a share of the view) or absolute (to a computed position). A camera with only continuous moves has no click to move; its pad still works. The buttons do not use it: they move the camera from the press to the release. The foundation of autotracking.',
+    check: oneOf(['auto', 'fov', 'absolute']),
+  },
+  {
+    path: 'ptz.view_pan_share',
+    levels: CAMERA,
+    fallback: SETTING_DEFAULTS['ptz.view_pan_share'] ?? null,
+    unit: 'share',
+    description:
+      'Set per camera only, by the click-to-move calibration. The share of the absolute pan range the widest picture spans, 0.01 to 1; unset is the built-in 0.25. The absolute move mode uses it, and auto uses the absolute move once both shares are measured.',
+    optional: true,
+    check: share,
+  },
+  {
+    path: 'ptz.view_tilt_share',
+    levels: CAMERA,
+    fallback: SETTING_DEFAULTS['ptz.view_tilt_share'] ?? null,
+    unit: 'share',
+    description:
+      'Set per camera only, by the click-to-move calibration. The share of the absolute tilt range the widest picture spans, 0.01 to 1; unset is the built-in 0.15. The absolute move mode uses it, and auto uses the absolute move once both shares are measured.',
+    optional: true,
+    check: share,
   },
   {
     path: 'cameras.timestamps',

@@ -465,6 +465,41 @@ public sealed class MediaCoreApplyTests : IDisposable
     }
 
     [Fact]
+    public void A_stream_is_read_from_the_wire_with_its_record_audio_flag_and_without_one_it_is_off()
+    {
+        var stream = new Bullseye.Contracts.Media.StreamSettings { Role = Bullseye.Contracts.Media.StreamRole.Main, Address = "rtsp://192.0.2.1/a" };
+        Assert.False(WireMapping.Streams([stream], out _)![0].RecordAudio);
+
+        stream.RecordAudio = true;
+        Assert.True(WireMapping.Streams([stream], out _)![0].RecordAudio);
+    }
+
+    [Fact]
+    public async Task Recording_audio_switched_reaches_the_recorder_without_a_new_session_both_ways()
+    {
+        await using MediaCore core = StartedCore(Camera("gate", withSub: true));
+        StreamPipeline main = Pipeline(core, "gate");
+        Assert.False(main.Recorder.RecordAudio);
+
+        CoreCamera on = new("gate", null, null, [Stream("gate", StreamRole.Main, "main") with { RecordAudio = true }, Stream("gate", StreamRole.Sub, "sub")], CoreConfiguration.DefaultRetention);
+        ApplyResult switchedOn = await core.ApplyAsync(Config(2, on));
+
+        // D3: read by the recorder when its next segment opens; nothing restarts.
+        Assert.Equal(new ApplyResult(0, 0, 0) { Adjusted = 1 }, Counts(switchedOn));
+        Assert.True(main.Recorder.RecordAudio);
+        Assert.False(Pipeline(core, "gate", StreamRole.Sub).Recorder.RecordAudio);
+        Assert.Same(main, Pipeline(core, "gate"));
+        Assert.Equal(2, _cameras.Total);
+
+        ApplyResult switchedOff = await core.ApplyAsync(Config(3, Camera("gate", withSub: true)));
+
+        Assert.Equal(new ApplyResult(0, 0, 0) { Adjusted = 1 }, Counts(switchedOff));
+        Assert.False(main.Recorder.RecordAudio);
+        Assert.Same(main, Pipeline(core, "gate"));
+        Assert.Equal(2, _cameras.Total);
+    }
+
+    [Fact]
     public async Task A_changed_silence_timeout_reaches_the_running_session_without_a_new_one()
     {
         await using MediaCore core = StartedCore(Camera("gate", withSub: true));

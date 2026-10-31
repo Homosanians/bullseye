@@ -48,6 +48,15 @@ using Bullseye.Tools.CameraSim.Onvif;
 //                              A Basic Notification is posted to the address the subscriber named, whatever host that is: bind the
 //                              simulator to this machine only (the default) unless the network is trusted.
 //                              That address can be the simulator's own /camerasim/* control paths; redirects from it are not followed.
+//   CAMERASIM_ONVIF_TALK_PORT  the port of the talk camera (cam1 with a speaker and an ONVIF backchannel), default 8465. Its stream
+//                              addresses name the backchannel responder. GET /camerasim/talk/heard on its port says what its speaker
+//                              was sent (packets, samples, the 1 kHz power of the last second); POST /camerasim/talk/reset forgets it.
+//   CAMERASIM_ONVIF_DAHUA_TALK_PORT the port of the Dahua-shaped talk camera, default 8466: plain HTTP, cam1's streams, one audio
+//                              output, and the maker's HTTP audio API on the same port (GET /cgi-bin/devAudioOutput.cgi?action=getCollect,
+//                              POST /cgi-bin/audio.cgi?action=postAudio with G.711 A-law), both behind HTTP digest. The same /camerasim/talk paths.
+//   CAMERASIM_BACKCHANNEL_PORT the port the backchannel responder listens on, default 8467: it answers a DESCRIBE that asks for the
+//                              backchannel itself and passes any other session on to CAMERASIM_BACKCHANNEL_UPSTREAM (default 127.0.0.1:8554).
+//   CAMERASIM_ONVIF_BACKCHANNEL_PORT the port the talk camera's stream addresses name, default CAMERASIM_BACKCHANNEL_PORT.
 //   CAMERASIM_ONVIF_DISCOVERY  set to 1 to answer WS-Discovery probes on UDP 3702. Off by default.
 //                              When on, a probe is answered with one datagram per camera, sent to the
 //                              probe's source address and nowhere else. A source address can be
@@ -161,6 +170,27 @@ if (!responders.TryAdd(widePort, new OnvifResponder(SimulatedCamera.Wide, TimePr
     Console.Error.WriteLine($"CAMERASIM_ONVIF_WIDE_PORT {widePort} is one of the other cameras' ports.");
     return 2;
 }
+
+// The talk cameras (Phase 1e, Task 16): one with an ONVIF backchannel on the simulator's own RTSP responder (which passes every other
+// session on to the RTSP server), and a Dahua-shaped one with the maker's HTTP audio API on its own port.
+int talkPort = int.Parse(Setting("CAMERASIM_ONVIF_TALK_PORT", SimulatedCamera.TalkPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+int dahuaTalkPort = int.Parse(Setting("CAMERASIM_ONVIF_DAHUA_TALK_PORT", SimulatedCamera.DahuaTalkPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+int backchannelPort = int.Parse(Setting("CAMERASIM_BACKCHANNEL_PORT", SimulatedCamera.BackchannelPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+int backchannelNamed = int.Parse(Setting("CAMERASIM_ONVIF_BACKCHANNEL_PORT", backchannelPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+string[] upstream = Setting("CAMERASIM_BACKCHANNEL_UPSTREAM", "127.0.0.1:8554").Split(':', 2);
+var dahuaTalk = new HttpTalkResponder(SimulatedCamera.DahuaTalk);
+if (!responders.TryAdd(talkPort, new OnvifResponder(SimulatedCamera.Talk, TimeProvider.System) { RtspPort = backchannelNamed })
+    || !responders.TryAdd(dahuaTalkPort, new OnvifResponder(SimulatedCamera.DahuaTalk, TimeProvider.System) { RtspPort = rtspPort }))
+{
+    Console.Error.WriteLine($"CAMERASIM_ONVIF_TALK_PORT {talkPort} or CAMERASIM_ONVIF_DAHUA_TALK_PORT {dahuaTalkPort} is one of the other cameras' ports.");
+    return 2;
+}
+
+await using var backchannel = new BackchannelResponder(
+    SimulatedCamera.Talk.UserName,
+    SimulatedCamera.Talk.Password,
+    upstream[0],
+    int.Parse(upstream.Length > 1 ? upstream[1] : "8554", CultureInfo.InvariantCulture));
 
 using var certificates = new SimulatedCertificates(Setting("CAMERASIM_ONVIF_HTTPS_CERTIFICATE", "first") == "second" ? 1 : 0);
 
@@ -366,7 +396,38 @@ app.MapPost("/camerasim/https-certificate/{which}", (string which) =>
     return Results.Text(certificates.PresentedSha256);
 });
 
+// The talk cameras' HTTP audio API (the dahua-talk camera's own port only).
+app.MapMethods("/cgi-bin/{**rest}", ["GET", "POST"], async (HttpContext context, IHostApplicationLifetime lifetime) =>
+{
+    if (context.Connection.LocalPort != dahuaTalkPort)
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+
+    using var stopping = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
+    await dahuaTalk.HandleAsync(context, stopping.Token);
+});
+
+// What a talk camera's speaker was sent (on the camera's own port): packets, samples, and the 1 kHz power of the last second.
+app.MapGet("/camerasim/talk/heard", (HttpContext context) =>
+    context.Connection.LocalPort == talkPort ? Results.Json(backchannel.Speaker.Read())
+    : context.Connection.LocalPort == dahuaTalkPort ? Results.Json(dahuaTalk.Speaker.Read())
+    : Results.NotFound());
+
+// Makes a talk camera's speaker forget what it was sent.
+app.MapPost("/camerasim/talk/reset", (HttpContext context) =>
+{
+    SimulatedSpeaker? speaker = context.Connection.LocalPort == talkPort ? backchannel.Speaker
+        : context.Connection.LocalPort == dahuaTalkPort ? dahuaTalk.Speaker
+        : null;
+    speaker?.Reset();
+    return speaker is null ? Results.NotFound() : Results.NoContent();
+});
+
+backchannel.Start(bind, backchannelPort);
 Console.WriteLine($"CameraSim ONVIF on {bind}, stream addresses name RTSP port {rtspPort}, discovery {(discovery ? "on" : "off")}:");
+Console.WriteLine($"  the backchannel responder on {backchannelPort} (named as {backchannelNamed}), passing other sessions to {string.Join(':', upstream)}");
 Console.WriteLine($"  the HTTPS camera on {httpsPort} presents certificate {certificates.PresentedSha256}");
 foreach ((int port, OnvifResponder responder) in responders.OrderBy(pair => pair.Key))
 {

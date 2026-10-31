@@ -43,7 +43,7 @@ public sealed record PtzOffer(
 
 public sealed record PtzCapabilitiesView(bool HasPtz, bool Tested, PtzCapabilities Capabilities, PtzOffer Offer);
 
-/// <summary>What deleting a preset came to: done, or held back because something uses it.</summary>
+/// <summary>What deleting or rewriting a preset came to: done, or held back because something uses it.</summary>
 public sealed record PtzDeleteResult(PtzActionResult? Done, IReadOnlyList<PtzPresetUse> Uses);
 
 /// <summary>The part of a model's PTZ that is known without testing. Empty to begin with: profiles are added as test cameras show the need (spec rule 5).</summary>
@@ -90,6 +90,9 @@ public sealed partial class PtzService(
 
     /// <summary>The last move each camera was sent since its last stop, so that only the first send of a move and a turn are logged at Information.</summary>
     private readonly ConcurrentDictionary<string, (PtzVelocity Velocity, bool Held)> _lastMoveLogged = new(StringComparer.Ordinal);
+
+    /// <summary>The direction of the last held move each camera had sent on one axis since its last stop, so that only the first of a direction is logged at Information.</summary>
+    private readonly ConcurrentDictionary<string, (int Pan, int Tilt, bool PanKept)> _lastOneAxisLogged = new(StringComparer.Ordinal);
     private int _closed;
     private readonly ILogger _logger = loggers.CreateLogger(ControlLog.ApiCategory);
 
@@ -286,28 +289,32 @@ public sealed partial class PtzService(
     private static bool RemovalIsKnownNo(PtzCapabilities caps) =>
         caps.Tested ? !caps.CanRemovePreset : caps.Reasons.ContainsKey("canRemovePreset");
 
-    private static PtzCapabilitiesView View(CameraRecord camera, bool hasPtz, PtzCapabilities caps)
+    private PtzCapabilitiesView View(CameraRecord camera, bool hasPtz, PtzCapabilities caps)
     {
-        _ = camera;
         PtzNodeFacts node = caps.Node ?? new PtzNodeFacts();
-        bool move = hasPtz && caps.CanMove;
-        string? storage = caps.CanKeepPositions ? "position" : caps.CanSavePreset ? "camera" : null;
+        // The controls follow what the camera says it can do. The test's verdict on moving is shown in its results and never takes them away:
+        // a test can fail on a camera whose buttons work.
+        bool move = hasPtz;
+        // A camera's slot whenever it can save one; a position Bullseye keeps only as the fallback.
+        string? storage = caps.CanSavePreset ? "camera" : caps.CanKeepPositions ? "position" : null;
         string? home = caps.HomeWorks ? "camera" : caps.CanKeepPositions ? "stored" : null;
         var offer = new PtzOffer(
             Move: move && node.ContinuousPanTilt,
             Zoom: move && node.ContinuousZoom,
-            // Click to move needs a relative move, or a continuous one for its pulse (PTZ round 2).
-            Center: move && (node.RelativePanTilt || node.ContinuousPanTilt),
+            // Click to move needs a relative move or an absolute one (as PtzStepSpaces counts it). A camera with only continuous moves has none since the owner
+            // removed the generic mode (2026-10-29); its pad and taps stay.
+            Center: move && (node.RelativePanTilt || (node.Absolute && (caps.CanReportPosition || !caps.Tested))),
             Presets: hasPtz,
             SavePreset: hasPtz && storage is not null,
             SaveStorage: hasPtz ? storage : null,
             RemovePreset: hasPtz && !RemovalIsKnownNo(caps),
-            GoHome: hasPtz && home is not null,
+            // The Home button shows only where going home works: the camera's own home passed the test, or a home Bullseye keeps is set.
+            GoHome: hasPtz && (home == "camera" || (home == "stored" && store.Find(camera.Id, PtzKeys.Home) is { Position: not null })),
             SetHome: hasPtz && home is not null && !(home == "camera" && node.HomeFixed),
             HomeKind: hasPtz ? home : null,
             SelfTest: hasPtz,
-            // A tap is a relative step on a camera that has one and was not found to move (or has not been tested, or takes steps only), else a short continuous move.
-            Nudge: hasPtz && ((move && (node.ContinuousPanTilt || node.ContinuousZoom)) || (node.RelativePanTilt && (!caps.Tested || !node.ContinuousPanTilt))));
+            // A tap is a short continuous move, or a relative step on a camera that takes steps only (PtzNudge.Choose).
+            Nudge: hasPtz && (node.ContinuousPanTilt || node.ContinuousZoom || node.RelativePanTilt));
         return new PtzCapabilitiesView(hasPtz, caps.Tested, caps, offer);
     }
 
@@ -318,7 +325,6 @@ public sealed partial class PtzService(
         long begun = time.GetTimestamp();
         CameraRecord camera = Camera(cameraId);
         PtzCapabilities caps = Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested);
-        RequireCanMove(caps);
         PtzLease lease = await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
         IPtz ptz = await OpenAsync(camera, PtzOperation.Move, cancellationToken).ConfigureAwait(false);
         PtzNode node = ptz.Node;
@@ -332,12 +338,35 @@ public sealed partial class PtzService(
             throw PtzProblemException.Unsupported("This camera doesn't zoom on request", "It takes no continuous zoom.");
         }
 
+        // A camera that moves on one axis at a time is sent the person's main direction only (a tie is pan), before the axis corrections, which only swap and
+        // turn round and so keep the larger the larger.
+        (double askedPan, double askedTilt) = OneAxisIfNeeded(cameraId, caps, pan, tilt);
+
         // The one place the person's axis corrections are applied: every client, and every later plugin, asks for "up" and gets it.
-        (double sentPan, double sentTilt) = AxesOf(cameraId).Apply(pan, tilt);
+        (double sentPan, double sentTilt) = AxesOf(cameraId).Apply(askedPan, askedTilt);
         TimeSpan prepare = time.GetElapsedTime(begun);
         (bool sent, PtzSendTiming timing) = await ThroughActorAsync(WithActorAsync(cameraId, actor => actor.MoveTimedAsync(new PtzVelocity(sentPan, sentTilt, zoom), timeout, lease.Epoch, cancellationToken)), PtzOperation.Move).ConfigureAwait(false);
         ControlLog.PtzMoveTimed(_logger, cameraId, (long)prepare.TotalMilliseconds, (long)timing.Queue.TotalMilliseconds, (long)timing.Send.TotalMilliseconds, sent);
         return new PtzActionResult(true, false, sent ? "The camera was told to move. It stops by itself when the commands stop." : "A newer move took the place of this one.", Superseded: !sent, Timing: new PtzTiming(prepare, timing.Queue, timing.Send));
+    }
+
+    /// <summary>
+    /// A held move as the camera takes it: as asked, unless its test found it moves on one axis at a time (<see cref="PtzCapabilities.CanMoveDiagonally"/>), when
+    /// only the larger of pan and tilt is kept (<see cref="PtzGeometry.OneAxis"/>). Zoom is not touched.
+    /// </summary>
+    private (double Pan, double Tilt) OneAxisIfNeeded(string cameraId, PtzCapabilities caps, double pan, double tilt)
+    {
+        if (!caps.Tested || caps.CanMoveDiagonally || pan == 0 || tilt == 0)
+        {
+            return (pan, tilt);
+        }
+
+        (double keptPan, double keptTilt) = PtzGeometry.OneAxis(pan, tilt);
+        (int, int, bool) direction = (Math.Sign(pan), Math.Sign(tilt), keptPan != 0);
+        bool again = _lastOneAxisLogged.TryGetValue(cameraId, out (int, int, bool) last) && last == direction;
+        _lastOneAxisLogged[cameraId] = direction;
+        ControlLog.PtzMoveOneAxis(_logger, again ? LogLevel.Debug : LogLevel.Information, cameraId, pan, tilt, keptPan, keptTilt);
+        return (keptPan, keptTilt);
     }
 
     /// <summary>A stop that goes at once (an exit, a tab closing).</summary>
@@ -377,8 +406,8 @@ public sealed partial class PtzService(
         PtzNudgeKind kind = PtzNudge.Choose(
             node.CanRelativePanTilt,
             node.RelativeZoom is not null || node.FovZoom is not null,
-            node.ContinuousPan is not null && caps.CanMove,
-            node.ContinuousZoom is not null && caps.CanMove,
+            node.ContinuousPan is not null,
+            node.ContinuousZoom is not null,
             pan,
             tilt,
             zoom);
@@ -390,6 +419,10 @@ public sealed partial class PtzService(
         (double sentPan, double sentTilt) = AxesOf(cameraId).Apply(pan, tilt);
         if (kind == PtzNudgeKind.Timed)
         {
+            // A tap comes from a button on one axis; one on both is sent on its larger, as a held move is, to a camera that moves on one axis at a time.
+            (double tapPan, double tapTilt) = caps.Tested && !caps.CanMoveDiagonally ? PtzGeometry.OneAxis(pan, tilt) : (pan, tilt);
+            (sentPan, sentTilt) = AxesOf(cameraId).Apply(tapPan, tapTilt);
+
             // Ended by the camera's own timeout and, a moment later, by the stop of the camera's loop, which counts from the camera's answer.
             TimeSpan prepared = time.GetElapsedTime(begun);
             (bool timedSent, PtzSendTiming timed) = await ThroughActorAsync(
@@ -423,7 +456,6 @@ public sealed partial class PtzService(
             return new PtzActionResult(true, false, "The zoom was told to stop.");
         }
 
-        RequireCanMove(Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested));
         PtzLease lease = await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
         IPtz ptz = await OpenAsync(camera, PtzOperation.Zoom, cancellationToken).ConfigureAwait(false);
         if (ptz.Node.ContinuousZoom is null)
@@ -437,27 +469,23 @@ public sealed partial class PtzService(
 
     /// <summary>
     /// Click to move (click-to-center): <paramref name="x"/> and <paramref name="y"/> are the point of the picture, 0..1 from the top left, which is brought to the
-    /// middle. How depends on the camera's move mode (<c>ptz.move_mode</c>, PTZ round 2): a relative move in the field-of-view space, a calibrated relative move, a
-    /// short continuous pulse towards the point, or an absolute move to the worked-out position. The answer's method says which (<c>fov</c>, <c>proportional</c>,
-    /// <c>pulse</c>, <c>absolute</c>).
+    /// middle. How depends on the camera's move mode (<c>ptz.move_mode</c>, PTZ round 2): a relative move in the field-of-view space, a calibrated relative move,
+    /// or an absolute move to the worked-out position. The answer's method says which (<c>fov</c>, <c>proportional</c>, <c>absolute</c>).
     /// </summary>
     public async Task<PtzActionResult> CenterAsync(string cameraId, PtzHolder holder, double x, double y, double? zoomStep, CancellationToken cancellationToken)
     {
         CameraRecord camera = Camera(cameraId);
         PtzCapabilities caps = Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested);
-        RequireCanMove(caps);
-        PtzLease lease = await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
+        await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
         IPtz opened = await OpenAsync(camera, PtzOperation.Center, cancellationToken).ConfigureAwait(false);
         PtzMoveMode mode = MoveMode(cameraId);
-        PtzStepKind kind = PtzStepChoice.Choose(mode, StepSpaces(opened.Node, caps));
+        PtzStepKind kind = PtzStepChoice.Choose(mode, StepSpaces(cameraId, opened.Node, caps));
         switch (kind)
         {
             case PtzStepKind.Unsupported:
                 throw PtzProblemException.Unsupported(
                     "This camera can't move that way",
-                    mode == PtzMoveMode.Auto ? "It has no relative, continuous or absolute move for pan and tilt." : "It does not support the move mode chosen for it. Choose another in its PTZ settings, or auto.");
-            case PtzStepKind.Pulse:
-                return await PulseAsync(cameraId, x, y, lease, cancellationToken).ConfigureAwait(false);
+                    mode == PtzMoveMode.Auto ? "It has no relative or absolute move for pan and tilt." : "It does not support the move mode chosen for it. Choose another in its PTZ settings, or auto.");
             case PtzStepKind.Absolute:
                 return await AbsoluteStepAsync(cameraId, camera, x, y, cancellationToken).ConfigureAwait(false);
             default:
@@ -494,27 +522,6 @@ public sealed partial class PtzService(
         return new PtzActionResult(true, false, how, Method: plan.Method);
     }
 
-    /// <summary>A click to move as a short continuous move towards the point (the generic mode, or a camera with no relative move): through the camera's loop, as a nudge.</summary>
-    private async Task<PtzActionResult> PulseAsync(string cameraId, double x, double y, PtzLease lease, CancellationToken cancellationToken)
-    {
-        if (PtzGeometry.Pulse(x, y) is not { } pulse)
-        {
-            return new PtzActionResult(true, true, "That point is already the middle of the picture.", Method: "pulse");
-        }
-
-        (double pan, double tilt) = AxesOf(cameraId).Apply(pulse.Pan, pulse.Tilt);
-        (bool sent, PtzSendTiming timing) = await ThroughActorAsync(
-            WithActorAsync(cameraId, actor => actor.MoveTimedAsync(new PtzVelocity(pan, tilt, 0), pulse.Length, lease.Epoch, cancellationToken, TimeSpan.Zero)),
-            PtzOperation.Center).ConfigureAwait(false);
-        return new PtzActionResult(
-            true,
-            false,
-            sent ? "The camera was moved towards the point for a moment; how far it goes varies by camera." : "A newer move took the place of this one.",
-            Superseded: !sent,
-            Method: "pulse",
-            Timing: new PtzTiming(TimeSpan.Zero, timing.Queue, timing.Send));
-    }
-
     /// <summary>A click to move as an absolute move (the absolute mode): where the camera points now, plus the calibrated offset, in its absolute space.</summary>
     private async Task<PtzActionResult> AbsoluteStepAsync(string cameraId, CameraRecord camera, double x, double y, CancellationToken cancellationToken)
     {
@@ -528,9 +535,10 @@ public sealed partial class PtzService(
             throw PtzProblemException.Unsupported("This camera can't move to a worked-out position", "It does not say where it points, so the absolute move mode has nothing to start from. Choose another move mode.");
         }
 
-        double? zoomLevel = position.Zoom is { } zoom && node.AbsoluteZoom is { Width: > 0 } zoomRange ? (zoom - zoomRange.Min) / zoomRange.Width : null;
+        double? zoomLevel = AbsoluteZoomLevel(node, position);
         (double right, double up) = AxesOf(cameraId).Apply(x - 0.5, 0.5 - y);
-        PtzPoint target = PtzGeometry.Absolute(0.5 + right, 0.5 - up, Point(position), new PtzSpan(panRange.Min, panRange.Max), new PtzSpan(tiltRange.Min, tiltRange.Max), zoomLevel)
+        (double panShare, double tiltShare) = ViewShares(cameraId);
+        PtzPoint target = PtzGeometry.Absolute(0.5 + right, 0.5 - up, Point(position), new PtzSpan(panRange.Min, panRange.Max), new PtzSpan(tiltRange.Min, tiltRange.Max), zoomLevel, panShare, tiltShare)
             ?? throw PtzProblemException.Unsupported("This camera can't move to a worked-out position", "It does not report its pan and tilt.");
         ControlLog.PtzStepSent(_logger, cameraId, "absolute", target.Pan, target.Tilt, null, node.AbsolutePanTiltSpace ?? PtzMessages.PanTiltPositionGeneric);
         await CallAsync(cameraId, PtzOperation.Center, call => ptz.AbsoluteMoveAsync(new PtzPosition(target.Pan, target.Tilt, null), call), cancellationToken).ConfigureAwait(false);
@@ -552,13 +560,17 @@ public sealed partial class PtzService(
 
     /// <summary>
     /// What the camera has for moves by an amount, from its node's spaces. Absolute counts only where the camera can say where it points (the test found so, or
-    /// it has not been tested: the move then says what it found).
+    /// it has not been tested: the move then says what it found). Calibrated when both of the camera's view shares are set, which auto then aims by.
     /// </summary>
-    private static PtzStepSpaces StepSpaces(PtzNode node, PtzCapabilities caps) => new(
-        Fov: node.HasFovPanTilt,
-        Relative: node.RelativePan is not null && node.RelativeTilt is not null,
-        Continuous: node.ContinuousPan is not null,
-        Absolute: node.CanAbsolute && (caps.CanReportPosition || !caps.Tested));
+    private PtzStepSpaces StepSpaces(string cameraId, PtzNode node, PtzCapabilities caps)
+    {
+        EffectiveSettings? resolved = settings?.Resolve(cameraId).Settings;
+        return new(
+            Fov: node.HasFovPanTilt,
+            Relative: node.RelativePan is not null && node.RelativeTilt is not null,
+            Absolute: node.CanAbsolute && (caps.CanReportPosition || !caps.Tested),
+            Calibrated: resolved?.PtzViewPanShare is not null && resolved.PtzViewTiltShare is not null);
+    }
 
     /// <summary>
     /// The mode a move by an amount uses on this camera: its own choice, or auto. The setting is per camera only, so a mode the camera lacks
@@ -586,9 +598,15 @@ public sealed partial class PtzService(
         return new PtzPresetList([.. merge.Presets.Select(View)], merge.Imported, merge.Vanished);
     }
 
-    public async Task<PtzActionResult> SavePresetAsync(string cameraId, PtzHolder holder, string name, CancellationToken cancellationToken)
+    /// <summary>
+    /// Saves where the camera points as a new preset: in a slot of the camera wherever it can save one, and as a position Bullseye keeps only on a
+    /// camera that cannot. <paramref name="slot"/>: optionally, the camera's preset token to save in, which must be free; none
+    /// lets the camera choose. A slot asked of a camera whose presets are positions is refused.
+    /// </summary>
+    public async Task<PtzActionResult> SavePresetAsync(string cameraId, PtzHolder holder, string name, string? slot, CancellationToken cancellationToken)
     {
         string clean = CleanName(name);
+        string? asked = CleanSlot(slot);
         CameraRecord camera = Camera(cameraId);
         PtzCapabilities caps = Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested);
         if (!caps.CanSave)
@@ -596,14 +614,19 @@ public sealed partial class PtzService(
             throw NotSaveable(caps);
         }
 
+        if (asked is not null && !caps.CanSavePreset)
+        {
+            throw PtzProblemException.Invalid("slot", "This camera can't save presets in its slots, so its presets are positions Bullseye keeps. Leave the slot empty.");
+        }
+
         await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
         using PtzScriptHandle script = await ScriptAsync(cameraId, cancellationToken).ConfigureAwait(false);
         cancellationToken = script.Token;
         reads.Invalidate(cameraId);
         IPtz ptz = await OpenAsync(camera, PtzOperation.SavePreset, cancellationToken).ConfigureAwait(false);
-        return caps.CanKeepPositions
-            ? await SavePositionAsync(cameraId, ptz, clean, cancellationToken).ConfigureAwait(false)
-            : await SaveSlotAsync(cameraId, ptz, script, clean, cancellationToken).ConfigureAwait(false);
+        return caps.CanSavePreset
+            ? await SaveSlotAsync(cameraId, ptz, script, clean, asked, cancellationToken).ConfigureAwait(false)
+            : await SavePositionAsync(cameraId, ptz, clean, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<PtzActionResult> SavePositionAsync(string cameraId, IPtz ptz, string name, CancellationToken cancellationToken)
@@ -621,16 +644,33 @@ public sealed partial class PtzService(
         return new PtzActionResult(kept, kept, kept ? "Saved as a position in Bullseye. Nothing was written to the camera." : "The preset could not be read back from Bullseye's store.", View(preset), Point(again));
     }
 
-    private async Task<PtzActionResult> SaveSlotAsync(string cameraId, IPtz ptz, PtzScriptHandle script, string name, CancellationToken cancellationToken)
+    private async Task<PtzActionResult> SaveSlotAsync(string cameraId, IPtz ptz, PtzScriptHandle script, string name, string? asked, CancellationToken cancellationToken)
     {
         IReadOnlyList<PtzPreset> before = await CallAsync(cameraId, PtzOperation.ReadPresets, ptz.GetPresetsAsync, cancellationToken).ConfigureAwait(false);
+        if (asked is not null && before.Any(preset => preset.Token == asked))
+        {
+            // A token the camera lists means "overwrite" to it: a new preset never goes there. Saving over one is the preset's own Rewrite.
+            throw SlotTaken(asked);
+        }
+
         if (ptz.Node.MaxPresets > 0 && before.Count >= ptz.Node.MaxPresets)
         {
             throw NoFreeSlot();
         }
 
         PtzStatus? status = await SettleAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false);
-        string? returned = await CallAsync(cameraId, PtzOperation.SavePreset, token => ptz.SetPresetAsync(name, null, token), cancellationToken).ConfigureAwait(false);
+        string? returned;
+        try
+        {
+            returned = await CallAsync(cameraId, PtzOperation.SavePreset, token => ptz.SetPresetAsync(name, asked, token), cancellationToken).ConfigureAwait(false);
+        }
+        catch (PtzProblemException refused) when (asked is not null && refused.Type is not (Problems.CameraLoginRefused or Problems.CameraUnreachable))
+        {
+            // Many cameras take a token only for a slot they already list, as ONVIF reads it. Once more without one: the camera picks the slot,
+            // and the answer says which.
+            returned = await CallAsync(cameraId, PtzOperation.SavePreset, token => ptz.SetPresetAsync(name, null, token), cancellationToken).ConfigureAwait(false);
+        }
+
         IReadOnlyList<PtzPreset> after = await CallAsync(cameraId, PtzOperation.ReadPresets, ptz.GetPresetsAsync, cancellationToken).ConfigureAwait(false);
 
         var known = before.Select(preset => preset.Token).ToHashSet(StringComparer.Ordinal);
@@ -640,7 +680,10 @@ public sealed partial class PtzService(
             return new PtzActionResult(false, false, $"The camera saved over the preset it calls '{NameOf(before, returned)}' instead of using a free slot. That preset now points here. Bullseye did not keep this one.");
         }
 
-        PtzPreset? created = returned is not null ? added.FirstOrDefault(preset => preset.Token == returned) : added.Length == 1 ? added[0] : null;
+        // A camera that answers no token is taken at the slot asked, or at the one new slot in its list.
+        PtzPreset? created = returned is not null
+            ? added.FirstOrDefault(preset => preset.Token == returned)
+            : added.FirstOrDefault(preset => preset.Token == asked) ?? (added.Length == 1 ? added[0] : null);
         if (created is null)
         {
             return new PtzActionResult(false, false, "The camera said it saved the preset, but nothing new is in its list, so nothing was kept. Presets can be saved by position where the camera reports where it points.");
@@ -652,9 +695,10 @@ public sealed partial class PtzService(
         // Go to it and look: a preset that does not take the camera back is not a preset that works.
         PtzActionResult arrived = await ArriveAtSlotAsync(cameraId, ptz, script, created.Token, stored.Position, cancellationToken).ConfigureAwait(false);
         string kept = PtzPresetMerge.CameraKeptAnotherName(name, created.Name) ? $" The camera calls it '{created.Name}'; Bullseye shows '{name}'." : string.Empty;
+        string elsewhere = asked is not null && created.Token != asked ? $" The camera would not use slot {asked}, so it saved in slot {created.Token}." : string.Empty;
         // The save is confirmed by the list. Only a camera that goes back to somewhere else than where it was saved makes it unconfirmed.
         bool wentWrong = stored.Position is not null && arrived.Position is not null && !arrived.Verified;
-        return new PtzActionResult(true, !wentWrong, $"Saved in slot {created.Token} of the camera and found in its list. {arrived.Note}{kept}", View(stored), stored.Position);
+        return new PtzActionResult(true, !wentWrong, $"Saved in slot {created.Token} of the camera and found in its list.{elsewhere} {arrived.Note}{kept}", View(stored), stored.Position);
     }
 
     public bool RenamePreset(string cameraId, string key, string name)
@@ -706,6 +750,114 @@ public sealed partial class PtzService(
 
         store.Delete(cameraId, key);
         return new PtzDeleteResult(new PtzActionResult(true, true, "Removed from the camera, and gone from its list."), uses);
+    }
+
+    /// <summary>
+    /// Saves where the camera points over an existing preset, which keeps its key and its name in Bullseye. Something that uses
+    /// it needs <paramref name="force"/> (spec rule 6): without it the uses are answered and nothing is touched. A slot is written under the camera's own
+    /// name for it, never Bullseye's (spec rule 2), and the save is checked in the camera's list (spec rule 4). Home has its own Set home.
+    /// </summary>
+    public async Task<PtzDeleteResult> RewritePresetAsync(string cameraId, PtzHolder holder, string key, bool force, CancellationToken cancellationToken)
+    {
+        CameraRecord camera = Camera(cameraId);
+        RequireKey(key);
+        if (key == PtzKeys.Home)
+        {
+            throw PtzProblemException.Unsupported("Home is not rewritten as a preset", "Use Set home to make this view the home position.");
+        }
+
+        StoredPreset preset = store.Find(cameraId, key) ?? throw PtzProblemException.Missing("The preset");
+        if (preset.Missing)
+        {
+            throw NoLongerListed();
+        }
+
+        PtzCapabilities caps = Effective(camera, store.Capabilities(cameraId) ?? PtzCapabilities.Untested);
+        if (preset.Kind == PtzPresetKind.Camera && !caps.CanSavePreset)
+        {
+            throw NotSaveable(caps);
+        }
+
+        if (preset.Kind == PtzPresetKind.Position && !caps.CanKeepPositions)
+        {
+            throw PtzProblemException.Unsupported("This camera can't keep a position", "It does not report where it points or take a move to a position, so this view can't be kept as one.");
+        }
+
+        PtzPresetUse[] uses = [.. presetUsers.SelectMany(source => source.UsesOf(cameraId, key))];
+        if (uses.Length > 0 && !force)
+        {
+            return new PtzDeleteResult(null, uses);
+        }
+
+        await LeaseAsync(cameraId, holder, PtzLeases.ManualPriority, cancellationToken).ConfigureAwait(false);
+        using PtzScriptHandle script = await ScriptAsync(cameraId, cancellationToken).ConfigureAwait(false);
+        cancellationToken = script.Token;
+        reads.Invalidate(cameraId);
+        IPtz ptz = await OpenAsync(camera, PtzOperation.SavePreset, cancellationToken).ConfigureAwait(false);
+        PtzActionResult done = preset.Kind == PtzPresetKind.Camera
+            ? await RewriteSlotAsync(cameraId, ptz, script, preset, cancellationToken).ConfigureAwait(false)
+            : await RewritePositionAsync(cameraId, ptz, preset, cancellationToken).ConfigureAwait(false);
+        return new PtzDeleteResult(done, uses);
+    }
+
+    private async Task<PtzActionResult> RewriteSlotAsync(string cameraId, IPtz ptz, PtzScriptHandle script, StoredPreset preset, CancellationToken cancellationToken)
+    {
+        string token = PtzKeys.TokenOf(preset.Key)!;
+
+        // Read first: a camera that takes a token it does not list would make the slot again, which is not a rewrite.
+        IReadOnlyList<PtzPreset> before = await CallAsync(cameraId, PtzOperation.ReadPresets, ptz.GetPresetsAsync, cancellationToken).ConfigureAwait(false);
+        PtzPreset listedBefore = before.FirstOrDefault(item => item.Token == token) ?? throw NoLongerListed();
+
+        PtzStatus? status = await SettleAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false);
+        // The camera's own name for the slot, as it lists it: the name in Bullseye is never written to the camera (spec rule 2).
+        string? cameraName = listedBefore.Name ?? preset.CameraName;
+        string? returned = await CallAsync(cameraId, PtzOperation.SavePreset, call => ptz.SetPresetAsync(cameraName, token, call), cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<PtzPreset> after = await CallAsync(cameraId, PtzOperation.ReadPresets, ptz.GetPresetsAsync, cancellationToken).ConfigureAwait(false);
+        if (returned is not null && returned != token)
+        {
+            return new PtzActionResult(false, false, $"The camera saved this view in slot {returned} instead of over slot {token}, so Bullseye changed nothing. Reload the list to see the new slot.");
+        }
+
+        PtzPreset? listed = after.FirstOrDefault(item => item.Token == token);
+        if (listed is null)
+        {
+            return new PtzActionResult(false, false, $"The camera said it saved over slot {token}, but the slot is no longer in its list, so Bullseye changed nothing. Reload the list.");
+        }
+
+        PtzPoint? here = status?.Position is { } now ? Point(now) : null;
+        StoredPreset updated = preset with
+        {
+            Position = listed.Position is { } at ? Point(at) : here ?? preset.Position,
+            CameraName = PtzPresetMerge.CleanName(listed.Name) ?? $"Preset {token}",
+            LastSeen = time.GetUtcNow(),
+            Missing = false,
+        };
+        store.Save(cameraId, [updated]);
+
+        // A camera that lists the slot somewhere else than where it points did not take the save, however it answered.
+        (double panTilt, double zoom) = Tolerance(store.Capabilities(cameraId)?.Node);
+        bool listedElsewhere = listed.Position is { } shown && here is { } point && !PtzGeometry.Within(Point(shown), point, panTilt, zoom);
+        PtzActionResult arrived = await ArriveAtSlotAsync(cameraId, ptz, script, token, updated.Position, cancellationToken).ConfigureAwait(false);
+        bool wentWrong = listedElsewhere || (updated.Position is not null && arrived.Position is not null && !arrived.Verified);
+        string note = listedElsewhere
+            ? $"Saved this view over slot {token}, but the camera lists that slot at another place than where it points, so the save may not have taken. {arrived.Note}"
+            : $"Saved this view over slot {token} and found it in the camera's list. {arrived.Note}";
+        return new PtzActionResult(true, !wentWrong, note, View(updated), updated.Position);
+    }
+
+    private async Task<PtzActionResult> RewritePositionAsync(string cameraId, IPtz ptz, StoredPreset preset, CancellationToken cancellationToken)
+    {
+        PtzStatus? first = await SettleAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false);
+        PtzStatus? second = first is null ? null : await TryStatusAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false);
+        if (first?.Position is not { } here || second?.Position is not { } again || !PtzGeometry.Within(Point(here), Point(again), 0.01, 0.01))
+        {
+            return new PtzActionResult(false, false, "The camera did not hold still long enough to read where it points, so nothing was changed. Try again once it has stopped.");
+        }
+
+        StoredPreset updated = preset with { Position = Point(again) };
+        store.Save(cameraId, [updated]);
+        bool kept = store.Find(cameraId, preset.Key) is { } read && read.Position == updated.Position && read.Name == preset.Name;
+        return new PtzActionResult(kept, kept, kept ? "Saved this view over the position in Bullseye. Nothing was written to the camera." : "The position could not be read back from Bullseye's store.", View(updated), updated.Position);
     }
 
     public async Task<PtzActionResult> GoToPresetAsync(string cameraId, PtzHolder holder, string key, CancellationToken cancellationToken)
@@ -905,6 +1057,11 @@ public sealed partial class PtzService(
 
         (double panTilt, double zoom) = Tolerance(store.Capabilities(cameraId)?.Node);
         bool there = PtzGeometry.Within(now, target, panTilt, zoom);
+        if (!there)
+        {
+            ControlLog.PtzNotArrived(_logger, cameraId, target.Pan, target.Tilt, target.Zoom, now.Pan, now.Tilt, now.Zoom, status.Moving);
+        }
+
         return new PtzActionResult(true, there, there ? $"{went} and is there." : $"The camera took the command but is not at the place it was sent to{(status.Moving ? " (it is still moving)" : string.Empty)}.", Position: now);
     }
 
@@ -1194,12 +1351,13 @@ public sealed partial class PtzService(
         double pan = Scale(velocity.Pan, node.ContinuousPan);
         double tilt = Scale(velocity.Tilt, node.ContinuousTilt ?? node.ContinuousPan);
         double zoom = Scale(velocity.Zoom, node.ContinuousZoom);
-        // A held move goes with the held timeout (the actor's); anything shorter is a pulse (a nudge, a click to move), which ends by itself.
+        // A held move goes with the held timeout (the actor's); anything shorter is a pulse (a nudge), which ends by itself.
         bool held = timeout >= options.HeldCameraTimeout;
         (PtzVelocity, bool) move = (velocity, held);
         bool again = _lastMoveLogged.TryGetValue(cameraId, out (PtzVelocity, bool) last) && last == move;
         _lastMoveLogged[cameraId] = move;
-        ControlLog.PtzVelocitySent(_logger, again ? LogLevel.Debug : LogLevel.Information, held ? "held" : "pulse", cameraId, pan, tilt, zoom, node.ContinuousPanTiltSpace ?? "-", (long)timeout.TotalMilliseconds);
+        long cameraTimeoutMs = (long)PtzMessages.CameraTimeout(timeout).TotalMilliseconds;
+        ControlLog.PtzVelocitySent(_logger, again ? LogLevel.Debug : LogLevel.Information, held ? "held" : "pulse", cameraId, pan, tilt, zoom, node.ContinuousPanTiltSpace ?? "-", (long)timeout.TotalMilliseconds, cameraTimeoutMs);
         await CallAsync(cameraId, PtzOperation.Move, call => ptz.ContinuousMoveAsync(pan, tilt, zoom, timeout, call), cancellationToken).ConfigureAwait(false);
     }
 
@@ -1212,6 +1370,7 @@ public sealed partial class PtzService(
     {
         // The next move after a stop is a new one, logged at Information.
         _lastMoveLogged.TryRemove(cameraId, out _);
+        _lastOneAxisLogged.TryRemove(cameraId, out _);
         IPtz ptz = await OpenAsync(Camera(cameraId), PtzOperation.Stop, cancellationToken).ConfigureAwait(false);
         await CallAsync(cameraId, PtzOperation.Stop, call => ptz.StopAsync(true, true, call), cancellationToken).ConfigureAwait(false);
     }
@@ -1268,6 +1427,11 @@ public sealed partial class PtzService(
     public async Task CameraDeletingAsync(string cameraId)
     {
         _deleting[cameraId] = 0;
+        _calibrations.TryRemove(cameraId, out _);
+        if (_calibrationTimers.TryRemove(cameraId, out ITimer? calibrationTimer))
+        {
+            calibrationTimer.Dispose();
+        }
         if (_actors.TryRemove(cameraId, out PtzCameraActor? actor))
         {
             await actor.DisposeAsync().ConfigureAwait(false);
@@ -1313,6 +1477,12 @@ public sealed partial class PtzService(
     public async Task ShutdownAsync()
     {
         Volatile.Write(ref _closed, 1);
+        foreach (ITimer calibrationTimer in _calibrationTimers.Values)
+        {
+            calibrationTimer.Dispose();
+        }
+
+        _calibrationTimers.Clear();
         PtzCameraActor[] all = [.. _actors.Values];
         _actors.Clear();
         if (all.Length == 0)
@@ -1395,7 +1565,12 @@ public sealed partial class PtzService(
             return result.Lease!;
         }
 
-        PtzLease held = result.Held!;
+        throw Busy(result.Held!, holder);
+    }
+
+    /// <summary>The 409 <c>ptz-busy</c> for <paramref name="holder"/> while <paramref name="held"/> has the camera, saying who has it in words that are true.</summary>
+    private PtzProblemException Busy(PtzLease held, PtzHolder holder)
+    {
         int seconds = Math.Max(1, (int)Math.Ceiling((held.ExpiresAt - time.GetUtcNow()).TotalSeconds));
         // Who holds it, in words that are true (PTZ round 2): "another user" only for another person; the person's own PTZ test is said as such.
         bool test = held.Holder is { Kind: PtzHolderKind.Session, Client: PtzHolder.TestClient };
@@ -1413,7 +1588,7 @@ public sealed partial class PtzService(
             "rule" => "A rule is controlling this camera",
             _ => "The server is moving this camera",
         };
-        throw new PtzProblemException(
+        return new PtzProblemException(
             StatusCodes.Status409Conflict,
             Problems.PtzBusy,
             title,
@@ -1474,14 +1649,6 @@ public sealed partial class PtzService(
         }
     }
 
-    private static void RequireCanMove(PtzCapabilities caps)
-    {
-        if (!caps.CanMove)
-        {
-            throw PtzProblemException.Unsupported("This camera doesn't move on request", caps.Reasons.GetValueOrDefault("canMove") ?? "It did not pass the PTZ test.");
-        }
-    }
-
     private static PtzProblemException NotSaveable(PtzCapabilities caps) => new(
         StatusCodes.Status422UnprocessableEntity,
         Problems.PtzCannotSavePresets,
@@ -1489,6 +1656,33 @@ public sealed partial class PtzService(
         caps.Tested
             ? caps.Reasons.GetValueOrDefault("canSavePreset") ?? "It did not pass the PTZ test for saving."
             : "Run the PTZ test first. It finds out whether this camera can save presets, and presets are saved only on cameras that passed.");
+
+    private static PtzProblemException SlotTaken(string token) => new(
+        StatusCodes.Status409Conflict,
+        Problems.PtzSlotTaken,
+        $"Slot {token} already holds a preset",
+        "Use Rewrite on that preset to save this view over it.");
+
+    private static PtzProblemException NoLongerListed() => PtzProblemException.Unsupported(
+        "The camera no longer has this preset",
+        "It may have been removed on the camera. Reload the list, then save this view as a new preset.");
+
+    /// <summary>The slot asked for a new preset, trimmed; null when none was. A token this box would not keep is refused.</summary>
+    private static string? CleanSlot(string? slot)
+    {
+        string clean = (slot ?? string.Empty).Trim();
+        if (clean.Length == 0)
+        {
+            return null;
+        }
+
+        if (!PtzKeys.IsKeepable(clean))
+        {
+            throw PtzProblemException.Invalid("slot", $"The slot is the camera's preset token: 1 to {PtzKeys.MaxLength - 5} characters, with no control characters.");
+        }
+
+        return clean;
+    }
 
     private static void RequireKey(string key)
     {

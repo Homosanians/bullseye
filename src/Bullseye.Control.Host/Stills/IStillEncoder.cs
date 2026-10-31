@@ -6,8 +6,23 @@ namespace Bullseye.Control.Host.Stills;
 /// </summary>
 public interface IStillEncoder
 {
-    /// <summary>Feeds <paramref name="slice"/> (an init segment plus one fragment) to the encoder on stdin and returns one JPEG.</summary>
-    Task<StillEncoding> EncodeAsync(Stream slice, CancellationToken cancellation);
+    /// <summary>
+    /// Feeds <paramref name="slice"/> (an init segment plus one fragment) to the encoder on stdin and returns one JPEG,
+    /// <paramref name="widthPx"/> wide (one of <see cref="StillWidths"/>), its height keeping the picture's aspect ratio.
+    /// </summary>
+    Task<StillEncoding> EncodeAsync(Stream slice, int widthPx, CancellationToken cancellation);
+}
+
+/// <summary>
+/// The widths a still is made at: 320 px, the 1c default for every still, and 640 px for the zone editor's picture (1d Task 12a).
+/// Each width is its own picture, with its own place in the cache.
+/// </summary>
+public static class StillWidths
+{
+    public const int Default = 320;
+    public const int Large = 640;
+
+    public static bool IsAllowed(int widthPx) => widthPx is Default or Large;
 }
 
 /// <summary>What the encoder made of a slice.</summary>

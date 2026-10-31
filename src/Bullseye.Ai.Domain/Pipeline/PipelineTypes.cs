@@ -1,0 +1,102 @@
+using Bullseye.Ai.Domain.Decode;
+using Bullseye.Ai.Domain.Detection;
+using Bullseye.Ai.Domain.Motion;
+using Bullseye.Ai.Domain.Zones;
+
+namespace Bullseye.Ai.Domain.Pipeline;
+
+/// <summary>What wakes tier 1 (D20's <c>detection.motion_source</c>): server motion, the camera's own events (a trigger), or both.</summary>
+public enum MotionSource
+{
+    Server,
+    Camera,
+    Both,
+}
+
+/// <summary>
+/// One camera's analysis settings, checked where they enter (the AI host's <c>Apply</c>): fractions, not percents, and every
+/// value in its range.
+/// </summary>
+/// <param name="MotionSensitivity">1 to 100.</param>
+/// <param name="RateFps">D11's cap, 1 to 10 detections a second.</param>
+/// <param name="Labels">The labels kept; empty keeps every label.</param>
+/// <param name="MinScore">0.3 to 0.85; the tracker's thresholds derive from it (D13).</param>
+/// <param name="MinBoxHeight">D27's minimum box height, a fraction of the frame height.</param>
+/// <param name="Zones">Alert, exclude and motion-mask zones, drawn on the home view of a PTZ camera.</param>
+/// <param name="Ptz">The camera has PTZ: its zones apply only at home and still (D26).</param>
+public sealed record CameraSettings(
+    string CameraId,
+    MotionSource MotionSource,
+    int MotionSensitivity,
+    int RateFps,
+    IReadOnlyList<string> Labels,
+    float MinScore,
+    float MinBoxHeight,
+    IReadOnlyList<ZoneSpec> Zones,
+    bool Ptz);
+
+/// <summary>The model that found a frame's detections, recorded on every track it made (the model-and-version rule).</summary>
+public readonly record struct DetectorIdentity(string Model, string Version);
+
+/// <summary>D11's order: the worker serves a camera with a track in an alert zone first, then one with a confirmed track, then one where only tier 0 fired.</summary>
+public enum DetectionPriority
+{
+    TierZero,
+    ConfirmedTrack,
+    AlertZoneTrack,
+}
+
+/// <summary>Whether a decoded frame is due for the detector, and its place in the worker's order.</summary>
+public readonly record struct FrameVerdict(bool Due, DetectionPriority Priority)
+{
+    public static FrameVerdict NotDue { get; } = new(false, DetectionPriority.TierZero);
+}
+
+/// <summary>The phases a reported track goes through. A tentative or unmoved track is never reported.</summary>
+public enum TrackReportPhase
+{
+    Confirmed,
+    Updated,
+    Ended,
+}
+
+/// <summary>
+/// One change of a reported track, as the control host gets it.
+/// </summary>
+/// <param name="Number">The track's number in this run of the AI host (D30's <c>n</c>).</param>
+/// <param name="End">The time it was last matched, on <see cref="TrackReportPhase.Ended"/>; null while open.</param>
+/// <param name="BoxPath">D8's box path: the whole path on confirmed and ended, the records since the previous change on updated.</param>
+/// <param name="GroundPath">D8's ground-point path, the same records.</param>
+/// <param name="Zones">Every visit of the track (D10); empty while a PTZ camera is away (D26).</param>
+/// <param name="EnteredNow">The zones entered since the previous change.</param>
+/// <param name="BestFrameAt">The exact time of the best frame so far (D15).</param>
+/// <param name="BestFrameJpeg">The best frame's JPEG when it changed since the previous change; empty otherwise.</param>
+/// <param name="PtzAway">The track was seen while its PTZ camera was moving or away from home (D26).</param>
+public sealed record TrackReport(
+    string CameraId,
+    long Number,
+    TrackReportPhase Phase,
+    string Label,
+    string? SubLabel,
+    float MaxScore,
+    DateTimeOffset Start,
+    DateTimeOffset? End,
+    byte[] BoxPath,
+    byte[] GroundPath,
+    IReadOnlyList<ZoneVisit> Zones,
+    IReadOnlyList<string> EnteredNow,
+    DateTimeOffset? BestFrameAt,
+    byte[] BestFrameJpeg,
+    DetectorIdentity Model,
+    bool PtzAway);
+
+/// <summary>Where a camera's pipeline hands its results, and the one thing it asks of the host: a JPEG of the frame it holds now.</summary>
+public interface IPipelineSink
+{
+    void Motion(string cameraId, MotionChange change);
+
+    void Track(TrackReport report);
+
+    /// <summary>D15: the frame as a JPEG of at most about 40 KB, encoded during the call; empty when it cannot be encoded.</summary>
+    byte[] EncodeBestFrame(DecodedFrame frame);
+}

@@ -189,6 +189,8 @@ The_container_environment_reaches_the_ai_host() {
   grep -qx 'BULLSEYE_AI_HEAP_LIMIT=256M' "$sandbox/logs/ai.env" || fail "BULLSEYE_AI_HEAP_LIMIT did not reach it"
   grep -qx 'DOTNET_GCHeapHardLimit=10000000' "$sandbox/logs/ai.env" || fail "256M is 10000000 in hex: $(grep GCHeap "$sandbox/logs/ai.env")"
   grep -qx "BULLSEYE_AI_CONTROL_PID_FILE=$sandbox/state/bullseye-control.pid" "$sandbox/logs/ai.env" || fail "the AI host is not told where the control plane's pid is"
+  grep -qx "BULLSEYE_AI_PID_FILE=$sandbox/state/bullseye-ai.pid" "$sandbox/logs/control.env" || fail "the control plane is not told where the AI host's pid is"
+  grep -qx "BULLSEYE_MEDIA_AI_PID_FILE=$sandbox/state/bullseye-ai.pid" "$sandbox/logs/media.env" || fail "the media core is not told where the AI host's pid is"
   ! grep -q GCHeapHardLimit "$sandbox/logs/control.env" || fail "the heap limit reached the control plane"
   ! grep -q GCHeapHardLimit "$sandbox/logs/media.env" || fail "the heap limit reached the media core"
   stop_supervisor

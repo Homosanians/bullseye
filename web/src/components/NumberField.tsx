@@ -31,6 +31,13 @@ export interface NumberFieldProps extends Omit<
   invalid?: boolean;
   /** Extra descriptions (a row's note). */
   describedBy?: string;
+  /**
+   * A step of the caller's own, tried first by the steppers and the arrow keys: true when it took
+   * the step (a duration that rolls from 1 min down to 59 sec).
+   */
+  onStep?: (direction: 1 | -1) => boolean;
+  /** Whether `onStep` goes on past `min` or `max` in that direction: the stepper then stays on there. */
+  canStep?: (direction: 1 | -1) => boolean;
   ref?: Ref<HTMLInputElement>;
 }
 
@@ -58,6 +65,9 @@ export function NumberField({
   className,
   id,
   disabled,
+  onStep,
+  canStep,
+  onKeyDown,
   ref,
   ...rest
 }: NumberFieldProps) {
@@ -69,6 +79,7 @@ export function NumberField({
   const by = step === 'any' ? 1 : step;
 
   function stepBy(direction: 1 | -1) {
+    if (onStep?.(direction)) return;
     const current = Number(value);
     const start = value.trim() === '' || !Number.isFinite(current) ? (min ?? 0) : current;
     const next = clamp(start + direction * by, min, max);
@@ -103,6 +114,12 @@ export function NumberField({
           onChange={(event) => {
             onChange(event.target.value);
           }}
+          onKeyDown={(event) => {
+            onKeyDown?.(event);
+            if (event.defaultPrevented || !onStep) return;
+            const direction = event.key === 'ArrowUp' ? 1 : event.key === 'ArrowDown' ? -1 : 0;
+            if (direction !== 0 && onStep(direction)) event.preventDefault();
+          }}
           {...rest}
         />
         {unit && (
@@ -116,7 +133,9 @@ export function NumberField({
             tabIndex={-1}
             aria-label={`Increase ${label}`}
             className={styles.stepper}
-            disabled={disabled || (max !== undefined && Number(value) >= max)}
+            disabled={
+              disabled || (max !== undefined && Number(value) >= max && canStep?.(1) !== true)
+            }
             onClick={() => {
               stepBy(1);
             }}
@@ -128,7 +147,9 @@ export function NumberField({
             tabIndex={-1}
             aria-label={`Decrease ${label}`}
             className={styles.stepper}
-            disabled={disabled || (min !== undefined && Number(value) <= min)}
+            disabled={
+              disabled || (min !== undefined && Number(value) <= min && canStep?.(-1) !== true)
+            }
             onClick={() => {
               stepBy(-1);
             }}

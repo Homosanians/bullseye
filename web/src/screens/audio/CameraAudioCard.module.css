@@ -1,0 +1,15 @@
+/* The camera's audio in its panel Overview: the facts, then a warning when there is one. */
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* "Check again" sits under the facts, as Sync now does in the clock card. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}

@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 7;
+    public const int SchemaVersion = 10;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -320,6 +320,38 @@ public sealed class ControlDatabase : IDisposable
             DELETE FROM live_views WHERE owner_id = OLD.id AND shared = 0;
             UPDATE live_views SET owner_id = NULL WHERE owner_id = OLD.id;
         END;
+        """,
+
+        // 8: Phase 1e (Task 9). What each camera said of its audio over ONVIF when it was last read, as JSON. Goes with the camera.
+        """
+        CREATE TABLE camera_audio (
+            camera_id TEXT PRIMARY KEY REFERENCES cameras (id) ON DELETE CASCADE,
+            facts_json TEXT NOT NULL,
+            read_ms INTEGER NOT NULL
+        ) WITHOUT ROWID;
+        """,
+
+        // 9: The name a deleted camera last had, so its footage is still named until it ages out. Null for ids retired before.
+        """
+        ALTER TABLE retired_camera_ids ADD COLUMN name TEXT;
+        """,
+
+        // 10: Phase 1d (D9). Each camera's zones; ZoneStore keeps them, and a camera's removal deletes them in its own transaction.
+        """
+        CREATE TABLE zones (
+            id TEXT PRIMARY KEY,
+            camera_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('alert', 'exclude', 'motion_mask')),
+            points TEXT NOT NULL,          -- JSON [[x,y],…], fractions 0..1
+            labels TEXT NOT NULL DEFAULT '[]',
+            schedule TEXT,                 -- JSON array of 7 strings of 24 '0'/'1', or null
+            min_box_height REAL,           -- percent of the frame height, or null for the camera's value (D27)
+            color TEXT NOT NULL,
+            updated_ms INTEGER NOT NULL,
+            UNIQUE (camera_id, name)
+        );
+        CREATE INDEX zones_by_camera ON zones (camera_id);
         """,
     ];
 

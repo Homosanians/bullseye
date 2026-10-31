@@ -134,6 +134,8 @@ export interface Phase1bEnv {
   countsEvent?(cameraId: string | null, source: string, kind: string): boolean;
   /** A camera's effective Alert list (`events.counted`, with its override); none when absent. */
   countedOf?(cameraId: string): CountedType[];
+  /** Plain detections added over 30 days on the box's cameras, to try a busy box; none when absent. */
+  extraEvents?: number;
   /** The box's cameras, for the matrix's per-camera counts; none when absent. */
   cameraIds?(): string[];
 }
@@ -188,6 +190,7 @@ const PERMISSION_NAMES: Readonly<Record<Permission, string>> = {
   deleteFootage: 'Delete footage',
   editDeviceSettings: 'Edit device settings',
   removeDevice: 'Remove device',
+  talk: 'Talk through the camera',
 };
 /** Each permission and the one it needs (D1). */
 const NEEDS: Readonly<Partial<Record<Permission, Permission>>> = {
@@ -196,6 +199,7 @@ const NEEDS: Readonly<Partial<Record<Permission, Permission>>> = {
   deleteFootage: 'playback',
   editDeviceSettings: 'live',
   removeDevice: 'editDeviceSettings',
+  talk: 'live',
 };
 const ALL_CAMERAS: CameraScopeModel = { kind: 'allExcept', cameras: [] };
 const NO_CAMERAS: CameraScopeModel = { kind: 'noneExcept', cameras: [] };
@@ -253,6 +257,7 @@ const DEFAULT_ON: Readonly<Record<string, { push: boolean; email: boolean }>> = 
   camera_offline: { push: true, email: true },
   camera_online: { push: true, email: false },
   recorder_unreachable: { push: true, email: true },
+  bullseye_offline: { push: true, email: true },
   storage_problem: { push: true, email: true },
   'onvif_profile_t.tamper': { push: true, email: false },
   'onvif_profile_m.person': { push: true, email: false },
@@ -273,7 +278,8 @@ function groupOf(trigger: NotificationTrigger): NotificationRule['group'] {
 /** D7 and D26: admins get the system rows; everyone else gets `camera_offline` by push, plus the camera-event rows. */
 function defaultChoice(trigger: NotificationTrigger, isAdmin: boolean) {
   const on = DEFAULT_ON[trigger] ?? { push: false, email: false };
-  if (!isAdmin && trigger === 'recorder_unreachable') return { push: false, email: false };
+  if (!isAdmin && (trigger === 'recorder_unreachable' || trigger === 'bullseye_offline'))
+    return { push: false, email: false };
   if (isAdmin || groupOf(trigger) !== 'cameras') return { ...on };
   return { push: trigger === 'camera_offline', email: false };
 }
@@ -409,6 +415,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     startOffset: number,
     durationMs: number | null,
     message: string,
+    reason?: string,
   ) => {
     events.push({
       id: next('event'),
@@ -419,6 +426,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       start: at(startOffset),
       end: durationMs === null ? null : at(startOffset + durationMs),
       message,
+      ...(reason === undefined ? {} : { reason }),
     });
   };
   addEvent(
@@ -525,15 +533,66 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   addEvent('onvif_profile_t', 'tamper', 'gate', 'warning', -45 * MINUTE_MS, null, 'Gate: tamper');
   addEvent('onvif_profile_m', 'person', 'gate', 'info', -20 * MINUTE_MS, 8000, 'Gate: person');
   addEvent('onvif_profile_t', 'motion', 'gate', 'info', -10 * MINUTE_MS, 14_000, 'Gate: motion');
+  // Bullseye's outages (everyone sees them) and a disconnect of Yard, where the footage is not:
+  // the power was lost until the footage begins six hours ago, it was stopped inside the gap two
+  // hours ago, and Yard was away for an hour before both. The timeline draws them as gray bands.
+  addEvent(
+    'system',
+    'bullseye_offline',
+    null,
+    'error',
+    -(7 * HOUR_MS + 50 * MINUTE_MS),
+    HOUR_MS + 50 * MINUTE_MS,
+    'Bullseye was down: the power was lost.',
+    'lost_power',
+  );
+  addEvent(
+    'system',
+    'bullseye_offline',
+    null,
+    'error',
+    -118 * MINUTE_MS,
+    6 * MINUTE_MS,
+    'Bullseye was down: it was stopped.',
+    'stopped',
+  );
+  addEvent(
+    'system',
+    'camera_offline',
+    'yard',
+    'error',
+    -10 * HOUR_MS,
+    HOUR_MS,
+    'Yard was offline for an hour.',
+  );
+  // A busy box (`extraEvents`): plain detections spread over 30 days, on the same cameras each run.
+  if (env.extraEvents !== undefined && env.extraEvents > 0) {
+    const cameras = env.cameraIds?.() ?? [];
+    const kinds = ['motion', 'person', 'vehicle'] as const;
+    let state = 7;
+    const random = () => {
+      state = (Math.imul(state, 1_103_515_245) + 12_345) >>> 0;
+      return state / 4_294_967_296;
+    };
+    for (let made = 0; made < env.extraEvents; made++) {
+      const camera = cameras[Math.floor(random() * cameras.length)] ?? 'gate';
+      const kind = kinds[Math.floor(random() * kinds.length)] ?? 'motion';
+      const offset = -Math.floor(random() * 30 * 24 * HOUR_MS);
+      const length = 5000 + Math.floor(random() * 55_000);
+      addEvent('onvif_profile_m', kind, camera, 'info', offset, length, `${camera}: ${kind}`);
+    }
+  }
   // Newest first, whatever order they were made in.
   events.sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
 
   /** What the signed-in user may see: system events are for admins; camera events follow Live and the view scope. */
-  // Like the server's `EventsApi.MaySee`: `system.recorder_unreachable` is for everyone, any other
+  // Like the server's `EventsApi.MaySee`: `system.recorder_unreachable` and `system.bullseye_offline` are for everyone, any other
   // event without a camera is for admins. (The server gates camera events on `ViewEvents`; the mock on Live.)
   const maySeeEvent = (event: Pick<BoxEventModel, 'cameraId' | 'source' | 'kind'>) =>
     event.cameraId === null
-      ? (event.source === 'system' && event.kind === 'recorder_unreachable') || isAdmin()
+      ? (event.source === 'system' &&
+          (event.kind === 'recorder_unreachable' || event.kind === 'bullseye_offline')) ||
+        isAdmin()
       : mayWatch(event.cameraId);
   const visibleEvents = () => events.filter(maySeeEvent);
 
@@ -601,7 +660,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       count,
     });
   };
-  // Twenty-four rows over two days, newest first: the log has twenty-two kinds of action and each shows at least once.
+  // Twenty-six rows over two days, newest first: each kind of action shows at least once.
   addAudit(5, 'live_viewed', 'user', 'Ann', 'gate', 'Ann watched Gate, main stream.');
   addAudit(
     12,
@@ -654,6 +713,23 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     'Admin',
     null,
     'Admin made a share link for Shed break-in.',
+  );
+  addAudit(
+    100,
+    'talk_session',
+    'user',
+    'Ann',
+    'gate',
+    'Ann talked through Gate for 8 s, over its ONVIF backchannel.',
+  );
+  addAudit(
+    110,
+    'talk_refused',
+    'user',
+    'Ben',
+    'gate',
+    'Ben was refused talking through Gate (no talk permission).',
+    'refused',
   );
   addAudit(120, 'share_revoked', 'user', 'Admin', null, 'Admin revoked a share link of Parcel.');
   addAudit(180, 'settings_changed', 'user', 'Admin', null, 'Admin changed the retention settings.');
@@ -1242,7 +1318,13 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
 
     'GET notifications/push/key': () =>
       // Made up, and not a real point: 87 characters of base64url, as a real key has.
-      ok(200, { publicKey: `B${'Mock'.repeat(21)}Mo` }),
+      ok(200, {
+        publicKey: `B${'Mock'.repeat(21)}Mo`,
+        // As the box: an admin's e-mail address, else the mail server's sender.
+        contactSet:
+          users.some((user) => user.level === 'full' && Boolean(user.email)) ||
+          mail.fromAddress !== '',
+      }),
 
     'GET notifications/push/subscriptions': () => ok(200, { items: myDevices() }),
 
@@ -1499,6 +1581,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
           durationMs: MINUTE_MS,
           sizeBytes: 3_000_000,
           open: false,
+          audio: null,
         });
       }
       return ok(200, { items });

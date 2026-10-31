@@ -23,6 +23,7 @@ public static class StillSlicer
     private const uint Mdat = 0x6D646174;
     private const uint Traf = 0x74726166;
     private const uint Tfdt = 0x74666474;
+    private const uint Tfhd = 0x74666864;
 
     /// <summary>How many bytes the slice of a place has: its init segment and its fragment.</summary>
     public static long LengthOf(StillPlace place)
@@ -81,6 +82,8 @@ public static class StillSlicer
     /// <c>tfdt</c> (the time) and skipping every <c>mdat</c> unread, and returns the place of the last fragment that starts at or
     /// before the moment. The time of a fragment is the segment's start and its distance from the first fragment's decode time,
     /// which is what the recorder wrote as the keyframe's offset. Null when the file has no such fragment.
+    /// The video is the track of the first fragment, which the recorder always writes first; the fragments of any other
+    /// track (a segment's audio, D3) are passed over with their mdat, as are <c>free</c> boxes.
     /// </summary>
     /// <param name="file">The segment's file, seekable.</param>
     /// <param name="segment">The segment, as the index has it.</param>
@@ -98,6 +101,7 @@ public static class StillSlicer
         long length = segment.SizeBytes > 0 ? Math.Min(file.Length, segment.SizeBytes) : file.Length;
         long initLength = -1;
         long firstDecodeTime = 0;
+        uint videoTrack = 0;
         StillPlace? found = null;
         long offset = 0;
         Span<byte> header = stackalloc byte[16];
@@ -142,7 +146,7 @@ public static class StillSlicer
             long moofEnd = offset + size;
             if (size - headerSize > MaxMoofBytes
                 || moofEnd + 8 > length
-                || !TryDecodeTime(file, offset + headerSize, size - headerSize, out long decodeTime))
+                || !TryDecodeTime(file, offset + headerSize, size - headerSize, out long decodeTime, out uint track))
             {
                 break;
             }
@@ -163,6 +167,13 @@ public static class StillSlicer
             {
                 initLength = offset;
                 firstDecodeTime = decodeTime;
+                videoTrack = track;
+            }
+            else if (track != videoTrack)
+            {
+                // Another track's fragment: its time is not the picture's.
+                offset = moofEnd + mdatSize;
+                continue;
             }
 
             DateTimeOffset time = TimeOfFragment(segment, decodeTime, firstDecodeTime, timescale);
@@ -198,10 +209,11 @@ public static class StillSlicer
         return segment.Id.StartUtc.AddTicks((long)ticks);
     }
 
-    /// <summary>The <c>baseMediaDecodeTime</c> of the first <c>traf</c> of a <c>moof</c> whose body starts at <paramref name="start"/>.</summary>
-    private static bool TryDecodeTime(Stream file, long start, long bodyLength, out long decodeTime)
+    /// <summary>The <c>baseMediaDecodeTime</c> and the track of the first <c>traf</c> of a <c>moof</c> whose body starts at <paramref name="start"/>.</summary>
+    private static bool TryDecodeTime(Stream file, long start, long bodyLength, out long decodeTime, out uint track)
     {
         decodeTime = 0;
+        track = 0;
         byte[] body = new byte[bodyLength];
         file.Position = start;
         if (file.ReadAtLeast(body, body.Length, throwOnEndOfStream: false) < body.Length)
@@ -209,7 +221,18 @@ public static class StillSlicer
             return false;
         }
 
-        return TryBox(body, Traf, out ReadOnlySpan<byte> traf) && TryBox(traf, Tfdt, out ReadOnlySpan<byte> tfdt) && ReadTfdt(tfdt, out decodeTime);
+        if (!TryBox(body, Traf, out ReadOnlySpan<byte> traf) || !TryBox(traf, Tfdt, out ReadOnlySpan<byte> tfdt) || !ReadTfdt(tfdt, out decodeTime))
+        {
+            return false;
+        }
+
+        // tfhd: version and flags, then the track id. A traf without one is read as track 0, as every fragment of such a file is.
+        if (TryBox(traf, Tfhd, out ReadOnlySpan<byte> tfhd) && tfhd.Length >= 8)
+        {
+            track = BinaryPrimitives.ReadUInt32BigEndian(tfhd[4..]);
+        }
+
+        return true;
     }
 
     private static bool ReadTfdt(ReadOnlySpan<byte> payload, out long decodeTime)

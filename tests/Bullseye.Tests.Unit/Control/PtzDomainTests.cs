@@ -310,6 +310,45 @@ public class PtzDomainTests
     }
 
     [Fact]
+    public void A_camera_that_did_not_turn_on_both_axes_at_once_is_moved_one_axis_at_a_time_and_told_why()
+    {
+        PtzCapabilities result = PtzSelfTestDecision.Decide(Everything() with { MovedOnBothAxes = false }, Now);
+
+        Assert.False(result.CanMoveDiagonally);
+        Assert.True(result.CanMove);
+        Assert.Contains("one axis at a time", result.Reasons["canMoveDiagonally"], StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(null)]
+    public void A_camera_seen_to_turn_on_both_axes_or_not_tried_is_moved_diagonally(bool? moved)
+    {
+        PtzCapabilities result = PtzSelfTestDecision.Decide(Everything() with { MovedOnBothAxes = moved }, Now);
+
+        Assert.True(result.CanMoveDiagonally);
+        Assert.False(result.Reasons.ContainsKey("canMoveDiagonally"));
+    }
+
+    [Fact]
+    public void A_capability_record_kept_before_the_diagonal_check_reads_back_as_moving_diagonally()
+    {
+        PtzCapabilities kept = System.Text.Json.JsonSerializer.Deserialize<PtzCapabilities>("{\"CanMove\":true,\"TestedAt\":\"2026-10-01T00:00:00+00:00\"}")!;
+
+        Assert.True(kept.CanMoveDiagonally);
+        Assert.True(PtzCapabilities.Untested.CanMoveDiagonally);
+    }
+
+    [Fact]
+    public void A_held_move_on_both_axes_keeps_only_the_larger_and_a_tie_goes_to_pan()
+    {
+        Assert.Equal((0.0, -0.8), PtzGeometry.OneAxis(0.3, -0.8));
+        Assert.Equal((0.6, 0.0), PtzGeometry.OneAxis(0.6, 0.2));
+        Assert.Equal((0.5, 0.0), PtzGeometry.OneAxis(0.5, 0.5));
+        Assert.Equal((0.0, 0.4), PtzGeometry.OneAxis(0, 0.4));
+    }
+
+    [Fact]
     public void A_camera_that_says_it_has_a_home_and_does_not_go_there_has_none_and_falls_back_to_a_stored_position()
     {
         PtzCapabilities result = PtzSelfTestDecision.Decide(Everything() with { HomeReached = false }, Now);

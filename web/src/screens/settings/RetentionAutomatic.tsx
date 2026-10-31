@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useApi } from '../../api/context';
-import type { Health, StreamEstimate } from '../../api/types';
+import type { DeletedCamera, Health, StreamEstimate } from '../../api/types';
 import { NumberField } from '../../components/NumberField';
 import { SettingRow } from '../../components/SettingRow';
 import { SplitControl } from '../../components/SplitControl';
@@ -16,6 +16,7 @@ import {
   previewHistory,
   type HistoryPreview,
 } from './retentionPreview';
+import { deletedName } from './storageSegments';
 import { useCameraNames } from './useCameraNames';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
@@ -146,6 +147,7 @@ function BalanceSetting({
       label="History or quality"
       labelFor="group"
       info={BALANCE_INFO}
+      wide
       path={SHARE_PATH}
       error={scope.errors[SHARE_PATH]}
       {...caption(scope, layer, SHARE_PATH, 'History or quality', (shown) =>
@@ -208,6 +210,7 @@ function AgeLimit({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
         <div className={styles.inline}>
           <Switch
             label="Never keep footage longer than"
+            hideLabel
             checked={on}
             invalid={ids.invalid}
             describedBy={ids.describedBy}
@@ -308,14 +311,19 @@ function useCameraOverrides(cameraIds: readonly string[]): CameraOverrides {
   return overrides;
 }
 
+const NO_DELETED: readonly DeletedCamera[] = [];
+
 /** What each camera's footage holds now: its high and low quality history, and its oldest footage. */
 function HistoryTable({
   streams,
   own,
+  deleted,
 }: {
   streams: readonly StreamEstimate[];
   /** The cameras with a share or a split of their own: their days are not the box's. */
   own: ReadonlySet<string>;
+  /** The deleted cameras among them, named as they were and tagged. */
+  deleted: readonly DeletedCamera[];
 }) {
   const names = useCameraNames(streams.length > 0);
   // The time the ages are counted from: when the table was drawn first.
@@ -333,12 +341,16 @@ function HistoryTable({
       {
         key: 'camera',
         header: 'Camera',
-        render: (row) => (
-          <>
-            {names.get(row.cameraId) ?? row.cameraId}
-            {own.has(row.cameraId) && <span className={styles.ownTag}>own setting</span>}
-          </>
-        ),
+        render: (row) => {
+          const gone = deletedName(row.cameraId, deleted);
+          return (
+            <>
+              {gone ?? names.get(row.cameraId) ?? row.cameraId}
+              {gone !== undefined && <span className={styles.ownTag}>deleted</span>}
+              {own.has(row.cameraId) && <span className={styles.ownTag}>own setting</span>}
+            </>
+          );
+        },
       },
       {
         key: 'high',
@@ -359,7 +371,7 @@ function HistoryTable({
         },
       },
     ],
-    [names, now, own],
+    [deleted, names, now, own],
   );
   return (
     <div className={styles.historyTable}>
@@ -420,9 +432,14 @@ export function AutomaticRetentionRows({
         ? health.storage.streams
         : null
       : ownStreams;
+  const deleted = (layer === 'global' && health?.storage?.deletedCameras) || NO_DELETED;
+  // A deleted camera has no settings left to have an override in.
   const ids = useMemo(
-    () => [...new Set((streams ?? []).map((stream) => stream.cameraId))].sort(),
-    [streams],
+    () =>
+      [...new Set((streams ?? []).map((stream) => stream.cameraId))]
+        .filter((id) => !deleted.some((camera) => camera.cameraId === id))
+        .sort(),
+    [streams, deleted],
   );
   const { shares, splits } = useCameraOverrides(layer === 'global' ? ids : []);
   const own = useMemo(() => new Set([...shares.keys(), ...splits.keys()]), [shares, splits]);
@@ -453,7 +470,9 @@ export function AutomaticRetentionRows({
         shareOf={(cameraId) => shares.get(cameraId)}
         ownSplitOf={(cameraId) => splits.get(cameraId)}
       />
-      {streams && streams.length > 0 && <HistoryTable streams={streams} own={own} />}
+      {streams && streams.length > 0 && (
+        <HistoryTable streams={streams} own={own} deleted={deleted} />
+      )}
       <AgeLimit scope={scope} layer={layer} />
     </>
   );

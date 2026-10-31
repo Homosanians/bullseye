@@ -67,7 +67,7 @@ test('the system cards show what the box serves, say it is demo data, and leave 
     '#/devices?alerts=with',
   );
   await expect(cards.getByRole('list', { name: 'By resolution' }).getByRole('listitem')).toHaveText(
-    [/HD\s*×0/, /2K\s*×0/, /4K\s*×10/, /5K\s*×0/],
+    [/8MP\s*×10/],
   );
   // No endpoint serves the software version: no card says one.
   await expect(cards.getByText(/version/i)).toHaveCount(0);
@@ -90,16 +90,19 @@ test('the column folds, and stays folded after a reload', async ({ page }) => {
   await expect(page.getByRole('complementary', { name: 'System status' })).toBeVisible();
 });
 
-test('on a phone the cards are behind a button above the grid', async ({ page }) => {
+test('on a phone the cards open in a sheet from the menu of the header', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 740 });
   await page.goto('./');
   const cards = page.getByRole('complementary', { name: 'System status' });
   await expect(page.getByRole('list', { name: 'Cameras', exact: true })).toBeVisible();
   await expect(cards).toBeHidden();
-  const toggle = page.getByRole('button', { name: 'System status' });
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await toggle.click();
-  await expect(cards).toBeVisible();
+  // The first row of the header's "⋯": no row of its own over the grid.
+  await expect(page.getByRole('button', { name: 'System status' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'More Live options' }).click();
+  await page.getByRole('button', { name: 'System status' }).click();
+  await expect(
+    page.getByRole('dialog', { name: 'System status' }).getByRole('complementary'),
+  ).toBeVisible();
   await expectNoSidewaysScroll(page);
 });
 
@@ -281,7 +284,9 @@ test('on the grid Tab goes as the screen reads: the cards, the time scroller, th
     order.push(
       await page.evaluate(() => {
         const element = document.activeElement as HTMLElement;
-        return element.getAttribute('aria-label') ?? element.innerText.trim();
+        const name = element.getAttribute('aria-label') ?? element.innerText.trim();
+        // The day button is named by the day shown: "Oct 31, 2026. Choose a day".
+        return name.replace(/^.+[.] Choose a day$/, 'Choose a day');
       }),
     );
   }
@@ -310,7 +315,9 @@ test('Tab goes as the screen reads: the thumbnails, the time scroller, then the 
     order.push(
       await page.evaluate(() => {
         const element = document.activeElement as HTMLElement;
-        return element.getAttribute('aria-label') ?? element.innerText.trim();
+        const name = element.getAttribute('aria-label') ?? element.innerText.trim();
+        // The day button is named by the day shown: "Oct 31, 2026. Choose a day".
+        return name.replace(/^.+[.] Choose a day$/, 'Choose a day');
       }),
     );
   }
@@ -320,11 +327,11 @@ test('Tab goes as the screen reads: the thumbnails, the time scroller, then the 
     // The zoom bar between minus and plus is a slider (ce85253e).
     'Zoom level',
     'Zoom in',
+    // The panel's tabs (one stop, the selected one), over the scale.
+    'Timeline',
     'LIVE',
     // The legend and filter of the camera's event marks, beside LIVE.
     'Event marks',
-    // The event pictures' switch, after the marks' legend.
-    'Show event pictures',
     'Time on the scale',
     // The picture is a stop of its own (it takes the zoom keys), before its caption.
     'Picture of Hall. Use plus and minus to zoom, arrows to move',

@@ -28,7 +28,7 @@
 .saveBar {
   position: sticky;
   bottom: 0;
-  z-index: 20;
+  z-index: var(--z-sticky);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -227,7 +227,7 @@
   position: fixed;
   right: var(--space-4);
   bottom: calc(var(--space-4) + var(--shell-bottom));
-  z-index: 95;
+  z-index: var(--z-toast);
 }
 
 .select {
@@ -248,12 +248,6 @@
 }
 
 /* The panel's own save result, above its save row. */
-.panelStatus {
-  margin: 0;
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-sm);
-  color: var(--color-text-success);
-}
 
 /* The plain value of a setting that cannot be changed here. */
 .fixedValue {
@@ -548,4 +542,13 @@
   display: inline-flex;
   align-items: center;
   min-height: var(--size-touch);
+}
+
+/* A duration: the number and its unit on one line, the row gap of one control apart. */
+.duration {
+  --number-field-width: calc(3 * var(--size-control));
+
+  display: flex;
+  align-items: center;
+  gap: var(--space-row);
 }

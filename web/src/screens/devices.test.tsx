@@ -4,7 +4,12 @@ import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
-import { createMockControlPlane, type MockControlPlane } from '../api/mock';
+import {
+  createMockControlPlane,
+  MOCK_ONVIF_PASSWORD,
+  MOCK_ONVIF_USERNAME,
+  type MockControlPlane,
+} from '../api/mock';
 import { parseRoute } from '../navigation';
 import { Devices } from './Devices';
 
@@ -74,7 +79,7 @@ test('the filter column is a named region with a heading per group and counts', 
   expect(within(region).getByRole('checkbox', { name: 'Unreachable (1)' })).toBeInTheDocument();
   expect(within(region).getByRole('checkbox', { name: 'Dome 2K (2)' })).toBeInTheDocument();
   expect(within(region).getByRole('checkbox', { name: 'Never (2)' })).toBeInTheDocument();
-  expect(within(region).getByRole('checkbox', { name: '4K (10)' })).toBeInTheDocument();
+  expect(within(region).getByRole('checkbox', { name: '8MP (10)' })).toBeInTheDocument();
 });
 
 test('a filter narrows the table and is written to the address, without a history entry', async () => {
@@ -520,7 +525,15 @@ test('the overview shows the picture, readings, the recordings link and the fact
   expect(facts).toHaveTextContent('3840×2160 · H.265 · 20 fps');
   expect(facts).toHaveTextContent('640×360 · H.264 · 15 fps');
   expect(facts).toHaveTextContent('Runs what was asked');
-  expect(panel).not.toHaveTextContent(/password|user name|onvif/i);
+  // No login in any form; "ONVIF backchannel" (how the camera is talked through) is a capability, not a login.
+  expect(panel).not.toHaveTextContent(
+    /password|user ?name|credential|onvif[ :-]*(user|login|account)/i,
+  );
+  // The cameras' own login, by value: the password anywhere, the user name as a word of its own.
+  expect(panel).not.toHaveTextContent(MOCK_ONVIF_PASSWORD);
+  expect(panel.textContent).not.toMatch(
+    new RegExp(`\\b${MOCK_ONVIF_USERNAME}\\b(?! backchannel)`, 'i'),
+  );
 });
 
 test('a camera health speaks about says why, in words', async () => {

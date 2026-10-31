@@ -387,7 +387,14 @@ public sealed class SegmentIndex : IDisposable
     }
 
     /// <summary>A fragment was appended: the segment now has this size and length, and a keyframe at the place given.</summary>
-    public void Grown(SegmentId id, long sizeBytes, long durationTicks, KeyframeEntry keyframe)
+    public void Grown(SegmentId id, long sizeBytes, long durationTicks, KeyframeEntry keyframe) => Grown(id, sizeBytes, durationTicks, keyframe, audio: null);
+
+    /// <summary>
+    /// The segment grew: it now has this size and length, a keyframe at the place given unless <paramref name="keyframe"/>
+    /// is null (only audio was appended), and, when <paramref name="audio"/> is not null, this audio track so far. The audio
+    /// is the whole track up to now, not what was added, so a growth left out loses nothing a later one does not carry.
+    /// </summary>
+    public void Grown(SegmentId id, long sizeBytes, long durationTicks, KeyframeEntry? keyframe, SegmentAudioInfo? audio)
     {
         SegmentId key = Key(id);
         lock (_openGate)
@@ -396,12 +403,160 @@ public sealed class SegmentIndex : IDisposable
             {
                 open.SizeBytes = Math.Max(0, sizeBytes);
                 open.DurationTicks = Math.Clamp(durationTicks, 0, MaxSegmentTicks);
-                if (open.Keyframes.Count < MaxKeyframes)
+                if (keyframe is { } entry && open.Keyframes.Count < MaxKeyframes)
                 {
-                    open.Keyframes.Add(keyframe);
+                    open.Keyframes.Add(entry);
+                }
+
+                if (audio is not null)
+                {
+                    open.Audio = audio;
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// The audio track of a segment: its format, the place of each fragment, the spans filled with silence and when it was
+    /// expired. Null when the segment has none or is not known. A row that recovery made from the file has the fragments and
+    /// no filled spans: only the recorder knew which frames were silence it wrote.
+    /// </summary>
+    public SegmentAudioInfo? AudioOf(SegmentId id)
+    {
+        SegmentId key = Key(id);
+        lock (_openGate)
+        {
+            if (_open.TryGetValue(key, out OpenSegment? open))
+            {
+                return open.Audio;
+            }
+        }
+
+        SqliteConnection connection = RentReader();
+        try
+        {
+            using SqliteCommand command = Command(connection, SegmentIndexSql.Audio, key);
+            using SqliteDataReader reader = command.ExecuteReader();
+            if (!reader.Read())
+            {
+                return null;
+            }
+
+            var format = new AudioFormat(reader.GetString(0), reader.GetInt32(1), reader.GetInt32(2), (byte[])reader.GetValue(3));
+            DateTimeOffset? expired = reader.IsDBNull(4) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4));
+            return new SegmentAudioInfo(format, SegmentAudioInfo.UnpackFragments((byte[])reader.GetValue(5)), SegmentAudioInfo.UnpackFilled((byte[])reader.GetValue(6)), expired);
+        }
+        finally
+        {
+            ReturnReader(connection);
+        }
+    }
+
+    /// <summary>
+    /// The audio of each segment of one stream that touches [from, to) and has any, by the segment's start: its format and
+    /// when it was expired, without the fragment places. One read for a whole listing, where <see cref="AudioOf(SegmentId)"/>
+    /// is one per segment. A segment being written has its audio here as soon as a growth reported it.
+    /// </summary>
+    public IReadOnlyDictionary<DateTimeOffset, SegmentAudioSummary> AudioIn(string cameraId, StreamRole stream, DateTimeOffset from, DateTimeOffset to)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        var found = new Dictionary<DateTimeOffset, SegmentAudioSummary>();
+        if (to <= from)
+        {
+            return found;
+        }
+
+        SqliteConnection connection = RentReader();
+        try
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = SegmentIndexSql.AudioRange;
+            command.Parameters.AddWithValue("$camera", cameraId);
+            command.Parameters.AddWithValue("$stream", StreamNumber(stream));
+            command.Parameters.AddWithValue("$low", from.ToUnixTimeMilliseconds() - MaxSegmentMs);
+            command.Parameters.AddWithValue("$high", to.ToUnixTimeMilliseconds());
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                var format = new AudioFormat(reader.GetString(1), reader.GetInt32(2), reader.GetInt32(3), (byte[])reader.GetValue(4));
+                DateTimeOffset? expired = reader.IsDBNull(5) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(5));
+                found[DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(0))] = new SegmentAudioSummary(format, expired);
+            }
+        }
+        finally
+        {
+            ReturnReader(connection);
+        }
+
+        lock (_openGate)
+        {
+            foreach ((SegmentId id, OpenSegment open) in _open)
+            {
+                if (open.Audio is { } audio && id.Stream == stream && string.Equals(id.CameraId, cameraId, StringComparison.Ordinal))
+                {
+                    found[id.StartUtc] = new SegmentAudioSummary(audio.Format, audio.ExpiredAt);
+                }
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>The audio of a segment, for whoever has a camera, stream and start in Unix milliseconds.</summary>
+    public SegmentAudioInfo? AudioOf(string cameraId, StreamRole stream, long startMs) =>
+        AudioOf(new SegmentId(cameraId, stream, DateTimeOffset.FromUnixTimeMilliseconds(startMs)));
+
+    /// <summary>
+    /// The closed segments of one stream whose audio is still there and that start before <paramref name="before"/>,
+    /// oldest first, at most <paramref name="limit"/>: what an audio expiry (D18) looks at. A segment being written is never
+    /// among them. Whether each has ended before its cutoff is for <c>AudioExpiry</c> to say.
+    /// </summary>
+    public IReadOnlyList<IndexedSegment> AudioToExpire(string cameraId, StreamRole stream, DateTimeOffset before, int limit)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+        HashSet<SegmentId>? open = OpenIds();
+        var found = new List<IndexedSegment>();
+        SqliteConnection connection = RentReader();
+        try
+        {
+            using SqliteCommand command = Command(connection, SegmentIndexSql.AudioToExpire);
+            command.Parameters.AddWithValue("$camera", cameraId);
+            command.Parameters.AddWithValue("$stream", StreamNumber(stream));
+            command.Parameters.AddWithValue("$before", before.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$limit", limit);
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                var id = new SegmentId(cameraId, stream, DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(0)));
+                if (open is null || !open.Contains(id))
+                {
+                    found.Add(new IndexedSegment(id, reader.GetInt64(1), reader.GetInt64(2), Open: false));
+                }
+            }
+        }
+        finally
+        {
+            ReturnReader(connection);
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// The segment's audio was overwritten in place and the file made durable (D18): its row says so, from
+    /// <paramref name="at"/>. A row expired already keeps its time; a segment without an audio row is skipped.
+    /// </summary>
+    /// <returns>True when the row was marked now.</returns>
+    /// <exception cref="SqliteException">The row could not be written.</exception>
+    public bool AudioExpired(SegmentId id, DateTimeOffset at)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        using Lock.Scope writing = _writeGate.EnterScope();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        using SqliteCommand command = Command(_writer, SegmentIndexSql.ExpireAudio, Key(id));
+        command.Parameters.AddWithValue("$expired", at.ToUnixTimeMilliseconds());
+        return command.ExecuteNonQuery() > 0;
     }
 
     /// <summary>
@@ -453,6 +608,7 @@ public sealed class SegmentIndex : IDisposable
         using SqliteTransaction transaction = _writer.BeginTransaction();
         using SqliteCommand segment = Command(transaction, SegmentIndexSql.DeleteSegment);
         using SqliteCommand keyframes = Command(transaction, SegmentIndexSql.DeleteKeyframes);
+        using SqliteCommand audio = Command(transaction, SegmentIndexSql.DeleteAudio);
         foreach (SegmentId id in ids)
         {
             SegmentId key = Key(id);
@@ -460,6 +616,8 @@ public sealed class SegmentIndex : IDisposable
             segment.ExecuteNonQuery();
             Bind(keyframes, key);
             keyframes.ExecuteNonQuery();
+            Bind(audio, key);
+            audio.ExecuteNonQuery();
         }
 
         transaction.Commit();
@@ -1292,7 +1450,7 @@ public sealed class SegmentIndex : IDisposable
     public static long? DurationInFile(ISegmentStore store, SegmentId id)
     {
         ArgumentNullException.ThrowIfNull(store);
-        return DurationOf(store, id);
+        return DurationOf(store, id, out _);
     }
 
     private int _streamUsageReads;
@@ -1473,7 +1631,7 @@ public sealed class SegmentIndex : IDisposable
         try
         {
             WritePending(force: true);
-            var pending = new List<IndexedSegment>(ScanBatch);
+            var pending = new List<(IndexedSegment Segment, SegmentAudioInfo? Audio)>(ScanBatch);
             SegmentStoreException? failure = null;
             int added = 0;
             SqliteConnection connection = RentReader();
@@ -1496,9 +1654,10 @@ public sealed class SegmentIndex : IDisposable
                     }
 
                     // Read outside every lock. Null: the file went since it was listed, so it gets no row.
-                    if (DurationOf(store, id) is { } durationTicks)
+                    if (DurationOf(store, id, out bool hasAudio) is { } durationTicks)
                     {
-                        pending.Add(new IndexedSegment(id, durationTicks, Math.Max(0, entry.SizeBytes), Open: false));
+                        // Only a file whose init has an audio track is read again, for its audio fragments.
+                        pending.Add((new IndexedSegment(id, durationTicks, Math.Max(0, entry.SizeBytes), Open: false), hasAudio ? AudioInFile(store, id, _time.GetUtcNow()) : null));
                         if (pending.Count == ScanBatch)
                         {
                             added += InsertMissing(pending, store);
@@ -1633,6 +1792,13 @@ public sealed class SegmentIndex : IDisposable
                     offsets.ExecuteNonQuery();
                 }
 
+                if (closed.Audio is { } audio)
+                {
+                    using SqliteCommand track = Command(transaction, SegmentIndexSql.UpsertAudio, key);
+                    BindAudio(track, audio);
+                    track.ExecuteNonQuery();
+                }
+
                 transaction.Commit();
             }
             catch (SqliteException error)
@@ -1657,7 +1823,7 @@ public sealed class SegmentIndex : IDisposable
     }
 
     /// <summary>Writes the rows of a batch that are still missing, in one transaction. Returns how many were written.</summary>
-    private int InsertMissing(List<IndexedSegment> batch, ISegmentStore store)
+    private int InsertMissing(List<(IndexedSegment Segment, SegmentAudioInfo? Audio)> batch, ISegmentStore store)
     {
         if (batch.Count == 0)
         {
@@ -1671,7 +1837,8 @@ public sealed class SegmentIndex : IDisposable
         using SqliteCommand command = Command(transaction, SegmentIndexSql.InsertMissing);
         SqliteParameter duration = command.Parameters.Add("$duration", SqliteType.Integer);
         SqliteParameter size = command.Parameters.Add("$size", SqliteType.Integer);
-        foreach (IndexedSegment segment in batch)
+        using SqliteCommand audio = Command(transaction, SegmentIndexSql.InsertMissingAudio);
+        foreach ((IndexedSegment segment, SegmentAudioInfo? track) in batch)
         {
             // Removed since its file was read (and the removal holds this lock, so it is before or after, not between), or opened since.
             if (_removedDuringScan!.Contains(segment.Id) || IsOpen(segment.Id) || store.IsWriting(segment.Id))
@@ -1682,7 +1849,14 @@ public sealed class SegmentIndex : IDisposable
             Bind(command, segment.Id);
             duration.Value = segment.DurationTicks;
             size.Value = segment.SizeBytes;
-            added += command.ExecuteNonQuery();
+            int made = command.ExecuteNonQuery();
+            added += made;
+            if (made > 0 && track is not null)
+            {
+                Bind(audio, segment.Id);
+                BindAudio(audio, track);
+                audio.ExecuteNonQuery();
+            }
         }
 
         transaction.Commit();
@@ -1699,8 +1873,24 @@ public sealed class SegmentIndex : IDisposable
     /// writer's) is not believed either, and the sum is used.
     /// </para>
     /// </summary>
-    private static long? DurationOf(ISegmentStore store, SegmentId id)
+    /// <summary>The audio track of a segment's file, rebuilt from its boxes (no filled spans); null when it has none or cannot be read.</summary>
+    private static SegmentAudioInfo? AudioInFile(ISegmentStore store, SegmentId id, DateTimeOffset now)
     {
+        try
+        {
+            using Stream? file = store.OpenRead(id);
+            return file is null ? null : SegmentAudioInfo.Read(file, recoveredAt: now);
+        }
+        catch (Exception error) when (error is SegmentStoreException or IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return null;
+        }
+    }
+
+    /// <param name="hasAudio">Whether the file's init has the audio track (track 2) a muxed segment has.</param>
+    private static long? DurationOf(ISegmentStore store, SegmentId id, out bool hasAudio)
+    {
+        hasAudio = false;
         try
         {
             using Stream? file = store.OpenRead(id);
@@ -1710,6 +1900,7 @@ public sealed class SegmentIndex : IDisposable
             }
 
             FragmentScan scan = FragmentReader.Read(file);
+            hasAudio = scan.Timescales.ContainsKey(MuxedInitSegment.AudioTrackId);
             if (scan.Fragments.Count == 0 || scan.Timescales.Count == 0)
             {
                 return 0;
@@ -2042,6 +2233,29 @@ public sealed class SegmentIndex : IDisposable
         return command;
     }
 
+    /// <summary>Sets the values of a segment's audio row besides its key, adding the parameters the first time.</summary>
+    private static void BindAudio(SqliteCommand command, SegmentAudioInfo audio)
+    {
+        if (!command.Parameters.Contains("$codec"))
+        {
+            command.Parameters.Add("$codec", SqliteType.Text);
+            command.Parameters.Add("$rate", SqliteType.Integer);
+            command.Parameters.Add("$channels", SqliteType.Integer);
+            command.Parameters.Add("$configuration", SqliteType.Blob);
+            command.Parameters.Add("$expired", SqliteType.Integer);
+            command.Parameters.Add("$fragments", SqliteType.Blob);
+            command.Parameters.Add("$filled", SqliteType.Blob);
+        }
+
+        command.Parameters["$codec"].Value = audio.Format.Codec;
+        command.Parameters["$rate"].Value = audio.Format.SampleRate;
+        command.Parameters["$channels"].Value = audio.Format.Channels;
+        command.Parameters["$configuration"].Value = audio.Format.Configuration.ToArray();
+        command.Parameters["$expired"].Value = audio.ExpiredAt is { } expired ? expired.ToUnixTimeMilliseconds() : DBNull.Value;
+        command.Parameters["$fragments"].Value = SegmentAudioInfo.PackFragments(audio.Fragments);
+        command.Parameters["$filled"].Value = SegmentAudioInfo.PackFilled(audio.Filled);
+    }
+
     /// <summary>Sets the three values of a segment's key, adding the parameters the first time.</summary>
     private static void Bind(SqliteCommand command, SegmentId key)
     {
@@ -2123,5 +2337,8 @@ public sealed class SegmentIndex : IDisposable
         public bool Closed { get; set; }
 
         public List<KeyframeEntry> Keyframes { get; } = [];
+
+        /// <summary>The audio track so far, as the last growth that carried one said; null for a segment without audio.</summary>
+        public SegmentAudioInfo? Audio { get; set; }
     }
 }

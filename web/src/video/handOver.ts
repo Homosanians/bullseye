@@ -56,7 +56,7 @@
  * Every frame callback of the browser (`requestVideoFrameCallback`) moves this along; a timer
  * does too, for a browser without them and for a front that presents nothing.
  */
-import type { MsePlayer, VideoLike } from './mse';
+import type { MsePlayer, TimeRangesLike, VideoLike } from './mse';
 
 /** A video element as the hand-over uses it: Chrome's, or a test's stand-in. */
 export interface FramedVideo extends VideoLike {
@@ -91,6 +91,12 @@ export interface HandOverSide {
    */
   segments?: readonly TimeSegment[];
   offsetMs?: number;
+  /**
+   * What the element can be sent to, where that is less than its player's buffer: with sound, only where the video and
+   * the sound are both buffered. Chrome clamps a seek of a live source to that, and drops one, saying neither `seeking`
+   * nor `seeked`, while it is empty (Task 13). Read at each use; the player's buffer without it.
+   */
+  playable?: () => TimeRangesLike | null;
 }
 
 /** Media seconds of a side to the unified clock. */
@@ -507,7 +513,7 @@ export class HandOver {
     if (this.phase === 'done' || !this.committed) return;
     this.checkOverdue();
     const { front, next } = this.options;
-    const ranges = next.player.buffered;
+    const ranges = next.playable ? next.playable() : next.player.buffered;
     if (!ranges || ranges.length === 0) return;
     const nextStart = this.unified(next, ranges.start(0));
     const nextEnd = this.unified(next, ranges.end(ranges.length - 1));

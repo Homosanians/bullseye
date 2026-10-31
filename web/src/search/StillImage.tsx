@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { Skeleton } from '../components/Skeleton';
 import { cx } from '../components/cx';
 import { formatClock } from '../time/boxTime';
 import { captionOf } from './stills';
@@ -28,8 +29,8 @@ const NO_RECORDING = 'No recording at this time';
 const clockWords = (ms: number) => formatClock(ms, { seconds: true });
 
 /**
- * The slot of a result's picture: the box's JPEG of the moment once it is there, and until then,
- * or whenever there is none, the camera's name and the time at the picture's size, so that a list
+ * The slot of a result's picture: the box's JPEG of the moment once it is there; a skeleton while
+ * it is on its way; and whenever there is none, the camera's name and the time at the picture's size, so that a list
  * never jumps. It shows no glyph and no codec message; only a moment with no recording says so.
  * The picture names the camera and the time; the waiting slot is decorative (the row or the card
  * around it says the same in words).
@@ -58,6 +59,7 @@ export function StillImage({
           className={styles.stillImage}
           src={result.url}
           alt={`${cameraName} at ${time}`}
+          decoding="async"
           draggable={false}
         />
         {caption !== null && result.keyframeAt !== null && (
@@ -67,6 +69,21 @@ export function StillImage({
             <span aria-hidden="true">{words(result.keyframeAt)}</span>
           </span>
         )}
+      </span>
+    );
+  }
+
+  if (still && result === null) {
+    // On its way: a skeleton at the picture's size (design-system README › Skeleton).
+    return (
+      <span
+        ref={slot}
+        className={cx(styles.slot, styles.stillLoading, className)}
+        style={style}
+        data-still="loading"
+        aria-hidden="true"
+      >
+        <Skeleton shape="block" width="100%" height="100%" />
       </span>
     );
   }

@@ -10,12 +10,24 @@
  */
 import {
   PROBLEM_PTZ_BUSY,
+  PROBLEM_PTZ_CALIBRATION_INVERTED,
+  PROBLEM_PTZ_CALIBRATION_NOT_STARTED,
+  PROBLEM_PTZ_CALIBRATION_NO_ROOM,
+  PROBLEM_PTZ_CALIBRATION_UNCLEAR,
   PROBLEM_PTZ_CANNOT_SAVE_PRESETS,
   PROBLEM_PTZ_PRESET_IN_USE,
+  PROBLEM_PTZ_SLOT_TAKEN,
   PROBLEM_PTZ_UNSUPPORTED,
   PROBLEM_VALIDATION,
   type FieldError,
   type PtzAction,
+  type PtzCalibrationAxis,
+  type PtzCalibrationDirection,
+  type PtzCalibrationPoint,
+  type PtzCalibrationPointRequest,
+  type PtzCalibrationStart,
+  type PtzCalibrationStep,
+  type PtzCalibrationStepRequest,
   type PtzCapabilities,
   type PtzCenterRequest,
   type PtzDeleted,
@@ -25,6 +37,7 @@ import {
   type PtzPoint,
   type PtzPreset,
   type PtzPresets,
+  type PtzRewritten,
   type PtzSelfTest,
   type PtzZoomRequest,
 } from './types';
@@ -85,6 +98,57 @@ interface State {
   axes: MockAxes;
   /** Every move or nudge the camera was told, after the corrections, for a test to read. */
   told: { pan: number; tilt: number; zoom: number; kind: 'move' | 'nudge' }[];
+  /** The shares saved for the camera (`ptz.view_pan_share`, `ptz.view_tilt_share`); null is the built-in one. */
+  shares: Record<PtzCalibrationAxis, number | null>;
+  /** The click-to-move calibration under way: where the camera started, and the turn of the last step. */
+  calibration: {
+    start: State['position'];
+    step: { axis: PtzCalibrationAxis; turn: number } | null;
+  } | null;
+}
+
+/** The shares the box assumes for a camera never calibrated: its widest picture spans this much of the absolute range. */
+export const BUILT_IN_SHARES: Readonly<Record<PtzCalibrationAxis, number>> = {
+  pan: 0.25,
+  tilt: 0.15,
+};
+
+/**
+ * What the mocked `yard` really sees: its widest picture spans 41% of its pan range and 27% of its tilt range, so a click with
+ * the built-in shares misses until it is calibrated. Both ranges are -1..1.
+ */
+export const MOCK_TRUE_SHARES: Readonly<Record<PtzCalibrationAxis, number>> = {
+  pan: 0.41,
+  tilt: 0.27,
+};
+
+/** The width of the mocked cameras' absolute pan and tilt ranges (-1..1). */
+const RANGE = 2;
+
+/**
+ * Where the old middle of the picture lands after a calibration step, for a test: the camera turns by `0.25 × share × scale` of
+ * its range with the share it assumes, and the picture moves the other way (a pan right moves what was seen left, a tilt up moves
+ * it down) by the turn over the true share.
+ */
+export function calibrationLanding(
+  axis: PtzCalibrationAxis,
+  assumed: number,
+  scale = 1,
+  direction: PtzCalibrationDirection = 'positive',
+): { x: number; y: number } {
+  const sign = direction === 'positive' ? 1 : -1;
+  const offset = (sign * 0.25 * assumed * scale) / MOCK_TRUE_SHARES[axis];
+  return axis === 'pan' ? { x: 0.5 - offset, y: 0.5 } : { x: 0.5, y: 0.5 + offset };
+}
+
+/**
+ * The way the camera's own axis turns for a direction as the person sees it (true: toward its maximum), as the box works it out:
+ * the camera's pan is fed by left and right unless the axes are swapped, and the inversion of the axis that feeds it flips it. Its
+ * own inverse.
+ */
+export function cameraWay(axes: MockAxes, axis: PtzCalibrationAxis, positive: boolean): boolean {
+  const leftRight = (axis === 'pan') !== axes.swap;
+  return positive !== (leftRight ? axes.invertPan : axes.invertTilt);
 }
 
 export interface MockAxes {
@@ -150,6 +214,8 @@ function seed(behaviour: Behaviour): State {
     returnHomeAfter: 0,
     axes: { swap: false, invertPan: false, invertTilt: false },
     told: [],
+    shares: { pan: null, tilt: null },
+    calibration: null,
   };
 }
 
@@ -185,13 +251,29 @@ export interface MockPtz {
   zoom: (deviceId: string, request: PtzZoomRequest) => PtzOutcome<PtzAction>;
   nudge: (deviceId: string, request: PtzNudgeRequest) => PtzOutcome<PtzAction>;
   presets: (deviceId: string) => PtzOutcome<PtzPresets>;
-  save: (deviceId: string, name: string) => PtzOutcome<PtzAction>;
+  /** Saves; on a slot camera in `slot` when given (a slot it lists is a 409), else in the next free one. */
+  save: (deviceId: string, name: string, slot?: string | null) => PtzOutcome<PtzAction>;
   rename: (deviceId: string, key: string, name: string) => PtzOutcome<PtzPresets>;
   remove: (deviceId: string, key: string, force: boolean) => PtzOutcome<PtzDeleted>;
+  /** Saves where the camera points over the preset; a preset that something uses is a 409 unless `force`. */
+  rewrite: (deviceId: string, key: string, force: boolean) => PtzOutcome<PtzRewritten>;
   go: (deviceId: string, key: string) => PtzOutcome<PtzAction>;
   goHome: (deviceId: string) => PtzOutcome<PtzAction>;
   setHome: (deviceId: string, force: boolean) => PtzOutcome<PtzAction>;
   selfTest: (deviceId: string, consent: unknown) => PtzOutcome<PtzSelfTest>;
+  /** Sets the shares saved for the camera, as the settings would (null: the built-in one). */
+  setShares: (deviceId: string, shares: Partial<Record<PtzCalibrationAxis, number | null>>) => void;
+  calibrationStart: (deviceId: string) => PtzOutcome<PtzCalibrationStart>;
+  calibrationStep: (
+    deviceId: string,
+    request: PtzCalibrationStepRequest,
+  ) => PtzOutcome<PtzCalibrationStep>;
+  /** Measures the share from the click; the router saves it in the camera's setting. */
+  calibrationPoint: (
+    deviceId: string,
+    request: PtzCalibrationPointRequest,
+  ) => PtzOutcome<PtzCalibrationPoint>;
+  calibrationEnd: (deviceId: string) => PtzOutcome<undefined>;
 }
 
 /** The ids of the mock cameras that have a PTZ, and how each behaves. */
@@ -230,6 +312,14 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
     );
 
   const reports = (state: State) => state.behaviour === 'positions';
+
+  const notStarted = () =>
+    refuse(
+      409,
+      PROBLEM_PTZ_CALIBRATION_NOT_STARTED,
+      'No calibration was started',
+      'Start the calibration again from the camera’s PTZ settings.',
+    );
 
   /** What passed the test, for the capabilities and for what is offered. */
   function caps(state: State): PtzCapabilities {
@@ -273,13 +363,14 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
       canAbsolute: canReportPosition,
       canSavePreset,
       canRemovePreset,
+      canMoveDiagonally: true,
       homeWorks,
       reasons,
       leftoverTestPreset: tested && !full ? '9' : null,
       offer,
       node: { ...NODE, absolute: full },
       home: { supported: offer.goHome, settable: offer.setHome },
-      moveModes: full ? ['generic', 'fov', 'absolute'] : ['generic', 'fov'],
+      moveModes: full ? ['fov', 'absolute'] : ['fov'],
     };
   }
 
@@ -364,6 +455,7 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
             canAbsolute: false,
             canSavePreset: false,
             canRemovePreset: false,
+            canMoveDiagonally: true,
             homeWorks: false,
             reasons: {},
             leftoverTestPreset: null,
@@ -504,7 +596,7 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
           vanished: [],
         }),
       ),
-    save: (deviceId, name) =>
+    save: (deviceId, name, wanted) =>
       withCamera(
         deviceId,
         (state) => {
@@ -542,16 +634,33 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
               }),
             );
           }
-          const token = String(state.nextToken++);
+          // A slot the camera lists is taken; a preset it no longer lists leaves its slot free.
+          const holder = (token: string) =>
+            state.presets.find((preset) => preset.token === token && !preset.missing);
+          const asked = typeof wanted === 'string' ? wanted.trim() : '';
+          const taken = asked === '' ? undefined : holder(asked);
+          if (taken) {
+            return refuse(
+              409,
+              PROBLEM_PTZ_SLOT_TAKEN,
+              `Slot ${asked} already holds “${taken.name}”`,
+              'Rewrite that preset to save this view over it, or pick a free slot.',
+            );
+          }
+          let token = asked;
+          if (token === '') {
+            while (holder(String(state.nextToken))) state.nextToken += 1;
+            token = String(state.nextToken++);
+          }
           const saved: PtzPreset = {
             ...slot(token, clean, null, false),
             cameraName: `Preset${token.padStart(3, '0')}`,
           };
-          state.presets.push(saved);
+          state.presets = [...state.presets.filter((preset) => preset.token !== token), saved];
           return done(
             action({
               verified: true,
-              note: `Saved in slot ${token} of the camera and found in its list. The camera took the command. It does not report where it points, so arrival can't be confirmed. The camera calls it '${saved.cameraName}'; Bullseye shows '${clean}'.`,
+              note: `The camera calls it '${saved.cameraName ?? ''}'; Bullseye shows '${clean}'.`,
               preset: saved,
             }),
           );
@@ -622,6 +731,73 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
                 preset.kind === 'position'
                   ? 'Removed from Bullseye. The camera held nothing.'
                   : 'Removed from the camera, and gone from its list.',
+            }),
+            uses: using,
+          });
+        },
+        true,
+      ),
+    rewrite: (deviceId, key, force) =>
+      withCamera(
+        deviceId,
+        (state) => {
+          // The home Bullseye keeps is the position `pos:home`: what uses it is asked about first, as for a delete.
+          if (key === 'pos:home' && state.home !== null) {
+            const using = uses(state, key);
+            if (using.length > 0 && !force) {
+              return refuse(
+                409,
+                PROBLEM_PTZ_PRESET_IN_USE,
+                'Something uses this preset',
+                'Rewrite it anyway only if you mean to; the things listed will then go to the new view.',
+                { uses: using },
+              );
+            }
+            state.home = point(state.position, true);
+            return done({
+              result: action({ verified: true, position: state.home }),
+              uses: using,
+            });
+          }
+          const preset = state.presets.find((candidate) => candidate.key === key);
+          if (!preset)
+            return refuse(404, 'urn:bullseye:problem:not-found', 'The preset was not found');
+          if (!state.tested) {
+            return refuse(
+              422,
+              PROBLEM_PTZ_CANNOT_SAVE_PRESETS,
+              "This camera doesn't allow saving presets",
+              'Run the PTZ test first. It finds out whether this camera can save presets, and presets are saved only on cameras that passed.',
+            );
+          }
+          if (preset.missing) {
+            return refuse(
+              422,
+              PROBLEM_PTZ_UNSUPPORTED,
+              'The camera no longer has this preset',
+              'Add a new preset instead.',
+            );
+          }
+          const using = uses(state, key);
+          if (using.length > 0 && !force) {
+            return refuse(
+              409,
+              PROBLEM_PTZ_PRESET_IN_USE,
+              'Something uses this preset',
+              'Rewrite it anyway only if you mean to; the things listed will then go to the new view.',
+              { uses: using },
+            );
+          }
+          const positions = reports(state);
+          if (positions) preset.position = point(state.position, true);
+          return done({
+            result: action({
+              verified: true,
+              note: positions
+                ? ''
+                : "The camera does not report where it points, so the new view can't be checked.",
+              preset: { ...preset },
+              position: preset.position,
             }),
             uses: using,
           });
@@ -757,5 +933,165 @@ export function createMockPtz(now: () => number = () => Date.now()): MockPtz {
         },
         true,
       ),
+    setShares: (deviceId, shares) => {
+      const state = cameras.get(deviceId);
+      if (state) state.shares = { ...state.shares, ...shares };
+    },
+    calibrationStart: (deviceId) =>
+      withCamera(
+        deviceId,
+        (state) => {
+          if (state.behaviour !== 'positions') {
+            return refuse(
+              422,
+              PROBLEM_PTZ_UNSUPPORTED,
+              'This camera cannot be calibrated',
+              'Calibration needs a camera that goes to a position (the Absolute move mode).',
+            );
+          }
+          // A start while one is open keeps the first start position, as the box does.
+          state.calibration = {
+            start: state.calibration?.start ?? { ...state.position },
+            step: null,
+          };
+          return done({
+            panShare: state.shares.pan ?? BUILT_IN_SHARES.pan,
+            tiltShare: state.shares.tilt ?? BUILT_IN_SHARES.tilt,
+            panCalibrated: state.shares.pan !== null,
+            tiltCalibrated: state.shares.tilt !== null,
+            swapAxes: state.axes.swap,
+          });
+        },
+        true,
+      ),
+    calibrationStep: (deviceId, request) =>
+      withCamera(
+        deviceId,
+        (state) => {
+          if (state.calibration === null) return notStarted();
+          const errors: FieldError[] = [];
+          // The body is JSON from the page: the axis is checked, whatever the type says.
+          const asked: unknown = request.axis;
+          if (asked !== 'pan' && asked !== 'tilt') {
+            errors.push({ path: 'axis', message: 'The axis is pan or tilt.' });
+          }
+          const scale = request.scale ?? 1;
+          if (!(scale >= 0.1 && scale <= 1.5)) {
+            errors.push({ path: 'scale', message: 'The scale is 0.1 to 1.5.' });
+          }
+          const direction: unknown = request.direction;
+          if (direction !== undefined && direction !== 'positive' && direction !== 'negative') {
+            errors.push({ path: 'direction', message: 'The direction is positive or negative.' });
+          }
+          if (errors.length > 0) return invalidFields(errors);
+          const axis = request.axis;
+          const start = state.calibration.start;
+          // The way asked, through the camera's corrections. Without one the box turns toward the end with more room; the mocked
+          // camera starts near the middle of its range, and turns up it, as it always has here.
+          const up =
+            request.direction === undefined
+              ? true
+              : cameraWay(state.axes, axis, request.direction === 'positive');
+          const amount =
+            (up ? 1 : -1) * 0.25 * (state.shares[axis] ?? BUILT_IN_SHARES[axis]) * scale * RANGE;
+          const turn = clamp(start[axis] + amount, -1, 1) - start[axis];
+          if (request.direction !== undefined && Math.abs(turn) < 0.2 * Math.abs(amount)) {
+            return refuse(
+              422,
+              PROBLEM_PTZ_CALIBRATION_NO_ROOM,
+              'No room to turn this way',
+              'The camera is at the end of its turn this way. Turn the other way.',
+            );
+          }
+          state.position = { ...start, [axis]: start[axis] + turn };
+          state.calibration.step = { axis, turn };
+          return done({
+            axis,
+            direction: cameraWay(state.axes, axis, up) ? 'positive' : 'negative',
+            reached: Math.round((turn / amount) * 10000) / 10000,
+          });
+        },
+        true,
+      ),
+    calibrationPoint: (deviceId, request) =>
+      withCamera(
+        deviceId,
+        (state) => {
+          const calibration = state.calibration;
+          if (calibration === null) return notStarted();
+          const step = calibration.step;
+          if (step === null || step.axis !== request.axis) {
+            return refuse(
+              409,
+              PROBLEM_PTZ_CALIBRATION_NOT_STARTED,
+              'The camera was not turned for this axis',
+              'Turn the camera first, then click where the middle went.',
+            );
+          }
+          const errors: FieldError[] = [];
+          if (!(request.x >= 0 && request.x <= 1)) {
+            errors.push({
+              path: 'x',
+              message: 'x is a point of the picture, 0 to 1 from the left.',
+            });
+          }
+          if (!(request.y >= 0 && request.y <= 1)) {
+            errors.push({
+              path: 'y',
+              message: 'y is a point of the picture, 0 to 1 from the top.',
+            });
+          }
+          if (errors.length > 0) return invalidFields(errors);
+          // The way the old middle should have gone: left after a pan right, down after a tilt up (the other way after a turn back).
+          const offset = step.axis === 'pan' ? 0.5 - request.x : request.y - 0.5;
+          if (Math.abs(offset) < 0.03) {
+            return refuse(
+              422,
+              PROBLEM_PTZ_CALIBRATION_UNCLEAR,
+              'The click is too near the middle',
+              'Click the same thing again where it is now. If you cannot find it, press “I can’t find it”.',
+            );
+          }
+          if (offset * step.turn < 0) {
+            const inverted = step.axis === 'pan' ? state.axes.invertPan : state.axes.invertTilt;
+            const name = step.axis === 'pan' ? 'Invert left and right' : 'Invert up and down';
+            return refuse(
+              422,
+              PROBLEM_PTZ_CALIBRATION_INVERTED,
+              'The camera turned the other way',
+              `Turn ${inverted ? 'off' : 'on'} ${name} in this camera’s PTZ settings, then calibrate again.`,
+              {
+                setting: step.axis === 'pan' ? 'ptz.invert_pan' : 'ptz.invert_tilt',
+                turnOn: !inverted,
+              },
+            );
+          }
+          const share = Math.round((step.turn / RANGE / offset) * 1000) / 1000;
+          if (share < 0.01 || share > 1) {
+            return refuse(
+              422,
+              PROBLEM_PTZ_CALIBRATION_UNCLEAR,
+              'The click does not fit the turn',
+              'Click the same thing again where it is now, or press “I can’t find it”.',
+            );
+          }
+          const averageWith = request.averageWith;
+          const kept =
+            averageWith === undefined
+              ? share
+              : Math.round(((share + averageWith) / 2) * 1000) / 1000;
+          state.shares[step.axis] = kept;
+          state.position = { ...calibration.start };
+          calibration.step = null;
+          return done({ axis: step.axis, share: kept, measured: share });
+        },
+        true,
+      ),
+    calibrationEnd: (deviceId) =>
+      withCamera(deviceId, (state) => {
+        if (state.calibration !== null) state.position = { ...state.calibration.start };
+        state.calibration = null;
+        return done(undefined);
+      }),
   };
 }

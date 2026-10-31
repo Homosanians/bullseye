@@ -135,34 +135,99 @@
   color: var(--color-text-primary);
 }
 
-/* Stacked: the label goes over the control (a side panel; and any row at phone width). */
-.stacked {
-  grid-template-columns: minmax(0, 1fr);
+/*
+ * Compact (a side panel such as a camera's settings, and any row below 1024 px): the label on the
+ * left, the control at the right end of the same line, as in another recorder. The note and
+ * the error run the full width under both. A control with no room beside its label (the row
+ * measures it), or a wide one (`wide`: a slider, a table, a list of radios), goes under the label,
+ * from the left: the `.wide` look.
+ */
+.compact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  column-gap: var(--space-4);
   row-gap: var(--space-1);
 }
 
-.stacked .label {
-  position: relative;
+.compact .label {
+  flex: 1 0 auto;
+  max-width: 100%;
+}
+
+.compact .control {
+  display: contents;
+}
+
+.compact .line {
+  flex: 0 1 auto;
+  width: auto;
+  margin-left: auto;
+  align-items: flex-end;
+}
+
+.compact .error,
+.compact .note {
+  flex-basis: 100%;
+}
+
+.compact.wide .label {
+  flex-basis: 100%;
   min-height: 0;
 }
 
-/* Phone and tablet width: the label goes over the control (beside the settings menu a row has
-   too little room for a 300 px label column). */
+.compact.wide .line {
+  flex-basis: 100%;
+  margin-left: 0;
+  align-items: flex-start;
+}
+
 @media (max-width: 1023px) {
   .row {
-    grid-template-columns: minmax(0, 1fr);
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: var(--space-4);
     row-gap: var(--space-1);
   }
 
   .label {
+    flex: 1 0 auto;
+    max-width: 100%;
+  }
+
+  .control {
+    display: contents;
+  }
+
+  .line {
+    flex: 0 1 auto;
+    width: auto;
+    margin-left: auto;
+    align-items: flex-end;
+  }
+
+  .error,
+  .note {
+    flex-basis: 100%;
+  }
+
+  .wide .label {
+    flex-basis: 100%;
     min-height: 0;
+  }
+
+  .wide .line {
+    flex-basis: 100%;
+    margin-left: 0;
+    align-items: flex-start;
   }
 }
 
 /* ---------- Group ---------- */
 
+/* A card: --space-4 (16 px) above and below its content, the title included. */
 .group {
-  padding: var(--space-2) var(--space-5);
+  padding: var(--space-4) var(--space-5);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-card);
   background: var(--color-surface-raised);
@@ -178,7 +243,17 @@
   display: flex;
   align-items: center;
   gap: var(--space-4);
+  /* A title alone is a line and its 12 px of air at every pointer: only a head with an action
+     grows to the action's touch height ("too much space" on a phone). */
+  min-height: calc(var(--line-height-md) + var(--space-3));
+}
+
+.groupHead:has(.groupAction) {
   min-height: var(--size-control);
+}
+
+/* A plain list has no card padding: its title keeps the space above it. */
+.plain .groupHead {
   margin-top: var(--space-3);
 }
 
@@ -187,6 +262,11 @@
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-bold);
   color: var(--color-text-primary);
+}
+
+/* The (i) after a group's title sits as close as a label's: --space-1-5, not the head's gap. */
+.headInfo {
+  margin-left: calc(var(--space-1-5) - var(--space-4));
 }
 
 .groupAction {
@@ -202,7 +282,14 @@
 }
 
 .subheading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
   margin: var(--space-6) 0 var(--space-2);
+}
+
+.subheadingTitle {
+  margin: 0;
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-bold);
   color: var(--color-text-primary);
@@ -219,7 +306,7 @@
 
 @media (max-width: 599px) {
   .group:not(.plain) {
-    padding: var(--space-1) var(--space-4);
+    padding: var(--space-4);
   }
 }
 
@@ -242,4 +329,33 @@
 /* Inside a card, between its rows: the card's own rhythm. */
 .group .settingNote {
   padding: var(--space-3) 0 var(--space-2);
+}
+
+/*
+ * A card's own actions: a hairline across the card, then one row of actions, primary first,
+ * --space-4 from the content above and the card's edge below. A plain group keeps the spacing
+ * without the line.
+ */
+.groupFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-4) calc(-1 * var(--space-5)) calc(-1 * var(--space-4));
+  padding: var(--space-3) var(--space-5);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.plain .groupFooter {
+  margin: var(--space-group) 0 0;
+  padding: 0;
+  border-top: 0;
+}
+
+/* A phone's card is --space-4 all round: its foot follows. */
+@media (max-width: 599px) {
+  .groupFooter {
+    margin-inline: calc(-1 * var(--space-4));
+    padding-inline: var(--space-4);
+  }
 }

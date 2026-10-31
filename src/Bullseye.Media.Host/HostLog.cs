@@ -137,6 +137,12 @@ internal static partial class HostLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The disk is too slow for {Camera}/{Stream}: from {From:O} its frames are dropped until a keyframe fits, because the write queues hold {UsedBytes} of their {TotalBytes} bytes. The timeline marks the stretch as \"disk too slow\". {UnloggedDrops} shorter drop(s) of {UnloggedFrames} frame(s) of this stream were not logged since the last such line")]
     public static partial void DiskTooSlow(ILogger logger, string camera, string stream, DateTimeOffset from, long usedBytes, long totalBytes, long unloggedDrops, long unloggedFrames);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Frames} audio frame(s) of {Camera}/{Stream} were dropped before the disk in the last minute or so ({Total} in all): audio gives way first when the write queues fill or a group of pictures is dropped. The video is not affected; holes in written video are filled with silence")]
+    public static partial void AudioDropped(ILogger logger, string camera, string stream, long frames, long total);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "An audio frame of {Camera}/{Stream} could not be handled and was dropped; the video is not affected. Said once per session; later faults are counted in the dropped audio frames")]
+    public static partial void AudioFrameFaulted(ILogger logger, Exception error, string camera, string stream);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "The disk is too slow for {Camera}/{Stream}: {Frames} frame(s) from {From:O} to {To:O} were dropped. It is recorded again in a new segment from the keyframe at {To:O}")]
     public static partial void DiskTooSlowEnded(ILogger logger, string camera, string stream, long frames, DateTimeOffset from, DateTimeOffset to);
 
@@ -184,6 +190,21 @@ internal static partial class HostLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The files of {Count} segment(s) were deleted but the index could not take the removal of their rows; nothing more is deleted in this pass, and the next one removes the rows")]
     public static partial void RetentionRowsNotRemoved(ILogger logger, Exception error, int count);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The audio of {Count} segment(s) of {Camera}/{Stream} passed its retention and was removed in place; the picture is kept")]
+    public static partial void RetentionAudioExpired(ILogger logger, string camera, string stream, int count);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The audio of segment {Segment} of {Camera}/{Stream} could not be expired ({Cause}). The segment keeps its audio and is tried again later")]
+    public static partial void RetentionAudioExpiryFailed(ILogger logger, Exception error, string camera, string stream, string segment, string cause);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The audio of segment {Segment} of {Camera}/{Stream} could not be expired again ({Cause}); it was said once already")]
+    public static partial void RetentionAudioExpiryFailedAgain(ILogger logger, Exception error, string camera, string stream, string segment, string cause);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The audio of segment {Segment} was removed from its file but the index could not mark it expired; the next pass marks it")]
+    public static partial void RetentionAudioNotMarked(ILogger logger, Exception error, string segment);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The filesystem of the recordings does not punch holes: expired audio is zeroed in place and frees no space until its segment is deleted")]
+    public static partial void RetentionAudioSpaceNotFreed(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Retention could not forget the drops older than the oldest footage; it tries again at the next pass")]
     public static partial void RetentionDropsNotForgotten(ILogger logger, Exception error);
@@ -324,4 +345,51 @@ internal static partial class HostLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A call on the {Endpoint} was refused: {Reason}")]
     public static partial void FeedIdentityRefused(ILogger logger, string endpoint, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A live listener of {Camera} {Stream} was not started: {Reason}")]
+    public static partial void AudioNotStarted(ILogger logger, string camera, string stream, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A live listener of {Camera} {Stream} ended with close code {Code}; the listener left first: {ListenerGone}")]
+    public static partial void AudioEnded(ILogger logger, string camera, string stream, int code, bool listenerGone);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A live listener of {Camera} {Stream} ended with close code {Code} because its session failed")]
+    public static partial void AudioFailed(ILogger logger, Exception error, string camera, string stream, int code);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Segment {Start} of {Camera} {Stream} was not served with its audio as asked: {Reason}")]
+    public static partial void RecordedAudioRefused(ILogger logger, string camera, string stream, long start, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A backchannel probe ended {Ended}: answered {Answered}, backchannel {Backchannel} ({Codec} at {SampleRate} Hz)")]
+    public static partial void BackchannelProbed(ILogger logger, bool answered, bool backchannel, string codec, int sampleRate, string ended);
+
+    [LoggerMessage(Message = "Bullseye was down from {Start} to {End} ({Reason})")]
+    public static partial void WasDown(ILogger logger, LogLevel level, DateTimeOffset start, DateTimeOffset end, OutageReason reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The run journal could not be read; starting without one")]
+    public static partial void RunJournalUnreadable(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The run journal {Path} could not be written: {Reason}. Recording goes on; the next outage may be told less exactly")]
+    public static partial void RunJournalNotWritten(ILogger logger, string path, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The clock is behind the last heartbeat ({Heartbeat}); the last outage will be reported once it catches up")]
+    public static partial void ClockBehindHeartbeat(ILogger logger, DateTimeOffset heartbeat);
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}: the audio API refused the voice ({Refusal})")]
+    public static partial void TalkPostRefused(ILogger logger, string camera, string refusal);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}: the post to the audio API ended ({Ended})")]
+    public static partial void TalkPostEnded(ILogger logger, string camera, string ended);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}: a talk was turned away with close code {Code}: {Reason}")]
+    public static partial void TalkRefused(ILogger logger, string camera, int code, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "{Camera}: the talk socket was read to its end after {Frames} frame(s); what waits still goes to the camera")]
+    public static partial void TalkRead(ILogger logger, string camera, long frames);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Camera}: a talk ended with close code {Code} after {Frames} frame(s), {Dropped} dropped")]
+    public static partial void TalkEnded(ILogger logger, string camera, int code, long frames, long dropped);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Camera}: the camera's speaker could not be reached ({Reason})")]
+    public static partial void TalkSenderFailed(ILogger logger, string camera, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "{Camera}: the way to the camera's speaker was closed, {Seconds} s after the last frame")]
+    public static partial void TalkSenderClosed(ILogger logger, string camera, double seconds);
 }

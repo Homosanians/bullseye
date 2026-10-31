@@ -44,7 +44,38 @@ internal enum IndexFileState
 /// </summary>
 public static class SegmentIndexSchema
 {
-    public const int Version = 1;
+    /// <summary>
+    /// The version this release writes. 1: segments, keyframes, drops, totals. 2 (Phase 1e, Task 6): the <c>audio</c> table,
+    /// added to a version-1 file in place when it is opened (<see cref="MigrateToVersion2"/>); nothing of version 1 changes.
+    /// A version that shipped is never renumbered.
+    /// </summary>
+    public const int Version = 2;
+
+    /// <summary>The oldest version this release opens, and brings up to <see cref="Version"/>.</summary>
+    public const int OldestReadable = 1;
+
+    /// <summary>
+    /// Version 2: one row for each segment that has an audio track, under the segment's key, apart from <c>segments</c>
+    /// so that table stays narrow. <c>fragments</c> is per fragment int64 offset, int32 size, int32 start_ms, int32
+    /// duration_ms, and <c>filled</c> per span int32 start_ms, int32 duration_ms, all big-endian, times from the segment's
+    /// start. <c>configuration</c> is the format's codec configuration (the AAC AudioSpecificConfig, the Opus head, or empty).
+    /// <c>expired_ms</c>: when the audio was expired in place (Task 6b), null while it is there.
+    /// </summary>
+    private const string AudioTable = """
+        CREATE TABLE audio (
+            camera TEXT NOT NULL,
+            stream INTEGER NOT NULL,
+            start_ms INTEGER NOT NULL,
+            codec TEXT NOT NULL,
+            sample_rate INTEGER NOT NULL,
+            channels INTEGER NOT NULL,
+            configuration BLOB NOT NULL,
+            expired_ms INTEGER,
+            fragments BLOB NOT NULL,
+            filled BLOB NOT NULL,
+            PRIMARY KEY (camera, stream, start_ms)
+        ) WITHOUT ROWID;
+        """;
 
     private const string VersionKey = "schema_version";
 
@@ -155,13 +186,13 @@ public static class SegmentIndexSchema
             read.CommandText = "SELECT value FROM meta WHERE key = $key;";
             read.Parameters.AddWithValue("$key", VersionKey);
             string found = read.ExecuteScalar() as string ?? "none";
-            if (int.TryParse(found, NumberStyles.None, CultureInfo.InvariantCulture, out int version) && version == Version)
+            if (int.TryParse(found, NumberStyles.None, CultureInfo.InvariantCulture, out int version) && version is >= OldestReadable and <= Version)
             {
                 return IndexFileState.Usable;
             }
 
             throw new SegmentIndexException(
-                $"The segment index at {path} is of schema version {found}; this release reads and writes version {Version.ToString(CultureInfo.InvariantCulture)} only. " +
+                $"The segment index at {path} is of schema version {found}; this release reads versions {OldestReadable.ToString(CultureInfo.InvariantCulture)} to {Version.ToString(CultureInfo.InvariantCulture)} and writes version {Version.ToString(CultureInfo.InvariantCulture)}. " +
                 "It was left as it is. Run the release that wrote it, or move the file away, and the index is rebuilt from the recordings at the next start.");
         }
         catch (SqliteException error) when (IsDamage(error))
@@ -260,6 +291,7 @@ public static class SegmentIndexSchema
             {
                 using SqliteTransaction transaction = connection.BeginTransaction();
                 Execute(connection, Create, transaction);
+                Execute(connection, AudioTable, transaction);
                 using SqliteCommand version = connection.CreateCommand();
                 version.Transaction = transaction;
                 version.CommandText = "INSERT INTO meta (key, value) VALUES ($key, $value);";
@@ -267,6 +299,10 @@ public static class SegmentIndexSchema
                 version.Parameters.AddWithValue("$value", Version.ToString(CultureInfo.InvariantCulture));
                 version.ExecuteNonQuery();
                 transaction.Commit();
+            }
+            else
+            {
+                MigrateToVersion2(connection);
             }
 
             return connection;
@@ -276,6 +312,32 @@ public static class SegmentIndexSchema
             connection.Dispose();
             throw;
         }
+    }
+
+    /// <summary>
+    /// Brings a version-1 index up to version 2, in one transaction: the <c>audio</c> table is added and the version raised.
+    /// Every row of version 1 stays as it was. An index of version 2 is left alone.
+    /// </summary>
+    private static void MigrateToVersion2(SqliteConnection connection)
+    {
+        using SqliteTransaction transaction = connection.BeginTransaction();
+        using SqliteCommand read = connection.CreateCommand();
+        read.Transaction = transaction;
+        read.CommandText = "SELECT value FROM meta WHERE key = $key;";
+        read.Parameters.AddWithValue("$key", VersionKey);
+        if (read.ExecuteScalar() as string != "1")
+        {
+            return;
+        }
+
+        Execute(connection, AudioTable, transaction);
+        using SqliteCommand version = connection.CreateCommand();
+        version.Transaction = transaction;
+        version.CommandText = "UPDATE meta SET value = $value WHERE key = $key;";
+        version.Parameters.AddWithValue("$key", VersionKey);
+        version.Parameters.AddWithValue("$value", Version.ToString(CultureInfo.InvariantCulture));
+        version.ExecuteNonQuery();
+        transaction.Commit();
     }
 
     /// <summary>A connection that only reads, for the queries.</summary>
@@ -464,6 +526,51 @@ internal static class SegmentIndexSql
     public const string DeleteSegment = "DELETE FROM segments WHERE camera = $camera AND stream = $stream AND start_ms = $start;";
 
     public const string DeleteKeyframes = "DELETE FROM keyframes WHERE camera = $camera AND stream = $stream AND start_ms = $start;";
+
+    public const string Audio = """
+        SELECT codec, sample_rate, channels, configuration, expired_ms, fragments, filled FROM audio
+        WHERE camera = $camera AND stream = $stream AND start_ms = $start;
+        """;
+
+    /// <summary>The audio formats of one stream's segments that start in [$low, $high], without their packed arrays.</summary>
+    public const string AudioRange = """
+        SELECT start_ms, codec, sample_rate, channels, configuration, expired_ms FROM audio
+        WHERE camera = $camera AND stream = $stream AND start_ms >= $low AND start_ms <= $high;
+        """;
+
+    public const string UpsertAudio = """
+        INSERT INTO audio (camera, stream, start_ms, codec, sample_rate, channels, configuration, expired_ms, fragments, filled)
+        VALUES ($camera, $stream, $start, $codec, $rate, $channels, $configuration, $expired, $fragments, $filled)
+        ON CONFLICT (camera, stream, start_ms) DO UPDATE SET codec = excluded.codec, sample_rate = excluded.sample_rate,
+            channels = excluded.channels, configuration = excluded.configuration, expired_ms = excluded.expired_ms,
+            fragments = excluded.fragments, filled = excluded.filled;
+        """;
+
+    /// <summary>A segment's audio as a scan read it from the file; a row that is there already is the better one and stays.</summary>
+    public const string InsertMissingAudio = """
+        INSERT INTO audio (camera, stream, start_ms, codec, sample_rate, channels, configuration, expired_ms, fragments, filled)
+        VALUES ($camera, $stream, $start, $codec, $rate, $channels, $configuration, $expired, $fragments, $filled)
+        ON CONFLICT (camera, stream, start_ms) DO NOTHING;
+        """;
+
+    public const string DeleteAudio = "DELETE FROM audio WHERE camera = $camera AND stream = $stream AND start_ms = $start;";
+
+    /// <summary>
+    /// The first $limit segments of one stream, by start, that start before $before and whose audio is still there (D18):
+    /// the candidates of an audio expiry. Which of them has ended before the cutoff is the caller's to say.
+    /// </summary>
+    public const string AudioToExpire = """
+        SELECT s.start_ms, s.duration_ticks, s.size_bytes FROM audio a
+        JOIN segments s ON s.camera = a.camera AND s.stream = a.stream AND s.start_ms = a.start_ms
+        WHERE a.camera = $camera AND a.stream = $stream AND a.start_ms < $before AND a.expired_ms IS NULL
+        ORDER BY a.start_ms LIMIT $limit;
+        """;
+
+    /// <summary>A segment's audio was expired in place (D18). A row expired already keeps its first time.</summary>
+    public const string ExpireAudio = """
+        UPDATE audio SET expired_ms = $expired
+        WHERE camera = $camera AND stream = $stream AND start_ms = $start AND expired_ms IS NULL;
+        """;
 
     public const string UpsertDrop = """
         INSERT INTO drops (camera, start_ms, stream, cause, end_ms)

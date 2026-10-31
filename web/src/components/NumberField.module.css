@@ -1,6 +1,6 @@
-/* 160 px wide by default: a number, its unit and the steppers. A caller may widen it. */
+/* 160 px wide by default: a number, its unit and the steppers. A caller may set --number-field-width. */
 .number {
-  width: 160px;
+  width: var(--number-field-width, 160px);
   padding-right: 0;
 }
 

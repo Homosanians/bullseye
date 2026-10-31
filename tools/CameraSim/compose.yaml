@@ -25,8 +25,9 @@
 #   capabilities, services, profiles, stream addresses, encoder options, keyframe request.
 #   Except where noted the login is "viewer" / "sim-password" as a WS-Security digest; a wrong
 #   or missing one gets a SOAP fault. Same address as RTSP, like a real camera.
-#     8581  cam1       main and sub, H.264
-#     8582  cam2       main and sub, H.265
+#     8581  cam1       main and sub, H.264; main's audio encoder holds G.711 and offers AAC, sub has none (audio off).
+#                      Set to AAC, main's stream address names cam1/main-aac (the same video, its tone in AAC)
+#     8582  cam2       main and sub, H.265; main's audio encoder holds AAC
 #     8583  secure     one H.264 profile; its RTSP path asks for the login too
 #     8584  no-name    calls its manufacturer "H264"; two H.265 profiles and a JPEG snapshot profile
 #     8585  open       no login asked; no second media service (an older camera)
@@ -76,6 +77,13 @@
 #                      status with a "value" on 8464) raises an
 #                      event, POST /camerasim/events/reset drops every subscription, and POST /camerasim/clock
 #                      {"offsetSeconds": 12, "refuseSet": true} changes any camera's clock, all on the camera's own port.
+#     8465  talk       cam1 again with a speaker and an ONVIF audio backchannel (published on 8614, CAMERASIM_ONVIF_TALK_PUBLISH):
+#                      its stream addresses name the backchannel responder on 8467 (CAMERASIM_ONVIF_BACKCHANNEL_PORT, published
+#                      on the same port), which answers a DESCRIBE that asks for the backchannel with a sendonly PCMA track and
+#                      passes every other session on to cam1's RTSP server. GET /camerasim/talk/heard says what its speaker heard.
+#     8466  dahua talk a Dahua-shaped camera over plain HTTP with one audio output and no backchannel (published on 8615,
+#                      CAMERASIM_ONVIF_DAHUA_TALK_PUBLISH): cam1's streams, and the maker's HTTP audio API on the same port,
+#                      /cgi-bin/devAudioOutput.cgi?action=getCollect (result=1) and /cgi-bin/audio.cgi?action=postAudio, HTTP digest.
 #     8899  moved      cam1 again, on a port cameras use other than 80 (not in the range above;
 #                      CAMERASIM_ONVIF_MOVED_PUBLISH moves where it is published on the host)
 #
@@ -89,6 +97,9 @@
 # the Compose network and on the host with the default ports. A host that reaches RTSP on
 # another port says so with CAMERASIM_ONVIF_RTSP_PORT.
 # WS-Discovery is not answered here: multicast does not cross the Compose network.
+# The project's own name, bullseye-sim, wherever it is started from (COMPOSE_PROJECT_NAME or --project-name still win): the
+# CI, deploy/e2e.sh (its network bullseye-sim_default) and the component tests that restart it all use this one.
+name: bullseye-sim
 services:
   # Runs once and exits. Live H.265 encoding cannot hold 25 fps on a two-CPU Docker
   # machine, so cam2 loops clips that are encoded here, before the cameras start.
@@ -126,6 +137,10 @@ services:
       # The two PTZ cameras of Task 89 (only takes steps; controls go the wrong way).
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PTZ_RELATIVE_PUBLISH:-8611}:8450"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PTZ_SWAPPED_PUBLISH:-8612}:8451"
+      # The talk cameras of Task 16 (ONVIF backchannel; Dahua-shaped HTTP audio API), and the backchannel's RTSP responder.
+      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_TALK_PUBLISH:-8614}:8465"
+      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_DAHUA_TALK_PUBLISH:-8615}:8466"
+      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_BACKCHANNEL_PORT:-8467}:8467"
     volumes:
       - ./mediamtx.yml:/mediamtx.yml:ro
       - media:/media:ro
@@ -168,6 +183,7 @@ services:
     network_mode: "service:camera"
     environment:
       CAMERASIM_ONVIF_RTSP_PORT: "${CAMERASIM_ONVIF_RTSP_PORT:-8554}"
+      CAMERASIM_ONVIF_BACKCHANNEL_PORT: "${CAMERASIM_ONVIF_BACKCHANNEL_PORT:-8467}"
       CAMERASIM_ONVIF_HTTPS_CERTIFICATE: "${CAMERASIM_ONVIF_HTTPS_CERTIFICATE:-first}"
     # The GOP-15 clips, which it plays as the gop15 and deaf15 streams.
     volumes:

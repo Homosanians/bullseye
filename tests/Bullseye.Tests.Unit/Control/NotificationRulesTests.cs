@@ -28,7 +28,7 @@ public sealed class NotificationRulesTests
         Assert.Equal(new RuleSetting("camera_offline", true, true), admin[0]);
         Assert.Equal(new RuleSetting("camera_online", true, false), admin[1]);
         Assert.Equal(new RuleSetting("recorder_unreachable", true, true), admin[2]);
-        Assert.Equal(new RuleSetting("storage_problem", true, true), admin[3]);
+        Assert.Equal(new RuleSetting("storage_problem", true, true), admin[4]);
 
         // Everyone else: a camera offline by push, and the camera-event rows of D26.
         IReadOnlyList<RuleSetting> user = NotificationRules.Defaults(isAdmin: false);
@@ -69,7 +69,7 @@ public sealed class NotificationRulesTests
     {
         Assert.Equal(
             [
-                "camera_offline", "camera_online", "recorder_unreachable", "storage_problem",
+                "camera_offline", "camera_online", "recorder_unreachable", "bullseye_offline", "storage_problem",
                 "onvif_profile_t.motion", "onvif_profile_t.tamper", "onvif_profile_t.audio_alarm", "onvif_profile_t.io_input",
                 "onvif_profile_m.person", "onvif_profile_m.vehicle", "onvif_profile_m.face", "onvif_profile_m.plate", "onvif_profile_m.line_cross", "onvif_profile_m.intrusion",
             ],
@@ -188,6 +188,40 @@ public sealed class NotificationRulesTests
         Assert.True(NotificationRules.MayReceive(User.Admin("root"), NotificationTriggers.RecorderUnreachable, null));
     }
 
+
+    private static BoxEvent Outage(Dictionary<string, string>? data = null) =>
+        Event(SystemEventKinds.BullseyeOffline, null, Start.AddMinutes(6)) with { Data = data ?? new Dictionary<string, string> { ["reason"] = "lost_power" } };
+
+    [Fact]
+    public void An_outage_notifies_when_it_ends()
+    {
+        Assert.Equal("bullseye_offline", NotificationRules.TriggerOf(new EventChange(Outage(), EventPhase.Ended)));
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(Outage(), EventPhase.Started)));
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(Outage(), EventPhase.Updated)));
+    }
+
+    [Fact]
+    public void A_quiet_outage_does_not_notify()
+    {
+        BoxEvent quiet = Outage(new Dictionary<string, string> { ["reason"] = "lost_power", ["quiet"] = "true" });
+
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(quiet, EventPhase.Ended)));
+    }
+
+    [Fact]
+    public void Admins_get_outages_by_push_and_email_by_default_and_others_get_none()
+    {
+        Assert.Contains(new RuleSetting("bullseye_offline", true, true), NotificationRules.Defaults(isAdmin: true));
+        Assert.Contains(new RuleSetting("bullseye_offline", false, false), NotificationRules.Defaults(isAdmin: false));
+    }
+
+    [Fact]
+    public void Outages_are_listed_for_everyone_and_anyone_may_receive_them()
+    {
+        Assert.True(NotificationRules.IsListedFor(isAdmin: false, NotificationTriggers.BullseyeOffline));
+        Assert.True(NotificationRules.MayReceive(User.Viewer("a", CameraScope.NoneExcept("gate")), NotificationTriggers.BullseyeOffline, null));
+        Assert.True(NotificationRules.MayReceive(User.Admin("root"), NotificationTriggers.BullseyeOffline, null));
+    }
     [Fact]
     public void The_coalescer_sends_one_notice_in_five_minutes_and_counts_the_rest_into_the_next()
     {

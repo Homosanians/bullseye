@@ -122,3 +122,21 @@
   color: var(--color-text-secondary);
   line-height: var(--line-height-md);
 }
+
+/* When the camera was read, and Refresh, on one line above the cards. */
+.readLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+/* A value the camera holds that cannot be changed here. */
+.fixedValue {
+  color: var(--color-text-secondary);
+}
+
+/* One sentence of a tip on a line of its own (the camera's notes under the smart codec). */
+.tipLine {
+  display: block;
+}

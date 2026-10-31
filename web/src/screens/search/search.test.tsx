@@ -1176,3 +1176,30 @@ test('a download under way is abandoned when the player closes or moves on, and 
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(click).not.toHaveBeenCalled();
 });
+
+test('While the first results are on their way, skeleton results stand where they will be and the search says it is searching', async () => {
+  let release: () => void = () => undefined;
+  let held = false;
+  renderSearch({
+    hold: () => {
+      if (held) return null;
+      held = true;
+      return new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    },
+  });
+
+  const group = await screen.findByTestId('skeleton-group');
+  expect(group).toHaveAttribute('aria-busy', 'true');
+  await waitFor(() => {
+    expect(within(group).getByRole('status')).toHaveTextContent('Searching…');
+  });
+  expect(within(group).getAllByTestId('skeleton-bone').length).toBeGreaterThan(8);
+
+  act(() => {
+    release();
+  });
+  await loaded();
+  expect(screen.queryByTestId('skeleton-group')).toBeNull();
+});

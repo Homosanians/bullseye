@@ -32,6 +32,9 @@ import {
   isUserCreated,
   isUserSummary,
   withMe,
+  isAudioEncoder,
+  isAudioEncoderApplied,
+  isCameraAudio,
   isCoverage,
   isDevice,
   isDiscoveredCamera,
@@ -50,7 +53,11 @@ import {
   isPtzCapabilities,
   isPtzDeleted,
   isPtzPresets,
+  isPtzRewritten,
   isPtzSelfTest,
+  isPtzCalibrationPoint,
+  isPtzCalibrationStart,
+  isPtzCalibrationStep,
   isRecordedSegment,
   isSession,
   isSettings,
@@ -110,6 +117,10 @@ import type {
   ConfirmAdoptionRequest,
   ApiRoutes,
   AssignRolesRequest,
+  AudioEncoder,
+  AudioEncoderApplied,
+  AudioEncoderValues,
+  CameraAudio,
   Coverage,
   Credentials,
   Device,
@@ -128,8 +139,16 @@ import type {
   PtzMoveRequest,
   PtzNudgeRequest,
   PtzPresets,
+  PtzRewritten,
   PtzSelfTest,
   PtzZoomRequest,
+  PtzCalibrationAxis,
+  PtzCalibrationDirection,
+  PtzCalibrationMeasured,
+  PtzCalibrationPoint,
+  PtzCalibrationRefused,
+  PtzCalibrationStart,
+  PtzCalibrationStep,
   Scan,
   ScanNetworks,
   StartScanRequest,
@@ -280,24 +299,95 @@ export interface ApiClient {
   nudgePtz(deviceId: string, request: PtzNudgeRequest): Promise<PtzAction>;
   /** Reads the camera's presets now: ask when the panel opens. */
   listPtzPresets(deviceId: string): Promise<PtzPresets>;
-  /** Saves a preset where the camera's capabilities say (`offer.saveStorage`). */
-  savePtzPreset(deviceId: string, name: string): Promise<PtzAction>;
+  /**
+   * Saves a preset where the camera's capabilities say (`offer.saveStorage`). `slot` names the camera's slot (empty or absent: the camera
+   * picks); a slot the camera already lists is a 409 `PROBLEM_PTZ_SLOT_TAKEN`. The answer's `preset.token` is the slot really used.
+   */
+  savePtzPreset(deviceId: string, name: string, slot?: string): Promise<PtzAction>;
   /** Renames in Bullseye; nothing is written to the camera. */
   renamePtzPreset(deviceId: string, key: string, name: string): Promise<PtzPresets>;
   /** Deletes; without `force`, a preset that something uses is a 409 `PROBLEM_PTZ_PRESET_IN_USE` that lists the uses. */
   deletePtzPreset(deviceId: string, key: string, force?: boolean): Promise<PtzDeleted>;
+  /** Saves the current view over the preset; without `force`, a preset that something uses is a 409 `PROBLEM_PTZ_PRESET_IN_USE` that lists the uses. */
+  rewritePtzPreset(deviceId: string, key: string, force?: boolean): Promise<PtzRewritten>;
   goToPtzPreset(deviceId: string, key: string): Promise<PtzAction>;
   goPtzHome(deviceId: string): Promise<PtzAction>;
   /** Sets home where the camera points; replacing a home that something uses (the move home after idle time) is a 409 `PROBLEM_PTZ_PRESET_IN_USE` unless `force`. */
   setPtzHome(deviceId: string, force?: boolean): Promise<PtzAction>;
   /** The PTZ self-test (admin): moves the camera and saves a test preset on it. Needs `consent: true`. */
   testPtz(deviceId: string, consent: boolean): Promise<PtzSelfTest>;
+  /** Starts a click-to-move calibration (the absolute move mode): the shares the camera uses now. */
+  startPtzCalibration(deviceId: string): Promise<PtzCalibrationStart>;
+  /**
+   * Turns the camera from the start along one axis by `scale` of the usual turn (0.1 to 1.5); `refused`, why the last measurement
+   * from the picture was refused, for the box's log; `direction`, the way to turn as the person sees it (without it, toward the
+   * end of the range with more room). The answer says the way it turned and how much of the turn the camera made.
+   */
+  stepPtzCalibration(
+    deviceId: string,
+    axis: PtzCalibrationAxis,
+    scale?: number,
+    refused?: PtzCalibrationRefused,
+    direction?: PtzCalibrationDirection,
+  ): Promise<PtzCalibrationStep>;
+  /**
+   * Where the old middle went (0..1 from the top left): the box stores the share and returns the camera to the start.
+   * `averageWith`: the share the axis measured turned the other way; the mean of the two is stored.
+   */
+  pointPtzCalibration(
+    deviceId: string,
+    axis: PtzCalibrationAxis,
+    point: { x: number; y: number },
+    measured?: PtzCalibrationMeasured,
+    averageWith?: number,
+  ): Promise<PtzCalibrationPoint>;
+  /**
+   * Returns the camera to the start and lets go: on Done, on Cancel and when the view is left half-way. `refused`: why the last
+   * measurement from the picture was refused, for the box's log.
+   */
+  endPtzCalibration(deviceId: string, refused?: PtzCalibrationRefused): Promise<void>;
   /** The WebSocket address of a device's live stream, on this page's origin. */
   liveUrl(deviceId: string, stream: StreamRole): string;
   /** The WebSocket address of an adoption's preview while its test is open. */
   previewUrl(adoptionId: string, stream: StreamRole): string;
   /** The address of one segment file, relative like every API path. `start` is the segment's start. */
   segmentUrl(deviceId: string, stream: StreamRole, start: string): string;
+
+  // ---------- Phase 1e: audio ----------
+
+  /** What a camera's streams carry as audio (`ViewLive`). */
+  getCameraAudio(deviceId: string): Promise<CameraAudio>;
+  /** Reads the camera's audio and its talk side again, over ONVIF (`EditCamera`). */
+  refreshCameraAudio(deviceId: string): Promise<CameraAudio>;
+  /** What a stream's audio encoder holds and offers, over ONVIF (`TuneStream`). */
+  getAudioEncoder(deviceId: string, role: StreamRole): Promise<AudioEncoder>;
+  /** Sets the audio encoder and reads it back; only the members that change are sent. */
+  putAudioEncoder(
+    deviceId: string,
+    role: StreamRole,
+    values: AudioEncoderValues,
+  ): Promise<AudioEncoderApplied>;
+  /**
+   * The WebSocket address of a stream's live audio from `fromMs` (Unix ms); `codec` is `pass` or
+   * `opus`. Without `fromMs` the address has no `from`: the live player adds its own.
+   */
+  liveAudioUrl(deviceId: string, role: StreamRole, codec: string, fromMs?: number): string;
+  /**
+   * The WebSocket address that talks through a camera (D15): the browser sends binary messages of 20 ms of
+   * 16 kHz mono 16-bit little-endian PCM (640 bytes). Needs the `talk` permission.
+   */
+  talkUrl(deviceId: string): string;
+  /**
+   * D19: with no view, the address of today's recording (video only). `{ tracks: 'all', audio }` is the
+   * both-tracks view: `audio` is `<codec>@<rate>/<channels>`, and `after` (the last fragment
+   * received) is carried only when given. The view has no Range: a growing file is followed by `after`.
+   */
+  recordingUrl(
+    deviceId: string,
+    role: StreamRole,
+    startMs: number,
+    view?: { tracks: 'all'; audio: string; after?: number },
+  ): string;
 
   // ---------- Phase 1b ----------
 
@@ -326,6 +416,8 @@ export interface ApiClient {
   testNotification(channel: NotificationChannel): Promise<NotificationTestResult>;
   /** The box's public key for Web Push, base64url. */
   getPushKey(): Promise<string>;
+  /** Whether the box has a contact address for the push services: Apple refuses push without one. */
+  pushContactSet(): Promise<boolean>;
   listPushDevices(): Promise<PushDevice[]>;
   addPushDevice(subscription: PushSubscriptionRequest): Promise<PushDevice>;
   removePushDevice(subscriptionId: string): Promise<void>;
@@ -462,6 +554,10 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST devices/{id}/certificate': isDevice,
   'GET devices/{id}/coverage': isCoverage,
   'GET devices/{id}/segments': isListOf(isRecordedSegment),
+  'GET devices/{id}/audio': isCameraAudio,
+  'POST devices/{id}/audio/refresh': isCameraAudio,
+  'GET devices/{id}/streams/{role}/audio-encoder': isAudioEncoder,
+  'PUT devices/{id}/streams/{role}/audio-encoder': isAudioEncoderApplied,
   'GET devices/{id}/footage/next': isListOf(isTimeRange),
   'GET devices/{id}/footage/previous': isListOf(isTimeRange),
   'GET devices/{id}/footage/extent': isFootageExtent,
@@ -494,9 +590,14 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'PATCH devices/{id}/ptz/presets/{key}': isPtzPresets,
   'DELETE devices/{id}/ptz/presets/{key}': isPtzDeleted,
   'POST devices/{id}/ptz/presets/{key}/go': isPtzAction,
+  'POST devices/{id}/ptz/presets/{key}/rewrite': isPtzRewritten,
   'POST devices/{id}/ptz/home/go': isPtzAction,
   'POST devices/{id}/ptz/home/set': isPtzAction,
   'POST devices/{id}/ptz/self-test': isPtzSelfTest,
+  'POST devices/{id}/ptz/calibration/start': isPtzCalibrationStart,
+  'POST devices/{id}/ptz/calibration/step': isPtzCalibrationStep,
+  'POST devices/{id}/ptz/calibration/point': isPtzCalibrationPoint,
+  'POST devices/{id}/ptz/calibration/end': null,
   'PUT session/password': null,
   'GET users': isListOf(isUserSummary),
   'POST users': isUserCreated,
@@ -678,6 +779,11 @@ function createCaller(
 }
 
 /** A segment's address, `start` as Unix milliseconds; a start that is no time is a programming error. */
+/** A segment answer from before Phase 1e Task 7 has no `audio` key: it reads as no audio. */
+function withAudio(segment: RecordedSegment): RecordedSegment {
+  return { ...segment, audio: segment.audio ?? null };
+}
+
 function segmentFile(start: string): string {
   const at = Date.parse(start);
   if (Number.isNaN(at)) throw new RangeError('A segment start must be an ISO 8601 time');
@@ -696,7 +802,8 @@ export function createShareClient(token: string, options: ApiClientOptions = {})
       return call('GET shared', null, undefined);
     },
     async listSharedSegments(clipId) {
-      return (await call('GET shared/clips/{clipId}/segments', clipId, undefined)).items;
+      const answer = await call('GET shared/clips/{clipId}/segments', clipId, undefined);
+      return answer.items.map(withAudio);
     },
     sharedSegmentUrl(clipId, start) {
       return `${baseUrl}/shared/clips/${encodeURIComponent(clipId)}/recordings/${segmentFile(start)}`;
@@ -757,7 +864,8 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       return call('GET devices/{id}/footage/extent', deviceId, undefined);
     },
     async listSegments(deviceId, query) {
-      return (await call('GET devices/{id}/segments', deviceId, undefined, query)).items;
+      const answer = await call('GET devices/{id}/segments', deviceId, undefined, query);
+      return answer.items.map(withAudio);
     },
     async listDiscoveredCameras() {
       return (await call('GET discovery/cameras', null, undefined)).items;
@@ -870,8 +978,12 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     listPtzPresets(deviceId) {
       return call('GET devices/{id}/ptz/presets', deviceId, undefined);
     },
-    savePtzPreset(deviceId, name) {
-      return call('POST devices/{id}/ptz/presets', deviceId, { name });
+    savePtzPreset(deviceId, name, slot) {
+      return call(
+        'POST devices/{id}/ptz/presets',
+        deviceId,
+        slot === undefined || slot === '' ? { name } : { name, slot },
+      );
     },
     renamePtzPreset(deviceId, key, name) {
       return call('PATCH devices/{id}/ptz/presets/{key}', deviceId, { name }, undefined, key);
@@ -879,6 +991,15 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     deletePtzPreset(deviceId, key, force = false) {
       return call(
         'DELETE devices/{id}/ptz/presets/{key}',
+        deviceId,
+        undefined,
+        force ? { force: 'true' } : undefined,
+        key,
+      );
+    },
+    rewritePtzPreset(deviceId, key, force = false) {
+      return call(
+        'POST devices/{id}/ptz/presets/{key}/rewrite',
         deviceId,
         undefined,
         force ? { force: 'true' } : undefined,
@@ -902,6 +1023,33 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     testPtz(deviceId, consent) {
       return call('POST devices/{id}/ptz/self-test', deviceId, { consent });
     },
+    startPtzCalibration(deviceId) {
+      return call('POST devices/{id}/ptz/calibration/start', deviceId, undefined);
+    },
+    stepPtzCalibration(deviceId, axis, scale, refused, direction) {
+      return call('POST devices/{id}/ptz/calibration/step', deviceId, {
+        axis,
+        ...(scale === undefined ? {} : { scale }),
+        ...(refused === undefined ? {} : { refused }),
+        ...(direction === undefined ? {} : { direction }),
+      });
+    },
+    pointPtzCalibration(deviceId, axis, point, measured, averageWith) {
+      return call('POST devices/{id}/ptz/calibration/point', deviceId, {
+        axis,
+        x: point.x,
+        y: point.y,
+        ...(measured === undefined ? {} : { measured }),
+        ...(averageWith === undefined ? {} : { averageWith }),
+      });
+    },
+    async endPtzCalibration(deviceId, refused) {
+      await call(
+        'POST devices/{id}/ptz/calibration/end',
+        deviceId,
+        refused === undefined ? undefined : { refused },
+      );
+    },
     liveUrl(deviceId, stream) {
       return socketUrl(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/live/${stream}`);
     },
@@ -910,6 +1058,52 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     segmentUrl(deviceId, stream, start) {
       return `${baseUrl}/devices/${encodeURIComponent(deviceId)}/recordings/${stream}/${segmentFile(start)}`;
+    },
+    getCameraAudio(deviceId) {
+      return call('GET devices/{id}/audio', deviceId, undefined);
+    },
+    refreshCameraAudio(deviceId) {
+      return call('POST devices/{id}/audio/refresh', deviceId, undefined);
+    },
+    getAudioEncoder(deviceId, role) {
+      return call(
+        'GET devices/{id}/streams/{role}/audio-encoder',
+        deviceId,
+        undefined,
+        undefined,
+        role,
+      );
+    },
+    putAudioEncoder(deviceId, role, values) {
+      return call(
+        'PUT devices/{id}/streams/{role}/audio-encoder',
+        deviceId,
+        values,
+        undefined,
+        role,
+      );
+    },
+    liveAudioUrl(deviceId, role, codec, fromMs) {
+      const query = new URLSearchParams(
+        fromMs === undefined ? { codec } : { codec, from: String(fromMs) },
+      ).toString();
+      return socketUrl(
+        `${baseUrl}/devices/${encodeURIComponent(deviceId)}/live/${role}/audio?${query}`,
+      );
+    },
+    talkUrl(deviceId) {
+      return socketUrl(`${baseUrl}/devices/${encodeURIComponent(deviceId)}/talk`);
+    },
+    recordingUrl(deviceId, role, startMs, view) {
+      // Without a view this is today's address, built by `segmentUrl` itself.
+      const plain = `${baseUrl}/devices/${encodeURIComponent(deviceId)}/recordings/${role}/${segmentFile(new Date(startMs).toISOString())}`;
+      if (view === undefined) return plain;
+      const query = new URLSearchParams({
+        tracks: view.tracks,
+        audio: view.audio,
+        ...(view.after === undefined ? {} : { after: String(view.after) }),
+      });
+      return `${plain}?${query.toString()}`;
     },
 
     changePassword(currentPassword, newPassword) {
@@ -962,6 +1156,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     async getPushKey() {
       return (await call('GET notifications/push/key', null, undefined)).publicKey;
+    },
+    async pushContactSet() {
+      return (await call('GET notifications/push/key', null, undefined)).contactSet;
     },
     async listPushDevices() {
       return (await call('GET notifications/push/subscriptions', null, undefined)).items;

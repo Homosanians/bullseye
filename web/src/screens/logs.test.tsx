@@ -375,6 +375,7 @@ test('every audit action has a label', () => {
   expect(SYSTEM_EVENT_KINDS.map(kindLabel)).toEqual([
     'Camera offline',
     'Recorder not answering',
+    'Bullseye was down',
     'Storage problem',
   ]);
 });
@@ -690,4 +691,28 @@ test('an older address that names a camera still ticks that camera alone', async
     expect(within(tree).getByRole('checkbox', { name: /^Gate \(/ })).toBeChecked();
   });
   expect(within(tree).getByRole('checkbox', { name: /^Yard \(/ })).not.toBeChecked();
+});
+
+test('While the first page of events is on its way, the log shows skeleton rows and says it is loading', async () => {
+  const box = createMockControlPlane(Date.now());
+  let answer: (() => void) | null = null;
+  renderLogs({
+    fetch: async (input, init) => {
+      if (input.includes('/events?') && answer === null) {
+        await new Promise<void>((resolve) => (answer = resolve));
+      }
+      return box.fetch(input, init);
+    },
+  });
+
+  const group = await screen.findByTestId('skeleton-group');
+  expect(group).toHaveAttribute('aria-busy', 'true');
+  await waitFor(() => {
+    expect(within(group).getByRole('status')).toHaveTextContent('Loading events…');
+  });
+  expect(within(group).getAllByTestId('skeleton-bone').length).toBeGreaterThan(8);
+
+  act(() => answer?.());
+  await eventsTable();
+  expect(screen.queryByTestId('skeleton-group')).not.toBeInTheDocument();
 });

@@ -11,6 +11,8 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'recording.mode': 'always',
   'recording.streams': 'both',
   'recording.audio': false,
+  'recording.audio_retention_days': null,
+  'audio.auto_aac': false,
   'recording.segment_length': 60,
   'events.pre_roll': 5,
   'events.post_roll': 10,
@@ -58,6 +60,9 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'ptz.pad': 'joystick',
   'ptz.button_speed': 0.5,
   'ptz.move_mode': 'auto',
+  // Unset: the box's built-in shares (0.25 of the pan range, 0.15 of the tilt range) until a calibration measures them.
+  'ptz.view_pan_share': null,
+  'ptz.view_tilt_share': null,
   'cameras.timestamps': 'auto',
   'events.offline_after': 60,
   'network.public_url': null,

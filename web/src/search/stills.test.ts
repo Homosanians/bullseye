@@ -5,6 +5,7 @@ import {
   STILL_AT_HEADER,
   STILL_TIMEOUT_MS,
   STILL_URLS_KEPT,
+  STILLS_AHEAD,
   StillLoader,
   captionOf,
   stillMomentOf,
@@ -67,23 +68,26 @@ function deferredFetches() {
   };
 }
 
+/** Lets the loader pick (it waits one task for every slot to say where it is) and answer. */
 const settle = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 0));
   for (let i = 0; i < 10; i += 1) await Promise.resolve();
 };
 
-test('at most three stills are in flight and only for results on screen', async () => {
+test('at most three stills are in flight, in reading order, and a slot that left the page is not asked', async () => {
   const fetches = deferredFetches();
   const loader = new StillLoader({ fetch: fetches.fn });
   const controllers = Array.from({ length: 10 }, () => new AbortController());
   const pending = controllers.map((c, i) => loader.load(`/s/${String(i)}`, c.signal));
+  await settle();
   expect(fetches.started()).toBe(3);
   controllers[9]?.abort();
   fetches.resolve(0, jpegAnswer());
   await settle();
   expect(fetches.started()).toBe(4);
   expect(fetches.urls()).not.toContain('/s/9');
-  // Newest first: the one asked last (and still wanted) is the next asked.
-  expect(fetches.urls()[3]).toBe('/s/8');
+  // In reading order: the first one still waiting is the next asked.
+  expect(fetches.urls()[3]).toBe('/s/3');
   await expect(pending[9]).resolves.toEqual({ kind: 'none', reason: 'aborted' });
 });
 
@@ -187,6 +191,7 @@ test('two slots that ask for the same still at once share one request and one ad
   const first = new AbortController();
   const a = loader.load('/same', first.signal);
   const b = loader.load('/same', new AbortController().signal);
+  await settle();
   expect(fetches.started()).toBe(1);
   // One of them letting go does not abort the request the other still waits on.
   first.abort();
@@ -205,12 +210,14 @@ test('the request is aborted once every slot that waits on it has let go', async
   const two = new AbortController();
   void loader.load('/same', one.signal);
   void loader.load('/same', two.signal);
+  await settle();
   one.abort();
   two.abort();
   await settle();
   expect(fetches.signal(0)?.aborted).toBe(true);
   // Asked again later, it is a new request.
   void loader.load('/same', new AbortController().signal);
+  await settle();
   expect(fetches.started()).toBe(2);
 });
 
@@ -227,4 +234,101 @@ test('a body that stalls past the limit is a failure too', async () => {
   const result = loader.load('/slow', new AbortController().signal);
   await vi.advanceTimersByTimeAsync(STILL_TIMEOUT_MS);
   await expect(result).resolves.toEqual({ kind: 'none', reason: 'failed' });
+});
+
+test('stills on screen are asked before those off it, and those off it are still asked, top of the list first', async () => {
+  const fetches = deferredFetches();
+  const loader = new StillLoader({ fetch: fetches.fn });
+  const signal = new AbortController().signal;
+  // Six results, top to bottom; only the fifth and sixth are on screen.
+  for (let i = 0; i < 6; i += 1) void loader.load(`/s/${String(i)}`, signal, i >= 4);
+  await settle();
+  // On screen first, top of the screen down; the third free slot goes to the top of the list.
+  expect(fetches.urls()).toEqual(['/s/4', '/s/5', '/s/0']);
+
+  // Then the ones off the screen, from the top of the list down: nothing is dropped.
+  for (let done = 0; done < 3; done += 1) {
+    fetches.resolve(done, jpegAnswer());
+    await settle();
+  }
+  expect(fetches.urls().slice(3)).toEqual(['/s/1', '/s/2', '/s/3']);
+});
+
+test('a still that scrolls off the screen is not cancelled, and one that scrolls on goes first', async () => {
+  const fetches = deferredFetches();
+  const loader = new StillLoader({ fetch: fetches.fn });
+  const signal = new AbortController().signal;
+  for (let i = 0; i < 3; i += 1) void loader.load(`/busy/${String(i)}`, signal, true);
+  const far = loader.load('/s/far', signal, false);
+  void loader.load('/s/near', signal, true);
+  // Scrolled: the far one comes on screen, the near one leaves it.
+  loader.near('/s/far', true);
+  loader.near('/s/near', false);
+  await settle();
+
+  fetches.resolve(0, jpegAnswer());
+  await settle();
+  expect(fetches.urls()[3]).toBe('/s/far');
+  fetches.resolve(3, jpegAnswer());
+  await expect(far).resolves.toMatchObject({ kind: 'picture' });
+  fetches.resolve(1, jpegAnswer());
+  await settle();
+  // The one that left the screen is asked all the same.
+  expect(fetches.urls()[4]).toBe('/s/near');
+});
+
+test('stills off the screen are fetched ahead only up to a hundred not yet looked at', async () => {
+  const fetch = vi.fn<StillFetch>(() => Promise.resolve(jpegAnswer()));
+  const loader = new StillLoader({ fetch });
+  const signal = new AbortController().signal;
+  const all = Array.from({ length: STILLS_AHEAD + 20 }, (_, i) =>
+    loader.load(`/s/${String(i)}`, signal, false),
+  );
+  await Promise.all(all.slice(0, STILLS_AHEAD));
+  await settle();
+  expect(fetch).toHaveBeenCalledTimes(STILLS_AHEAD);
+
+  // Looking at ten of them makes room for ten more.
+  for (let i = 0; i < 10; i += 1) loader.near(`/s/${String(i)}`, true);
+  await settle();
+  await settle();
+  expect(fetch).toHaveBeenCalledTimes(STILLS_AHEAD + 10);
+});
+
+test('the turn follows the places on the page, not the order the slots asked in', async () => {
+  const fetches = deferredFetches();
+  const loader = new StillLoader({ fetch: fetches.fn });
+  const signal = new AbortController().signal;
+  const list = document.createElement('ul');
+  const rows = Array.from({ length: 8 }, () => list.appendChild(document.createElement('li')));
+  document.body.append(list);
+  // Three busy, then the rest asked out of order: 7, 5, 3 off the screen; 6 and 4 on it.
+  for (let i = 0; i < 3; i += 1) void loader.load(`/busy/${String(i)}`, signal, true);
+  for (const i of [7, 6, 5, 4, 3]) {
+    void loader.load(`/s/${String(i)}`, signal, i === 4 || i === 6, rows[i] ?? null);
+  }
+  await settle();
+  for (let done = 0; done < 5; done += 1) {
+    fetches.resolve(done, jpegAnswer());
+    await settle();
+  }
+  // On screen top down (4, 6), then the rest top down (3, 5, 7).
+  expect(fetches.urls().slice(3)).toEqual(['/s/4', '/s/6', '/s/3', '/s/5', '/s/7']);
+  list.remove();
+});
+
+test('pictures fetched ahead for a list that is gone do not hold up the next list', async () => {
+  const fetch = vi.fn<StillFetch>(() => Promise.resolve(jpegAnswer()));
+  const loader = new StillLoader({ fetch });
+  const signal = new AbortController().signal;
+  const first = Array.from({ length: STILLS_AHEAD }, (_, i) =>
+    loader.load(`/old/${String(i)}`, signal, false),
+  );
+  await settle();
+  await Promise.all(first);
+  // A new search: the old results leave the page, and the new ones ask, off the screen.
+  for (let i = 0; i < STILLS_AHEAD; i += 1) loader.release(`/old/${String(i)}`);
+  void loader.load('/new/0', signal, false);
+  await settle();
+  expect(fetch).toHaveBeenLastCalledWith('/new/0', expect.anything());
 });

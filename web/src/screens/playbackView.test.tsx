@@ -523,19 +523,22 @@ test('every control of the bar can be reached with Tab, in the order it reads', 
     await within(bar).findByRole('button', { name: 'Zoom' });
     await within(bar).findByRole('radio', { name: /High quality/ });
     await within(bar).findByRole('button', { name: 'Keyboard shortcuts' });
+    // Gate keeps sound: the speaker follows play/pause (Task 13).
+    await within(bar).findByRole('button', { name: 'Turn sound on' });
     const pause = await within(bar).findByRole('button', { name: 'Pause' });
     act(() => {
       pause.focus();
     });
 
     const stops: string[] = [];
-    for (let step = 0; step < 10; step++) {
+    for (let step = 0; step < 11; step++) {
       await user.tab();
       stops.push(document.activeElement?.getAttribute('aria-label') ?? '');
     }
 
     // The quality choice is one stop for the keyboard, on the option that is chosen.
     expect(stops).toEqual([
+      'Turn sound on',
       'Back 10 seconds (hold or press Up for steps)',
       'Forward 10 seconds (hold or press Up for steps)',
       'Playback speed, 1× (hold or press Up for speeds)',
@@ -985,8 +988,8 @@ test('choosing a day plays from the start of that day', async () => {
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
   window.location.hash = '#/live/gate';
   renderRoute();
-  await screen.findByRole('button', { name: 'Choose a day' });
-  fireEvent.click(screen.getByRole('button', { name: 'Choose a day' }));
+  await screen.findByRole('button', { name: /Choose a day$/ });
+  fireEvent.click(screen.getByRole('button', { name: /Choose a day$/ }));
   await screen.findByRole('dialog', { name: 'Choose a day' });
   // Named "no footage" once the extent of the footage is read, which a busy machine may do before this click.
   fireEvent.click(await screen.findByRole('button', { name: /^Sunday, October 11, 2026/ }));
@@ -1026,7 +1029,7 @@ test('Escape in the calendar closes it and the one-camera view stays', async () 
   window.location.hash = '#/live/gate';
   renderRoute();
   await screen.findByRole('heading', { level: 2, name: 'Gate' });
-  const opener = await screen.findByRole('button', { name: 'Choose a day' });
+  const opener = await screen.findByRole('button', { name: /Choose a day$/ });
   await userEvent.click(opener);
   await screen.findByRole('dialog', { name: 'Choose a day' });
 

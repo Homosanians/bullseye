@@ -144,7 +144,7 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
             "GetProfiles" when camera.RefusesFirstMediaService => NotSupported(name),
             "GetProfiles" => Ok("<trt:GetProfilesResponse>" + string.Concat(camera.Profiles.Select(Profile)) + "</trt:GetProfilesResponse>"),
             "GetStreamUri" => camera.Profiles.FirstOrDefault(profile => profile.Token == token) is { } profile
-                ? Ok($"<trt:GetStreamUriResponse><trt:MediaUri><tt:Uri>{camera.StreamScheme}://{(camera.StreamUserInfo is { } login ? Escape(login) + "@" : string.Empty)}{Escape(host)}:{RtspPort.ToString(CultureInfo.InvariantCulture)}/{Escape(profile.RtspPath)}</tt:Uri>"
+                ? Ok($"<trt:GetStreamUriResponse><trt:MediaUri><tt:Uri>{camera.StreamScheme}://{(camera.StreamUserInfo is { } login ? Escape(login) + "@" : string.Empty)}{Escape(host)}:{RtspPort.ToString(CultureInfo.InvariantCulture)}/{Escape(StreamPath(profile))}</tt:Uri>"
                     + "<tt:InvalidAfterConnect>false</tt:InvalidAfterConnect><tt:InvalidAfterReboot>false</tt:InvalidAfterReboot><tt:Timeout>PT0S</tt:Timeout></trt:MediaUri></trt:GetStreamUriResponse>")
                 : NoProfile(),
             "GetVideoEncoderConfigurationOptions" when media2 && !camera.HasSecondMediaService => NotSupported(name),
@@ -164,6 +164,7 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
                 ? SynchronizationPoint(profile, media2)
                 : NoProfile(),
             _ when camera.Ptz is not null && IsPtzCall(name) => await HandlePtzAsync(name, call, wait, cancellation).ConfigureAwait(false),
+            _ when IsAudioCall(name) => HandleAudio(name, call, media2, token),
             _ => NotSupported(name),
         };
     }
@@ -271,6 +272,7 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
                 + $"<tt:RateControl><tt:FrameRateLimit>{Number(encoder.FrameRate)}</tt:FrameRateLimit><tt:EncodingInterval>1</tt:EncodingInterval><tt:BitrateLimit>{Number(encoder.BitrateKbps)}</tt:BitrateLimit></tt:RateControl>"
                 + (encoder.Encoding == "JPEG" ? string.Empty : $"<tt:H264><tt:GovLength>{Number(encoder.GovLength)}</tt:GovLength><tt:H264Profile>{Escape(encoder.Profile)}</tt:H264Profile></tt:H264>")
                 + "</tt:VideoEncoderConfiguration>"
+                + ProfileAudioXml(profile)
                 + (camera.Ptz is null ? string.Empty : "<tt:PTZConfiguration token=\"ptz_cfg\"><tt:Name>PTZ</tt:Name><tt:UseCount>1</tt:UseCount><tt:NodeToken>ptz_node</tt:NodeToken></tt:PTZConfiguration>")
                 + "</trt:Profiles>";
         }
@@ -293,7 +295,7 @@ public sealed partial class OnvifResponder(SimulatedCamera camera, TimeProvider 
     /// <summary>The second media service's profile with the encoder configuration it names, as Type=VideoEncoder asks for it.</summary>
     private string Media2Profile(SimulatedProfile profile) =>
         $"<tr2:Profiles token=\"{Escape(profile.Token)}\" fixed=\"true\"><tr2:Name>{Escape(profile.Name)}</tr2:Name>"
-        + (camera.Media2ProfilesNameNoEncoder ? "<tr2:Configurations/>" : $"<tr2:Configurations><tr2:VideoEncoder token=\"enc_{Escape(profile.Token)}\"/></tr2:Configurations>")
+        + (camera.Media2ProfilesNameNoEncoder ? "<tr2:Configurations/>" : $"<tr2:Configurations><tr2:VideoEncoder token=\"enc_{Escape(profile.Token)}\"/>{Media2ProfileAudioXml(profile)}</tr2:Configurations>")
         + "</tr2:Profiles>";
 
     private Encoder EncoderOf(SimulatedProfile profile) =>

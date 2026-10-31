@@ -11,7 +11,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-5) var(--space-4);
+  padding: var(--space-3) 0 var(--space-4);
   min-width: 0;
 }
 
@@ -49,7 +49,7 @@
   justify-content: space-between;
   gap: var(--space-3);
   min-height: var(--size-rail-item);
-  padding: var(--space-1) var(--space-5);
+  padding: var(--space-1) 0;
   border-top: var(--border-width) solid var(--color-border);
 }
 
@@ -76,7 +76,7 @@
 
 .empty {
   margin: 0;
-  padding: var(--space-3) var(--space-5);
+  padding: var(--space-3) 0;
   color: var(--color-text-tertiary-small);
 }
 
@@ -91,7 +91,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-5) var(--space-1);
+  padding: var(--space-3) 0 var(--space-1);
 }
 
 .matrixTitle {
@@ -126,7 +126,7 @@
   justify-content: space-between;
   gap: var(--space-3);
   min-height: var(--size-rail-item);
-  padding: 0 var(--space-5);
+  padding: 0;
 }
 
 .matrixHeading {
@@ -225,16 +225,8 @@
   outline-offset: -2px;
 }
 
-.saveRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-4);
-  padding: var(--space-2) var(--space-5) var(--space-3);
-}
-
 .cameras {
-  padding: var(--space-3) var(--space-5) 0;
+  padding: var(--space-3) 0 0;
 }
 
 /* ---------- The mail server ---------- */
@@ -257,17 +249,4 @@
 
 .danger {
   color: var(--color-text-danger);
-}
-
-@media (max-width: 599px) {
-  .body,
-  .matrixHead,
-  .rule,
-  .device,
-  .empty,
-  .saveRow,
-  .cameras {
-    padding-left: var(--space-4);
-    padding-right: var(--space-4);
-  }
 }

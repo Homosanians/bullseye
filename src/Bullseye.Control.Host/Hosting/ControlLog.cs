@@ -167,8 +167,11 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "PTZ {Action} on device {Id} by {User}: {Outcome}")]
     public static partial void PtzAction(ILogger logger, string action, string id, string user, string outcome);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ test of device {Id}: move {CanMove}, position {CanReportPosition}, absolute {CanAbsolute}, save {CanSave}, remove {CanRemove}, home {HomeWorks}")]
-    public static partial void PtzSelfTested(ILogger logger, string id, bool canMove, bool canReportPosition, bool canAbsolute, bool canSave, bool canRemove, bool homeWorks);
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ test of device {Id}: move {CanMove}, position {CanReportPosition}, absolute {CanAbsolute}, save {CanSave}, remove {CanRemove}, home {HomeWorks}, diagonal {CanMoveDiagonally}")]
+    public static partial void PtzSelfTested(ILogger logger, string id, bool canMove, bool canReportPosition, bool canAbsolute, bool canSave, bool canRemove, bool homeWorks, bool canMoveDiagonally);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ device {Id} not seen arriving: sent to pan {Pan} tilt {Tilt} zoom {Zoom}, last seen at pan {NowPan} tilt {NowTilt} zoom {NowZoom}, moving {Moving}")]
+    public static partial void PtzNotArrived(ILogger logger, string id, double? pan, double? tilt, double? zoom, double? nowPan, double? nowTilt, double? nowZoom, bool moving);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "PTZ test of device {Id}: the camera refused a call: {Refusal}")]
     public static partial void PtzSelfTestRefused(ILogger logger, string id, string refusal);
@@ -201,14 +204,43 @@ internal static partial class ControlLog
 
     // PTZ round 2: the exact velocity sent and the space it was named in (an ONVIF URI, never an address), so that a camera that goes the wrong way can be shown what it was told.
     // The PTZ tap brief (2026-10-27): with the kind of request (a held move or a pulse) and the camera's timeout, at Information, so that a camera that still jumps on
-    // the generic move mode shows what it was sent without turning on debug logging. PR 246 review: at Information only for the first send of a move and a turn (a
+    // a tap shows what it was sent without turning on debug logging. PR 246 review: at Information only for the first send of a move and a turn (a
     // joystick sends several a second, a hold refreshes every two seconds); the same move again is at Debug.
-    [LoggerMessage(Message = "PTZ ContinuousMove ({Kind}) for device {Id}: pan {Pan} tilt {Tilt} zoom {Zoom} in {Space}, timeout {TimeoutMs} ms")]
-    public static partial void PtzVelocitySent(ILogger logger, LogLevel level, string kind, string id, double pan, double tilt, double zoom, string space, long timeoutMs);
+    // The PTZ timeout brief (2026-10-29): the length asked (when the box stops it) and the timeout the camera was told, which is rounded up to whole seconds.
+    [LoggerMessage(Message = "PTZ ContinuousMove ({Kind}) for device {Id}: pan {Pan} tilt {Tilt} zoom {Zoom} in {Space}, for {LengthMs} ms, camera timeout {TimeoutMs} ms")]
+    public static partial void PtzVelocitySent(ILogger logger, LogLevel level, string kind, string id, double pan, double tilt, double zoom, string space, long lengthMs, long timeoutMs);
 
-    // PTZ round 2 review: the same for a relative or an absolute move (a step, a click to move): the translation or position sent and its space.
-    [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ {Kind} move for device {Id}: pan {Pan} tilt {Tilt} zoom {Zoom} in {Space}")]
+    // The one-axis brief (some cameras do not turn on a diagonal move): a held move with pan and tilt both, sent on its larger axis only. At Information for the first of a direction, at Debug again (a joystick
+    // sends several a second), as PtzVelocitySent.
+    [LoggerMessage(Message = "PTZ held move for device {Id} sent on one axis, as the camera moves on one axis at a time: pan {Pan} tilt {Tilt} asked, pan {SentPan} tilt {SentTilt} sent")]
+    public static partial void PtzMoveOneAxis(ILogger logger, LogLevel level, string id, double pan, double tilt, double sentPan, double sentTilt);
+
+    // PTZ round 2 review: the same for a relative or an absolute move (a step, a click to move): the translation or position sent and its space. At Information
+    // (click to move misses on a Dahua): one line a click, so a click shows the mode it went by without turning on debug logging.
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ {Kind} move for device {Id}: pan {Pan} tilt {Tilt} zoom {Zoom} in {Space}")]
     public static partial void PtzStepSent(ILogger logger, string id, string kind, double? pan, double? tilt, double? zoom, string space);
+
+    // The PTZ view calibration: the step sent on one axis (the position and the amount after clamping), and the share measured and kept.
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ calibration step for device {Id}: {Axis} to {Target}, sent {Amount}")]
+    public static partial void PtzCalibrationStepSent(ILogger logger, string id, string axis, double target, double amount);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ calibration step for device {Id}: {Axis} commanded {Commanded}, reached {Reached} (reported by the camera: {Reported})")]
+    public static partial void PtzCalibrationStepReached(ILogger logger, string id, string axis, double commanded, double reached, bool reported);
+
+    // The calibration's lease ran out with no end (the page was closed): the camera is put back at the start, or why not.
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ calibration of device {Id} ran out: camera {Outcome}")]
+    public static partial void PtzCalibrationReturned(ILogger logger, string id, string outcome);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ calibration of device {Id}: {Axis} share {Share}")]
+    public static partial void PtzCalibrated(ILogger logger, string id, string axis, double share);
+
+    // The page's measurement from the picture, so that a refused one can be told from the box's log (2026-10-30: why a Dahua's pan was refused was not): what it measured for a
+    // click, and why it refused one. Numbers the API checked and a reason from its fixed list only; nothing else the page writes.
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ calibration of device {Id} measured from the picture: {Axis} stage {Stage}, middle moved dx {Dx} dy {Dy} (whole picture dx {CoarseDx} dy {CoarseDy}), confidence {Confidence}, turned {Direction}")]
+    public static partial void PtzCalibrationMeasuredFromPicture(ILogger logger, string id, string axis, int stage, string direction, double dx, double dy, double? coarseDx, double? coarseDy, double confidence);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "PTZ calibration of device {Id}: measurement from the picture refused, {Axis} stage {Stage}, {Reason} (dx {Dx} dy {Dy}, confidence {Confidence}, turned {Direction})")]
+    public static partial void PtzCalibrationRefusedFromPicture(ILogger logger, string id, string axis, int stage, string direction, string reason, double? dx, double? dy, double? confidence);
 
     // PTZ round 2: where the time of one move went, from the request to the camera's answer.
     [LoggerMessage(Level = LogLevel.Debug, Message = "PTZ move of device {Id}: prepare {Prepare} ms, queue {Queue} ms, send {Send} ms, sent {Sent}")]
@@ -220,6 +252,32 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Tuning stream {Role} of {Kind} {Id} for {User} did not go through: {Failure}")]
     public static partial void StreamTuneRefused(ILogger logger, string role, string kind, string id, string user, Bullseye.Control.Host.Adoption.TuneFailure failure);
+
+    // A camera's audio over ONVIF (Phase 1e, Task 9). Encodings, states and counts only, never a camera's words.
+    [LoggerMessage(Level = LogLevel.Information, Message = "The audio of camera {Camera} was read: input {HasInput}; {Streams}")]
+    public static partial void AudioRead(ILogger logger, string camera, bool hasInput, string streams);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The audio of camera {Camera} could not be read: {Failure}")]
+    public static partial void AudioReadFailed(ILogger logger, string camera, Bullseye.Control.Host.Adoption.TuneFailure failure);
+
+    // The talk check (Phase 1e, Task 16): counts and this box's own words only, never what a camera answered.
+    [LoggerMessage(Level = LogLevel.Information, Message = "The talk check of camera {Camera}: {Answered} of {Probes} stream probes answered, {Reads} talk profile reads; {Result}")]
+    public static partial void TalkChecked(ILogger logger, string camera, int answered, int probes, int reads, string result);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The talk check of camera {Camera} was cut short; its audio was read, and talk stays as it was until the next refresh")]
+    public static partial void TalkCheckCut(ILogger logger, string camera);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The {Role} stream audio of camera {Camera} was switched to AAC automatically; {Differences} not taken as asked; restart expected: {Restart}")]
+    public static partial void AudioSwitchedToAac(ILogger logger, string camera, string role, int differences, bool restart);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Switching the {Role} stream audio of camera {Camera} to AAC automatically did not go through: {Failure}")]
+    public static partial void AudioSwitchRefused(ILogger logger, string camera, string role, Bullseye.Control.Host.Adoption.TuneFailure failure);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The {Role} stream audio of camera {Camera} was set by {User}: {Changes}; {Differences} not taken as asked; restart expected: {Restart}")]
+    public static partial void AudioEncoderSet(ILogger logger, string camera, string role, string user, string changes, int differences, bool restart);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Setting the {Role} stream audio of camera {Camera} for {User} did not go through: {Failure}")]
+    public static partial void AudioEncoderRefused(ILogger logger, string camera, string role, string user, Bullseye.Control.Host.Adoption.TuneFailure failure);
 
     // The adoption wizard (Task 26). No line takes a name, an address, a user name or a body: names and
     // addresses are free text people paste into, and an address may hold what works like a password.
@@ -396,6 +454,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "The recorder process answers again: its event ended, and every camera has a fresh offline delay")]
     public static partial void RecorderAnswersAgain(ILogger logger);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Recorded that Bullseye was down from {Start} to {End} ({Reason})")]
+    public static partial void OutageRecorded(ILogger logger, DateTimeOffset start, DateTimeOffset end, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The recorder's outages could not be acknowledged ({ErrorType}); they are taken again at a later pass")]
+    public static partial void OutagesNotAcknowledged(ILogger logger, string errorType);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "The system event watch failed on a pass ({ErrorType}); it tries again at the next")]
     public static partial void SystemEventWatchFailed(ILogger logger, string errorType);
 
@@ -530,8 +594,8 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events: {Count} events left open by an earlier run were ended")]
     public static partial void CameraEventsStaleEnded(ILogger logger, string camera, int count);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events: a {Kind} event open for {Minutes} minutes was ended by the longest-event limit; a new one starts after the camera says it ended")]
-    public static partial void CameraEventCapped(ILogger logger, string camera, string kind, int minutes);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events: a {Kind} event open for {Seconds} seconds was ended by the longest-event limit; a new one starts at the camera's next detection or after it says it ended")]
+    public static partial void CameraEventCapped(ILogger logger, string camera, string kind, int seconds);
 
     // Task 22: the network page.
     [LoggerMessage(Level = LogLevel.Information, Message = "The connectivity check ran: {Failed} of {Total} targets did not answer")]
@@ -569,6 +633,9 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The push service ({Service}) answered {Status} for device {SubscriptionId}")]
     public static partial void PushRefused(ILogger logger, string subscriptionId, string service, int status);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The push service ({Service}) answered {Status} for device {SubscriptionId}, reason {Reason}")]
+    public static partial void PushRefusedWithReason(ILogger logger, string subscriptionId, string service, int status, string reason);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The push service ({Service}) did not answer for device {SubscriptionId} ({ErrorType})")]
     public static partial void PushUnreachable(ILogger logger, string subscriptionId, string service, string errorType);
@@ -647,6 +714,23 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Debug, Message = "The footage days of {Camera} were answered: {Days} days in {Milliseconds} ms")]
     public static partial void FootageDaysServed(ILogger logger, string camera, int days, long milliseconds);
 
+    // Phase 1c Task 14 (block 4450-4459): the objects and review items made from Profile M events. Counts and timings only, never
+    // an event, an object, a camera or a time.
+    [LoggerMessage(Message = "Objects: the catch-up read {Events} Profile M events and repaired {Repaired} objects in {Milliseconds} ms")]
+    public static partial void ObjectsCaughtUp(ILogger logger, LogLevel level, int events, int repaired, long milliseconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Objects: the catch-up stopped after {Events} events ({ErrorType}); it runs again at its next turn")]
+    public static partial void ObjectsNotCaughtUp(ILogger logger, int events, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Objects: {Count} objects with no update for {Minutes} min were ended at their last update")]
+    public static partial void ObjectsEndedIdle(ILogger logger, int count, int minutes);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Objects: the idle rule could not run ({ErrorType}); it runs again at its next turn")]
+    public static partial void ObjectsNotSwept(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Objects: an event change was not applied to its object ({ErrorType}); the next catch-up repairs it")]
+    public static partial void ObjectChangeNotApplied(ILogger logger, string errorType);
+
     // The event player's clip download. The camera by its id; never the span asked for.
     [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} started the download of a clip of {Camera} ({Stream}): {Segments} segments")]
     public static partial void ClipDownloadStarted(ILogger logger, string userId, string camera, string stream, int segments);
@@ -682,4 +766,73 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Old share links could not be purged ({ErrorType}); it is tried again tomorrow")]
     public static partial void SharesPurgeFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The zones of {Camera} were replaced: {Zones} zones, {Points} points")]
+    public static partial void ZonesSaved(ILogger logger, string camera, int zones, int points);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Zone {ZoneId} of {Camera} could not be read and is left out; saving the camera's zones again replaces it")]
+    public static partial void ZoneUnreadable(ILogger logger, string camera, string zoneId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The snapshot of {Camera} has no closed sub-stream segment to be made from")]
+    public static partial void SnapshotNoClosedSegment(ILogger logger, string camera);
+
+    /// <summary>The category of the link to the AI host (1d Task 12b).</summary>
+    public const string AiCategory = "Bullseye.Control.Ai";
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The AI host is linked: start {StartId}")]
+    public static partial void AiHostLinked(ILogger logger, string startId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The link to the AI host was lost ({ErrorType}); it is dialled again in {RetrySeconds} s")]
+    public static partial void AiHostLost(ILogger logger, string errorType, double retrySeconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The AI host was refused: {Reason}")]
+    public static partial void AiHostRefused(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Analysis configuration version {Version} was applied by the AI host: {Cameras} cameras, {Detecting} with the detector, model {Model}")]
+    public static partial void AiConfigurationApplied(ILogger logger, long version, int cameras, int detecting, string model);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The AI host could not take analysis configuration version {Version} ({ErrorType}); it is sent again when the AI host is back")]
+    public static partial void AiConfigurationNotApplied(ILogger logger, long version, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The AI host refused the analysis settings of {Camera} in configuration version {Version}")]
+    public static partial void AiCameraRefused(ILogger logger, string camera, long version);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The AI host refused the model {Model}, or did not load it in time; it keeps the model it had")]
+    public static partial void AiModelRefused(ILogger logger, string model);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The AI host is wanted: {Wanted} (a camera uses the detector)")]
+    public static partial void AiHostWanted(ILogger logger, bool wanted);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The AI host's marker {Path} could not be changed ({ErrorType}); the supervisor keeps it as it is")]
+    public static partial void AiMarkerFailed(ILogger logger, string path, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The watch of the AI host's results stopped ({ErrorType}); it is opened again in {RetrySeconds} s")]
+    public static partial void AiWatchFailed(ILogger logger, string errorType, double retrySeconds);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The analysis configuration could not be built ({ErrorType}); it is tried again with the next change")]
+    public static partial void AiConfigurationFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} results of the AI host could not be stored since the last warning, the latest for {Camera} ({ErrorType}); they are let go")]
+    public static partial void AnalysisResultsNotStored(ILogger logger, int count, string camera, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} results of the AI host since the last warning, the latest for {Camera}, named a start id that is not a global id; they are let go")]
+    public static partial void AiStartIdMalformed(ILogger logger, int count, string camera);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The AI host's start could not be checked after it was reached again ({ErrorType}); the next track's id tells it")]
+    public static partial void AiStartNotChecked(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A track change of the AI host for {Camera} was not taken: no camera, no label, a phase it does not know, a track id of another site, or a late result of an older start")]
+    public static partial void AnalysisTrackRefused(ILogger logger, string camera);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The AI host's start {StartId} was seen: {Ended} open objects of an older start were ended")]
+    public static partial void AiHostStartSeen(ILogger logger, string startId, int ended);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A best frame could not be deleted ({ErrorType}); it goes with its day's folder once that day's footage is gone, or with the cap")]
+    public static partial void BestFrameNotDeleted(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The best frames went over their cap of {CapMiB} MiB: the oldest {Days} days and {Files} files of the newest were deleted")]
+    public static partial void BestFramesCapped(ILogger logger, int days, int files, long capMiB);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The best frames of {Camera} could not be swept ({ErrorType}); the next sweep tries again")]
+    public static partial void BestFramesNotSwept(ILogger logger, string camera, string errorType);
 }

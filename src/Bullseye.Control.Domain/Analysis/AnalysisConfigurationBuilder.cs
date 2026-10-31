@@ -1,0 +1,82 @@
+using Bullseye.Control.Domain.Settings;
+
+namespace Bullseye.Control.Domain.Analysis;
+
+/// <summary>One camera as the builder takes it: its effective settings, whether it has PTZ, and its zones.</summary>
+public sealed record AnalysisCameraInput(string CameraId, EffectiveSettings Settings, bool Ptz, IReadOnlyList<Zone> Zones);
+
+/// <summary>
+/// What the AI host is told to do (1d D20): the box's site id, model and decoder, and each camera by its id. It has no field for a
+/// camera's address, login or name, nor for a path on this box's disk: the AI host may run on another machine and never
+/// connects to a camera.
+/// </summary>
+public sealed record AnalysisPlan(string SiteId, string Model, string HardwareDecode, IReadOnlyList<CameraAnalysisPlan> Cameras)
+{
+    /// <summary>True when any camera uses the detector: then, and only then, the AI host runs and is dialled.</summary>
+    public bool AnyDetector => Cameras.Any(camera => camera.Detector);
+}
+
+/// <summary>
+/// One camera's analysis. <paramref name="MotionSource"/> is the setting's own name (server, camera or both);
+/// <paramref name="MinBoxHeight"/> is a percent of the picture's height, 0 to 30, as the AI host takes it.
+/// </summary>
+public sealed record CameraAnalysisPlan(
+    string CameraId,
+    bool Detector,
+    string MotionSource,
+    int MotionSensitivity,
+    int RateFps,
+    IReadOnlyList<string> Labels,
+    double MinScore,
+    double MinBoxHeight,
+    bool Ptz,
+    bool PtzAwayAlerts,
+    IReadOnlyList<ZoneAnalysisPlan> Zones);
+
+/// <summary>
+/// A zone as the AI host takes it: its kind's name, its corners and its labels, and its own minimum height in percent, 0 for the camera's.
+/// A zone's schedule, name and colour stay on the box: the control host applies the schedule to what comes back.
+/// </summary>
+public sealed record ZoneAnalysisPlan(string Id, string Kind, IReadOnlyList<ZonePoint> Points, IReadOnlyList<string> Labels, double MinBoxHeight);
+
+/// <summary>From the effective settings of each camera and its zones to the <see cref="AnalysisPlan"/>. Pure.</summary>
+public static class AnalysisConfigurationBuilder
+{
+    /// <param name="siteId">The box's site id, which the AI host puts in its track ids.</param>
+    /// <param name="global">The global settings: the decoder and the model are the box's, once.</param>
+    /// <param name="cameras">Every camera of the box, each with its effective settings.</param>
+    public static AnalysisPlan Build(string siteId, EffectiveSettings global, IEnumerable<AnalysisCameraInput> cameras)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(siteId);
+        ArgumentNullException.ThrowIfNull(global);
+        ArgumentNullException.ThrowIfNull(cameras);
+        return new AnalysisPlan(
+            siteId,
+            global.DetectionModel,
+            (string)SettingsCodec.ValueOf(global, SettingPaths.HardwareDecode)!,
+            [.. cameras.Select(Camera)]);
+    }
+
+    private static CameraAnalysisPlan Camera(AnalysisCameraInput camera)
+    {
+        EffectiveSettings settings = camera.Settings;
+        bool detector = settings.DetectionEnabled;
+        return new CameraAnalysisPlan(
+            camera.CameraId,
+            detector,
+            (string)SettingsCodec.ValueOf(settings, SettingPaths.MotionSource)!,
+            settings.MotionSensitivity,
+            settings.DetectionRateFps,
+            settings.DetectionLabels,
+            settings.DetectionMinScore,
+            settings.DetectionMinBoxHeight,
+            camera.Ptz,
+            settings.PtzAwayAlerts,
+
+            // A camera off the detector needs no zones: nothing of it is analysed.
+            detector ? [.. camera.Zones.Select(Zone)] : []);
+    }
+
+    private static ZoneAnalysisPlan Zone(Zone zone) =>
+        new(zone.Id, ZoneRules.NameOf(zone.Kind), zone.Points, zone.Labels, zone.MinBoxHeight ?? 0);
+}

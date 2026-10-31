@@ -1,5 +1,5 @@
 import { Joystick, Maximize, Minimize, Pause, Play } from 'lucide-react';
-import { type RefObject } from 'react';
+import { type ReactNode, type RefObject } from 'react';
 import type { StreamRole } from '../api/types';
 import { PHONE_UPRIGHT_QUERY } from '../breakpoints';
 import { Icon } from '../components/Icon';
@@ -69,6 +69,16 @@ export interface StageControlsProps {
    * own pick). Without it the step is not offered.
    */
   seekBack?: (stepMs: number) => void;
+  /**
+   * The tile's speaker (`SpeakerButton size="bar"`), the bar's mute (D13): after play/pause on a
+   * wide bar, before full screen in the phone's one row. None for a camera without sound.
+   */
+  speaker?: ReactNode;
+  /**
+   * "Hold to talk" (`TalkButton`, Task 19), live only: right after the speaker on a wide bar,
+   * before it in the phone's one row. None for a camera that takes no voice or a user without talk.
+   */
+  talk?: ReactNode;
 }
 
 /**
@@ -115,8 +125,8 @@ export function holdFrame(
 /**
  * The one-camera view's bottom control bar: the time in its own capsule, play/pause, LQ/HQ
  * and full screen. Pause is offered only while there is a picture to hold, as on the timeline;
- * full screen only where the browser can do it. Mute is left out: no live stream of this
- * version carries audio.
+ * full screen only where the browser can do it. The speaker (`speaker`) is the bar's mute, for a
+ * camera with sound.
  */
 export function StageControls({
   name,
@@ -131,6 +141,8 @@ export function StageControls({
   ptz,
   announce,
   seekBack,
+  speaker,
+  talk,
 }: StageControlsProps) {
   const clock = useZoneClock();
   const now = useNow();
@@ -172,10 +184,9 @@ export function StageControls({
   // ahead of the picture by the live latency (a fraction of a second on a LAN).
   const time = pausedAt ?? now;
 
-  // The PTZ button stays in the bar's one row on a phone held upright; the rarer ones go behind "⋯".
+  // On a phone held upright the PTZ button and the rarer ones go behind "⋯": the one row has no room.
   const compact = useMediaQuery(PHONE_UPRIGHT_QUERY);
-  // Click to move and Presets: in the row on a wide bar, in the tray of "⋯" on a phone held upright,
-  // where the one row has no room for them beside the PTZ button.
+  // Click to move and Presets: in the row on a wide bar, in the tray of "⋯" on a phone held upright.
   const ptzBar = ptz?.shown === true && ptz.control && <PtzBarControls control={ptz.control} />;
   const ptzToggle = ptz && (
     <button
@@ -199,10 +210,12 @@ export function StageControls({
   );
 
   if (compact) {
-    // A phone held upright: the camera's actions on the name row under the
-    // picture (PTZ, zoom, "⋯"), and one row of controls under it: back a step into Playback,
-    // play/pause, forward (nothing is later than live), the speed (live plays at 1×; there, dimmed,
-    // so that the row is the same in Playback) and full screen, which is never in "⋯".
+    // A phone held upright: one
+    // row under the picture, with no name row: back a step into Playback, play/pause, forward
+    // (nothing is later than live), the speed (live plays at 1×; there, dimmed, so that the row is
+    // the same in Playback), full screen, never in "⋯", and "⋯" at the end. PTZ is in its tray: a
+    // ninth target would not fit at 360 px. The zoom button is not shown (a pinch zooms) but stays
+    // mounted, so that the level is still said.
     const step = stepOf(readStep('back'));
     const stepMs = step.ms ?? stepOf(DEFAULT_STEP).ms ?? 0;
     const stepWords = step.ms === null ? stepOf(DEFAULT_STEP) : step;
@@ -214,32 +227,14 @@ export function StageControls({
           aria-label={`Controls of ${name}`}
           data-overlay=""
         >
-          <div className={styles.stageActions}>
-            {ptzToggle}
+          <span hidden>
             <ZoomControl
               name={name}
               store={zoom}
               announce={announce}
               digital={ptz?.lens === true}
             />
-            <StageOverflow menuSlot>
-              {ptzBar}
-              <StatsButton mode="live" />
-              <ShortcutsHelp mode="live" />
-              {quality && (
-                <SegmentedControl
-                  label="Picture quality"
-                  variant="track"
-                  options={[
-                    { value: 'sub', label: 'LQ', ariaLabel: 'Low quality (sub stream)' },
-                    { value: 'main', label: 'HQ', ariaLabel: 'High quality (main stream)' },
-                  ]}
-                  value={quality.value}
-                  onChange={quality.onChange}
-                />
-              )}
-            </StageOverflow>
-          </div>
+          </span>
           <span className={`${styles.stageTime} sr-only`}>
             <time dateTime={new Date(time).toISOString()}>{clock.clock(time)}</time>
             {paused && <span>Paused</span>}
@@ -297,6 +292,8 @@ export function StageControls({
           >
             <span aria-hidden="true">1×</span>
           </button>
+          {talk}
+          {speaker}
           {fullscreen && (
             <button
               type="button"
@@ -308,6 +305,24 @@ export function StageControls({
               <Icon icon={full ? Minimize : Maximize} />
             </button>
           )}
+          <StageOverflow menuSlot>
+            {ptzToggle}
+            {ptzBar}
+            <StatsButton mode="live" />
+            <ShortcutsHelp mode="live" />
+            {quality && (
+              <SegmentedControl
+                label="Picture quality"
+                variant="track"
+                options={[
+                  { value: 'sub', label: 'LQ', ariaLabel: 'Low quality (sub stream)' },
+                  { value: 'main', label: 'HQ', ariaLabel: 'High quality (main stream)' },
+                ]}
+                value={quality.value}
+                onChange={quality.onChange}
+              />
+            )}
+          </StageOverflow>
         </div>
       </>
     );
@@ -338,6 +353,8 @@ export function StageControls({
             <Icon icon={paused ? Play : Pause} />
           </button>
         )}
+        {speaker}
+        {talk}
         <StageOverflow>
           <StatsButton mode="live" />
           <ShortcutsHelp mode="live" />

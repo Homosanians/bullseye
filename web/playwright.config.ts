@@ -33,6 +33,7 @@ export default defineConfig({
         '**/logsPhone.spec.ts',
         '**/devicesAlertsPhone.spec.ts',
         '**/gridTimelinePhone.spec.ts',
+        '**/offlineBandsPhone.spec.ts',
       ],
     },
     // A phone: 390 x 844, a touch screen and a phone's user agent, over the screens of the app.
@@ -48,6 +49,7 @@ export default defineConfig({
         '**/devicesAlertsPhone.spec.ts',
         '**/ptzButtons.spec.ts',
         '**/gridTimelinePhone.spec.ts',
+        '**/offlineBandsPhone.spec.ts',
       ],
       use: {
         viewport: { width: 390, height: 844 },

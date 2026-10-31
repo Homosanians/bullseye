@@ -35,6 +35,7 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
     private readonly ManualTimeProvider _time = new(Start);
     private readonly StringWriter _log = new();
     private readonly List<string> _events = [];
+    private readonly List<RtspStreamTracks> _tracks = [];
     private readonly List<AccessUnit> _video = [];
     private readonly List<AudioFrame> _audio = [];
     private readonly List<RtcpSenderReport> _reports = [];
@@ -64,10 +65,22 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
         var video = new VideoTrackDescription(codec, VideoPayloadType, Control, described, decodingOrderNumbers);
         AudioTrackDescription? audio = audioCodec is null
             ? null
-            : new AudioTrackDescription(audioCodec, AudioPayloadType, audioCodec == "AAC" ? 16000 : 8000, Control, audioCodec == "AAC" ? "1408" : string.Empty);
+            : new AudioTrackDescription(
+                audioCodec,
+                AudioPayloadType,
+                audioCodec switch { "AAC" => 16000, "OPUS" => 48000, _ => 8000 },
+                Control,
+                audioCodec == "AAC" ? "1408" : string.Empty)
+            {
+                Channels = audioCodec.StartsWith(AudioTrackDescription.UnsupportedPrefix, StringComparison.Ordinal) ? 0 : 1,
+            };
         callbacks ??= new RtspStreamCallbacks
         {
-            Tracks = tracks => _events.Add($"tracks {tracks.Video}/{tracks.Audio?.Codec ?? "none"}"),
+            Tracks = tracks =>
+            {
+                _events.Add($"tracks {tracks.Video}/{tracks.Audio?.Codec ?? tracks.UnsupportedAudio ?? "none"}");
+                _tracks.Add(tracks);
+            },
             Video = unit =>
             {
                 _events.Add(unit.IsKeyframe ? "keyframe" : "frame");
@@ -485,6 +498,61 @@ public sealed partial class RtspMediaReceiverTests : IDisposable
 
         Assert.Equal([[1, 2, 3], [4, 5, 6]], _audio.Select(frame => frame.Data.ToArray()));
         Assert.Equal(TimeSpan.FromMilliseconds(64), _audio[1].Time.Since(_audio[0].Time));
+    }
+
+    [Fact]
+    public void Opus_packets_are_delivered_one_a_frame_with_the_opus_head_in_the_tracks()
+    {
+        using RtspMediaReceiver receiver = NewReceiver(audioCodec: "OPUS");
+        receiver.Start();
+        byte[] packet = [(31 << 3) | 0, 1, 2, 3]; // CELT, 20 ms
+
+        receiver.Receive(AudioData, Rtp(AudioPayloadType, 0, marker: true, packet));
+        receiver.Receive(AudioData, Rtp(AudioPayloadType, 960, marker: true, [])); // no TOC: dropped
+        receiver.Receive(AudioData, Rtp(AudioPayloadType, 960, marker: true, packet));
+
+        RtspAudioTrack? track = Assert.Single(_tracks).Audio;
+        Assert.NotNull(track);
+        Assert.Equal(("OPUS", 48000, 1), (track.Codec, track.ClockRate, track.Channels));
+        Assert.Equal(OpusDepacketizer.Head(1), track.Configuration.ToArray());
+        Assert.Equal(2, _audio.Count);
+        Assert.Equal(packet, _audio[0].Data.ToArray());
+        Assert.Equal(TimeSpan.FromMilliseconds(20), _audio[1].Time.Since(_audio[0].Time));
+    }
+
+    [Fact]
+    public void G726_packets_are_delivered_as_their_code_words()
+    {
+        using RtspMediaReceiver receiver = NewReceiver(audioCodec: "G726-24");
+        receiver.Start();
+        byte[] words = [.. Enumerable.Range(0, 60).Select(i => (byte)i)]; // 160 samples
+
+        receiver.Receive(AudioData, Rtp(AudioPayloadType, 0, marker: false, words));
+        receiver.Receive(AudioData, Rtp(AudioPayloadType, 160, marker: false, new byte[4])); // not whole groups of 3 bytes: dropped
+        receiver.Receive(AudioData, Rtp(AudioPayloadType, 160, marker: false, words));
+
+        Assert.Equal(("G726-24", 8000), (_tracks[0].Audio?.Codec, _tracks[0].Audio?.ClockRate ?? 0));
+        Assert.True(_tracks[0].Audio?.Configuration.IsEmpty);
+        Assert.Equal(2, _audio.Count);
+        Assert.Equal(words, _audio[0].Data.ToArray());
+        Assert.Equal(TimeSpan.FromMilliseconds(20), _audio[1].Time.Since(_audio[0].Time));
+    }
+
+    [Fact]
+    public void An_audio_track_the_driver_cannot_read_is_named_in_the_tracks_and_not_received()
+    {
+        using RtspMediaReceiver receiver = NewReceiver(audioCodec: "unsupported:G729");
+        receiver.Start();
+
+        receiver.Receive(AudioData, Rtp(AudioPayloadType, 0, marker: false, new byte[20]));
+        receiver.Receive(VideoData, Frame(1000, Idr));
+
+        Assert.Null(receiver.Audio);
+        Assert.Empty(_audio);
+        RtspStreamTracks tracks = Assert.Single(_tracks);
+        Assert.Null(tracks.Audio);
+        Assert.Equal("unsupported:G729", tracks.UnsupportedAudio);
+        Assert.Equal(["tracks H264/unsupported:G729", "keyframe"], _events);
     }
 
     [Fact]

@@ -1,5 +1,4 @@
 .wrap {
-  position: relative;
   display: inline-flex;
   vertical-align: middle;
 }
@@ -29,18 +28,46 @@
 }
 
 /*
- * The tip: up to 280 px (never wider than the screen less 16 px each side), raised surface,
- * 12 px padding, paragraphs 8 px apart. Not displayed while closed, so a closed tip takes no
- * room and cannot widen the page; it stays in the page as the button's description.
+ * The open tip's box, in a portal at the page's top level and placed by Floating UI (its
+ * `position: fixed`, `top` and `left` come from the component), above every layer.
+ */
+.float {
+  z-index: var(--z-float);
+}
+
+/* A bridge over the 8 px gap between the button and the tip, so the pointer can cross it. */
+.float::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: calc(var(--space-2) + var(--border-width));
+}
+
+/* Above the button: the bridge is on the tip's lower side. */
+.float[data-side='top']::before {
+  top: 100%;
+}
+
+/* Below the button: the bridge is on its upper side. */
+.float[data-side='bottom']::before {
+  bottom: 100%;
+}
+
+/*
+ * The tip: up to 280 px (never wider than the screen less 16 px each side), its own width and
+ * never its container's; raised surface, 12 px padding, paragraphs 8 px apart. Never taller than
+ * the room on its side of the button (`--tip-room`, from Floating UI's size): a long tip scrolls.
+ * Closed, it stays beside the button, not displayed, so it takes no room and cannot widen the
+ * page; it is still the button's description.
  */
 .tip {
-  position: absolute;
-  z-index: 50;
-  bottom: calc(100% + var(--space-2));
-  left: 50%;
   display: none;
+  box-sizing: border-box;
   width: max-content;
   max-width: min(var(--size-tooltip), calc(100vw - 2 * var(--space-4)));
+  max-height: var(--tip-room, none);
+  overflow-y: auto;
   padding: var(--space-3);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-card);
@@ -52,66 +79,12 @@
   line-height: var(--line-height-md);
   text-align: left;
   white-space: normal;
-  transform: translateX(-50%);
   cursor: text;
 }
 
 /* Open: it takes the pointer, so it can be hovered and its text selected (WCAG 1.4.13). */
 .tip[data-open] {
   display: block;
-}
-
-/* A bridge over the 8 px gap between the button and the tip, so the pointer can cross it. */
-.tip::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 100%;
-  height: calc(var(--space-2) + var(--border-width));
-}
-
-.bottom {
-  top: calc(100% + var(--space-2));
-  bottom: auto;
-}
-
-.bottom::before {
-  top: auto;
-  bottom: 100%;
-}
-
-/* A fixed tip that had no room below flips above its button: the bridge goes to its lower side. */
-.bottom[data-above]::before {
-  top: 100%;
-  bottom: auto;
-}
-
-/*
- * Start: the tip is placed against the nearest positioned ancestor (the row's label column),
- * from its left edge and no wider than it, so it stays inside a narrow panel.
- */
-.wrapStart {
-  position: static;
-}
-
-.start {
-  left: 0;
-  max-width: min(var(--size-tooltip), 100%);
-  transform: none;
-}
-
-/* Phone width: every tip starts at its label column's edge. */
-@media (max-width: 599px) {
-  .wrap {
-    position: static;
-  }
-
-  .tip {
-    left: 0;
-    max-width: min(var(--size-tooltip), 100%);
-    transform: none;
-  }
 }
 
 /*

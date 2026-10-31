@@ -33,6 +33,9 @@ public enum AccessAction
 
     /// <summary>Read the audit log: admins only.</summary>
     ViewAudit,
+
+    /// <summary>Talk through a camera's speaker: needs the Talk permission (and Live) and the camera in view or edit scope, like live view. No role gate: the permission decides.</summary>
+    Talk,
 }
 
 /// <summary>Why a decision came out as it did. Goes to the audit log with the decision.</summary>
@@ -116,7 +119,8 @@ public static class AccessControl
             or AccessAction.DeleteCamera
             or AccessAction.DeleteFootage
             or AccessAction.ControlPtz
-            or AccessAction.TestPtz;
+            or AccessAction.TestPtz
+            or AccessAction.Talk;
 
     /// <summary>The permission an action needs of a non-admin owner, or None when it needs none.</summary>
     private static Permissions Needed(AccessAction action) => action switch
@@ -127,6 +131,7 @@ public static class AccessControl
         AccessAction.DeleteFootage => Permissions.DeleteFootage,
         AccessAction.EditCamera or AccessAction.AddCamera or AccessAction.ControlPtz => Permissions.EditDeviceSettings,
         AccessAction.DeleteCamera => Permissions.RemoveDevice,
+        AccessAction.Talk => Permissions.Talk,
         _ => Permissions.None,
     };
 
@@ -312,6 +317,7 @@ public static class AccessControl
             case AccessAction.ViewRecordings:
             case AccessAction.Export:
             case AccessAction.ViewEvents:
+            case AccessAction.Talk:
                 // Whoever may edit a camera may always view it.
                 if (!inView && !inEdit)
                 {

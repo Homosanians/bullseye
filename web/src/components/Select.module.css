@@ -75,7 +75,7 @@
  */
 .list {
   position: fixed;
-  z-index: 60;
+  z-index: var(--z-menu);
   box-sizing: border-box;
   max-width: calc(100vw - 2 * var(--space-2));
   max-height: min(calc(8 * var(--size-list-row) + 2 * var(--space-1)), var(--select-room, 100vh));
@@ -131,4 +131,11 @@
 
 .option[aria-disabled='true'][data-active] {
   background: transparent;
+}
+
+/* On a touch screen the button reaches over the 1 px border, so the target is the full 44 px. */
+@media (pointer: coarse) {
+  .trigger {
+    margin: calc(-1 * var(--border-width));
+  }
 }

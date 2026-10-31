@@ -53,6 +53,8 @@ public static class SettingsResolver
             Mode = pass.Value(SettingCatalog.Mode, layer => layer.Mode, defaults.Mode),
             Streams = pass.Value(SettingCatalog.Streams, layer => layer.Streams, defaults.Streams),
             Audio = pass.Value(SettingCatalog.Audio, layer => layer.Audio, defaults.Audio),
+            AutoAac = pass.Value(SettingCatalog.AutoAac, layer => layer.AutoAac, defaults.AutoAac),
+            AudioRetentionDays = pass.Optional(SettingCatalog.AudioRetentionDays, layer => layer.AudioRetentionDays, defaults.AudioRetentionDays),
             SegmentLength = pass.Value(SettingCatalog.SegmentLength, layer => layer.SegmentLength, defaults.SegmentLength),
             PreRoll = pass.Value(SettingCatalog.PreRoll, layer => layer.PreRoll, defaults.PreRoll),
             PostRoll = pass.Value(SettingCatalog.PostRoll, layer => layer.PostRoll, defaults.PostRoll),
@@ -97,6 +99,8 @@ public static class SettingsResolver
             PtzPad = pass.Value(SettingCatalog.PtzPad, layer => layer.PtzPad, defaults.PtzPad),
             PtzButtonSpeed = pass.Value(SettingCatalog.PtzButtonSpeed, layer => layer.PtzButtonSpeed, defaults.PtzButtonSpeed),
             PtzMoveMode = pass.Value(SettingCatalog.PtzMoveMode, layer => layer.PtzMoveMode, defaults.PtzMoveMode),
+            PtzViewPanShare = pass.Given(SettingCatalog.PtzViewPanShare, layer => layer.PtzViewPanShare, defaults.PtzViewPanShare),
+            PtzViewTiltShare = pass.Given(SettingCatalog.PtzViewTiltShare, layer => layer.PtzViewTiltShare, defaults.PtzViewTiltShare),
             Timestamps = pass.Value(SettingCatalog.Timestamps, layer => layer.Timestamps, defaults.Timestamps),
             OfflineAfter = pass.Value(SettingCatalog.OfflineAfter, layer => layer.OfflineAfter, defaults.OfflineAfter),
             PublicUrl = PublicUrlOf(pass.Reference(SettingCatalog.PublicUrl, layer => layer.PublicUrl, null)) ?? defaults.PublicUrl,
@@ -107,6 +111,16 @@ public static class SettingsResolver
             TimeZone = SettingTimeZones.Find(pass.Reference(SettingCatalog.TimeZone, layer => layer.TimeZone, null)) ?? defaults.TimeZone,
             TimeClockFormat = pass.Value(SettingCatalog.TimeClockFormat, layer => layer.TimeClockFormat, defaults.TimeClockFormat),
             TimeDateFormat = pass.Value(SettingCatalog.TimeDateFormat, layer => layer.TimeDateFormat, defaults.TimeDateFormat),
+            DetectionEnabled = pass.Value(SettingCatalog.DetectionEnabled, layer => layer.DetectionEnabled, defaults.DetectionEnabled),
+            MotionSource = pass.Value(SettingCatalog.MotionSource, layer => layer.MotionSource, defaults.MotionSource),
+            MotionSensitivity = pass.Value(SettingCatalog.MotionSensitivity, layer => layer.MotionSensitivity, defaults.MotionSensitivity),
+            DetectionRateFps = pass.Value(SettingCatalog.DetectionRateFps, layer => layer.DetectionRateFps, defaults.DetectionRateFps),
+            DetectionLabels = pass.Reference(SettingCatalog.DetectionLabels, layer => layer.DetectionLabels, defaults.DetectionLabels) ?? defaults.DetectionLabels,
+            DetectionMinScore = pass.Value(SettingCatalog.DetectionMinScore, layer => layer.DetectionMinScore, defaults.DetectionMinScore),
+            DetectionMinBoxHeight = pass.Value(SettingCatalog.DetectionMinBoxHeight, layer => layer.DetectionMinBoxHeight, defaults.DetectionMinBoxHeight),
+            PtzAwayAlerts = pass.Value(SettingCatalog.PtzAwayAlerts, layer => layer.PtzAwayAlerts, defaults.PtzAwayAlerts),
+            HardwareDecode = pass.Value(SettingCatalog.HardwareDecode, layer => layer.HardwareDecode, defaults.HardwareDecode),
+            DetectionModel = pass.Reference(SettingCatalog.DetectionModel, layer => layer.DetectionModel, defaults.DetectionModel) ?? defaults.DetectionModel,
             EventRecording = pass.Entries(SettingCatalog.EventRecord, layer => layer.EventRecording, defaults.EventRecording),
         };
 
@@ -131,6 +145,23 @@ public static class SettingsResolver
 
         /// <summary>A setting that always has a value.</summary>
         public T Value<T>(SettingInfo info, Func<SettingsLayer, T?> read, T fallback)
+            where T : struct
+        {
+            foreach ((SettingLayer level, SettingsLayer? values) in _layers)
+            {
+                if (values is not null && info.AllowedAt(level) && read(values) is T found)
+                {
+                    Sources[info.Path] = new SettingSource(level, info.Path);
+                    return found;
+                }
+            }
+
+            Sources[info.Path] = new SettingSource(SettingLayer.Default, info.Path);
+            return fallback;
+        }
+
+        /// <summary>A setting with no value until a layer gives one (the PTZ view shares): a layer can set it or leave it out, never say "unset here".</summary>
+        public T? Given<T>(SettingInfo info, Func<SettingsLayer, T?> read, T? fallback)
             where T : struct
         {
             foreach ((SettingLayer level, SettingsLayer? values) in _layers)

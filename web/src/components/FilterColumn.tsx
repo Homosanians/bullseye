@@ -200,6 +200,11 @@ export interface CameraFilterGroupProps {
   /** Every camera was cleared: no box is ticked and no camera is shown. */
   none?: boolean;
   onChange: (filter: CameraFilter) => void;
+  /**
+   * Inside a panel's group (View options): the search and the tree only, with no "Cameras"
+   * heading and no divider of its own; the group around it names it.
+   */
+  plain?: boolean;
 }
 
 /**
@@ -215,6 +220,7 @@ export function CameraFilterGroup({
   chosen,
   none = false,
   onChange,
+  plain = false,
 }: CameraFilterGroupProps) {
   const [search, setSearch] = useState('');
   const all = cameras.map((camera) => camera.id);
@@ -248,37 +254,41 @@ export function CameraFilterGroup({
       })),
     },
   ];
+  // The camera search and its tree are one group.
+  const body = (
+    <Group>
+      <div className={styles.groupTop}>
+        <SearchField
+          label="Search cameras"
+          placeholder="Search cameras"
+          value={search}
+          onChange={(event) => {
+            setSearch(event.target.value);
+          }}
+        />
+      </div>
+      {shown.length === 0 ? (
+        <p className={styles.empty}>No cameras</p>
+      ) : (
+        <CheckboxTree
+          label="Cameras"
+          items={items}
+          checked={checked}
+          tickParents
+          mixedTicksAll
+          onChange={(next) => {
+            onChange(
+              cameraFilterOf(all, cameraTreeChange(ids, matchingIds, ticked, checked, next)),
+            );
+          }}
+        />
+      )}
+    </Group>
+  );
+  if (plain) return body;
   return (
     <Collapsible title="Cameras" defaultOpen className={styles.group}>
-      {/* The camera search and its tree are one group. */}
-      <Group>
-        <div className={styles.groupTop}>
-          <SearchField
-            label="Search cameras"
-            placeholder="Search cameras"
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-            }}
-          />
-        </div>
-        {shown.length === 0 ? (
-          <p className={styles.empty}>No cameras</p>
-        ) : (
-          <CheckboxTree
-            label="Cameras"
-            items={items}
-            checked={checked}
-            tickParents
-            mixedTicksAll
-            onChange={(next) => {
-              onChange(
-                cameraFilterOf(all, cameraTreeChange(ids, matchingIds, ticked, checked, next)),
-              );
-            }}
-          />
-        )}
-      </Group>
+      {body}
     </Collapsible>
   );
 }

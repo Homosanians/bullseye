@@ -1,5 +1,14 @@
 import { RotateCcw, type LucideIcon } from 'lucide-react';
-import { createContext, useContext, useId, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { cx } from './cx';
 import { Icon } from './Icon';
 import { InfoTip } from './InfoTip';
@@ -24,8 +33,8 @@ export interface SettingRowIds {
   invalid: boolean;
 }
 
-/** Makes every row inside stacked (a side panel's settings). */
-export const StackedRows = createContext(false);
+/** Makes every row inside compact: the label left, the control at the right end (a side panel). */
+export const CompactRows = createContext(false);
 
 /** The rows a search found, lit, with the words it matched marked in their labels. */
 export interface RowHighlight {
@@ -69,6 +78,53 @@ export function SettingMark() {
   return <span className={styles.mark} aria-hidden="true" />;
 }
 
+/**
+ * Whether a compact row's control has no room beside its label (it would wrap): the row then
+ * puts the label on top and the control under it, from the left. CSS cannot see a wrap, so the row measures itself as it would lie on one line.
+ */
+function useWrapped(
+  row: RefObject<HTMLDivElement | null>,
+  label: RefObject<HTMLDivElement | null>,
+  line: RefObject<HTMLDivElement | null>,
+  enabled: boolean,
+): boolean {
+  const [wrapped, setWrapped] = useState(false);
+  const remeasure = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    const box = row.current;
+    const head = label.current;
+    const control = line.current;
+    if (!enabled || !box || !head || !control) return;
+    const wideClass = styles.wide ?? '';
+    const measure = () => {
+      // Measured as one line would lie: without the stacked look this hook may have set.
+      const stacked = wideClass !== '' && box.classList.contains(wideClass);
+      if (stacked) box.classList.remove(wideClass);
+      const next = control.getBoundingClientRect().top >= head.getBoundingClientRect().bottom;
+      if (stacked) box.classList.add(wideClass);
+      setWrapped(next);
+    };
+    measure();
+    remeasure.current = measure;
+    if (typeof ResizeObserver === 'undefined') return;
+    // The row's width, and the control's own size: stacked, the line is full width and does not
+    // change when what is in it shrinks, so its children are watched too.
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    observer.observe(control);
+    for (const child of control.children) observer.observe(child);
+    return () => {
+      remeasure.current = null;
+      observer.disconnect();
+    };
+  }, [row, label, line, enabled]);
+  // A render can change the label or swap the control: measured again after each.
+  useLayoutEffect(() => {
+    remeasure.current?.();
+  });
+  return enabled && wrapped;
+}
+
 export interface SettingRowProps {
   label: string;
   /** The text of the (i) tip after the label. */
@@ -97,16 +153,20 @@ export interface SettingRowProps {
   path?: string;
   /** The control, or a function given the ids to wire it with. */
   children: ReactNode | ((ids: SettingRowIds) => ReactNode);
-  /** Always label over control, as in a narrow side panel (phone width stacks any row). */
-  stacked?: boolean;
+  /**
+   * A control too wide to sit beside its label (a slider, a table, a list of radios): in a
+   * compact row it goes under the label at the full width. Everything else stays on the right.
+   */
+  wide?: boolean;
   className?: string;
 }
 
 /**
  * One setting: a label column of fixed width (with its (i) tip) and a control column. The control
- * sits in a 32 px line centred on the label's line; the note and the error go under it. Rows stack
- * the label over the control below 600 px. The row draws no card; a `SettingGroup` around rows
- * does, when the page wants one.
+ * sits in a 32 px line centred on the label's line; the note and the error go under it. Compact
+ * (inside `CompactRows`, and any row below 1024 px) the label is on the left and the control at
+ * the right end of its line; only a `wide` control goes under the label. The row draws no card; a
+ * `SettingGroup` around rows does, when the page wants one.
  */
 export function SettingRow({
   label,
@@ -120,11 +180,14 @@ export function SettingRow({
   marked = false,
   path,
   children,
-  stacked = false,
+  wide = false,
   className,
 }: SettingRowProps) {
   const base = useId();
-  const stack = useContext(StackedRows) || stacked;
+  const rowRef = useRef<HTMLDivElement>(null);
+  const labelRef = useRef<HTMLDivElement>(null);
+  const lineRef = useRef<HTMLDivElement>(null);
+  const stack = useContext(CompactRows);
   const highlight = useContext(RowHighlightContext);
   const lit = highlight?.rows.has(path ?? `label:${label}`) ?? false;
   const labelText = lit && highlight ? highlight.mark(label) : label;
@@ -141,15 +204,23 @@ export function SettingRow({
     invalid: Boolean(error),
   };
   const visibleNote = note !== undefined && note !== null && note !== false;
+  const wrapped = useWrapped(rowRef, labelRef, lineRef, !wide);
 
   return (
     <div
-      className={cx(styles.row, stack && styles.stacked, lit && styles.lit, className)}
+      ref={rowRef}
+      className={cx(
+        styles.row,
+        stack && styles.compact,
+        (wide || wrapped) && styles.wide,
+        lit && styles.lit,
+        className,
+      )}
       data-setting-path={path}
       data-setting-row={path ?? `label:${label}`}
       data-search-hit={lit ? '' : undefined}
     >
-      <div className={styles.label}>
+      <div ref={labelRef} className={styles.label}>
         {marked && <SettingMark />}
         {labelFor === 'field' ? (
           <label id={ids.labelId} htmlFor={ids.controlId}>
@@ -171,7 +242,7 @@ export function SettingRow({
         {badge}
       </div>
       <div className={styles.control}>
-        <div className={styles.line}>
+        <div ref={lineRef} className={styles.line}>
           {typeof children === 'function' ? children(ids) : children}
         </div>
         {error && (
@@ -193,10 +264,17 @@ export function SettingRow({
 export interface SettingGroupProps {
   /** The bold heading of the group. */
   title?: string;
-  /** Text under the heading. */
+  /** What the group is for: an (i) tip after the heading. Explanations go here, not in text. */
+  info?: ReactNode;
+  /** Text under the heading: a value or a state only, never an explanation (use `info`). */
   description?: ReactNode;
   /** At the right of the heading: text links such as "Manage". */
   action?: ReactNode;
+  /**
+   * The card's own actions (Save, Send a test): its foot, under a hairline across the card, the
+   * primary first. Every card with its own Save uses it; no screen builds its own save row.
+   */
+  footer?: ReactNode;
   /** `card` (default): a rounded raised card. `plain`: rows on the page, as a long list. */
   variant?: 'card' | 'plain';
   children: ReactNode;
@@ -206,8 +284,10 @@ export interface SettingGroupProps {
 /** Related rows, in a card with an optional heading, or plain on the page. */
 export function SettingGroup({
   title,
+  info,
   description,
   action,
+  footer,
   variant = 'card',
   children,
   className,
@@ -225,18 +305,37 @@ export function SettingGroup({
               {title}
             </h3>
           )}
+          {title && info !== undefined && (
+            <InfoTip about={title} placement="bottom" align="start" className={styles.headInfo}>
+              {info}
+            </InfoTip>
+          )}
           {action && <div className={styles.groupAction}>{action}</div>}
         </div>
       )}
       {description && <div className={styles.groupDescription}>{description}</div>}
       {children}
+      {footer !== undefined && <div className={styles.groupFooter}>{footer}</div>}
     </section>
   );
 }
 
-/** A bold sub-heading that splits a long list of rows ("Advanced"). */
-export function SettingSubheading({ children }: { children: ReactNode }) {
-  return <h3 className={styles.subheading}>{children}</h3>;
+/**
+ * A bold sub-heading that splits a long list of rows ("Advanced"). `info` is an (i) tip after it:
+ * what the rows under it are for, instead of a paragraph.
+ */
+export function SettingSubheading({ children, info }: { children: string; info?: ReactNode }) {
+  return (
+    // The tip is beside the heading, not in it, so the heading's name stays its words.
+    <div className={styles.subheading} data-subheading="">
+      <h3 className={styles.subheadingTitle}>{children}</h3>
+      {info !== undefined && (
+        <InfoTip about={children} placement="bottom" align="start">
+          {info}
+        </InfoTip>
+      )}
+    </div>
+  );
 }
 
 export interface SettingNoteProps {

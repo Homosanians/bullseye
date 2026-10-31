@@ -101,12 +101,13 @@ public sealed class LogDatabaseTests
                 "events", "events_by_camera", "events_by_camera_type", "events_by_type", "events_kinds", "events_open",
                 "meta",
                 "object_links", "object_links_by_b",
-                "objects", "objects_by_camera", "objects_by_event", "objects_by_label", "objects_by_review_item", "objects_open",
-                "review_items", "review_items_by_camera",
+                "objects", "objects_by_camera", "objects_by_event", "objects_by_label", "objects_by_review_item", "objects_open", "objects_open_detector",
+                "review_items", "review_items_by_camera", "review_marks",
                 "seen_kinds",
+                "wrong_detections",
             ],
             names);
-        Assert.Equal(5, LogDatabase.SchemaVersion);
+        Assert.Equal(6, LogDatabase.SchemaVersion);
     }
 
     [Fact]
@@ -123,7 +124,7 @@ public sealed class LogDatabaseTests
         using LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance);
 
         Assert.Equal(25L, Scalar(database, "SELECT COUNT(*) FROM events;"));
-        Assert.Equal("5", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal(LogDatabase.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal(
             ["events_by_camera_type", "events_by_type"],
             Names(database, "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'events' AND name IN ('events_by_type', 'events_by_camera_type') ORDER BY name;"));
@@ -146,7 +147,7 @@ public sealed class LogDatabaseTests
 
         using LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance);
 
-        Assert.Equal("5", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal(LogDatabase.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal(3L, Scalar(database, "SELECT COUNT(*) FROM events;"));
         Assert.False(File.Exists(path + ".unusable-" + LogsHarness.Start.ToUnixTimeMilliseconds()));
     }
@@ -164,7 +165,7 @@ public sealed class LogDatabaseTests
 
         using LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance);
 
-        Assert.Equal("5", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal(LogDatabase.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal(5L, Scalar(database, "SELECT COUNT(*) FROM events;"));
         Assert.Equal(
             ["events_by_camera_type", "events_by_type", "events_kinds"],
@@ -190,6 +191,36 @@ public sealed class LogDatabaseTests
         Assert.Throws<SqliteException>(() => Run(harness.Database, "INSERT INTO objects (id, camera_id, source, label, start_ms, end_reason, updated_ms) VALUES ('a', 'gate', 'onvif_profile_m', 'person', 1, 'gone', 1);"));
         Run(harness.Database, "INSERT INTO objects (id, camera_id, source, label, start_ms, end_reason, updated_ms) VALUES ('a', 'gate', 'onvif_profile_m', 'person', 1, 'idle', 1);");
         Assert.Equal("[]", Scalar(harness.Database, "SELECT zones_entered FROM objects WHERE id = 'a';"));
+    }
+
+    [Fact]
+    public void The_1d_migration_adds_review_marks_wrong_detections_the_detector_index_and_the_ptz_column_after_the_1c_entries()
+    {
+        using var directory = new TempDirectory();
+        var time = new ManualTimeProvider(LogsHarness.Start);
+        string path = Path.Combine(directory.Path, LogDatabase.FileName);
+        using (LogDatabase old = LogDatabase.Open(path, time, NullLogger.Instance, [.. LogDatabase.Migrations.Take(5)]))
+        {
+            Run(old, "INSERT INTO objects (id, camera_id, source, label, start_ms, updated_ms) VALUES ('a', 'gate', 'onvif_profile_m', 'person', 1, 1);");
+        }
+
+        using LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance);
+
+        Assert.Equal(6, LogDatabase.SchemaVersion);
+        Assert.Equal("6", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal(
+            ["review_marks", "wrong_detections"],
+            Names(database, "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('review_marks', 'wrong_detections') ORDER BY name;"));
+        Assert.Equal(
+            ["objects_open_detector"],
+            Names(database, "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'objects' AND name = 'objects_open_detector';"));
+
+        // The object kept from before has the column with its default, and a mark is one per item and user.
+        Assert.Equal(0L, Scalar(database, "SELECT ptz_away FROM objects WHERE id = 'a';"));
+        Run(database, "INSERT INTO review_marks (review_item_id, user_id, reviewed_ms) VALUES ('r', 'u', 1);");
+        Assert.Throws<SqliteException>(() => Run(database, "INSERT INTO review_marks (review_item_id, user_id, reviewed_ms) VALUES ('r', 'u', 2);"));
+        Run(database, "INSERT INTO wrong_detections (id, review_item_id, user_id, camera_id, marked_ms, objects) VALUES ('w1', 'r', 'u', 'gate', 1, '[]');");
+        Assert.Throws<SqliteException>(() => Run(database, "INSERT INTO wrong_detections (id, review_item_id, user_id, camera_id, marked_ms, objects) VALUES ('w2', 'r', 'u', 'gate', 1, '[]');"));
     }
 
     private static void InsertRows(LogDatabase database, int count)

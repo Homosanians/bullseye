@@ -1,0 +1,13 @@
+/*
+ * A popup's box at the page's top level (Popover.tsx): above the bars and the sheets, never wider
+ * than the screen less `--space-2` each side, never taller than the room on its side
+ * (`--popover-room`, from Floating UI's size): what does not fit scrolls inside.
+ */
+.placedBox {
+  z-index: var(--z-float);
+  box-sizing: border-box;
+  max-width: calc(100vw - 2 * var(--space-2));
+  max-height: var(--popover-room, none);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

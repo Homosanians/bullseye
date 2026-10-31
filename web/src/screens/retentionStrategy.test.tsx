@@ -72,13 +72,10 @@ test('the default is the automatic retention, with the slider at thirty percent 
   expect(share).toHaveAttribute('aria-valuemin', '10');
   expect(share).toHaveAttribute('aria-valuemax', '90');
 
-  // The days are not shown: a quiet line says they are kept, and a disclosure holds them.
+  // The days are not shown: a disclosure holds them, and its title says they are kept.
   expect(within(form).queryByRole('spinbutton', { name: 'Total days' })).toBeNull();
   expect(
-    within(form).getByText('Fixed-day settings are kept for when you switch back.'),
-  ).toBeVisible();
-  expect(
-    within(form).getByRole('button', { name: 'Show fixed-day settings (not in use)' }),
+    within(form).getByRole('button', { name: 'Show fixed-day settings (kept, not in use)' }),
   ).toHaveAttribute('aria-expanded', 'false');
   expect(within(form).getByText('Cameras with their own retention override these.')).toBeVisible();
 });
@@ -265,12 +262,9 @@ test('a camera on the automatic retention keeps the fixed days in the same colla
   const { form } = await openGate(user);
 
   const toggle = within(form).getByRole('button', {
-    name: 'Show fixed-day settings (not in use)',
+    name: 'Show fixed-day settings (kept, not in use)',
   });
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  expect(
-    within(form).getByText('Fixed-day settings are kept for when you switch back.'),
-  ).toBeVisible();
   await user.click(toggle);
   expect(within(form).getByRole('spinbutton', { name: 'Total days' })).toBeDisabled();
 });

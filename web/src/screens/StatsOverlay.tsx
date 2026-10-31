@@ -1,7 +1,8 @@
 import { Activity } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../api/context';
-import type { StreamRole, StreamStats } from '../api/types';
+import type { StreamAudioStats, StreamRole, StreamStats } from '../api/types';
+import { serverSoundRows, soundRows, type SoundReading, type StatRow } from '../audio/audioStats';
 import { PHONE_QUERY } from '../breakpoints';
 import { BottomSheet } from '../components/BottomSheet';
 import { Icon } from '../components/Icon';
@@ -46,6 +47,8 @@ export interface StatsOverlayProps {
   latency?: () => number | null;
   /** The segment playing and what its file took to fetch (playback only). */
   segment?: () => { startMs: number; fetchMs: number } | null;
+  /** The tile's sound (`audioStats.ts`); null or absent for a camera without an audio input. */
+  sound?: () => SoundReading | null;
   onClose: () => void;
   /** For tests: the time between two polls. */
   pollMs?: number;
@@ -70,11 +73,16 @@ interface Figures {
   failed: boolean;
   browser: BrowserFigures;
   amber: ReadonlySet<AmberKey>;
+  sound: SoundReading | null;
+  /** The server's audio of the stream that carries the sound, and that stream when it is not the picture's. */
+  serverSound: { audio: StreamAudioStats; role: StreamRole | null } | null;
 }
 
 const NOTHING: Figures = {
   stats: null,
   failed: false,
+  sound: null,
+  serverSound: null,
   browser: {
     video: null,
     latencySeconds: null,
@@ -95,11 +103,14 @@ function Body({
   recording: boolean;
   role: StreamRole;
 }) {
-  const { stats, browser, amber } = figures;
+  const { stats, browser, amber, sound, serverSound } = figures;
   const video: VideoReading | null = browser.video;
   const ingest = stats?.ingest;
   const relay = stats?.relay;
   const box = stats?.box;
+  const server = serverSound === null ? null : serverSoundRows(serverSound.audio, serverSound.role);
+  const rows = (list: readonly StatRow[]) =>
+    list.map(([label, value]) => <Row key={label} label={label} value={value} />);
   return (
     <>
       <h3 className={styles.group}>Browser</h3>
@@ -142,6 +153,12 @@ function Body({
           />
         )}
       </Rows>
+      {sound !== null && (
+        <>
+          <h3 className={styles.group}>Audio</h3>
+          <Rows>{rows(soundRows(sound))}</Rows>
+        </>
+      )}
       <h3 className={styles.group}>Server: from the camera</h3>
       {stats === null ? (
         <p className={styles.note}>
@@ -176,6 +193,7 @@ function Body({
                 : 'none'
             }
           />
+          {server !== null && rows(server.fromCamera)}
         </Rows>
       )}
       {stats !== null && relay && box && (
@@ -199,6 +217,7 @@ function Body({
                 value={`${megabytes(item.bytesSent)} sent, send ${String(item.sendingForMs)} ms, ${String(item.slowSends)} slow`}
               />
             ))}
+            {server !== null && rows(server.toBrowsers)}
           </Rows>
           <h3 className={styles.group}>Server: machine</h3>
           <Rows>
@@ -213,7 +232,7 @@ function Body({
               amber={amber.has('cpu') && (box.controlCpuPercent ?? 0) > CPU_PERCENT}
             />
             <Row
-              label="CPU system"
+              label="CPU box"
               value={percent(box.systemCpuPercent)}
               amber={amber.has('cpu') && (box.systemCpuPercent ?? 0) > CPU_PERCENT}
             />
@@ -256,11 +275,31 @@ export function StatsOverlay(props: StatsOverlayProps) {
     let tallied: { bytes: number; at: number } | null = null;
     let stopped = false;
     let waiting = false;
+    // The sound may be on the other stream than the picture's (a camera whose sub has none): its
+    // audio is asked of that stream, as often as the picture's.
+    let soundAudio: { role: StreamRole; audio: StreamAudioStats | null } | null = null;
+    let soundWaiting = false;
+
+    const serverSoundOf = (
+      reading: SoundReading | null,
+    ): { audio: StreamAudioStats; role: StreamRole | null } | null => {
+      const other = reading?.role ?? role;
+      if (other === role) return last?.audio ? { audio: last.audio, role: null } : null;
+      return soundAudio?.role === other && soundAudio.audio
+        ? { audio: soundAudio.audio, role: other }
+        : null;
+    };
 
     const tick = () => {
-      const { video, tally, latency, segment } = latest.current;
+      const { video, tally, latency, segment, sound: soundOf } = latest.current;
+      const heard = soundOf?.() ?? null;
       probe.attach(video());
       const reading = probe.read();
+      // Playback holds picture and sound in one buffer: the sound's ahead is the picture's.
+      const sound =
+        heard?.sharedBuffer === true && heard.sound === 'on'
+          ? { ...heard, aheadSeconds: reading.bufferAheadSeconds }
+          : heard;
       const now = Date.now();
       let rate: number | null = null;
       let reconnects: number | null = null;
@@ -290,11 +329,28 @@ export function StatsOverlay(props: StatsOverlayProps) {
           failed,
           browser,
           amber: amberFigures(last, before, usualFps(fps), reading),
+          sound,
+          serverSound: serverSoundOf(sound),
         };
         shown.current = next;
         setFigures(next);
       };
       apply(null, shown.current.failed);
+      const soundRole = sound?.role ?? role;
+      if (soundRole !== role && !soundWaiting) {
+        soundWaiting = true;
+        api.getStreamStats(deviceId, soundRole).then(
+          (stats) => {
+            soundWaiting = false;
+            if (stopped) return;
+            soundAudio = { role: soundRole, audio: stats.audio };
+            apply(null, shown.current.failed);
+          },
+          () => {
+            soundWaiting = false;
+          },
+        );
+      }
       if (waiting) return;
       waiting = true;
       api.getStreamStats(deviceId, role).then(
@@ -339,13 +395,23 @@ export function StatsOverlay(props: StatsOverlayProps) {
   }, [api, deviceId, role, pollMs]);
 
   const copy = useCallback(() => {
-    const text = copyText({
-      role,
-      recording,
-      stats: shown.current.stats,
-      browser: shown.current.browser,
-      at: new Date(),
-    });
+    const { sound, serverSound } = shown.current;
+    const server =
+      serverSound === null ? null : serverSoundRows(serverSound.audio, serverSound.role);
+    const audioLines = [
+      ...(sound === null ? [] : soundRows(sound)),
+      ...(server === null ? [] : [...server.fromCamera, ...server.toBrowsers]),
+    ].map(([label, value]) => `${label.toLowerCase()}: ${value}`);
+    const text = [
+      copyText({
+        role,
+        recording,
+        stats: shown.current.stats,
+        browser: shown.current.browser,
+        at: new Date(),
+      }),
+      ...(audioLines.length === 0 ? [] : ['-- audio', ...audioLines]),
+    ].join('\n');
     const done = (note: string) => {
       setCopied(note);
     };

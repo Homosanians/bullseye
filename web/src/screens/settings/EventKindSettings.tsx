@@ -4,7 +4,6 @@ import { InfoTip } from '../../components/InfoTip';
 import {
   RowHighlightContext,
   SettingMark,
-  SettingNote,
   SettingResetButton,
   SettingSubheading,
 } from '../../components/SettingRow';
@@ -238,7 +237,7 @@ export function EventTypesTable({ scope, layer }: { scope: SettingsScope; layer:
           row.kind === 'motion' || shown.reset ? (
             <>
               {row.kind === 'motion' && (
-                <InfoTip about={row.label} align="start" fixed>
+                <InfoTip about={row.label} placement="bottom" align="start">
                   {MOTION_HELP[layer]}
                 </InfoTip>
               )}
@@ -324,8 +323,7 @@ export const EVENT_KINDS_DESCRIPTION =
 export function EventTypeSettings({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
   return (
     <>
-      <SettingSubheading>Event types</SettingSubheading>
-      <SettingNote>{EVENT_KINDS_DESCRIPTION}</SettingNote>
+      <SettingSubheading info={EVENT_KINDS_DESCRIPTION}>Event types</SettingSubheading>
       <EventTypesTable scope={scope} layer={layer} />
     </>
   );

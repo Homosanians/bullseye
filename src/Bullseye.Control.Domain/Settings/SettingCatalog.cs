@@ -20,6 +20,8 @@ public static class SettingPaths
     public const string Mode = "recording.mode";
     public const string Streams = "recording.streams";
     public const string Audio = "recording.audio";
+    public const string AutoAac = "audio.auto_aac";
+    public const string AudioRetentionDays = "recording.audio_retention_days";
     public const string SegmentLength = "recording.segment_length";
     public const string PreRoll = "events.pre_roll";
     public const string PostRoll = "events.post_roll";
@@ -64,6 +66,8 @@ public static class SettingPaths
     public const string PtzPad = "ptz.pad";
     public const string PtzButtonSpeed = "ptz.button_speed";
     public const string PtzMoveMode = "ptz.move_mode";
+    public const string PtzViewPanShare = "ptz.view_pan_share";
+    public const string PtzViewTiltShare = "ptz.view_tilt_share";
     public const string Timestamps = "cameras.timestamps";
     public const string OfflineAfter = "events.offline_after";
     public const string PublicUrl = "network.public_url";
@@ -74,6 +78,16 @@ public static class SettingPaths
     public const string TimeZone = "time.zone";
     public const string TimeClockFormat = "time.clock_format";
     public const string TimeDateFormat = "time.date_format";
+    public const string DetectionEnabled = "detection.enabled";
+    public const string MotionSource = "detection.motion_source";
+    public const string MotionSensitivity = "detection.motion_sensitivity";
+    public const string DetectionRateFps = "detection.rate_fps";
+    public const string DetectionLabels = "detection.labels";
+    public const string DetectionMinScore = "detection.min_score";
+    public const string DetectionMinBoxHeight = "detection.min_box_height";
+    public const string PtzAwayAlerts = "detection.ptz_away_alerts";
+    public const string HardwareDecode = "analysis.hw_decode";
+    public const string DetectionModel = "detection.model";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -118,6 +132,12 @@ public static class SettingCatalog
 
     public static SettingInfo Audio { get; } = new(
         SettingPaths.Audio, GlobalAndCamera, "on/off", "Record audio.");
+
+    public static SettingInfo AutoAac { get; } = new(
+        SettingPaths.AutoAac, GlobalAndCamera, "on/off", "Switch a stream whose audio is on to AAC when the camera offers it, at adoption and at each refresh of its audio. It never turns audio on.");
+
+    public static SettingInfo AudioRetentionDays { get; } = new(
+        SettingPaths.AudioRetentionDays, GlobalAndCamera, "days", "Removes the sound from older footage and keeps its picture: past this many days a segment's audio is overwritten in place. At most the video's retention; unset means the video's retention.");
 
     public static SettingInfo SegmentLength { get; } = new(
         SettingPaths.SegmentLength, GlobalOnly, "seconds", "Seconds per segment file.");
@@ -233,7 +253,13 @@ public static class SettingCatalog
         SettingPaths.PtzButtonSpeed, GlobalAndCamera, "speed", "How fast a held PTZ button moves the camera, 0.1 to 1; the joystick does not use it.");
 
     public static SettingInfo PtzMoveMode { get; } = new(
-        SettingPaths.PtzMoveMode, CameraOnly, "mode", "Set per camera only, since it depends on the camera. How a click on the picture moves the camera: auto (the best the camera has), generic (a short velocity move), fov (a move by a share of the view) or absolute (to a computed position). The buttons do not use it: they move the camera from the press to the release. The foundation of autotracking.");
+        SettingPaths.PtzMoveMode, CameraOnly, "mode", "Set per camera only, since it depends on the camera. How a click on the picture moves the camera: auto (the best the camera has; absolute once both view shares are measured by the calibration), fov (a move by a share of the view) or absolute (to a computed position). A camera with only continuous moves has no click to move; its pad still works. The buttons do not use it: they move the camera from the press to the release. The foundation of autotracking.");
+
+    public static SettingInfo PtzViewPanShare { get; } = new(
+        SettingPaths.PtzViewPanShare, CameraOnly, "share", "Set per camera only, by the calibration in its PTZ settings. The share of the camera's absolute pan range its widest picture spans, 0.01 to 1. The absolute move mode uses it, and auto uses the absolute move once both shares are measured; the fov and relative modes do not. Unset: a rough 0.25.");
+
+    public static SettingInfo PtzViewTiltShare { get; } = new(
+        SettingPaths.PtzViewTiltShare, CameraOnly, "share", "Set per camera only, by the calibration in its PTZ settings. The share of the camera's absolute tilt range its widest picture spans, 0.01 to 1. The absolute move mode uses it, and auto uses the absolute move once both shares are measured; the fov and relative modes do not. Unset: a rough 0.15.");
 
     public static SettingInfo RetentionStrategy { get; } = new(
         SettingPaths.RetentionStrategy, GlobalOnly, "strategy", "How footage ages out: automatically by space (the server shares the disk by each camera's bitrate), or after a fixed number of days.");
@@ -280,6 +306,37 @@ public static class SettingCatalog
     public static SettingInfo TimeDateFormat { get; } = new(
         SettingPaths.TimeDateFormat, GlobalOnly, "choice", "The order of day, month and year in dates.");
 
+    // The Detection group (1d, D20): global with a per-camera override, except the decoder and the model, which the AI host has one of.
+    public static SettingInfo DetectionEnabled { get; } = new(
+        SettingPaths.DetectionEnabled, GlobalAndCamera, "on/off", "Look for people, vehicles and animals in the camera's sub stream; off unless switched on.");
+
+    public static SettingInfo MotionSource { get; } = new(
+        SettingPaths.MotionSource, GlobalAndCamera, "source", "What wakes the detector: server (the box looks for motion in the sub stream), camera (the camera's own motion events) or both (either one).");
+
+    public static SettingInfo MotionSensitivity { get; } = new(
+        SettingPaths.MotionSensitivity, GlobalAndCamera, "sensitivity", "How little change in the picture counts as motion for the box, 1 to 100; higher finds smaller changes.");
+
+    public static SettingInfo DetectionRateFps { get; } = new(
+        SettingPaths.DetectionRateFps, GlobalAndCamera, "frames per second", "The most frames a second the detector looks at on this camera, 1 to 10.");
+
+    public static SettingInfo DetectionLabels { get; } = new(
+        SettingPaths.DetectionLabels, GlobalAndCamera, "labels", "What the detector reports: any of person, vehicle and animal. An empty list reports nothing, so only motion is recorded.");
+
+    public static SettingInfo DetectionMinScore { get; } = new(
+        SettingPaths.DetectionMinScore, GlobalAndCamera, "score", "How sure the detector must be before it reports an object, 0.3 to 0.85.");
+
+    public static SettingInfo DetectionMinBoxHeight { get; } = new(
+        SettingPaths.DetectionMinBoxHeight, GlobalAndCamera, "percent", "Objects shorter than this share of the picture's height are ignored, 0 to 30 percent; insects at the infrared lights at night are the usual reason to raise it.");
+
+    public static SettingInfo PtzAwayAlerts { get; } = new(
+        SettingPaths.PtzAwayAlerts, GlobalAndCamera, "on/off", "While a PTZ camera is away from its home position its zones pause; when on, an alert label anywhere in the picture alerts instead.");
+
+    public static SettingInfo HardwareDecode { get; } = new(
+        SettingPaths.HardwareDecode, GlobalOnly, "decoder", "How the box decodes video for detection: auto (VA-API when it works, else software), software or vaapi.");
+
+    public static SettingInfo DetectionModel { get; } = new(
+        SettingPaths.DetectionModel, GlobalOnly, "model name", "The detector model, by its name in the model registry. A change ends the objects being followed and loads the new model; stored objects keep theirs.");
+
     /// <summary>
     /// The levels, unit and description every path of <see cref="EventRecordPaths"/> shares. Not in <see cref="All"/>: the family has a
     /// path per source and kind, which the codec, the resolver and the settings list name one by one.
@@ -292,6 +349,8 @@ public static class SettingCatalog
         Mode,
         Streams,
         Audio,
+        AutoAac,
+        AudioRetentionDays,
         SegmentLength,
         PreRoll,
         PostRoll,
@@ -336,6 +395,8 @@ public static class SettingCatalog
         PtzPad,
         PtzButtonSpeed,
         PtzMoveMode,
+        PtzViewPanShare,
+        PtzViewTiltShare,
         Timestamps,
         OfflineAfter,
         PublicUrl,
@@ -346,6 +407,16 @@ public static class SettingCatalog
         TimeZone,
         TimeClockFormat,
         TimeDateFormat,
+        DetectionEnabled,
+        MotionSource,
+        MotionSensitivity,
+        DetectionRateFps,
+        DetectionLabels,
+        DetectionMinScore,
+        DetectionMinBoxHeight,
+        PtzAwayAlerts,
+        HardwareDecode,
+        DetectionModel,
     ];
 }
 

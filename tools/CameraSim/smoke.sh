@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts CameraSim and checks every path: codec and size of the video, the audio codec,
+# Starts CameraSim and checks every path: codec and size of the video, the audio codec, the talk cameras,
 # and that the protected path refuses a wrong password. Then stops it, unless --keep is
 # given, which leaves it running for the component tests.
 #
@@ -63,6 +63,12 @@ expect "cam1/sub video" "h264,640,360" "$(probe camera v:0 $local/cam1/sub)"
 expect "cam2/main video" "hevc,1280,720" "$(probe camera v:0 $local/cam2/main)"
 expect "cam2/main audio" "aac,16000" "$(probe camera a:0 $local/cam2/main)"
 expect "cam2/sub video" "hevc,640,360" "$(probe camera v:0 $local/cam2/sub)"
+expect "audio726/main video" "h264,640,360" "$(probe camera v:0 $local/audio726/main)"
+expect "audio726/main audio" "adpcm_g726le,8000" "$(probe camera a:0 $local/audio726/main)"
+expect "opus/main video" "hevc,1280,720" "$(probe camera v:0 $local/opus/main)"
+expect "opus/main audio" "opus,48000" "$(probe camera a:0 $local/opus/main)"
+expect "mute/main video" "hevc,640,360" "$(probe camera v:0 $local/mute/main)"
+expect "mute/main audio" "" "$(probe camera a:0 $local/mute/main)"
 # Played by the ONVIF simulator, which starts after the camera is healthy: their publishers
 # connect a few seconds later, and a probe may wait up to 15 s for a keyframe.
 published() {
@@ -89,6 +95,31 @@ refused "secure/main, digest, no login" probe camera-basic v:0 rtsp://camera:855
 expect "secure/main, basic, right password" "h264,640,360" \
   "$(probe camera v:0 rtsp://viewer:sim-password@camera-basic:8554/secure/main)"
 refused "secure/main, basic, wrong password" probe camera v:0 rtsp://viewer:wrong@camera-basic:8554/secure/main
+
+# The same video with its tone in AAC, which the audio encoder switch points cam1 at.
+expect "cam1/main-aac audio" "aac,16000" "$(probe camera a:0 $local/cam1/main-aac)"
+
+# The talk cameras. Their ports are published on the host, so curl runs here, with the simulator's fixture login.
+dahua_talk="http://localhost:${CAMERASIM_ONVIF_DAHUA_TALK_PUBLISH:-8615}"
+talk_camera="http://localhost:${CAMERASIM_ONVIF_TALK_PUBLISH:-8614}"
+status() {
+  curl --silent --output /dev/null --write-out '%{http_code}' --max-time 10 "$@"
+}
+expect "dahua-talk output read, no login" "401" "$(status "$dahua_talk/cgi-bin/devAudioOutput.cgi?action=getCollect")"
+expect "dahua-talk output read" "result=1" \
+  "$(curl --silent --max-time 10 --digest -u viewer:sim-password "$dahua_talk/cgi-bin/devAudioOutput.cgi?action=getCollect" | tr -d '\r')"
+# 0.5 s of G.711 A-law silence (0xD5) is what the voice of one talk looks like to the speaker.
+curl --silent --max-time 10 --digest -u viewer:sim-password -X POST "$dahua_talk/camerasim/talk/reset" >/dev/null
+# A file, not a pipe: digest asks again after its 401 and the body must be sent twice.
+voice=$(mktemp)
+head -c 4000 /dev/zero | tr '\0' '\325' >"$voice"
+curl --silent --output /dev/null --max-time 10 --digest -u viewer:sim-password -X POST \
+  -H 'Content-Type: Audio/G.711A' --data-binary "@$voice" "$dahua_talk/cgi-bin/audio.cgi?action=postAudio&httptype=singlepart&channel=1"
+rm -f "$voice"
+expect "dahua-talk speaker heard the post" "4000" \
+  "$(curl --silent --max-time 10 "$dahua_talk/camerasim/talk/heard" | sed -n 's/.*"samples":\([0-9]*\).*/\1/p')"
+expect "talk camera speaker, nothing sent yet" "0" \
+  "$(curl --silent --max-time 10 "$talk_camera/camerasim/talk/heard" | sed -n 's/.*"packets":\([0-9]*\).*/\1/p')"
 
 # The ONVIF responder: its health check has already asked every camera for its clock.
 expect "onvif" "healthy" "$(docker inspect --format '{{.State.Health.Status}}' "$(docker compose ps --quiet onvif)")"

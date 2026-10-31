@@ -114,6 +114,17 @@ service MediaCoreControl {
   // set across its own restarts and reports its digest in StatusReply.event_footage_digest. A set that
   // cannot be used is refused whole with INVALID_ARGUMENT, and the set held before stays.
   rpc SetEventFootage(EventFootage) returns (EventFootageReply);
+
+  // Drops the outages with these ids from StatusReply.outages, for good, once the control plane has them.
+  // An id the media core does not hold is ignored, so the call may be repeated safely. A media core older
+  // than this method answers UNIMPLEMENTED; it never offered any outage, so none is acknowledged.
+  rpc AcknowledgeOutages(AcknowledgeOutagesRequest) returns (AcknowledgeOutagesReply);
+
+  // Whether a camera's stream offers an ONVIF audio backchannel (Phase 1e, talk): one RTSP session of
+  // its own, which sends DESCRIBE with "Require: www.onvif.org/ver20/backchannel", reads the description
+  // and closes. It never sends SETUP or PLAY, so the camera plays nothing, and it never touches a stream
+  // session that runs. The address is judged by the rule every stream connect is.
+  rpc ProbeBackchannel(BackchannelProbeRequest) returns (BackchannelProbeReply);
 }
 
 // Which of a camera's two streams.
@@ -162,6 +173,10 @@ message RetentionSettings {
   // Under the space strategy only: what high_quality_percent divides. Unspecified or a value the
   // reader does not know: by space, which is what a sender that predates the field meant.
   QualitySplit quality_split = 7;
+  // recording.audio_retention_days resolved (D18): past this many days a closed segment's audio
+  // is overwritten in place and its picture is kept. Absent: the video's retention, so audio goes
+  // with its segment. 1 to 100000; outside that, no audio is expired early.
+  optional int32 audio_retention_days = 8;
 }
 
 // What retention.high_quality_share divides within a camera.
@@ -235,6 +250,10 @@ message StreamSettings {
   // Whose timestamps the frames get. Absent or unspecified: AUTO. A change reaches a running
   // stream without a new session.
   TimestampPolicy timestamps = 6;
+  // True: a recorded stream writes the camera's audio into its segments as a second track
+  // (recording.audio, D3). Read when a segment opens: a change reaches a running stream from its
+  // next segment, without a new session. False or absent: video only, as before.
+  bool record_audio = 7;
 }
 
 // One camera the media core is to run. Holds a camera login.
@@ -254,6 +273,9 @@ message CameraSettings {
   // This camera's retention with every layer applied. Absent: global_retention of the
   // configuration it is in.
   RetentionSettings retention = 5;
+  // How the voice of a talk reaches this camera (Phase 1e, talk). Absent: the camera takes no
+  // talk. A change of it alone restarts no stream.
+  TalkTarget talk = 6;
 }
 
 // A span of one camera's footage that retention must keep (a clip in a case). Both streams are kept.
@@ -419,6 +441,50 @@ message StreamStatus {
   // How many live viewers were ended since the stream was started because they did not take
   // their frames fast enough.
   int64 live_viewers_too_slow = 22;
+  // The audio the stream carries: PCMA | PCMU | AAC | OPUS | G726-16 … G726-40 | unsupported:<encoding>
+  // (a track the camera described and the media core cannot read, which is not received) | "" (none).
+  string audio_codec = 23;
+  // The audio's sample rate in hertz (48000 for Opus); 0 when there is none that is received.
+  int32 audio_sample_rate = 24;
+  // The audio's channels; 0 when there is none that is received.
+  int32 audio_channels = 25;
+  // Audio frames dropped before the disk (D5).
+  int64 audio_frames_dropped = 26;
+  // Audio frames received from the camera since the stream was started. Absent or 0: none, or a
+  // media core older than the field.
+  int64 audio_frames_received = 27;
+  // The audio's bits per second over the last seconds. Absent until two audio frames were
+  // received, and from a media core older than the field.
+  optional double audio_bits_per_second = 28;
+  // Silent audio frames written into recordings where the camera sent none (D9), since the
+  // stream was started.
+  int64 audio_frames_filled = 29;
+  // True while the segment being written has an audio track: recording.audio is in effect for
+  // this stream. False or absent: the audio is not recorded now.
+  bool audio_recorded = 30;
+  // Live audio listeners given the camera's audio as it came (codec=pass), not through a transcode.
+  int32 audio_listeners = 31;
+  // The live audio transcodes of this stream that run now, one per target. Empty: none runs.
+  repeated AudioTranscodeStatus audio_transcodes = 32;
+}
+
+// One live audio transcode of a stream (D8): what it makes, for how many listeners, at what cost.
+message AudioTranscodeStatus {
+  // The MSE codec string it encodes to, such as opus.
+  string target = 1;
+  // The rate of what it makes in hertz (48000 for Opus).
+  int32 audio_sample_rate = 2;
+  // The channels of what it makes.
+  int32 audio_channels = 3;
+  // The bits per second it has made since it started, measured on its output. Absent until it
+  // has made audio.
+  optional double bits_per_second = 4;
+  // How many live listeners hold it now. 0 while it waits to stop after its last one left.
+  int32 listeners = 5;
+  // The time its encoder has taken since it started, in seconds.
+  double cpu_seconds = 6;
+  // How long it has run, in milliseconds.
+  int64 running_ms = 7;
 }
 
 // How bad an alert is.
@@ -488,6 +554,11 @@ message StorageStatus {
   // Under the space strategy: the budget and the estimated history of every stream that has
   // footage, ordered by camera id, main before sub. Empty under days.
   repeated StreamEstimate estimates = 11;
+  // Whether expiring audio in place (recording.audio_retention_days, D18) gave its space back to
+  // the filesystem: true when its last expiry punched the bodies out, false when the filesystem
+  // refused (expired audio then frees no space until its segment goes). Absent: no audio was
+  // expired since the media core started.
+  optional bool audio_space_freed = 12;
 }
 
 // What the space strategy gives one stream, and what follows from it.
@@ -563,6 +634,9 @@ message StatusReply {
   // The digest of the event footage set the media core holds, as EventFootage.digest brought it. Empty:
   // it holds none, or it is older than revision 3 and keeps no event footage.
   bytes event_footage_digest = 13;
+  // The outages worked out when this media core started that the control plane has not acknowledged yet,
+  // oldest first (AcknowledgeOutages). Absent: none, or a media core older than this field.
+  repeated Outage outages = 14;
 }
 
 // A stretch of time: from start, up to and not including end.
@@ -605,6 +679,19 @@ enum DropCause {
   DROP_CAUSE_GROUP_OVERSIZE = 4;
   // A keyframe on its own whose length nothing tells.
   DROP_CAUSE_LONE_KEYFRAME = 5;
+}
+
+// How a camera takes the voice of a talk (Phase 1e, talk).
+enum TalkMethod {
+  // Not said: the camera takes no talk.
+  TALK_METHOD_UNSPECIFIED = 0;
+  // The ONVIF Profile T backchannel: an RTSP session of its own to the target's address, with the
+  // backchannel's Require header, that sets up the camera's sendonly audio track and sends RTP
+  // over the RTSP connection.
+  TALK_METHOD_ONVIF_BACKCHANNEL = 1;
+  // A maker's HTTP audio API: one POST to the target's address whose body is the voice, as it is
+  // spoken.
+  TALK_METHOD_HTTP_POST = 2;
 }
 
 // A stretch in which frames of one stream were dropped, mostly because the disk could not keep up.
@@ -703,6 +790,15 @@ message Segment {
   int64 size_bytes = 3;
   // True: the segment is still being written, and its duration and size grow.
   bool open = 4;
+  // The segment's audio track, when one was recorded (track 2, Phase 1e D3): PCMA | PCMU | AAC |
+  // OPUS | G726-16 … G726-40. Empty otherwise.
+  string audio_codec = 5;
+  // The audio's sample rate in hertz; 0 without audio.
+  int32 audio_sample_rate = 6;
+  // The audio's channels; 0 without audio.
+  int32 audio_channels = 7;
+  // Set when the audio was expired in place (D18); absent otherwise.
+  optional int64 audio_expired_unix_ms = 8;
 }
 
 // The segments that overlap the range asked about.
@@ -915,4 +1011,97 @@ message CameraEventFootage {
 
 // The set was taken. Nothing more is said: the status's digest tells which set the media core holds.
 message EventFootageReply {
+}
+
+// One stream address to ask for a backchannel (Phase 1e, talk).
+message BackchannelProbeRequest {
+  // rtsp:// only (the probe does not speak RTSP over TLS; rtsps:// is refused), never with a login in
+  // it. Absent is refused.
+  string address = 1;
+  // The user name the stream is dialled with, as in CameraSettings. Absent or empty: no login,
+  // and `password` is not read.
+  string user_name = 2 [debug_redact = true];
+  // The password the stream is dialled with. May be empty with a user name set.
+  string password = 3 [debug_redact = true];
+}
+
+// What the camera's description said of a backchannel.
+message BackchannelProbeReply {
+  // True: the camera answered the DESCRIBE, with a description or with 551, 400 or 501 (it does not
+  // take the backchannel's header, so it has none).
+  // False: nothing is known of a backchannel, and `problem` says why; the caller keeps what it knew.
+  bool answered = 1;
+  // True: the description has an audio track the camera takes (a=sendonly, as the camera writes it).
+  bool has_backchannel = 2;
+  // That track's encoding as the driver names audio (PCMA, PCMU, G726-32, AAC, OPUS), or its own
+  // rtpmap name for another. Empty without a backchannel.
+  string codec = 3;
+  // That track's sample rate in hertz, as audio_sample_rate is everywhere. 0 without a backchannel.
+  int32 audio_sample_rate = 4;
+  // Why the camera did not answer, in words for the user that hold no address and no login. Empty
+  // when it answered.
+  string problem = 5;
+}
+
+// Why this media core was not running.
+enum OutageReason {
+  // Not said, or a reason a newer media core knows and this reader does not.
+  OUTAGE_REASON_UNSPECIFIED = 0;
+  // It was stopped cleanly.
+  OUTAGE_REASON_STOPPED = 1;
+  // It was stopped to run another version (from_version, to_version).
+  OUTAGE_REASON_UPDATED = 2;
+  // The machine lost power or was reset: the system started again since the last heartbeat.
+  OUTAGE_REASON_LOST_POWER = 3;
+  // The process ended without stopping cleanly, and the system did not start again.
+  OUTAGE_REASON_STOPPED_UNEXPECTEDLY = 4;
+}
+
+// A stretch when this media core was not running, worked out when it started. Kept until acknowledged.
+message Outage {
+  // 16 lower-case hex characters; the same outage keeps its id until acknowledged.
+  string id = 1;
+  // The last moment the media core is known to have run.
+  int64 start_unix_ms = 2;
+  // When the media core started again.
+  int64 end_unix_ms = 3;
+  // Why it was not running. Absent: UNSPECIFIED.
+  OutageReason reason = 4;
+  // The version that ran before, for UPDATED. Empty otherwise.
+  string from_version = 5;
+  // The version that runs now, for UPDATED. Empty otherwise.
+  string to_version = 6;
+}
+
+// The outages the control plane has taken.
+message AcknowledgeOutagesRequest {
+  // The ids of Outage. Unknown ids are ignored. Absent: none.
+  repeated string ids = 1;
+}
+
+// The outages were dropped. Nothing more is said.
+message AcknowledgeOutagesReply {
+}
+
+// How the voice of a talk reaches one camera (Phase 1e, talk; D14, D15, D16). Holds a camera
+// login. A media core that does not know it ignores it: talk is then refused, and nothing
+// recorded changes.
+message TalkTarget {
+  // How. Unspecified (or one this build does not know): the camera takes no talk.
+  TalkMethod method = 1;
+  // For ONVIF_BACKCHANNEL the rtsp:// stream address whose description offered the backchannel;
+  // for HTTP_POST the http:// address, with its path and query, the voice is posted to. Never
+  // with a login in it. A target without a usable address is ignored.
+  string address = 2;
+  // The content type of an HTTP_POST's body, as the talk profile names it. Empty otherwise.
+  string content_type = 3;
+  // What the camera takes: PCMA, PCMU or L16 (16-bit linear PCM). Another is ignored.
+  string codec = 4;
+  // At what rate, in hertz. 0 or absent: 8000.
+  int32 audio_sample_rate = 5;
+  // The user name the talk path signs in with: the camera's ONVIF login, the one the check at
+  // adoption used. Absent or empty: no login, and `password` is not read.
+  string user_name = 6 [debug_redact = true];
+  // The password of the same login. May be empty with a user name set.
+  string password = 7 [debug_redact = true];
 }

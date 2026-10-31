@@ -6,7 +6,6 @@ using Bullseye.Media.Delivery;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Storage;
 using Bullseye.Security;
-using Microsoft.Data.Sqlite;
 using Microsoft.Net.Http.Headers;
 
 namespace Bullseye.Media.Host;
@@ -25,7 +24,8 @@ namespace Bullseye.Media.Host;
 /// <item><c>GET /preview/{id}/{stream}</c>: a stream of a preview of the wizard, ticket use <c>preview</c>. Kept apart
 /// from the cameras' route: a preview id may be spelled like a camera id, and neither ever falls through to the other.</item>
 /// <item><c>GET /recordings/{camera}/{stream}/{startMs}</c>: the segment that starts at that Unix millisecond, ticket
-/// use <c>recordings</c>; <c>video/mp4</c> with single-range support.</item>
+/// use <c>recordings</c>; <c>video/mp4</c> with single-range support. Its playback views (D19, <c>tracks</c>, <c>audio</c>
+/// and <c>after</c>) are <see cref="AudioEndpoints.RecordingAsync"/>'s.</item>
 /// </list>
 /// </summary>
 public static class MediaEndpoints
@@ -40,7 +40,7 @@ public static class MediaEndpoints
     public static readonly TimeSpan StaleAfter = TimeSpan.FromSeconds(5);
 
     /// <summary>How long a viewer that is turned away is given to answer the close.</summary>
-    private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(2);
 
     private const int CopyBufferBytes = 64 * 1024;
 
@@ -52,8 +52,10 @@ public static class MediaEndpoints
         ArgumentNullException.ThrowIfNull(app);
         app.MapGet("/live/{camera}/{stream}", context => LiveAsync(context, preview: false));
         app.MapGet("/preview/{camera}/{stream}", context => LiveAsync(context, preview: true));
-        app.MapGet("/recordings/{camera}/{stream}/{startMs}", RecordingAsync);
+        app.MapGet("/recordings/{camera}/{stream}/{startMs}", AudioEndpoints.RecordingAsync);
         StillEndpoint.Map(app);
+        AudioEndpoints.Map(app);
+        TalkEndpoint.Map(app);
     }
 
     private static async Task LiveAsync(HttpContext context, bool preview)
@@ -150,77 +152,17 @@ public static class MediaEndpoints
         return subscription is null ? (null, "no keyframe to start from yet, or every place is taken") : (subscription, null);
     }
 
-    /// <summary>Closes with 4004 and waits a little for the answer. A viewer that has gone already is let be.</summary>
-    private static async Task TurnAwayAsync(WebSocket socket)
+    /// <summary>Closes with <paramref name="code"/> (4004 unless told otherwise) and waits a little for the answer. A viewer that has gone already is let be.</summary>
+    internal static async Task TurnAwayAsync(WebSocket socket, int code = LiveSession.CloseNoStream)
     {
         using var timeout = new CancellationTokenSource(CloseTimeout);
         try
         {
-            await socket.CloseAsync((WebSocketCloseStatus)LiveSession.CloseNoStream, statusDescription: null, timeout.Token).ConfigureAwait(false);
+            await socket.CloseAsync((WebSocketCloseStatus)code, statusDescription: null, timeout.Token).ConfigureAwait(false);
         }
         catch (Exception error) when (error is OperationCanceledException or WebSocketException or IOException or ObjectDisposedException)
         {
         }
-    }
-
-    private static async Task RecordingAsync(HttpContext context)
-    {
-        string camera = (string)context.Request.RouteValues["camera"]!;
-        string stream = (string)context.Request.RouteValues["stream"]!;
-        string start = (string)context.Request.RouteValues["startMs"]!;
-        if (!SegmentPath.IsValidCameraId(camera)
-            || !TryRole(stream, out StreamRole role)
-            || !long.TryParse(start, NumberStyles.None, CultureInfo.InvariantCulture, out long startMs)
-            || startMs > DateTimeOffset.MaxValue.ToUnixTimeMilliseconds())
-        {
-            await ProblemAsync(context, StatusCodes.Status404NotFound, "There is no such segment.").ConfigureAwait(false);
-            return;
-        }
-
-        IServiceProvider services = context.RequestServices;
-        if (!Allowed(context, services.GetRequiredService<MediaTicketSigner>(), camera, stream, MediaTicket.UseRecordings))
-        {
-            await ProblemAsync(context, StatusCodes.Status401Unauthorized, "The media ticket is missing, expired or for something else.").ConfigureAwait(false);
-            return;
-        }
-
-        VideoMetrics? metrics = services.GetService<VideoMetrics>();
-        if (services.GetRequiredService<MediaCore>().Index is not { } index)
-        {
-            metrics?.Served(StatusCodes.Status503ServiceUnavailable);
-            await ProblemAsync(context, StatusCodes.Status503ServiceUnavailable, "The recorder keeps no index of its recordings.").ConfigureAwait(false);
-            return;
-        }
-
-        IndexedSegment? segment;
-        Stream? file;
-        try
-        {
-            segment = index.Find(new SegmentId(camera, role, DateTimeOffset.FromUnixTimeMilliseconds(startMs)));
-
-            // The row's own id: the index names it to the millisecond, as the file is named.
-            file = segment is null ? null : services.GetRequiredService<ISegmentStore>().OpenRead(segment.Id);
-        }
-        catch (Exception error) when (error is SegmentStoreException or SqliteException or IOException or UnauthorizedAccessException)
-        {
-            HostLog.SegmentUnavailable(services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host"), error, camera, stream, startMs);
-            metrics?.Served(StatusCodes.Status503ServiceUnavailable);
-            await ProblemAsync(context, StatusCodes.Status503ServiceUnavailable, "The recordings could not be read just now; try again.").ConfigureAwait(false);
-            return;
-        }
-
-        if (segment is null || file is null)
-        {
-            // A row whose file is not there is answered and kept: the store says null for a path it may not follow or
-            // a share that briefly lists nothing, not only for a file that is gone. Retention clears rows of removed files.
-            metrics?.Served(StatusCodes.Status404NotFound);
-            await ProblemAsync(context, StatusCodes.Status404NotFound, "The recording is not there any more: retention may have removed it.").ConfigureAwait(false);
-            return;
-        }
-
-        // The index knows how many bytes are whole fragments; a segment being written may already hold more.
-        await using var body = new BoundedReadStream(file, segment.SizeBytes);
-        await ServeAsync(context, body, segment.Open, metrics, error => HostLog.SegmentUnavailable(services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host"), error, camera, stream, startMs)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -358,7 +300,7 @@ public static class MediaEndpoints
         return (from, to);
     }
 
-    private static bool TryRole(string name, out StreamRole role)
+    internal static bool TryRole(string name, out StreamRole role)
     {
         role = name == "sub" ? StreamRole.Sub : StreamRole.Main;
         return name is "main" or "sub";
@@ -405,7 +347,7 @@ public sealed class VideoMetrics
     {
         ArgumentNullException.ThrowIfNull(meter);
         _stills = meter.CreateCounter<long>("bullseye.search.stills.core_responses", unit: "{response}", description: "Answers to requests for the bytes of a still that carried a good ticket, by status.");
-        _live = meter.CreateCounter<long>("bullseye.video.live.sessions", unit: "{session}", description: "Live viewers that ended or were turned away, by kind (camera or preview) and close code (4004: turned away).");
+        _live = meter.CreateCounter<long>("bullseye.video.live.sessions", unit: "{session}", description: "Live viewers that ended or were turned away, by kind (camera, preview or audio) and close code (4004: turned away; 4005: an audio codec not served).");
         _files = meter.CreateCounter<long>("bullseye.video.recordings.responses", unit: "{response}", description: "Answers to requests for segment files that carried a good ticket, by status.");
     }
 

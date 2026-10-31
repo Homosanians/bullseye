@@ -10,8 +10,8 @@ namespace Bullseye.Tests.Component;
 /// project come from the environment, so a copy on other ports can be used:
 /// <c>BULLSEYE_CAMERASIM</c> (default <c>rtsp://127.0.0.1:8554</c>),
 /// <c>BULLSEYE_CAMERASIM_BASIC</c> (default <c>rtsp://127.0.0.1:8555</c>) and
-/// <c>COMPOSE_PROJECT_NAME</c> (default <c>camerasim</c>, what Compose names it when
-/// started from its directory). The tests that pause the simulator restart it afterwards and
+/// <c>COMPOSE_PROJECT_NAME</c> (default <c>bullseye-sim</c>, the name its compose file gives
+/// it). The tests that pause the simulator restart it afterwards and
 /// have Compose bring it up again, on the ports of those two addresses unless
 /// <c>CAMERASIM_PORT</c> and <c>CAMERASIM_BASIC_PORT</c> say otherwise.
 /// With <c>BULLSEYE_CAMERASIM_REQUIRED=1</c> a missing
@@ -34,7 +34,7 @@ internal static class CameraSim
     /// <summary>The server whose protected path asks for basic authentication.</summary>
     public static string BasicBase { get; } = Setting("BULLSEYE_CAMERASIM_BASIC", "rtsp://127.0.0.1:8555").TrimEnd('/');
 
-    public static string ComposeProject { get; } = Setting("COMPOSE_PROJECT_NAME", "camerasim");
+    public static string ComposeProject { get; } = Setting("COMPOSE_PROJECT_NAME", "bullseye-sim");
 
     public static bool Required { get; } = Setting("BULLSEYE_CAMERASIM_REQUIRED", "0") is "1" or "true";
 

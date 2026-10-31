@@ -2,9 +2,9 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import type { CameraClock } from '../../api/types';
-import { Button } from '../../components/Button';
+import { Button, useConfirmation } from '../../components/Button';
 import { Callout } from '../../components/Callout';
-import { StackedRows } from '../../components/SettingRow';
+import { CompactRows } from '../../components/SettingRow';
 import { Status } from '../../components/Status';
 import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
 import { formatDateTime } from '../../time/boxTime';
@@ -49,6 +49,8 @@ export function CameraClockCard({ cameraId }: { cameraId: string }) {
   const [loadFailed, setLoadFailed] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [done, setDone] = useState<string | null>(null);
+  // A sync that took is shown on its button and only said; one that did not stays in sight.
+  const synced = useConfirmation();
   const saves = scope?.savedCount ?? 0;
 
   useEffect(() => {
@@ -99,11 +101,10 @@ export function CameraClockCard({ cameraId }: { cameraId: string }) {
       (answer) => {
         setClock(answer);
         setSyncing(false);
-        setDone(
-          answer.state === 'in-sync'
-            ? 'The camera clock was set.'
-            : 'The camera did not take the time.',
-        );
+        if (answer.state === 'in-sync') {
+          setDone('The camera clock was set.');
+          synced.confirm('Synced');
+        } else setDone('The camera did not take the time.');
       },
       (error: unknown) => {
         setSyncing(false);
@@ -135,15 +136,15 @@ export function CameraClockCard({ cameraId }: { cameraId: string }) {
       )}
       {canEdit && clock.mode !== 'off' && (
         <div className={timeStyles.clockActions}>
-          <Button disabled={syncing} onClick={sync}>
+          <Button disabled={syncing} confirmed={synced.confirmed} onClick={sync}>
             Sync now
           </Button>
         </div>
       )}
-      <Status>{done ?? ''}</Status>
+      <Status className={clock.state === 'in-sync' ? 'sr-only' : undefined}>{done ?? ''}</Status>
       {failure && <Problem message={failure} />}
       {scope !== null && canEdit && (
-        <StackedRows value>
+        <CompactRows value>
           <ChoiceSetting
             scope={scope}
             layer="camera"
@@ -153,7 +154,7 @@ export function CameraClockCard({ cameraId }: { cameraId: string }) {
             look="radios"
             choices={CLOCK_SYNC_CHOICES}
           />
-        </StackedRows>
+        </CompactRows>
       )}
     </section>
   );

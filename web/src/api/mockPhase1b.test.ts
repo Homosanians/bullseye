@@ -47,7 +47,7 @@ test('the session carries the admin, who holds all six permissions', async () =>
   const { me } = await client.getSession();
 
   expect(me).toMatchObject({ id: 'you', name: 'Admin', isAdmin: true, mustChangePassword: false });
-  expect(me?.permissions).toHaveLength(6);
+  expect(me?.permissions).toHaveLength(7);
 });
 
 test('the live switch signs the box in as ben, who is live only and sees one camera', async () => {
@@ -163,13 +163,20 @@ test('the events are the system ones and the front gate ones, newest first', asy
 
   expect(events.filter((event) => event.source === 'system').map((event) => event.kind)).toEqual([
     'camera_offline',
+    'bullseye_offline',
     'recorder_unreachable',
     'storage_problem',
+    'bullseye_offline',
+    'camera_offline',
     'camera_offline',
     'storage_problem',
     'storage_problem',
     'camera_offline',
   ]);
+  // Why Bullseye was down, for its outages only.
+  expect(
+    events.filter((event) => event.kind === 'bullseye_offline').map((event) => event.reason),
+  ).toEqual(['stopped', 'lost_power']);
   expect(
     events.filter((event) => event.kind === 'camera_offline' && event.end === null),
   ).toHaveLength(1);
@@ -219,10 +226,12 @@ test('a live-only user sees only the events of the cameras in their scope', asyn
   const events = await client.listEvents({});
   const kinds = await client.listEventKinds();
 
-  // The one event without a camera that everyone sees is `system.recorder_unreachable`.
+  // The events without a camera that everyone sees are `system.recorder_unreachable` and Bullseye's outages.
   expect(new Set(events.map((event) => event.cameraId))).toEqual(new Set(['gate', null]));
   expect(events.filter((event) => event.cameraId === null).map((event) => event.kind)).toEqual([
+    'bullseye_offline',
     'recorder_unreachable',
+    'bullseye_offline',
   ]);
   // Each with its class: a camera's status reports are not alarms, and the server's own are status.
   expect(kinds).toEqual([
@@ -252,6 +261,7 @@ test('a live-only user sees only the events of the cameras in their scope', asyn
       kind: 'vendor.RuleEngine/MyRuleDetector/ObjectLeftBehindNearTheSouthLoadingBayGate',
       class: 'alarm',
     },
+    { source: 'system', kind: 'bullseye_offline', class: 'status' },
     { source: 'system', kind: 'recorder_unreachable', class: 'status' },
   ]);
 });
@@ -284,6 +294,7 @@ test('the notification defaults are those of D7 and D26, in their groups', async
     'camera_offline',
     'camera_online',
     'recorder_unreachable',
+    'bullseye_offline',
     'storage_problem',
     'onvif_profile_t.tamper',
     'onvif_profile_m.person',
@@ -304,6 +315,12 @@ test('the notification defaults are those of D7 and D26, in their groups', async
     pushAvailable: false,
     emailAvailable: false,
   });
+  // Task 4: Bullseye being down is a system row, on by push and email for an admin (the server's defaults).
+  expect(rules.find((rule) => rule.trigger === 'bullseye_offline')).toMatchObject({
+    group: 'system',
+    push: true,
+    email: true,
+  });
   expect(cameras).toEqual(ALL);
 });
 
@@ -319,6 +336,11 @@ test('a user who is not an admin gets the recorder row, off, and no storage row'
     email: false,
   });
   expect(rules.find((rule) => rule.trigger === 'camera_offline')).toMatchObject({ push: true });
+  expect(rules.find((rule) => rule.trigger === 'bullseye_offline')).toMatchObject({
+    group: 'system',
+    push: false,
+    email: false,
+  });
 });
 
 test('rules are saved per user, and a device makes push available', async () => {

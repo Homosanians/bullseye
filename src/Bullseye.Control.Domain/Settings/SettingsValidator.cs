@@ -58,8 +58,8 @@ public static class SettingLimits
 
     public static TimeSpan MaxHoldWindow { get; } = TimeSpan.FromHours(24);
 
-    /// <summary>A camera event is ended by the box after a minute to two hours open.</summary>
-    public static TimeSpan MinEventDuration { get; } = TimeSpan.FromMinutes(1);
+    /// <summary>A camera event is ended by the box after five seconds to two hours open (down to seconds, for a camera whose end time cannot be trusted).</summary>
+    public static TimeSpan MinEventDuration { get; } = TimeSpan.FromSeconds(5);
 
     public static TimeSpan MaxEventDuration { get; } = TimeSpan.FromHours(2);
 
@@ -79,6 +79,34 @@ public static class SettingLimits
     public const double MinPtzButtonSpeed = 0.1;
 
     public const double MaxPtzButtonSpeed = 1;
+
+    /// <summary>A PTZ camera's widest picture spans 0.01 to 1 of its absolute pan or tilt range (<c>ptz.view_pan_share</c>, <c>ptz.view_tilt_share</c>).</summary>
+    public const double MinPtzViewShare = 0.01;
+
+    public const double MaxPtzViewShare = 1;
+
+    /// <summary><c>detection.motion_sensitivity</c>: 1 to 100 (1d D20).</summary>
+    public const int MinMotionSensitivity = 1;
+
+    public const int MaxMotionSensitivity = 100;
+
+    /// <summary><c>detection.rate_fps</c>: 1 to 10 frames a second, the cap of D11.</summary>
+    public const int MinDetectionRateFps = 1;
+
+    public const int MaxDetectionRateFps = 10;
+
+    /// <summary><c>detection.min_score</c>: 0.3 to 0.85, narrowed so that the tracker's new-track threshold stays below 0.95 (D13).</summary>
+    public const double MinDetectionScore = 0.3;
+
+    public const double MaxDetectionScore = 0.85;
+
+    /// <summary>The smallest object kept, in percent of the frame height: <c>detection.min_box_height</c> and a zone's own minimum (D27).</summary>
+    public const double MinBoxHeightPercent = 0;
+
+    public const double MaxBoxHeightPercent = 30;
+
+    /// <summary>The longest model name <c>detection.model</c> takes.</summary>
+    public const int MaxModelNameLength = 64;
 }
 
 /// <summary>
@@ -114,6 +142,9 @@ public static class SettingsValidator
         check.Defined(SettingPaths.Streams, layer.Streams);
 
         check.Level(SettingCatalog.Audio, layer.Audio is not null);
+        check.Level(SettingCatalog.AutoAac, layer.AutoAac is not null);
+        check.Level(SettingCatalog.AudioRetentionDays, layer.AudioRetentionDays is not null);
+        check.Days(SettingPaths.AudioRetentionDays, layer.AudioRetentionDays?.Value);
 
         check.Level(SettingCatalog.SegmentLength, layer.SegmentLength is not null);
         check.Range(SettingPaths.SegmentLength, layer.SegmentLength, SettingLimits.MinSegmentLength, SettingLimits.MaxSegmentLength);
@@ -217,6 +248,10 @@ public static class SettingsValidator
         check.ButtonSpeed(layer.PtzButtonSpeed);
         check.Level(SettingCatalog.PtzMoveMode, layer.PtzMoveMode is not null);
         check.Defined(SettingPaths.PtzMoveMode, layer.PtzMoveMode);
+        check.Level(SettingCatalog.PtzViewPanShare, layer.PtzViewPanShare is not null);
+        check.ViewShare(SettingPaths.PtzViewPanShare, layer.PtzViewPanShare);
+        check.Level(SettingCatalog.PtzViewTiltShare, layer.PtzViewTiltShare is not null);
+        check.ViewShare(SettingPaths.PtzViewTiltShare, layer.PtzViewTiltShare);
 
         check.Level(SettingCatalog.LiveLabels, layer.LiveLabels is not null);
         check.Defined(SettingPaths.LiveLabels, layer.LiveLabels);
@@ -254,6 +289,25 @@ public static class SettingsValidator
         check.Level(SettingCatalog.TimeDateFormat, layer.TimeDateFormat is not null);
         check.Defined(SettingPaths.TimeDateFormat, layer.TimeDateFormat);
 
+        check.Level(SettingCatalog.DetectionEnabled, layer.DetectionEnabled is not null);
+        check.Level(SettingCatalog.MotionSource, layer.MotionSource is not null);
+        check.Defined(SettingPaths.MotionSource, layer.MotionSource);
+        check.Level(SettingCatalog.MotionSensitivity, layer.MotionSensitivity is not null);
+        check.Whole(SettingPaths.MotionSensitivity, layer.MotionSensitivity, SettingLimits.MinMotionSensitivity, SettingLimits.MaxMotionSensitivity, string.Empty);
+        check.Level(SettingCatalog.DetectionRateFps, layer.DetectionRateFps is not null);
+        check.Whole(SettingPaths.DetectionRateFps, layer.DetectionRateFps, SettingLimits.MinDetectionRateFps, SettingLimits.MaxDetectionRateFps, " frames a second");
+        check.Level(SettingCatalog.DetectionLabels, layer.DetectionLabels is not null);
+        check.Labels(layer.DetectionLabels);
+        check.Level(SettingCatalog.DetectionMinScore, layer.DetectionMinScore is not null);
+        check.Number(SettingPaths.DetectionMinScore, layer.DetectionMinScore, SettingLimits.MinDetectionScore, SettingLimits.MaxDetectionScore, string.Empty);
+        check.Level(SettingCatalog.DetectionMinBoxHeight, layer.DetectionMinBoxHeight is not null);
+        check.Number(SettingPaths.DetectionMinBoxHeight, layer.DetectionMinBoxHeight, SettingLimits.MinBoxHeightPercent, SettingLimits.MaxBoxHeightPercent, " percent of the picture's height");
+        check.Level(SettingCatalog.PtzAwayAlerts, layer.PtzAwayAlerts is not null);
+        check.Level(SettingCatalog.HardwareDecode, layer.HardwareDecode is not null);
+        check.Defined(SettingPaths.HardwareDecode, layer.HardwareDecode);
+        check.Level(SettingCatalog.DetectionModel, layer.DetectionModel is not null);
+        check.ModelName(layer.DetectionModel);
+
         // Each kind that is switched on or off is a setting of its own, refused at a mode like any other the mode may not change. A layer
         // holds a bounded number of them: every entry is parsed with every read of the settings.
         int entries = layer.EventRecording?.Count ?? 0;
@@ -285,8 +339,9 @@ public static class SettingsValidator
     /// the save, for every camera the save touches.
     /// </summary>
     /// <remarks>
-    /// Both rules apply only while the resolved <c>retention.tiered</c> is on (owner
-    /// ruling, 2026-10-13); with tiering off the high-quality days are unused and block nothing.
+    /// <c>recording.audio_retention_days</c>, when set, must not exceed the video's retention (D18): see
+    /// <see cref="AudioRetention"/>. The two rules of tiering apply only while the resolved <c>retention.tiered</c>
+    /// is on (owner ruling, 2026-10-13); with tiering off the high-quality days are unused and block nothing.
     /// <list type="bullet">
     /// <item><c>retention.high_quality_days</c> must not exceed <c>retention.total_days</c>.</item>
     /// <item>The camera must record both main and sub, because tiering keeps each for a
@@ -301,12 +356,13 @@ public static class SettingsValidator
             return [new SettingProblem(string.Empty, "No settings were given.")];
         }
 
+        var problems = new List<SettingProblem>();
+        AudioRetention(resolved, settings, problems);
         if (!settings.RetentionTiered)
         {
-            return [];
+            return problems;
         }
 
-        var problems = new List<SettingProblem>();
         SettingSource tiered = SourceOf(resolved, SettingPaths.RetentionTiered);
 
         if (settings.RetentionHighQualityDays > settings.RetentionTotalDays)
@@ -446,6 +502,30 @@ public static class SettingsValidator
             ? source
             : new SettingSource(SettingLayer.Default, path);
 
+    /// <summary>
+    /// <c>recording.audio_retention_days</c> can only be shorter than the video's retention (D18): at most
+    /// <c>retention.total_days</c> under the days strategy, and at most <c>retention.max_days</c> under the space strategy
+    /// when that is set (the space strategy has no other fixed age).
+    /// </summary>
+    private static void AudioRetention(ResolvedSettings resolved, EffectiveSettings settings, List<SettingProblem> problems)
+    {
+        if (settings.AudioRetentionDays is not int audio)
+        {
+            return;
+        }
+
+        (string? videoPath, int? video) = settings.RetentionStrategy == RetentionStrategy.Space
+            ? (SettingPaths.RetentionMaxDays, settings.RetentionMaxDays)
+            : (SettingPaths.RetentionTotalDays, (int?)settings.RetentionTotalDays);
+        if (video is int limit && audio > limit)
+        {
+            SettingSource own = SourceOf(resolved, SettingPaths.AudioRetentionDays);
+            SettingSource other = SourceOf(resolved, videoPath);
+            string message = $"{own.Path} ({Describe(own.Layer)}) must not exceed the video's retention, {other.Path} ({Describe(other.Layer)}).";
+            problems.Add(new SettingProblem(SettingPaths.AudioRetentionDays, message, [own, other]));
+        }
+    }
+
     private static string Describe(SettingLayer layer) => layer switch
     {
         SettingLayer.Global => "set at the global level",
@@ -543,6 +623,71 @@ public static class SettingsValidator
                 Add(SettingPaths.PtzButtonSpeed, string.Create(
                     CultureInfo.InvariantCulture,
                     $"Must be a number between {SettingLimits.MinPtzButtonSpeed} and {SettingLimits.MaxPtzButtonSpeed}."));
+            }
+        }
+
+        /// <summary>A whole number from <paramref name="min"/> to <paramref name="max"/>, both allowed; <paramref name="unit"/> follows the numbers.</summary>
+        public void Whole(string path, int? value, int min, int max, string unit)
+        {
+            if (value is int given && (given < min || given > max))
+            {
+                Add(path, string.Create(CultureInfo.InvariantCulture, $"Must be a whole number from {min} to {max}{unit}."));
+            }
+        }
+
+        /// <summary>A number from <paramref name="min"/> to <paramref name="max"/>, both allowed; <paramref name="unit"/> follows the numbers.</summary>
+        public void Number(string path, double? value, double min, double max, string unit)
+        {
+            // Written so that NaN, which fails every comparison, is a problem too.
+            if (value is double given && !(given >= min && given <= max))
+            {
+                Add(path, string.Create(CultureInfo.InvariantCulture, $"Must be a number from {min} to {max}{unit}."));
+            }
+        }
+
+        /// <summary><c>detection.labels</c>: each of person, vehicle and animal at most once. An empty list is allowed: nothing is reported.</summary>
+        public void Labels(IReadOnlyList<string>? labels)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < (labels?.Count ?? 0); i++)
+            {
+                string? label = labels![i];
+                if (!Analysis.DetectorLabels.IsKnown(label))
+                {
+                    Add(Indexed(SettingPaths.DetectionLabels, i), $"Must be {Analysis.DetectorLabels.Words}.");
+                }
+                else if (!seen.Add(label!))
+                {
+                    Add(Indexed(SettingPaths.DetectionLabels, i), "Each label may be listed once.");
+                }
+            }
+        }
+
+        /// <summary>
+        /// <c>detection.model</c>: the shape of a registry entry's name only. Which entries exist is the AI host's to say (its own
+        /// registry and the user's <c>&lt;data&gt;/models/models.json</c>); it refuses a name it does not have.
+        /// </summary>
+        public void ModelName(string? name)
+        {
+            if (name is not null
+                && (name.Length is 0 or > SettingLimits.MaxModelNameLength
+                    || !name.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '-' or '_')))
+            {
+                Add(SettingPaths.DetectionModel, string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Must be the name of a model: 1 to {SettingLimits.MaxModelNameLength} letters, digits, dots, dashes or underscores."));
+            }
+        }
+
+        /// <summary><c>ptz.view_pan_share</c>, <c>ptz.view_tilt_share</c>: 0.01 to 1.</summary>
+        public void ViewShare(string path, double? value)
+        {
+            // Written so that NaN, which fails every comparison, is a problem too.
+            if (value is double given && !(given >= SettingLimits.MinPtzViewShare && given <= SettingLimits.MaxPtzViewShare))
+            {
+                Add(path, string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Must be a number between {SettingLimits.MinPtzViewShare} and {SettingLimits.MaxPtzViewShare}."));
             }
         }
 

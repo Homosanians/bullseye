@@ -25,7 +25,7 @@ import type { ScreenProps } from './areas';
 import { describeError } from './errors';
 import { focusIsFree } from './focusFree';
 import { rememberCamera } from './lastCamera';
-import { atIn, liveHref, openedIn } from './liveAddress';
+import { atIn, calibrateIn, liveHref, openedIn } from './liveAddress';
 import { usePermissions } from '../api/permissions';
 import { preparesMain, streamFor, useLiveSettings } from './liveQuality';
 import { LiveTile } from './LiveTile';
@@ -53,7 +53,7 @@ import { useNow } from './useNow';
 import { useZoneClock } from './useZoneClock';
 import { autoColumns, pageColumns, type ColumnsChoice } from './live/layout';
 import { GridTimelineDock } from './live/GridTimelineDock';
-import { PhoneAlerts, TODAY_TICK_MS } from './live/PhoneAlerts';
+import { AlertTypeChips, PhoneAlerts, TODAY_TICK_MS, useTodayAlerts } from './live/PhoneAlerts';
 import { useGridEventMarks } from './timeline/useGridEventMarks';
 import { StageMenuSlotContext } from './timeline/stageMenuSlot';
 import { LiveHeader } from './live/LiveHeader';
@@ -195,6 +195,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   // Without Playback the address's `?at=` is ignored: the view is live, with no scroller and no playback bar.
   const canPlay = usePermissions().has('playback');
   const pathAt = canPlay ? atIn(path) : null;
+  /** The address asks for the PTZ calibration of the camera it opens (`?calibrate=ptz`). */
+  const calibrating = opened !== null && calibrateIn(path);
   /**
    * The moment the view plays from, or null while it is live. It follows the address, and moves
    * a step ahead of it when this screen writes the address itself (the event comes after).
@@ -972,6 +974,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     shareAlerts && shownFromMs !== null ? Math.min(todayFromMs, shownFromMs) : todayFromMs,
     alertNow,
   );
+  // Today's Alerts and their type filter: the chips in the header's "⋯", the strip in the page.
+  const todayAlerts = useTodayAlerts(alertMarks, todayFromMs);
   const page = useRef<HTMLDivElement>(null);
   // One camera full screen on a phone (its own button): the controls over the picture fade as sideways.
   const [stageFull, setStageFull] = useState(false);
@@ -998,6 +1002,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   // keeps its own layout. Above the block nothing but the cameras: "System status" is in the
   // header's "⋯" and opens in a sheet, and the "Cameras N" heading is read out, not shown.
   const phoneBlock = phoneGrid && devices.length > 0 && !wallOn;
+  // "System status" is in the header's "⋯" on every phone held upright, and opens in a sheet
+  // (the row of its own took the room of the cameras).
+  const statusInMenu = layout.alerts && !stagedMode && devices.length > 0 && !wallOn;
   const [statusSheet, setStatusSheet] = useState(false);
   const closeStatusSheet = useCallback(() => {
     setStatusSheet(false);
@@ -1190,7 +1197,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       {!stagedMode && (
         <SystemCards
           devices={devices}
-          sheet={phoneBlock ? { open: statusSheet, onClose: closeStatusSheet } : undefined}
+          sheet={statusInMenu ? { open: statusSheet, onClose: closeStatusSheet } : undefined}
         />
       )}
       {canPlay && !stagedMode && devices.length > 0 && (
@@ -1272,7 +1279,10 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           // before the focus is put on it.
           <LiveHeader
             enterButton={enterButton}
-            {...(phoneBlock ? { systemStatus: openStatusSheet } : {})}
+            {...(statusInMenu ? { systemStatus: openStatusSheet } : {})}
+            {...(layout.alertsOverGrid && !stagedMode && todayAlerts.types.length > 0
+              ? { menuTop: <AlertTypeChips today={todayAlerts} /> }
+              : {})}
             fullscreen={
               stagedMode
                 ? null
@@ -1319,8 +1329,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           <>
             {layout.alertsOverGrid && (
               <PhoneAlerts
-                marks={alertMarks}
-                todayFromMs={todayFromMs}
+                today={todayAlerts}
                 nameOf={nameOfCamera}
                 clock={clock}
                 onOpen={openAtEvent}
@@ -1479,6 +1488,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                         dim={liveSettings.dim}
                         fit={liveSettings.fitOf(device.id)}
                         zoomable={!stagedMode}
+                        // A speaker on the grid's tiles and the camera shown large, none on the
+                        // thumbnails beside it.
+                        sound={!stagedMode || staged}
                         // Zoomed in past 1.5× on auto, a tile on sub goes to main if the grid has a
                         // place to spare for it (the tile says so; the live view only picks the stream).
                         zoomUpgrade={
@@ -1535,6 +1547,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                             ? {
                                 focusHeading: pickedId !== device.id,
                                 recordedRef,
+                                // The camera's PTZ settings opened this view to calibrate click to move (live only).
+                                calibrate: calibrating && addressAt === null,
                                 // Zoomed in past 1.5× on auto: the main stream, the point of
                                 // zooming. A hand-over like the LQ/HQ button's, once; low keeps sub.
                                 onZoomedIn: () => {

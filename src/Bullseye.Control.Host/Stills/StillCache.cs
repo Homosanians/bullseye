@@ -6,7 +6,7 @@ namespace Bullseye.Control.Host.Stills;
 
 /// <summary>
 /// The pictures made from recordings, kept as files so that the next ask for the same keyframe costs no ffmpeg run:
-/// <c>&lt;data&gt;/stills/&lt;camera&gt;/&lt;stream&gt;/&lt;keyframe unix ms&gt;.jpg</c>. It is a cache, never footage: it is capped at
+/// <c>&lt;data&gt;/stills/&lt;camera&gt;/&lt;stream&gt;/&lt;keyframe unix ms&gt;.jpg</c> at 320 px, and <c>&lt;ms&gt;-640.jpg</c> at 640 (the key has the width). It is a cache, never footage: it is capped at
 /// <see cref="MaxBytes"/> (the least recently used go first), it can be deleted at any time, and the service never serves a file
 /// whose segment the media core no longer has. The index is in memory and is rebuilt from the folder at the start.
 /// </summary>
@@ -21,6 +21,7 @@ public sealed class StillCache
     private const string FolderName = "stills";
     private const string Extension = ".jpg";
     private const string TemporaryExtension = ".tmp";
+    private const string WidthSeparator = "-";
 
     private readonly string _root;
     private readonly TimeProvider _time;
@@ -71,15 +72,15 @@ public sealed class StillCache
         }
     }
 
-    /// <summary>The picture of a keyframe, and the file is marked as used now; null when there is none.</summary>
-    public byte[]? TryGet(string camera, string stream, long keyframeMs)
+    /// <summary>The picture of a keyframe at a width, and the file is marked as used now; null when there is none.</summary>
+    public byte[]? TryGet(string camera, string stream, long keyframeMs, int widthPx = StillWidths.Default)
     {
-        if (!Valid(camera, stream))
+        if (!Valid(camera, stream) || !StillWidths.IsAllowed(widthPx))
         {
             return null;
         }
 
-        var key = new Key(camera, stream, keyframeMs);
+        var key = new Key(camera, stream, keyframeMs, widthPx);
         lock (_gate)
         {
             if (!_entries.TryGetValue(key, out LinkedListNode<Entry>? node))
@@ -109,15 +110,15 @@ public sealed class StillCache
     /// Keeps a picture: written under a temporary name in its folder and renamed into place, so that a reader never sees half of
     /// one. The least recently used pictures are deleted until the cache is within its cap. Returns false when the file could not be written.
     /// </summary>
-    public bool Put(string camera, string stream, long keyframeMs, byte[] jpeg)
+    public bool Put(string camera, string stream, long keyframeMs, byte[] jpeg, int widthPx = StillWidths.Default)
     {
         ArgumentNullException.ThrowIfNull(jpeg);
-        if (!Valid(camera, stream) || jpeg.Length == 0 || jpeg.Length > _cap)
+        if (!Valid(camera, stream) || !StillWidths.IsAllowed(widthPx) || jpeg.Length == 0 || jpeg.Length > _cap)
         {
             return false;
         }
 
-        var key = new Key(camera, stream, keyframeMs);
+        var key = new Key(camera, stream, keyframeMs, widthPx);
         string path = PathOf(key);
         string temporary = path + "." + Guid.NewGuid().ToString("N") + TemporaryExtension;
         lock (_gate)
@@ -153,7 +154,7 @@ public sealed class StillCache
         return true;
     }
 
-    /// <summary>Deletes the picture with the greatest keyframe at or before a moment of a stream: the one a moment with no footage may have had.</summary>
+    /// <summary>Deletes the pictures, at every width, of the greatest keyframe at or before a moment of a stream: those a moment with no footage may have had.</summary>
     public void DeleteAtOrBefore(string camera, string stream, long ms)
     {
         if (!Valid(camera, stream))
@@ -163,19 +164,18 @@ public sealed class StillCache
 
         lock (_gate)
         {
-            LinkedListNode<Entry>? best = null;
-            foreach (LinkedListNode<Entry> node in _entries.Values)
+            long? best = null;
+            foreach (Key key in _entries.Keys)
             {
-                Key key = node.Value.Key;
-                if (key.Camera == camera && key.Stream == stream && key.Ms <= ms && (best is null || key.Ms > best.Value.Key.Ms))
+                if (key.Camera == camera && key.Stream == stream && key.Ms <= ms && (best is null || key.Ms > best))
                 {
-                    best = node;
+                    best = key.Ms;
                 }
             }
 
-            if (best is not null)
+            foreach (LinkedListNode<Entry> node in _entries.Values.Where(node => node.Value.Key.Camera == camera && node.Value.Key.Stream == stream && node.Value.Key.Ms == best).ToList())
             {
-                Forget(best);
+                Forget(node);
             }
         }
     }
@@ -206,7 +206,31 @@ public sealed class StillCache
 
     private static bool Valid(string camera, string stream) => CameraIds.IsCanonical(camera) && stream is "main" or "sub";
 
-    private string PathOf(Key key) => Path.Combine(_root, key.Camera, key.Stream, key.Ms.ToString(CultureInfo.InvariantCulture) + Extension);
+    /// <summary>A picture's file: <c>&lt;ms&gt;.jpg</c> at the default width, as 1c named them, and <c>&lt;ms&gt;-&lt;width&gt;.jpg</c> at another.</summary>
+    private string PathOf(Key key) => Path.Combine(
+        _root,
+        key.Camera,
+        key.Stream,
+        (key.Width == StillWidths.Default
+            ? key.Ms.ToString(CultureInfo.InvariantCulture)
+            : string.Create(CultureInfo.InvariantCulture, $"{key.Ms}{WidthSeparator}{key.Width}")) + Extension);
+
+    /// <summary>The keyframe and the width a file name says, or false for a name the cache did not make.</summary>
+    private static bool TryParseName(string stem, out long ms, out int width)
+    {
+        width = StillWidths.Default;
+        int separator = stem.IndexOf(WidthSeparator, StringComparison.Ordinal);
+        string msText = separator < 0 ? stem : stem[..separator];
+        bool parsed = long.TryParse(msText, NumberStyles.None, CultureInfo.InvariantCulture, out ms);
+        if (parsed && separator >= 0)
+        {
+            parsed = int.TryParse(stem[(separator + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out width)
+                && width != StillWidths.Default
+                && StillWidths.IsAllowed(width);
+        }
+
+        return parsed;
+    }
 
     private void Forget(LinkedListNode<Entry> node, bool deleteFile = true)
     {
@@ -257,9 +281,9 @@ public sealed class StillCache
                         }
                         else if (Valid(camera, stream)
                             && info.Extension == Extension
-                            && long.TryParse(Path.GetFileNameWithoutExtension(info.Name), NumberStyles.None, CultureInfo.InvariantCulture, out long ms))
+                            && TryParseName(Path.GetFileNameWithoutExtension(info.Name), out long ms, out int width))
                         {
-                            found.Add((new Key(camera, stream, ms), info.Length, info.LastWriteTimeUtc));
+                            found.Add((new Key(camera, stream, ms, width), info.Length, info.LastWriteTimeUtc));
                         }
                     }
                 }
@@ -287,7 +311,7 @@ public sealed class StillCache
         }
     }
 
-    private readonly record struct Key(string Camera, string Stream, long Ms);
+    private readonly record struct Key(string Camera, string Stream, long Ms, int Width);
 
     private sealed record Entry(Key Key, long Length);
 }

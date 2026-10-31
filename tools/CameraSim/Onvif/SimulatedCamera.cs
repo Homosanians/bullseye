@@ -144,17 +144,53 @@ public sealed record SimulatedCamera(
     /// <summary>How the camera's PTZ behaves; null for a camera that has no PTZ service at all.</summary>
     public SimulatedPtz? Ptz { get; init; }
 
+    /// <summary>The camera's audio input and audio encoders; null for a camera with no audio source.</summary>
+    public SimulatedAudio? Audio { get; init; }
+
+    /// <summary>How many audio outputs (speakers) the camera lists over ONVIF (<c>GetAudioOutputs</c>), each with a G.711 decoder configuration.</summary>
+    public int AudioOutputs { get; init; }
+
+    /// <summary>True: GetAudioOutputs and GetAudioDecoderConfigurations answer a NotAuthorized fault, as a viewer account may be refused them.</summary>
+    public bool RefusesAudioOutputs { get; init; }
+
+    /// <summary>
+    /// The name of the talk variant this camera is (Phase 1e, talk): <c>talk</c> for the ONVIF backchannel, or the simulator name of a
+    /// talk profile in the control host's <c>talk-profiles.json</c> (<c>dahua-talk</c>). Null for a camera that takes no voice.
+    /// </summary>
+    public string? TalkVariant { get; init; }
+
     public static SimulatedCamera Cam1 { get; } = new("Sim cam1", "CameraSim", "H264 Dual", User, Secret,
     [
         new SimulatedProfile("main", "Main stream", "H264", 1280, 720, 25, "cam1/main"),
         new SimulatedProfile("sub", "Sub stream", "H264", 640, 360, 25, "cam1/sub"),
-    ]);
+    ])
+    {
+        Audio = SimulatedAudio.Cam1,
+    };
 
     public static SimulatedCamera Cam2 { get; } = new("Sim cam2", "CameraSim", "H265 Dual", User, Secret,
     [
         new SimulatedProfile("main", "Main stream", "H265", 1280, 720, 25, "cam2/main"),
         new SimulatedProfile("sub", "Sub stream", "H265", 640, 360, 25, "cam2/sub"),
+    ])
+    {
+        Audio = SimulatedAudio.Cam2,
+    };
+
+    /// <summary>A camera with no audio source at all: the H.265 stream of mute/main.</summary>
+    public static SimulatedCamera Mute { get; } = new("Sim mute", "CameraSim", "H265 Mute", User, Secret,
+    [
+        new SimulatedProfile("main", "Main stream", "H265", 640, 360, 25, "mute/main"),
     ]);
+
+    /// <summary>A camera that offers G.726 audio only: the H.264 stream of audio726/main, with G.726 at 32 kbit/s.</summary>
+    public static SimulatedCamera Porch { get; } = new("Sim porch", "CameraSim", "H264 G726", User, Secret,
+    [
+        new SimulatedProfile("main", "Main stream", "H264", 640, 360, 25, "audio726/main"),
+    ])
+    {
+        Audio = SimulatedAudio.Porch,
+    };
 
     /// <summary>One profile only, and its RTSP path asks for the same login.</summary>
     public static SimulatedCamera Secure { get; } = new("Sim secure", "CameraSim", "H264 Single", User, Secret,
@@ -475,6 +511,9 @@ public sealed record SimulatedCamera(
     /// <summary>A camera that refuses a move whose timeout is not whole seconds, as a tested camera seems to: a held button works, a shorter move does not. In-process only: no port.</summary>
     public static SimulatedCamera PtzWholeSecondTimeouts { get; } = Cam1 with { Name = "Sim ptz whole second timeouts", Model = "H264 PTZ WholeSeconds", Ptz = new SimulatedPtz { WholeSecondTimeoutsOnly = true } };
 
+    /// <summary>A camera that moves on one axis at a time: a diagonal ContinuousMove is taken and does nothing (a tested camera). In-process only: no port.</summary>
+    public static SimulatedCamera PtzNoDiagonal { get; } = Cam1 with { Name = "Sim ptz no diagonal", Model = "H264 PTZ NoDiagonal", Ptz = new SimulatedPtz { NoDiagonalMoves = true } };
+
     /// <summary>A camera that takes a move at once and answers it two seconds later (PTZ round 2, the latency spikes). In-process only: no port.</summary>
     public static SimulatedCamera PtzSlowMoves { get; } = Cam1 with { Name = "Sim ptz slow moves", Model = "H264 PTZ SlowMoves", Ptz = new SimulatedPtz { MoveReplyDelay = TimeSpan.FromSeconds(2) } };
 
@@ -490,6 +529,49 @@ public sealed record SimulatedCamera(
         new SimulatedProfile("main", "Main stream", "H264", 2560, 1440, 15, "wide/main"),
         new SimulatedProfile("sub", "Sub stream", "H264", 640, 480, 15, "wide/sub"),
     ]);
+
+    /// <summary>The port of <see cref="Talk"/>. It does not follow the first port.</summary>
+    public const int TalkPort = 8465;
+
+    /// <summary>The port of <see cref="DahuaTalk"/>. It does not follow the first port.</summary>
+    public const int DahuaTalkPort = 8466;
+
+    /// <summary>The RTSP port of <see cref="BackchannelResponder"/>, which <see cref="Talk"/>'s stream addresses name.</summary>
+    public const int BackchannelPort = 8467;
+
+    /// <summary>
+    /// Cam1 with a speaker and an ONVIF audio backchannel (Phase 1e, talk): its stream addresses name the simulator's
+    /// <see cref="BackchannelResponder"/>, which answers a DESCRIBE that asks for the backchannel with a <c>sendonly</c> PCMA track, and
+    /// passes any other session on to the RTSP server, so the streams record as cam1's do.
+    /// </summary>
+    public static SimulatedCamera Talk { get; } = Cam1 with { Name = "Sim talk", Model = "H264 Talk", AudioOutputs = 1, TalkVariant = "talk" };
+
+    /// <summary>
+    /// A Dahua-shaped camera with a speaker and no backchannel (Phase 1e, talk): ONVIF over plain HTTP, cam1's streams, one audio output,
+    /// and on its own port the maker's HTTP audio API (<see cref="HttpTalkResponder"/>): <c>devAudioOutput.cgi?action=getCollect</c> answers
+    /// <c>result=1</c>, and <c>audio.cgi?action=postAudio</c> takes G.711 A-law.
+    /// </summary>
+    public static SimulatedCamera DahuaTalk { get; } = new("Sim dahua talk", "Dahua", "DH-IPC-SIM-TALK", User, Secret,
+    [
+        new SimulatedProfile("MediaProfile00000", "MediaProfile_Channel1_MainStream", "H264", 1280, 720, 25, "cam1/main"),
+        new SimulatedProfile("MediaProfile00001", "MediaProfile_Channel1_SubStream1", "H264", 640, 360, 25, "cam1/sub"),
+    ])
+    {
+        Audio = SimulatedAudio.Cam1 with
+        {
+            Initial = new Dictionary<string, SimulatedAudioSetting>(StringComparer.Ordinal) { ["MediaProfile00000"] = new("G711", 8, 64) },
+            Paths = new Dictionary<string, string>(StringComparer.Ordinal),
+        },
+        AudioOutputs = 1,
+        TalkVariant = "dahua-talk",
+    };
+
+    /// <summary>The talk cameras, by variant name: what the control host's talk profiles name as their simulator, and the backchannel one.</summary>
+    public static IReadOnlyDictionary<string, SimulatedCamera> TalkVariants { get; } = new Dictionary<string, SimulatedCamera>(StringComparer.Ordinal)
+    {
+        ["talk"] = Talk,
+        ["dahua-talk"] = DahuaTalk,
+    };
 
     /// <summary>Which camera answers on which port of the simulator.</summary>
     public static IReadOnlyDictionary<int, SimulatedCamera> ByPort { get; } = new Dictionary<int, SimulatedCamera>

@@ -3,6 +3,8 @@ import type { ConnectionSlots, PreparedOne } from './liveGrid';
 import type { WebSocketLike } from './liveStream';
 import type { KeepRanking } from './keepRanking';
 import type { FetchBytes } from './recordedPlayer';
+import type { GrayFrame } from './imageShift';
+import { readVideoFrame } from './pictureFrame';
 
 /**
  * How a tile opens its socket. Undefined means the browser's `WebSocket`, which is what a
@@ -47,3 +49,10 @@ export const LiveGridContext = createContext<LiveGridShared | null>(null);
  * once that the demo has no recordings, so that no request reaches a server that is not there.
  */
 export const FetchBytesContext = createContext<FetchBytes | undefined>(undefined);
+
+/**
+ * How the click-to-move calibration reads the live picture to measure a turn from it. The browser's video by default; a test
+ * passes synthetic frames.
+ */
+export const PictureFrameContext =
+  createContext<(video: HTMLVideoElement | null) => GrayFrame | null>(readVideoFrame);

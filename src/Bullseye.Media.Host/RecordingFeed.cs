@@ -31,6 +31,13 @@ namespace Bullseye.Media.Host;
 /// slow disk: that drop is logged as a configuration problem instead.
 /// </para>
 /// <para>
+/// Audio (D5) goes through the same queue and the same budget, and gives way first: a frame is queued only while the
+/// budget is at most half used (<see cref="WriteQueueBudget.TryReserveAudio"/>), so the queues refuse audio well before any
+/// video frame, whatever the priority; and while a drop of video lasts, its audio is dropped with it. Every audio frame
+/// dropped is counted (<see cref="AudioFramesDropped"/>) and the count is logged at most once a minute of stream time.
+/// Audio never begins, ends or extends a drop of video.
+/// </para>
+/// <para>
 /// Threading: <see cref="BeginSession"/>, <see cref="Append"/> and <see cref="Complete"/> are called
 /// from one thread at a time: the receive thread, or whoever changes or closes the stream, which
 /// <see cref="StreamPipeline"/> keeps apart with a lock. They take the budget's short lock and queue
@@ -77,6 +84,9 @@ public sealed class RecordingFeed
     private long _unloggedFrames;
 
     private long _queuedBytes;
+    private long _audioFramesDropped;
+    private long _audioDropsUnlogged;
+    private MediaTime? _audioLogged;
     private long _framesDropped;
     private long _framesDroppedSlowDisk;
     private long _framesDroppedTooLarge;
@@ -127,6 +137,9 @@ public sealed class RecordingFeed
     /// says how many), the writer had stopped, or the recorder threw while taking one.
     /// </summary>
     public long FramesDropped => Interlocked.Read(ref _framesDropped);
+
+    /// <summary>Audio frames that never got into the recorder: the budget refused them, they went with a dropped group of pictures, or the writer had stopped.</summary>
+    public long AudioFramesDropped => Interlocked.Read(ref _audioFramesDropped);
 
     /// <summary>How many drops have ended and were handed to the recorder to report.</summary>
     public long DropsReported => Interlocked.Read(ref _dropsReported);
@@ -236,6 +249,70 @@ public sealed class RecordingFeed
             Interlocked.Increment(ref _framesDropped);
             Interlocked.Increment(ref _framesDroppedWriterStopped);
         }
+    }
+
+    /// <summary>The audio of the session that began (null for none), for the recorder; called after <see cref="BeginSession"/>.</summary>
+    public void BeginAudio(AudioFormat? format) => _post(() => Guarded(() => Recorder.BeginAudio(format), framesInHand: 0));
+
+    /// <summary>
+    /// One audio frame of the session. Queued only when the budget gives audio room and no drop of video is in progress;
+    /// otherwise dropped and counted. Never touches the video's drop.
+    /// </summary>
+    public void AppendAudio(AudioUnit unit)
+    {
+        ArgumentNullException.ThrowIfNull(unit);
+        int bytes = unit.Data.Length;
+        WriteQueueReservation? reservation = null;
+        if (_dropping || (bytes > 0 && !_budget.TryReserveAudio(_role, bytes, out reservation)))
+        {
+            DropAudio(unit);
+            return;
+        }
+
+        Interlocked.Add(ref _queuedBytes, bytes);
+        bool queued = _post(() =>
+        {
+            try
+            {
+                Recorder.AppendAudio(unit);
+            }
+#pragma warning disable CA1031 // Audio must never cost video: a fault here costs this frame and nothing else.
+            catch (Exception)
+#pragma warning restore CA1031
+            {
+                Interlocked.Increment(ref _audioFramesDropped);
+            }
+            finally
+            {
+                Interlocked.Add(ref _queuedBytes, -bytes);
+                reservation?.Release();
+            }
+        });
+
+        if (!queued)
+        {
+            Interlocked.Add(ref _queuedBytes, -bytes);
+            reservation?.Release();
+            DropAudio(unit);
+        }
+    }
+
+    /// <summary>Counts an audio frame that did not get in, and logs the count at most once a minute of stream time.</summary>
+    private void DropAudio(AudioUnit unit)
+    {
+        long total = Interlocked.Increment(ref _audioFramesDropped);
+        _audioDropsUnlogged++;
+        if (_audioLogged is { } logged && unit.Time.Ticks >= logged.Ticks && unit.Time.Ticks - logged.Ticks < TellTicks)
+        {
+            return;
+        }
+
+        _audioLogged = unit.Time;
+        long frames = _audioDropsUnlogged;
+        _audioDropsUnlogged = 0;
+        string camera = _camera;
+        string stream = _stream;
+        Say(logger => HostLog.AudioDropped(logger, camera, stream, frames, total));
     }
 
     /// <summary>The stream stops, for good, until the camera is back, or until it is recorded again: a drop in progress ends, and the recorder writes what it holds and completes its segment.</summary>

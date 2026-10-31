@@ -187,7 +187,7 @@
 
 .popover {
   position: fixed;
-  z-index: 100;
+  z-index: var(--z-overlay);
   box-sizing: border-box;
   width: min(var(--size-modal), calc(100vw - 2 * var(--space-2)));
   max-height: min(70vh, 480px);
@@ -300,4 +300,21 @@
   gap: var(--space-1-5);
   min-width: 0;
   max-width: 100%;
+}
+
+/*
+ * Where the events are still on their way: a skeleton lane (design-system README › Skeleton) as
+ * wide as the marks' pill, in their place on the scale, over the part of the view not yet read.
+ */
+.waiting {
+  position: absolute;
+  right: var(--space-1);
+  width: var(--size-mark-pill-width);
+}
+
+.layer[data-horizontal] .waiting {
+  right: auto;
+  bottom: var(--border-width);
+  width: auto;
+  height: var(--size-mark-pill);
 }

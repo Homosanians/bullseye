@@ -133,6 +133,59 @@ export function fragmentStarts(bytes: ArrayBuffer, timescale?: number): number[]
 }
 
 /** The timescale a file's init segment gives, or null. */
+const TKHD = 0x746b6864;
+
+/**
+ * The tracks of an init segment, in order: each one's id (its `tkhd`, or its place counted from
+ * one where it has none) and its timescale. A both-tracks recording (D19) has the video first and
+ * its audio, whose timescale is the sample rate, after it. Empty when the bytes say nothing.
+ */
+export function fileTracks(bytes: ArrayBuffer): { id: number; timescale: number | null }[] {
+  const tracks: { id: number; timescale: number | null }[] = [];
+  try {
+    const view = new DataView(bytes);
+    const moov = find(view, 0, view.byteLength, MOOV);
+    if (!moov) return tracks;
+    let at = moov.start;
+    while (at + 8 <= moov.end) {
+      const size = view.getUint32(at);
+      if (size < 8 || at + size > moov.end) break;
+      if (view.getUint32(at + 4) === TRAK) {
+        const tkhd = find(view, at + 8, at + size, TKHD);
+        const idAt = tkhd && tkhd.start + (view.getUint8(tkhd.start) === 1 ? 20 : 12);
+        const mdia = find(view, at + 8, at + size, MDIA);
+        const mdhd = mdia && find(view, mdia.start, mdia.end, MDHD);
+        const scaleAt = mdhd && mdhd.start + (view.getUint8(mdhd.start) === 1 ? 20 : 12);
+        tracks.push({
+          id:
+            idAt !== null && idAt + 4 <= (tkhd?.end ?? 0)
+              ? view.getUint32(idAt)
+              : tracks.length + 1,
+          timescale:
+            scaleAt !== null && scaleAt + 4 <= (mdhd?.end ?? 0) ? view.getUint32(scaleAt) : null,
+        });
+      }
+      at += size;
+    }
+  } catch {
+    // Read past the end: the tracks read so far stand.
+  }
+  return tracks;
+}
+
+/** The track of a fragment's first `traf` (its `tfhd`), or null when it does not say. */
+export function fragmentTrack(bytes: ArrayBuffer): number | null {
+  try {
+    const view = new DataView(bytes);
+    const moof = find(view, 0, view.byteLength, MOOF);
+    const traf = moof && find(view, moof.start, moof.end, TRAF);
+    const tfhd = traf && find(view, traf.start, traf.end, TFHD);
+    return tfhd && tfhd.start + 8 <= tfhd.end ? view.getUint32(tfhd.start + 4) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function fileTimescale(bytes: ArrayBuffer): number | null {
   try {
     return timescaleOf(new DataView(bytes));

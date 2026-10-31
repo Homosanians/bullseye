@@ -64,11 +64,18 @@ public static class PtzMessages
         return all.FirstOrDefault(space => Child(space, "URI")?.Contains(generic, StringComparison.OrdinalIgnoreCase) == true) ?? all.FirstOrDefault();
     }
 
+    /// <summary>
+    /// The timeout a continuous move tells the camera: the length asked, rounded up to whole seconds and at least one. A tested camera ignores a timeout with a
+    /// fraction of a second, with no fault (it reads <c>PT0.864S</c> as nothing, it seems), while whole seconds move it. The box's own stop still ends a move at
+    /// the length asked; the camera's timeout only ends it if the box is gone.
+    /// </summary>
+    public static TimeSpan CameraTimeout(TimeSpan requested) => TimeSpan.FromSeconds(Math.Max(1, Math.Ceiling(requested.TotalSeconds)));
+
     /// <summary>The continuous move a node takes: its velocity spaces named, and only the elements it has a space for (a zoom asked of a camera without one is still sent, for the camera to refuse).</summary>
     public static string ContinuousMoveFor(string profile, PtzNode node, double pan, double tilt, double zoom, TimeSpan timeout)
     {
         ArgumentNullException.ThrowIfNull(node);
-        return ContinuousMove(profile, pan, tilt, zoom, timeout, node.ContinuousPanTiltSpace, node.ContinuousZoomSpace, includePanTilt: node.ContinuousPan is not null || pan != 0 || tilt != 0, includeZoom: node.ContinuousZoom is not null || zoom != 0);
+        return ContinuousMove(profile, pan, tilt, zoom, CameraTimeout(timeout), node.ContinuousPanTiltSpace, node.ContinuousZoomSpace, includePanTilt: node.ContinuousPan is not null || pan != 0 || tilt != 0, includeZoom: node.ContinuousZoom is not null || zoom != 0);
     }
 
     /// <summary>The relative move a node takes, in its translation spaces.</summary>

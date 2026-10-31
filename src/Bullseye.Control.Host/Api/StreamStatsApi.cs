@@ -45,8 +45,33 @@ public sealed record StreamRelayModel(int Viewers, long WaitingBytes, long Viewe
 /// <summary>The box: CPU as a share of the whole machine (0 to 100) for the media core, the control host and the whole machine; working sets in bytes.</summary>
 public sealed record StreamBoxModel(double? MediaCpuPercent, double? ControlCpuPercent, double? SystemCpuPercent, long MediaWorkingSetBytes, long ControlWorkingSetBytes);
 
-/// <summary>A snapshot of one stream for the stats overlay.</summary>
-public sealed record StreamStatsModel(string Role, string State, DateTimeOffset At, StreamIngestModel Ingest, StreamRelayModel Relay, StreamBoxModel Box);
+/// <summary>
+/// One live audio transcode of the stream (D8). <paramref name="Target"/> is the MSE codec string it makes (<c>opus</c>);
+/// <paramref name="BitrateKbps"/> is measured on what it made since it started; <paramref name="CpuSecondsPerSecond"/> is the
+/// time its encoder took per second it has run, since it started.
+/// </summary>
+public sealed record StreamAudioTranscodeStatsModel(string Target, int SampleRate, int Channels, double? BitrateKbps, int Listeners, double? CpuSecondsPerSecond);
+
+/// <summary>
+/// The audio of the stream: what the box receives of it, whether it is recorded, and who is given it live.
+/// <paramref name="Codec"/> is the stream's (<c>PCMA</c>, <c>AAC</c>…, or <c>unsupported:</c> and the encoding for a track the
+/// box cannot read, which is not received); <paramref name="FramesFilled"/> are the silent frames written into recordings
+/// where the camera sent none (D9); <paramref name="Listeners"/> are the live listeners given the audio as it came.
+/// </summary>
+public sealed record StreamAudioStatsModel(
+    string Codec,
+    int? SampleRate,
+    int? Channels,
+    double? BitrateKbps,
+    long FramesReceived,
+    long FramesFilled,
+    long FramesDropped,
+    bool Recorded,
+    int Listeners,
+    IReadOnlyList<StreamAudioTranscodeStatsModel> Transcodes);
+
+/// <summary>A snapshot of one stream for the stats overlay. <paramref name="Audio"/> is null for a stream without audio.</summary>
+public sealed record StreamStatsModel(string Role, string State, DateTimeOffset At, StreamIngestModel Ingest, StreamRelayModel Relay, StreamBoxModel Box, StreamAudioStatsModel? Audio);
 
 /// <summary>
 /// <c>GET devices/{id}/streams/{role}/stats</c>: per-stream measurements for the "stats for nerds" overlay (task 88:
@@ -139,6 +164,35 @@ public static class StreamStatsApi
             Wire.StreamStatusState.Stopped => "stopped",
             _ => "connecting",
         };
-        return new StreamStatsModel(role, state, now, ingest, new StreamRelayModel(stream.LiveViewers, stream.LiveWaitingBytes, stream.LiveViewersTooSlow, items.Count, items), box);
+        return new StreamStatsModel(role, state, now, ingest, new StreamRelayModel(stream.LiveViewers, stream.LiveWaitingBytes, stream.LiveViewersTooSlow, items.Count, items), box, Audio(stream));
+    }
+
+    /// <summary>The stream's audio, or null when it has none.</summary>
+    private static StreamAudioStatsModel? Audio(Wire.StreamStatus stream)
+    {
+        if (stream.AudioCodec.Length == 0)
+        {
+            return null;
+        }
+
+        return new StreamAudioStatsModel(
+            stream.AudioCodec,
+            stream.AudioSampleRate > 0 ? stream.AudioSampleRate : null,
+            stream.AudioChannels > 0 ? stream.AudioChannels : null,
+            stream.HasAudioBitsPerSecond ? Math.Round(stream.AudioBitsPerSecond / 1000, 1) : null,
+            stream.AudioFramesReceived,
+            stream.AudioFramesFilled,
+            stream.AudioFramesDropped,
+            stream.AudioRecorded,
+            stream.AudioListeners,
+            [
+                .. stream.AudioTranscodes.Select(each => new StreamAudioTranscodeStatsModel(
+                    each.Target,
+                    each.AudioSampleRate,
+                    each.AudioChannels,
+                    each.HasBitsPerSecond ? Math.Round(each.BitsPerSecond / 1000, 1) : null,
+                    each.Listeners,
+                    each.RunningMs > 0 ? Math.Round(each.CpuSeconds * 1000 / each.RunningMs, 4) : null)),
+            ]);
     }
 }

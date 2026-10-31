@@ -1,0 +1,41 @@
+/*
+ * "Hold to talk" (Task 19): an icon button of the bar, the bar's own `.stageButton` (a
+ * --size-control square, 44 px on a touch screen, its --size-icon glyph centred, its hover and
+ * focus ring). Held, it is filled in the accent with the level meter along its foot.
+ */
+.talk {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.button {
+  composes: stageButton from '../../screens/screens.module.css';
+  position: relative;
+  overflow: hidden;
+  /* Held by a finger: no scroll, no text selection, no long-press menu to take the press away. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.button[data-held],
+.button[data-held]:hover {
+  background: var(--color-accent-fill);
+  color: var(--color-text-on-accent);
+}
+
+/* The level meter: a --size-slider-track bar along the held button's foot, as long as the voice is loud. */
+.meter {
+  position: absolute;
+  right: var(--space-1);
+  bottom: var(--space-1);
+  left: var(--space-1);
+  height: var(--size-slider-track);
+  border-radius: var(--radius-round);
+  background: var(--color-text-on-accent);
+  transform: scaleX(var(--level, 0));
+  transform-origin: left center;
+  pointer-events: none;
+}

@@ -111,8 +111,22 @@ import {
   type PtzPoint,
   type PtzPreset,
   type PtzPresets,
+  type PtzRewritten,
   type PtzSelfTest,
+  type PtzCalibrationAxis,
+  type PtzCalibrationPoint,
+  type PtzCalibrationStart,
+  type PtzCalibrationStep,
+  AUDIO_ENCODINGS,
+  type AudioEncoder,
+  type AudioEncoderApplied,
+  type AudioEncoderValues,
+  type CameraAudio,
   type RecordedSegment,
+  type SegmentAudio,
+  type StreamAudio,
+  TALK_HOWS,
+  type TalkFacts,
   type Scan,
   type ScanNetworks,
   type Session,
@@ -121,6 +135,8 @@ import {
   type SettingScalar,
   type Settings,
   type StreamEncoder,
+  type StreamAudioStats,
+  type StreamAudioTranscodeStats,
   type StreamBoxStats,
   type StreamIngestStats,
   type StreamRelayStats,
@@ -377,7 +393,19 @@ export function isRecordedSegment(value: unknown): value is RecordedSegment {
     isIso(value.start) &&
     isNumber(value.durationMs) &&
     isNumber(value.sizeBytes) &&
-    typeof value.open === 'boolean'
+    typeof value.open === 'boolean' &&
+    // The server sends `audio` from Phase 1e Task 7; until then a missing key is no audio.
+    (value.audio === undefined || isNullable(isSegmentAudio)(value.audio))
+  );
+}
+
+function isSegmentAudio(value: unknown): value is SegmentAudio {
+  return (
+    isRecord(value) &&
+    isString(value.codec) &&
+    isNumber(value.sampleRate) &&
+    isNumber(value.channels) &&
+    typeof value.expired === 'boolean'
   );
 }
 
@@ -444,6 +472,12 @@ const isStreamEstimate = (value: unknown): boolean =>
   isNullable(isIso)(value.oldest) &&
   typeof value.settled === 'boolean';
 
+const isDeletedCamera = (value: unknown): boolean =>
+  isRecord(value) &&
+  isString(value.cameraId) &&
+  isNullable(isString)(value.name) &&
+  isIso(value.deletedAt);
+
 export function isHealth(value: unknown): value is Health {
   if (!isRecord(value)) return false;
   const { storage } = value;
@@ -469,7 +503,9 @@ export function isHealth(value: unknown): value is Health {
         typeof storage.limitedByFreeSpace === 'boolean' &&
         (storage.strategy === 'space' || storage.strategy === 'days') &&
         Array.isArray(storage.streams) &&
-        storage.streams.every(isStreamEstimate)))
+        storage.streams.every(isStreamEstimate) &&
+        Array.isArray(storage.deletedCameras) &&
+        storage.deletedCameras.every(isDeletedCamera)))
   );
 }
 
@@ -510,6 +546,9 @@ export function toProblem(value: unknown, status: number): ProblemDetails {
   if (isString(body.heldBy)) problem.heldBy = body.heldBy;
   if (isNumber(body.retryAfterSeconds)) problem.retryAfterSeconds = body.retryAfterSeconds;
   if (typeof body.sameUser === 'boolean') problem.sameUser = body.sameUser;
+  if (isString(body.setting)) problem.setting = body.setting;
+  if (typeof body.turnOn === 'boolean') problem.turnOn = body.turnOn;
+  if (typeof body.moving === 'boolean') problem.moving = body.moving;
   if (
     Array.isArray(body.uses) &&
     body.uses.every((use) => isRecord(use) && isString(use.kind) && isString(use.description))
@@ -640,6 +679,35 @@ function isBoxStats(value: unknown): value is StreamBoxStats {
   );
 }
 
+function isAudioTranscodeStats(value: unknown): value is StreamAudioTranscodeStats {
+  return (
+    isRecord(value) &&
+    isString(value.target) &&
+    isNumber(value.sampleRate) &&
+    isNumber(value.channels) &&
+    isNullable(isNumber)(value.bitrateKbps) &&
+    isNumber(value.listeners) &&
+    isNullable(isNumber)(value.cpuSecondsPerSecond)
+  );
+}
+
+function isAudioStats(value: unknown): value is StreamAudioStats {
+  return (
+    isRecord(value) &&
+    isString(value.codec) &&
+    isNullable(isNumber)(value.sampleRate) &&
+    isNullable(isNumber)(value.channels) &&
+    isNullable(isNumber)(value.bitrateKbps) &&
+    isNumber(value.framesReceived) &&
+    isNumber(value.framesFilled) &&
+    isNumber(value.framesDropped) &&
+    typeof value.recorded === 'boolean' &&
+    isNumber(value.listeners) &&
+    Array.isArray(value.transcodes) &&
+    value.transcodes.every(isAudioTranscodeStats)
+  );
+}
+
 export function isStreamStats(value: unknown): value is StreamStats {
   return (
     isRecord(value) &&
@@ -648,7 +716,8 @@ export function isStreamStats(value: unknown): value is StreamStats {
     isIso(value.at) &&
     isIngestStats(value.ingest) &&
     isRelayStats(value.relay) &&
-    isBoxStats(value.box)
+    isBoxStats(value.box) &&
+    isNullable(isAudioStats)(value.audio)
   );
 }
 
@@ -714,6 +783,10 @@ export function isPtzDeleted(value: unknown): value is PtzDeleted {
   );
 }
 
+export function isPtzRewritten(value: unknown): value is PtzRewritten {
+  return isPtzDeleted(value);
+}
+
 function isPtzOffer(value: unknown): value is PtzOffer {
   return (
     isRecord(value) &&
@@ -761,6 +834,7 @@ export function isPtzCapabilities(value: unknown): value is PtzCapabilities {
     isBoolean(value.canAbsolute) &&
     isBoolean(value.canSavePreset) &&
     isBoolean(value.canRemovePreset) &&
+    (value.canMoveDiagonally === undefined || isBoolean(value.canMoveDiagonally)) &&
     isBoolean(value.homeWorks) &&
     isRecord(value.reasons) &&
     Object.values(value.reasons).every(isString) &&
@@ -770,6 +844,38 @@ export function isPtzCapabilities(value: unknown): value is PtzCapabilities {
     isPtzHome(value.home) &&
     (value.moveModes === undefined ||
       (Array.isArray(value.moveModes) && value.moveModes.every(isString)))
+  );
+}
+
+const isPtzCalibrationAxis = (value: unknown): value is PtzCalibrationAxis =>
+  value === 'pan' || value === 'tilt';
+
+export function isPtzCalibrationStart(value: unknown): value is PtzCalibrationStart {
+  return (
+    isRecord(value) &&
+    isNumber(value.panShare) &&
+    isNumber(value.tiltShare) &&
+    isBoolean(value.panCalibrated) &&
+    isBoolean(value.tiltCalibrated) &&
+    isBoolean(value.swapAxes)
+  );
+}
+
+export function isPtzCalibrationStep(value: unknown): value is PtzCalibrationStep {
+  return (
+    isRecord(value) &&
+    isPtzCalibrationAxis(value.axis) &&
+    (value.direction === 'positive' || value.direction === 'negative') &&
+    isNumber(value.reached)
+  );
+}
+
+export function isPtzCalibrationPoint(value: unknown): value is PtzCalibrationPoint {
+  return (
+    isRecord(value) &&
+    isPtzCalibrationAxis(value.axis) &&
+    isNumber(value.share) &&
+    isNumber(value.measured)
   );
 }
 
@@ -797,6 +903,93 @@ export function isEncoderApplied(value: unknown): value is EncoderApplied {
         isString(difference.actual),
     ) &&
     typeof value.restartExpected === 'boolean'
+  );
+}
+
+// ---------- Phase 1e ----------
+
+const AUDIO_STATES = ['none', 'off', 'on'] as const;
+
+function isStreamAudio(value: unknown): value is StreamAudio {
+  return (
+    isRecord(value) &&
+    isOneOf(STREAM_ROLES, value.role) &&
+    isOneOf(AUDIO_STATES, value.state) &&
+    isNullable(isString)(value.codec) &&
+    isNullable(isNumber)(value.sampleRate) &&
+    isNullable(isNumber)(value.channels) &&
+    typeof value.recordable === 'boolean'
+  );
+}
+
+export function isTalkFacts(value: unknown): value is TalkFacts {
+  if (!isRecord(value)) return false;
+  if (value.supported === false) return true;
+  return (
+    value.supported === true &&
+    isOneOf(TALK_HOWS, value.how) &&
+    isNullable(isString)(value.vendorApi) &&
+    isString(value.codec) &&
+    isNumber(value.sampleRate)
+  );
+}
+
+export function isCameraAudio(value: unknown): value is CameraAudio {
+  return (
+    isRecord(value) &&
+    isString(value.deviceId) &&
+    typeof value.hasInput === 'boolean' &&
+    Array.isArray(value.streams) &&
+    value.streams.every(isStreamAudio) &&
+    isNullable(isIso)(value.readAt) &&
+    isNullable(isString)(value.transcodeTarget) &&
+    isNullable(isTalkFacts)(value.talk)
+  );
+}
+
+function isAudioEncoderValues(value: unknown): value is AudioEncoderValues {
+  return (
+    isRecord(value) &&
+    (value.encoding === undefined || isOneOf(AUDIO_ENCODINGS, value.encoding)) &&
+    isOptionalNumber(value.sampleRateKhz) &&
+    isOptionalNumber(value.bitrateKbps)
+  );
+}
+
+export function isAudioEncoder(value: unknown): value is AudioEncoder {
+  return (
+    isRecord(value) &&
+    isOneOf(STREAM_ROLES, value.role) &&
+    isOneOf(AUDIO_STATES, value.state) &&
+    isNullable(isAudioEncoderValues)(value.current) &&
+    Array.isArray(value.options) &&
+    value.options.every(
+      (option) =>
+        isRecord(option) &&
+        isString(option.encoding) &&
+        Array.isArray(option.sampleRatesKhz) &&
+        option.sampleRatesKhz.every(isNumber) &&
+        Array.isArray(option.bitratesKbps) &&
+        option.bitratesKbps.every(isNumber),
+    ) &&
+    typeof value.canTurnOn === 'boolean' &&
+    typeof value.recommendAac === 'boolean' &&
+    isStringArray(value.notes)
+  );
+}
+
+export function isAudioEncoderApplied(value: unknown): value is AudioEncoderApplied {
+  return (
+    isRecord(value) &&
+    isNullable(isAudioEncoderValues)(value.applied) &&
+    Array.isArray(value.differences) &&
+    value.differences.every(
+      (difference) =>
+        isRecord(difference) &&
+        isString(difference.field) &&
+        isString(difference.wanted) &&
+        isString(difference.actual),
+    )
   );
 }
 
@@ -880,7 +1073,8 @@ export function isBoxEvent(value: unknown): value is BoxEventModel {
     isIso(value.start) &&
     isNullableIso(value.end) &&
     isString(value.message) &&
-    (value.ended === undefined || isString(value.ended))
+    (value.ended === undefined || isString(value.ended)) &&
+    (value.reason === undefined || isString(value.reason))
   );
 }
 
@@ -956,8 +1150,13 @@ export function isNotificationTestResult(value: unknown): value is NotificationT
   );
 }
 
-export function isPushKey(value: unknown): value is { publicKey: string } {
-  return isRecord(value) && isString(value.publicKey) && value.publicKey !== '';
+export function isPushKey(value: unknown): value is { publicKey: string; contactSet: boolean } {
+  return (
+    isRecord(value) &&
+    isString(value.publicKey) &&
+    value.publicKey !== '' &&
+    typeof value.contactSet === 'boolean'
+  );
 }
 
 export function isPushDevice(value: unknown): value is PushDevice {

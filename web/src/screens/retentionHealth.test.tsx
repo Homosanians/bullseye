@@ -21,6 +21,7 @@ const storage: StorageHealth = {
   limitedByFreeSpace: false,
   strategy: 'space',
   streams: [],
+  deletedCameras: [],
 };
 
 function renderHealth(health: Health) {

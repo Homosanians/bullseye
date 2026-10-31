@@ -24,6 +24,18 @@ public class SettingsValidatorTests
     }
 
     [Fact]
+    public void The_ptz_view_shares_are_taken_from_one_hundredth_to_one_on_a_camera_only()
+    {
+        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { PtzViewPanShare = 0.01, PtzViewTiltShare = 1 }, SettingLayer.Camera));
+
+        Assert.Equal(
+            [SettingPaths.PtzViewPanShare, SettingPaths.PtzViewTiltShare],
+            SettingsValidator.Validate(new SettingsLayer { PtzViewPanShare = 0.009, PtzViewTiltShare = double.NaN }, SettingLayer.Camera).Select(problem => problem.Path));
+        Assert.Equal(SettingPaths.PtzViewPanShare, Assert.Single(SettingsValidator.Validate(new SettingsLayer { PtzViewPanShare = 1.01 }, SettingLayer.Camera)).Path);
+        Assert.Equal(SettingPaths.PtzViewTiltShare, Assert.Single(SettingsValidator.Validate(new SettingsLayer { PtzViewTiltShare = 0.2 }, SettingLayer.Global)).Path);
+    }
+
+    [Fact]
     public void A_global_layer_with_every_setting_at_a_limit_is_valid()
     {
         var layer = new SettingsLayer
@@ -61,6 +73,12 @@ public class SettingsValidatorTests
             ],
             Jurisdiction = "eu-gdpr",
             UnknownFaceRetention = UnknownFaceRetention.OfDays(0),
+            MotionSensitivity = SettingLimits.MaxMotionSensitivity,
+            DetectionRateFps = SettingLimits.MinDetectionRateFps,
+            DetectionLabels = [],
+            DetectionMinScore = SettingLimits.MaxDetectionScore,
+            DetectionMinBoxHeight = SettingLimits.MinBoxHeightPercent,
+            DetectionModel = new string('m', SettingLimits.MaxModelNameLength),
         };
 
         Assert.Empty(SettingsValidator.Validate(layer, SettingLayer.Global));
@@ -86,17 +104,18 @@ public class SettingsValidatorTests
     }
 
     [Theory]
-    [InlineData(59)]
+    [InlineData(4)]
     [InlineData((2 * 3600) + 1)]
-    public void The_longest_event_must_be_between_a_minute_and_two_hours(int seconds)
+    public void The_longest_event_must_be_between_five_seconds_and_two_hours(int seconds)
     {
         AssertProblems(new SettingsLayer { MaxEventDuration = Seconds(seconds) }, SettingLayer.Camera, SettingPaths.MaxEventDuration);
     }
 
     [Theory]
-    [InlineData(60)]
+    [InlineData(5)]
+    [InlineData(59)]
     [InlineData(2 * 3600)]
-    public void The_longest_event_may_be_a_minute_or_two_hours(int seconds)
+    public void The_longest_event_may_be_five_seconds_to_two_hours(int seconds)
     {
         Assert.Empty(SettingsValidator.Validate(new SettingsLayer { MaxEventDuration = Seconds(seconds) }, SettingLayer.Camera));
     }

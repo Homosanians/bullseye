@@ -1,6 +1,7 @@
 using System.Diagnostics.Metrics;
 using System.Globalization;
 using Bullseye.Diagnostics;
+using Bullseye.Media.Delivery;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Ingest.Rtsp;
 using Bullseye.Media.Retention;
@@ -107,6 +108,11 @@ public sealed class MediaControl
 
     /// <summary>Why the analysis feed cannot be had now (its socket, the AI host's key), for the status's alert; null when it can, or for no feed.</summary>
     internal Func<string?>? FeedProblem { get; init; }
+
+    /// <summary>The run journal whose pending outages the status offers and AcknowledgeOutages drops; null where none is kept.</summary>
+    internal RunJournalService? Journal { get; init; }
+    /// <summary>The live audio transcodes, whose figures each stream's status carries; none are listed without them.</summary>
+    internal AudioTranscodes? AudioTranscodes { get; init; }
 
     /// <summary>
     /// Where the analysis feed (Phase 1d Task 7) finds a camera's stream: whether the configuration that runs has the camera
@@ -249,6 +255,14 @@ public sealed class MediaControl
         }
     }
 
+    /// <summary>Drops the outages with these ids from the status for good; an id that is not held is ignored.</summary>
+    public Wire.AcknowledgeOutagesReply AcknowledgeOutages(Wire.AcknowledgeOutagesRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        Journal?.Acknowledge([.. request.Ids]);
+        return new Wire.AcknowledgeOutagesReply();
+    }
+
     /// <summary>What runs, every stream's state and measurements, the storage figures and what is wrong now.</summary>
     public Wire.StatusReply Status()
     {
@@ -261,6 +275,29 @@ public sealed class MediaControl
             StartedUnixMs = _core.StartedAt.ToUnixTimeMilliseconds(),
             EventFootageDigest = Google.Protobuf.ByteString.CopyFrom(_core.EventFootage.Digest),
         };
+        if (Journal is { } journal)
+        {
+            foreach (Outage outage in journal.Pending)
+            {
+                reply.Outages.Add(new Wire.Outage
+                {
+                    Id = outage.Id,
+                    StartUnixMs = outage.StartUtc.ToUnixTimeMilliseconds(),
+                    EndUnixMs = outage.EndUtc.ToUnixTimeMilliseconds(),
+                    Reason = outage.Reason switch
+                    {
+                        OutageReason.Stopped => Wire.OutageReason.Stopped,
+                        OutageReason.Updated => Wire.OutageReason.Updated,
+                        OutageReason.LostPower => Wire.OutageReason.LostPower,
+                        OutageReason.StoppedUnexpectedly => Wire.OutageReason.StoppedUnexpectedly,
+                        _ => Wire.OutageReason.Unspecified,
+                    },
+                    FromVersion = outage.FromVersion ?? string.Empty,
+                    ToVersion = outage.ToVersion ?? string.Empty,
+                });
+            }
+        }
+
         (double? processCpu, double? systemCpu) = _cpu.Read();
         if (processCpu is { } process)
         {
@@ -273,7 +310,7 @@ public sealed class MediaControl
         }
 
         var alerts = new List<(Wire.Alert Alert, DateTimeOffset? Since)>();
-        IReadOnlyList<StreamStatus> streams = _core.Status();
+        IReadOnlyList<StreamStatus> streams = _core.Status(AudioTranscodes);
         Dictionary<(string What, string Camera, StreamRole Role), DateTimeOffset?> growing = Growing(streams, now);
         foreach (StreamStatus stream in streams)
         {
@@ -525,13 +562,30 @@ public sealed class MediaControl
         }
 
         var reply = new Wire.SegmentsReply();
-        reply.Segments.AddRange(index.Segments(request.CameraId, role, from, to).Select(segment => new Wire.Segment
+        IReadOnlyDictionary<DateTimeOffset, SegmentAudioSummary> audio = index.AudioIn(request.CameraId, role, from, to);
+        foreach (IndexedSegment segment in index.Segments(request.CameraId, role, from, to))
         {
-            StartUnixMs = segment.Id.StartUtc.ToUnixTimeMilliseconds(),
-            DurationMs = segment.DurationTicks / 90,
-            SizeBytes = segment.SizeBytes,
-            Open = segment.Open,
-        }));
+            var listed = new Wire.Segment
+            {
+                StartUnixMs = segment.Id.StartUtc.ToUnixTimeMilliseconds(),
+                DurationMs = segment.DurationTicks / 90,
+                SizeBytes = segment.SizeBytes,
+                Open = segment.Open,
+            };
+            if (audio.TryGetValue(segment.Id.StartUtc, out SegmentAudioSummary? sound))
+            {
+                listed.AudioCodec = sound.Format.Codec;
+                listed.AudioSampleRate = sound.Format.SampleRate;
+                listed.AudioChannels = sound.Format.Channels;
+                if (sound.ExpiredAt is { } expired)
+                {
+                    listed.AudioExpiredUnixMs = expired.ToUnixTimeMilliseconds();
+                }
+            }
+
+            reply.Segments.Add(listed);
+        }
+
         return reply;
     }
 
@@ -603,6 +657,83 @@ public sealed class MediaControl
 
     public Task StopPreviewAsync(string previewId) => _previews.StopAsync(previewId ?? string.Empty);
 
+    /// <summary>
+    /// How the backchannel probe runs: <see cref="RtspDescribeProbe.ProbeBackchannelAsync(RtspStreamOptions, TimeProvider, ILogger, CancellationToken)"/>
+    /// unless a test stands in for it.
+    /// </summary>
+    internal Func<RtspStreamOptions, CancellationToken, Task<BackchannelFinding>>? Prober { get; init; }
+
+    /// <summary>
+    /// Whether a stream address offers an ONVIF audio backchannel (Phase 1e, talk): a session of its own that only asks for the description,
+    /// never the recording session, and never SETUP or PLAY. The address is dialled under the rule every stream connect is
+    /// (<see cref="StreamPipelineServices.MayConnectTo"/>). A camera that was not reached answers <c>answered</c> false, not an error.
+    /// </summary>
+    /// <exception cref="ArgumentException">The address is missing, is not rtsp://, or holds a login.</exception>
+    public async Task<Wire.BackchannelProbeReply> ProbeBackchannelAsync(Wire.BackchannelProbeRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!Uri.TryCreate(request.Address, UriKind.Absolute, out Uri? address)
+            || !string.Equals(address.Scheme, "rtsp", StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrEmpty(address.Host)
+            || !string.IsNullOrEmpty(address.UserInfo))
+        {
+            throw new ArgumentException("The address is missing, is not an rtsp:// address, or holds a login.");
+        }
+
+        bool login = request.UserName.Length > 0;
+        StreamPipelineServices services = _core.Services();
+        var options = new RtspStreamOptions
+        {
+            CameraId = "backchannel-probe",
+            Role = StreamRole.Main,
+            Address = address,
+            UserName = login ? request.UserName : null,
+            Password = login ? request.Password : null,
+            ReceiveAudio = false,
+            MayConnectTo = services.MayConnectTo,
+        };
+        BackchannelFinding found = Prober is { } prober
+            ? await prober(options, cancellation).ConfigureAwait(false)
+            : await RtspDescribeProbe.ProbeBackchannelAsync(options, _time, _logger, cancellation).ConfigureAwait(false);
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            string ended = found.Ended.ToString();
+            HostLog.BackchannelProbed(_logger, found.Answered, found.Track is not null, found.Track?.Codec ?? "none", found.Track?.ClockRate ?? 0, ended);
+        }
+
+        return ReplyOf(found);
+    }
+
+    /// <summary>The contract's answer to what a backchannel probe found.</summary>
+    public static Wire.BackchannelProbeReply ReplyOf(BackchannelFinding found)
+    {
+        ArgumentNullException.ThrowIfNull(found);
+        if (!found.Answered)
+        {
+            return new Wire.BackchannelProbeReply { Answered = false, Problem = ExplainProbe(found.Ended) };
+        }
+
+        return found.Track is { } track
+            ? new Wire.BackchannelProbeReply
+            {
+                Answered = true,
+                HasBackchannel = true,
+                Codec = track.IsSupported ? track.Codec : track.Codec[AudioTrackDescription.UnsupportedPrefix.Length..],
+                AudioSampleRate = track.ClockRate,
+            }
+            : new Wire.BackchannelProbeReply { Answered = true };
+    }
+
+    /// <summary>Why a backchannel probe learnt nothing, in words for the user that hold no address and no login.</summary>
+    private static string ExplainProbe(RtspEndReason reason) => reason switch
+    {
+        RtspEndReason.AuthenticationFailed => "The camera refused the login for this stream.",
+        RtspEndReason.Timeout => "The camera did not answer in time.",
+        RtspEndReason.Unusable => "The camera's description of the stream could not be used.",
+        RtspEndReason.Canceled => "The check was stopped.",
+        _ => "The stream could not be opened.",
+    };
+
     /// <summary>Saves what runs now. Read inside the lock: of two callers, whichever comes second saves the newer.</summary>
     private void Save()
     {
@@ -659,6 +790,14 @@ public sealed class MediaControl
             LiveViewers = stream.LiveViewers,
             LiveWaitingBytes = stream.LiveWaitingBytes,
             LiveViewersTooSlow = stream.LiveViewersTooSlow,
+            AudioCodec = stream.AudioCodec,
+            AudioSampleRate = stream.AudioSampleRate,
+            AudioChannels = stream.AudioChannels,
+            AudioFramesDropped = stream.AudioFramesDropped,
+            AudioFramesReceived = stream.AudioFramesReceived,
+            AudioFramesFilled = stream.AudioFramesFilled,
+            AudioRecorded = stream.AudioRecorded,
+            AudioListeners = stream.AudioListeners,
         };
         if (stream.ClockDriftMilliseconds is { } drift)
         {
@@ -690,6 +829,30 @@ public sealed class MediaControl
         if (measured.LastFrame is { } last)
         {
             status.LastFrameUnixMs = last.ToUtc().ToUnixTimeMilliseconds();
+        }
+
+        if (stream.AudioBitsPerSecond is { } audioBits)
+        {
+            status.AudioBitsPerSecond = audioBits;
+        }
+
+        foreach (AudioTranscodeStats transcode in stream.AudioTranscodes)
+        {
+            var wired = new Wire.AudioTranscodeStatus
+            {
+                Target = transcode.Target,
+                AudioSampleRate = transcode.SampleRate,
+                AudioChannels = transcode.Channels,
+                Listeners = transcode.Listeners,
+                CpuSeconds = transcode.Cpu.TotalSeconds,
+                RunningMs = (long)transcode.Running.TotalMilliseconds,
+            };
+            if (transcode.BitsPerSecond is { } made)
+            {
+                wired.BitsPerSecond = made;
+            }
+
+            status.AudioTranscodes.Add(wired);
         }
 
         return status;
@@ -756,6 +919,11 @@ public sealed class MediaControl
         if (report.FilesystemBytes is { } filesystem)
         {
             storage.FilesystemBytes = filesystem;
+        }
+
+        if (report.AudioSpaceFreed is { } freed)
+        {
+            storage.AudioSpaceFreed = freed;
         }
 
         try

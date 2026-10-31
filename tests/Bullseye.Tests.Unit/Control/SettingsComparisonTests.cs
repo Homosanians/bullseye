@@ -49,11 +49,16 @@ public class SettingsComparisonTests
         [SettingPaths.ThumbnailsFollowPlayback] = s => s with { ThumbnailsFollowPlayback = false },
         [SettingPaths.LiveFit] = s => s with { LiveFit = PictureFit.Cover },
         [SettingPaths.PtzReturnHomeAfter] = s => s with { PtzReturnHomeAfter = TimeSpan.FromSeconds(42) },
+        [SettingPaths.AutoAac] = s => s with { AutoAac = true },
+        [SettingPaths.AudioRetentionDays] = s => s with { AudioRetentionDays = 7 },
+        [SettingPaths.Audio] = s => s with { Audio = !s.Audio },
         [SettingPaths.PtzSwapAxes] = s => s with { PtzSwapAxes = true },
         [SettingPaths.PtzInvertPan] = s => s with { PtzInvertPan = true },
         [SettingPaths.PtzInvertTilt] = s => s with { PtzInvertTilt = true },
         [SettingPaths.PtzPad] = s => s with { PtzPad = PtzPad.Buttons },
         [SettingPaths.PtzMoveMode] = s => s with { PtzMoveMode = PtzMoveMode.Fov },
+        [SettingPaths.PtzViewPanShare] = s => s with { PtzViewPanShare = 0.3 },
+        [SettingPaths.PtzViewTiltShare] = s => s with { PtzViewTiltShare = 0.2 },
         [SettingPaths.PtzButtonSpeed] = s => s with { PtzButtonSpeed = 0.8 },
         [SettingPaths.Timestamps] = s => s with { Timestamps = CameraTimestamps.Camera },
         [SettingPaths.OfflineAfter] = s => s with { OfflineAfter = TimeSpan.FromSeconds(120) },
@@ -65,6 +70,16 @@ public class SettingsComparisonTests
         [SettingPaths.TimeZone] = s => s with { TimeZone = TimeZoneInfo.FindSystemTimeZoneById(s.TimeZone.Id == "Asia/Tokyo" ? "UTC" : "Asia/Tokyo") },
         [SettingPaths.TimeClockFormat] = s => s with { TimeClockFormat = ClockFormat.H12 },
         [SettingPaths.TimeDateFormat] = s => s with { TimeDateFormat = DateFormat.Ymd },
+        [SettingPaths.DetectionEnabled] = s => s with { DetectionEnabled = true },
+        [SettingPaths.MotionSource] = s => s with { MotionSource = MotionSource.Both },
+        [SettingPaths.MotionSensitivity] = s => s with { MotionSensitivity = 80 },
+        [SettingPaths.DetectionRateFps] = s => s with { DetectionRateFps = 2 },
+        [SettingPaths.DetectionLabels] = s => s with { DetectionLabels = ["person"] },
+        [SettingPaths.DetectionMinScore] = s => s with { DetectionMinScore = 0.7 },
+        [SettingPaths.DetectionMinBoxHeight] = s => s with { DetectionMinBoxHeight = 8 },
+        [SettingPaths.PtzAwayAlerts] = s => s with { PtzAwayAlerts = true },
+        [SettingPaths.HardwareDecode] = s => s with { HardwareDecode = HardwareDecodeMode.Vaapi },
+        [SettingPaths.DetectionModel] = s => s with { DetectionModel = "dfine-n" },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];
@@ -88,7 +103,7 @@ public class SettingsComparisonTests
     [Fact]
     public void Every_setting_is_classified()
     {
-        IEnumerable<string> classified = LiveEdits.Keys.Append(SettingPaths.Streams).Append(SettingPaths.Audio);
+        IEnumerable<string> classified = LiveEdits.Keys.Append(SettingPaths.Streams);
         IEnumerable<string> all = SettingCatalog.All.Select(info => info.Path);
 
         Assert.Equal(all.Order(StringComparer.Ordinal), classified.Order(StringComparer.Ordinal));
@@ -165,15 +180,17 @@ public class SettingsComparisonTests
     [InlineData(RecordedStreams.Both, new[] { StreamRole.Main, StreamRole.Sub })]
     [InlineData(RecordedStreams.Main, new[] { StreamRole.Main })]
     [InlineData(RecordedStreams.Sub, new[] { StreamRole.Sub })]
-    public void An_audio_change_restarts_the_recorded_streams(RecordedStreams streams, StreamRole[] restarted)
+    public void An_audio_change_restarts_no_stream_and_takes_effect_at_the_next_segment(RecordedStreams streams, StreamRole[] recorded)
     {
+        // D3: the recorder reads recording.audio when its next segment opens; every session already receives the audio.
         EffectiveSettings before = Base with { Streams = streams, Audio = false };
 
         SettingChange change = Assert.Single(SettingsComparison.Compare(before, before with { Audio = true }));
 
         Assert.Equal(SettingPaths.Audio, change.Path);
-        Assert.Equal(ChangeImpact.RestartsSession, change.Impact);
-        Assert.Equal(restarted, change.RestartStreams);
+        Assert.Equal(ChangeImpact.Live, change.Impact);
+        Assert.Empty(change.RestartStreams);
+        Assert.NotEmpty(recorded);
     }
 
     [Fact]
@@ -187,7 +204,7 @@ public class SettingsComparisonTests
         Assert.Equal(
             [SettingPaths.PreRoll, SettingPaths.Audio, SettingPaths.Streams],
             changes.Select(change => change.Path).Order(StringComparer.Ordinal));
-        Assert.Equal([StreamRole.Main, StreamRole.Sub], SettingsComparison.StreamsToRestart(changes));
+        Assert.Equal([StreamRole.Sub], SettingsComparison.StreamsToRestart(changes));
     }
 
     [Fact]

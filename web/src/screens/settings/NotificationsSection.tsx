@@ -9,16 +9,18 @@ import {
   type NotificationTrigger,
   type PushDevice,
 } from '../../api/types';
-import { Button } from '../../components/Button';
+import { Button, useConfirmation } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { areaHref } from '../areas';
 import { InfoTip } from '../../components/InfoTip';
 import { Icon } from '../../components/Icon';
-import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
+import { SettingGroup, SettingRow } from '../../components/SettingRow';
+import { Callout } from '../../components/Callout';
 import { Status } from '../../components/Status';
 import {
   deviceLabel,
   pushState,
+  removeDevice,
   thisDeviceId,
   turnOffPush,
   turnOnPush,
@@ -34,7 +36,7 @@ import {
 import { formatDateTime } from '../../time/boxTime';
 import { describeError, type ErrorMessage } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
-import { NumberSetting } from './fields';
+import { DurationSetting } from './fields';
 import { MailServerCard } from './MailServerCard';
 import styles from './notifications.module.css';
 import { ScopeField } from './ScopeField';
@@ -67,12 +69,20 @@ export function PushDevicesCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
+  const [contactSet, setContactSet] = useState(true);
 
   useEffect(() => {
     let current = true;
     void pushState().then((next) => {
       if (current) setState(next);
     });
+    // Only a warning: when it cannot be read, nothing is said.
+    api.pushContactSet().then(
+      (set) => {
+        if (current) setContactSet(set);
+      },
+      () => undefined,
+    );
     api.listPushDevices().then(
       (list) => {
         if (current) setDevices(list);
@@ -120,7 +130,7 @@ export function PushDevicesCard() {
         await turnOffPush(api, device);
         setState('off');
       } else {
-        await api.removePushDevice(device.id);
+        await removeDevice(api, device.id);
       }
       setDevices((list) => (list ?? []).filter((one) => one.id !== device.id));
       setResult(`${device.label} was removed.`);
@@ -135,12 +145,22 @@ export function PushDevicesCard() {
             ? `The test reached ${answer.sent.toString()} and failed on ${answer.failed.toString()}.`
             : `The test was sent to ${answer.sent.toString()} ${answer.sent === 1 ? 'device' : 'devices'}.`),
       );
+      // The box removes a device the push service keeps refusing; the list shows what is left.
+      if (answer.failed > 0) {
+        // Only a refresh: when it fails, the old list stays and the test's answer is still told.
+        await api.listPushDevices().then(setDevices, () => undefined);
+      }
     });
 
   const words = state === null ? undefined : PUSH_STATE_WORDS[state];
   return (
     <>
       <SettingGroup title="This device">
+        {!contactSet && (
+          <Callout tone="warning">
+            iPhones, iPads and Macs get no push until an admin has an e-mail address.
+          </Callout>
+        )}
         <SettingRow label="Push on this device" labelFor="group">
           <div className={styles.body} style={{ padding: 0 }}>
             {state === null && <p className={styles.words}>Checking this browser…</p>}
@@ -255,6 +275,7 @@ const SERVER_RULE_LABEL: Readonly<Record<string, string>> = {
   camera_offline: 'Camera offline',
   camera_online: 'Camera back online',
   recorder_unreachable: kindLabel('recorder_unreachable'),
+  bullseye_offline: kindLabel('bullseye_offline'),
   storage_problem: kindLabel('storage_problem'),
 };
 
@@ -274,6 +295,7 @@ const RULE_TIP: Readonly<Record<NotificationTrigger, string>> = {
   camera_offline: 'A camera has sent nothing for longer than the offline time.',
   camera_online: 'A camera that was offline sends again.',
   recorder_unreachable: 'The part of Bullseye that records stops answering.',
+  bullseye_offline: 'Bullseye stopped, was updated, lost power or was stopped unexpectedly.',
   storage_problem: 'The disk is nearly full, cannot be written to, or footage is being lost.',
   'onvif_profile_t.motion': 'The camera says it sees movement. Many cameras say it all day.',
   'onvif_profile_t.tamper': 'The camera says it was covered, moved or blinded.',
@@ -427,7 +449,9 @@ export function NotificationMatrixCard({ scope }: { scope?: SettingsScope }) {
   const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Said only: the Save button shows the confirmation (design-system/patterns/feedback.md).
   const [done, setDone] = useState<string | null>(null);
+  const saving = useConfirmation();
 
   useEffect(() => {
     let current = true;
@@ -480,6 +504,7 @@ export function NotificationMatrixCard({ scope }: { scope?: SettingsScope }) {
       setRules(answer.rules);
       setCameras(answer.cameras);
       setDone('Saved.');
+      saving.confirm('Saved');
     } catch (failure) {
       setError(messageOf(failure));
     } finally {
@@ -490,7 +515,19 @@ export function NotificationMatrixCard({ scope }: { scope?: SettingsScope }) {
   return (
     <SettingGroup
       title="What to notify"
-      description="Choose how each kind of event reaches you: the bell is push, the envelope is e-mail."
+      info="Choose how each kind of event reaches you: the bell is push, the envelope is e-mail."
+      footer={
+        saved === null ? undefined : (
+          <Button
+            variant="primary"
+            disabled={busy || !dirty}
+            confirmed={dirty ? null : saving.confirmed}
+            onClick={() => void save()}
+          >
+            Save
+          </Button>
+        )
+      }
     >
       {saved === null && error === null && <p className={styles.empty}>Loading…</p>}
       {SECTIONS.map((section) => {
@@ -577,23 +614,16 @@ export function NotificationMatrixCard({ scope }: { scope?: SettingsScope }) {
               value={cameras}
               cameras={names}
               emptyOnlyNote="With no camera chosen, no camera sends you a notice."
+              info="Only cameras you may watch can send you notices, whatever is chosen here."
               onChange={(next) => {
                 setDone(null);
                 setCameras(next);
               }}
             />
           </div>
-          <SettingNote>
-            Only cameras you may watch can send you notices, whatever is chosen here.
-          </SettingNote>
-          <div className={styles.saveRow}>
-            <Button variant="primary" disabled={busy || !dirty} onClick={() => void save()}>
-              Save
-            </Button>
-          </div>
         </>
       )}
-      <Status>{done}</Status>
+      <Status className="sr-only">{done}</Status>
       <ErrorAlert>{error}</ErrorAlert>
     </SettingGroup>
   );
@@ -605,13 +635,12 @@ export function OfflineAfterCard({ scope }: { scope: SettingsScope }) {
   if (!isAdmin) return null;
   return (
     <SettingGroup title="Offline cameras">
-      <NumberSetting
+      <DurationSetting
         scope={scope}
         layer="global"
         path="events.offline_after"
         label="Camera counts as offline after"
         info="How long a camera sends nothing before it counts as offline, and the offline notice goes out."
-        unit="s"
         min={10}
         max={3600}
       />

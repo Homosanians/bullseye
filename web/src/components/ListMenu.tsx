@@ -7,6 +7,8 @@ import styles from './ListMenu.module.css';
 export interface ListMenuOption {
   value: string;
   label: string;
+  /** A short muted word before the label (a preset's slot), in tabular figures; not part of the name read out. */
+  lead?: string;
   /** Shown but not choosable (a reason, or a command that is off for now): aria-disabled, dimmed, a pick does nothing. */
   disabled?: boolean;
 }
@@ -163,6 +165,11 @@ export function ListMenu({
             if (option.disabled !== true) onChoose(option.value);
           }}
         >
+          {option.lead !== undefined && (
+            <span className={styles.optionLead} aria-hidden="true">
+              {option.lead}
+            </span>
+          )}
           <span className={styles.optionText}>{option.label}</span>
           {index === checked && <Icon icon={Check} size="sm" />}
         </li>

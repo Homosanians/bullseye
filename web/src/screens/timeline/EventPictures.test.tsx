@@ -243,17 +243,12 @@ test('a touch that moves is a pan and shows no preview', async () => {
   expect(screen.queryByTestId('event-preview')).toBeNull();
 });
 
-test('the strip opens from its chevron, is remembered, and hides what would overlap behind a plus badge', async () => {
+test("one camera's standing strip is always open and hides what would overlap behind a plus badge", async () => {
   // 20, 21 and 22 minutes ago are 10 px apart: one picture with +2. 40 minutes ago has its own.
-  const { onPlayAt, unmount } = scroller([
-    event('a', 22),
-    event('b', 21),
-    event('c', 20),
-    event('d', 40),
-  ]);
+  const { onPlayAt } = scroller([event('a', 22), event('b', 21), event('c', 20), event('d', 40)]);
   await screen.findAllByTestId('event-mark');
-  expect(screen.queryByTestId('event-strip')).toBeNull();
-  await userEvent.click(screen.getByRole('button', { name: 'Show event pictures' }));
+  // One camera's standing scale always has its pictures: no toggle.
+  expect(screen.queryByRole('button', { name: /event pictures/ })).toBeNull();
   const strip = screen.getByRole('group', { name: 'Event pictures' });
   const thumbs = within(strip).getAllByTestId('event-thumb');
   expect(thumbs).toHaveLength(2);
@@ -261,7 +256,10 @@ test('the strip opens from its chevron, is remembered, and hides what would over
   const connectors = within(strip).getAllByTestId('event-connector');
   expect(connectors).toHaveLength(2);
   expect(within(strip).queryByTestId('event-connector-icon')).toBeNull();
-  expect(strip.querySelectorAll('[data-shape]')).toHaveLength(0);
+  // No mark's shape in the strip, once its pictures have come (a loading skeleton has a shape).
+  await waitFor(() => {
+    expect(strip.querySelectorAll('[data-shape]')).toHaveLength(0);
+  });
   // Ten pixels a minute, 12 px of room: 40 minutes ago, level with its mark, a pixel of room
   // either side of the line.
   expect(connectors.map((one) => one.style.top)).toContain(`${String(40 * 10 + 12 - 1)}px`);
@@ -270,18 +268,49 @@ test('the strip opens from its chevron, is remembered, and hides what would over
   expect(slider.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   const crowded = within(strip).getByRole('button', { name: /and 2 more events here\. Play$/ });
   expect(crowded).toHaveTextContent('+2');
-  expect(screen.getByRole('button', { name: 'Hide event pictures' })).toHaveAttribute(
-    'aria-expanded',
-    'true',
-  );
   // A press plays the earliest of them, from its pre-roll.
   await waitFor(async () => {
     await userEvent.click(crowded);
     expect(onPlayAt).toHaveBeenLastCalledWith(NOW - 22 * MINUTE - 8000);
   });
-  unmount();
-  scroller([event('a', 22)]);
-  expect(await screen.findByTestId('event-strip')).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Hide event pictures' }));
-  expect(screen.queryByTestId('event-strip')).toBeNull();
+});
+
+test('the Detections tab lists the day of the camera newest first, and a press plays from the pre roll', async () => {
+  const { onPlayAt } = scroller([
+    event('a', 40),
+    event('b', 20, { kind: 'vehicle' }),
+    // The day before: outside the list.
+    event('c', 13 * 60),
+  ]);
+  await screen.findAllByTestId('event-mark');
+  await userEvent.click(screen.getByRole('tab', { name: 'Detections' }));
+  expect(screen.getByRole('tab', { name: 'Detections' })).toHaveAttribute('aria-selected', 'true');
+  const list = await screen.findByRole('list', { name: 'Detections' });
+  const rows = within(list).getAllByTestId('detection-row');
+  expect(rows).toHaveLength(2);
+  // Newest first, each its kind, its time and its source.
+  expect(rows[0]).toHaveAccessibleName(/^Vehicle at .+\. Play$/);
+  expect(rows[1]).toHaveAccessibleName(/^Person at .+\. Play$/);
+  // The scale is out of sight while the list is shown.
+  expect(screen.queryByRole('slider', { name: 'Time on the scale' })).toBeNull();
+  const second = rows[1];
+  if (!second) throw new Error('no row');
+  await userEvent.click(second);
+  expect(onPlayAt).toHaveBeenLastCalledWith(NOW - 40 * MINUTE - 8000);
+  await userEvent.click(screen.getByRole('tab', { name: 'Timeline' }));
+  expect(screen.getByRole('slider', { name: 'Time on the scale' })).toBeInTheDocument();
+});
+
+test('the Detections tab follows the event filter of the timeline', async () => {
+  scroller([event('a', 40), event('b', 20, { kind: 'vehicle' })]);
+  await screen.findAllByTestId('event-mark');
+  await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
+  const menu = screen.getByRole('dialog', { name: 'Event marks' });
+  await userEvent.click(within(menu).getByRole('checkbox', { name: 'Person' }));
+  await userEvent.keyboard('{Escape}');
+  await userEvent.click(screen.getByRole('tab', { name: 'Detections' }));
+  const list = await screen.findByRole('list', { name: 'Detections' });
+  const rows = within(list).getAllByTestId('detection-row');
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toHaveAccessibleName(/^Vehicle at /);
 });

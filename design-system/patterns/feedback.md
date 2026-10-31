@@ -1,0 +1,71 @@
+# Feedback: saving, toasts, loading, empty and error
+
+How the app answers an action. Quiet, where the eye already is, and gone when it has been seen.
+
+## Saving
+
+| Where the action is | Confirmation | Never |
+|---|---|---|
+| A settings layer (pages, a camera panel) | The sticky save bar ("N unsaved changes", Discard, Save; patterns/settings.md "Save model"). On success the bar goes and one toast says "Settings saved" (in Devices, with the camera's name as its row) | A line under the form |
+| A card with its own Save (mail server, notification rules) | The button: `Button confirmed` with `useConfirmation().confirm('Saved')` shows a check and "Saved" for `CONFIRMATION_MS`, then its label again | A "Saved." paragraph |
+| A one-shot action button (Sync now, Send test) | The same `confirmed` word on its button ("Synced"); a result that carries information ("A test e-mail was sent to your address.") stays as one quiet line beside the actions | |
+| A field saved on blur (case notes) | Nothing visible; a failure is said under the field and the typing stays | |
+
+- Every confirmation is also said: a `Status` (polite live region). When the button or the toast shows it, the `Status` gets `className="sr-only"`.
+- **An empty `Status` or `ErrorAlert` takes no room** (a card ended in 24 px of nothing). They stay mounted to be announced; `base.css` takes an empty `[role=status]` or `[role=alert]` out of the flow, so a column gives it no gap. Never reserve space for a message that is not there.
+- A failure is always visible, next to what failed, with what to do ("Try again"), and takes the focus only if the person must act.
+- A destructive action confirms first (`ConfirmAction` / `ConfirmDialog`), never after.
+
+## Toasts
+
+`ToastRegion` (always mounted) at the bottom right, over panels (`--z-toast`), above the bottom bar on a phone. A title in bold and rows; dismissed after 4 s for a plain confirmation, 8 s when it holds something to read or act on (a name, a link), held while pointed at or focused. For a result that happened away from where the person looks: a save bar's save, a camera added, a clip made. Never for an error that needs an action, never more than one at a time per screen.
+
+## Loading
+
+- **First load of a list, table, grid or picture:** a skeleton in the shape of the content. Rules, verbatim:
+
+### Skeleton (`.skeleton`, `Skeleton`, `SkeletonGroup`)
+
+"Can skeletons be done for it? Skeletons should be in the design system too." A skeleton stands where event data is on its way, in the shape of what will come, so the screen does not jump when it comes. Not measured from references (the reference shows no loading states).
+
+- **A bone** (`Skeleton`, in `web/src/components/Skeleton.tsx`) is a block in `--color-skeleton` with `--radius-control`. A lighter band in `--color-skeleton-sheen` sweeps across it from left to right every `--motion-skeleton`. The shapes:
+  - `line` stands for a line of text. It is as tall as 14 px type (`--font-size-md`), centred on its 20 px line, and as wide as it is given.
+  - `block` stands for a picture or a box, at the size it is given.
+  - `round` stands for a pill or a dot, with `--radius-round`.
+- **Neutral, never the accent.** A skeleton can't be taken for footage, a mark or a selection. The time scroller's coverage skeleton follows the same rule.
+- **Reduced motion:** under `prefers-reduced-motion` a bone is a still block in `--color-skeleton`, with no sweep.
+- **A group** (`SkeletonGroup`) holds the bones of one place: a table, a list, a grid of cards. It is `aria-busy`, its bones are hidden from screen readers, and a polite status says what is loading ("Loading events…", "Searching…"). The words a screen used to show while loading move into that status.
+- **Laid out as the content.** The bones sit in the rows, cards or lanes of what will come, at their sizes, and about a screen's worth of them (8 rows or cards):
+  - The Logs table and its phone cards.
+  - The Search results, as rows or as cards depending on the view.
+  - The Detections tab of one camera's time panel: rows of a picture and two lines, as its rows (`DetectionList`).
+  - A result's picture (`StillImage`): the whole 16:9 slot is a skeleton while its picture is on its way. A slot with no picture to show (no recording, busy, failed) shows the camera and the time instead.
+  - The timeline's marks: a lane `--size-mark-pill-width` wide (`--size-mark-pill` high on a scale on its side), in the marks' place, over the part of the view whose events have not come yet.
+  - Only the first load of a list is a skeleton. A new search keeps the last results dimmed and busy, and "Load more" says so on its button.
+- **Not after a failure.** A failed load shows its error and Try again, never a skeleton that waits for ever.
+
+### On screen first (Search › Events)
+
+
+
+- **Pictures.** Every result's picture is asked for, and none is cancelled by scrolling:
+  - first those whose picture shows on the screen, from the top of the screen down;
+  - then the rest, from the top of the list down, at most `STILLS_IN_FLIGHT` (3) at a time.
+  - Scrolling only changes a picture's turn.
+  - At most `STILLS_AHEAD` (100) pictures off the screen are fetched ahead of being looked at, so they never push what was just seen out of the 200 the browser keeps (`STILL_URLS_KEPT`).
+  - A request stops only when its result leaves the page, for example after a new search.
+- **Drawing.** A result far off the screen is not laid out or painted until it nears it (`content-visibility: auto`), and holds about a result's height meanwhile: 80 px for a row, 140 px for a card.
+  - A result under the pointer, with the focus or its menu, or just arrived is always drawn in full, so its grown picture or menu is never clipped.
+  - Pictures decode off the main thread (`decoding="async"`).
+
+## Busy
+
+An action in flight disables its button (no double submit) and keeps its label; a wait over a second shows the `.spinner` (`--motion-spin`) beside it. A whole-screen spinner is never used: skeletons or the last content dimmed.
+
+## Empty
+
+One short line in `text-tertiary-small` where the content would be, saying what is missing, and the action that fills it when there is one: "No users yet." / "No alerts today." / "No camera chosen". No illustration, no paragraph.
+
+## Error
+
+A `Callout tone="danger"` or the field's error under it: what happened in plain words, then what to do ("Try again", "Replace login"). Never a code alone, never red text without words.

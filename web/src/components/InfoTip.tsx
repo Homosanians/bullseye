@@ -1,13 +1,14 @@
-import { Info, type LucideIcon } from 'lucide-react';
 import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from 'react';
+  autoUpdate,
+  flip,
+  FloatingPortal,
+  offset,
+  shift,
+  size,
+  useFloating,
+} from '@floating-ui/react';
+import { Info, type LucideIcon } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { cx } from './cx';
 import { Icon } from './Icon';
 import styles from './InfoTip.module.css';
@@ -17,9 +18,9 @@ export interface InfoTipProps {
   about: string;
   /** One or more short paragraphs. Plain text: a tip holds no links or controls. */
   children: ReactNode;
-  /** Opens above the button (default) or below it, when the tip would leave the top of a panel. */
+  /** The side it prefers: above the button (default) or below it. It flips where there is no room. */
   placement?: 'top' | 'bottom';
-  /** `center` (default) over the button, or `start`: from the button's left edge, for a narrow column. */
+  /** `center` (default) over the button, or `start`: from the button's left edge. */
   align?: 'center' | 'start';
   className?: string;
   /**
@@ -28,23 +29,28 @@ export interface InfoTipProps {
    */
   badge?: { icon: LucideIcon; text: string; compact?: boolean };
   buttonLabel?: string;
-  /**
-   * The tip is placed against the screen, not its parent, so a table or a list that clips what
-   * overflows (or scrolls) cannot cut it off. A scroll or a resize closes it.
-   */
-  fixed?: boolean;
 }
 
 /** How long the tip stays after the pointer leaves, so it can cross to the tip (WCAG 1.4.13). */
 export const TIP_CLOSE_DELAY_MS = 200;
+
+/** The gap between the button and the tip: `--space-2`. */
+const TIP_GAP_PX = 8;
+/** The least room kept between the tip and the screen's edges: `--space-4`. */
+const TIP_EDGE_PX = 16;
 
 /**
  * The (i) after a label. A real button, so it is reached by Tab. The tip opens while the button
  * or the tip itself is hovered, while the button has the focus, and after a click or tap (which
  * toggles it: Safari does not focus a button on a click). It closes on Escape, on a second click,
  * on a press elsewhere, and a moment after the pointer and the focus have left. The tip is the
- * button's description (`aria-describedby`); it is in the page while closed (not displayed), so
- * the description is always there and a closed tip takes no room.
+ * button's description (`aria-describedby`).
+ *
+ * Closed, the tip stays beside the button, not displayed: the description is always there and a
+ * closed tip takes no room. Open, the same tip is drawn at the page's top level (a portal in
+ * `<body>`) and placed against the screen by Floating UI, so no panel that clips or scrolls can
+ * cut it and no narrow column can narrow it: it takes the preferred side, flips where there is no
+ * room, shifts to stay 16 px inside the screen, and follows a scroll or a resize.
  */
 export function InfoTip({
   about,
@@ -54,7 +60,6 @@ export function InfoTip({
   className,
   badge,
   buttonLabel,
-  fixed = false,
 }: InfoTipProps) {
   const tipId = useId();
   const wrap = useRef<HTMLSpanElement>(null);
@@ -66,43 +71,34 @@ export function InfoTip({
   // Whether a click had pinned the tip when the press began: a second click then closes it.
   const pinnedAtPress = useRef(false);
   const open = (hovered || focused || pinned) && !dismissed;
-  const button = useRef<HTMLButtonElement>(null);
-  const tip = useRef<HTMLSpanElement>(null);
-  const [spot, setSpot] = useState<{ style: CSSProperties; above: boolean } | undefined>(undefined);
-  // Closed, the place is let go: the next opening is measured afresh, not drawn first where it was.
-  if (!open && spot !== undefined) setSpot(undefined);
 
-  // Fixed: below the button (above it where there is no room), inside the screen.
-  useLayoutEffect(() => {
-    if (!fixed || !open || !button.current || !tip.current) return;
-    const anchor = button.current.getBoundingClientRect();
-    const box = tip.current.getBoundingClientRect();
-    const margin = 8;
-    const left = Math.max(margin, Math.min(anchor.left, window.innerWidth - box.width - margin));
-    const below = anchor.bottom + margin;
-    const above = below + box.height > window.innerHeight - margin;
-    const top = above ? Math.max(margin, anchor.top - margin - box.height) : below;
-    setSpot({
-      style: { position: 'fixed', top, left, bottom: 'auto', transform: 'none' },
-      above,
-    });
-  }, [fixed, open]);
+  // The button and the open tip, as state: Floating UI places the one against the other.
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const [box, setBox] = useState<HTMLSpanElement | null>(null);
 
-  useEffect(() => {
-    if (!fixed || !open) return;
-    const close = () => {
-      setPinned(false);
-      setHovered(false);
-      setFocused(false);
-      setDismissed(true);
-    };
-    window.addEventListener('scroll', close, true);
-    window.addEventListener('resize', close);
-    return () => {
-      window.removeEventListener('scroll', close, true);
-      window.removeEventListener('resize', close);
-    };
-  }, [fixed, open]);
+  const floating = useFloating({
+    open,
+    elements: { reference: anchor, floating: box },
+    placement: align === 'start' ? `${placement}-start` : placement,
+    strategy: 'fixed',
+    whileElementsMounted: autoUpdate,
+    middleware: [
+      offset(TIP_GAP_PX),
+      flip({ padding: TIP_EDGE_PX }),
+      shift({ padding: TIP_EDGE_PX }),
+      // Never taller than the room on its side: a long tip scrolls inside.
+      size({
+        padding: TIP_EDGE_PX,
+        apply({ availableHeight, elements }) {
+          elements.floating.style.setProperty(
+            '--tip-room',
+            `${String(Math.max(0, Math.floor(availableHeight)))}px`,
+          );
+        },
+      }),
+    ],
+  });
+  const side = floating.placement.startsWith('bottom') ? 'bottom' : 'top';
 
   useEffect(
     () => () => {
@@ -111,23 +107,28 @@ export function InfoTip({
     [],
   );
 
-  // A press elsewhere lets go of a tip opened by a click.
+  // A press elsewhere lets go of a tip opened by a click. The open tip is in a portal, outside
+  // the wrap, so a press on it is checked apart.
   useEffect(() => {
     if (!pinned) return;
     function onPointerDown(event: PointerEvent) {
-      if (!wrap.current?.contains(event.target as Node)) setPinned(false);
+      const target = event.target as Node;
+      if (!wrap.current?.contains(target) && !box?.contains(target)) {
+        setPinned(false);
+      }
     }
     document.addEventListener('pointerdown', onPointerDown);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown);
     };
-  }, [pinned]);
+  }, [pinned, box]);
 
   return (
-    // Pointer events only open and close the tip; the button inside is the control.
+    // Pointer events only open and close the tip; the button inside is the control. React passes
+    // them through the portal, so the open tip counts as inside the wrap.
     <span
       ref={wrap}
-      className={cx(styles.wrap, align === 'start' && styles.wrapStart, className)}
+      className={cx(styles.wrap, className)}
       onPointerEnter={(event) => {
         // A touch has no hover: a tap toggles the tip instead.
         if (event.pointerType === 'touch') return;
@@ -144,7 +145,7 @@ export function InfoTip({
       }}
     >
       <button
-        ref={button}
+        ref={setAnchor}
         type="button"
         className={cx(styles.button, badge && styles.badge, badge?.compact && styles.badgeCompact)}
         aria-label={buttonLabel ?? `More about ${about}`}
@@ -185,22 +186,31 @@ export function InfoTip({
         <Icon icon={badge?.icon ?? Info} size="sm" />
         {badge && !badge.compact && <span>{badge.text}</span>}
       </button>
-      <span
-        ref={tip}
-        style={fixed && open ? spot?.style : undefined}
-        // Flipped above the button: the hover bridge is on the tip's lower side.
-        data-above={fixed && open && spot?.above ? '' : undefined}
-        id={tipId}
-        role="tooltip"
-        className={cx(
-          styles.tip,
-          placement === 'bottom' && styles.bottom,
-          align === 'start' && styles.start,
-        )}
-        data-open={open ? '' : undefined}
-      >
-        {children}
-      </span>
+      {open ? (
+        // Made only while open: a portal made before a modal opens would be made inert by it.
+        <FloatingPortal>
+          {/* The placed box holds the hover bridge, which the tip's own scroll would clip. */}
+          <span
+            ref={setBox}
+            className={styles.float}
+            style={{
+              ...floating.floatingStyles,
+              // Not shown until placed, so it never flashes at the screen's corner.
+              visibility: floating.isPositioned ? undefined : 'hidden',
+            }}
+            // The side it took, for the hover bridge over the gap to the button.
+            data-side={side}
+          >
+            <span id={tipId} role="tooltip" className={styles.tip} data-open="">
+              {children}
+            </span>
+          </span>
+        </FloatingPortal>
+      ) : (
+        <span id={tipId} role="tooltip" className={styles.tip}>
+          {children}
+        </span>
+      )}
     </span>
   );
 }

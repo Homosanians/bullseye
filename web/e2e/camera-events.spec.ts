@@ -202,7 +202,7 @@ test('plain motion is off in the matrix until it is turned on, under Camera alar
   await again.click();
   await expect(again).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Save' }).first().click();
-  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Saved' })).toBeVisible();
 });
 
 test('the camera panel says how events reach the box', async ({ page }) => {

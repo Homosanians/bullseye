@@ -13,6 +13,7 @@ import { createMockPhase1b } from './mockPhase1b';
 import { createMockPhase1j } from './mockPhase1j';
 import { createMockPhase1c } from './mockPhase1c';
 import { createMockPhase1d } from './mockPhase1d';
+import { createMockPhase1e, segmentAudioOf } from './mockPhase1e';
 import { createMockPtz, type MockHolder, type PtzOutcome } from './mockPtz';
 import { allocateBudgets } from './retentionShare';
 import { createMockSettings, type MockSettingsAnswer } from './mockSettings';
@@ -43,6 +44,7 @@ import {
   type CountedType,
   type ApiRoutes,
   type CameraCertificate,
+  type DeletedCamera,
   type Device,
   type DeviceStream,
   type DiscoveredCamera,
@@ -567,6 +569,8 @@ export interface MockOptions {
   cameras?: number;
   /** `live` makes the box sign in as `ben`, a live-only user who sees one camera, to try that experience. */
   as?: 'live';
+  /** How many events the demo holds over its 30 days (1200 unless asked), to try a busy box. */
+  events?: number;
   /**
    * Built-in time settings that differ from the server's, for the demo and the browser tests: the
    * box then shows times the way the browser does until the Time page changes them.
@@ -639,6 +643,7 @@ export function createMockControlPlane(
     },
     recordsGlobally: (source, kind) =>
       settingsStore.globalValue(`events.record.${source}.${kind}`) !== false,
+    ...(options.events !== undefined ? { extraEvents: options.events } : {}),
     cameraIds: () =>
       devices.filter((device) => device.kind === 'camera').map((device) => device.id),
     countsEvent: (cameraId, source, kind) => {
@@ -679,6 +684,7 @@ export function createMockControlPlane(
     now,
     maySeeEvent: (event) => phase1b.maySeeEvent(event),
     mayPlayBack: (cameraId) => phase1b.mayPlayBack(cameraId),
+    ...(options.events !== undefined ? { eventCount: options.events } : {}),
   });
 
   /** The Phase 1d routes: zones, the review feed and intelligence. Their visibility is the 1b mock's own. */
@@ -692,6 +698,14 @@ export function createMockControlPlane(
     mayManageSystem: () => phase1b.mayManageSystem(),
     userId: () => phase1b.userId(),
     hasCamera: (cameraId) => findDevice(cameraId) !== undefined,
+  });
+
+  /** The Phase 1e routes: what a camera's streams carry as audio, and the audio encoder. */
+  const phase1e = createMockPhase1e({
+    now,
+    hasCamera: (cameraId) => findDevice(cameraId) !== undefined,
+    mayWatch: (cameraId) => phase1b.mayWatch(cameraId),
+    mayEditDevice: (cameraId) => phase1b.mayEditDevice(cameraId),
   });
 
   /** When each device just adopted was added: it stays connecting for CONNECTING_MS. */
@@ -810,6 +824,24 @@ export function createMockControlPlane(
     return typeof bytes === 'number' ? bytes : (FILESYSTEM_BYTES * share) / 100;
   };
   const limitBytes = () => Math.min(FILESYSTEM_BYTES, configuredLimit());
+
+  // A camera deleted a week ago whose footage has not aged out yet: it records nothing and is named
+  // as it was, so the storage bar says "Bakery (deleted)".
+  const DELETED_CAMERA: DeletedCamera = {
+    cameraId: 'bakery',
+    name: 'Bakery',
+    deletedAt: new Date(now - 7 * 24 * HOUR_MS).toISOString(),
+  };
+  const DELETED_FOOTAGE: StreamEstimate[] = (['main', 'sub'] as const).map((role) => ({
+    cameraId: DELETED_CAMERA.cameraId,
+    stream: role,
+    budgetBytes: 0,
+    usedBytes: role === 'main' ? 4.6e11 : 9e10,
+    bytesPerDay: null,
+    estimatedDays: null,
+    oldest: new Date(now - 12 * 24 * HOUR_MS).toISOString(),
+    settled: true,
+  }));
 
   /**
    * The automatic retention's figures for each stream, as the recorder works them
@@ -991,6 +1023,7 @@ export function createMockControlPlane(
     ...phase1j.handlers,
     ...phase1c.handlers,
     ...phase1d.handlers,
+    ...phase1e.handlers,
 
     'GET session': () => ok(200, session()),
 
@@ -1192,6 +1225,7 @@ export function createMockControlPlane(
             durationMs: Math.min(SEGMENT_MS, end - at),
             sizeBytes: role === 'main' ? 45_000_000 : 3_750_000,
             open,
+            audio: segmentAudioOf(id, at),
           });
         }
       }
@@ -1619,6 +1653,13 @@ export function createMockControlPlane(
           if (path === 'ptz.invert_tilt') axes.invertTilt = false;
         }
         if (Object.keys(axes).length > 0) ptz.setAxes(id, axes);
+        // The click-to-move shares the camera's calibration measures (unset: the built-in ones).
+        for (const axis of ['pan', 'tilt'] as const) {
+          const path = `ptz.view_${axis}_share`;
+          const share = request.values?.[path];
+          if (typeof share === 'number') ptz.setShares(id, { [axis]: share });
+          if (request.inherit?.includes(path) === true) ptz.setShares(id, { [axis]: null });
+        }
       }
       return settingsAnswer(result);
     },
@@ -1629,7 +1670,7 @@ export function createMockControlPlane(
       const role = roleOf(query);
       const stream = device.streams.find((candidate) => candidate.role === role);
       return stream
-        ? ok(200, mockStreamStats(stream, Date.now()))
+        ? ok(200, mockStreamStats(stream, Date.now(), phase1e.streamAudio(id, stream.role)))
         : notFound('The stream was not found');
     },
 
@@ -1675,7 +1716,7 @@ export function createMockControlPlane(
       findDevice(id) ? ptzAnswer(ptz.presets(id)) : deviceMissing(),
 
     'POST devices/{id}/ptz/presets': (request, id) =>
-      findDevice(id) ? ptzAnswer(ptz.save(id, request.name)) : deviceMissing(),
+      findDevice(id) ? ptzAnswer(ptz.save(id, request.name, request.slot)) : deviceMissing(),
 
     'PATCH devices/{id}/ptz/presets/{key}': (request, id, query) =>
       findDevice(id)
@@ -1685,6 +1726,11 @@ export function createMockControlPlane(
     'DELETE devices/{id}/ptz/presets/{key}': (_request, id, query) =>
       findDevice(id)
         ? ptzAnswer(ptz.remove(id, query.get('key') ?? '', query.get('force') === 'true'))
+        : deviceMissing(),
+
+    'POST devices/{id}/ptz/presets/{key}/rewrite': (_request, id, query) =>
+      findDevice(id)
+        ? ptzAnswer(ptz.rewrite(id, query.get('key') ?? '', query.get('force') === 'true'))
         : deviceMissing(),
 
     'POST devices/{id}/ptz/presets/{key}/go': (_request, id, query) =>
@@ -1698,6 +1744,30 @@ export function createMockControlPlane(
 
     'POST devices/{id}/ptz/self-test': (request, id) =>
       findDevice(id) ? ptzAnswer(ptz.selfTest(id, request.consent)) : deviceMissing(),
+
+    'POST devices/{id}/ptz/calibration/start': (_request, id) =>
+      findDevice(id) ? ptzAnswer(ptz.calibrationStart(id)) : deviceMissing(),
+
+    'POST devices/{id}/ptz/calibration/step': (request, id) =>
+      findDevice(id) ? ptzAnswer(ptz.calibrationStep(id, request)) : deviceMissing(),
+
+    'POST devices/{id}/ptz/calibration/point': (request, id) => {
+      if (!findDevice(id)) return deviceMissing();
+      const outcome = ptz.calibrationPoint(id, request);
+      // The box stores what it measured in the camera's own setting, which Settings then shows.
+      if (outcome.kind === 'ok') {
+        settingsStore.updateCamera(id, {
+          values: { [`ptz.view_${outcome.body.axis}_share`]: outcome.body.share },
+        });
+      }
+      return ptzAnswer(outcome);
+    },
+
+    'POST devices/{id}/ptz/calibration/end': (_request, id) => {
+      if (!findDevice(id)) return deviceMissing();
+      const outcome = ptz.calibrationEnd(id);
+      return outcome.kind === 'ok' ? noContent : ptzAnswer(outcome);
+    },
 
     'GET health': () =>
       ok(200, {
@@ -1717,7 +1787,11 @@ export function createMockControlPlane(
           limitedByFreeSpace: configuredLimit() > FILESYSTEM_BYTES,
           strategy: settingsStore.globalValue('retention.strategy') === 'days' ? 'days' : 'space',
           streams:
-            settingsStore.globalValue('retention.strategy') === 'days' ? [] : streamEstimates(),
+            settingsStore.globalValue('retention.strategy') === 'days'
+              ? []
+              : [...streamEstimates(), ...DELETED_FOOTAGE],
+          deletedCameras:
+            settingsStore.globalValue('retention.strategy') === 'days' ? [] : [DELETED_CAMERA],
         },
       }),
   };

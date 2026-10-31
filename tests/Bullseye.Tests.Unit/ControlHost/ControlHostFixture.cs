@@ -236,6 +236,10 @@ internal sealed class ControlHostFixture : IAsyncDisposable
         builder.Services.RemoveAll<IMediaCore>();
         builder.Services.AddSingleton<IMediaCore>(new FakeMediaCore());
 
+        // Nor an AI host (1d Task 12b): one in memory, which a test may set a status on or swap.
+        builder.Services.RemoveAll<Bullseye.Control.Host.Analysis.IAiHost>();
+        builder.Services.AddSingleton<Bullseye.Control.Host.Analysis.IAiHost>(new FakeAiHost());
+
         // The wizard reaches no network in a test: discovery finds nothing and every camera is
         // unreachable, unless the test registers its own simulated cameras (Task 26).
         builder.Services.RemoveAll<CameraDiscovery>();

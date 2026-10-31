@@ -70,10 +70,10 @@ function OwnNote({ count }: { count: number }) {
   );
 }
 
-/** The (i) after a label, as the settings rows have it: placed against the screen, so the panel's scroll cannot cut it. */
+/** The (i) after a label, as the settings rows have it. */
 function Info({ about, text }: { about: string; text: string }) {
   return (
-    <InfoTip about={about} fixed>
+    <InfoTip about={about} placement="bottom">
       {text}
     </InfoTip>
   );
@@ -98,6 +98,7 @@ function KeepSubOpenRow() {
   return (
     <>
       <Switch
+        labelPlacement="start"
         label={KEEP_SUB_OPEN_LABEL}
         checked={keep}
         describedBy={noteId}
@@ -119,9 +120,10 @@ function KeepSubOpenRow() {
 function PhoneRows() {
   const [prefs, setPrefs] = useLivePrefs();
   return (
-    // Two switches of one topic (this phone's layout): one group, --space-row apart.
-    <Group>
+    // Two switches of this phone's layout: they join the section's group of switches.
+    <>
       <Switch
+        labelPlacement="start"
         label="Timeline in multi-view"
         checked={prefs.gridTimeline}
         onChange={(checked) => {
@@ -129,15 +131,19 @@ function PhoneRows() {
         }}
       />
       <Switch
+        labelPlacement="start"
         label="Other cameras strip"
         checked={prefs.otherStrip}
         onChange={(checked) => {
           setPrefs({ otherStrip: checked });
         }}
       />
-    </Group>
+    </>
   );
 }
+
+/** The popover's width: the same as a toast's, so the longest switch line fits on one line. */
+const OPTIONS_WIDTH_PX = 360;
 
 const COARSE_QUERY = '(pointer: coarse)';
 const viewportWidth = () => window.innerWidth;
@@ -306,6 +312,7 @@ function TimelineEventsRow({ cameras }: { cameras: readonly CameraFilterCamera[]
       />
       {prefs.events === 'alerts' && cameras.length > 1 && (
         <CameraFilterGroup
+          plain
           cameras={cameras}
           chosen={shown.length === all.length ? [] : shown}
           none={shown.length === 0 && all.length > 0}
@@ -398,9 +405,12 @@ function Body({
       <Section title="This browser">
         <ColumnsRow {...columns} />
         {thumbs && <ThumbsRow />}
-        {phoneUpright && <PhoneRows />}
         {timelineCameras && <TimelineEventsRow cameras={timelineCameras} />}
-        <KeepSubOpenRow />
+        {/* The switches last, as one group: --space-row apart. */}
+        <Group>
+          {phoneUpright && <PhoneRows />}
+          <KeepSubOpenRow />
+        </Group>
       </Section>
       <Section title="For everyone">
         <ForEveryone settings={settings} readOnly={readOnly} onChange={onChange} failed={failed} />
@@ -426,59 +436,6 @@ function ForEveryone({
 }: Pick<BodyProps, 'settings' | 'readOnly' | 'onChange' | 'failed'>) {
   return (
     <>
-      <Row label="Labels">
-        <SegmentedControl
-          label="Labels"
-          variant="track"
-          fill
-          options={LABEL_CHOICES.map((choice) => ({ ...choice, disabled: readOnly }))}
-          value={settings.labels}
-          onChange={(next) => {
-            onChange('liveview.labels', next);
-          }}
-        />
-      </Row>
-      <Group>
-        <Switch
-          label="Dim the picture while catching up"
-          checked={settings.dim}
-          disabled={readOnly}
-          onChange={(next) => {
-            onChange('liveview.dim_when_catching_up', next);
-          }}
-          after={<Info about="Dim the picture while catching up" text={DIM_INFO} />}
-        />
-        <Switch
-          label="Thumbnails follow the playback time"
-          checked={settings.follow}
-          disabled={readOnly}
-          onChange={(next) => {
-            onChange('liveview.thumbnails_follow_playback', next);
-          }}
-          after={<Info about="Thumbnails follow the playback time" text={FOLLOW_INFO} />}
-        />
-      </Group>
-      <Row label="Picture" info={FIT_INFO}>
-        <SegmentedControl
-          label="Picture"
-          variant="track"
-          fill
-          options={FIT_CHOICES.map((choice) => ({ ...choice, disabled: readOnly }))}
-          value={settings.fit}
-          onChange={(next) => {
-            onChange('liveview.fit', next);
-          }}
-        />
-        <OwnNote count={settings.overrides.fit} />
-      </Row>
-      <Switch
-        label="Seamless tiles"
-        checked={settings.seamless}
-        disabled={readOnly}
-        onChange={(next) => {
-          onChange('liveview.seamless_tiles', next);
-        }}
-      />
       <Row label="Live quality">
         <SegmentedControl
           label="Live quality"
@@ -492,6 +449,63 @@ function ForEveryone({
         />
         <OwnNote count={settings.overrides.quality} />
       </Row>
+      <Row label="Labels">
+        <SegmentedControl
+          label="Labels"
+          variant="track"
+          fill
+          options={LABEL_CHOICES.map((choice) => ({ ...choice, disabled: readOnly }))}
+          value={settings.labels}
+          onChange={(next) => {
+            onChange('liveview.labels', next);
+          }}
+        />
+      </Row>
+      <Row label="Picture" info={FIT_INFO}>
+        <SegmentedControl
+          label="Picture"
+          variant="track"
+          fill
+          options={FIT_CHOICES.map((choice) => ({ ...choice, disabled: readOnly }))}
+          value={settings.fit}
+          onChange={(next) => {
+            onChange('liveview.fit', next);
+          }}
+        />
+        <OwnNote count={settings.overrides.fit} />
+      </Row>
+      {/* The switches last, as one group: --space-row apart. */}
+      <Group>
+        <Switch
+          labelPlacement="start"
+          label="Seamless tiles"
+          checked={settings.seamless}
+          disabled={readOnly}
+          onChange={(next) => {
+            onChange('liveview.seamless_tiles', next);
+          }}
+        />
+        <Switch
+          labelPlacement="start"
+          label="Dim the picture while catching up"
+          checked={settings.dim}
+          disabled={readOnly}
+          onChange={(next) => {
+            onChange('liveview.dim_when_catching_up', next);
+          }}
+          after={<Info about="Dim the picture while catching up" text={DIM_INFO} />}
+        />
+        <Switch
+          labelPlacement="start"
+          label="Thumbnails follow the playback time"
+          checked={settings.follow}
+          disabled={readOnly}
+          onChange={(next) => {
+            onChange('liveview.thumbnails_follow_playback', next);
+          }}
+          after={<Info about="Thumbnails follow the playback time" text={FOLLOW_INFO} />}
+        />
+      </Group>
       {readOnly && (
         <p className={styles.optionsNote} role="status">
           {READ_ONLY_NOTE}
@@ -537,7 +551,8 @@ function Popover({
       window.removeEventListener('resize', place);
     };
   }, [measure]);
-  const width = Math.min(320, view.width - 16);
+  // Wide enough that every switch's words, its (i) and the switch keep to one line.
+  const width = Math.min(OPTIONS_WIDTH_PX, view.width - 16);
   const left = rect ? Math.max(8, Math.min(rect.left, view.width - width - 8)) : 8;
   // Under the button, but never lower than leaves room for a scrolling panel of 160 px. A button
   // in the lower half (the other cameras on the bottom) opens it upwards, over the button.

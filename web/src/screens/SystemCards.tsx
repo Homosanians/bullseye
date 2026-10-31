@@ -12,6 +12,7 @@ import type { Device, Health } from '../api/types';
 import { Badge } from '../components/Badge';
 import { BottomSheet } from '../components/BottomSheet';
 import { Icon } from '../components/Icon';
+import { InfoTip } from '../components/InfoTip';
 import {
   cameraStates,
   formatAge,
@@ -22,7 +23,7 @@ import {
   stateHrefs,
   storageLine,
 } from './dashboardFacts';
-import { RESOLUTION_LABEL } from './devices/deviceFilters';
+import { resolutionLabel } from './devices/deviceFilters';
 import { STATUS_LABEL } from './format';
 import { coverageFailed, coverageServed } from './coverageServed';
 import styles from './screens.module.css';
@@ -286,9 +287,12 @@ export function SystemCards({
       </section>
       {devices.length > 0 && (
         <section className={styles.systemCard} aria-labelledby={`${columnId}-cameras`}>
-          <h2 id={`${columnId}-cameras`} className={styles.cardTitle}>
-            Cameras ({devices.length})
-          </h2>
+          <div className={styles.cardTitleLine}>
+            <h2 id={`${columnId}-cameras`} className={styles.cardTitle}>
+              Cameras ({devices.length})
+            </h2>
+            <InfoTip about="Cameras">With alerts also counts cameras listed above.</InfoTip>
+          </div>
           <ul className={styles.cardStates}>
             {[
               ...STATE_ORDER.filter((state) => ALWAYS_LISTED.has(state) || states[state] > 0),
@@ -307,7 +311,6 @@ export function SystemCards({
               </li>
             ))}
           </ul>
-          <p className={styles.cardNote}>With alerts also counts cameras listed above.</p>
           {!noResolutionKnown(devices) && (
             <>
               <h3 id={`${columnId}-resolution`} className={styles.cardSubtitle}>
@@ -315,7 +318,7 @@ export function SystemCards({
               </h3>
               <ul className={styles.cardChips} aria-labelledby={`${columnId}-resolution`}>
                 {resolutions.classes.map(({ name, count }) => (
-                  <li key={name} className={styles.cardChip} data-empty={count === 0 || undefined}>
+                  <li key={name} className={styles.cardChip}>
                     <span className={styles.cardChipName}>{name}</span>
                     <span aria-hidden="true">×{count}</span>
                     <span className="sr-only">: {count}</span>
@@ -323,7 +326,7 @@ export function SystemCards({
                 ))}
                 {resolutions.unknown > 0 && (
                   <li className={styles.cardChip}>
-                    <span className={styles.cardChipName}>{RESOLUTION_LABEL.unknown}</span>
+                    <span className={styles.cardChipName}>{resolutionLabel('unknown')}</span>
                     <span aria-hidden="true">×{resolutions.unknown}</span>
                     <span className="sr-only">: {resolutions.unknown}</span>
                   </li>

@@ -125,6 +125,12 @@ public sealed class PtzOptions
     /// <summary>The longest a script (a centering, a preset, home) holds the camera's loop. A script that is still there after that is cancelled and the loop goes on without it.</summary>
     public TimeSpan ScriptLimit { get; init; } = TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// How long a PTZ view calibration holds the camera without a command (its start, step and click take the lease for this long): long enough for a person to
+    /// find the old middle of the picture after a step, far longer than a manual lease. When it runs out the calibration stops and an end still puts the camera back.
+    /// </summary>
+    public TimeSpan CalibrationLease { get; init; } = TimeSpan.FromMinutes(2);
+
     /// <summary>The most a camera's actor is given, at the end, to send its last stop (and the one more that a move given up on calls for). Wall-clock.</summary>
     public TimeSpan DisposeBound { get; init; } = TimeSpan.FromSeconds(5);
 
@@ -161,8 +167,8 @@ public sealed class PtzOptions
     /// <summary>How long the self-test's nudge runs.</summary>
     public TimeSpan Nudge { get; init; } = TimeSpan.FromMilliseconds(600);
 
-    /// <summary>The most the self-test takes. It usually takes under ten seconds.</summary>
-    public TimeSpan SelfTestBudget { get; init; } = TimeSpan.FromSeconds(30);
+    /// <summary>The most the self-test takes. It usually takes under ten seconds; a slow camera (a tested camera ran past 30) takes longer.</summary>
+    public TimeSpan SelfTestBudget { get; init; } = TimeSpan.FromSeconds(60);
 
     /// <summary>Waits for the camera. Wall-clock by default.</summary>
     public Func<TimeSpan, CancellationToken, Task> Pause { get; init; } = (span, token) => Task.Delay(span, TimeProvider.System, token);

@@ -16,55 +16,89 @@ import {
   type AlertType,
 } from './alertTypes';
 
-export interface PhoneAlertsProps {
-  /**
-   * The Alerts of the grid's cameras (`useGridEventMarks`), read once by the page over today and
-   * whatever the docked timeline shows: the same reading draws the timeline's marks.
-   */
-  marks: EventMarks;
-  /** The box zone's midnight today: the Alerts counted and shown begin at it. */
-  todayFromMs: number;
-  nameOf: (cameraId: string) => string;
-  clock: ZoneClock;
-  /** A picture tapped: that camera at the event, as the grid timeline's "Play from here" does. */
-  onOpen: (cameraId: string, atMs: number) => void;
-}
-
 /** How often today's span moves on: its end is now, its start the box's midnight. */
 export const TODAY_TICK_MS = 60_000;
 
+/** Today's Alerts of the grid, their types and the type chosen to filter them. */
+export interface TodayAlerts {
+  alerts: readonly BoxEventModel[];
+  types: readonly AlertType[];
+  /** The search stopped at its cap: each count is at least its number. */
+  partial: boolean;
+  /** The chosen type's key, or null for every type. */
+  filter: string | null;
+  /** Chooses a type, or every type again when it is the chosen one. */
+  toggle: (key: string) => void;
+  failed: boolean;
+}
+
 /**
- * The top of the Live grid on a phone held upright: one chip per Alert type
- * with today's count, then today's Alerts as pictures in a row that scrolls sideways, newest
- * first, each with its time. A chip filters the row to its type; a picture opens its camera at
- * the event. The Alerts are the grid timeline's (`useGridEventMarks`, the types each camera
- * counts) and the pictures come through the app's one still loader.
+ * Today's Alerts of the grid's cameras (`useGridEventMarks`, read once by the page) and the type
+ * filter, held by the page: the chips are in the header's "⋯" and the strip is in the page.
  */
-export function PhoneAlerts({ marks, todayFromMs, nameOf, clock, onOpen }: PhoneAlertsProps) {
+export function useTodayAlerts(marks: EventMarks, todayFromMs: number): TodayAlerts {
   const alerts = useMemo(() => alertsSince(marks.events, todayFromMs), [marks.events, todayFromMs]);
   const types = useMemo(() => alertTypesOf(alerts), [alerts]);
   const partial = countsArePartial(marks.events, marks.tooMany, todayFromMs);
   const [chosen, setChosen] = useState<string | null>(null);
   // A type that is gone (another day) no longer filters.
   const filter = chosen !== null && types.some((type) => type.key === chosen) ? chosen : null;
+  return {
+    alerts,
+    types,
+    partial,
+    filter,
+    toggle: (key) => {
+      setChosen(filter === key ? null : key);
+    },
+    failed: marks.failed,
+  };
+}
+
+/**
+ * One chip per Alert type with today's count, the most first. On a phone held upright they are at
+ * the top of the header's "⋯"; a chip
+ * filters the strip of Alerts to its type.
+ */
+export function AlertTypeChips({ today }: { today: TodayAlerts }) {
+  return (
+    <div className={screens.alertChips} role="group" aria-label="Alert types">
+      {today.types.map((type) => (
+        <AlertChip
+          key={type.key}
+          type={type}
+          more={today.partial}
+          pressed={today.filter === type.key}
+          onPress={() => {
+            today.toggle(type.key);
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+export interface PhoneAlertsProps {
+  today: TodayAlerts;
+  nameOf: (cameraId: string) => string;
+  clock: ZoneClock;
+  /** A picture tapped: that camera at the event, as the grid timeline's "Play from here" does. */
+  onOpen: (cameraId: string, atMs: number) => void;
+}
+
+/**
+ * The top of the Live grid on a phone held upright: today's Alerts as pictures
+ * in a row that scrolls sideways, newest first, each with its time, filtered to the type chosen in
+ * the header's "⋯". A picture opens its camera at the event. The pictures come through the app's
+ * one still loader. The strip keeps its height from the first paint: the cameras under it never
+ * move.
+ */
+export function PhoneAlerts({ today, nameOf, clock, onOpen }: PhoneAlertsProps) {
+  const { alerts, filter } = today;
   const shown = filter === null ? alerts : alerts.filter((event) => alertTypeKey(event) === filter);
 
   return (
     <section className={screens.phoneAlerts} aria-label="Alerts today">
-      {/* Both rows keep their height from the first paint: the cameras under them never move. */}
-      <div className={screens.alertChips} role="group" aria-label="Alert types">
-        {types.map((type) => (
-          <AlertChip
-            key={type.key}
-            type={type}
-            more={partial}
-            pressed={filter === type.key}
-            onPress={() => {
-              setChosen(filter === type.key ? null : type.key);
-            }}
-          />
-        ))}
-      </div>
       {shown.length > 0 ? (
         <ul className={screens.alertStrip} aria-label="Recent alerts">
           {shown.map((event) => (
@@ -79,7 +113,7 @@ export function PhoneAlerts({ marks, todayFromMs, nameOf, clock, onOpen }: Phone
         </ul>
       ) : (
         <p className={screens.alertsEmpty}>
-          {marks.failed ? 'The alerts could not be loaded.' : 'No alerts today.'}
+          {today.failed ? 'The alerts could not be loaded.' : 'No alerts today.'}
         </p>
       )}
     </section>

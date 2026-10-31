@@ -1,0 +1,109 @@
+using Bullseye.Ai.Domain.Decode;
+using Bullseye.Ai.Domain.Detection;
+using Bullseye.Ai.Testing;
+using Bullseye.Tests.Unit.Ai;
+
+namespace Bullseye.Tests.Unit.AiHost;
+
+/// <summary>
+/// A factory over two families, each a <c>colorblob</c> detector under another name: <c>blob-a</c> (version 1) of family
+/// <c>fam-a</c> and <c>blob-b</c> (version 2) of family <c>fam-b</c>. It records every load and every disposal, and which family built
+/// each detector.
+/// </summary>
+internal sealed class FakeDetectorFactory : IDetectorFactory
+{
+    private readonly Lock _gate = new();
+
+    public FakeDetectorFactory(params string[] refused)
+    {
+        Refused = [.. refused];
+    }
+
+    public static ModelEntry EntryA { get; } = DetectorFactoryTests.ColorBlobEntry with { Name = "blob-a", Version = "1", Family = "fam-a", InputWidth = 512, InputHeight = 288 };
+
+    public static ModelEntry EntryB { get; } = DetectorFactoryTests.ColorBlobEntry with { Name = "blob-b", Version = "2", Family = "fam-b", InputWidth = 384, InputHeight = 384 };
+
+    /// <summary>Names that are known but fail to load, as a model no device can run.</summary>
+    public HashSet<string> Refused { get; }
+
+    /// <summary>Names whose load throws something no load should (a bug in a family), not a refusal.</summary>
+    public HashSet<string> Throws { get; } = [];
+
+    public List<string> Loads { get; } = [];
+
+    public string? DefaultModel => EntryA.Name;
+
+    public List<FakeDetector> Built { get; } = [];
+
+    public IReadOnlyList<string> RefusedDevices => [];
+
+    public IReadOnlyList<ModelEntry> Known => [EntryA, EntryB];
+
+    public IDetector Load(string modelName, CancellationToken cancellation)
+    {
+        lock (_gate)
+        {
+            Loads.Add(modelName);
+            ModelEntry entry = Known.FirstOrDefault(e => e.Name == modelName) ?? throw new DetectorLoadException($"No model entry is named {modelName}.");
+            if (Throws.Contains(modelName))
+            {
+                throw new InvalidOperationException($"The family broke loading {modelName}.");
+            }
+
+            if (Refused.Contains(modelName))
+            {
+                throw new DetectorLoadException($"No device could load {modelName}.");
+            }
+
+            var detector = new FakeDetector(entry);
+            Built.Add(detector);
+            return detector;
+        }
+    }
+
+    public int Live
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return Built.Count(d => !d.Disposed);
+            }
+        }
+    }
+}
+
+/// <summary>The colorblob detector under a registry entry's name and family, counting its calls.</summary>
+internal sealed class FakeDetector(ModelEntry entry) : IDetector
+{
+    private readonly ColorBlobDetector _inner = new(entry with { Family = ColorBlobFamily.FamilyName });
+    private int _calls;
+
+    public string Model => entry.Name;
+
+    public string ModelVersion => entry.Version;
+
+    public string Family => entry.Family;
+
+    public string Device => "fake";
+
+    public int InputWidth => entry.InputWidth;
+
+    public int InputHeight => entry.InputHeight;
+
+    public int Calls => Volatile.Read(ref _calls);
+
+    public bool Disposed { get; private set; }
+
+    /// <summary>Set to make every call fail.</summary>
+    public bool Broken { get; set; }
+
+    public IReadOnlyList<Detection> Detect(DecodedFrame frame, float floor)
+    {
+        ObjectDisposedException.ThrowIf(Disposed, this);
+        Interlocked.Increment(ref _calls);
+        return Broken ? throw new InvalidOperationException("broken") : _inner.Detect(frame, floor);
+    }
+
+    public void Dispose() => Disposed = true;
+}

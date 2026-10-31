@@ -90,6 +90,40 @@ public sealed record ControlOptions
     /// <summary>The key directory in use.</summary>
     public string Keys => KeyDirectory ?? Path.Combine(DataDirectory, "keys");
 
+    /// <summary><c>BULLSEYE_AI_SOCKET</c>: the AI host's Unix socket on this box, as the AI host reads the same variable. Default <c>&lt;data&gt;/run/ai.sock</c>.</summary>
+    public string? AiSocketPath { get; init; }
+
+    /// <summary>
+    /// <c>BULLSEYE_AI_ADDRESS</c>: an AI host on another machine, as <c>https://192.0.2.20:7444</c>, spoken to over mutual
+    /// TLS with its own certificate pinned (<c>ai-host.crt</c> in the key directory). Null: the AI host on this box, on <see cref="AiSocket"/>.
+    /// </summary>
+    public Uri? AiAddress { get; init; }
+
+    /// <summary><c>BULLSEYE_AI_PID_FILE</c>: the supervisor's pid file of the AI host, for the peer check on the socket. Default <c>/tmp/bullseye-ai.pid</c>.</summary>
+    public string AiPidFile { get; init; } = "/tmp/bullseye-ai.pid";
+
+    /// <summary><c>BULLSEYE_AI_MARKER</c>: the file whose presence has the supervisor run the AI host, as the supervisor reads the same variable. Default <c>&lt;data&gt;/ai/run</c>.</summary>
+    public string? AiMarkerPath { get; init; }
+
+    /// <summary>The AI host's socket in use.</summary>
+    public string AiSocket => AiSocketPath ?? Path.Combine(DataDirectory, "run", "ai.sock");
+
+    /// <summary>The supervisor's marker in use.</summary>
+    public string AiMarker => AiMarkerPath ?? Path.Combine(DataDirectory, "ai", "run");
+
+    /// <summary>True for an https address with a host (and a port, 443 when none is named) and nothing else: no login, path, query or fragment. Where a remote AI host may be.</summary>
+    public static bool IsAiHostAddress(Uri address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        return address.IsAbsoluteUri
+            && address.Scheme == Uri.UriSchemeHttps
+            && address.Host.Length > 0
+            && address.UserInfo.Length == 0
+            && address.AbsolutePath == "/"
+            && address.Query.Length == 0
+            && address.Fragment.Length == 0;
+    }
+
     /// <exception cref="ControlStartException">A variable is set to a value that cannot be used; the message names it, never a password.</exception>
     public static ControlOptions FromEnvironment(Func<string, string?> environment)
     {
@@ -253,6 +287,19 @@ public sealed record ControlOptions
             problems.Add("BULLSEYE_HTTP_PORT and BULLSEYE_HTTPS_PORT must be two different ports.");
         }
 
+        Uri? aiAddress = null;
+        if (Value("BULLSEYE_AI_ADDRESS") is { } aiText)
+        {
+            if (Uri.TryCreate(aiText, UriKind.Absolute, out Uri? parsed) && IsAiHostAddress(parsed))
+            {
+                aiAddress = parsed;
+            }
+            else
+            {
+                problems.Add("BULLSEYE_AI_ADDRESS must be an https address with a host, its port (443 when none is named) and nothing more, such as https://192.0.2.20:7444.");
+            }
+        }
+
         if (problems.Count > 0)
         {
             throw new ControlStartException(problems);
@@ -260,6 +307,10 @@ public sealed record ControlOptions
 
         return defaults with
         {
+            AiSocketPath = Value("BULLSEYE_AI_SOCKET"),
+            AiAddress = aiAddress,
+            AiPidFile = Value("BULLSEYE_AI_PID_FILE") ?? defaults.AiPidFile,
+            AiMarkerPath = Value("BULLSEYE_AI_MARKER"),
             HttpsPort = httpsPort,
             HttpPort = httpPort,
             PublicHttpsPort = publicHttpsPort,
@@ -300,7 +351,7 @@ public sealed record ControlOptions
     /// <summary>Without the password, so options that end up in a log show nothing worth having.</summary>
     public override string ToString() => string.Create(
         CultureInfo.InvariantCulture,
-        $"ControlOptions {{ DataDirectory = {DataDirectory}, Keys = {Keys}, WebRoot = {WebRoot}, MediaCoreAddress = {MediaCoreAddress}, AdminUser = {AdminUser}, LogLevel = {LogLevel}, ExposeOpenApi = {ExposeOpenApi}, Hostnames = [{string.Join(", ", Hostnames)}], HttpsPort = {HttpsPort}, HttpPort = {HttpPort}, PublicHttpsPort = {PublicHttpsPort}, TlsCertificateFile = {TlsCertificateFile}, TlsKeyFile = {TlsKeyFile}, CertificateAddresses = [{string.Join(", ", CertificateAddresses)}], ProxyMode = {ProxyMode}, TrustedProxies = [{string.Join(", ", TrustedProxies)}], BasePath = {BasePath} }}");
+        $"ControlOptions {{ DataDirectory = {DataDirectory}, Keys = {Keys}, WebRoot = {WebRoot}, MediaCoreAddress = {MediaCoreAddress}, AdminUser = {AdminUser}, LogLevel = {LogLevel}, ExposeOpenApi = {ExposeOpenApi}, Hostnames = [{string.Join(", ", Hostnames)}], HttpsPort = {HttpsPort}, HttpPort = {HttpPort}, PublicHttpsPort = {PublicHttpsPort}, TlsCertificateFile = {TlsCertificateFile}, TlsKeyFile = {TlsKeyFile}, CertificateAddresses = [{string.Join(", ", CertificateAddresses)}], ProxyMode = {ProxyMode}, TrustedProxies = [{string.Join(", ", TrustedProxies)}], BasePath = {BasePath}, AiSocket = {AiSocket}, AiAddress = {AiAddress}, AiPidFile = {AiPidFile}, AiMarker = {AiMarker} }}");
 }
 
 /// <summary>

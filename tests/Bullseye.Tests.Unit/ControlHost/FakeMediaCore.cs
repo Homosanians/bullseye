@@ -279,6 +279,39 @@ internal sealed class FakeMediaCore : IMediaCore
         return Task.FromResult(new Wire.EventFootageReply());
     }
 
+    /// <summary>The ids of every outage acknowledgement that reached the media core, in order.</summary>
+    public List<string> OutagesAcknowledged { get; } = [];
+
+    /// <summary>Thrown by every outage acknowledgement while set, as a failure other than the media core being away.</summary>
+    public Exception? AcknowledgeFailure { get; set; }
+
+    public Task<Wire.AcknowledgeOutagesReply> AcknowledgeOutagesAsync(Wire.AcknowledgeOutagesRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ThrowWhenDown();
+        if (AcknowledgeFailure is { } failure)
+        {
+            throw failure;
+        }
+
+        lock (_gate)
+        {
+            OutagesAcknowledged.AddRange(request.Ids);
+            foreach (string id in request.Ids)
+            {
+                for (int i = Status.Outages.Count - 1; i >= 0; i--)
+                {
+                    if (Status.Outages[i].Id == id)
+                    {
+                        Status.Outages.RemoveAt(i);
+                    }
+                }
+            }
+        }
+
+        return Task.FromResult(new Wire.AcknowledgeOutagesReply());
+    }
+
     public void ExpectApply() => ApplyBegun = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public Task<Wire.CoverageReply> GetCoverageAsync(Wire.CoverageRequest request, CancellationToken cancellation) => Task.FromResult(Up(() => Coverage(request)));
@@ -292,6 +325,46 @@ internal sealed class FakeMediaCore : IMediaCore
     public Task<Wire.ExtentReply> GetExtentAsync(Wire.ExtentRequest request, CancellationToken cancellation) => Task.FromResult(Up(() => Extent(request)));
 
     public Task<Wire.FootageDaysReply> GetFootageDaysAsync(Wire.FootageDaysRequest request, CancellationToken cancellation) => Task.FromResult(Up(() => FootageDays(request)));
+
+    /// <summary>What a backchannel probe answers, by address; an address not listed answers that the camera has none.</summary>
+    public Dictionary<string, Wire.BackchannelProbeReply> Backchannels { get; } = [];
+
+    /// <summary>The addresses probed for a backchannel, in order.</summary>
+    public List<string> Probed { get; } = [];
+
+    /// <summary>How many probes were asked for.</summary>
+    public int ProbeCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return Probed.Count;
+            }
+        }
+    }
+
+    /// <summary>The addresses whose probe never answers: it waits until it is cancelled, as a hung stream does.</summary>
+    public HashSet<string> HungProbes { get; } = [];
+
+    public async Task<Wire.BackchannelProbeReply> ProbeBackchannelAsync(Wire.BackchannelProbeRequest request, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        bool hung;
+        lock (_gate)
+        {
+            Probed.Add(request.Address);
+            hung = HungProbes.Contains(request.Address);
+        }
+
+        ThrowWhenDown();
+        if (hung)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellation);
+        }
+
+        return Backchannels.GetValueOrDefault(request.Address) ?? new Wire.BackchannelProbeReply { Answered = true };
+    }
 
     public async Task<Wire.PreviewReply> StartPreviewAsync(Wire.PreviewRequest request, CancellationToken cancellation)
     {
@@ -389,6 +462,24 @@ internal sealed class FakeMediaCore : IMediaCore
         return Live(camera, stream, ticket);
     }));
 
+    /// <summary>What a live audio socket opens: the camera, the stream, the codec, the start in Unix ms and the ticket. Refused as the media core is down unless set.</summary>
+    public Func<string, string, string, decimal, string, WebSocket> LiveAudio { get; set; } = static (_, _, _, _, _) => throw new MediaUnavailableException();
+
+    public Task<WebSocket> OpenLiveAudioAsync(string camera, string stream, string codec, decimal fromMs, string ticket, CancellationToken cancellation) => Task.FromResult(Up(() =>
+    {
+        LastTicket = ticket;
+        return LiveAudio(camera, stream, codec, fromMs, ticket);
+    }));
+
+    /// <summary>What a talk socket opens: the camera and the ticket. Refused as the media core is down unless set.</summary>
+    public Func<string, string, WebSocket> Talk { get; set; } = static (_, _) => throw new MediaUnavailableException();
+
+    public Task<WebSocket> OpenTalkAsync(string camera, string ticket, CancellationToken cancellation) => Task.FromResult(Up(() =>
+    {
+        LastTicket = ticket;
+        return Talk(camera, ticket);
+    }));
+
     /// <summary>What a preview socket opens: the preview id, the stream and the ticket. Refused as the media core is down unless set.</summary>
     public Func<string, string, string, WebSocket> PreviewLive { get; set; } = static (_, _, _) => throw new MediaUnavailableException();
 
@@ -398,9 +489,16 @@ internal sealed class FakeMediaCore : IMediaCore
         return PreviewLive(previewId, stream, ticket);
     }));
 
-    public Task<HttpResponseMessage> GetSegmentAsync(string camera, string stream, long startMs, string ticket, string? range, CancellationToken cancellation) => Task.FromResult(Up(() =>
+    public Task<HttpResponseMessage> GetSegmentAsync(string camera, string stream, long startMs, string ticket, string? range, CancellationToken cancellation) =>
+        GetSegmentAsync(camera, stream, startMs, ticket, range, view: null, cancellation);
+
+    /// <summary>The view the last segment request asked the media core for (null: the default).</summary>
+    public RecordingView? LastSegmentView { get; private set; }
+
+    public Task<HttpResponseMessage> GetSegmentAsync(string camera, string stream, long startMs, string ticket, string? range, RecordingView? view, CancellationToken cancellation) => Task.FromResult(Up(() =>
     {
         LastTicket = ticket;
+        LastSegmentView = view;
         return Segment(camera, stream, startMs, range);
     }));
 

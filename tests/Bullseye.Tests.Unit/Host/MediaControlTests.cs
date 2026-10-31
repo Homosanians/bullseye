@@ -51,6 +51,74 @@ public sealed class MediaControlTests : IAsyncDisposable
         _directory.Dispose();
     }
 
+    private const string FirstOutageId = "0123456789abcdef";
+    private const string SecondOutageId = "fedcba9876543210";
+
+    /// <summary>A control whose journal holds two outages not yet acknowledged (and the one the start works out from the run before).</summary>
+    private async Task<(MediaControl Control, RunJournalService Journal)> ControlWithOutagesAsync()
+    {
+        DateTimeOffset before = _time.GetUtcNow().AddHours(-3);
+        string path = Path.Combine(_directory.Path, RunJournalFile.FileName);
+        Outage First() => new(FirstOutageId, before.AddHours(-2), before.AddHours(-1), OutageReason.LostPower, null, null);
+        Outage Second() => new(SecondOutageId, before.AddMinutes(-30), before.AddMinutes(-20), OutageReason.Updated, "1.0.0+old", "1.0.1+new");
+        RunJournalFile.Write(path, new RunJournal(before, "1.0.0+old", "boot-a", before, [First(), Second()]));
+        var journal = new RunJournalService(path, _time, "1.0.1+new", "boot-a");
+        await journal.StartAsync(CancellationToken.None);
+        var control = new MediaControl(_core, _saved, _previews, () => _report, _log, _time, ServeStart.Clean) { Journal = journal };
+        return (control, journal);
+    }
+
+    [Fact]
+    public async Task The_status_lists_the_outages_not_yet_acknowledged()
+    {
+        (MediaControl control, RunJournalService journal) = await ControlWithOutagesAsync();
+        using (journal)
+        {
+            Wire.StatusReply status = control.Status();
+
+            Assert.Equal(journal.Pending.Select(outage => outage.Id), status.Outages.Select(outage => outage.Id));
+            Assert.Equal([FirstOutageId, SecondOutageId], status.Outages.Select(outage => outage.Id).Take(2));
+            Wire.Outage updated = status.Outages[1];
+            Assert.Equal((Wire.OutageReason.Updated, "1.0.0+old", "1.0.1+new"), (updated.Reason, updated.FromVersion, updated.ToVersion));
+            Assert.Equal((journal.Pending[1].StartUtc.ToUnixTimeMilliseconds(), journal.Pending[1].EndUtc.ToUnixTimeMilliseconds()), (updated.StartUnixMs, updated.EndUnixMs));
+            Assert.Equal(Wire.OutageReason.LostPower, status.Outages[0].Reason);
+            await journal.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task Acknowledging_an_outage_takes_it_out_of_the_status()
+    {
+        (MediaControl control, RunJournalService journal) = await ControlWithOutagesAsync();
+        using (journal)
+        {
+            int before = control.Status().Outages.Count;
+
+            control.AcknowledgeOutages(new Wire.AcknowledgeOutagesRequest { Ids = { FirstOutageId } });
+
+            Wire.StatusReply status = control.Status();
+            Assert.Equal(before - 1, status.Outages.Count);
+            Assert.DoesNotContain(status.Outages, outage => outage.Id == FirstOutageId);
+            Assert.Contains(status.Outages, outage => outage.Id == SecondOutageId);
+            await journal.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task Acknowledging_an_unknown_id_changes_nothing()
+    {
+        (MediaControl control, RunJournalService journal) = await ControlWithOutagesAsync();
+        using (journal)
+        {
+            string[] before = [.. control.Status().Outages.Select(outage => outage.Id)];
+
+            control.AcknowledgeOutages(new Wire.AcknowledgeOutagesRequest { Ids = { "0000000000000000" } });
+
+            Assert.Equal(before, control.Status().Outages.Select(outage => outage.Id));
+            await journal.StopAsync(CancellationToken.None);
+        }
+    }
+
     private void Start()
     {
         _core.Start();
@@ -78,7 +146,10 @@ public sealed class MediaControlTests : IAsyncDisposable
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellation);
         }
 
-        callbacks.Tracks(new RtspStreamTracks(VideoCodec.H264, null));
+        // A path that ends in "opus" has stereo Opus audio beside its video.
+        callbacks.Tracks(new RtspStreamTracks(
+            VideoCodec.H264,
+            options.Address.AbsolutePath.EndsWith("opus", StringComparison.Ordinal) ? new RtspAudioTrack("OPUS", 48000, OpusDepacketizer.Head(2)) { Channels = 2 } : null));
         for (int frame = 0; frame < 100; frame++)
         {
             callbacks.Video(frame % 25 == 0 ? Key(frame * F) : Delta(frame * F));
@@ -117,6 +188,18 @@ public sealed class MediaControlTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_status_reports_the_audio_a_stream_carries()
+    {
+        Start();
+
+        await _control.ApplyAsync(Desired(1, Camera("porch", path: "opus")));
+        UntilSessions(1);
+
+        Wire.StreamStatus stream = Assert.Single(_control.Status().Streams);
+        Assert.Equal(("OPUS", 48000, 2, 0L), (stream.AudioCodec, stream.AudioSampleRate, stream.AudioChannels, stream.AudioFramesDropped));
+    }
+
+    [Fact]
     public async Task Applying_starts_the_cameras_saves_what_runs_and_the_status_reports_them()
     {
         Start();
@@ -139,6 +222,7 @@ public sealed class MediaControlTests : IAsyncDisposable
         Assert.True(stream.FramesReceived > 0);
         Assert.True(stream.FramesWritten <= stream.FramesReceived);
         Assert.Equal(At(99 * F).ToUtc().ToUnixTimeMilliseconds(), stream.LastFrameUnixMs);
+        Assert.Equal((string.Empty, 0, 0, 0L), (stream.AudioCodec, stream.AudioSampleRate, stream.AudioChannels, stream.AudioFramesDropped));
         Wire.CameraState camera = Assert.Single(status.Cameras);
         Assert.Equal(("gate", 4L, string.Empty), (camera.CameraId, camera.RunsVersion, camera.RefusedReason));
         Assert.Empty(status.Alerts);
