@@ -15,6 +15,17 @@ body,
   margin: 0;
 }
 
+/*
+ * The page covers the whole screen (viewport-fit=cover): the bottom bar pads itself over the
+ * home indicator, the status bar's strip is ours to colour, and on a phone held sideways the app keeps clear of the camera notch.
+ */
+#root {
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0
+    env(safe-area-inset-left, 0px);
+  /* The strip under the status bar (the app is drawn under it: index.html). */
+  background: var(--color-surface-status);
+}
+
 body {
   background: var(--color-surface-page);
   color: var(--color-text-secondary);

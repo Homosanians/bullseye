@@ -8,6 +8,7 @@
   /* ---------- Colour: surfaces ---------- */
   --color-surface-page: #ffffff;          /* page, rail, cards, table, modal */
   --color-surface-bar: #f3f5f8;           /* top bar, settings nav selected row, segmented track, title pill */
+  --color-surface-status: #1c1e21;        /* behind the phone status bar: dark in both themes, as iOS draws its clock white over an app drawn under it */
   --color-surface-control: #eff1f5;       /* filled inputs, search fields, select, note box */
   --color-surface-chip: #e9ecf1;          /* chip with remove */
   --color-surface-hover: #f7f8fa;         /* table row under the pointer, ghost button fill */
@@ -171,6 +172,10 @@
   --size-rail: 50px;                      /* 49 px + 1 px border */
   --size-rail-item: 44px;
   --size-bottom-nav: 56px;                /* the phone's bottom navigation bar, above the safe-area inset */
+  /* The home indicator's strip less 20 px: a bottom bar sits on it as a native tab bar does (the full inset was "too much above"; less 12 px was "still a bit" high). */
+  --inset-bottom-nav: max(0px, env(safe-area-inset-bottom, 0px) - var(--space-5));
+  /* Where the page starts under the top bar: the status bar's inset (the app is drawn under it) and the bar. */
+  --shell-top: calc(env(safe-area-inset-top, 0px) + var(--size-topbar));
   --size-touch: 48px;                     /* the target of a phone sheet's title bar, close and bar items */
   --size-sheet-bar: 56px;                 /* a phone sheet's title bar */
   --size-sheet-max: 85%;                  /* the most of the screen's height a phone sheet from the bottom edge takes */
@@ -274,6 +279,7 @@
   :root:not([data-theme='light']) {
     --color-surface-page: #131416;
     --color-surface-bar: #1c1e21;
+    --color-surface-status: #1c1e21;
     --color-surface-control: #212327;
     --color-surface-chip: #2a2c30;
     --color-surface-hover: #1a1c1f;
@@ -342,6 +348,7 @@
 :root[data-theme='dark'] {
   --color-surface-page: #131416;
   --color-surface-bar: #1c1e21;
+  --color-surface-status: #1c1e21;
   --color-surface-control: #212327;
   --color-surface-chip: #2a2c30;
   --color-surface-hover: #1a1c1f;
@@ -415,7 +422,7 @@
 @media (max-width: 599px) {
   :root {
     --size-rail: 0px;
-    --shell-bottom: calc(var(--size-bottom-nav) + env(safe-area-inset-bottom, 0px));
+    --shell-bottom: calc(var(--size-bottom-nav) + var(--inset-bottom-nav));
   }
 }
 

@@ -4,12 +4,16 @@
     <meta charset="utf-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
+      content="width=device-width, initial-scale=1, interactive-widget=resizes-content, viewport-fit=cover"
     />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="apple-touch-icon" href="./icons/180.png" />
-    <meta name="theme-color" content="#131416" />
+    <!-- A home-screen iPhone app is drawn under the status bar, so the strip is ours (#root, --color-surface-status); iOS keeps its clock white. -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- Android and desktop browsers tint their bar with the top bar's colour (--color-surface-bar); theme.ts keeps it in step. -->
+    <meta name="theme-color" content="#f3f5f8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1c1e21" media="(prefers-color-scheme: dark)" />
     <title>Bullseye</title>
   </head>
   <body>
