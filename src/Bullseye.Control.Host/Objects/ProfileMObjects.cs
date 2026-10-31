@@ -230,8 +230,14 @@ public sealed class ProfileMObjects(ObjectStore objects, EventStore events, IEve
         if (existing is null)
         {
             DateTimeOffset seen = phase is null ? e.EndUtc ?? e.StartUtc : now;
-            objects.Place(new ObjectRow(GlobalIds.New(e.StartUtc, Random), camera, e.Source, label, null, e.StartUtc, e.EndUtc,
+            ObjectRow placed = objects.Place(new ObjectRow(GlobalIds.New(e.StartUtc, Random), camera, e.Source, label, null, e.StartUtc, e.EndUtc,
                 e.EndUtc is null ? null : ObjectStore.EndedByEvent, score, null, e.Id, null, Latest(seen, e.StartUtc)));
+            if (placed.EndReason == ObjectStore.EndedByEvent)
+            {
+                // First seen ended (its start was lost, or the catch-up repairs it): D16's reverse link all the same (1d Task 13).
+                objects.LinkSameMoment(placed);
+            }
+
             return true;
         }
 

@@ -1365,7 +1365,13 @@ export interface CameraScopeModel {
   kind: 'allExcept' | 'noneExcept';
   cameras: string[];
 }
-export const EVENT_SOURCES = ['system', 'onvif_profile_t', 'onvif_profile_m', 'server_motion', 'server_analytics'] as const;
+export const EVENT_SOURCES = [
+  'system',
+  'onvif_profile_t',
+  'onvif_profile_m',
+  'server_motion',
+  'server_analytics',
+] as const;
 export const SYSTEM_EVENT_KINDS = [
   'camera_offline',
   'recorder_unreachable',
