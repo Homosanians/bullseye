@@ -27,6 +27,18 @@ public class GapCheckOptionsTests
         Assert.True(options.FailOnStalls);
     }
 
+    [Fact]
+    public void Each_skip_camera_flag_names_one_camera_and_one_without_an_id_is_refused()
+    {
+        Assert.True(GapCheckOptions.TryParse(["/rec", "--skip-camera", "door", "--skip-camera", "yard"], out GapCheckOptions? options, out _));
+        Assert.Equal(["door", "yard"], options!.SkippedCameras);
+        Assert.Empty(GapCheckOptions.TryParse(["/rec"], out GapCheckOptions? plain, out _) ? plain!.SkippedCameras : ["not parsed"]);
+
+        Assert.False(GapCheckOptions.TryParse(["/rec", "--skip-camera"], out _, out string error));
+        Assert.Contains("--skip-camera", error, StringComparison.Ordinal);
+        Assert.False(GapCheckOptions.TryParse(["/rec", "--skip-camera", "--fail-on-stalls"], out _, out _));
+    }
+
     [Theory]
     [InlineData("--stall-factor", "abc")]
     [InlineData("--stall-factor", "0.9")]

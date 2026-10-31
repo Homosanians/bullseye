@@ -15,6 +15,9 @@ public sealed record GapCheckOptions(
     int MaxStallBuckets = GapCheckOptions.DefaultMaxStallBuckets,
     int MaxStallEvents = GapCheckOptions.DefaultMaxStallEvents)
 {
+    /// <summary>The cameras <c>--skip-camera</c> leaves out of the scan, by id.</summary>
+    public IReadOnlyList<string> SkippedCameras { get; init; } = [];
+
     public const int DefaultMaxStallBuckets = 4096;
     public const int DefaultMaxStallEvents = 100_000;
 
@@ -39,6 +42,7 @@ public sealed record GapCheckOptions(
         int maxEvents = DefaultMaxStallEvents;
         DateTimeOffset? from = null;
         DateTimeOffset? to = null;
+        var skipped = new List<string>();
         options = null;
         error = "";
 
@@ -96,6 +100,16 @@ public sealed record GapCheckOptions(
 
                     i++;
                     break;
+                case "--skip-camera":
+                    if (string.IsNullOrEmpty(value) || value.StartsWith("--", StringComparison.Ordinal))
+                    {
+                        error = "--skip-camera: no camera id given";
+                        return false;
+                    }
+
+                    skipped.Add(value);
+                    i++;
+                    break;
                 case "--fail-on-stalls":
                     failOnStalls = true;
                     break;
@@ -144,7 +158,10 @@ public sealed record GapCheckOptions(
             TimeSpan.FromMilliseconds(stallFloorMs),
             failOnStalls,
             maxBuckets,
-            maxEvents);
+            maxEvents)
+        {
+            SkippedCameras = skipped,
+        };
         return true;
 
         static bool TryMilliseconds(string? text, out double milliseconds) =>

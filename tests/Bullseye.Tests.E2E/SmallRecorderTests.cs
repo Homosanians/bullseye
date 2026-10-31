@@ -200,6 +200,7 @@ public class SmallRecorderTests(ITestOutputHelper output)
         await AssertStillAsync(box, id, "sub", subStartMs, subStartMs + 3000);
 
         Step("the files themselves: every stream covers the whole time, with no gap, no overlap and no stall");
+        // This camera's alone: the cameras of other checks on the same box leave their footage, and the expected time is this camera's.
         GapReport report = GapScanner.Scan(
             Box.Recordings,
             TimeSpan.FromMilliseconds(5),
@@ -208,7 +209,8 @@ public class SmallRecorderTests(ITestOutputHelper output)
             GapCheckOptions.DefaultStallFactor,
             GapCheckOptions.DefaultStallFloor,
             GapCheckOptions.DefaultMaxStallBuckets,
-            GapCheckOptions.DefaultMaxStallEvents);
+            GapCheckOptions.DefaultMaxStallEvents,
+            camera => camera == id);
         output.WriteLine(report.Summary());
         Assert.True(report.IsClean, report.Summary());
         Assert.True(report.Stalls.Count == 0, report.Summary());
@@ -278,7 +280,7 @@ public class SmallRecorderTests(ITestOutputHelper output)
         Step("removing the camera stops its recording; the footage stays");
         await box.SendAsync(HttpMethod.Delete, $"devices/{id}", expected: HttpStatusCode.NoContent);
         await UntilAsync(async () => (await box.SendAsync(HttpMethod.Get, "devices")).GetProperty("items").GetArrayLength() == 0, "the device to be gone");
-        Assert.True(Directory.EnumerateFiles(Box.Recordings, "*.mp4", SearchOption.AllDirectories).Any(), "the footage went with the camera");
+        Assert.True(Directory.EnumerateFiles(Path.Combine(Box.Recordings, id), "*.mp4", SearchOption.AllDirectories).Any(), "the footage went with the camera");
 
         Step("a camera with one stream, adopted the same way and left recording: the script stops the box while its segment is open");
         JsonElement single = await box.SendAsync(HttpMethod.Post, "discovery/probe", new { address = Box.SingleStreamCamera });
