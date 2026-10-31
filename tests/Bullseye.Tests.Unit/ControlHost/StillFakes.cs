@@ -26,13 +26,49 @@ internal sealed class FakeStillEncoder : IStillEncoder
     /// <summary>The slices received, as bytes, oldest first.</summary>
     public List<byte[]> Slices { get; } = [];
 
-    public async Task<StillEncoding> EncodeAsync(Stream slice, CancellationToken cancellation)
+    /// <summary>The widths asked for, oldest first.</summary>
+    public List<int> Widths { get; } = [];
+
+    /// <summary>Set: every call answers a JPEG whose frame header says the width asked for (<see cref="SizedJpeg"/>), not <see cref="Answer"/>.</summary>
+    public bool Sized { get; set; }
+
+    /// <summary>
+    /// The smallest JPEG that says its size: the start marker, a baseline frame header (SOF0) of <paramref name="width"/> by
+    /// <paramref name="width"/> × 9 / 16 pixels with one component, and the end marker. Enough for <see cref="WidthOf"/>, as for any reader of JPEG headers.
+    /// </summary>
+    public static byte[] SizedJpeg(int width)
+    {
+        int height = width * 9 / 16;
+        return [0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x0B, 0x08, (byte)(height >> 8), (byte)height, (byte)(width >> 8), (byte)width, 0x01, 0x01, 0x11, 0x00, 0xFF, 0xD9];
+    }
+
+    /// <summary>The width a JPEG's baseline or progressive frame header says, or null when it has none.</summary>
+    public static int? WidthOf(byte[] jpeg)
+    {
+        int at = 2;
+        while (at + 9 < jpeg.Length && jpeg[at] == 0xFF)
+        {
+            byte marker = jpeg[at + 1];
+            int length = (jpeg[at + 2] << 8) | jpeg[at + 3];
+            if (marker is 0xC0 or 0xC2)
+            {
+                return (jpeg[at + 7] << 8) | jpeg[at + 8];
+            }
+
+            at += 2 + length;
+        }
+
+        return null;
+    }
+
+    public async Task<StillEncoding> EncodeAsync(Stream slice, int widthPx, CancellationToken cancellation)
     {
         using var copy = new MemoryStream();
         await slice.CopyToAsync(copy, cancellation);
         lock (Slices)
         {
             Slices.Add(copy.ToArray());
+            Widths.Add(widthPx);
         }
 
         Interlocked.Increment(ref _calls);
@@ -44,7 +80,7 @@ internal sealed class FakeStillEncoder : IStillEncoder
                 await hold.Task.WaitAsync(cancellation);
             }
 
-            return Answer;
+            return Sized ? new StillEncoding.Jpeg(SizedJpeg(widthPx)) : Answer;
         }
         finally
         {

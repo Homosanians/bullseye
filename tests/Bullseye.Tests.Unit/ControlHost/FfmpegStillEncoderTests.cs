@@ -35,7 +35,7 @@ public sealed class FfmpegStillEncoderTests : IDisposable
     [Fact]
     public async Task The_slice_goes_to_stdin_and_no_path_is_on_the_command_line()
     {
-        StillEncoding result = await _encoder.EncodeAsync(Slice("slice bytes for the test"), CancellationToken.None).WaitAsync(Soon);
+        StillEncoding result = await _encoder.EncodeAsync(Slice("slice bytes for the test"), FfmpegStillEncoder.WidthPx, CancellationToken.None).WaitAsync(Soon);
 
         Assert.IsType<StillEncoding.Jpeg>(result);
         Assert.Equal(
@@ -48,6 +48,16 @@ public sealed class FfmpegStillEncoderTests : IDisposable
     }
 
     [Fact]
+    public async Task A_still_of_six_hundred_forty_pixels_asks_ffmpeg_to_scale_to_that_width_and_no_other_is_made()
+    {
+        StillEncoding result = await _encoder.EncodeAsync(Slice(), StillWidths.Large, CancellationToken.None).WaitAsync(Soon);
+
+        Assert.IsType<StillEncoding.Jpeg>(result);
+        Assert.Equal([.. FfmpegStillEncoder.Arguments.Select(argument => argument == "scale=320:-2" ? "scale=640:-2" : argument)], _ffmpeg.Arguments);
+        Assert.Throws<ArgumentOutOfRangeException>(() => FfmpegStillEncoder.ArgumentsFor(1920));
+    }
+
+    [Fact]
     public async Task The_child_gets_a_minimal_environment_and_none_of_the_hosts()
     {
         const string Name = "BULLSEYE_STILL_TEST_SECRET";
@@ -56,7 +66,7 @@ public sealed class FfmpegStillEncoderTests : IDisposable
         {
             _ffmpeg.Mode = "env";
 
-            StillEncoding result = await _encoder.EncodeAsync(Slice(), CancellationToken.None).WaitAsync(Soon);
+            StillEncoding result = await _encoder.EncodeAsync(Slice(), FfmpegStillEncoder.WidthPx, CancellationToken.None).WaitAsync(Soon);
 
             Assert.IsType<StillEncoding.Jpeg>(result);
             Assert.DoesNotContain(_ffmpeg.Environment, line => line.Contains(Name, StringComparison.Ordinal) || line.Contains("do-not-inherit", StringComparison.Ordinal));
@@ -71,7 +81,7 @@ public sealed class FfmpegStillEncoderTests : IDisposable
     [Fact]
     public async Task The_picture_is_what_ffmpeg_wrote_on_stdout()
     {
-        StillEncoding result = await _encoder.EncodeAsync(Slice(), CancellationToken.None).WaitAsync(Soon);
+        StillEncoding result = await _encoder.EncodeAsync(Slice(), FfmpegStillEncoder.WidthPx, CancellationToken.None).WaitAsync(Soon);
 
         byte[] jpeg = Assert.IsType<StillEncoding.Jpeg>(result).Bytes;
         Assert.Equal([0xFF, 0xD8, 0xFF, 0xE0], jpeg[..4]);
@@ -85,20 +95,20 @@ public sealed class FfmpegStillEncoderTests : IDisposable
         var running = new List<Task<StillEncoding>>();
         for (int i = 0; i < FfmpegStillEncoder.MaxRuns; i++)
         {
-            running.Add(_encoder.EncodeAsync(Slice(), CancellationToken.None));
+            running.Add(_encoder.EncodeAsync(Slice(), FfmpegStillEncoder.WidthPx, CancellationToken.None));
         }
 
         UntilStarted(FfmpegStillEncoder.MaxRuns);
         for (int i = 0; i < FfmpegStillEncoder.MaxWaiting; i++)
         {
-            running.Add(_encoder.EncodeAsync(Slice(), CancellationToken.None));
+            running.Add(_encoder.EncodeAsync(Slice(), FfmpegStillEncoder.WidthPx, CancellationToken.None));
         }
 
         Assert.True(SpinWait.SpinUntil(() => _encoder.Queued == FfmpegStillEncoder.MaxWaiting, Soon), "eight requests never waited");
         Assert.Equal(FfmpegStillEncoder.MaxRuns, _ffmpeg.Runs.Length);
 
         // The eleventh finds ten taken and is turned away at once, with no run.
-        StillEncoding refused = await _encoder.EncodeAsync(Slice(), CancellationToken.None).WaitAsync(Soon);
+        StillEncoding refused = await _encoder.EncodeAsync(Slice(), FfmpegStillEncoder.WidthPx, CancellationToken.None).WaitAsync(Soon);
         Assert.IsType<StillEncoding.Busy>(refused);
         Assert.Equal(FfmpegStillEncoder.MaxRuns, _ffmpeg.Runs.Length);
 
@@ -112,10 +122,10 @@ public sealed class FfmpegStillEncoderTests : IDisposable
     public async Task A_request_that_waits_two_seconds_for_a_place_is_refused()
     {
         _ffmpeg.Mode = "hold";
-        Task<StillEncoding> first = _encoder.EncodeAsync(Slice(), CancellationToken.None);
-        Task<StillEncoding> second = _encoder.EncodeAsync(Slice(), CancellationToken.None);
+        Task<StillEncoding> first = _encoder.EncodeAsync(Slice(), FfmpegStillEncoder.WidthPx, CancellationToken.None);
+        Task<StillEncoding> second = _encoder.EncodeAsync(Slice(), FfmpegStillEncoder.WidthPx, CancellationToken.None);
         UntilStarted(2);
-        Task<StillEncoding> waiting = _encoder.EncodeAsync(Slice(), CancellationToken.None);
+        Task<StillEncoding> waiting = _encoder.EncodeAsync(Slice(), FfmpegStillEncoder.WidthPx, CancellationToken.None);
         Assert.True(SpinWait.SpinUntil(() => _encoder.Queued == 1, Soon), "the request never waited");
 
         _time.Advance(FfmpegStillEncoder.WaitForPlace + TimeSpan.FromMilliseconds(1));
@@ -130,7 +140,7 @@ public sealed class FfmpegStillEncoderTests : IDisposable
     public async Task A_run_over_five_seconds_is_killed_and_answers_still_unavailable()
     {
         _ffmpeg.Mode = "sleep";
-        Task<StillEncoding> run = _encoder.EncodeAsync(Slice(), CancellationToken.None);
+        Task<StillEncoding> run = _encoder.EncodeAsync(Slice(), FfmpegStillEncoder.WidthPx, CancellationToken.None);
         UntilStarted(1);
         int pid = Assert.Single(_ffmpeg.Runs);
         Assert.False(StandInFfmpeg.Gone(pid));
@@ -148,7 +158,7 @@ public sealed class FfmpegStillEncoderTests : IDisposable
     {
         _ffmpeg.Mode = "sleep";
         using var cancel = new CancellationTokenSource();
-        Task<StillEncoding> run = _encoder.EncodeAsync(Slice(), cancel.Token);
+        Task<StillEncoding> run = _encoder.EncodeAsync(Slice(), FfmpegStillEncoder.WidthPx, cancel.Token);
         UntilStarted(1);
         int pid = Assert.Single(_ffmpeg.Runs);
 
@@ -163,7 +173,7 @@ public sealed class FfmpegStillEncoderTests : IDisposable
     {
         _ffmpeg.Mode = "fail";
 
-        StillEncoding result = await _encoder.EncodeAsync(Slice(), CancellationToken.None).WaitAsync(Soon);
+        StillEncoding result = await _encoder.EncodeAsync(Slice(), FfmpegStillEncoder.WidthPx, CancellationToken.None).WaitAsync(Soon);
 
         Assert.IsType<StillEncoding.Failed>(result);
         string log = _logs.Text;
@@ -180,7 +190,7 @@ public sealed class FfmpegStillEncoderTests : IDisposable
     {
         _ffmpeg.Mode = mode;
 
-        StillEncoding result = await _encoder.EncodeAsync(Slice(), CancellationToken.None).WaitAsync(Soon);
+        StillEncoding result = await _encoder.EncodeAsync(Slice(), FfmpegStillEncoder.WidthPx, CancellationToken.None).WaitAsync(Soon);
 
         Assert.IsType<StillEncoding.Failed>(result);
     }
@@ -192,7 +202,7 @@ public sealed class FfmpegStillEncoderTests : IDisposable
         using var encoder = new FfmpegStillEncoder(_time, _logs.CreateLogger("test"), empty.Path);
 
         // With no ffmpeg in the search path the bare name is tried; where the machine has one, it is given a slice that is no video.
-        StillEncoding result = await encoder.EncodeAsync(Slice(), CancellationToken.None).WaitAsync(Soon);
+        StillEncoding result = await encoder.EncodeAsync(Slice(), FfmpegStillEncoder.WidthPx, CancellationToken.None).WaitAsync(Soon);
 
         Assert.IsType<StillEncoding.Failed>(result);
     }
