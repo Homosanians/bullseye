@@ -1,0 +1,187 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { expect, test } from 'vitest';
+import { createApiClient, type Fetch } from '../../api/client';
+import { ApiContext } from '../../api/context';
+import { createMockControlPlane } from '../../api/mock';
+import type { BoxEventModel } from '../../api/types';
+import { LiveSocketContext } from '../../video/context';
+import { fakeSockets } from '../../video/fakes';
+import { useDayDetections } from './useDayDetections';
+
+const DAY = Date.parse('2026-10-13T00:00:00Z');
+const HOUR = 3_600_000;
+
+function event(id: string, cameraId: string, start: number): BoxEventModel {
+  return {
+    id,
+    source: 'onvif_profile_m',
+    kind: 'person',
+    cameraId,
+    severity: 'info',
+    start: new Date(start).toISOString(),
+    end: new Date(start + 30_000).toISOString(),
+    message: 'Event',
+  };
+}
+
+interface Ask {
+  query: URLSearchParams;
+  answer: (items: BoxEventModel[]) => void;
+  fail: () => void;
+}
+
+/** A box whose `GET events` answers only when the test says so, in the order asked. */
+function setup() {
+  const asks: Ask[] = [];
+  const box = createMockControlPlane(DAY + 12 * HOUR);
+  const sockets = fakeSockets();
+  const fetch: Fetch = (input, init) => {
+    if (!/\/events\?/.test(input)) return box.fetch(input, init);
+    return new Promise<Response>((resolve) => {
+      asks.push({
+        query: new URL(input, 'http://x/').searchParams,
+        answer: (items) => {
+          resolve(
+            new Response(JSON.stringify({ items }), {
+              headers: { 'content-type': 'application/json' },
+            }),
+          );
+        },
+        fail: () => {
+          resolve(new Response('{}', { status: 500 }));
+        },
+      });
+    });
+  };
+  const api = createApiClient({ fetch });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ApiContext value={api}>
+      <LiveSocketContext value={sockets.create}>{children}</LiveSocketContext>
+    </ApiContext>
+  );
+  return { asks, sockets, wrapper };
+}
+
+test('a page asked for another camera is dropped when it answers after the change', async () => {
+  const { asks, wrapper } = setup();
+  const { result, rerender } = renderHook(
+    ({ camera, from }: { camera: string; from: number }) =>
+      useDayDetections(camera, true, from, from + 24 * HOUR),
+    { wrapper, initialProps: { camera: 'gate', from: DAY } },
+  );
+  await waitFor(() => {
+    expect(asks).toHaveLength(1);
+  });
+  // Another camera is chosen while the gate's page is on its way.
+  rerender({ camera: 'yard', from: DAY });
+  await waitFor(() => {
+    expect(asks.some((ask) => ask.query.get('camera') === 'yard')).toBe(true);
+  });
+  await act(async () => {
+    asks[0]?.answer([event('e1', 'gate', DAY + HOUR)]);
+    await Promise.resolve();
+  });
+  expect(result.current.events).toEqual([]);
+  expect(result.current.done).toBe(false);
+  // And another day: the yard's first page, answered late, is dropped as well.
+  const yard = asks.find((ask) => ask.query.get('camera') === 'yard');
+  rerender({ camera: 'yard', from: DAY - 24 * HOUR });
+  await waitFor(() => {
+    expect(asks.filter((ask) => ask.query.get('camera') === 'yard')).toHaveLength(2);
+  });
+  await act(async () => {
+    yard?.answer([event('e2', 'yard', DAY + HOUR)]);
+    await Promise.resolve();
+  });
+  expect(result.current.events).toEqual([]);
+  // The day now shown is listed when its own page comes.
+  const last = asks.at(-1);
+  await act(async () => {
+    last?.answer([event('e3', 'yard', DAY - 2 * HOUR)]);
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(result.current.events.map((one) => one.id)).toEqual(['e3']);
+  });
+  expect(result.current.done).toBe(true);
+});
+
+test('a resync of the events socket reads the day again from its first page', async () => {
+  const { asks, sockets, wrapper } = setup();
+  const { result } = renderHook(() => useDayDetections('gate', true, DAY, DAY + 24 * HOUR), {
+    wrapper,
+  });
+  await waitFor(() => {
+    expect(asks).toHaveLength(1);
+  });
+  await act(async () => {
+    asks[0]?.answer([event('e1', 'gate', DAY + HOUR)]);
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(result.current.done).toBe(true);
+  });
+  // The socket drops and comes back: events may have been missed meanwhile.
+  const first = sockets.opened.at(-1);
+  if (!first) throw new Error('no socket');
+  act(() => {
+    first.open();
+    first.serverCloses(1006);
+  });
+  await waitFor(
+    () => {
+      expect(sockets.opened.length).toBeGreaterThan(1);
+    },
+    { timeout: 2000 },
+  );
+  act(() => {
+    sockets.opened.at(-1)?.open();
+  });
+  await waitFor(() => {
+    expect(asks).toHaveLength(2);
+  });
+  expect(asks[1]?.query.get('before')).toBeNull();
+  expect(result.current.done).toBe(false);
+  await act(async () => {
+    asks[1]?.answer([event('e2', 'gate', DAY + 2 * HOUR), event('e1', 'gate', DAY + HOUR)]);
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(result.current.events.map((one) => one.id)).toEqual(['e2', 'e1']);
+  });
+});
+
+test('a failed page is asked for again by more, and then listed', async () => {
+  const { asks, wrapper } = setup();
+  const { result } = renderHook(() => useDayDetections('gate', true, DAY, DAY + 24 * HOUR), {
+    wrapper,
+  });
+  await waitFor(() => {
+    expect(asks).toHaveLength(1);
+  });
+  await act(async () => {
+    asks[0]?.fail();
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(result.current.failed).toBe(true);
+  });
+  expect(result.current.loading).toBe(false);
+  act(() => {
+    result.current.more();
+  });
+  expect(result.current.failed).toBe(false);
+  expect(result.current.loading).toBe(true);
+  await waitFor(() => {
+    expect(asks).toHaveLength(2);
+  });
+  await act(async () => {
+    asks[1]?.answer([event('e1', 'gate', DAY + HOUR)]);
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(result.current.events.map((one) => one.id)).toEqual(['e1']);
+  });
+  expect(result.current.done).toBe(true);
+});
