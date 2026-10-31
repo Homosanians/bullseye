@@ -29,7 +29,7 @@ public static class CameraEventsApi
             return Problems.Missing("The device");
         }
 
-        // A camera the watch has not looked at yet (added a moment ago) is about to be subscribed to.
-        return Results.Ok(paths.Find(id) ?? new CameraEventPathModel("none", "subscribing", null, null));
+        // A camera the watch has not looked at yet (added a moment ago) is checking: its path is not known, so it is not "none".
+        return Results.Ok(paths.Find(id) ?? CameraEventPaths.Checking);
     }
 }

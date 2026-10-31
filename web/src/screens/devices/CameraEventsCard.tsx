@@ -6,8 +6,12 @@ import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
 import { formatDateTime } from '../../time/boxTime';
 import timeStyles from '../settings/time.module.css';
 
-/** How events reach the box, in words (the box says which path it uses and how it is going). */
+/**
+ * How events reach the box, in words (the box says which path it uses and how it is going).
+ * A camera the box has not looked at yet is checking, never "sends no events".
+ */
 export function eventPathText(path: CameraEventPath): string {
+  if (path.path === null || path.state === 'checking') return 'Checking for events…';
   if (path.path === 'none') return 'This camera sends no events';
   if (path.state === 'subscribing' || path.state === 'failing') return 'Reconnecting…';
   return path.path === 'pullpoint' ? 'Receiving by PullPoint' : 'Receiving by notification';

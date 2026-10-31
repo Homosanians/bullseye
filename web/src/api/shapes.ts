@@ -1374,8 +1374,12 @@ export function isCameraClock(value: unknown): value is CameraClock {
 export function isCameraEventPath(value: unknown): value is CameraEventPath {
   return (
     isRecord(value) &&
-    (value.path === 'pullpoint' || value.path === 'basic' || value.path === 'none') &&
-    (value.state === 'receiving' ||
+    (value.path === 'pullpoint' ||
+      value.path === 'basic' ||
+      value.path === 'none' ||
+      value.path === null) &&
+    (value.state === 'checking' ||
+      value.state === 'receiving' ||
       value.state === 'subscribing' ||
       value.state === 'failing' ||
       value.state === 'none') &&

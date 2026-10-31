@@ -1025,6 +1025,9 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     },
     yard: { path: 'basic', state: 'receiving', lastEventAt: at(-4 * HOUR_MS), reason: null },
     shed: { path: 'none', state: 'none', lastEventAt: null, reason: 'This camera sends no events' },
+    hall: { path: 'none', state: 'none', lastEventAt: null, reason: 'This camera sends no events' },
+    // Added a moment ago: the box has not looked at it yet.
+    gantry: { path: null, state: 'checking', lastEventAt: null, reason: null },
   };
 
   // ---------- Handlers ----------
@@ -1686,12 +1689,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       if (!mayWatch(id)) return forbidden();
       return ok(
         200,
-        eventPaths[id] ?? {
-          path: 'none',
-          state: 'none',
-          lastEventAt: null,
-          reason: 'This camera sends no events',
-        },
+        eventPaths[id] ?? { path: null, state: 'checking', lastEventAt: null, reason: null },
       );
     },
   };

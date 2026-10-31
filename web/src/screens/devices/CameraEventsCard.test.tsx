@@ -56,3 +56,22 @@ test('a_camera_that_is_reconnecting_says_so_with_its_reason', async () => {
   expect(await screen.findByText('Reconnecting…')).toBeInTheDocument();
   expect(screen.getByText('Needs the server reachable from the camera.')).toBeInTheDocument();
 });
+
+test('a_camera_the_box_has_not_looked_at_yet_says_it_is_checking_never_that_it_sends_none', async () => {
+  renderCard('gantry');
+  expect(await screen.findByText('Checking for events…')).toBeInTheDocument();
+  expect(screen.queryByText('This camera sends no events')).toBeNull();
+});
+
+test('a_path_not_known_yet_is_checking_whatever_the_state_says', async () => {
+  renderCard('yard', { path: null, state: 'subscribing', lastEventAt: null, reason: null });
+  expect(await screen.findByText('Checking for events…')).toBeInTheDocument();
+});
+
+test('a_camera_confirmed_without_events_says_so_with_its_reason', async () => {
+  const reason =
+    'This camera has no PullPoint, and Basic Notification needs the server to listen on HTTP';
+  renderCard('yard', { path: 'none', state: 'none', lastEventAt: null, reason });
+  expect(await screen.findByText('This camera sends no events')).toBeInTheDocument();
+  expect(screen.getByText(reason)).toBeInTheDocument();
+});

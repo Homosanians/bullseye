@@ -2,10 +2,12 @@ namespace Bullseye.Control.Host.Events;
 
 /// <summary>
 /// How a camera's events reach the box, as <c>GET devices/{id}/events</c> says it. <paramref name="Path"/> is
-/// <c>pullpoint</c>, <c>basic</c> or <c>none</c>; <paramref name="State"/> is <c>receiving</c> (the subscription is alive),
-/// <c>subscribing</c>, <c>failing</c> or <c>none</c>. <paramref name="Reason"/> is fixed words, such as "This camera sends no events".
+/// <c>pullpoint</c>, <c>basic</c> or <c>none</c>, and null until the box has looked at the camera; <paramref name="State"/> is
+/// <c>checking</c> (not looked at yet), <c>receiving</c> (the subscription is alive), <c>subscribing</c>, <c>failing</c> or
+/// <c>none</c>. <c>none</c> is only said once the camera confirmed it, never for a camera not looked at yet.
+/// <paramref name="Reason"/> is fixed words, such as "This camera sends no events".
 /// </summary>
-public sealed record CameraEventPathModel(string Path, string State, DateTimeOffset? LastEventAt, string? Reason);
+public sealed record CameraEventPathModel(string? Path, string State, DateTimeOffset? LastEventAt, string? Reason);
 
 /// <summary>
 /// What each camera's event loop is doing: the path, whether it receives, when it last had an event, and for how long it has been
@@ -27,6 +29,9 @@ public sealed class CameraEventPaths(TimeProvider time)
 
     /// <summary>How long a camera that had a working subscription must fail before the box says so.</summary>
     public static readonly TimeSpan FailingAlertAfter = TimeSpan.FromMinutes(5);
+
+    /// <summary>What is said of a camera the watch has not looked at yet: no path, checking. Never <c>none</c>.</summary>
+    public static readonly CameraEventPathModel Checking = new(null, "checking", null, null);
 
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
@@ -174,9 +179,10 @@ public sealed class CameraEventPaths(TimeProvider time)
 
     private sealed class Entry
     {
-        public string Path { get; set; } = "none";
+        // Until a path is found the camera is checking: an event seen first must not make it read as "none".
+        public string? Path { get; set; }
 
-        public string State { get; set; } = "none";
+        public string State { get; set; } = "checking";
 
         public DateTimeOffset? LastEventAt { get; set; }
 
