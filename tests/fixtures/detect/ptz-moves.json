@@ -1,0 +1,12 @@
+{
+  "clip": "person_on_dune_while_camera_moves_with_ptz_presets.mp4",
+  "source": "measured, not marked by hand: ffmpeg's scene score above 0.015 between frames at 5 fps and 320 px wide (2026-10-31), runs merged and 0.2 s added at the end; the owner has not confirmed them",
+  "atHomeUntilFirstMove": true,
+  "moves": [
+    [7.0, 7.6],
+    [9.4, 12.0],
+    [16.4, 21.6],
+    [38.4, 43.0],
+    [46.6, 51.2]
+  ]
+}
