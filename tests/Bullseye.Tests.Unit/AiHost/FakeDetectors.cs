@@ -26,7 +26,12 @@ internal sealed class FakeDetectorFactory : IDetectorFactory
     /// <summary>Names that are known but fail to load, as a model no device can run.</summary>
     public HashSet<string> Refused { get; }
 
+    /// <summary>Names whose load throws something no load should (a bug in a family), not a refusal.</summary>
+    public HashSet<string> Throws { get; } = [];
+
     public List<string> Loads { get; } = [];
+
+    public string? DefaultModel => EntryA.Name;
 
     public List<FakeDetector> Built { get; } = [];
 
@@ -40,6 +45,11 @@ internal sealed class FakeDetectorFactory : IDetectorFactory
         {
             Loads.Add(modelName);
             ModelEntry entry = Known.FirstOrDefault(e => e.Name == modelName) ?? throw new DetectorLoadException($"No model entry is named {modelName}.");
+            if (Throws.Contains(modelName))
+            {
+                throw new InvalidOperationException($"The family broke loading {modelName}.");
+            }
+
             if (Refused.Contains(modelName))
             {
                 throw new DetectorLoadException($"No device could load {modelName}.");

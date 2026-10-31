@@ -84,6 +84,15 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     /// <summary>The camera's decoding ended on an error; the other cameras go on.</summary>
     public bool Failed => _decoding.Failed;
 
+    /// <summary>Detections dropped under the minimum size so far (D27); read by the meter from another thread, a count that may lag a frame.</summary>
+    public long TooSmall => _pipeline.TooSmall;
+
+    /// <summary>The camera's decoder's last error (Task 8's N3); null before any.</summary>
+    public string? LastDecoderError => _decoding.LastDecoderError;
+
+    /// <summary>Another <c>analysis.hw_decode</c>: the camera keeps its feed and tracks, and decodes with <paramref name="decoder"/> from its next unit.</summary>
+    public void ReplaceDecoder(IDecoder decoder) => _decoding.ReplaceDecoder(decoder);
+
     public void Start()
     {
         _worker.Add(_slot, Deliver);
@@ -110,7 +119,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
                 InferenceMs = _inferenceMs,
                 DecodedFps = _frameInterval > 0 ? 1 / _frameInterval : 0,
                 RateInForce = _pipeline.Settings.RateFps,
-                Feed = _decoding.Failed ? "decoder failed" : _feedState,
+                Feed = _decoding.Failed ? "decoder failed" : _decoding.LastDecoderError is { } error ? _feedState + "; last decode error: " + error : _feedState,
                 Motion = _motion,
                 PtzAway = _ptzAway,
             };

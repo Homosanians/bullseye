@@ -13,6 +13,9 @@ public interface IDecoder : IDisposable
     /// <summary>Units the decoder refused or could not turn into a frame, since it was made. The camera's loop counts them in the metrics.</summary>
     long Failures { get; }
 
+    /// <summary>Why the last unit it could not decode failed (the library's own words), or null before any failure.</summary>
+    string? LastError => null;
+
     /// <summary>Starts decoding <paramref name="format"/>. Frames come out <paramref name="analysisWidth"/> wide, keeping the stream's aspect. A second call reopens the decoder for the new format.</summary>
     /// <exception cref="NotSupportedException">The codec is not one the decoder knows.</exception>
     /// <exception cref="InvalidOperationException">The decoder could not be opened.</exception>

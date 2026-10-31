@@ -76,4 +76,10 @@ internal static partial class AiLog
 
     [LoggerMessage(EventId = 25, Level = LogLevel.Warning, Message = "Camera {Camera} decodes {Fps} frames a second, under the {Minimum} server motion needs; set its sub stream to 5-10 fps")]
     public static partial void DecodedRateLow(ILogger logger, string camera, double fps, int minimum);
+
+    [LoggerMessage(EventId = 26, Level = LogLevel.Warning, Message = "The decoder of camera {Camera} could not decode a unit ({Failures} so far, said at most once a minute): {Reason}")]
+    public static partial void DecoderUnitFailed(ILogger logger, string camera, long failures, string reason);
+
+    [LoggerMessage(EventId = 27, Level = LogLevel.Warning, Message = "The analysis configuration names no detection model; the registry's default runs: {Model}")]
+    public static partial void NoModelNamed(ILogger logger, string model);
 }

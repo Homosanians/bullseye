@@ -27,6 +27,9 @@ public interface IDetectorFactory
 
     /// <summary>Built-in and user entries, for the Intelligence page.</summary>
     IReadOnlyList<ModelEntry> Known { get; }
+
+    /// <summary>The registry's default entry, run when <c>detection.model</c> names none; null when it has none.</summary>
+    string? DefaultModel => null;
 }
 
 /// <summary>A model that could not be loaded. The message says why, and names no path outside the models directory.</summary>

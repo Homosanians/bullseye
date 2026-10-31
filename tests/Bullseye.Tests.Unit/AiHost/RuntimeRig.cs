@@ -28,12 +28,21 @@ internal sealed class RuntimeRig : IAsyncDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _reader;
 
-    public RuntimeRig(TimeProvider? time = null, Func<string, IDecoder?>? decoders = null)
+    public RuntimeRig(TimeProvider? time = null, Func<string, IDecoder?>? decoders = null, FakeDetectorFactory? factory = null)
     {
+        Factory = factory ?? new FakeDetectorFactory();
         Runtime = new AnalysisRuntime(
-            Feeds, _ => decoders?.Invoke(Feeds.LastAsked) ?? new SceneDecoder(Feeds.LastAsked, this), null,
+            Feeds, (camera, hardware) =>
+            {
+                lock (DecodersMade)
+                {
+                    DecodersMade.Add((camera, hardware));
+                }
+
+                return decoders?.Invoke(camera) ?? new SceneDecoder(camera, this);
+            }, null,
             () => new BestFrameEncoder((_, _) => [0xFF, 0xD8, 0xFF, 0xD9]), Factory, Results, StartId,
-            new DecoderMetrics(_meter), null, time ?? TimeProvider.System, NullLogger.Instance);
+            new DecoderMetrics(_meter), null, time ?? TimeProvider.System, NullLogger.Instance, _meter);
         Runtime.Start();
         _reader = Task.Run(async () =>
         {
@@ -55,7 +64,13 @@ internal sealed class RuntimeRig : IAsyncDisposable
 
     public FakeFeeds Feeds { get; } = new();
 
-    public FakeDetectorFactory Factory { get; } = new();
+    public FakeDetectorFactory Factory { get; }
+
+    /// <summary>The meter the runtime's instruments are on.</summary>
+    public Meter Meter => _meter;
+
+    /// <summary>Each decoder the runtime made: for which camera, on which path.</summary>
+    public List<(string Camera, HardwareDecode Hardware)> DecodersMade { get; } = [];
 
     public ResultQueue Results { get; } = new();
 
@@ -192,16 +207,30 @@ internal sealed class RuntimeRig : IAsyncDisposable
     internal sealed class MemoryFeed(string cameraId) : IAnalysisFeed
     {
         private readonly Channel<FeedItem> _items = Channel.CreateUnbounded<FeedItem>();
+        private int _reading;
 
         public string CameraId { get; } = cameraId;
 
         public void Write(FeedItem item) => _items.Writer.TryWrite(item);
 
+        /// <summary>One reader at a time, as the feed client's camera feed allows.</summary>
         public async IAsyncEnumerable<FeedItem> ReadAsync([EnumeratorCancellation] CancellationToken cancellation)
         {
-            await foreach (FeedItem item in _items.Reader.ReadAllAsync(cancellation))
+            if (Interlocked.Exchange(ref _reading, 1) == 1)
             {
-                yield return item;
+                throw new InvalidOperationException($"The feed of {CameraId} already has a reader.");
+            }
+
+            try
+            {
+                await foreach (FeedItem item in _items.Reader.ReadAllAsync(cancellation))
+                {
+                    yield return item;
+                }
+            }
+            finally
+            {
+                Volatile.Write(ref _reading, 0);
             }
         }
     }

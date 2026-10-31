@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using Bullseye.Ai.Decode;
 using Bullseye.Ai.Domain.Decode;
 using Bullseye.Ai.Domain.Detection;
@@ -33,7 +34,7 @@ public sealed class AnalysisRuntime : IDisposable
     public static readonly TimeSpan SwitchWait = TimeSpan.FromSeconds(30);
 
     private readonly IFeedSource _feed;
-    private readonly Func<HardwareDecode, IDecoder>? _decoders;
+    private readonly Func<string, HardwareDecode, IDecoder>? _decoders;
     private readonly string _decoderProblem;
     private readonly Func<BestFrameEncoder?> _encoders;
     private readonly IDetectorFactory _factory;
@@ -63,8 +64,8 @@ public sealed class AnalysisRuntime : IDisposable
     /// <param name="encoders">Makes a camera's best-frame encoder; it may return null (no picture).</param>
     /// <param name="startId">D30: this run's global id, made at start.</param>
     public AnalysisRuntime(
-        IFeedSource feed, Func<HardwareDecode, IDecoder>? decoders, string? decoderProblem, Func<BestFrameEncoder?> encoders, IDetectorFactory factory,
-        ResultQueue results, string startId, DecoderMetrics decoderMetrics, DetectorMetrics? detectorMetrics, TimeProvider time, ILogger logger)
+        IFeedSource feed, Func<string, HardwareDecode, IDecoder>? decoders, string? decoderProblem, Func<BestFrameEncoder?> encoders, IDetectorFactory factory,
+        ResultQueue results, string startId, DecoderMetrics decoderMetrics, DetectorMetrics? detectorMetrics, TimeProvider time, ILogger logger, Meter? meter = null)
     {
         ArgumentNullException.ThrowIfNull(feed);
         ArgumentNullException.ThrowIfNull(encoders);
@@ -85,6 +86,7 @@ public sealed class AnalysisRuntime : IDisposable
         _time = time;
         _logger = logger;
         _worker = new InferenceWorker(factory, detectorMetrics, time, logger);
+        meter?.CreateObservableCounter("bullseye.ai.detect.too_small", ObserveTooSmall, unit: "{detection}", description: "Detections dropped under the minimum box height before the tracker (D27), per camera.");
     }
 
     public string StartId { get; }
@@ -302,7 +304,7 @@ public sealed class AnalysisRuntime : IDisposable
             _hardware = hardware;
             foreach ((string id, CameraRunner runner) in _runners.ToList())
             {
-                if (redecode || !wanted.ContainsKey(id))
+                if (!wanted.ContainsKey(id))
                 {
                     _runners.Remove(id);
                     _applied.Remove(id);
@@ -315,6 +317,12 @@ public sealed class AnalysisRuntime : IDisposable
             {
                 if (_runners.TryGetValue(id, out CameraRunner? running))
                 {
+                    // A camera's feed has one reader: another decode path changes the runner's decoder, never the runner.
+                    if (redecode && _decoders is not null)
+                    {
+                        running.ReplaceDecoder(_decoders(id, hardware));
+                    }
+
                     if (!source.Equals(_applied[id]))
                     {
                         running.Configure(settings);
@@ -323,7 +331,7 @@ public sealed class AnalysisRuntime : IDisposable
                 }
                 else if (_decoders is not null && _feed.Feed(id) is { } feed)
                 {
-                    CameraRunner runner = Start(settings, feed, _decoders(hardware));
+                    CameraRunner runner = Start(settings, feed, _decoders(id, hardware));
                     _runners[id] = runner;
                     _applied[id] = source.Clone();
                 }
@@ -368,12 +376,24 @@ public sealed class AnalysisRuntime : IDisposable
     {
         if (model.Length == 0)
         {
+            // No name pushed: the registry's default runs, and the status names it. With no default, the status says no model.
+            model = _factory.DefaultModel ?? string.Empty;
+            AiLog.NoModelNamed(_logger, model.Length > 0 ? model : "none");
+            if (model.Length == 0)
+            {
+                return;
+            }
+        }
+
+        // A refused name is not tried again (each try ends every live track) until another name is pushed.
+        if (model == _refusedModel && _worker.Status.Model != model)
+        {
+            reply.RefusedModel = model;
             return;
         }
 
         if (model == _requestedModel)
         {
-            reply.RefusedModel = model == _refusedModel ? model : string.Empty;
             return;
         }
 
@@ -385,8 +405,9 @@ public sealed class AnalysisRuntime : IDisposable
         }
         catch (TimeoutException)
         {
-            // The load goes on; its outcome shows in the status.
-            refusal = null;
+            // Not known to be in force: reported as failed. The load may still finish; the status then names the model.
+            refusal = $"The switch to {model} did not finish within {SwitchWait.TotalSeconds} s.";
+            AiLog.ModelRefused(_logger, model, refusal);
         }
 
         if (refusal is null)
@@ -410,6 +431,14 @@ public sealed class AnalysisRuntime : IDisposable
             {
                 runner.EndTracks();
             }
+        }
+    }
+
+    private List<Measurement<long>> ObserveTooSmall()
+    {
+        lock (_gate)
+        {
+            return [.. _runners.Values.Select(runner => new Measurement<long>(runner.TooSmall, new KeyValuePair<string, object?>("camera", runner.CameraId)))];
         }
     }
 

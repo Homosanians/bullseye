@@ -23,6 +23,8 @@ internal sealed class FakeDecoder : IDecoder
     /// <summary>Empty units, which the fake refuses as a damaged unit is refused.</summary>
     public long Failures { get; private set; }
 
+    public string? LastError { get; private set; }
+
     /// <summary>What was called, in order: "open h264", "flush", "decode 12" and so on.</summary>
     public List<string> Calls { get; } = [];
 
@@ -80,6 +82,7 @@ internal sealed class FakeDecoder : IDecoder
         if (unit.AnnexB.IsEmpty)
         {
             Failures++;
+            LastError = "Invalid data found when processing input (unit " + unit.Sequence.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
             _waitingForKeyframe = true;
             return null;
         }

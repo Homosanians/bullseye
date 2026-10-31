@@ -188,6 +188,150 @@ public class AnalysisRuntimeTests
         Assert.False(first.BestFrameJpeg.IsEmpty);
     }
 
+    [Fact]
+    public async Task A_hw_decode_push_changes_the_camera_s_decoder_and_it_keeps_decoding()
+    {
+        await using var rig = new RuntimeRig();
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera("gate")));
+        Walk(rig, "gate", 0);
+
+        AnalysisConfiguration software = RuntimeRig.Configuration(2, "blob-a", RuntimeRig.Camera("gate"));
+        software.HwDecode = "software";
+        await rig.Runtime.ApplyAsync(software);
+        rig.Pump("gate", 3, 6);
+
+        Assert.Equal([("gate", Bullseye.Ai.Decode.HardwareDecode.Auto), ("gate", Bullseye.Ai.Decode.HardwareDecode.Software)], rig.DecodersMade);
+        Assert.False(rig.Runtime.Runner("gate")!.Failed);
+        Assert.Equal("open", rig.Runtime.GetStatus().Cameras.Single().Feed);
+
+        // The camera's feed and its tracks go on: only its decoder changed.
+        Assert.DoesNotContain(rig.Tracks("gate"), t => t.Phase == "ended");
+        Assert.Contains(rig.Tracks("gate"), t => t.Phase == "updated" && t.EndUnixMs == 0 && t.StartUnixMs > 0);
+    }
+
+    [Fact]
+    public async Task A_refused_model_ends_tracks_at_most_once_and_a_later_push_keeps_them()
+    {
+        await using var rig = new RuntimeRig(factory: new FakeDetectorFactory("blob-b"));
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera("gate")));
+        Walk(rig, "gate", 0);
+
+        ApplyAnalysisReply first = await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(2, "blob-b", RuntimeRig.Camera("gate")));
+        TrackChange second = Walk(rig, "gate", 20);
+        int ended = rig.Tracks("gate").Count(t => t.Phase == "ended");
+        int loads = rig.Factory.Loads.Count;
+
+        ApplyAnalysisReply again = await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(3, "blob-b", RuntimeRig.Camera("gate")));
+        rig.Pump("gate", 23, 25);
+
+        Assert.Equal("blob-b", first.RefusedModel);
+        Assert.Equal("blob-b", again.RefusedModel);
+        Assert.InRange(ended, 0, 1);
+        Assert.Equal(ended, rig.Tracks("gate").Count(t => t.Phase == "ended"));
+        Assert.DoesNotContain(rig.Tracks("gate"), t => t.TrackId == second.TrackId && t.Phase == "ended");
+        Assert.Equal(loads, rig.Factory.Loads.Count);
+        Assert.Equal("blob-a", rig.Runtime.GetStatus().Model);
+    }
+
+    [Fact]
+    public async Task Too_small_detections_are_counted_per_camera_on_the_meter()
+    {
+        await using var rig = new RuntimeRig();
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera("gate"), RuntimeRig.Camera("yard")));
+        rig.Scenes["gate"] = s => [new Bullseye.Ai.Domain.Detection.Box((float)(0.1 + (s * 0.05)), 0.78f, (float)(0.3 + (s * 0.05)), 0.795f)];
+        rig.Runtime.Trigger(Trigger("gate", 60));
+        rig.Pump("gate", 0, 3);
+        rig.Pump("yard", 0, 1);
+
+        var seen = new Dictionary<string, long>();
+        using var listener = new System.Diagnostics.Metrics.MeterListener();
+        listener.InstrumentPublished = (instrument, l) =>
+        {
+            if (ReferenceEquals(instrument.Meter, rig.Meter) && instrument.Name == "bullseye.ai.detect.too_small")
+            {
+                l.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((_, value, tags, _) =>
+        {
+            foreach (KeyValuePair<string, object?> tag in tags)
+            {
+                if (tag.Key == "camera")
+                {
+                    seen[(string)tag.Value!] = value;
+                }
+            }
+        });
+        listener.Start();
+        RuntimeRig.Until(
+            () =>
+            {
+                listener.RecordObservableInstruments();
+                return seen.GetValueOrDefault("gate") > 0;
+            },
+            "a too-small count for gate");
+
+        Assert.Equal(0, seen["yard"]);
+        Assert.Empty(rig.Tracks("gate"));
+    }
+
+    [Fact]
+    public async Task A_feed_that_ends_ends_the_camera_s_tracks()
+    {
+        await using var rig = new RuntimeRig();
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera("gate")));
+        TrackChange confirmed = Walk(rig, "gate", 0);
+
+        rig.Feeds.Get("gate").Write(new FeedItem.Ended("camera_gone"));
+
+        RuntimeRig.Until(() => rig.Tracks("gate").Any(t => t.Phase == "ended"), "the ended change");
+        Assert.Equal(confirmed.TrackId, rig.Tracks("gate").Single(t => t.Phase == "ended").TrackId);
+        RuntimeRig.Until(() => rig.Runtime.GetStatus().Cameras.Single().Feed == "ended: camera_gone", "the status to name the end");
+    }
+
+    [Fact]
+    public async Task A_ptz_state_sent_before_the_camera_runs_applies_when_it_starts()
+    {
+        await using var rig = new RuntimeRig();
+        rig.Runtime.SetPtzState(new PtzStateRequest { CameraId = "gate", AtHome = false, Moving = false });
+        CameraAnalysis ptz = RuntimeRig.Camera("gate");
+        ptz.Ptz = true;
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", ptz));
+
+        TrackChange confirmed = Walk(rig, "gate", 0);
+
+        Assert.True(confirmed.PtzAway);
+        Assert.True(rig.Runtime.GetStatus().Cameras.Single().PtzAway);
+    }
+
+    [Fact]
+    public async Task An_empty_model_name_runs_the_registry_s_default_and_the_status_names_it()
+    {
+        await using var rig = new RuntimeRig();
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, string.Empty, RuntimeRig.Camera("gate")));
+
+        TrackChange confirmed = Walk(rig, "gate", 0);
+
+        Assert.Equal("blob-a", confirmed.Model);
+        Assert.Equal("blob-a", rig.Runtime.GetStatus().Model);
+    }
+
+    [Fact]
+    public async Task A_decoder_error_is_kept_and_shown_in_the_camera_s_status()
+    {
+        await using var rig = new RuntimeRig(decoders: _ => new Ai.FakeDecoder());
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera("gate")));
+        RuntimeRig.MemoryFeed feed = rig.Feeds.Get("gate");
+        feed.Write(new FeedItem.Format(new StreamFormat(StreamFormat.H264, 640, 360, new byte[] { 1 }, [new byte[] { 0, 0, 0, 1, 0x67 }])));
+        feed.Write(new FeedItem.Unit(new EncodedUnit(1, RuntimeRig.Start, true, false, new byte[] { 1 })));
+        feed.Write(new FeedItem.Unit(new EncodedUnit(2, RuntimeRig.Start.AddMilliseconds(100), false, false, ReadOnlyMemory<byte>.Empty)));
+
+        RuntimeRig.Until(() => rig.Runtime.Runner("gate")!.LastDecoderError is not null, "the decoder's error");
+        Assert.Contains("unit 2", rig.Runtime.Runner("gate")!.LastDecoderError, StringComparison.Ordinal);
+        Assert.Contains("unit 2", rig.Runtime.GetStatus().Cameras.Single().Feed, StringComparison.Ordinal);
+        Assert.False(rig.Runtime.Runner("gate")!.Failed);
+    }
+
     private sealed class BrokenDecoder : IDecoder
     {
         public string Path => "fake";

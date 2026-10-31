@@ -84,7 +84,7 @@ public sealed class AiHostServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Trigger_and_the_ptz_state_are_accepted_and_ignored()
+    public async Task Without_a_runtime_a_trigger_and_a_ptz_state_are_answered_and_queue_nothing()
     {
         AiHostService service = Service();
 

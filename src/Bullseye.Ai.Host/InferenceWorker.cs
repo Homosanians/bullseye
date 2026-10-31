@@ -47,6 +47,7 @@ public sealed class InferenceWorker : IDisposable
     private long _loadMs;
     private long _failures;
     private long _lastFailureLog = long.MinValue;
+    private long _lastStepFailureLog = long.MinValue;
     private WorkerStatus _status = WorkerStatus.Empty;
 
     public InferenceWorker(IDetectorFactory factory, DetectorMetrics? metrics, TimeProvider time, ILogger logger)
@@ -85,7 +86,17 @@ public sealed class InferenceWorker : IDisposable
     }
 
     /// <summary>A slot was filled, or a request queued.</summary>
-    public void Wake() => _wake.Set();
+    public void Wake()
+    {
+        try
+        {
+            _wake.Set();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Stopped: an idle timer that fired during the stop has nothing to wake.
+        }
+    }
 
     /// <summary>
     /// Asks for <paramref name="name"/> as <c>detection.model</c>. Completes with null when it is in force (or will load at the next
@@ -153,7 +164,17 @@ public sealed class InferenceWorker : IDisposable
         bool worked = false;
         while (_requests.TryDequeue(out ModelRequest? request))
         {
-            Handle(request);
+            try
+            {
+                Handle(request);
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                // Whatever broke, the caller gets an answer: the switch failed.
+                request.Done.TrySetResult($"The switch to {request.Name} failed on {error.GetType().Name}: {error.Message}");
+                StepFailed(error);
+            }
+
             worked = true;
         }
 
@@ -213,7 +234,7 @@ public sealed class InferenceWorker : IDisposable
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
-                AiLog.WorkerStepFailed(_logger, error.GetType().Name, error.Message);
+                StepFailed(error);
                 worked = false;
             }
 
@@ -253,6 +274,13 @@ public sealed class InferenceWorker : IDisposable
         if (request.Name == _modelName && _refusedName != request.Name)
         {
             request.Done.TrySetResult(null);
+            return;
+        }
+
+        // Refused while another model runs: not tried again (it would end every live track) until another name is asked for.
+        if (request.Name == _refusedName && _detector is not null)
+        {
+            request.Done.TrySetResult(_refusedReason);
             return;
         }
 
@@ -310,7 +338,7 @@ public sealed class InferenceWorker : IDisposable
             _refusedReason = string.Empty;
             _idleTimer.Change(IdleUnload, Timeout.InfiniteTimeSpan);
         }
-        catch (Exception error) when (error is DetectorLoadException or OperationCanceledException)
+        catch (Exception error) when (error is not OutOfMemoryException)
         {
             _detector = null;
             _refusedName = _modelName;
@@ -352,6 +380,16 @@ public sealed class InferenceWorker : IDisposable
         _detector?.Dispose();
         _detector = null;
         _idleTimer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+    }
+
+    private void StepFailed(Exception error)
+    {
+        long now = _time.GetTimestamp();
+        if (_lastStepFailureLog == long.MinValue || _time.GetElapsedTime(_lastStepFailureLog, now) >= FailureLogEvery)
+        {
+            _lastStepFailureLog = now;
+            AiLog.WorkerStepFailed(_logger, error.GetType().Name, error.Message);
+        }
     }
 
     private void Failed(string camera, Exception error)

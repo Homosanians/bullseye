@@ -23,7 +23,13 @@ namespace Bullseye.Ai.Host;
 public sealed class CameraDecoding : IDisposable
 {
     private readonly IAnalysisFeed _feed;
-    private readonly IDecoder _decoder;
+    private static readonly TimeSpan ErrorLogEvery = TimeSpan.FromMinutes(1);
+
+    private IDecoder _decoder;
+    private IDecoder? _replacement;
+    private StreamFormat? _format;
+    private string? _lastError;
+    private long _lastErrorLog = long.MinValue;
     private readonly int _analysisWidth;
     private readonly DecoderMetrics _metrics;
     private readonly TimeProvider _time;
@@ -64,6 +70,26 @@ public sealed class CameraDecoding : IDisposable
 
     /// <summary>The camera's decoding ended on an exception (logged); it does not start again by itself.</summary>
     public bool Failed { get; private set; }
+
+    /// <summary>The decoder's last error, kept from the unit it failed on (Task 8's N3); null before any.</summary>
+    public string? LastDecoderError => Volatile.Read(ref _lastError);
+
+    /// <summary>
+    /// A new decoder for the camera (another <c>analysis.hw_decode</c>): the camera's thread takes it before its next item, opens it
+    /// with the format in force, and disposes of the old one. The feed and its one reader stay as they are.
+    /// </summary>
+    public void ReplaceDecoder(IDecoder decoder)
+    {
+        ArgumentNullException.ThrowIfNull(decoder);
+        Interlocked.Exchange(ref _replacement, decoder)?.Dispose();
+        lock (_gate)
+        {
+            if (_disposed && _thread is null)
+            {
+                Interlocked.Exchange(ref _replacement, null)?.Dispose();
+            }
+        }
+    }
 
     /// <summary>The decode time per unit, a running average (one part in 16 for each new unit), in milliseconds.</summary>
     public double DecodeMsPerFrame => Volatile.Read(ref _decodeMs);
@@ -107,6 +133,7 @@ public sealed class CameraDecoding : IDisposable
         {
             // Never started: nothing else holds the decoder.
             _decoder.Dispose();
+            Interlocked.Exchange(ref _replacement, null)?.Dispose();
             _stop.Dispose();
         }
         else if (thread != Thread.CurrentThread)
@@ -151,12 +178,25 @@ public sealed class CameraDecoding : IDisposable
             finally
             {
                 _decoder.Dispose();
+                Interlocked.Exchange(ref _replacement, null)?.Dispose();
             }
         }
     }
 
     private void Handle(FeedItem item)
     {
+        if (Interlocked.Exchange(ref _replacement, null) is { } next)
+        {
+            _decoder.Dispose();
+            _decoder = next;
+            _failures = next.Failures;
+            _open = false;
+            if (_format is { } current)
+            {
+                Open(current);
+            }
+        }
+
         switch (item)
         {
             case FeedItem.Format format:
@@ -165,18 +205,8 @@ public sealed class CameraDecoding : IDisposable
                     _decoder.Flush();
                 }
 
-                try
-                {
-                    _decoder.Open(format.Value, _analysisWidth);
-                    _open = true;
-                    Opens++;
-                }
-                catch (Exception error) when (error is NotSupportedException or InvalidOperationException or ArgumentException)
-                {
-                    _open = false;
-                    AiLog.DecoderOpenFailed(_logger, _feed.CameraId, format.Value.Codec, error.Message);
-                }
-
+                _format = format.Value;
+                Open(format.Value);
                 break;
             case FeedItem.Unit unit when _open:
                 long start = _time.GetTimestamp();
@@ -185,6 +215,11 @@ public sealed class CameraDecoding : IDisposable
                 TimeSpan elapsed = _time.GetElapsedTime(start);
                 _metrics.Record(_feed.CameraId, elapsed, frame is not null, failures - _failures);
                 Volatile.Write(ref _decodeMs, _decodeMs + ((elapsed.TotalMilliseconds - _decodeMs) / 16));
+                if (failures > _failures && _decoder.LastError is { } error)
+                {
+                    Said(error, failures);
+                }
+
                 _failures = failures;
                 if (frame is not null)
                 {
@@ -200,6 +235,33 @@ public sealed class CameraDecoding : IDisposable
 
                 _onEnded?.Invoke(ended.Reason);
                 break;
+        }
+    }
+
+    private void Open(StreamFormat format)
+    {
+        try
+        {
+            _decoder.Open(format, _analysisWidth);
+            _open = true;
+            Opens++;
+        }
+        catch (Exception error) when (error is NotSupportedException or InvalidOperationException or ArgumentException)
+        {
+            _open = false;
+            AiLog.DecoderOpenFailed(_logger, _feed.CameraId, format.Codec, error.Message);
+        }
+    }
+
+    // Task 8's N3: the decoder's last error is kept for the status, and said at most once a minute per camera.
+    private void Said(string error, long failures)
+    {
+        Volatile.Write(ref _lastError, error);
+        long now = _time.GetTimestamp();
+        if (_lastErrorLog == long.MinValue || _time.GetElapsedTime(_lastErrorLog, now) >= ErrorLogEvery)
+        {
+            _lastErrorLog = now;
+            AiLog.DecoderUnitFailed(_logger, _feed.CameraId, failures, error);
         }
     }
 }

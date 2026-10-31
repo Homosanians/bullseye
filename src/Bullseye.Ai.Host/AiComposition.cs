@@ -181,7 +181,7 @@ public static class AiComposition
         services.AddSingleton(services =>
         {
             FfmpegAvailability ffmpeg = services.GetRequiredService<FfmpegAvailability>();
-            Func<HardwareDecode, Bullseye.Ai.Domain.Decode.IDecoder>? decoders = ffmpeg.Available ? hardware => new FfmpegDecoder(hardware) : null;
+            Func<string, HardwareDecode, Bullseye.Ai.Domain.Decode.IDecoder>? decoders = ffmpeg.Available ? (_, hardware) => new FfmpegDecoder(hardware) : null;
             return new AnalysisRuntime(
                 services.GetRequiredService<IFeedSource>(),
                 decoders,
@@ -193,7 +193,8 @@ public static class AiComposition
                 services.GetRequiredService<DecoderMetrics>(),
                 services.GetRequiredService<DetectorMetrics>(),
                 services.GetRequiredService<TimeProvider>(),
-                services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host"));
+                services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host"),
+                services.GetRequiredService<AiMetrics>().Meter);
         });
     }
 

@@ -121,6 +121,27 @@ public sealed class InferenceWorkerTests : IDisposable
         Assert.InRange(slot.Buffers, 1, 3);
     }
 
+    [Fact]
+    public async Task A_switch_whose_load_throws_completes_as_refused_and_keeps_the_old_model()
+    {
+        var slot = new LatestFrameSlot("cam");
+        _worker.Add(slot, (frame, _, _, _) => slot.Return(frame));
+        _ = _worker.UseModelAsync("blob-a");
+        slot.Offer(Frame(1), DetectionPriority.TierZero, 1);
+        while (_worker.Step())
+        {
+        }
+
+        _factory.Throws.Add("blob-b");
+        Task<string?> switched = _worker.UseModelAsync("blob-b");
+        _worker.Step();
+
+        Assert.True(switched.IsCompleted, "the switch's answer never came");
+        Assert.Contains("blob-b", await switched, StringComparison.Ordinal);
+        Assert.Equal("blob-a", _worker.Status.Model);
+        Assert.True(_worker.Status.Loaded);
+    }
+
     private static byte[] MemoryMarshalArray(ReadOnlyMemory<byte> memory) =>
         System.Runtime.InteropServices.MemoryMarshal.TryGetArray(memory, out ArraySegment<byte> segment) ? segment.Array! : throw new InvalidOperationException();
 }

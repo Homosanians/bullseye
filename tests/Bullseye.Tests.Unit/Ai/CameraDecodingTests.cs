@@ -177,6 +177,36 @@ public sealed class CameraDecodingTests : IDisposable
         }
     }
 
+    [Fact]
+    public void A_decoder_error_is_kept_and_said_with_its_camera_at_most_once_a_minute()
+    {
+        var feed = new MemoryFeed("cam1");
+        var decoder = new FakeDecoder();
+        using var logs = new ControlHost.CapturedLogs();
+        int frames = 0;
+        using var done = new ManualResetEventSlim();
+        using (var decoding = new CameraDecoding(feed, decoder, 320, new DecoderMetrics(_meter), TimeProvider.System, logs.CreateLogger("test"), _ =>
+        {
+            if (++frames == 2)
+            {
+                done.Set();
+            }
+        }))
+        {
+            decoding.Start();
+            feed.Write(new FeedItem.Format(Format(StreamFormat.H264)));
+            feed.Write(Unit(1, keyframe: true));
+            feed.Write(new FeedItem.Unit(new EncodedUnit(2, Start, false, false, ReadOnlyMemory<byte>.Empty)));
+            feed.Write(new FeedItem.Unit(new EncodedUnit(3, Start, true, false, ReadOnlyMemory<byte>.Empty)));
+            feed.Write(Unit(4, keyframe: true));
+            Assert.True(done.Wait(TimeSpan.FromSeconds(10)));
+            Assert.Contains("unit 3", decoding.LastDecoderError, StringComparison.Ordinal);
+        }
+
+        ControlHost.CapturedLogs.Line said = Assert.Single(logs.Lines, l => l.Message.Contains("decode", StringComparison.OrdinalIgnoreCase) && l.Values.Contains("Camera=cam1"));
+        Assert.Contains(said.Values, v => v.Contains("unit 2", StringComparison.Ordinal));
+    }
+
     private sealed class MemoryFeed(string cameraId) : IAnalysisFeed
     {
         private readonly Channel<FeedItem> _items = Channel.CreateUnbounded<FeedItem>();
