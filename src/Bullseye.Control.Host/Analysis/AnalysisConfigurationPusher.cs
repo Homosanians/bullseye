@@ -1,0 +1,294 @@
+using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Store;
+using Wire = Bullseye.Contracts.Ai;
+
+namespace Bullseye.Control.Host.Analysis;
+
+/// <summary>
+/// Keeps the AI host at the box's analysis configuration (1d Task 12b). It wakes only when something it carries may have changed: a
+/// settings save (the configuration holds the <c>detection.</c> and <c>analysis.</c> settings), a camera's zone list, a camera added or
+/// removed, and the AI host reached again. Then it rebuilds the configuration, sets the supervisor's marker from it, and pushes it when it
+/// differs from the last one pushed (a new version) or the AI host is new to it (the same version again). While nothing changes it does
+/// nothing, and while no camera uses the detector it pushes nothing and the AI host is not dialled.
+/// <para>
+/// It also keeps the watch of the AI host's results open, which is what notices the AI host coming and going. Storing the results is
+/// Task 13's; until then they are read and let go.
+/// </para>
+/// </summary>
+public sealed class AnalysisConfigurationPusher : BackgroundService
+{
+    private readonly IAiHost _ai;
+    private readonly AnalysisSupervisorMarker _marker;
+    private readonly SettingsStore _settings;
+    private readonly ZoneStore _zones;
+    private readonly CameraStore _cameras;
+    private readonly PtzStore _ptz;
+    private readonly ControlDatabase _database;
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+    private readonly SemaphoreSlim _wake = new(0, 1);
+    private readonly SemaphoreSlim _pass = new(1, 1);
+    private Wire.AnalysisConfiguration? _content;
+    private long _version;
+    private int _owed;
+    private ApplyOutcome? _last;
+    private ITimer? _retry;
+    private TimeSpan _retryDelay = AiHostClient.FirstBackoff;
+
+    public AnalysisConfigurationPusher(IAiHost ai, AnalysisSupervisorMarker marker, SettingsStore settings, ZoneStore zones, CameraStore cameras, PtzStore ptz, ControlDatabase database, TimeProvider time, ILogger logger)
+    {
+        _ai = ai ?? throw new ArgumentNullException(nameof(ai));
+        _marker = marker ?? throw new ArgumentNullException(nameof(marker));
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _zones = zones ?? throw new ArgumentNullException(nameof(zones));
+        _cameras = cameras ?? throw new ArgumentNullException(nameof(cameras));
+        _ptz = ptz ?? throw new ArgumentNullException(nameof(ptz));
+        _database = database ?? throw new ArgumentNullException(nameof(database));
+        _time = time ?? throw new ArgumentNullException(nameof(time));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _settings.Changed += Wake;
+        _zones.Changed += ZonesChanged;
+        _cameras.Changed += Wake;
+        _ai.Connected += Reconnected;
+    }
+
+    /// <summary>What the AI host said to the last configuration it took: the model and the cameras it refused. Null before the first.</summary>
+    public ApplyOutcome? Last => Volatile.Read(ref _last);
+
+    /// <summary>Rebuilds the configuration, sets the marker from it, and pushes it when it is due. One pass at a time.</summary>
+    public async Task SyncOnceAsync(CancellationToken cancellation)
+    {
+        await _pass.WaitAsync(cancellation).ConfigureAwait(false);
+        try
+        {
+            AnalysisPlan plan = Build();
+            if (!plan.AnyDetector)
+            {
+                await LetGoAsync(plan, cancellation).ConfigureAwait(false);
+                return;
+            }
+
+            _marker.Update(true);
+
+            Wire.AnalysisConfiguration content = AnalysisWire.ToWire(plan, version: 0);
+            bool changed = _content is null || !_content.Equals(content);
+            bool owed = Interlocked.Exchange(ref _owed, 0) == 1;
+            if (!changed && !owed)
+            {
+                return;
+            }
+
+            if (changed)
+            {
+                NewVersion(content);
+            }
+
+            Wire.AnalysisConfiguration sending = content.Clone();
+            sending.Version = _version;
+            await PushAsync(sending, retry: true, limit: null, cancellation).ConfigureAwait(false);
+        }
+        finally
+        {
+            _pass.Release();
+        }
+    }
+
+    /// <summary>
+    /// The change to no camera on the detector: one final configuration without cameras, under a new
+    /// version, so that an AI host on another machine stops reading the feeds, then the marker goes, which closes the watch and drops the
+    /// pooled connection. A local AI host gets the same push before the supervisor stops it: one way for both, and harmless. The final
+    /// push is tried once; after it nothing dials.
+    /// </summary>
+    private async Task LetGoAsync(AnalysisPlan plan, CancellationToken cancellation)
+    {
+        CancelRetry();
+        try
+        {
+            if (_content is { } previous && previous.Cameras.Any(camera => camera.Detector))
+            {
+                var empty = new Wire.AnalysisConfiguration { SiteId = plan.SiteId, Model = plan.Model, HwDecode = plan.HardwareDecode };
+                NewVersion(empty);
+                Wire.AnalysisConfiguration sending = empty.Clone();
+                sending.Version = _version;
+
+                // It switches no model, so the short limit: a hung AI host must not hold the off edge for the model's wait.
+                await PushAsync(sending, retry: false, AiHostClient.CallTimeout, cancellation).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            // Whatever the final push came to, the marker goes: no camera uses the detector.
+            _marker.Update(false);
+        }
+    }
+
+    private void NewVersion(Wire.AnalysisConfiguration content)
+    {
+        // Grows with every change, and across restarts of the control host, which keeps no counter: the clock's milliseconds.
+        _version = Math.Max(_version + 1, _time.GetUtcNow().ToUnixTimeMilliseconds());
+        _content = content;
+    }
+
+    public override void Dispose()
+    {
+        _settings.Changed -= Wake;
+        _zones.Changed -= ZonesChanged;
+        _cameras.Changed -= Wake;
+        _ai.Connected -= Reconnected;
+        CancelRetry();
+        _wake.Dispose();
+        _pass.Dispose();
+        base.Dispose();
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        Task watching = WatchAsync(stoppingToken);
+        try
+        {
+            while (true)
+            {
+                try
+                {
+                    await SyncOnceAsync(stoppingToken).ConfigureAwait(false);
+                }
+                catch (Exception error) when (error is not OperationCanceledException)
+                {
+                    ControlLog.AiConfigurationFailed(_logger, error.GetType().Name);
+                }
+
+                await _wake.WaitAsync(stoppingToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            CancelRetry();
+            await watching.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+
+    /// <summary>Keeps the watch open: one that faults or ends is opened again after the client's backoff, never left dead until shutdown.</summary>
+    private async Task WatchAsync(CancellationToken cancellation)
+    {
+        TimeSpan backoff = AiHostClient.FirstBackoff;
+        while (true)
+        {
+            string ended;
+            try
+            {
+                await foreach (Wire.AnalysisResult _ in _ai.WatchAsync(cancellation).ConfigureAwait(false))
+                {
+                    // Task 13 stores them as events and objects.
+                    backoff = AiHostClient.FirstBackoff;
+                }
+
+                ended = "end of the watch";
+            }
+            catch (Exception error) when (!cancellation.IsCancellationRequested)
+            {
+                ended = error.GetType().Name;
+            }
+
+            ControlLog.AiWatchFailed(_logger, ended, backoff.TotalSeconds);
+            await Task.Delay(backoff, _time, cancellation).ConfigureAwait(false);
+            backoff = AiHostClient.NextBackoff(backoff);
+        }
+    }
+
+    private async Task PushAsync(Wire.AnalysisConfiguration sending, bool retry, TimeSpan? limit, CancellationToken cancellation)
+    {
+        Wire.ApplyAnalysisReply reply;
+        try
+        {
+            reply = await (limit is { } bound ? _ai.ApplyAsync(sending, bound, cancellation) : _ai.ApplyAsync(sending, cancellation)).ConfigureAwait(false);
+        }
+        catch (AiHostUnavailableException error)
+        {
+            ControlLog.AiConfigurationNotApplied(_logger, sending.Version, (error.InnerException ?? error).GetType().Name);
+            if (retry)
+            {
+                // Owed: it goes with the next change, when the AI host is reached again, or after the backoff, whichever is first.
+                Volatile.Write(ref _owed, 1);
+                ArmRetry();
+            }
+
+            return;
+        }
+
+        CancelRetry();
+        int detecting = sending.Cameras.Count(camera => camera.Detector);
+        ControlLog.AiConfigurationApplied(_logger, reply.AppliedVersion, sending.Cameras.Count, detecting, sending.Model);
+        foreach (string camera in reply.RefusedCameras)
+        {
+            ControlLog.AiCameraRefused(_logger, camera, sending.Version);
+        }
+
+        if (reply.RefusedModel.Length > 0)
+        {
+            ControlLog.AiModelRefused(_logger, reply.RefusedModel);
+        }
+
+        Volatile.Write(ref _last, new ApplyOutcome(reply.AppliedVersion, reply.RefusedModel.Length > 0 ? reply.RefusedModel : null, [.. reply.RefusedCameras]));
+    }
+
+    private AnalysisPlan Build()
+    {
+        StoredSettings stored = _settings.Snapshot();
+        EffectiveSettings global = stored.ResolveGlobal().Settings;
+        var cameras = new List<AnalysisCameraInput>();
+        foreach (CameraRecord camera in _cameras.List())
+        {
+            EffectiveSettings settings = stored.Resolve(camera.Id).Settings;
+
+            // Only the id goes on: the record's host, its device service and its streams' logins stay on this box.
+            bool ptz = _ptz.Capabilities(camera.Id)?.CanMove == true;
+            IReadOnlyList<Zone> zones = settings.DetectionEnabled ? _zones.List(camera.Id) : [];
+            cameras.Add(new AnalysisCameraInput(camera.Id, settings, ptz, zones));
+        }
+
+        return AnalysisConfigurationBuilder.Build(_database.SiteId(), global, cameras);
+    }
+
+    /// <summary>Wakes a pass after the backoff, which doubles from the client's first to its longest with every failure in a row.</summary>
+    private void ArmRetry()
+    {
+        TimeSpan delay = _retryDelay;
+        _retryDelay = AiHostClient.NextBackoff(delay);
+        ITimer timer = _time.CreateTimer(_ => Reconnected(), null, delay, Timeout.InfiniteTimeSpan);
+        Interlocked.Exchange(ref _retry, timer)?.Dispose();
+    }
+
+    private void CancelRetry()
+    {
+        Interlocked.Exchange(ref _retry, null)?.Dispose();
+        _retryDelay = AiHostClient.FirstBackoff;
+    }
+
+    private void ZonesChanged(string cameraId) => Wake();
+
+    private void Reconnected()
+    {
+        Volatile.Write(ref _owed, 1);
+        Wake();
+    }
+
+    private void Wake()
+    {
+        try
+        {
+            if (_wake.CurrentCount == 0)
+            {
+                _wake.Release();
+            }
+        }
+        catch (Exception error) when (error is SemaphoreFullException or ObjectDisposedException)
+        {
+            // Already awake, or stopped.
+        }
+    }
+}
+
+/// <summary>What the AI host said to a configuration: the version in force, the model it refused (or did not load in time), the cameras it refused.</summary>
+public sealed record ApplyOutcome(long AppliedVersion, string? RefusedModel, IReadOnlyList<string> RefusedCameras);

@@ -57,16 +57,20 @@ public static class AiComposition
         if (options.TcpListen is { } endpoint)
         {
             listen = endpoint.ToString();
-            X509Certificate2 identity = SharedIdentity.LoadOrCreate(Path.Combine(options.Keys, SharedIdentity.FileName), TimeProvider.System);
-            builder.Services.AddSingleton(_ => identity);
+
+            // The AI host presents its own certificate (D21), which the control host pins by its public part; the caller it accepts is
+            // the one that presents the box's shared identity, the same file the control token is made from.
+            X509Certificate2 shared = SharedIdentity.LoadOrCreate(Path.Combine(options.Keys, SharedIdentity.FileName), TimeProvider.System);
+            X509Certificate2 own = AiIdentity.LoadOrCreateCertificate(options.Keys, TimeProvider.System);
+            builder.Services.AddSingleton(_ => new TlsIdentities(own, shared));
             builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(endpoint, local =>
             {
                 local.Protocols = HttpProtocols.Http2;
                 local.UseHttps(new HttpsConnectionAdapterOptions
                 {
-                    ServerCertificate = identity,
+                    ServerCertificate = own,
                     ClientCertificateMode = ClientCertificateMode.RequireCertificate,
-                    ClientCertificateValidation = (presented, _, _) => SharedIdentity.IsSame(identity, presented),
+                    ClientCertificateValidation = (presented, _, _) => SharedIdentity.IsSame(shared, presented),
                 });
             }));
         }
@@ -102,6 +106,9 @@ public static class AiComposition
         configure?.Invoke(builder);
 
         WebApplication app = builder.Build();
+
+        // Resolved once, so that the container owns the TLS certificates and disposes them when the host stops.
+        _ = app.Services.GetService<TlsIdentities>();
 
         // The control host's identity on every call. A call that does not carry it never reaches the service.
         ILogger logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host");
@@ -231,7 +238,7 @@ public static class AiComposition
 
     private static void WarnOfOpenSecrets(ILogger logger, AiHostOptions options)
     {
-        foreach (string path in (string[])[options.Keys, Path.Combine(options.Keys, SharedIdentity.FileName), Path.Combine(options.Keys, AiIdentity.FileName)])
+        foreach (string path in (string[])[options.Keys, Path.Combine(options.Keys, SharedIdentity.FileName), Path.Combine(options.Keys, AiIdentity.FileName), Path.Combine(options.Keys, AiIdentity.CertificateFileName)])
         {
             if ((File.Exists(path) || Directory.Exists(path)) && KeyFile.IsOpenToOthers(path))
             {
@@ -241,6 +248,16 @@ public static class AiComposition
     }
 
     private sealed record StartId(string Value);
+
+    /// <summary>The certificates of the TLS link, held for as long as the host listens and disposed with it.</summary>
+    private sealed class TlsIdentities(X509Certificate2 own, X509Certificate2 shared) : IDisposable
+    {
+        public void Dispose()
+        {
+            own.Dispose();
+            shared.Dispose();
+        }
+    }
 
     /// <summary><c>BULLSEYE_MEDIA_FEED_SOCKET=off</c>: no feed, so no camera gets a frame.</summary>
     private sealed class NoFeed : IFeedSource

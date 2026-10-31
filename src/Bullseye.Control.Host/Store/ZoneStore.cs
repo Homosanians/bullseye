@@ -70,7 +70,7 @@ public sealed class ZoneStore(ControlDatabase database, TimeProvider time, ILogg
         ArgumentNullException.ThrowIfNull(cameraId);
         ArgumentNullException.ThrowIfNull(zones);
         long now = time.GetUtcNow().ToUnixTimeMilliseconds();
-        return database.Write((connection, transaction) =>
+        bool replaced = database.Write((connection, transaction) =>
         {
             using (SqliteCommand exists = connection.CreateCommand())
             {
@@ -114,7 +114,18 @@ public sealed class ZoneStore(ControlDatabase database, TimeProvider time, ILogg
 
             return true;
         });
+
+        // After the commit, outside the writer lock.
+        if (replaced)
+        {
+            Changed?.Invoke(cameraId);
+        }
+
+        return replaced;
     }
+
+    /// <summary>Raised with the camera's id when its list was replaced, after the commit, on the saving thread. A handler only takes note.</summary>
+    public event Action<string>? Changed;
 
     /// <summary>The points as the column holds them: <c>[[x,y],…]</c>, numbers written so they read back the same.</summary>
     private static string PointsText(IReadOnlyList<ZonePoint> points) =>

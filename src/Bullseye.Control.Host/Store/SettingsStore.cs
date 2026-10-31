@@ -391,6 +391,7 @@ public sealed class SettingsStore
         if (outcome is "stored" or "pushed")
         {
             Interlocked.Increment(ref _generation);
+            Changed?.Invoke();
         }
 
         _saves.Add(
@@ -406,6 +407,12 @@ public sealed class SettingsStore
     /// layers; a deleted camera's row goes with the camera, whose readers go with it.
     /// </summary>
     public long Generation => Interlocked.Read(ref _generation);
+
+    /// <summary>
+    /// Raised with every save that changed a layer, after the commit and outside the writer lock, on the saving thread. A handler only
+    /// takes note (the analysis pusher, 1d Task 12b, wakes on it) and reads the settings on its own time.
+    /// </summary>
+    public event Action? Changed;
 
     private static (SettingsSaveResult, string) Refused(SettingsLayer current, long revision, IReadOnlyList<InstallationProblem> problems) =>
         (new SettingsSaveResult(problems, null, [], current, revision), "refused");
