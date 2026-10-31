@@ -40,8 +40,8 @@ const API_ONLY: readonly string[] = [
  * for each group).
  */
 const NOT_YET_SERVED: readonly string[] = [
-  // Phase 1d, Tasks 12b, 13 and 15: the review feed, intelligence and the best frame (a media
-  // route).
+  // Phase 1d, Tasks 13 and 15: the review feed, the wrong detections and the best frame (a media
+  // route). GET intelligence is served (Task 12b).
   'GET review',
   'GET review/{id}',
   'PUT review/{id}/reviewed',
@@ -50,7 +50,6 @@ const NOT_YET_SERVED: readonly string[] = [
   'PUT review/{id}/wrong',
   'DELETE review/{id}/wrong',
   'DELETE intelligence/wrong-detections',
-  'GET intelligence',
   'GET objects/{id}/best-frame',
   // Phase 1j, Task 3: live views and the order of All cameras.
   'GET live-views',

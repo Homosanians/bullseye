@@ -775,4 +775,37 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The snapshot of {Camera} has no closed sub-stream segment to be made from")]
     public static partial void SnapshotNoClosedSegment(ILogger logger, string camera);
+
+    /// <summary>The category of the link to the AI host (1d Task 12b).</summary>
+    public const string AiCategory = "Bullseye.Control.Ai";
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The AI host is linked: start {StartId}")]
+    public static partial void AiHostLinked(ILogger logger, string startId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The link to the AI host was lost ({ErrorType}); it is dialled again in {RetrySeconds} s")]
+    public static partial void AiHostLost(ILogger logger, string errorType, double retrySeconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The AI host was refused: {Reason}")]
+    public static partial void AiHostRefused(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Analysis configuration version {Version} was applied by the AI host: {Cameras} cameras, {Detecting} with the detector, model {Model}")]
+    public static partial void AiConfigurationApplied(ILogger logger, long version, int cameras, int detecting, string model);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The AI host could not take analysis configuration version {Version} ({ErrorType}); it is sent again when the AI host is back")]
+    public static partial void AiConfigurationNotApplied(ILogger logger, long version, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The AI host refused the analysis settings of {Camera} in configuration version {Version}")]
+    public static partial void AiCameraRefused(ILogger logger, string camera, long version);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The AI host refused the model {Model}, or did not load it in time; it keeps the model it had")]
+    public static partial void AiModelRefused(ILogger logger, string model);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The AI host is wanted: {Wanted} (a camera uses the detector)")]
+    public static partial void AiHostWanted(ILogger logger, bool wanted);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The AI host's marker {Path} could not be changed ({ErrorType}); the supervisor keeps it as it is")]
+    public static partial void AiMarkerFailed(ILogger logger, string path, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The analysis configuration could not be built ({ErrorType}); it is tried again with the next change")]
+    public static partial void AiConfigurationFailed(ILogger logger, string errorType);
 }

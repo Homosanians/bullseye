@@ -1,0 +1,104 @@
+using System.Runtime.CompilerServices;
+using System.Threading.Channels;
+using Bullseye.Contracts.Ai;
+using Bullseye.Control.Host.Analysis;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>
+/// An AI host in memory: it keeps every configuration pushed to it, answers the status a test sets (null: not running), and raises
+/// <see cref="IAiHost.Connected"/> when a test says it came back.
+/// </summary>
+internal sealed class FakeAiHost : IAiHost
+{
+    private readonly Lock _gate = new();
+    private readonly List<AnalysisConfiguration> _applied = [];
+    private readonly Channel<AnalysisResult> _results = Channel.CreateUnbounded<AnalysisResult>();
+    private TaskCompletionSource<AnalysisConfiguration> _next = NewNext();
+
+    public event Action? Connected;
+
+    /// <summary>What <see cref="StatusAsync"/> answers; null, the default, is an AI host that is not running.</summary>
+    public AiStatusReply? Status { get; set; }
+
+    /// <summary>What <see cref="ApplyAsync"/> answers besides the version; null for a plain acceptance.</summary>
+    public Func<AnalysisConfiguration, ApplyAnalysisReply>? Reply { get; set; }
+
+    public IReadOnlyList<AnalysisConfiguration> Applied
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _applied];
+            }
+        }
+    }
+
+    public AnalysisConfiguration? Last
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _applied.Count > 0 ? _applied[^1] : null;
+            }
+        }
+    }
+
+    /// <summary>The next configuration pushed from now on that <paramref name="match"/> takes; bounded so a test cannot hang.</summary>
+    public async Task<AnalysisConfiguration> NextAsync(Func<AnalysisConfiguration, bool> match)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (true)
+        {
+            Task<AnalysisConfiguration> next;
+            lock (_gate)
+            {
+                if (_applied.Count > 0 && match(_applied[^1]))
+                {
+                    return _applied[^1];
+                }
+
+                next = _next.Task;
+            }
+
+            await next.WaitAsync(timeout.Token);
+        }
+    }
+
+    /// <summary>Says the AI host is reachable again, as the client does when a watch opens.</summary>
+    public void RaiseConnected() => Connected?.Invoke();
+
+    public Task<ApplyAnalysisReply> ApplyAsync(AnalysisConfiguration configuration, CancellationToken cancellation)
+    {
+        TaskCompletionSource<AnalysisConfiguration> done;
+        lock (_gate)
+        {
+            _applied.Add(configuration.Clone());
+            done = _next;
+            _next = NewNext();
+        }
+
+        done.TrySetResult(configuration);
+        ApplyAnalysisReply reply = Reply?.Invoke(configuration) ?? new ApplyAnalysisReply();
+        reply.AppliedVersion = configuration.Version;
+        return Task.FromResult(reply);
+    }
+
+    public Task<AiStatusReply?> StatusAsync(CancellationToken cancellation) => Task.FromResult(Status?.Clone());
+
+    public async IAsyncEnumerable<AnalysisResult> WatchAsync([EnumeratorCancellation] CancellationToken cancellation)
+    {
+        await foreach (AnalysisResult result in _results.Reader.ReadAllAsync(cancellation))
+        {
+            yield return result;
+        }
+    }
+
+    public Task TriggerAsync(string cameraId, DateTimeOffset until, string source, string kind, CancellationToken cancellation) => Task.CompletedTask;
+
+    public Task SetPtzStateAsync(string cameraId, bool atHome, bool moving, CancellationToken cancellation) => Task.CompletedTask;
+
+    private static TaskCompletionSource<AnalysisConfiguration> NewNext() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+}

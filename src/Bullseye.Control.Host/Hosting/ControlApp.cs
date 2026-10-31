@@ -7,6 +7,7 @@ using System.Text.Json.Serialization;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Host.Adoption;
+using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Audio;
 using Bullseye.Control.Host.Audit;
@@ -371,6 +372,30 @@ public static class ControlApp
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+
+        // 1d Task 12b: the AI host, local on its socket or remote over mutual TLS, dialled only while a camera uses the
+        // detector; the marker that has the supervisor run a local one; the pusher that keeps it at the configuration (a test swaps in its fake).
+        builder.Services.AddSingleton(services => new AnalysisSupervisorMarker(
+            options.AiAddress is null ? options.AiMarker : null,
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AiCategory)));
+        builder.Services.AddSingleton<IAiHost>(services => new AiHostClient(
+            options,
+            services.GetRequiredService<AnalysisSupervisorMarker>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>(),
+            services.GetRequiredService<Meter>()));
+        builder.Services.AddSingleton(services => new AnalysisConfigurationPusher(
+            services.GetRequiredService<IAiHost>(),
+            services.GetRequiredService<AnalysisSupervisorMarker>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<ZoneStore>(),
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<PtzStore>(),
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AiCategory)));
+        builder.Services.AddHostedService(services => services.GetRequiredService<AnalysisConfigurationPusher>());
+        builder.Services.AddSingleton(_ => new BoxMemory(BoxMemory.Read));
         builder.Services.AddSingleton<IPtzPresetUsers>(services => new HomePresetUsers(services.GetRequiredService<SettingsStore>()));
         builder.Services.AddSingleton<IPtzQuirkProfiles, NoPtzQuirkProfiles>();
         builder.Services.AddSingleton<PtzService>();
@@ -745,6 +770,7 @@ public static class ControlApp
         Talk.TalkApi.Map(api);
         FootageSearchApi.Map(api);
         ZonesApi.Map(api);
+        IntelligenceApi.Map(api);
         StreamStatsApi.Map(api);
         EventsApi.Map(api);
         CameraEventsApi.Map(api);

@@ -8596,6 +8596,46 @@
         }
       }
     },
+    "/api/v1/intelligence": {
+      "get": {
+        "tags": [
+          "Intelligence"
+        ],
+        "operationId": "GetIntelligence",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntelligenceModel"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/devices/{id}/streams/{role}/stats": {
       "get": {
         "tags": [
@@ -13218,6 +13258,215 @@
           }
         }
       },
+      "IntelligenceCameraModel": {
+        "required": [
+          "camera",
+          "enabled",
+          "motionSource",
+          "decodeMsPerFrame",
+          "inferenceMs",
+          "decodedFps",
+          "rateInForce",
+          "shedFramesHour",
+          "feed",
+          "ptzAway",
+          "note"
+        ],
+        "type": "object",
+        "properties": {
+          "camera": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "motionSource": {
+            "type": "string"
+          },
+          "decodeMsPerFrame": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "inferenceMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "decodedFps": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "rateInForce": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "shedFramesHour": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "feed": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ptzAway": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "IntelligenceModel": {
+        "required": [
+          "running",
+          "siteId",
+          "device",
+          "model",
+          "modelVersion",
+          "modelLoaded",
+          "models",
+          "gpuBusy",
+          "gpuMemoryBytes",
+          "capacityEstimate",
+          "wrongDetections",
+          "cameras"
+        ],
+        "type": "object",
+        "properties": {
+          "running": {
+            "type": "boolean"
+          },
+          "siteId": {
+            "type": "string"
+          },
+          "device": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "model": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modelVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modelLoaded": {
+            "type": "boolean"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IntelligenceModelEntry"
+            }
+          },
+          "gpuBusy": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "gpuMemoryBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "capacityEstimate": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "wrongDetections": {
+            "$ref": "#/components/schemas/WrongDetectionsModel"
+          },
+          "cameras": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IntelligenceCameraModel"
+            }
+          }
+        }
+      },
+      "IntelligenceModelEntry": {
+        "required": [
+          "name",
+          "version",
+          "family",
+          "licence",
+          "trainingData",
+          "refused"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "family": {
+            "type": "string"
+          },
+          "licence": {
+            "type": "string"
+          },
+          "trainingData": {
+            "type": "string"
+          },
+          "refused": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "InviteInspectModel": {
         "required": [
           "userName",
@@ -15922,6 +16171,31 @@
           }
         }
       },
+      "WrongDetectionsModel": {
+        "required": [
+          "count",
+          "bytes"
+        ],
+        "type": "object",
+        "properties": {
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "bytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "ZoneModel": {
         "required": [
           "id",
@@ -16039,6 +16313,9 @@
     },
     {
       "name": "Zones"
+    },
+    {
+      "name": "Intelligence"
     },
     {
       "name": "Events"

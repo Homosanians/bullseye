@@ -355,7 +355,7 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
         }
 
         byte[] sealedSecret = Seal(camera.Id, secret);
-        return database.Write((connection, transaction) =>
+        long version = database.Write((connection, transaction) =>
         {
             using (SqliteCommand retired = connection.CreateCommand())
             {
@@ -398,6 +398,10 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
             ScopesFollow(connection, transaction, user => ScopeRules.CameraAdded(user, camera.Id, addedByUserId), scope => scope.Forgetting(camera.Id));
             return database.NextConfigVersion(connection, transaction);
         });
+
+        // After the commit, outside the writer lock.
+        Changed?.Invoke();
+        return version;
     }
 
     /// <summary>
@@ -741,7 +745,7 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
     public long? Delete(string id)
     {
         ArgumentNullException.ThrowIfNull(id);
-        return database.Write<long?>((connection, transaction) =>
+        long? version = database.Write<long?>((connection, transaction) =>
         {
             // The name is kept with the retired id, so the footage left behind is still named (the storage report).
             object? name;
@@ -791,7 +795,21 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
             ScopesFollow(connection, transaction, user => ScopeRules.CameraDeleted(user, id), scope => scope.Forgetting(id));
             return database.NextConfigVersion(connection, transaction);
         });
+
+        // After the commit, outside the writer lock.
+        if (version is not null)
+        {
+            Changed?.Invoke();
+        }
+
+        return version;
     }
+
+    /// <summary>
+    /// Raised when a camera was added or deleted, after the commit, on the writing thread (the analysis pusher, 1d Task 12b, wakes on it).
+    /// A handler only takes note.
+    /// </summary>
+    public event Action? Changed;
 
     /// <summary>
     /// A row as a camera. The two columns that have a form, the device service address and the
