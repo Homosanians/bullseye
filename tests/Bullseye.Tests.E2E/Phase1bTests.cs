@@ -413,7 +413,7 @@ public class Phase1bTests(ITestOutputHelper output)
             noneId = await AdoptAsync(admin, EventCamera(3), "Phase 1b no events");
             JsonElement none = default;
             await UntilAsync(async () => (none = await admin.SendAsync(HttpMethod.Get, $"devices/{noneId}/events")).GetProperty("state").GetString() == "none", "camera 3's path to be none", TimeSpan.FromSeconds(60));
-            // The route answers path none, state subscribing for a camera its event loop has not looked at yet: only state none is settled.
+            // The route answers path null, state checking, for a camera its event loop has not heard from yet: only state none is settled.
             // CameraEventPaths.NoEventsReason.
             Assert.True(none.GetProperty("path").GetString() == "none" && none.GetProperty("reason").GetString() == "This camera sends no events", none.GetRawText());
             Assert.Empty(await AlertsAsync(admin, noneId, "camera-events-failing"));
@@ -426,16 +426,17 @@ public class Phase1bTests(ITestOutputHelper output)
                 async () =>
                 {
                     basic = await admin.SendAsync(HttpMethod.Get, $"devices/{basicId}/events");
-                    return basic.GetProperty("state").GetString() is "receiving" or "none";
+                    return basic.GetProperty("state").GetString() is "receiving" or "blocked";
                 },
                 "camera 2's path to settle",
                 TimeSpan.FromSeconds(180));
             output.WriteLine($"camera 2's path: {basic.GetRawText()}");
-            if (basic.GetProperty("path").GetString() == "none")
+            if (basic.GetProperty("state").GetString() == "blocked")
             {
-                // CameraEventPaths.BasicNeedsReachReason (the ruling of the Task 31 addendum: the camera cannot post to the server here).
+                // CameraEventPaths.BasicNeedsReachReason (the ruling of the Task 31 addendum: the camera cannot post to the server here). It has
+                // events the server cannot take, so it is blocked with no path, never none (2026-11-01).
                 Assert.True(
-                    basic.GetProperty("reason").GetString() == "This camera has no PullPoint, and Basic Notification needs the server reachable from the camera",
+                    basic.GetProperty("path").ValueKind == JsonValueKind.Null && basic.GetProperty("reason").GetString() == "This camera has no PullPoint, and Basic Notification needs the server reachable from the camera",
                     basic.GetRawText());
             }
             else
