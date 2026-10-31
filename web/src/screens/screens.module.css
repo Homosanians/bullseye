@@ -468,7 +468,7 @@
 @media (max-width: 599px) {
   .popup {
     position: fixed;
-    top: calc(var(--size-topbar) + var(--space-1));
+    top: calc(var(--shell-top) + var(--space-1));
     right: var(--space-2);
     left: var(--space-2);
     width: auto;
@@ -1255,7 +1255,7 @@
 .tileStaged {
   position: fixed;
   z-index: 10;
-  top: var(--size-topbar);
+  top: var(--shell-top);
   right: 0;
   bottom: 0;
   left: var(--size-rail);
@@ -1638,7 +1638,7 @@ a.cardStorage:hover {
   position: fixed;
   /* Over the picture shown large (10): an event picture grown on hover reaches over it. */
   z-index: 11;
-  top: calc(var(--size-topbar) + var(--live-gap));
+  top: calc(var(--shell-top) + var(--live-gap));
   bottom: var(--live-gap);
   left: calc(var(--size-rail) + var(--live-thumbs) + 2 * var(--live-gap));
 }
@@ -3961,7 +3961,7 @@ a.cardStorage:hover {
 
   .liveStagedPage .tileStaged {
     position: fixed;
-    top: var(--size-topbar);
+    top: var(--shell-top);
     right: 0;
     bottom: var(--shell-bottom);
     left: var(--size-rail);
