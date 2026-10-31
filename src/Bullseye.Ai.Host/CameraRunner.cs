@@ -1,0 +1,273 @@
+using System.Collections.Concurrent;
+using Bullseye.Ai.Decode;
+using Bullseye.Ai.Domain.Decode;
+using Bullseye.Ai.Domain.Detection;
+using Bullseye.Ai.Domain.Feed;
+using Bullseye.Ai.Domain.Pipeline;
+using Bullseye.Contracts.Ai;
+using Google.Protobuf;
+using Microsoft.Extensions.Logging;
+using DomainMotionChange = Bullseye.Ai.Domain.Motion.MotionChange;
+using WireMotionChange = Bullseye.Contracts.Ai.MotionChange;
+using WireZoneVisit = Bullseye.Contracts.Ai.ZoneVisit;
+
+namespace Bullseye.Ai.Host;
+
+/// <summary>
+/// One camera in the AI host: its feed and decoder on a thread of its own (<see cref="CameraDecoding"/>), its pipeline, its
+/// latest-frame slot and its best-frame encoder. Everything that touches the pipeline runs on that thread: the frames, the
+/// detections the worker hands back, triggers, PTZ states and new settings, the last four through an inbox the thread empties
+/// before each frame. A camera whose feed is quiet takes them at its next frame. Results go to the result queue, never blocking.
+/// </summary>
+public sealed class CameraRunner : IDisposable, IPipelineSink
+{
+    /// <summary>The analysis size's width (the golden clips and the registry's entries are 640 wide; the decoder keeps the aspect).</summary>
+    public const int AnalysisWidth = 640;
+
+    private readonly CameraPipeline _pipeline;
+    private readonly LatestFrameSlot _slot;
+    private readonly CameraDecoding _decoding;
+    private readonly InferenceWorker _worker;
+    private readonly ResultQueue _results;
+    private readonly BestFrameEncoder? _encoder;
+    private readonly Func<string> _trackPrefix;
+    private readonly Func<long> _order;
+    private readonly ConcurrentQueue<object> _inbox = new();
+    private readonly Lock _gate = new();
+    private volatile bool _stopped;
+    private bool _disposed;
+    private DateTimeOffset? _lastFrameAt;
+    private double _frameInterval;
+    private double _inferenceMs;
+    private bool _motion;
+    private bool _ptzAway;
+    private string _feedState = "waiting";
+
+    /// <param name="decoder">The camera's decoder; the runner owns it.</param>
+    /// <param name="encoder">The camera's JPEG encoder, owned by the runner; null when FFmpeg is not available (no best-frame picture).</param>
+    /// <param name="trackPrefix">D30's <c>&lt;site id&gt;:&lt;start id&gt;</c>, read for each change.</param>
+    /// <param name="order">A number rising across every camera, for the worker's oldest-first choice.</param>
+    public CameraRunner(
+        CameraSettings settings, IAnalysisFeed feed, IDecoder decoder, InferenceWorker worker, ResultQueue results, BestFrameEncoder? encoder,
+        Func<long> nextTrackNumber, Func<string> trackPrefix, Func<long> order, DecoderMetrics metrics, TimeProvider time, ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(worker);
+        ArgumentNullException.ThrowIfNull(results);
+        ArgumentNullException.ThrowIfNull(trackPrefix);
+        ArgumentNullException.ThrowIfNull(order);
+        _worker = worker;
+        _results = results;
+        _encoder = encoder;
+        _trackPrefix = trackPrefix;
+        _order = order;
+        _pipeline = new CameraPipeline(settings, nextTrackNumber, this);
+        _slot = new LatestFrameSlot(settings.CameraId);
+        _decoding = new CameraDecoding(feed, decoder, AnalysisWidth, metrics, time, logger, OnFrame, OnEnded);
+    }
+
+    public string CameraId => _pipeline.CameraId;
+
+    public CameraSettings Settings => _pipeline.Settings;
+
+    public LatestFrameSlot Slot => _slot;
+
+    /// <summary>The camera's decoding ended on an error; the other cameras go on.</summary>
+    public bool Failed => _decoding.Failed;
+
+    public void Start()
+    {
+        _worker.Add(_slot, Deliver);
+        _decoding.Start();
+    }
+
+    public void Trigger(DateTimeOffset until) => _inbox.Enqueue(new TriggerCommand(until));
+
+    public void SetPtz(bool atHome, bool moving) => _inbox.Enqueue(new PtzCommand(atHome, moving));
+
+    public void Configure(CameraSettings settings) => _inbox.Enqueue(settings);
+
+    /// <summary>Ends the live tracks at the camera's next frame (a model switch: queued before the new model's first detections).</summary>
+    public void EndTracks() => _inbox.Enqueue(EndCommand.Instance);
+
+    public CameraAnalysisStatus Status()
+    {
+        lock (_gate)
+        {
+            return new CameraAnalysisStatus
+            {
+                CameraId = CameraId,
+                DecodeMsPerFrame = _decoding.DecodeMsPerFrame,
+                InferenceMs = _inferenceMs,
+                DecodedFps = _frameInterval > 0 ? 1 / _frameInterval : 0,
+                RateInForce = _pipeline.Settings.RateFps,
+                Feed = _decoding.Failed ? "decoder failed" : _feedState,
+                Motion = _motion,
+                PtzAway = _ptzAway,
+            };
+        }
+    }
+
+    /// <summary>
+    /// Stops the camera's thread and waits for it, then, on the caller's thread, uses what the worker had handed back and ends the
+    /// live tracks, so their <c>ended</c> changes are queued.
+    /// </summary>
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+        }
+
+        _stopped = true;
+        _worker.Remove(_slot);
+        _decoding.Dispose();
+        Drain();
+        _pipeline.EndAll();
+        _encoder?.Dispose();
+    }
+
+    void IPipelineSink.Motion(string cameraId, DomainMotionChange change) =>
+        _results.Offer(new AnalysisResult { Motion = new WireMotionChange { CameraId = cameraId, Started = change.Started, AtUnixMs = change.At.ToUnixTimeMilliseconds() } });
+
+    void IPipelineSink.Track(TrackReport report) => _results.Offer(new AnalysisResult { Track = ToWire(report, _trackPrefix()) });
+
+    byte[] IPipelineSink.EncodeBestFrame(DecodedFrame frame) => _encoder?.Encode(frame) ?? [];
+
+    internal static TrackChange ToWire(TrackReport report, string prefix)
+    {
+        var change = new TrackChange
+        {
+            CameraId = report.CameraId,
+            TrackId = prefix + ":" + report.Number.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            Phase = report.Phase switch
+            {
+                TrackReportPhase.Confirmed => "confirmed",
+                TrackReportPhase.Updated => "updated",
+                _ => "ended",
+            },
+            Label = report.Label,
+            SubLabel = report.SubLabel ?? string.Empty,
+            MaxScore = report.MaxScore,
+            StartUnixMs = report.Start.ToUnixTimeMilliseconds(),
+            EndUnixMs = report.End?.ToUnixTimeMilliseconds() ?? 0,
+
+            // The arrays are the report's own, made for it and never written again.
+            BoxPath = UnsafeByteOperations.UnsafeWrap(report.BoxPath),
+            GroundPointPath = UnsafeByteOperations.UnsafeWrap(report.GroundPath),
+            BestFrameAtUnixMs = report.BestFrameAt?.ToUnixTimeMilliseconds() ?? 0,
+            BestFrameJpeg = report.BestFrameJpeg.Length > 0 ? UnsafeByteOperations.UnsafeWrap(report.BestFrameJpeg) : ByteString.Empty,
+            Model = report.Model.Model ?? string.Empty,
+            ModelVersion = report.Model.Version ?? string.Empty,
+            PtzAway = report.PtzAway,
+        };
+        foreach (Domain.Zones.ZoneVisit visit in report.Zones)
+        {
+            change.Zones.Add(new WireZoneVisit { ZoneId = visit.ZoneId, InUnixMs = visit.In.ToUnixTimeMilliseconds(), OutUnixMs = visit.Out?.ToUnixTimeMilliseconds() ?? 0 });
+        }
+
+        change.EnteredNow.AddRange(report.EnteredNow);
+        return change;
+    }
+
+    // The camera's thread.
+    private void OnFrame(DecodedFrame frame)
+    {
+        if (_stopped)
+        {
+            return;
+        }
+
+        Drain();
+        FrameVerdict verdict = _pipeline.OnDecoded(frame);
+        if (verdict.Due)
+        {
+            _slot.Offer(frame, verdict.Priority, _order());
+            _worker.Wake();
+        }
+
+        lock (_gate)
+        {
+            if (_lastFrameAt is { } last && frame.At > last)
+            {
+                double interval = (frame.At - last).TotalSeconds;
+                _frameInterval = _frameInterval <= 0 ? interval : _frameInterval + ((interval - _frameInterval) / 16);
+            }
+
+            _lastFrameAt = frame.At;
+            _motion = _pipeline.MotionActive;
+            _ptzAway = _pipeline.Ptz.Away;
+            _feedState = "open";
+        }
+    }
+
+    // The camera's thread: the media core ended its feed. The tracks end; more may follow when the camera is added again.
+    private void OnEnded(string reason)
+    {
+        Drain();
+        _pipeline.EndAll();
+        lock (_gate)
+        {
+            _feedState = "ended: " + reason;
+        }
+    }
+
+    // The worker's thread.
+    private void Deliver(SlotFrame frame, IReadOnlyList<Detection> detections, DetectorIdentity model, TimeSpan elapsed)
+    {
+        if (_stopped)
+        {
+            _slot.Return(frame);
+            return;
+        }
+
+        frame.Detected(detections, model, elapsed);
+        _inbox.Enqueue(frame);
+    }
+
+    // The camera's thread (or the disposing one, once that thread has ended).
+    private void Drain()
+    {
+        while (_inbox.TryDequeue(out object? item))
+        {
+            switch (item)
+            {
+                case SlotFrame frame:
+                    _pipeline.OnDetections(frame.Frame, frame.Detections, frame.Model);
+                    lock (_gate)
+                    {
+                        _inferenceMs = _inferenceMs <= 0 ? frame.Elapsed.TotalMilliseconds : _inferenceMs + ((frame.Elapsed.TotalMilliseconds - _inferenceMs) / 16);
+                    }
+
+                    _slot.Return(frame);
+                    break;
+                case TriggerCommand trigger:
+                    _pipeline.Trigger(trigger.Until);
+                    break;
+                case PtzCommand ptz:
+                    _pipeline.SetPtz(ptz.AtHome, ptz.Moving);
+                    break;
+                case CameraSettings settings:
+                    _pipeline.Configure(settings);
+                    break;
+                case EndCommand:
+                    _pipeline.EndAll();
+                    break;
+            }
+        }
+    }
+
+    private sealed record TriggerCommand(DateTimeOffset Until);
+
+    private sealed record PtzCommand(bool AtHome, bool Moving);
+
+    private sealed class EndCommand
+    {
+        public static readonly EndCommand Instance = new();
+    }
+}

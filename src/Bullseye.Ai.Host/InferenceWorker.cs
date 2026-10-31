@@ -1,0 +1,399 @@
+using System.Collections.Concurrent;
+using Bullseye.Ai.Domain.Detection;
+using Bullseye.Ai.Domain.Pipeline;
+using Bullseye.Ai.Inference;
+using Microsoft.Extensions.Logging;
+
+namespace Bullseye.Ai.Host;
+
+/// <summary>
+/// D22: the one inference worker. Its own thread, never the thread pool's, takes the next camera's latest-frame slot in D11's
+/// order (an alert-zone track first, then a confirmed track, then tier 0 alone; the older frame first within one), runs the
+/// detector and hands the detections back to that camera. One worker, not two: <see cref="IDetector"/> serves one call at a time,
+/// and Task 1's V8 gain on two threads needs a second session.
+/// <para>
+/// The detector lives on this thread alone (Task 9's review: its <c>Dispose</c> is not synchronised with <c>Detect</c>). It is
+/// loaded when the first frame is due (D11: the first tier-0 trigger), unloaded after <see cref="IdleUnload"/> without a frame,
+/// and switched here when <c>detection.model</c> changes (D2).
+/// </para>
+/// </summary>
+public sealed class InferenceWorker : IDisposable
+{
+    /// <summary>D11: a model idle this long is unloaded.</summary>
+    public static readonly TimeSpan IdleUnload = TimeSpan.FromMinutes(10);
+
+    private static readonly TimeSpan FailureLogEvery = TimeSpan.FromMinutes(1);
+
+    private readonly IDetectorFactory _factory;
+    private readonly DetectorMetrics? _metrics;
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+    private readonly Lock _gate = new();
+    private readonly List<Client> _clients = [];
+    private readonly ConcurrentQueue<ModelRequest> _requests = new();
+    private readonly AutoResetEvent _wake = new(false);
+    private readonly CancellationTokenSource _stop = new();
+    private readonly ITimer _idleTimer;
+    private Thread? _thread;
+    private bool _disposed;
+
+    // The worker thread's own state.
+    private IDetector? _detector;
+    private string _modelName = string.Empty;
+    private string? _refusedName;
+    private string _refusedReason = string.Empty;
+    private long _lastUse;
+    private int _idleCheck;
+    private long _loadMs;
+    private long _failures;
+    private long _lastFailureLog = long.MinValue;
+    private WorkerStatus _status = WorkerStatus.Empty;
+
+    public InferenceWorker(IDetectorFactory factory, DetectorMetrics? metrics, TimeProvider time, ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(logger);
+        _factory = factory;
+        _metrics = metrics;
+        _time = time;
+        _logger = logger;
+        _idleTimer = time.CreateTimer(_ => IdleDue(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+    }
+
+    /// <summary>What the worker has loaded, as last published by its thread.</summary>
+    public WorkerStatus Status => Volatile.Read(ref _status);
+
+    /// <summary>Serves <paramref name="slot"/>; <paramref name="deliver"/> gets each frame taken from it with its detections, on the worker's thread.</summary>
+    public void Add(LatestFrameSlot slot, Action<SlotFrame, IReadOnlyList<Detection>, DetectorIdentity, TimeSpan> deliver)
+    {
+        ArgumentNullException.ThrowIfNull(slot);
+        ArgumentNullException.ThrowIfNull(deliver);
+        lock (_gate)
+        {
+            _clients.Add(new Client(slot, deliver));
+        }
+    }
+
+    /// <summary>Stops serving <paramref name="slot"/>. A frame being inferred now may still be delivered once.</summary>
+    public void Remove(LatestFrameSlot slot)
+    {
+        lock (_gate)
+        {
+            _clients.RemoveAll(c => ReferenceEquals(c.Slot, slot));
+        }
+    }
+
+    /// <summary>A slot was filled, or a request queued.</summary>
+    public void Wake() => _wake.Set();
+
+    /// <summary>
+    /// Asks for <paramref name="name"/> as <c>detection.model</c>. Completes with null when it is in force (or will load at the next
+    /// due frame), or with why it was refused; a refused name keeps the old model. Before a loaded model is switched,
+    /// <paramref name="beforeSwitch"/> runs on the worker, between two inferences, so the cameras end their tracks with the old one.
+    /// </summary>
+    public Task<string?> UseModelAsync(string name, Action? beforeSwitch = null)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var request = new ModelRequest(name, beforeSwitch);
+        _requests.Enqueue(request);
+        Wake();
+        return request.Done.Task;
+    }
+
+    public void Start()
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_thread is not null)
+            {
+                return;
+            }
+
+            _thread = new Thread(Run) { IsBackground = true, Name = "inference" };
+            _thread.Start();
+        }
+    }
+
+    public void Dispose()
+    {
+        Thread? thread;
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            thread = _thread;
+        }
+
+        _stop.Cancel();
+        Wake();
+        thread?.Join();
+
+        // The thread has ended (or never ran): nothing else can call the detector now.
+        _detector?.Dispose();
+        _detector = null;
+        while (_requests.TryDequeue(out ModelRequest? request))
+        {
+            request.Done.TrySetResult("The AI host is stopping.");
+        }
+
+        _idleTimer.Dispose();
+        _wake.Dispose();
+        _stop.Dispose();
+    }
+
+    /// <summary>One turn of the worker: the model requests, the idle unload, then at most one frame. False when there was nothing to do.</summary>
+    internal bool Step()
+    {
+        bool worked = false;
+        while (_requests.TryDequeue(out ModelRequest? request))
+        {
+            Handle(request);
+            worked = true;
+        }
+
+        CheckIdle();
+        Client? next = Next();
+        if (next is null)
+        {
+            return worked;
+        }
+
+        if (_detector is null && _modelName.Length > 0 && _modelName != _refusedName)
+        {
+            Load();
+        }
+
+        SlotFrame? frame = next.Slot.Take();
+        if (frame is null)
+        {
+            return true;
+        }
+
+        if (_detector is not { } detector)
+        {
+            // No model to run: the frame is dropped, as one the worker could not reach.
+            next.Slot.Return(frame);
+            return true;
+        }
+
+        long started = _time.GetTimestamp();
+        IReadOnlyList<Detection> detections;
+        try
+        {
+            detections = detector.Detect(frame.Frame, CameraPipeline.DetectorFloor);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            next.Slot.Return(frame);
+            Failed(next.Slot.CameraId, error);
+            return true;
+        }
+
+        TimeSpan elapsed = _time.GetElapsedTime(started);
+        _lastUse = _time.GetTimestamp();
+        _metrics?.RecordInference(next.Slot.CameraId, elapsed);
+        next.Deliver(frame, detections, new DetectorIdentity(detector.Model, detector.ModelVersion), elapsed);
+        return true;
+    }
+
+    private void Run()
+    {
+        while (!_stop.IsCancellationRequested)
+        {
+            bool worked;
+            try
+            {
+                worked = Step();
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                AiLog.WorkerStepFailed(_logger, error.GetType().Name, error.Message);
+                worked = false;
+            }
+
+            if (!worked)
+            {
+                _wake.WaitOne();
+            }
+        }
+    }
+
+    private Client? Next()
+    {
+        Client? best = null;
+        (DetectionPriority Priority, long Order) bestKey = default;
+        lock (_gate)
+        {
+            foreach (Client client in _clients)
+            {
+                if (client.Slot.Waiting is not { } waiting)
+                {
+                    continue;
+                }
+
+                if (best is null || waiting.Priority > bestKey.Priority || (waiting.Priority == bestKey.Priority && waiting.Order < bestKey.Order))
+                {
+                    best = client;
+                    bestKey = waiting;
+                }
+            }
+        }
+
+        return best;
+    }
+
+    private void Handle(ModelRequest request)
+    {
+        if (request.Name == _modelName && _refusedName != request.Name)
+        {
+            request.Done.TrySetResult(null);
+            return;
+        }
+
+        if (!_factory.Known.Any(entry => entry.Name == request.Name))
+        {
+            string reason = $"No model entry is named {request.Name}.";
+            AiLog.ModelRefused(_logger, request.Name, reason);
+            request.Done.TrySetResult(reason);
+            return;
+        }
+
+        if (_detector is null)
+        {
+            // Nothing loaded: the new name loads at the next due frame.
+            _modelName = request.Name;
+            _refusedName = null;
+            Publish();
+            request.Done.TrySetResult(null);
+            return;
+        }
+
+        string old = _modelName;
+        request.BeforeSwitch?.Invoke();
+        Unload();
+        _modelName = request.Name;
+        _refusedName = null;
+        Load();
+        if (_detector is not null)
+        {
+            AiLog.ModelSwitched(_logger, old, request.Name);
+            request.Done.TrySetResult(null);
+            return;
+        }
+
+        // Refused: the old model again, and the new name reported.
+        string refusal = _refusedReason;
+        _modelName = old;
+        _refusedName = null;
+        Load();
+        _refusedName = request.Name;
+        _refusedReason = refusal;
+        Publish();
+        request.Done.TrySetResult(refusal);
+    }
+
+    private void Load()
+    {
+        long started = _time.GetTimestamp();
+        try
+        {
+            _detector = _factory.Load(_modelName, _stop.Token);
+            _loadMs = (long)_time.GetElapsedTime(started).TotalMilliseconds;
+            _lastUse = _time.GetTimestamp();
+            _refusedName = null;
+            _refusedReason = string.Empty;
+            _idleTimer.Change(IdleUnload, Timeout.InfiniteTimeSpan);
+        }
+        catch (Exception error) when (error is DetectorLoadException or OperationCanceledException)
+        {
+            _detector = null;
+            _refusedName = _modelName;
+            _refusedReason = error.Message;
+        }
+
+        Publish();
+    }
+
+    // The idle timer: armed once per load, and again for what is left when it finds the model in use since.
+    private void IdleDue()
+    {
+        Interlocked.Exchange(ref _idleCheck, 1);
+        Wake();
+    }
+
+    private void CheckIdle()
+    {
+        if (Interlocked.Exchange(ref _idleCheck, 0) == 0 || _detector is null)
+        {
+            return;
+        }
+
+        TimeSpan idle = _time.GetElapsedTime(_lastUse);
+        if (idle >= IdleUnload)
+        {
+            AiLog.ModelIdleUnloaded(_logger, _modelName, (long)IdleUnload.TotalMinutes);
+            Unload();
+            Publish();
+        }
+        else
+        {
+            _idleTimer.Change(IdleUnload - idle, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private void Unload()
+    {
+        _detector?.Dispose();
+        _detector = null;
+        _idleTimer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+    }
+
+    private void Failed(string camera, Exception error)
+    {
+        _failures++;
+        long now = _time.GetTimestamp();
+        if (_lastFailureLog == long.MinValue || _time.GetElapsedTime(_lastFailureLog, now) >= FailureLogEvery)
+        {
+            _lastFailureLog = now;
+            AiLog.InferenceFailed(_logger, camera, _failures, error.GetType().Name, error.Message);
+        }
+    }
+
+    private void Publish()
+    {
+        IDetector? detector = _detector;
+        Volatile.Write(ref _status, new WorkerStatus(
+            _modelName,
+            detector?.ModelVersion ?? string.Empty,
+            detector?.Device ?? string.Empty,
+            detector is not null,
+            _loadMs,
+            _refusedName ?? string.Empty,
+            _refusedReason));
+    }
+
+    private sealed record Client(LatestFrameSlot Slot, Action<SlotFrame, IReadOnlyList<Detection>, DetectorIdentity, TimeSpan> Deliver);
+
+    private sealed class ModelRequest(string name, Action? beforeSwitch)
+    {
+        public string Name { get; } = name;
+
+        public Action? BeforeSwitch { get; } = beforeSwitch;
+
+        public TaskCompletionSource<string?> Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+}
+
+/// <summary>The worker's model as its thread last published it.</summary>
+/// <param name="Model">The name in force (detection.model), loaded or not.</param>
+/// <param name="Refused">A name that could not be loaded, kept until another name is asked for; empty for none.</param>
+public sealed record WorkerStatus(string Model, string ModelVersion, string Device, bool Loaded, long LoadMs, string Refused, string RefusedReason)
+{
+    public static WorkerStatus Empty { get; } = new(string.Empty, string.Empty, string.Empty, false, 0, string.Empty, string.Empty);
+}

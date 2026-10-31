@@ -29,16 +29,19 @@ public sealed class CameraDecoding : IDisposable
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly Action<DecodedFrame> _onFrame;
+    private readonly Action<string>? _onEnded;
     private readonly CancellationTokenSource _stop = new();
     private readonly object _gate = new();
     private Thread? _thread;
     private bool _open;
     private bool _disposed;
     private long _failures;
+    private double _decodeMs;
 
     /// <param name="decoder">The camera's decoder; this stage owns it and disposes of it.</param>
     /// <param name="onFrame">Called on the camera's thread with each frame, which is valid until the call returns.</param>
-    public CameraDecoding(IAnalysisFeed feed, IDecoder decoder, int analysisWidth, DecoderMetrics metrics, TimeProvider time, ILogger logger, Action<DecodedFrame> onFrame)
+    /// <param name="onEnded">Called on the camera's thread when the media core ends the camera's feed, with its reason.</param>
+    public CameraDecoding(IAnalysisFeed feed, IDecoder decoder, int analysisWidth, DecoderMetrics metrics, TimeProvider time, ILogger logger, Action<DecodedFrame> onFrame, Action<string>? onEnded = null)
     {
         ArgumentNullException.ThrowIfNull(feed);
         ArgumentNullException.ThrowIfNull(decoder);
@@ -53,6 +56,7 @@ public sealed class CameraDecoding : IDisposable
         _time = time;
         _logger = logger;
         _onFrame = onFrame;
+        _onEnded = onEnded;
     }
 
     /// <summary>Formats opened so far: the first, and one per new format.</summary>
@@ -60,6 +64,9 @@ public sealed class CameraDecoding : IDisposable
 
     /// <summary>The camera's decoding ended on an exception (logged); it does not start again by itself.</summary>
     public bool Failed { get; private set; }
+
+    /// <summary>The decode time per unit, a running average (one part in 16 for each new unit), in milliseconds.</summary>
+    public double DecodeMsPerFrame => Volatile.Read(ref _decodeMs);
 
     /// <summary>Starts the camera's thread. A second call does nothing.</summary>
     public void Start()
@@ -175,7 +182,9 @@ public sealed class CameraDecoding : IDisposable
                 long start = _time.GetTimestamp();
                 DecodedFrame? frame = _decoder.Decode(unit.Value);
                 long failures = _decoder.Failures;
-                _metrics.Record(_feed.CameraId, _time.GetElapsedTime(start), frame is not null, failures - _failures);
+                TimeSpan elapsed = _time.GetElapsedTime(start);
+                _metrics.Record(_feed.CameraId, elapsed, frame is not null, failures - _failures);
+                Volatile.Write(ref _decodeMs, _decodeMs + ((elapsed.TotalMilliseconds - _decodeMs) / 16));
                 _failures = failures;
                 if (frame is not null)
                 {
@@ -183,8 +192,13 @@ public sealed class CameraDecoding : IDisposable
                 }
 
                 break;
-            case FeedItem.Ended when _open:
-                _decoder.Flush();
+            case FeedItem.Ended ended:
+                if (_open)
+                {
+                    _decoder.Flush();
+                }
+
+                _onEnded?.Invoke(ended.Reason);
                 break;
         }
     }

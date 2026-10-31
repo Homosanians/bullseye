@@ -111,7 +111,8 @@ public sealed class PathRecorder
 
     private readonly List<(int Ms, Box Box)> _records = [];
 
-    public void Add(int ms, Box box)
+    /// <summary>Records the box when D8's rule allows it; true when it did.</summary>
+    public bool Add(int ms, Box box)
     {
         if (_records.Count > 0)
         {
@@ -119,12 +120,12 @@ public sealed class PathRecorder
             int elapsed = ms - lastMs;
             if (elapsed < MinIntervalMs)
             {
-                return;
+                return false;
             }
 
             if (elapsed < MaxQuietMs && Move(last, box) < MinMove)
             {
-                return;
+                return false;
             }
         }
 
@@ -133,6 +134,8 @@ public sealed class PathRecorder
         {
             Halve();
         }
+
+        return true;
     }
 
     public byte[] Boxes() => PathCodec.WriteBoxes(_records);

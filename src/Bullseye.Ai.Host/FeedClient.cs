@@ -47,7 +47,7 @@ public sealed record FeedClientOptions
 /// ends with it is opened again with the backoff, because the supervisor brings the media core back.
 /// </para>
 /// </remarks>
-public sealed class FeedClient : IAsyncDisposable
+public sealed class FeedClient : IAsyncDisposable, IFeedSource
 {
     private readonly Wire.MediaCoreControl.MediaCoreControlClient _client;
     private readonly string _token;

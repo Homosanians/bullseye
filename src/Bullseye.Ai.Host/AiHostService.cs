@@ -5,9 +5,9 @@ using Microsoft.Extensions.Logging;
 namespace Bullseye.Ai.Host;
 
 /// <summary>
-/// The AI host's control link, as the control host calls it. In this task <c>Apply</c> stores the configuration and answers
-/// its version, <c>GetStatus</c> answers what is known, <c>WatchResults</c> streams the queue, and <c>Trigger</c> and
-/// <c>SetPtzState</c> are accepted and ignored: the detector, tier 0 and the PTZ rules fill them in later.
+/// The AI host's control link, as the control host calls it. <c>Apply</c> stores the configuration and hands it to the analysis
+/// runtime, <c>GetStatus</c> answers what runs, <c>WatchResults</c> streams the queue, and <c>Trigger</c> and <c>SetPtzState</c>
+/// go to the camera. Without a runtime (a test of the link alone) the configuration is only stored.
 /// </summary>
 public sealed class AiHostService : AiHostControl.AiHostControlBase
 {
@@ -15,13 +15,15 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
     private readonly ResultQueue _results;
     private readonly string _startId;
     private readonly ILogger _logger;
+    private readonly AnalysisRuntime? _runtime;
     private readonly Lock _gate = new();
     private AnalysisConfiguration? _configuration;
     private CancellationTokenSource? _watch;
 
     /// <param name="dataDirectory">Where <c>ai/analysis.json</c> lives; the last applied configuration is read from it now.</param>
     /// <param name="startId">A global id (D30) that names this run of the process; track ids carry it.</param>
-    public AiHostService(string dataDirectory, ResultQueue results, string startId, ILogger logger)
+    /// <param name="runtime">The cameras' analysis; null to store configurations only.</param>
+    public AiHostService(string dataDirectory, ResultQueue results, string startId, ILogger logger, AnalysisRuntime? runtime = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(dataDirectory);
         ArgumentNullException.ThrowIfNull(results);
@@ -31,6 +33,7 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
         _results = results;
         _startId = startId;
         _logger = logger;
+        _runtime = runtime;
         _configuration = AnalysisConfigurationFile.Load(dataDirectory);
         if (_configuration is null && File.Exists(AnalysisConfigurationFile.PathIn(dataDirectory)))
         {
@@ -50,7 +53,16 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
         }
     }
 
-    public override Task<ApplyAnalysisReply> Apply(AnalysisConfiguration request, ServerCallContext context)
+    /// <summary>Hands the saved configuration to the runtime, at start, so the cameras resume before the control host's next push.</summary>
+    public async Task ResumeAsync()
+    {
+        if (_runtime is not null && Configuration is { } saved)
+        {
+            await _runtime.ApplyAsync(saved).ConfigureAwait(false);
+        }
+    }
+
+    public override async Task<ApplyAnalysisReply> Apply(AnalysisConfiguration request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         try
@@ -69,11 +81,18 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
         }
 
         AiLog.Applied(_logger, request.Version, request.Cameras.Count, request.Model);
-        return Task.FromResult(new ApplyAnalysisReply { AppliedVersion = request.Version });
+        return _runtime is null
+            ? new ApplyAnalysisReply { AppliedVersion = request.Version }
+            : await _runtime.ApplyAsync(request, context?.CancellationToken ?? default).ConfigureAwait(false);
     }
 
     public override Task<AiStatusReply> GetStatus(AiStatusRequest request, ServerCallContext context)
     {
+        if (_runtime is not null)
+        {
+            return Task.FromResult(_runtime.GetStatus());
+        }
+
         AnalysisConfiguration? configuration = Configuration;
         var reply = new AiStatusReply
         {
@@ -145,9 +164,14 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
     public override Task<TriggerReply> Trigger(TriggerRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
-        AiLog.TriggerIgnored(_logger, request.UntilUnixMs);
+        _runtime?.Trigger(request);
         return Task.FromResult(new TriggerReply());
     }
 
-    public override Task<PtzStateReply> SetPtzState(PtzStateRequest request, ServerCallContext context) => Task.FromResult(new PtzStateReply());
+    public override Task<PtzStateReply> SetPtzState(PtzStateRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        _runtime?.SetPtzState(request);
+        return Task.FromResult(new PtzStateReply());
+    }
 }
