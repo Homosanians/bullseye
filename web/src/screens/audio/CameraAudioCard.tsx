@@ -30,7 +30,7 @@ export function talkText(talk: TalkFacts | null): string {
       ? 'ONVIF backchannel'
       : talk.vendorApi
         ? `${talk.vendorApi.charAt(0).toUpperCase()}${talk.vendorApi.slice(1)} audio API`
-        : 'The maker’s audio API';
+        : 'the maker’s audio API';
   const codec = talk.codec ? audioCodecWords(talk.codec) : null;
   const rate = talk.sampleRate ? kilohertz(talk.sampleRate) : null;
   return [how, codec, rate].filter((part) => part !== null).join(', ');
@@ -47,11 +47,18 @@ export function CameraAudioCard({ deviceId }: { deviceId: string }) {
   const api = useApi();
   const canEdit = usePermissions().has('editDeviceSettings');
   const { audio: read } = useCameraAudio(deviceId, true);
-  // A check's answer replaces the read, for this camera only.
-  const [checked, setChecked] = useState<CameraAudio | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [failure, setFailure] = useState<ErrorMessage | null>(null);
-  const audio = checked?.deviceId === deviceId ? checked : read;
+  // A check belongs to the camera it was made for: its answer, its wait and its failure never show on
+  // another camera the panel switches to.
+  const [check, setCheck] = useState<{
+    deviceId: string;
+    busy: boolean;
+    failure: ErrorMessage | null;
+    answer: CameraAudio | null;
+  } | null>(null);
+  const mine = check?.deviceId === deviceId ? check : null;
+  const checking = mine?.busy ?? false;
+  const failure = mine?.failure ?? null;
+  const audio = mine?.answer ?? read;
   if (audio === null) return null;
   const talk = audio.talk;
   if (!audio.hasInput && talk !== null && !talk.supported) return null;
@@ -71,17 +78,22 @@ export function CameraAudioCard({ deviceId }: { deviceId: string }) {
     ? audio.streams.find((stream) => stream.state === 'on' && !stream.recordable)
     : undefined;
 
-  function check() {
-    setChecking(true);
-    setFailure(null);
-    api.refreshCameraAudio(deviceId).then(
+  function startCheck() {
+    const asked = deviceId;
+    const kept = mine?.answer ?? null;
+    setCheck({ deviceId: asked, busy: true, failure: null, answer: kept });
+    // An answer that comes after the panel moved to another camera is dropped.
+    const settle = (next: { failure: ErrorMessage | null; answer: CameraAudio | null }) => {
+      setCheck((current) =>
+        current?.deviceId === asked ? { deviceId: asked, busy: false, ...next } : current,
+      );
+    };
+    api.refreshCameraAudio(asked).then(
       (answer) => {
-        setChecked(answer);
-        setChecking(false);
+        settle({ failure: null, answer });
       },
       (error: unknown) => {
-        setChecking(false);
-        setFailure(describeError(error));
+        settle({ failure: describeError(error), answer: kept });
       },
     );
   }
@@ -96,7 +108,7 @@ export function CameraAudioCard({ deviceId }: { deviceId: string }) {
       )}
       {canEdit && (
         <div className={styles.actions}>
-          <Button disabled={checking} onClick={check}>
+          <Button disabled={checking} onClick={startCheck}>
             Check again
           </Button>
         </div>

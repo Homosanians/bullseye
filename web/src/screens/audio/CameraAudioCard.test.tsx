@@ -1,4 +1,5 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { expect, test } from 'vitest';
 import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
@@ -22,11 +23,22 @@ const VIEWER = {
   permissions: PERMISSIONS.filter((one) => one !== 'editDeviceSettings'),
 };
 
-function renderCard(deviceId: string, options: { override?: CameraAudio; viewer?: boolean } = {}) {
+function renderCard(
+  deviceId: string,
+  options: { override?: CameraAudio; viewer?: boolean; refreshFails?: boolean } = {},
+) {
   const box = createMockControlPlane();
   const asked: string[] = [];
   const fetch: Fetch = (input, init) => {
     asked.push(input);
+    if (options.refreshFails && input.endsWith('/audio/refresh')) {
+      return Promise.resolve(
+        new Response(JSON.stringify({ status: 503, title: 'The camera did not answer' }), {
+          status: 503,
+          headers: { 'content-type': 'application/problem+json' },
+        }),
+      );
+    }
     return options.override && input.endsWith(`devices/${deviceId}/audio`)
       ? Promise.resolve(
           new Response(JSON.stringify(options.override), {
@@ -36,14 +48,21 @@ function renderCard(deviceId: string, options: { override?: CameraAudio; viewer?
         )
       : box.fetch(input, init);
   };
-  render(
-    <ApiContext value={createApiClient({ fetch })}>
+  const client = createApiClient({ fetch });
+  const tree = (id: string) => (
+    <ApiContext value={client}>
       <AsAdmin me={options.viewer ? VIEWER : ADMIN_ME}>
-        <CameraAudioCard deviceId={deviceId} />
+        <CameraAudioCard deviceId={id} />
       </AsAdmin>
-    </ApiContext>,
+    </ApiContext>
   );
-  return { asked };
+  const { rerender } = render(tree(deviceId));
+  return {
+    asked,
+    switchTo: (id: string) => {
+      rerender(tree(id));
+    },
+  };
 }
 
 test('a camera carrying aac says its codec and rate', async () => {
@@ -143,11 +162,25 @@ test('a camera never checked says so and an editor checks it again', async () =>
   const { asked } = renderCard('gate', { override: GATE_UNCHECKED });
   const card = await screen.findByRole('region', { name: 'Audio' });
   expect(within(card).getByText('not checked')).toBeInTheDocument();
-  within(card).getByRole('button', { name: 'Check again' }).click();
+  await userEvent.setup().click(within(card).getByRole('button', { name: 'Check again' }));
   expect(
     await within(card).findByText('ONVIF backchannel, G.711 µ-law, 8 kHz'),
   ).toBeInTheDocument();
   expect(asked.some((path) => path.endsWith('devices/gate/audio/refresh'))).toBe(true);
+});
+
+test('a failed check on one camera is not shown on the next one opened', async () => {
+  const user = userEvent.setup();
+  const { switchTo } = renderCard('gate', { override: GATE_UNCHECKED, refreshFails: true });
+  const card = await screen.findByRole('region', { name: 'Audio' });
+  await user.click(within(card).getByRole('button', { name: 'Check again' }));
+  expect(await screen.findByText(/did not answer/)).toBeInTheDocument();
+
+  switchTo('yard');
+  const next = await screen.findByRole('region', { name: 'Audio' });
+  expect(await within(next).findByText('Dahua audio API, G.711 A-law, 8 kHz')).toBeInTheDocument();
+  expect(screen.queryByText(/did not answer/)).toBeNull();
+  expect(within(next).getByRole('button', { name: 'Check again' })).toBeEnabled();
 });
 
 test('a viewer of a camera never checked gets no check button', async () => {
