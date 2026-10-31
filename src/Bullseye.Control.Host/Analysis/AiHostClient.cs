@@ -182,17 +182,27 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
                 continue;
             }
 
+            // The link lives only while a camera uses the detector: the last one turned off closes it, local or remote.
+            var link = CancellationTokenSource.CreateLinkedTokenSource(cancellation, _marker.WantedToken);
             AsyncServerStreamingCall<AnalysisResult>? call = null;
             try
             {
                 // The status first: an answer says the link is up before any result comes, so the configuration can go at once.
-                AiStatusReply status = await CallAsync(options => _client.GetStatusAsync(new AiStatusRequest(), options), cancellation).ConfigureAwait(false);
-                call = _client.WatchResults(new WatchResultsRequest(), Options(cancellation));
+                AiStatusReply status = await CallAsync(options => _client.GetStatusAsync(new AiStatusRequest(), options), link.Token).ConfigureAwait(false);
+                call = _client.WatchResults(new WatchResultsRequest(), Options(link.Token));
                 ControlLog.AiHostLinked(_logger, status.StartId);
+            }
+            catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+            {
+                // No camera uses the detector any more: back to waiting for one, without a backoff.
+                call?.Dispose();
+                link.Dispose();
+                continue;
             }
             catch (AiHostUnavailableException error)
             {
                 call?.Dispose();
+                link.Dispose();
                 ControlLog.AiHostLost(_logger, (error.InnerException ?? error).GetType().Name, backoff.TotalSeconds);
                 await Task.Delay(backoff, _time, cancellation).ConfigureAwait(false);
                 backoff = Next(backoff);
@@ -202,7 +212,7 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
             Volatile.Write(ref _connected, 1);
             Connected?.Invoke();
             backoff = FirstBackoff;
-            string ended = "end of stream";
+            string? ended = "end of stream";
             try
             {
                 while (true)
@@ -210,11 +220,17 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
                     bool more;
                     try
                     {
-                        more = await call.ResponseStream.MoveNext(cancellation).ConfigureAwait(false);
+                        more = await call.ResponseStream.MoveNext(link.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+                    {
+                        // Closed because no camera uses the detector: not a loss.
+                        ended = null;
+                        more = false;
                     }
                     catch (RpcException error) when (!cancellation.IsCancellationRequested)
                     {
-                        ended = error.StatusCode.ToString();
+                        ended = link.IsCancellationRequested ? null : error.StatusCode.ToString();
                         more = false;
                     }
 
@@ -230,6 +246,12 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
             {
                 Volatile.Write(ref _connected, 0);
                 call.Dispose();
+                link.Dispose();
+            }
+
+            if (ended is null)
+            {
+                continue;
             }
 
             ControlLog.AiHostLost(_logger, ended, backoff.TotalSeconds);

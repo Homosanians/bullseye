@@ -111,7 +111,7 @@ public sealed record ControlOptions
     /// <summary>The supervisor's marker in use.</summary>
     public string AiMarker => AiMarkerPath ?? Path.Combine(DataDirectory, "ai", "run");
 
-    /// <summary>True for an https address with a host and a port and nothing else: no login, path, query or fragment. Where a remote AI host may be.</summary>
+    /// <summary>True for an https address with a host (and a port, 443 when none is named) and nothing else: no login, path, query or fragment. Where a remote AI host may be.</summary>
     public static bool IsAiHostAddress(Uri address)
     {
         ArgumentNullException.ThrowIfNull(address);
@@ -296,7 +296,7 @@ public sealed record ControlOptions
             }
             else
             {
-                problems.Add("BULLSEYE_AI_ADDRESS must be an https address with a host and a port and nothing more, such as https://192.0.2.20:7444.");
+                problems.Add("BULLSEYE_AI_ADDRESS must be an https address with a host, its port (443 when none is named) and nothing more, such as https://192.0.2.20:7444.");
             }
         }
 

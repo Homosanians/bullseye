@@ -8,12 +8,13 @@ namespace Bullseye.Control.Host.Analysis;
 /// AI host on another machine there is no file (null path): only the answer, which the client asks before it dials. May be used from
 /// several threads at once.
 /// </summary>
-public sealed class AnalysisSupervisorMarker
+public sealed class AnalysisSupervisorMarker : IDisposable
 {
     private readonly string? _path;
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
     private TaskCompletionSource _wanted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private CancellationTokenSource _scope = Ended();
     private bool? _last;
 
     /// <param name="path">The supervisor's marker file; null for an AI host on another machine, which no supervisor here starts.</param>
@@ -41,6 +42,7 @@ public sealed class AnalysisSupervisorMarker
     public void Update(bool anyCameraEnabled)
     {
         TaskCompletionSource? release = null;
+        CancellationTokenSource? end = null;
         lock (_gate)
         {
             if (_last != anyCameraEnabled)
@@ -49,10 +51,16 @@ public sealed class AnalysisSupervisorMarker
                 if (anyCameraEnabled)
                 {
                     release = _wanted;
+                    _scope = new CancellationTokenSource();
                 }
-                else if (_wanted.Task.IsCompleted)
+                else
                 {
-                    _wanted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    if (_wanted.Task.IsCompleted)
+                    {
+                        _wanted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    }
+
+                    end = _scope;
                 }
 
                 _last = anyCameraEnabled;
@@ -62,6 +70,40 @@ public sealed class AnalysisSupervisorMarker
         }
 
         release?.TrySetResult();
+
+        // Outside the lock: a link held open on the token closes now. The source is not disposed, so a token already handed out stays usable.
+        end?.Cancel();
+    }
+
+    /// <summary>
+    /// A token for as long as the AI host stays wanted: cancelled when no camera uses the detector any more (already cancelled while none
+    /// does). A link held open, the watch of results, is closed on it, so nothing stays connected without a camera on the detector.
+    /// </summary>
+    public CancellationToken WantedToken
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _scope.Token;
+            }
+        }
+    }
+
+    /// <summary>Ends the current scope's source; the file is left as it is, for the supervisor.</summary>
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _scope.Dispose();
+        }
+    }
+
+    private static CancellationTokenSource Ended()
+    {
+        var ended = new CancellationTokenSource();
+        ended.Cancel();
+        return ended;
     }
 
     /// <summary>Completes when a camera uses the detector (at once when one does now).</summary>

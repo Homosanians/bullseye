@@ -86,5 +86,39 @@ public sealed class AnalysisSupervisorMarkerTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => watch);
     }
 
+    [Fact]
+    public async Task Turning_the_last_camera_off_closes_the_open_link_to_the_ai_host()
+    {
+        // A remote AI host, which no supervisor stops: only the client can let go of it.
+        await using AiHost.AiLinkRig rig = await AiHost.AiLinkRig.StartTcpAsync();
+        string address = rig.App.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>()
+            .Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()!.Addresses.First();
+        using var meter = new Meter("test.ai.close");
+        var marker = new AnalysisSupervisorMarker(null, NullLogger.Instance);
+        var options = new ControlOptions { DataDirectory = rig.Root, KeyDirectory = rig.Keys, AiAddress = new Uri(address) };
+        await using var client = new AiHostClient(options, marker, TimeProvider.System, NullLoggerFactory.Instance, meter);
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int connections = 0;
+        client.Connected += () => (Interlocked.Increment(ref connections) == 1 ? first : second).TrySetResult();
+        marker.Update(true);
+
+        using var watching = new CancellationTokenSource();
+        Task watch = Task.Run(async () =>
+        {
+            await foreach (var _ in client.WatchAsync(watching.Token))
+            {
+            }
+        });
+        await first.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Off, then on again: a second connection is made only because the first one was closed.
+        marker.Update(false);
+        marker.Update(true);
+        await second.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await watching.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => watch);
+    }
+
     private static string MarkerOf(ControlHostFixture host) => Path.Combine(host.Services.GetRequiredService<ControlOptions>().DataDirectory, "ai", "run");
 }
