@@ -23,7 +23,7 @@ public static class ObjectsApi
         api.MapGet("objects/{id}/best-frame", BestFrame)
             .WithName("GetObjectBestFrame").WithTags("Objects")
             .RequireAccess(AccessAction.UseApp)
-            .Produces(StatusCodes.Status200OK, contentType: "image/jpeg")
+            .Produces<byte[]>(StatusCodes.Status200OK, "image/jpeg")
             .ProducesProblem(StatusCodes.Status404NotFound);
     }
 

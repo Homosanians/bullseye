@@ -11,8 +11,9 @@ namespace Bullseye.Control.Host.Analysis;
 /// an object's <c>best_frame_ref</c> is that path. A ref is served or deleted only when it has exactly that shape and resolves inside the
 /// folder, so no ref can name a file outside it.
 /// <para>
-/// The folder is held under <see cref="Cap"/>: past it the oldest day goes, on every camera, until it is under again; the newest day is
-/// never taken, so the frame just written stays. An object whose file went that way keeps its ref, and its best frame answers 404.
+/// The folder is held under <see cref="Cap"/>: past it the oldest day goes, on every camera, until it is under again; when the newest day
+/// alone is over, its oldest files go, never the frame just written. An object whose file went that way keeps its ref, and its best frame
+/// answers 404.
 /// </para>
 /// </summary>
 public sealed partial class BestFrameStore
@@ -48,13 +49,8 @@ public sealed partial class BestFrameStore
     /// <exception cref="ArgumentException">The camera or object id cannot be part of a path.</exception>
     public string Write(string cameraId, string objectId, DateTimeOffset start, ReadOnlySpan<byte> jpeg)
     {
-        if (!CameraIds.IsCanonical(cameraId) || !ObjectIdShape().IsMatch(objectId ?? string.Empty))
-        {
-            throw new ArgumentException("A best frame is kept under a camera id and an object id.");
-        }
-
-        string reference = string.Create(CultureInfo.InvariantCulture, $"{cameraId}/{start.UtcDateTime:yyyy-MM-dd}/{objectId}.jpg");
-        string path = Path.Combine(Folder, reference);
+        string reference = ReferenceOf(cameraId, objectId, start);
+        string path = Path.GetFullPath(Path.Combine(Folder, reference));
         lock (_gate)
         {
             long before = _bytes < 0 ? Measure() : _bytes;
@@ -70,11 +66,60 @@ public sealed partial class BestFrameStore
             _bytes = before - replaced + jpeg.Length;
             if (_bytes > Cap)
             {
-                KeepUnderCapLocked();
+                KeepUnderCapLocked(keep: path);
             }
         }
 
         return reference;
+    }
+
+    /// <summary>The ref an object's best frame is kept under, written or not: what <see cref="Write"/> returns for the same object.</summary>
+    /// <exception cref="ArgumentException">The camera or object id cannot be part of a path.</exception>
+    public static string ReferenceOf(string cameraId, string objectId, DateTimeOffset start)
+    {
+        if (!CameraIds.IsCanonical(cameraId) || !ObjectIdShape().IsMatch(objectId ?? string.Empty))
+        {
+            throw new ArgumentException("A best frame is kept under a camera id and an object id.");
+        }
+
+        return string.Create(CultureInfo.InvariantCulture, $"{cameraId}/{start.UtcDateTime:yyyy-MM-dd}/{objectId}.jpg");
+    }
+
+    /// <summary>
+    /// Deletes a camera's day folders before the UTC day of <paramref name="before"/>, whatever refers to them, or all of its folder when
+    /// <paramref name="before"/> is null (the camera has no footage at all): the sweep's way to the files no row refers to any more.
+    /// </summary>
+    /// <returns>How many files went.</returns>
+    public int DeleteDaysBefore(string cameraId, DateTimeOffset? before)
+    {
+        if (!CameraIds.IsCanonical(cameraId))
+        {
+            return 0;
+        }
+
+        string camera = Path.Combine(Folder, cameraId);
+        string? day = before is { } at ? at.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null;
+        int deleted = 0;
+        lock (_gate)
+        {
+            if (!Directory.Exists(camera))
+            {
+                return 0;
+            }
+
+            foreach (string folder in Directory.EnumerateDirectories(camera).ToArray())
+            {
+                string name = Path.GetFileName(folder);
+                if (!DayShape().IsMatch(name) || (day is not null && string.CompareOrdinal(name, day) >= 0))
+                {
+                    continue;
+                }
+
+                deleted += DeleteFolder(folder);
+            }
+        }
+
+        return deleted;
     }
 
     /// <summary>The full path of a ref's file; null when the ref is not one this store makes, or its file is gone.</summary>
@@ -92,23 +137,9 @@ public sealed partial class BestFrameStore
         {
             foreach (string reference in references)
             {
-                if (Resolve(reference) is not { } path)
+                if (Resolve(reference) is { } path)
                 {
-                    continue;
-                }
-
-                try
-                {
-                    long length = File.Exists(path) ? new FileInfo(path).Length : 0;
-                    File.Delete(path);
-                    if (_bytes >= 0)
-                    {
-                        _bytes = Math.Max(0, _bytes - length);
-                    }
-                }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                {
-                    ControlLog.BestFrameNotDeleted(_logger, error.GetType().Name);
+                    DeleteFile(path);
                 }
             }
         }
@@ -133,14 +164,17 @@ public sealed partial class BestFrameStore
             _bytes = Measure();
             if (_bytes > Cap)
             {
-                KeepUnderCapLocked();
+                KeepUnderCapLocked(keep: null);
             }
         }
     }
 
-    private void KeepUnderCapLocked()
+    /// <summary>
+    /// The oldest days go first, on every camera. When the newest day alone is still over the cap, its oldest files go (object ids begin
+    /// with the start, so by name), never <paramref name="keep"/>, the file just written.
+    /// </summary>
+    private void KeepUnderCapLocked(string? keep)
     {
-        // The day folders of every camera, oldest day first; the newest day is never taken.
         IGrouping<string, string>[] days = [.. Cameras()
             .SelectMany(camera => Directory.EnumerateDirectories(Path.Combine(Folder, camera)))
             .Where(day => DayShape().IsMatch(Path.GetFileName(day)))
@@ -151,24 +185,70 @@ public sealed partial class BestFrameStore
         {
             foreach (string folder in days[n])
             {
-                long length = Size(folder);
-                try
-                {
-                    Directory.Delete(folder, recursive: true);
-                    _bytes -= length;
-                }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                {
-                    ControlLog.BestFrameNotDeleted(_logger, error.GetType().Name);
-                }
+                DeleteFolder(folder);
             }
 
             taken++;
         }
 
-        if (taken > 0)
+        int files = 0;
+        if (_bytes > Cap && days.Length > 0)
         {
-            ControlLog.BestFramesCapped(_logger, taken, Cap / (1024 * 1024));
+            string[] newest = [.. days[^1]
+                .SelectMany(folder => Directory.EnumerateFiles(folder, "*.jpg"))
+                .Where(file => !string.Equals(file, keep, StringComparison.Ordinal))
+                .OrderBy(Path.GetFileName, StringComparer.Ordinal)];
+            for (int n = 0; n < newest.Length && _bytes > Cap; n++)
+            {
+                files += DeleteFile(newest[n]) ? 1 : 0;
+            }
+        }
+
+        if (taken > 0 || files > 0)
+        {
+            ControlLog.BestFramesCapped(_logger, taken, files, Cap / (1024 * 1024));
+        }
+    }
+
+    /// <summary>Deletes a day folder, keeping the measured size; returns how many files it held.</summary>
+    private int DeleteFolder(string folder)
+    {
+        int count = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Count();
+        long length = Size(folder);
+        try
+        {
+            Directory.Delete(folder, recursive: true);
+            if (_bytes >= 0)
+            {
+                _bytes = Math.Max(0, _bytes - length);
+            }
+
+            return count;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ControlLog.BestFrameNotDeleted(_logger, error.GetType().Name);
+            return 0;
+        }
+    }
+
+    private bool DeleteFile(string path)
+    {
+        try
+        {
+            long length = File.Exists(path) ? new FileInfo(path).Length : 0;
+            File.Delete(path);
+            if (_bytes >= 0)
+            {
+                _bytes = Math.Max(0, _bytes - length);
+            }
+
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ControlLog.BestFrameNotDeleted(_logger, error.GetType().Name);
+            return false;
         }
     }
 

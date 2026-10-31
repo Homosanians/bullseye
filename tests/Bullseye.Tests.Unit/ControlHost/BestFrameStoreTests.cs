@@ -84,6 +84,67 @@ public sealed class BestFrameStoreTests : IDisposable
         Assert.True(File.Exists(_frames.PathOf(kept.BestFrameRef!)));
     }
 
+    private static Wire.StreamExtent Extent(Wire.StreamRole role, DateTimeOffset start) =>
+        new() { Role = role, Range = new Wire.TimeRange { StartUnixMs = start.ToUnixTimeMilliseconds(), EndUnixMs = LogsHarness.Start.ToUnixTimeMilliseconds() } };
+
+    [Fact]
+    public async Task An_orphan_best_frame_older_than_the_footage_is_swept()
+    {
+        // A file no row refers to (its write to the log failed), two days before the footage starts; and one of today.
+        string orphan = _frames.Write("gate", new string('1', 32), B.AddDays(-2), [0xff, 0xd8, 1]);
+        string today = _frames.Write("gate", new string('2', 32), B, [0xff, 0xd8, 2]);
+        var media = new FakeMediaCore { Extent = _ => new Wire.ExtentReply { Streams = { Extent(Wire.StreamRole.Sub, B.AddMinutes(-5)) } } };
+        using var sweep = new BestFrameSweep(_objects, _frames, media, _harness.Time, _harness.Loggers);
+
+        await sweep.SweepOnceAsync(CancellationToken.None);
+
+        Assert.Null(_frames.PathOf(orphan));
+        Assert.NotNull(_frames.PathOf(today));
+    }
+
+    [Fact]
+    public async Task A_camera_without_a_sub_range_falls_back_to_the_main_stream()
+    {
+        ObjectRow old = Track("ended", $"{Site}:s1:1", B, [0xff, 0xd8, 1], end: B.AddSeconds(5));
+        ObjectRow kept = Track("ended", $"{Site}:s1:2", B.AddMinutes(20), [0xff, 0xd8, 2], end: B.AddMinutes(20).AddSeconds(5));
+        var media = new FakeMediaCore { Extent = _ => new Wire.ExtentReply { Streams = { Extent(Wire.StreamRole.Main, B.AddMinutes(10)) } } };
+        using var sweep = new BestFrameSweep(_objects, _frames, media, _harness.Time, _harness.Loggers);
+
+        await sweep.SweepOnceAsync(CancellationToken.None);
+
+        Assert.Null(_objects.Find(old.Id)!.BestFrameRef);
+        Assert.NotNull(_frames.PathOf(kept.BestFrameRef!));
+    }
+
+    [Fact]
+    public async Task A_camera_the_media_core_does_not_answer_for_keeps_its_files()
+    {
+        ObjectRow old = Track("ended", $"{Site}:s1:1", B, [0xff, 0xd8, 1], end: B.AddSeconds(5));
+        string orphan = _frames.Write("gate", new string('1', 32), B.AddDays(-2), [0xff, 0xd8, 1]);
+        var media = new FakeMediaCore { Down = true };
+        using var sweep = new BestFrameSweep(_objects, _frames, media, _harness.Time, _harness.Loggers);
+
+        await sweep.SweepOnceAsync(CancellationToken.None);
+
+        Assert.NotNull(_frames.PathOf(orphan));
+        Assert.Equal(old.BestFrameRef, _objects.Find(old.Id)!.BestFrameRef);
+        Assert.NotNull(_frames.PathOf(old.BestFrameRef!));
+    }
+
+    [Fact]
+    public void The_newest_day_alone_over_the_cap_loses_its_oldest_files_first()
+    {
+        var frames = new BestFrameStore(_harness.Directory.Path, _harness.Loggers, cap: 100);
+        byte[] jpeg = [.. Enumerable.Repeat((byte)0xab, 40)];
+        string first = frames.Write("gate", new string('1', 32), B, jpeg);
+        string second = frames.Write("gate", new string('2', 32), B, jpeg);
+        string third = frames.Write("gate", new string('3', 32), B, jpeg);
+
+        Assert.Null(frames.PathOf(first));
+        Assert.NotNull(frames.PathOf(second));
+        Assert.NotNull(frames.PathOf(third));
+    }
+
     [Fact]
     public void The_best_frame_folder_stays_under_its_cap()
     {
@@ -134,7 +195,9 @@ public sealed class BestFrameStoreTests : IDisposable
         Assert.Equal(B.AddSeconds(1), row.BestFrameAt);
 
         // A later best frame replaces the file in place.
-        _ingest.Apply(new AnalysisResult { Track = AnalysisResultsIngestTests.Track("updated", trackId: $"{Site}:s1:1", start: B, box: [4], jpeg: [0xff, 0xd8, 9]) });
+        TrackChange better = AnalysisResultsIngestTests.Track("updated", trackId: $"{Site}:s1:1", start: B, box: [4], jpeg: [0xff, 0xd8, 9]);
+        better.BestFrameAtUnixMs = B.AddSeconds(3).ToUnixTimeMilliseconds();
+        _ingest.Apply(new AnalysisResult { Track = better });
         Assert.Equal([0xff, 0xd8, 9], File.ReadAllBytes(_frames.PathOf(row.BestFrameRef!)!));
         Assert.Single(Directory.EnumerateFiles(Folder, "*", SearchOption.AllDirectories));
     }

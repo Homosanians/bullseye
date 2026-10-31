@@ -116,9 +116,11 @@ public sealed class AnalysisResultsIngestTests : IDisposable
     [Fact]
     public void A_link_never_changes_either_object()
     {
-        CameraObject("person", B.AddSeconds(1), B.AddSeconds(5));
+        // Ours ends before the camera's object is there, so nothing is linked yet; both rows are as they are before the link.
         Apply(Track("confirmed"));
         Apply(Track("ended", end: B.AddSeconds(4)));
+        CameraObject("person", B.AddSeconds(1), B.AddSeconds(5));
+        Assert.Empty(_harness.Rows("object_links"));
         Dictionary<string, string> before = _harness.Rows("objects");
         _harness.Time.Advance(TimeSpan.FromMinutes(1));
 
@@ -210,6 +212,87 @@ public sealed class AnalysisResultsIngestTests : IDisposable
         Assert.Equal($"{Site}:s2:1", fresh.TrackId);
         BoxEvent oldEvent = _harness.Events.Find(old.EventId!)!;
         Assert.Equal(lastUpdate, oldEvent.EndUtc);
+    }
+
+    [Fact]
+    public void A_late_result_of_an_older_start_ends_nothing_of_the_newer_start()
+    {
+        Apply(Track("confirmed", trackId: $"{Site}:s1:1"));
+        Apply(Track("confirmed", trackId: $"{Site}:s2:1", start: B.AddMinutes(2)));
+
+        // s1's process is gone, but a result of it was still on its way.
+        Apply(Track("updated", trackId: $"{Site}:s1:1", box: [7]));
+        Apply(Track("ended", trackId: $"{Site}:s1:3", end: B.AddSeconds(4)));
+
+        ObjectRow open = Assert.Single(_objects.OpenDetector());
+        Assert.Equal($"{Site}:s2:1", open.TrackId);
+        Assert.Null(_harness.Events.Find(open.EventId!)!.EndUtc);
+    }
+
+    [Fact]
+    public void A_late_confirmed_of_an_older_start_creates_nothing()
+    {
+        Apply(Track("confirmed", trackId: $"{Site}:s2:1"));
+        Dictionary<string, string> objects = _harness.Rows("objects");
+        Dictionary<string, string> events = _harness.Rows("events");
+
+        Apply(Track("confirmed", trackId: $"{Site}:s1:9"));
+
+        Assert.Equal(objects, _harness.Rows("objects"));
+        Assert.Equal(events, _harness.Rows("events"));
+    }
+
+    [Fact]
+    public void The_newer_start_s_updates_and_end_still_apply_after_a_late_older_result()
+    {
+        Apply(Track("confirmed", trackId: $"{Site}:s2:1", box: [1]));
+        Apply(Track("confirmed", trackId: $"{Site}:s1:9"));
+
+        Apply(Track("updated", trackId: $"{Site}:s2:1", box: [2]));
+        Assert.Equal([1, 2], _objects.ByTrack(Camera, $"{Site}:s2:1", B)!.BoxPath);
+        Apply(Track("ended", trackId: $"{Site}:s2:1", end: B.AddSeconds(8), box: [1, 2, 3]));
+
+        ObjectRow row = _objects.ByTrack(Camera, $"{Site}:s2:1", B)!;
+        Assert.Equal((B.AddSeconds(8), ObjectStore.EndedByEvent), (row.End, row.EndReason));
+        Assert.Equal([1, 2, 3], row.BoxPath);
+    }
+
+    [Fact]
+    public void An_unchanged_change_writes_no_best_frame_file()
+    {
+        Apply(Track("confirmed", jpeg: [0xff, 0xd8, 1]));
+        string file = _frames.PathOf(_objects.ByTrack(Camera, $"{Site}:s1:1", B)!.BestFrameRef!)!;
+        var old = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(file, old);
+
+        Apply(Track("confirmed", jpeg: [0xff, 0xd8, 1]));
+
+        Assert.Equal(old, File.GetLastWriteTimeUtc(file));
+    }
+
+    [Fact]
+    public void A_log_database_that_fails_is_warned_of_once_a_minute_with_a_count()
+    {
+        _harness.Database.Write((connection, transaction) =>
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "CREATE TRIGGER fail_objects BEFORE INSERT ON objects BEGIN SELECT RAISE(ABORT, 'injected'); END;";
+            return command.ExecuteNonQuery();
+        });
+
+        for (int n = 1; n <= 5; n++)
+        {
+            Apply(Track("confirmed", trackId: $"{Site}:s1:{n}"));
+        }
+
+        Assert.Single(_harness.Logs.Lines, line => line.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
+        Apply(Track("confirmed", trackId: $"{Site}:s1:6"));
+
+        CapturedLogs.Line[] warnings = [.. _harness.Logs.Lines.Where(line => line.Level == Microsoft.Extensions.Logging.LogLevel.Warning)];
+        Assert.Equal(2, warnings.Length);
+        Assert.Contains("5", warnings[1].Message, StringComparison.Ordinal);
     }
 
     [Fact]

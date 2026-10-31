@@ -21,7 +21,7 @@ public sealed class ObjectsApiTests
         return (host, Object(host, "gate", 1), Object(host, "yard", 2));
     }
 
-    private static string Object(ControlHostFixture host, string camera, int n)
+    internal static string Object(ControlHostFixture host, string camera, int n)
     {
         DateTimeOffset start = LogsHarness.Start;
         string eventId = EventIds.Prefix(start) + $"{n:x20}";

@@ -89,6 +89,28 @@ public sealed class LiveOnlyReachTests(ITestOutputHelper output)
         Assert.Contains("GET api/v1/devices/{id}/segments", tried);
     }
 
+    /// <summary>
+    /// The routes that serve footage under an id that is not a camera's, and so decide on Playback in the handler, from the camera of
+    /// what the id names (1d Task 13): the walk above cannot reach them with a camera id, so each is listed here with a real item.
+    /// </summary>
+    private static readonly string[] HandlerCheckedFootage = ["GET api/v1/objects/{id}/best-frame"];
+
+    [Fact]
+    public async Task A_live_only_user_is_refused_every_footage_route_that_decides_in_its_handler()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        (HttpClient ben, _, _) = await BenAsync(host);
+        string gateObject = ObjectsApiTests.Object(host, "gate", 1);
+        string[] served = [.. RouteRequests.ApiRoutes(host).Select(RouteRequests.KeyOf)];
+
+        foreach (string key in HandlerCheckedFootage)
+        {
+            Assert.Contains(key, served);
+            using HttpResponseMessage response = await ben.GetAsync(key["GET ".Length..].Replace("{id}", gateObject, StringComparison.Ordinal));
+            Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{key} answered {(int)response.StatusCode} to a live-only user: {await response.Content.ReadAsStringAsync()}");
+        }
+    }
+
     [Fact]
     public async Task Every_route_that_serves_footage_states_an_action_that_needs_playback()
     {
