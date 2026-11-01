@@ -29,6 +29,7 @@ public sealed class CameraDecoding : IDisposable
     private IDecoder? _replacement;
     private StreamFormat? _format;
     private string? _lastError;
+    private string? _path;
     private long _lastErrorLog = long.MinValue;
     private int _analysisWidth;
     private int _openedWidth;
@@ -94,6 +95,9 @@ public sealed class CameraDecoding : IDisposable
 
     /// <summary>The format in force on the feed, for a stage started again on it; null before the first.</summary>
     public StreamFormat? Format => Volatile.Read(ref _format);
+
+    /// <summary>The path the decoder says it decodes on ("vaapi", "software"), as of its last open or unit; null before it opens.</summary>
+    public string? DecodePath => Volatile.Read(ref _path);
 
     /// <summary>
     /// The model's input width changed (a model switch): the camera's thread opens the decoder again at it before its next item,
@@ -367,6 +371,7 @@ public sealed class CameraDecoding : IDisposable
         }
 
         _failures = failures;
+        Volatile.Write(ref _path, _decoder.Path);
         if (frame is not null)
         {
             _onFrame(frame);
@@ -380,6 +385,7 @@ public sealed class CameraDecoding : IDisposable
             int width = WidthFor(format);
             _decoder.Open(format, width);
             _openedWidth = width;
+            Volatile.Write(ref _path, _decoder.Path);
             _open = true;
             Opens++;
         }

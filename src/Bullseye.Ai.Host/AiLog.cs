@@ -85,4 +85,7 @@ internal static partial class AiLog
 
     [LoggerMessage(EventId = 28, Level = LogLevel.Information, Message = "Camera {Camera} decodes {Fps:0.#} frames a second at {DecodeMs:0.#} ms each, a large share of what the box has for it; lower its sub stream to 5-10 fps on the camera")]
     public static partial void LowerSubStreamFps(ILogger logger, string camera, double fps, double decodeMs);
+
+    [LoggerMessage(EventId = 29, Level = LogLevel.Information, Message = "The box decodes on VA-API: {Codecs}")]
+    public static partial void HardwareCodecs(ILogger logger, string codecs);
 }

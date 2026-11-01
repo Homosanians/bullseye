@@ -95,7 +95,11 @@ message AiStatusReply {
   double gpu_busy = 9;               // 0..1 from DRM fdinfo; -1 when unavailable (displayed only, D11)
   int64 gpu_memory_bytes = 10;       // -1 when unavailable
   repeated ModelInfo models = 11;    // the registry (D2)
+  repeated CodecSupport hardware_decode = 12;  // what the driver decodes on VA-API, probed once at start; empty when not measured (no FFmpeg)
+  optional double process_cpu_percent = 13;    // the AI host process, percent of the whole machine; unset until two readings
 }
+// h264 | h265 | av1, and whether a one-frame sample of it decoded on VA-API.
+message CodecSupport { string codec = 1; bool hardware = 2; }
 message ModelInfo { string name = 1; string version = 2; string family = 3; string licence = 4; string training_data = 5; string refused = 6; }
 message CameraAnalysisStatus {
   string camera_id = 1;
@@ -108,4 +112,6 @@ message CameraAnalysisStatus {
   bool motion = 8;
   bool ptz_away = 9;
   bool lower_sub_fps_advised = 10;   // the camera's decoding takes a large share of the box: lower its sub stream to 5-10 fps
+  string decode_path = 11;           // vaapi | software as the decoder runs (a fallback included); empty before it opens
+  optional int64 shed_frames_total = 12;  // frames shed since the camera's analysis started (D11): a running total; lower after a restart
 }

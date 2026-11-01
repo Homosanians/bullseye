@@ -3,3 +3,4 @@
 *.g726 binary
 *.png binary
 *.jpg binary
+src/Bullseye.Ai.Decode/Samples/*.bin binary

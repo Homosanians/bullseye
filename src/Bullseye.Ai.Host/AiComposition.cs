@@ -191,6 +191,16 @@ public static class AiComposition
         {
             FfmpegAvailability ffmpeg = services.GetRequiredService<FfmpegAvailability>();
             Func<string, HardwareDecode, Bullseye.Ai.Domain.Decode.IDecoder>? decoders = ffmpeg.Available ? (_, hardware) => new FfmpegDecoder(hardware) : null;
+            ILogger logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host");
+
+            // Once, at start: which codecs the driver decodes, for the System page. A few ms per codec; nothing per frame.
+            IReadOnlyList<CodecDecode>? codecs = HardwareCodecProbe.Probe();
+            if (codecs is not null)
+            {
+                string found = string.Join(", ", codecs.Select(codec => codec.Codec + (codec.Hardware ? " yes" : " no")));
+                AiLog.HardwareCodecs(logger, found);
+            }
+
             return new AnalysisRuntime(
                 services.GetRequiredService<IFeedSource>(),
                 decoders,
@@ -202,9 +212,11 @@ public static class AiComposition
                 services.GetRequiredService<DecoderMetrics>(),
                 services.GetRequiredService<DetectorMetrics>(),
                 services.GetRequiredService<TimeProvider>(),
-                services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host"),
+                logger,
                 services.GetRequiredService<AiMetrics>().Meter,
-                services.GetRequiredService<GpuFigures>());
+                services.GetRequiredService<GpuFigures>(),
+                codecs,
+                new CpuMeter(services.GetRequiredService<TimeProvider>()));
         });
     }
 

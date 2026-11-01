@@ -278,6 +278,14 @@ public sealed class SoftwareDecoderContractTests(ITestOutputHelper output)
     public void The_hub_own_units_decode_with_the_annex_b_parameter_sets() => DecoderContract.The_hub_own_units_decode_with_the_annex_b_parameter_sets(Make, output);
 
     [FfmpegFact]
+    public void The_probe_samples_decode_in_software()
+    {
+        // The VA-API probe decodes these same samples; here they prove they are whole pictures.
+        Assert.Equal("software", HardwareCodecProbe.DecodeSampleInSoftware("h264"));
+        Assert.Equal("software", HardwareCodecProbe.DecodeSampleInSoftware("h265"));
+    }
+
+    [FfmpegFact]
     public void A_steady_stream_allocates_only_the_frame_object_per_frame()
     {
         HubUnits units = HubUnits.Read(HubUnits.H264);
@@ -421,6 +429,17 @@ public sealed class VaapiDecoderContractTests(ITestOutputHelper output)
 
     [VaapiFact]
     public void The_hub_own_units_decode_with_the_annex_b_parameter_sets() => DecoderContract.The_hub_own_units_decode_with_the_annex_b_parameter_sets(Make, output);
+
+    [VaapiFact]
+    public void The_codec_probe_reports_what_the_driver_decodes()
+    {
+        IReadOnlyList<CodecDecode> found = HardwareCodecProbe.Probe() ?? throw new InvalidOperationException("FFmpeg did not load.");
+
+        // Every VA-API driver decodes H.264; the rest depend on the GPU.
+        output.WriteLine(string.Join(", ", found.Select(codec => $"{codec.Codec} {(codec.Hardware ? "hardware" : "software")}")));
+        Assert.Equal(HardwareCodecProbe.Codecs, found.Select(codec => codec.Codec));
+        Assert.Contains(new CodecDecode("h264", true), found);
+    }
 }
 
 public sealed class FakeDecoderContractTests(ITestOutputHelper output)

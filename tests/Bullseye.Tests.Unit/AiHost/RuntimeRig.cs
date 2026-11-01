@@ -28,7 +28,9 @@ internal sealed class RuntimeRig : IAsyncDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _reader;
 
-    public RuntimeRig(TimeProvider? time = null, Func<string, IDecoder?>? decoders = null, FakeDetectorFactory? factory = null)
+    public RuntimeRig(
+        TimeProvider? time = null, Func<string, IDecoder?>? decoders = null, FakeDetectorFactory? factory = null, IReadOnlyList<CodecDecode>? hardwareDecode = null,
+        Bullseye.Diagnostics.CpuMeter? cpu = null)
     {
         Factory = factory ?? new FakeDetectorFactory();
         Runtime = new AnalysisRuntime(
@@ -42,7 +44,7 @@ internal sealed class RuntimeRig : IAsyncDisposable
                 return decoders?.Invoke(camera) ?? new SceneDecoder(camera, this);
             }, null,
             () => new BestFrameEncoder((_, _) => [0xFF, 0xD8, 0xFF, 0xD9]), Factory, Results, StartId,
-            new DecoderMetrics(_meter), null, time ?? TimeProvider.System, NullLogger.Instance, _meter);
+            new DecoderMetrics(_meter), null, time ?? TimeProvider.System, NullLogger.Instance, _meter, hardwareDecode: hardwareDecode, cpu: cpu);
         Runtime.Start();
         _reader = Task.Run(async () =>
         {

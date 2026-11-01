@@ -35,7 +35,10 @@ public class ShedTests
 
             // Nine frames went into the slot behind the held one: the last waits, eight were shed.
             Assert.Equal(8, runner.Slot.Shed);
-            Assert.Equal(8, rig.Runtime.GetStatus().Cameras.Single(c => c.CameraId == "gate").ShedFramesHour);
+            CameraAnalysisStatus gate = rig.Runtime.GetStatus().Cameras.Single(c => c.CameraId == "gate");
+            Assert.Equal(8, gate.ShedFramesHour);
+            Assert.True(gate.HasShedFramesTotal);
+            Assert.Equal(8, gate.ShedFramesTotal);
 
             var observed = new Dictionary<string, long>();
             using var listener = new MeterListener
