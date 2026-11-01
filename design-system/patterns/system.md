@@ -1,6 +1,6 @@
 # System page
 
-The System page: verdicts, hardware, per-camera figures and time charts. Components: `TimeChart` / `ChartCrosshair`, `Table`, `Card` ([components.md](../components.md)).
+The System page: verdicts, hardware, per-camera figures and time charts. Components: `TimeChart` / `ChartCrosshair`, `PressureStrip`, `FlowPath`, `Table`, `Card` ([components.md](../components.md)).
 
 ## Owner rulings
 
@@ -20,3 +20,17 @@ The System page: verdicts, hardware, per-camera figures and time charts. Compone
 - **Scales** top out at 1, 2, 2.5 or 5 times a power of ten (`niceMax`); labels are max, half and 0 with the unit (the right scale stays blank while its line has no measured value); the time axis shows start, middle and end in local HH:mm (one moment: its time alone).
 - **Size:** the chart fills its card's width; the plot is `--size-chart` tall. Colours: `--color-series-N` (a series keeps its colour on every chart), `--color-chart-grid`, `--color-chart-axis-text`.
 - **Keyboard:** the chart is one tab stop named by its title; Left and Right move the crosshair a step (the first press lands on the newest moment), Escape clears it.
+
+## Pressure strips
+
+- **What it says.** How much of the time work waited on one resource (CPU, memory, I/O), in percent, on the same 0 to 100 scale everywhere: the hottest strip is the bottleneck. One line: the name, the cells, then "34% waiting" (rounded), or "Not measured yet".
+- **Cells.** One per reading, oldest first, filling the width at `--size-pressure-strip`. Below 8 % `--color-status-success`, from 8 to 25 % `--color-status-warning`, above 25 % `--color-status-danger` (`PRESSURE_SOME`, `PRESSURE_HIGH`); a null reading is `--color-status-neutral`, never success.
+- **Words carry it.** The cells are hidden from assistive technology; the name and the share are read.
+
+## Flow path
+
+- **Stages.** One camera's frames: Camera, Received, then Recorded, or Decoded and Analysed. A column per stage: its status edge beside its words (success, warning, danger; `none` is `--color-status-neutral`), then name, figure and detail, one line each, regular weight. The figure is never coloured: the edge is.
+- **The band is drawn,** never a "→": an SVG band under the columns, as tall as `rate / max` of `--size-flow-band`'s band, eased from one stage's height to the next. Nothing to scale (`max` 0, a rate not a number) is a hairline, never NaN.
+- **Lost frames.** A stage with `lost` sends a branch down off the band in `--color-status-warning`, its label beside it on the band's last line (regular text; the branch is its colour). The label may run on into the next columns up to the next stage that loses frames.
+- **Phone (below 600 px).** The stages stack in two columns, the band hides, and a lost label is a line under its stage after a warning dot (in that narrow column it wraps rather than lose its end).
+- **Accessibility.** The stages are a list named by the title; the band is `aria-hidden`.

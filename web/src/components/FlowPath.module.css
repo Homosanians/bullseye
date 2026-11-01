@@ -1,0 +1,165 @@
+/*
+ * A flow path (FlowPath.tsx): the title, then one column per stage over the band. The columns
+ * have no gap between them, so a stage's edge is where the band's column starts. Each stage
+ * keeps the room of the band under its words; a lost label sits in that room, beside its branch,
+ * and may run on into the next columns up to the next stage that loses frames (--flow-room).
+ * Nothing moves on its own: no transitions, so reduced motion has nothing to take away.
+ */
+.flowPath {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.body {
+  position: relative;
+  min-width: 0;
+}
+
+/* The band under the words: as wide as the stages, --size-flow-band tall. */
+.band {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  display: block;
+  width: 100%;
+  height: var(--size-flow-band);
+  overflow: visible;
+}
+
+.flow {
+  fill: var(--color-series-1);
+  fill-opacity: 0.45;
+}
+
+.hairline {
+  stroke: var(--color-text-tertiary);
+  stroke-width: 1;
+}
+
+.branch {
+  fill: var(--color-status-warning);
+  fill-opacity: 0.7;
+}
+
+.stages {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--flow-stages), minmax(0, 1fr));
+}
+
+/*
+ * A stage: its status edge, then name, figure and detail, one line each, regular weight. The
+ * edge runs beside the words only, so the band and a lost label pass under it freely.
+ */
+.stage {
+  --flow-edge: calc(2 * var(--border-width));
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0 var(--space-2) calc(var(--size-flow-band) + var(--space-2))
+    calc(var(--space-2) + var(--flow-edge));
+}
+
+.stage::before {
+  position: absolute;
+  top: 0;
+  bottom: calc(var(--size-flow-band) + var(--space-2));
+  left: 0;
+  width: var(--flow-edge);
+  background: var(--color-status-neutral);
+  content: '';
+}
+
+.ok::before {
+  background: var(--color-status-success);
+}
+
+.warning::before {
+  background: var(--color-status-warning);
+}
+
+.problem::before {
+  background: var(--color-status-danger);
+}
+
+.label,
+.value,
+.detail,
+.lost {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.value {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-md);
+}
+
+/* Beside its branch, on the band's last line; the branch is its colour, so no dot. */
+.lost {
+  position: absolute;
+  bottom: 0;
+  left: 30%;
+  max-width: calc(var(--flow-room) * 100%);
+  color: var(--color-text-secondary);
+}
+
+.dot {
+  display: none;
+  flex: none;
+  width: var(--size-dot);
+  height: var(--size-dot);
+  border-radius: var(--radius-round);
+  background: var(--color-status-warning);
+}
+
+/* A phone: two columns of stages, no band; a lost label is a line with a warning dot. */
+@media (max-width: 599px) {
+  .band {
+    display: none;
+  }
+
+  .stages {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: var(--space-3);
+  }
+
+  .stage {
+    padding-bottom: 0;
+  }
+
+  .stage::before {
+    bottom: 0;
+  }
+
+  /* Its column is narrow here: the words wrap under each other rather than lose their end. */
+  .lost {
+    position: static;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-1-5);
+    max-width: none;
+    white-space: normal;
+  }
+
+  .dot {
+    display: block;
+    margin-top: calc((var(--line-height-sm) - var(--size-dot)) / 2);
+  }
+}
