@@ -17,6 +17,7 @@ public sealed class NotificationsApiTests
     [
         "onvif_profile_t.motion", "onvif_profile_t.tamper", "onvif_profile_t.audio_alarm", "onvif_profile_t.io_input",
         "onvif_profile_m.person", "onvif_profile_m.vehicle", "onvif_profile_m.face", "onvif_profile_m.plate", "onvif_profile_m.line_cross", "onvif_profile_m.intrusion",
+        "server_analytics.person", "server_analytics.vehicle", "server_analytics.animal",
     ];
     private static readonly string[] AllRows = ["camera_offline", "camera_online", "recorder_unreachable", "bullseye_offline", "storage_problem", .. EventRows];
     private static readonly string[] Gate = ["gate"];
@@ -136,22 +137,27 @@ public sealed class NotificationsApiTests
     }
 
     [Fact]
-    public async Task Our_detectors_alert_rows_are_kept_and_sent_through_but_not_listed_until_the_app_shows_them()
+    public async Task Our_detectors_alert_rows_are_listed_in_a_group_of_their_own_and_each_user_can_switch_one_off()
     {
         await using ControlHostFixture host = await HostAsync();
+        HttpClient vera = await VeraAsync(host);
+        (_, JsonElement before) = await UsersApiTests.ReadAsync(await vera.GetAsync("api/v1/notifications/rules"));
+        Assert.Equal("server_analytics", Row(before, "server_analytics.person").GetProperty("group").GetString());
+        Assert.True(Row(before, "server_analytics.person").GetProperty("push").GetBoolean());
 
-        // The web app's matrix refuses a row it does not know: the rows stay out of the answer, and a save that names one is kept.
+        // The admin switches the person row off for themself; Vera's stays as it was.
         using HttpResponseMessage saved = await host.Client.PutAsJsonAsync("api/v1/notifications/rules", new
         {
-            rules = new[] { new { trigger = "server_analytics.person", push = false, email = true } },
+            rules = new[] { new { trigger = "server_analytics.person", push = false, email = false } },
             cameras = new { kind = "allExcept", cameras = Array.Empty<string>() },
         });
         (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+        (_, JsonElement hers) = await UsersApiTests.ReadAsync(await vera.GetAsync("api/v1/notifications/rules"));
 
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
-        Assert.DoesNotContain(Triggers(admins), trigger => trigger.StartsWith("server_analytics.", StringComparison.Ordinal));
-        string admin = host.Services.GetRequiredService<AccountStore>().ListUsers().Single().Id;
-        Assert.Contains(new RuleSetting("server_analytics.person", false, true), host.Services.GetRequiredService<NotificationStore>().Rules(admin, isAdmin: true));
+        Assert.False(Row(admins, "server_analytics.person").GetProperty("push").GetBoolean());
+        Assert.True(Row(admins, "server_analytics.vehicle").GetProperty("push").GetBoolean());
+        Assert.True(Row(hers, "server_analytics.person").GetProperty("push").GetBoolean());
     }
 
     [Fact]

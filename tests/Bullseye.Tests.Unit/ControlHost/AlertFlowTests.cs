@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
 using Bullseye.Contracts.Ai;
+using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Events;
@@ -42,6 +44,20 @@ public sealed class AlertFlowTests
     }
 
     [Fact]
+    public async Task A_user_who_switched_the_detectors_person_row_off_gets_no_push_and_the_others_still_do()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync();
+        AccountStore accounts = walk.Host.Services.GetRequiredService<AccountStore>();
+        string admin = accounts.ListUsers().Single(user => user.Role == Role.Admin).Id;
+        UserRecord vera = accounts.CreateUser(new NewUser("Vera", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
+        walk.Host.Services.GetRequiredService<NotificationStore>().Save(admin, [new RuleSetting("server_analytics.person", Push: false, Email: false)], CameraScope.All);
+
+        await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone]));
+
+        Assert.Equal([vera.Id], walk.Push.Calls.Select(call => call.UserId));
+    }
+
+    [Fact]
     public async Task A_person_beside_the_zone_with_only_the_head_over_it_is_a_detection_that_alerts_nobody()
     {
         // The AI host tests the ground point (D10): a box that only overlaps the zone enters nothing, so no change names the zone.
@@ -65,6 +81,54 @@ public sealed class AlertFlowTests
         await walk.WalkAsync(walk.Track("updated", 1), walk.Track("updated", 1, entered: [AlertWalk.GateZone]), walk.Track("ended", 1, ended: true));
 
         Assert.Single(walk.Push.Calls);
+    }
+
+    [Fact]
+    public async Task A_later_alert_zone_of_the_same_track_is_recorded_on_its_item_and_does_not_push_again()
+    {
+        // One push per track, not per zone.
+        await using AlertWalk walk = await AlertWalk.StartAsync();
+        await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone]));
+        walk.Host.Time.Advance(TimeSpan.FromMinutes(10));
+        await walk.WalkAsync(walk.Track("updated", 1, entered: [AlertWalk.PorchZone]), walk.Track("ended", 1, ended: true));
+
+        Assert.Single(walk.Push.Calls);
+        Assert.Equal(AlertWalk.GateZone, walk.EventOf(1).Data[AlertData.Zone]);
+        Assert.Contains(AlertWalk.PorchZone, walk.ObjectOf(1).ZonesEntered!);
+        Assert.Equal(ObjectStore.Alert, walk.SeverityOf(1));
+    }
+
+    [Fact]
+    public async Task A_removed_camera_stops_waking_its_detector()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync(motion: MotionSource.Camera);
+        var ai = (FakeAiHost)walk.Host.Services.GetRequiredService<IAiHost>();
+        CameraEventWake wake = walk.Host.Services.GetRequiredService<CameraEventWake>();
+        BoxEvent motion = walk.Host.Services.GetRequiredService<OpenEvents>().Ensure(CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", "m1", EventSeverity.Info, "Motion");
+        await wake.HandleAsync(new EventChange(motion, EventPhase.Started), CancellationToken.None);
+        Assert.Single(ai.Triggers);
+
+        walk.Host.Services.GetRequiredService<CameraStore>().Delete("gate");
+        walk.Host.Time.Advance(CameraEventWake.RenewEvery);
+        walk.Host.Time.Advance(CameraEventWake.RenewEvery);
+
+        Assert.Single(ai.Triggers);
+    }
+
+    [Fact]
+    public async Task Switching_detection_off_stops_the_renewals()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync(motion: MotionSource.Camera);
+        var ai = (FakeAiHost)walk.Host.Services.GetRequiredService<IAiHost>();
+        CameraEventWake wake = walk.Host.Services.GetRequiredService<CameraEventWake>();
+        BoxEvent motion = walk.Host.Services.GetRequiredService<OpenEvents>().Ensure(CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", "m1", EventSeverity.Info, "Motion");
+        await wake.HandleAsync(new EventChange(motion, EventPhase.Started), CancellationToken.None);
+
+        walk.Host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { DetectionEnabled = false, MotionSource = MotionSource.Camera });
+        walk.Host.Time.Advance(CameraEventWake.RenewEvery);
+        walk.Host.Time.Advance(CameraEventWake.RenewEvery);
+
+        Assert.Single(ai.Triggers);
     }
 
     [Fact]
@@ -227,7 +291,7 @@ public sealed class AlertFlowTests
 /// </summary>
 internal sealed class AlertWalk : IAsyncDisposable
 {
-    public const string GateZone = "z-gate", DriveZone = "z-drive", ExcludeZone = "z-exclude";
+    public const string GateZone = "z-gate", DriveZone = "z-drive", ExcludeZone = "z-exclude", PorchZone = "z-porch";
 
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
@@ -269,6 +333,7 @@ internal sealed class AlertWalk : IAsyncDisposable
         [
             new Zone(GateZone, "the Gate", ZoneKind.Alert, square, ["person"], null, null, "zone-1"),
             new Zone(DriveZone, "Drive", ZoneKind.Alert, square, ["vehicle"], null, null, "zone-2"),
+            new Zone(PorchZone, "the Porch", ZoneKind.Alert, square, ["person"], null, null, "zone-4"),
             new Zone(ExcludeZone, "Hedge", ZoneKind.Exclude, square, [], null, null, "zone-3"),
         ]));
         return new AlertWalk(host, push);

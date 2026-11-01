@@ -218,7 +218,8 @@ public sealed class NotificationDispatcher : BackgroundService
                 || _accounts.FindUser(due.UserId) is not { } user
                 || !_channels.TryGetValue(due.Channel, out INotificationChannel? channel)
                 || _events.Find(due.EventId) is not { } e
-                || NotificationRules.TriggerOf(new EventChange(e, phase)) is not { } trigger
+                // A retry repeats the change its delivery row was taken for: what that change brought is in the event now.
+                || NotificationRules.TriggerOf(new EventChange(e, phase) { NewFacts = [.. e.Data.Keys] }) is not { } trigger
                 || !MayAlert(e)
                 || !Wants(user, trigger, e.CameraId, out RuleSetting? rule)
                 || !IsOn(rule!, channel.Name)

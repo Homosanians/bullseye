@@ -399,6 +399,7 @@ public static class ControlApp
             services.GetRequiredService<IEventBus>(),
             services.GetRequiredService<IAiHost>(),
             services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<CameraStore>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddHostedService(services => new BestFrameSweep(

@@ -1395,6 +1395,15 @@ export const SYSTEM_TRIGGERS = [
   'bullseye_offline',
   'storage_problem',
 ] as const;
+/**
+ * Bullseye's own detector alerts, by label (`server_analytics.<label>`): a zone, a label and a
+ * schedule the user chose. A source of their own, never folded into the camera's rows.
+ */
+export const DETECTOR_ALERT_TRIGGERS = [
+  'server_analytics.person',
+  'server_analytics.vehicle',
+  'server_analytics.animal',
+] as const;
 /** A camera-event trigger is `<source>.<kind>` (D26). */
 export const NOTIFICATION_TRIGGERS = [
   ...SYSTEM_TRIGGERS,
@@ -1408,6 +1417,7 @@ export const NOTIFICATION_TRIGGERS = [
   'onvif_profile_m.plate',
   'onvif_profile_m.line_cross',
   'onvif_profile_m.intrusion',
+  ...DETECTOR_ALERT_TRIGGERS,
 ] as const;
 export type NotificationTrigger = (typeof NOTIFICATION_TRIGGERS)[number];
 export type EventSeverity = 'info' | 'warning' | 'error';
@@ -1590,6 +1600,7 @@ export const NOTIFICATION_GROUPS = [
   'system',
   'onvif_profile_t',
   'onvif_profile_m',
+  'server_analytics',
 ] as const;
 export interface NotificationRule {
   trigger: NotificationTrigger;

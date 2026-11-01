@@ -35,6 +35,16 @@ public class CameraEventGateTests
     }
 
     [Fact]
+    public void On_a_camera_with_our_detector_on_the_cameras_line_crossing_and_intrusion_rules_still_alert()
+    {
+        // Rules set on the camera, not plain object detections.
+        Assert.True(CameraEventGate.MayAlert(M, CameraEventKinds.LineCross, detectorOn: true));
+        Assert.True(CameraEventGate.MayAlert(M, CameraEventKinds.Intrusion, detectorOn: true));
+        Assert.False(CameraEventGate.IsCoveredByTheDetector(M, CameraEventKinds.LineCross));
+        Assert.False(CameraEventGate.IsCoveredByTheDetector(M, CameraEventKinds.Intrusion));
+    }
+
+    [Fact]
     public void On_a_camera_with_our_detector_off_the_1b_rule_stands()
     {
         foreach ((string source, string kind) in new[] { (T, CameraEventKinds.Motion), (M, CameraEventKinds.Person), (T, CameraEventKinds.Tamper), (M, CameraEventKinds.Plate) })

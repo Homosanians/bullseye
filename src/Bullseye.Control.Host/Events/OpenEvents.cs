@@ -185,7 +185,7 @@ public sealed class OpenEvents
             BoxEvent marked = existing with { Data = data };
             _open[identity] = marked;
             Write(marked, insert: false);
-            _bus.Publish(new EventChange(marked, EventPhase.Updated));
+            _bus.Publish(new EventChange(marked, EventPhase.Updated) { NewFacts = [.. facts.Keys.Where(name => !existing.Data.TryGetValue(name, out string? held) || held != facts[name])] });
             return marked;
         }
     }

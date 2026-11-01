@@ -140,7 +140,7 @@ public static class NotificationRules
     /// <c>camera_offline</c> Started gives <c>camera_offline</c>; <c>camera_offline</c> Ended gives <c>camera_online</c>;
     /// <c>recorder_unreachable</c> and <c>storage_problem</c> Started give their own name; <c>bullseye_offline</c> Ended gives its own unless the
     /// outage is quiet; a camera event's start gives its <c>&lt;source&gt;.&lt;kind&gt;</c> row. A <c>server_analytics</c> event gives its row only
-    /// on the update that carries its alert (<see cref="AlertData.Zone"/>), which the alert rule writes once. Anything else (another update,
+    /// on the update that brings its alert (<see cref="AlertData.Zone"/> among <see cref="EventChange.NewFacts"/>), which the alert rule writes once. Anything else (another update,
     /// another source, an event about a camera that names none) gives null. Whether a camera event may alert on its camera is
     /// <see cref="CameraEventGate"/>'s, asked by the dispatcher, which knows the camera's settings.
     /// </summary>
@@ -151,7 +151,7 @@ public static class NotificationRules
         if (e.Source == AnalysisSources.ServerAnalytics)
         {
             // Our detector's events notify only through the alert rule: the one update that sets the alert.
-            return change.Phase == EventPhase.Updated && e.CameraId is not null && e.Data.ContainsKey(AlertData.Zone)
+            return change.Phase == EventPhase.Updated && e.CameraId is not null && e.Data.ContainsKey(AlertData.Zone) && change.NewFacts.Contains(AlertData.Zone)
                 ? NotificationTriggers.ForCameraEvent(e.Source, e.Kind)
                 : null;
         }

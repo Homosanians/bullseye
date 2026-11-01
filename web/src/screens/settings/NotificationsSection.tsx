@@ -27,6 +27,7 @@ import {
   type PushState,
 } from '../../push/pushSetup';
 import {
+  detectionGroupOf,
   detectionGroupWords,
   SERVER_GROUP,
   compareKinds,
@@ -307,12 +308,17 @@ const RULE_TIP: Readonly<Record<NotificationTrigger, string>> = {
   'onvif_profile_m.plate': 'The camera says it reads a number plate.',
   'onvif_profile_m.line_cross': 'Something crosses a line drawn on the camera.',
   'onvif_profile_m.intrusion': 'Something enters an area drawn on the camera.',
+  'server_analytics.person': "Bullseye sees a person enter one of the camera's alert zones.",
+  'server_analytics.vehicle': "Bullseye sees a vehicle enter one of the camera's alert zones.",
+  'server_analytics.animal': "Bullseye sees an animal enter one of the camera's alert zones.",
 };
 
 /**
  * The sections of the matrix, the groups of Search: Camera alarms and Camera analytics (one source
- * each, never merged, every row one alarm type of that source) and Server (cameras going offline,
- * the recorder, the storage). A camera's status reports are never offered: they are not alarms.
+ * each, never merged, every row one alarm type of that source), Bullseye detections (the alerts of
+ * Bullseye's own detector, a source of their own, never folded into the camera's rows) and Server
+ * (cameras going offline, the recorder, the storage). A camera's status reports are never offered:
+ * they are not alarms.
  */
 const SECTIONS: readonly { id: string; title: string; groups: readonly string[] }[] = [
   {
@@ -324,6 +330,11 @@ const SECTIONS: readonly { id: string; title: string; groups: readonly string[] 
     id: 'onvif_profile_m',
     title: detectionGroupWords('onvif_profile_m'),
     groups: ['onvif_profile_m'],
+  },
+  {
+    id: 'server_analytics',
+    title: detectionGroupWords(detectionGroupOf('server_analytics')),
+    groups: ['server_analytics'],
   },
   { id: SERVER_GROUP, title: groupWords(SERVER_GROUP), groups: ['cameras', 'system'] },
 ];

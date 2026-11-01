@@ -434,7 +434,9 @@ public sealed class AnalysisResultsIngest : IDisposable
     /// Asks the alert rule about the change (D10, D26): the first alert zone entered whose label and schedule hold, or, on a PTZ
     /// camera away from home with <c>detection.ptz_away_alerts</c> on, the whole frame when some alert zone lists the label. The first fire
     /// makes the review item an alert and writes the alert into the track's open event, as an update the dispatcher sends through the
-    /// matrix. A track alerts once: its event keeps the alert, so a zone entered again, another zone, or a replay sends nothing more.
+    /// matrix. One push per track, not per zone: its event keeps the first alert, so a zone entered again or a replay
+    /// sends nothing more, and a later alert zone of the same track is recorded on its object (<c>zones_entered</c>, shown with its review
+    /// item) and does not push again.
     /// </summary>
     private void Alert(ObjectRow row, TrackChange change)
     {

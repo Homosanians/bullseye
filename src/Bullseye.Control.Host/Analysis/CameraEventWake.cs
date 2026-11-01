@@ -30,16 +30,18 @@ public sealed class CameraEventWake : IHostedService, IDisposable
     private readonly IEventBus _bus;
     private readonly IAiHost _ai;
     private readonly SettingsStore _settings;
+    private readonly CameraStore _cameras;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly PerCameraWarnings _warnings;
     private IDisposable? _subscription;
 
-    public CameraEventWake(IEventBus bus, IAiHost ai, SettingsStore settings, TimeProvider time, ILoggerFactory loggers)
+    public CameraEventWake(IEventBus bus, IAiHost ai, SettingsStore settings, CameraStore cameras, TimeProvider time, ILoggerFactory loggers)
     {
         _bus = bus ?? throw new ArgumentNullException(nameof(bus));
         _ai = ai ?? throw new ArgumentNullException(nameof(ai));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _cameras = cameras ?? throw new ArgumentNullException(nameof(cameras));
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _logger = (loggers ?? throw new ArgumentNullException(nameof(loggers))).CreateLogger(ControlLog.AiCategory);
         _warnings = new PerCameraWarnings(time, WarnEvery);
@@ -95,7 +97,7 @@ public sealed class CameraEventWake : IHostedService, IDisposable
             return;
         }
 
-        if (change.Phase != EventPhase.Started || !Wakes(camera))
+        if (change.Phase != EventPhase.Started || !Wakes(e))
         {
             return;
         }
@@ -113,52 +115,62 @@ public sealed class CameraEventWake : IHostedService, IDisposable
         await SendAsync(e, cancellation).ConfigureAwait(false);
     }
 
-    /// <summary>Whether the camera's detector is on and takes the camera's word on motion.</summary>
-    private bool Wakes(string camera)
-    {
-        EffectiveSettings settings = _settings.Resolve(camera).Settings;
-        return settings.DetectionEnabled && settings.MotionSource is MotionSource.Camera or MotionSource.Both;
-    }
-
     /// <summary>
-    /// One renewal from the timer. It stops once the settings no longer wake the camera, and once the event has been open for
-    /// <c>events.max_duration</c>, the cap at which the box ends an event itself: an end the bus dropped never keeps the detector awake.
+    /// Whether the event's camera is still there, its detector on, taking the camera's word on motion, and the event open for less than
+    /// <c>events.max_duration</c>, the cap at which the box ends an event itself. Never throws: a read that fails is a no, logged.
     /// </summary>
-    private async Task RenewAsync(BoxEvent e)
+    private bool Wakes(BoxEvent e)
     {
         string camera = e.CameraId!;
-        bool renew;
         try
         {
+            if (_cameras.Find(camera) is null)
+            {
+                return false;
+            }
+
             EffectiveSettings settings = _settings.Resolve(camera).Settings;
-            renew = settings.DetectionEnabled && settings.MotionSource is MotionSource.Camera or MotionSource.Both
+            return settings.DetectionEnabled && settings.MotionSource is MotionSource.Camera or MotionSource.Both
                 && _time.GetUtcNow() - e.StartUtc < settings.MaxEventDuration;
         }
-#pragma warning disable CA1031 // Nothing awaits a renewal: a settings read that fails ends it, and is logged here.
+#pragma warning disable CA1031 // The bus and the timer await nothing of this: a read that fails is a no, logged here.
         catch (Exception error)
 #pragma warning restore CA1031
         {
-            renew = false;
             if (_warnings.Due(camera))
             {
                 ControlLog.DetectorWakeFailed(_logger, camera, error.GetType().Name);
             }
-        }
 
-        if (!renew)
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// One renewal from the timer. It stops once <see cref="Wakes"/> says no (the camera removed, its detection or the camera's word turned
+    /// off, the event at its cap: an end the bus dropped never keeps the detector awake), and a renewal that lands after the end sends nothing.
+    /// </summary>
+    private async Task RenewAsync(BoxEvent e)
+    {
+        bool renew = Wakes(e);
+        lock (_gate)
         {
-            lock (_gate)
+            if (!_open.ContainsKey(e.Id))
             {
-                if (_open.Remove(e.Id, out ITimer? timer))
-                {
-                    timer.Dispose();
-                }
+                // Ended meanwhile: the timer was disposed while this tick was on its way.
+                return;
             }
 
-            return;
+            if (!renew && _open.Remove(e.Id, out ITimer? timer))
+            {
+                timer.Dispose();
+            }
         }
 
-        await SendAsync(e, CancellationToken.None).ConfigureAwait(false);
+        if (renew)
+        {
+            await SendAsync(e, CancellationToken.None).ConfigureAwait(false);
+        }
     }
 
     /// <summary>One wake; run on its own from the timer, so it catches and logs whatever it meets.</summary>

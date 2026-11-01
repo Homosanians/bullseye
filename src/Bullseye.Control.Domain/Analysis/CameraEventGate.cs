@@ -6,8 +6,9 @@ namespace Bullseye.Control.Domain.Analysis;
 /// Which camera events may alert through the matrix (1d Q6). On a camera with our detector on, our detector's zones make the
 /// alerts about objects and motion, so the camera's own reports of them stop alerting: the object kinds of <c>onvif_profile_m</c> (person,
 /// vehicle, face, plate) and the motion of <c>onvif_profile_t</c>. Everything our detector cannot confirm keeps the 1b matrix: tamper, audio
-/// alarms, wired inputs, and the camera's line crossing and intrusion rules (our detector draws no lines yet). The events stay recorded and
-/// searchable either way; only their alert is gated.
+/// alarms and wired inputs. The camera's line crossing and intrusion keep it too: they are rules the user set on the
+/// camera, a line or an area of its own, not plain object detections that our zones replace. The events stay recorded and searchable
+/// either way; only their alert is gated.
 /// </summary>
 public static class CameraEventGate
 {

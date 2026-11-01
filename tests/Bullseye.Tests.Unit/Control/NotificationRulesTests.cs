@@ -148,10 +148,21 @@ public sealed class NotificationRulesTests
 
         Assert.Null(NotificationRules.TriggerOf(new EventChange(person, EventPhase.Started)));
         Assert.Null(NotificationRules.TriggerOf(new EventChange(person, EventPhase.Updated)));
-        Assert.Equal("server_analytics.person", NotificationRules.TriggerOf(new EventChange(alerted, EventPhase.Updated)));
-        Assert.Null(NotificationRules.TriggerOf(new EventChange(alerted with { EndUtc = Start.AddSeconds(9) }, EventPhase.Ended)));
-        Assert.Null(NotificationRules.TriggerOf(new EventChange(alerted with { CameraId = null }, EventPhase.Updated)));
-        Assert.Null(NotificationRules.TriggerOf(new EventChange(alerted with { Kind = "made_up" }, EventPhase.Updated)));
+        string[] brought = ["alert", "alertAt"];
+        Assert.Equal("server_analytics.person", NotificationRules.TriggerOf(new EventChange(alerted, EventPhase.Updated) { NewFacts = brought }));
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(alerted with { EndUtc = Start.AddSeconds(9) }, EventPhase.Ended) { NewFacts = brought }));
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(alerted with { CameraId = null }, EventPhase.Updated) { NewFacts = brought }));
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(alerted with { Kind = "made_up" }, EventPhase.Updated) { NewFacts = brought }));
+    }
+
+    [Fact]
+    public void A_later_update_of_an_alerted_event_that_brings_no_new_alert_is_no_trigger()
+    {
+        BoxEvent alerted = CameraEvent("server_analytics", "person") with { Data = new Dictionary<string, string> { ["alert"] = "z1", ["alertAt"] = Start.ToString("O") } };
+
+        // The alert is still in the event's data, but this update brought something else, or nothing.
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(alerted, EventPhase.Updated)));
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(alerted, EventPhase.Updated) { NewFacts = ["lastHeard"] }));
     }
 
     [Fact]
