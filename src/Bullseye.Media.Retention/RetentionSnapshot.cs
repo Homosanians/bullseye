@@ -60,4 +60,11 @@ public sealed record RetentionSnapshot
     /// count against the limit. Zero when the segments are all of it.
     /// </summary>
     public long OutsideBytes { get; init; }
+
+    /// <summary>
+    /// Under the space strategy, with <see cref="Streams"/> given: the cameras that may have regular footage outside
+    /// <see cref="Segments"/>, because one of their streams was not read to the end. Their main-stream event footage under
+    /// <c>retention.event_hq_min_days</c> is not deleted by this plan. Null: none. Not read when <see cref="Streams"/> is null.
+    /// </summary>
+    public IReadOnlySet<string>? PartlyShownCameras { get; init; }
 }

@@ -280,7 +280,7 @@ public static partial class RetentionPlanner
         SpaceOutcome? spaceOutcome = null;
         if (spaceStrategy)
         {
-            spaceOutcome = PlanSpace(new SpaceInput(segments, sorted, count, cameraIds, stats, snapshot.Streams, policy, limit, nowTicks), ref kept);
+            spaceOutcome = PlanSpace(new SpaceInput(segments, sorted, count, cameraIds, stats, snapshot.Streams, policy, limit, nowTicks, snapshot.Streams is null ? null : snapshot.PartlyShownCameras), ref kept);
         }
         else if (kept > limit)
         {

@@ -177,6 +177,17 @@ message RetentionSettings {
   // is overwritten in place and its picture is kept. Absent: the video's retention, so audio goes
   // with its segment. 1 to 100000; outside that, no audio is expired early.
   optional int32 audio_retention_days = 8;
+  // Under the space strategy only: main-stream event footage younger than this many days is not
+  // deleted for space while the camera has regular footage, main or sub, that could go instead.
+  // 0 to 3650; 0 is no minimum. Absent: 0, which is what a sender that predates the field meant.
+  // Outside the range under the space strategy is an invalid policy.
+  optional int32 event_hq_min_days = 9;
+  // Under the space strategy only: the most of a stream's budget, in percent, that event footage
+  // holds; the oldest beyond it counts as regular footage. 10 to 90. Absent: 50, which is what a
+  // sender that predates the field meant. Outside 10 to 90 under the space strategy is an invalid
+  // policy. Under the space strategy event_days does not expire event footage: older event
+  // footage counts as regular.
+  optional int32 event_percent = 10;
 }
 
 // What retention.high_quality_share divides within a camera.
@@ -520,7 +531,9 @@ message Alert {
   // analysis-feed-unavailable, a warning that nothing can be fed for analysis while recording goes on,
   // retention-short-history, which is an info alert and is raised under the space strategy only,
   // camera-clock-rate-corrected, an info alert for a camera whose media clock runs at the wrong
-  // rate so that its timestamps are corrected, or taken from the arrival of the frames. The set grows: a reader shows a kind it does not know by its
+  // rate so that its timestamps are corrected, or taken from the arrival of the frames,
+  // retention-event-minimum-not-met, a warning under the space strategy only that a camera's
+  // event footage keeps its high quality for fewer days than asked. The set grows: a reader shows a kind it does not know by its
   // message and never fails on it.
   string kind = 1;
   // How bad it is.

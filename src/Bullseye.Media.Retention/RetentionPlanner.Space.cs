@@ -43,7 +43,8 @@ public static partial class RetentionPlanner
         IReadOnlyList<StreamFigure>? Given,
         RetentionPolicy Policy,
         long Limit,
-        long Now);
+        long Now,
+        IReadOnlySet<string>? PartlyShown);
 
     private sealed record SpaceOutcome(List<(int Index, DeletionReason Reason)> Taken, IReadOnlyList<StreamBudget> Streams, IReadOnlyList<RetentionAlert> Alerts);
 
@@ -265,7 +266,8 @@ public static partial class RetentionPlanner
         var cameras = new CameraLeft[input.CameraIds.Length];
         for (int i = 0; i < cameras.Length; i++)
         {
-            cameras[i] = new CameraLeft();
+            // A camera the window does not show whole may have regular footage outside it, which never runs out here.
+            cameras[i] = new CameraLeft { Regular = input.PartlyShown?.Contains(input.CameraIds[i]) == true ? 1 : 0 };
         }
 
         Segment[] sorted = input.Sorted;

@@ -102,6 +102,8 @@ public partial class MediaCoreContractShapeTests
           6 max_days optional int32
           7 quality_split QualitySplit
           8 audio_retention_days optional int32
+          9 event_hq_min_days optional int32
+          10 event_percent optional int32
         message StreamSettings
           1 role StreamRole
           2 address string

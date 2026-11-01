@@ -1107,6 +1107,7 @@ public sealed class RetentionExecutor : IDisposable
             long? frontierMain = null;
             long? frontierSub = null;
             _mainsRead = false;
+            var readWhole = new HashSet<(string Camera, StreamRole Stream)>();
 
             // Past the cap on age (retention.max_days): the planner decides which has really aged out.
             foreach (StreamFigure stream in figures)
@@ -1213,6 +1214,10 @@ public sealed class RetentionExecutor : IDisposable
                             mainsRead = false;
                             frontierMain = frontierMain is { } earlier ? Math.Min(earlier, at) : at;
                         }
+                        else if (!capped)
+                        {
+                            readWhole.Add((main.CameraId, StreamRole.Main));
+                        }
 
                         if (capped)
                         {
@@ -1229,6 +1234,10 @@ public sealed class RetentionExecutor : IDisposable
                             if (cut is { } at)
                             {
                                 frontierSub = frontierSub is { } earlier ? Math.Min(earlier, at) : at;
+                            }
+                            else if (!capped)
+                            {
+                                readWhole.Add((sub.CameraId, StreamRole.Sub));
                             }
 
                             if (capped)
@@ -1249,6 +1258,9 @@ public sealed class RetentionExecutor : IDisposable
                 FilesystemCapacityBytes = space ? _capacityLimit : null,
                 Streams = figures,
                 OutsideBytes = Math.Max(0, closed - inWindow),
+
+                // A camera with a stream not read to the end may have regular footage outside the window: its young events stay.
+                PartlyShownCameras = figures.Where(figure => !readWhole.Contains((figure.CameraId, figure.Stream))).Select(figure => figure.CameraId).ToHashSet(StringComparer.Ordinal),
             };
             RetentionPolicy limited = policy with { SpaceLimitBytes = space && _configuredLimit is { } configured ? configured : NoLimit };
             RetentionPlan plan = RetentionPlanner.Plan(snapshot, limited, now);
@@ -1274,12 +1286,27 @@ public sealed class RetentionExecutor : IDisposable
             bool partial = capped || frontierMain is not null || frontierSub is not null;
             IReadOnlyList<RetentionAlert> alerts = space && !partial
                 ? plan.Alerts
-                : [.. plan.Alerts.Where(alert => alert.Kind is not (RetentionAlertKind.LimitNotMet or RetentionAlertKind.LockedExceedsLimit or RetentionAlertKind.LimitUnreachable))];
+                : [.. plan.Alerts.Where(alert => alert.Kind is not (RetentionAlertKind.LimitNotMet or RetentionAlertKind.LockedExceedsLimit or RetentionAlertKind.LimitUnreachable or RetentionAlertKind.EventMinimumNotMet))];
             return new Round(deletions, window, alerts, partial);
         }
 
         /// <summary>True when the last resort read every main stream whole, so that no unread main footage can come before a sub stream's.</summary>
         private bool _mainsRead;
+
+        /// <summary>
+        /// Whether a segment is main-stream event footage younger than its camera's <c>retention.event_hq_min_days</c>, which the
+        /// space strategy deletes only once the camera has no regular footage left that could go instead.
+        /// </summary>
+        private bool IsUnderEventMinimum(string camera, StreamRole stream, IndexedSegment segment)
+        {
+            if (policy.Strategy != RetentionStrategy.Space || stream != StreamRole.Main)
+            {
+                return false;
+            }
+
+            long minimum = (long)Math.Round(RetentionOf(camera).EventHqMinDays * TimeSpan.TicksPerDay);
+            return minimum > 0 && _now - EndTicks(segment) < minimum;
+        }
 
         /// <summary>
         /// Reads one stream, oldest first, into the window until the footage that may go holds <paramref name="needed"/> bytes (the
@@ -1306,10 +1333,13 @@ public sealed class RetentionExecutor : IDisposable
                 }
 
                 last = segment.Id.StartUtc.UtcTicks;
-                if (!(_excluded.Contains(segment.Id) || owner.Waiting(segment.Id, now) || _marks.Classify(segment) is Mark.Locked or Mark.Held))
+                Mark mark = _marks.Classify(segment);
+                if (!(_excluded.Contains(segment.Id) || owner.Waiting(segment.Id, now) || mark is Mark.Locked or Mark.Held))
                 {
                     window[segment.Id] = segment;
-                    covered += segment.SizeBytes;
+
+                    // Young main events go after all of the camera's regular footage, so they do not count toward what this read frees.
+                    covered += mark == Mark.Event && IsUnderEventMinimum(camera, role, segment) ? 0 : segment.SizeBytes;
                 }
 
                 if (window.Count >= max)

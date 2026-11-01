@@ -308,6 +308,10 @@ public static class WireMapping
             MaxDays = retention.HasMaxDays ? retention.MaxDays : null,
             AudioRetentionDays = retention.HasAudioRetentionDays ? retention.AudioRetentionDays : null,
 
+            // Absent: no minimum and half, as a sender that predates the fields meant.
+            EventHqMinDays = retention.HasEventHqMinDays ? retention.EventHqMinDays : 0,
+            EventShare = retention.HasEventPercent ? retention.EventPercent : RetentionLimits.DefaultEventShare,
+
             // Unspecified, or one this build does not know: by space, as a sender that predates the field meant.
             QualitySplit = retention.QualitySplit == Wire.QualitySplit.Time ? QualitySplit.Time : QualitySplit.Space,
         };

@@ -1020,6 +1020,16 @@ public sealed class MediaControl
         return string.Create(CultureInfo.InvariantCulture, $"{value.ToString(format, CultureInfo.InvariantCulture)} {units[unit]}");
     }
 
+    /// <summary>How far short of the high-quality minimum a camera's event footage is: "about 4.5 days of the 7 asked, 2.5 days short".</summary>
+    internal static string EventMinimumMessage(RetentionAlert alert)
+    {
+        double minimum = alert.MinimumDays ?? 0;
+        double reach = Math.Clamp(alert.EventReachDays ?? 0, 0, minimum);
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"Event footage of this camera keeps its high quality for about {reach:0.#} days of the {minimum:0.#} asked, {minimum - reach:0.#} days short: the camera had no other footage left to give up for space, or event footage was over its share of the space. Add disk space, lower the minimum or raise the event share.");
+    }
+
     private static IEnumerable<(Wire.Alert Alert, DateTimeOffset? Since)> RetentionAlerts(RetentionReport report)
     {
         bool filesystem = report.FilesystemUnreadable || report.Alerts.Any(alert => alert.Kind == RetentionAlertKind.FilesystemFigureInvalid);
@@ -1049,6 +1059,7 @@ public sealed class MediaControl
 
                 // A row of the index that makes no sense holds back deletion, and the index is in doubt.
                 RetentionAlertKind.SnapshotRowInvalid => ("index-row-invalid", Wire.AlertSeverity.Warning, "A row of the index of the recordings makes no sense, so footage it concerns is not deleted."),
+                RetentionAlertKind.EventMinimumNotMet => ("retention-event-minimum-not-met", Wire.AlertSeverity.Warning, EventMinimumMessage(alert)),
                 _ => null,
             };
             if (said is { } known)

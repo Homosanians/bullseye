@@ -28,6 +28,7 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
     private SegmentIndex _index;
     private CoreConfiguration _configuration;
     private readonly VolumeFigures? _volume = new(1_000_000 * U, 900_000 * U);
+    private RetentionMarks _marks = RetentionMarks.None;
 
     public RetentionExecutorSpaceTests()
     {
@@ -71,7 +72,7 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
         _log,
         new RetentionExecutorOptions { MinReserveBytes = 0, ReserveShare = 0 },
         () => 0,
-        () => RetentionMarks.None,
+        () => _marks,
         _meter);
 
     /// <summary>Unbroken footage of one stream: <paramref name="days"/> of ten-minute segments of <paramref name="units"/> each, the newest ending now.</summary>
@@ -308,5 +309,49 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
 
         Assert.Equal(0, report.Deleted);
         Assert.Contains(report.Alerts, alert => alert is { Kind: RetentionAlertKind.PolicyInvalid, Field: "retention.high_quality_share" });
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(7)]
+    public async Task Young_main_events_stay_while_the_camera_has_regular_sub_footage_the_last_resort_did_not_read(double minimum)
+    {
+        // Each camera gets half the limit, 10 000 units, nine tenths of it for main. The gate: a day of main footage (7 200 units), all
+        // of it events, and four days of sub (576), the older three regular. The yard: half a day of regular main (4 320), younger
+        // than the gate's oldest, and a locked sub segment over its budget, so the last resort decides: main before sub, oldest
+        // first. The yard's main covers the 3 096 units that must go, so the gate's sub is never read and its regular footage lies
+        // outside the window.
+        CameraRetention retention = SpaceSplit with { HighQualityShare = 90, EventHqMinDays = minimum, EventShare = 90 };
+        SegmentId[] gateMain = Record("gate", StreamRole.Main, 1, 50);
+        SegmentId[] gateSub = Record("gate", StreamRole.Sub, 4, 1);
+        SegmentId[] yardMain = Record("yard", StreamRole.Main, 0.5, 60);
+        SegmentId[] yardLocked = Record("yard", StreamRole.Sub, 10.0 / (24 * 60), 11_000);
+        _marks = new RetentionMarks(
+            [new RecordedEvent("gate", gateMain[0].StartUtc, Now, Counted: true, TimeSpan.Zero, TimeSpan.Zero)],
+            [new LockedRange("yard", yardLocked[0].StartUtc, yardLocked[0].StartUtc.AddSeconds(1))]);
+        _configuration = _configuration with
+        {
+            SpaceLimitBytes = 20_000 * U,
+            GlobalRetention = retention,
+            CameraSharing = CameraSharing.EqualSpace,
+            Cameras = [Camera("gate", retention: retention), Camera("yard", retention: retention)],
+        };
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.True(_index.Totals().ClosedBytes <= 20_000 * U, $"{_index.Totals().ClosedBytes / U} kept");
+        Assert.Equal(gateSub, Remaining("gate", StreamRole.Sub));
+        Assert.Equal(yardLocked, Remaining("yard", StreamRole.Sub));
+        if (minimum > 0)
+        {
+            Assert.Equal(gateMain, Remaining("gate", StreamRole.Main));
+            Assert.True(Remaining("yard", StreamRole.Main).Count() < yardMain.Length);
+            Assert.DoesNotContain(report.Alerts, alert => alert.Kind == RetentionAlertKind.EventMinimumNotMet);
+        }
+        else
+        {
+            Assert.True(Remaining("gate", StreamRole.Main).Count() < gateMain.Length);
+            Assert.Equal(yardMain, Remaining("yard", StreamRole.Main));
+        }
     }
 }

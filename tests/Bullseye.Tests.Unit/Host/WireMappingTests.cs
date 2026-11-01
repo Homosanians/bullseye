@@ -92,6 +92,23 @@ public class WireMappingTests
     }
 
     [Fact]
+    public void The_event_minimum_and_share_come_from_the_message_and_are_none_and_half_when_it_says_nothing()
+    {
+        CoreConfiguration plain = Map(Desired(), out _, out _);
+        CoreConfiguration set = Map(
+            Desired(desired =>
+            {
+                desired.GlobalRetention.EventHqMinDays = 7;
+                desired.GlobalRetention.EventPercent = 30;
+            }),
+            out _,
+            out _);
+
+        Assert.Equal((0d, 50), (plain.GlobalRetention.EventHqMinDays, plain.GlobalRetention.EventShare));
+        Assert.Equal((7d, 30), (set.GlobalRetention.EventHqMinDays, set.GlobalRetention.EventShare));
+    }
+
+    [Fact]
     public void A_desired_configuration_becomes_the_one_the_core_runs_on()
     {
         CoreConfiguration core = Map(Desired(), out IReadOnlyList<string> problems, out IReadOnlyList<CameraHold> holds);

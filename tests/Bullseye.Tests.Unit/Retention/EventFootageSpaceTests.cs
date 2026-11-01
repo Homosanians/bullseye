@@ -129,6 +129,30 @@ public class EventFootageSpaceTests
     }
 
     [Fact]
+    public void A_camera_the_window_does_not_show_whole_keeps_its_young_main_events_whatever_the_window_holds()
+    {
+        // The window holds only the gate's young main events; its sub stream was not read to the end, so regular footage may lie outside.
+        RecordedSegment[] main = [.. Footage.Recording("gate", StreamRole.Main, 1, Ten, 1000)];
+        RetentionSnapshot window = Footage.Snapshot(main, EventsOn(main)) with
+        {
+            Streams =
+            [
+                new StreamFigure("gate", StreamRole.Main) { UsedBytes = 144_000, Bytes24h = 144_000, Span24h = TimeSpan.FromDays(1), NewestEndUtc = Footage.Now },
+                new StreamFigure("gate", StreamRole.Sub) { UsedBytes = 500_000, Bytes24h = 50_000, Span24h = TimeSpan.FromDays(1), NewestEndUtc = Footage.Now },
+            ],
+            OutsideBytes = 500_000,
+        };
+        long limit = Total(window) + 500_000 - 50_000;
+
+        RetentionPlan shown = Footage.Plan(window, Space(limit, minimum: 7, share: 90));
+        RetentionPlan partly = Footage.Plan(window with { PartlyShownCameras = new HashSet<string> { "gate" } }, Space(limit, minimum: 7, share: 90));
+
+        Assert.Contains(shown.Deletions, deletion => deletion.Segment.Stream == StreamRole.Main);
+        Assert.Empty(partly.Deletions);
+        Assert.DoesNotContain(partly.Alerts, alert => alert.Kind == RetentionAlertKind.EventMinimumNotMet);
+    }
+
+    [Fact]
     public void Locked_footage_is_never_taken_even_when_the_minimum_cannot_be_met()
     {
         RecordedSegment[] main = [.. Footage.Recording("gate", StreamRole.Main, 1, Ten, 1000)];

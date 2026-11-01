@@ -305,7 +305,9 @@ public sealed class AppliedConfigurationFile
         int? HighQualityShare = null,
         double? MaxDays = null,
         QualitySplit? QualitySplit = null,
-        double? AudioRetentionDays = null)
+        double? AudioRetentionDays = null,
+        double? EventHqMinDays = null,
+        int? EventShare = null)
     {
         public static RetentionModel Of(CameraRetention retention) => new(
             retention.TotalDays,
@@ -315,7 +317,9 @@ public sealed class AppliedConfigurationFile
             retention.HighQualityShare,
             retention.MaxDays,
             retention.QualitySplit,
-            retention.AudioRetentionDays);
+            retention.AudioRetentionDays,
+            retention.EventHqMinDays,
+            retention.EventShare);
 
         public CameraRetention ToRetention() => new()
         {
@@ -327,6 +331,8 @@ public sealed class AppliedConfigurationFile
             MaxDays = MaxDays,
             QualitySplit = QualitySplit ?? Bullseye.Media.Retention.QualitySplit.Space,
             AudioRetentionDays = AudioRetentionDays,
+            EventHqMinDays = EventHqMinDays ?? 0,
+            EventShare = EventShare ?? RetentionLimits.DefaultEventShare,
         };
     }
 
