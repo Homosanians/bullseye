@@ -440,6 +440,29 @@ test('the stream tuning link opens the camera panel on its Streams tab', async (
   expect(tab).toHaveAttribute('aria-selected', 'true');
 });
 
+test('the shed figure says its unit and its window: frames in the last hour', async () => {
+  renderPage((status) => ({
+    ...status,
+    cameras: status.cameras.map((camera) =>
+      camera.camera === 'gate'
+        ? { ...camera, shedFramesHour: 1 }
+        : camera.camera === 'yard'
+          ? { ...camera, shedFramesHour: null }
+          : camera,
+    ),
+  }));
+  const table = await camerasTable();
+  const headers = await within(table).findAllByRole('columnheader');
+  const column = headers.findIndex((header) => header.textContent?.startsWith('Shed, 1 h'));
+  expect(column).toBeGreaterThan(-1);
+  const shedOf = async (name: string) =>
+    within(await rowOf(name)).getAllByRole('cell')[column] as HTMLElement;
+  expect(await shedOf('Gantry')).toHaveTextContent(/^120 frames$/);
+  expect(await shedOf('Gate')).toHaveTextContent(/^1 frame$/);
+  // Not measured: a dash, read out as before.
+  expect(await shedOf('Yard')).toHaveTextContent(/^–Not measured yet$/);
+});
+
 test('the feed is said in plain words', async () => {
   renderPage((status) => ({
     ...status,
