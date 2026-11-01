@@ -516,6 +516,28 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
         : `Must be between 1 and ${MAX_CAP_DAYS} days.`,
   },
   {
+    path: 'retention.event_hq_min_days',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['retention.event_hq_min_days'] ?? null,
+    unit: 'days',
+    description:
+      'Automatic retention: event footage keeps its high quality for at least this many days while the camera has other footage to give up instead; 0 to 3650, 0 means no minimum.',
+    check: (value) =>
+      isInteger(value) && value >= 0 && value <= MAX_CAP_DAYS
+        ? null
+        : `Must be between 0 and ${MAX_CAP_DAYS} days.`,
+  },
+  {
+    path: 'retention.event_share',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['retention.event_share'] ?? null,
+    unit: 'percent',
+    description:
+      "Automatic retention: the most of a stream's space event footage may hold, 10 to 90; the oldest event footage beyond it goes like regular footage.",
+    check: (value) =>
+      isInteger(value) && value >= 10 && value <= 90 ? null : 'Must be between 10 and 90 percent.',
+  },
+  {
     path: 'retention.camera_sharing',
     levels: GLOBAL,
     fallback: SETTING_DEFAULTS['retention.camera_sharing'] ?? null,

@@ -620,8 +620,8 @@ test('each scope lists only what may be set there, and a camera inherits until i
   const camera = await client.getCameraSettings('gate');
   const paths = (settings: Settings) => settings.values.map((value) => value.path);
 
-  // The catalog's 68 box-wide settings (with the detection group, less the decoder the mock does not list), then a row per camera event type the server's cameras have sent (`events.record.<source>.<kind>`).
-  expect(paths(global).filter((path) => !path.startsWith('events.record.'))).toHaveLength(68);
+  // The catalog's 70 box-wide settings (with the detection group, less the decoder the mock does not list), then a row per camera event type the server's cameras have sent (`events.record.<source>.<kind>`).
+  expect(paths(global).filter((path) => !path.startsWith('events.record.'))).toHaveLength(70);
   // The move mode depends on the camera, so it is a camera's setting only.
   expect(paths(global)).not.toContain('ptz.move_mode');
   expect(paths(camera)).toContain('ptz.move_mode');

@@ -46,6 +46,8 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'retention.strategy': 'space',
   'retention.high_quality_share': 30,
   'retention.max_days': null,
+  'retention.event_hq_min_days': 7,
+  'retention.event_share': 50,
   'retention.camera_sharing': 'equal_time',
   'retention.quality_split': 'time',
   'liveview.seamless_tiles': true,

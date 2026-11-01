@@ -26,6 +26,18 @@ export const AUDIO_RETENTION_INFO = 'Removes the sound from older footage and ke
 export const AGE_LIMIT_INFO =
   'Footage older than this is deleted even when there is room for it. For privacy rules that limit how long recordings may be kept. Off, only the space decides.';
 
+export const EVENT_FOOTAGE_INFO =
+  'Footage around counted events. When space runs out it goes after the other footage of the same age.';
+
+export const EVENT_HQ_MIN_INFO =
+  'Event footage keeps its full-quality stream for at least this many days, as long as the camera has other footage to give up instead. 0 to 3650 days; 0 is no minimum. If the minimum cannot be kept, the oldest event footage still goes and an alert says by how much. Under the field: how far back full quality reaches now, at least as far as the full-quality stream.';
+
+export const EVENT_SHARE_INFO =
+  "The most of a stream's space that event footage may hold, 10 to 90 percent. The oldest event footage beyond it goes like the other footage.";
+
+export const EVENT_UPPER_AGE_INFO =
+  'Event footage older than this goes like the other footage. Nothing is deleted for its age alone. Off, event footage of any age goes last.';
+
 /** The server's bounds for the log rows (`SettingLimits` in the settings validator). */
 export const EVENT_LOG_MIN_DAYS = 7;
 export const AUDIT_LOG_MIN_DAYS = 30;

@@ -9,7 +9,9 @@ import {
   AUDIO_RETENTION_INFO,
   AUDIT_LOG_DAYS_INFO,
   BALANCE_INFO,
+  EVENT_HQ_MIN_INFO,
   EVENT_LOG_DAYS_INFO,
+  EVENT_SHARE_INFO,
   SHARING_INFO,
   SPLIT_INFO,
   STRATEGY_INFO,
@@ -623,7 +625,27 @@ export const CATALOG: readonly CatalogEntry[] = [
     revealed: ['Event days'],
     help: 'Footage around counted events can be kept longer (or shorter) than everything else. It stays in high quality.',
     options: ['Same as total days', 'Its own number of days'],
-    keywords: ['event retention', 'keep events longer', 'clips', 'event days'],
+    keywords: ['event retention', 'keep events longer', 'clips', 'event days', 'upper age'],
+  },
+  {
+    key: 'retention.event_hq_min_days',
+    card: 'retention.kept',
+    label: 'High quality for at least',
+    help: EVENT_HQ_MIN_INFO,
+    keywords: [
+      'event footage',
+      'event quality',
+      'minimum days',
+      'keep events in high quality',
+      'main stream',
+    ],
+  },
+  {
+    key: 'retention.event_share',
+    card: 'retention.kept',
+    label: 'Share of the space',
+    help: EVENT_SHARE_INFO,
+    keywords: ['event footage', 'event share', 'percent', 'events space'],
   },
   // ---------- Live view ----------
   {

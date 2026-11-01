@@ -175,8 +175,11 @@ export function NumberSetting({
   step = 1,
   scale = 1,
   placeholder,
+  note,
   children,
 }: FieldProps & {
+  /** A short live value or a warning under the field ("≈ 4 days or more"), never help text. */
+  note?: ReactNode;
   unit: string;
   min?: number;
   max?: number;
@@ -205,6 +208,7 @@ export function NumberSetting({
         badge={badge}
         path={path}
         error={scope.errors[path]}
+        note={note}
         {...caption(scope, layer, path, label, format)}
       >
         {(ids) => (

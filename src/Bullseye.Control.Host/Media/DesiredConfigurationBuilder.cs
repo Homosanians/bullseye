@@ -268,6 +268,8 @@ public static class DesiredConfigurationBuilder
         }
 
         retention.HighQualityPercent = settings.RetentionHighQualityShare;
+        retention.EventHqMinDays = settings.RetentionEventHqMinDays;
+        retention.EventPercent = settings.RetentionEventShare;
         retention.QualitySplit = settings.RetentionQualitySplit == RetentionQualitySplit.Space ? Wire.QualitySplit.Space : Wire.QualitySplit.Time;
         if (settings.RetentionMaxDays is { } cap)
         {

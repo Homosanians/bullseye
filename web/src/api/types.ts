@@ -1266,6 +1266,7 @@ export const ALERT_KINDS = [
   'analysis-feed-unavailable',
   'retention-short-history',
   'camera-clock-rate-corrected',
+  'retention-event-minimum-not-met',
   'mail-failing',
   'ai-model-refused',
 ] as const;

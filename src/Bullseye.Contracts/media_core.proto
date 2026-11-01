@@ -532,8 +532,8 @@ message Alert {
   // retention-short-history, which is an info alert and is raised under the space strategy only,
   // camera-clock-rate-corrected, an info alert for a camera whose media clock runs at the wrong
   // rate so that its timestamps are corrected, or taken from the arrival of the frames,
-  // retention-event-minimum-not-met, a warning under the space strategy only that a camera's
-  // event footage keeps its high quality for fewer days than asked. The set grows: a reader shows a kind it does not know by its
+  // retention-event-minimum-not-met, a warning under the space strategy only that the event
+  // footage of a camera keeps its high quality for fewer days than asked. The set grows: a reader shows a kind it does not know by its
   // message and never fails on it.
   string kind = 1;
   // How bad it is.

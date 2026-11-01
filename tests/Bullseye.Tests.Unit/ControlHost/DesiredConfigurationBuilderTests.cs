@@ -83,6 +83,20 @@ public class DesiredConfigurationBuilderTests
     }
 
     [Fact]
+    public void The_event_minimum_and_share_are_always_sent_with_a_cameras_own_beating_the_global_ones()
+    {
+        var global = new SettingsLayer { RetentionEventHqMinDays = 14, RetentionEventShare = 40 };
+        var layers = new Dictionary<string, SettingsLayer> { ["gate"] = new() { RetentionEventHqMinDays = 0 } };
+
+        Wire.DesiredConfiguration plain = Build(cameras: "gate");
+        Wire.DesiredConfiguration set = Build(global, layers, cameras: ["gate", "yard"]);
+
+        Assert.Equal((true, 7, true, 50), (plain.GlobalRetention.HasEventHqMinDays, plain.GlobalRetention.EventHqMinDays, plain.GlobalRetention.HasEventPercent, plain.GlobalRetention.EventPercent));
+        Assert.Equal((0, 40), (set.Cameras[0].Retention.EventHqMinDays, set.Cameras[0].Retention.EventPercent));
+        Assert.Equal((14, 40), (set.Cameras[1].Retention.EventHqMinDays, set.Cameras[1].Retention.EventPercent));
+    }
+
+    [Fact]
     public void The_audio_retention_is_sent_only_when_it_is_set_with_a_cameras_own_beating_the_global_one()
     {
         var global = new SettingsLayer { AudioRetentionDays = 7 };
