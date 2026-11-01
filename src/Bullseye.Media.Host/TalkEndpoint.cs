@@ -282,7 +282,7 @@ public static class TalkEndpoint
         /// <summary>Takes frames off the queue, encodes them and sends them on the line. Null when it ran out of frames; else why it stopped.</summary>
         private async Task<string?> PumpAsync(CancellationToken stopping)
         {
-            var encoder = new TalkEncoder(talk.Codec, talk.SampleRate);
+            var encoder = new TalkEncoder(talk.Codec, talk.SampleRate, talk.VolumePercent);
             try
             {
                 await foreach (byte[] frame in _frames.Reader.ReadAllAsync(stopping).ConfigureAwait(false))

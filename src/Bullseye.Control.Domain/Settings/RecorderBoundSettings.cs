@@ -40,6 +40,9 @@ public static class RecorderBoundSettings
 
         // Whether a recorded stream writes its audio into its segments (D3).
         new(SettingPaths.Audio, "StreamSettings.record_audio"),
+
+        // How loud a talk reaches the camera's speaker; read at the start of each talk.
+        new(SettingPaths.TalkVolume, "TalkTarget.volume_percent"),
     ];
 
     private static HashSet<string> BoundPaths { get; } = [.. All.Select(binding => binding.Path)];
