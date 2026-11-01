@@ -49,6 +49,7 @@ All in `web/src/components` unless a path is given. The props are documented in 
 |---|---|
 | `Card` | A titled block on a dashboard or page; `status`, `href` (title links on) |
 | `Table` | Dense data: 32 px rows, sortable headers, selection; never a hand-made `<table>` |
+| `TimeChart` / `ChartCrosshair` | Measures over time: areas on the left scale (`stacked` for parts of one total), at most one dashed `line` on a right scale with its own unit; fills its width at `--size-chart`. Wrap a page's charts in one `ChartCrosshair` so they share one crosshair ([patterns/system.md](patterns/system.md)) |
 | `Modal` / `ModalActions` | A short task that blocks: `--size-modal`, or `wide` for a picture |
 | `BottomSheet` | A phone's popup, menu or panel |
 | `SidePanel` | Details or edit of one item: `docked` beside the list, `modal` on narrow screens and for create forms |

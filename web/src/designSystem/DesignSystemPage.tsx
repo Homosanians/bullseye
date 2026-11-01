@@ -40,6 +40,7 @@ import { StatusDot } from '../components/StatusDot';
 import { Switch } from '../components/Switch';
 import { Table } from '../components/Table';
 import { Tabs } from '../components/Tabs';
+import { ChartCrosshair, TimeChart } from '../components/TimeChart';
 import { TextInput } from '../components/TextInput';
 import { Toast, ToastRow } from '../components/Toast';
 import { UsageBar } from '../components/UsageBar';
@@ -751,6 +752,19 @@ const CAMERAS: readonly Camera[] = [
   { name: 'Workshop', status: 'Offline', model: 'Dome 2K' },
 ];
 
+/* The time charts' sample: an hour by the minute, fixed so the page builds the same each time. */
+const CHART_START = Date.UTC(2026, 10, 1, 9, 0);
+const CHART_STEP = 60_000;
+
+/** A smooth made-up series around a level, with a gap of not-measured minutes in the middle. */
+function wave(seed: number, level: number, swing: number): (number | null)[] {
+  return Array.from({ length: 61 }, (_, i) =>
+    i >= 28 && i < 31
+      ? null
+      : Math.max(0, level + swing * Math.sin(i / 6 + seed) * Math.cos(i / 17 + seed * 2)),
+  );
+}
+
 function Organisms() {
   const [selected, setSelected] = useState<string | null>('Gantry');
   return (
@@ -805,6 +819,36 @@ function Organisms() {
             selection={{ columnKey: 'name', selectedKey: selected, onSelect: setSelected }}
           />
         </div>
+        <ChartCrosshair>
+          <div className={styles.grid}>
+            <Card title="CPU">
+              <TimeChart
+                label="CPU"
+                startMs={CHART_START}
+                stepMs={CHART_STEP}
+                areas={[
+                  { key: 'rec', label: 'Recording', color: 1, values: wave(0, 18, 6) },
+                  { key: 'det', label: 'Detection', color: 2, values: wave(1, 34, 12) },
+                ]}
+                stacked
+                line={{ key: 'load', label: 'Load average', color: 5, values: wave(2, 2.4, 1) }}
+                leftUnit="%"
+              />
+            </Card>
+            <Card title="Network">
+              <TimeChart
+                label="Network"
+                startMs={CHART_START}
+                stepMs={CHART_STEP}
+                areas={[
+                  { key: 'in', label: 'In from cameras', color: 1, values: wave(3, 70, 8) },
+                  { key: 'out', label: 'Out to viewers', color: 2, values: wave(4, 12, 9) },
+                ]}
+                leftUnit="Mb/s"
+              />
+            </Card>
+          </div>
+        </ChartCrosshair>
       </div>
     </Block>
   );

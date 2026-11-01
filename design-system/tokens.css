@@ -225,6 +225,7 @@
   --size-switch-width: 36px;
   --size-switch-height: 20px;
   --size-usage-bar: 8px;
+  --size-chart: 160px;                    /* a time chart's plot height (TimeChart); its width is its container's */
   --size-severity-segment: 8px;           /* one of the four segments of the severity glyph */
   --size-tooltip: 280px;                  /* widest info tip */
   --size-scrollbar: 10px;                 /* the scrollbar's room; its thumb is a 4 px line in it, the full width under the pointer */
