@@ -8636,6 +8636,72 @@
         }
       }
     },
+    "/api/v1/system/metrics": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "GetSystemMetrics",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemMetricsModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/devices/{id}/streams/{role}/stats": {
       "get": {
         "tags": [
@@ -12206,6 +12272,136 @@
           }
         }
       },
+      "CameraFiguresModel": {
+        "required": [
+          "id",
+          "name",
+          "inBitsPerSecond",
+          "receivedFps",
+          "writtenFps",
+          "lostPercent",
+          "lostCause",
+          "decodedFps",
+          "analysedFps",
+          "detectMs",
+          "decodeMs",
+          "decodePath",
+          "skippedPercent",
+          "detecting",
+          "streams"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "inBitsPerSecond": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "receivedFps": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "writtenFps": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "lostPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "lostCause": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decodedFps": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "analysedFps": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "detectMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "decodeMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "decodePath": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "skippedPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "detecting": {
+            "type": "boolean"
+          },
+          "streams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StreamFiguresModel"
+            }
+          }
+        }
+      },
       "CameraScopeModel": {
         "required": [
           "kind",
@@ -12416,6 +12612,28 @@
           },
           "detail": {
             "type": "string"
+          }
+        }
+      },
+      "CodecModel": {
+        "required": [
+          "codec",
+          "records",
+          "boxDecodes"
+        ],
+        "type": "object",
+        "properties": {
+          "codec": {
+            "type": "string"
+          },
+          "records": {
+            "type": "boolean"
+          },
+          "boxDecodes": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -13252,6 +13470,148 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/StreamExtentModel"
+            }
+          }
+        }
+      },
+      "HardwareModel": {
+        "required": [
+          "processor",
+          "cores",
+          "cpuLimit",
+          "memoryBytes",
+          "swapBytes",
+          "diskBytes",
+          "daysKept",
+          "linkBitsPerSecond",
+          "upSinceUnixMs",
+          "detectionDevice",
+          "gpuForDetectionUnused",
+          "gpuName",
+          "gpuBusy",
+          "gpuMemoryBytes",
+          "codecs"
+        ],
+        "type": "object",
+        "properties": {
+          "processor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cores": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "cpuLimit": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "memoryBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "swapBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "diskBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "daysKept": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "linkBitsPerSecond": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "upSinceUnixMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "detectionDevice": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "gpuForDetectionUnused": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "gpuName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "gpuBusy": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "gpuMemoryBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "codecs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodecModel"
             }
           }
         }
@@ -14974,6 +15334,48 @@
           }
         }
       },
+      "SeriesModel": {
+        "required": [
+          "key",
+          "startUnixMs",
+          "stepMs",
+          "values"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "startUnixMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "stepMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+              "type": [
+                "null",
+                "number",
+                "string"
+              ],
+              "format": "double"
+            }
+          }
+        }
+      },
       "SessionModel": {
         "required": [
           "state",
@@ -15639,6 +16041,57 @@
           }
         }
       },
+      "StreamFiguresModel": {
+        "required": [
+          "role",
+          "inBitsPerSecond",
+          "receivedFps",
+          "writtenFps",
+          "lostPercent"
+        ],
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "inBitsPerSecond": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "receivedFps": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "writtenFps": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "lostPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "StreamIngestModel": {
         "required": [
           "codec",
@@ -16110,6 +16563,48 @@
           }
         }
       },
+      "SystemMetricsModel": {
+        "required": [
+          "nowUnixMs",
+          "recording",
+          "detection",
+          "hardware",
+          "cameras",
+          "series"
+        ],
+        "type": "object",
+        "properties": {
+          "nowUnixMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "recording": {
+            "$ref": "#/components/schemas/VerdictModel"
+          },
+          "detection": {
+            "$ref": "#/components/schemas/VerdictModel"
+          },
+          "hardware": {
+            "$ref": "#/components/schemas/HardwareModel"
+          },
+          "cameras": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CameraFiguresModel"
+            }
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SeriesModel"
+            }
+          }
+        }
+      },
       "TalkFactsModel": {},
       "TestNotificationModel": {
         "required": [
@@ -16236,6 +16731,35 @@
           },
           "isYou": {
             "type": "boolean"
+          }
+        }
+      },
+      "VerdictModel": {
+        "required": [
+          "state",
+          "sentence",
+          "evidence",
+          "cameraIds"
+        ],
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "sentence": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cameraIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -16384,6 +16908,9 @@
     },
     {
       "name": "Intelligence"
+    },
+    {
+      "name": "System"
     },
     {
       "name": "Events"
