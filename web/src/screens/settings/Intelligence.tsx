@@ -104,28 +104,36 @@ const CameraScopes = createContext<ReadonlyMap<string, SettingsScope>>(new Map()
 /** The settings layer of one camera on this page; undefined until its provider is drawn. */
 const useCameraScope = (camera: string) => useContext(CameraScopes).get(camera);
 
-/** Writes a camera's edits as they are made: a choice at once, a typed number once typing stops. */
+/**
+ * Writes a camera's edits as they are made: a choice at once, a typed number once typing stops.
+ * The same edits are sent once: a refused value stays marked at its cell until it is changed, and
+ * is never sent again on its own.
+ */
 function useSaveAtOnce(scope: SettingsScope) {
   const changed = scope.changed();
   const edits = JSON.stringify(changed.map((path) => [path, scope.draft[path]]));
   const typing = changed.some((path) => scope.draft[path]?.text !== undefined);
   const latest = useRef(scope);
+  const sent = useRef<string | null>(null);
   useEffect(() => {
     latest.current = scope;
   });
   const pending = scope.pending;
+  const blocked = scope.notice !== null;
   useEffect(() => {
-    if (edits === '[]' || pending) return;
+    if (edits === '[]' || pending || blocked || edits === sent.current) return;
     const timer = setTimeout(
       () => {
-        if (latest.current.complete()) latest.current.save();
+        if (!latest.current.complete()) return;
+        sent.current = edits;
+        latest.current.save();
       },
       typing ? TYPING_SAVE_MS : 0,
     );
     return () => {
       clearTimeout(timer);
     };
-  }, [edits, typing, pending]);
+  }, [edits, typing, pending, blocked]);
 }
 
 function CameraScope({
@@ -607,6 +615,9 @@ function ModelCard({ scope, status }: { scope: SettingsScope; status: Intelligen
   });
   const value = choiceText(current(scope, MODEL_PATH));
   const models = status?.models ?? [];
+  // The reset to the default model is a switch too: it asks the same question before it is written.
+  const resetting = scope.draft[MODEL_PATH]?.inherit === true;
+  const target = asking ?? (resetting ? value : null);
   const choices = [
     ...models.map((model) => ({
       value: model.name,
@@ -639,15 +650,16 @@ function ModelCard({ scope, status }: { scope: SettingsScope; status: Intelligen
           </SettingNote>
         ))}
       </ChoiceSetting>
-      {asking !== null && (
+      {target !== null && (
         <ConfirmDialog
-          title={`Switch the model to ${asking}?`}
+          title={`Switch the model to ${target}?`}
           confirmLabel="Switch the model"
           onCancel={() => {
+            if (asking === null) scope.discard([MODEL_PATH]);
             setAsking(null);
           }}
           onConfirm={() => {
-            scope.setDraft(MODEL_PATH, { wire: asking, complete: true });
+            if (asking !== null) scope.setDraft(MODEL_PATH, { wire: asking, complete: true });
             setAsking(null);
             saveModel.current = true;
           }}

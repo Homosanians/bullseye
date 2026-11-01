@@ -135,6 +135,20 @@ test('the rate cap writes the camera override', async () => {
   });
 });
 
+test('a refused rate cap is written once and marked at its cell', async () => {
+  const user = userEvent.setup();
+  const { writes } = renderPage();
+  const row = await rowOf('Yard');
+  const rate = within(row).getByRole('spinbutton', { name: 'Frames a second on Yard' });
+  await user.clear(rate);
+  await user.type(rate, '11');
+  await waitFor(() => {
+    expect(rate).toHaveAttribute('aria-invalid', 'true');
+  });
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  expect(writes.filter((write) => write.startsWith('PATCH devices/yard/settings'))).toHaveLength(1);
+});
+
 test('the camera table and the camera panel write the same override', async () => {
   const user = userEvent.setup();
   renderPage();
