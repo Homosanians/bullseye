@@ -347,12 +347,16 @@ public static partial class RetentionPlanner
         }
 
         CameraRetention settings = SettingsOf(input.Policy, camera);
-        long minimum = role == StreamRole.Main ? (long)Math.Round(settings.EventHqMinDays * TimeSpan.TicksPerDay) : 0;
-        foreach (int index in events)
+        // No minimum, or a sub stream: nothing is young, not even footage stamped after now by a clock that runs ahead.
+        long minimum = role == StreamRole.Main && settings.EventHqMinDays > 0 ? (long)Math.Round(settings.EventHqMinDays * TimeSpan.TicksPerDay) : 0;
+        if (minimum > 0)
         {
-            if (input.Now - End(index) < minimum)
+            foreach (int index in events)
             {
-                underMinimum.Add(index);
+                if (input.Now - End(index) < minimum)
+                {
+                    underMinimum.Add(index);
+                }
             }
         }
 
@@ -384,7 +388,7 @@ public static partial class RetentionPlanner
 
         // The events left that are younger than the minimum go only once the camera has no regular footage that could go instead.
         int young = events.Count;
-        while (young > 0 && input.Now - End(events[young - 1]) < minimum)
+        while (minimum > 0 && young > 0 && input.Now - End(events[young - 1]) < minimum)
         {
             young--;
         }
