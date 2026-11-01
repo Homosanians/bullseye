@@ -7,7 +7,7 @@ import { PtzCapabilityList, PtzSelfTestDialog } from '../ptz/PtzSelfTest';
 import ptzStyles from '../ptz/ptz.module.css';
 import { navigate } from '../../navigation';
 import { calibrateHref } from '../liveAddress';
-import { PtzControlRows, ReturnHomeSetting } from './sections';
+import { PtzAxisRows, PtzControlRows, ReturnHomeSetting } from './sections';
 import { formatDateTime } from '../../time/boxTime';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -74,6 +74,7 @@ export function PtzSettings({ deviceId, scope }: { deviceId: string; scope: Sett
           </SettingRow>
         }
       />
+      <PtzAxisRows scope={scope} layer="camera" />
       {testing && (
         <PtzSelfTestDialog
           deviceId={deviceId}

@@ -181,7 +181,7 @@ export function CardView({
     case 'cameras.certificates':
       return <CertificatesCard scope={scope} />;
     case 'cameras.ptz':
-      return <PtzCard scope={scope} />;
+      return <PtzCard scope={scope} open />;
     case 'intelligence.model':
       return <IntelligenceModelCard scope={scope} />;
     case 'intelligence.detection':

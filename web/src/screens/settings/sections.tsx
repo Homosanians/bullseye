@@ -1393,7 +1393,7 @@ const aimsWithShares = (moveModes: readonly string[] | undefined, mode: string) 
   moveModes?.includes('absolute') === true &&
   (mode === '' || mode === 'auto' || mode === 'absolute');
 
-/** The rows that make a PTZ camera's controls fit the camera and the person: the pad, the speed of its buttons, and the axes. */
+/** The rows that make a PTZ camera's controls fit the camera and the person: the pad, the speed of its buttons and how a click moves it. */
 export function PtzControlRows({
   scope,
   layer,
@@ -1472,6 +1472,17 @@ export function PtzControlRows({
             {calibrate}
           </>
         )}
+    </>
+  );
+}
+
+/** The settings that make a camera's controls go the way they say: not every setup needs them. */
+export const PTZ_AXIS_PATHS = ['ptz.swap_axes', 'ptz.invert_pan', 'ptz.invert_tilt'];
+
+/** The three switches that swap or invert a PTZ camera's axes. */
+export function PtzAxisRows({ scope, layer }: SectionProps & { layer: Layer }) {
+  return (
+    <>
       <OnOffSetting
         scope={scope}
         layer={layer}
@@ -1497,12 +1508,23 @@ export function PtzControlRows({
   );
 }
 
-/** Settings › Cameras › PTZ: what a PTZ camera does when nobody is steering it, and how its controls go. */
-export function PtzCard({ scope }: SectionProps) {
+/**
+ * Settings › Cameras › PTZ: what a PTZ camera does when nobody is steering it, and how its controls go. The axis switches
+ * are under a closed Advanced, which opens for a refused one or a
+ * search jump to one.
+ */
+export function PtzCard({ scope, open = false }: AdvancedProps) {
   return (
     <SettingGroup title="PTZ">
       <ReturnHomeSetting scope={scope} layer="global" />
       <PtzControlRows scope={scope} layer="global" />
+      <Collapsible
+        title="Advanced"
+        defaultOpen={open}
+        forceOpen={refused(scope, PTZ_AXIS_PATHS) || asked(scope, PTZ_AXIS_PATHS)}
+      >
+        <PtzAxisRows scope={scope} layer="global" />
+      </Collapsible>
     </SettingGroup>
   );
 }
