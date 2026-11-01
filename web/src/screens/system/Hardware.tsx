@@ -4,6 +4,7 @@ import { Card } from '../../components/Card';
 import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
 import { StatusDot } from '../../components/StatusDot';
 import { Table, type TableColumn } from '../../components/Table';
+import { useNow } from '../useNow';
 import {
   bitsPerSecond,
   bytes,
@@ -77,7 +78,19 @@ function DotWords({ tone, words }: { tone: 'success' | 'warning'; words: string 
   );
 }
 
-function boxItems(hardware: SystemHardware, now: number): KeyValueItem[] {
+/** How often "Up for" moves on: it is written in minutes at the finest. */
+export const UPTIME_TICK_MS = 60_000;
+
+/**
+ * How long the box has been up, ticking on its own once a minute: a poll that brings nothing new
+ * draws nothing, and only this text draws again. It counts on this device's clock.
+ */
+function UpFor({ since }: { since: number }): JSX.Element {
+  const now = useNow(UPTIME_TICK_MS);
+  return <>{duration(now - since)}</>;
+}
+
+function boxItems(hardware: SystemHardware): KeyValueItem[] {
   const disk =
     hardware.diskBytes === null
       ? NOT_MEASURED
@@ -106,7 +119,8 @@ function boxItems(hardware: SystemHardware, now: number): KeyValueItem[] {
     {
       key: 'up',
       label: 'Up for',
-      value: orNotMeasured(hardware.upSinceUnixMs, (since) => duration(now - since)),
+      value:
+        hardware.upSinceUnixMs === null ? NOT_MEASURED : <UpFor since={hardware.upSinceUnixMs} />,
     },
   ];
 }
@@ -155,11 +169,11 @@ interface CodecRow extends CodecFigures {
 }
 
 /**
- * A codec cell is one word, so the four columns fit their card from 768 px: what is not measured
- * yet reads "Unknown" in the quiet colour (the facts above say "Not measured yet" in full).
+ * A codec cell: one word, or "Not measured yet" in the quiet colour (the owner's word for unknown).
+ * The columns are sized for those words on one line: 56 + 68 + 128 + 128 = 380 px of table.
  */
 function codecCell(word: string | null): ReactNode {
-  return word ?? <span className={styles.quiet}>Unknown</span>;
+  return word ?? <span className={styles.quiet}>{NOT_MEASURED}</span>;
 }
 
 const CODEC_COLUMNS: readonly TableColumn<CodecRow>[] = [
@@ -173,13 +187,13 @@ const CODEC_COLUMNS: readonly TableColumn<CodecRow>[] = [
   {
     key: 'box',
     header: 'Box decodes',
-    width: 100,
+    width: 128,
     render: (row) => codecCell(row.boxDecodes === null ? null : decodesWords(row.boxDecodes)),
   },
   {
     key: 'browser',
     header: 'Browser decodes',
-    minWidth: 124,
+    width: 128,
     render: (row) => codecCell(row.browser),
   },
 ];
@@ -188,11 +202,9 @@ const CODEC_COLUMNS: readonly TableColumn<CodecRow>[] = [
 export function Hardware({
   hardware,
   cameras,
-  nowMs,
 }: {
   hardware: SystemHardware;
   cameras: readonly CameraFigures[];
-  nowMs: number;
 }): JSX.Element {
   const browser = useBrowserDecodes(hardware.codecs.map((c) => c.codec));
   const rows: CodecRow[] = hardware.codecs.map((c) => ({
@@ -203,7 +215,7 @@ export function Hardware({
     <div className={styles.hardwareBox}>
       <div className={styles.hardware}>
         <Card title="Box">
-          <KeyValueList items={boxItems(hardware, nowMs)} />
+          <KeyValueList items={boxItems(hardware)} />
         </Card>
         <Card title="Acceleration">
           <KeyValueList items={accelerationItems(hardware, cameras)} />

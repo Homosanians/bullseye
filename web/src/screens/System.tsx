@@ -141,7 +141,7 @@ function SystemPage(): JSX.Element {
               }
             />
           </div>
-          <Hardware hardware={data.hardware} cameras={data.cameras} nowMs={data.nowUnixMs} />
+          <Hardware hardware={data.hardware} cameras={data.cameras} />
         </ChartCrosshair>
       )}
     </div>

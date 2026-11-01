@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { App } from '../App';
@@ -8,6 +8,7 @@ import { createMockControlPlane } from '../api/mock';
 import type { SystemMetrics } from '../api/types';
 import { ADMIN_ME, AsAdmin } from '../test/asAdmin';
 import { System } from './System';
+import { UPTIME_TICK_MS } from './system/Hardware';
 
 const NOW = Date.UTC(2026, 10, 1, 12, 0);
 
@@ -256,4 +257,54 @@ test('on a tablet the reordered columns have no group headers', async () => {
   order.forEach((name, i) => {
     expect(heads[i]?.startsWith(name)).toBe(true);
   });
+});
+
+test('on a phone a verdict whose cameras are gone says so, and the filter clears', async () => {
+  viewportWidth(390);
+  const whole = await mockClient().getSystemMetrics('1h');
+  const gone: SystemMetrics = {
+    ...whole,
+    detection: { ...whole.detection, cameraIds: ['removed-camera'] },
+  };
+  const user = userEvent.setup();
+  renderSystem({ getSystemMetrics: vi.fn().mockResolvedValue(gone) } as unknown as ApiClient);
+  const detection = await screen.findByRole('region', { name: 'Detection' });
+  await user.click(within(detection).getByRole('button', { name: 'Show the cameras' }));
+
+  const cameras = screen.getByRole('region', { name: 'Cameras' });
+  expect(within(cameras).getByText('No camera matches this verdict now.')).toBeInTheDocument();
+  expect(within(cameras).queryByRole('button', { name: /Gantry/ })).not.toBeInTheDocument();
+  await user.click(within(cameras).getByRole('button', { name: 'Show every camera' }));
+  expect(within(cameras).getByRole('button', { name: /Gantry/ })).toBeInTheDocument();
+});
+
+test('Up for moves on by itself while the polls bring nothing new', async () => {
+  // The mock answers on a timer of its own: it is asked before the clock is faked.
+  const whole = await mockClient().getSystemMetrics('1h');
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+  });
+  vi.setSystemTime(NOW);
+  const first: SystemMetrics = {
+    ...whole,
+    nowUnixMs: NOW,
+    hardware: { ...whole.hardware, upSinceUnixMs: NOW - 2 * 3_600_000 + 30_000 },
+  };
+  // Every later poll: the same figures and no newer point.
+  const getSystemMetrics = vi
+    .fn()
+    .mockResolvedValueOnce(first)
+    .mockResolvedValue({ ...first, series: [] });
+  renderSystem({ getSystemMetrics } as unknown as ApiClient);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  const box = screen.getByRole('region', { name: 'Box' });
+  expect(within(box).getByText('Up for').nextElementSibling?.textContent).toBe('1 hour');
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(UPTIME_TICK_MS);
+  });
+  expect(getSystemMetrics.mock.calls.length).toBeGreaterThan(1);
+  expect(within(box).getByText('Up for').nextElementSibling?.textContent).toBe('2 hours');
 });
