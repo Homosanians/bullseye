@@ -310,6 +310,11 @@ public static partial class RetentionPlanner
             }
         }
 
+        if (spaceOutcome is not null)
+        {
+            alerts.AddRange(spaceOutcome.Alerts);
+        }
+
         if (kept > limit)
         {
             alerts.Add(new RetentionAlert(RetentionAlertKind.LimitNotMet, LimitField)
@@ -500,6 +505,17 @@ public static partial class RetentionPlanner
             if (camera.MaxDays is { } cap && !(cap >= 1 && cap <= RetentionLimits.MaxCapDays))
             {
                 return "retention.max_days";
+            }
+
+            // False for NaN too. Zero is no minimum.
+            if (!(camera.EventHqMinDays >= 0 && camera.EventHqMinDays <= RetentionLimits.MaxEventHqMinDays))
+            {
+                return "retention.event_hq_min_days";
+            }
+
+            if (camera.EventShare is < RetentionLimits.MinEventShare or > RetentionLimits.MaxEventShare)
+            {
+                return "retention.event_share";
             }
         }
 

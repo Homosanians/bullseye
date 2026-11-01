@@ -62,6 +62,13 @@ public enum RetentionAlertKind
 
     /// <summary>The configured limit is more than the filesystem can hold, so the smaller figure is used.</summary>
     LimitUnreachable,
+
+    /// <summary>
+    /// Under the space strategy: main-stream event footage younger than <c>retention.event_hq_min_days</c> was deleted, because the
+    /// camera had no regular footage left that could go instead, or because event footage was over <c>retention.event_share</c>.
+    /// One alert per camera; it carries the camera, the minimum and how far back the camera's high-quality event footage still reaches.
+    /// </summary>
+    EventMinimumNotMet,
 }
 
 /// <summary>
@@ -97,6 +104,15 @@ public sealed record RetentionAlert(RetentionAlertKind Kind, string Field)
     /// (locked footage, footage of held-back cameras, invalid segment rows).
     /// </summary>
     public long? UnplannableBytes { get; init; }
+
+    /// <summary>For <see cref="RetentionAlertKind.EventMinimumNotMet"/>: <c>retention.event_hq_min_days</c> of the camera.</summary>
+    public double? MinimumDays { get; init; }
+
+    /// <summary>
+    /// For <see cref="RetentionAlertKind.EventMinimumNotMet"/>: the age in days, from its end, of the newest main-stream event footage
+    /// the plan deletes under the minimum. High-quality event footage reaches back about this far, short of the minimum by the rest.
+    /// </summary>
+    public double? EventReachDays { get; init; }
 }
 
 /// <summary>
