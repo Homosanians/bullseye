@@ -13334,7 +13334,8 @@
           "shedFramesHour",
           "feed",
           "ptzAway",
-          "note"
+          "note",
+          "lowerSubFpsAdvised"
         ],
         "type": "object",
         "properties": {
@@ -13406,6 +13407,9 @@
               "null",
               "string"
             ]
+          },
+          "lowerSubFpsAdvised": {
+            "type": "boolean"
           }
         }
       },

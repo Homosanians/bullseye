@@ -1685,7 +1685,8 @@ export function isIntelligenceStatus(value: unknown): value is IntelligenceStatu
         isNullable(isNumber)(entry.shedFramesHour) &&
         isNullable(isString)(entry.feed) &&
         isBoolean(entry.ptzAway) &&
-        isNullable(isString)(entry.note),
+        isNullable(isString)(entry.note) &&
+        isBoolean(entry.lowerSubFpsAdvised),
     )
   );
 }

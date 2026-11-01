@@ -14,6 +14,7 @@ import { areaHref, type ScreenProps } from './areas';
 import { CamerasSection, cameraHref } from './settings/CamerasSection';
 import { NotificationsSection } from './settings/NotificationsSection';
 import { TimeSection } from './settings/TimeSection';
+import { IntelligenceSection } from './settings/Intelligence';
 import { focusRow, SaveBar, ScopeLoading } from './settings/SectionForm';
 import {
   GeneralSection,
@@ -93,7 +94,7 @@ interface Leaving {
    * `camera`: the open camera panel's edits are lost; `global`: the settings pages' edits;
    * `users`: the open user panel's.
    */
-  what: 'camera' | 'global' | 'users';
+  what: 'camera' | 'global' | 'users' | 'table';
 }
 
 /**
@@ -105,7 +106,7 @@ interface Leaving {
 export function Settings({ path = '' }: Partial<ScreenProps>) {
   const api = useApi();
   const { where, query: addressQuery } = splitPath(path);
-  const [sectionId = '', sub = ''] = where.split('/');
+  const [sectionId = '', sub = '', third = ''] = where.split('/');
   // The search is typed here and written to the address without a history entry per key; a new
   // address (a link, Back) brings its own.
   const [query, setQuery] = useState(addressQuery);
@@ -130,6 +131,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   const [toastCount, setToastCount] = useState(0);
   const [cameraDirty, setCameraDirty] = useState(0);
   const [usersDirty, setUsersDirty] = useState(false);
+  const [tableDirty, setTableDirty] = useState(0);
   const [leaving, setLeaving] = useState<Leaving | null>(null);
   const phone = useMediaQuery(PHONE_QUERY);
   const mounted = useRef(true);
@@ -281,6 +283,11 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           setLeaving({ to, what: 'camera' });
           return false;
         }
+        // The camera table's changes live with the Intelligence page: leaving it loses them.
+        if (tableDirty > 0 && !to.startsWith(`${areaHref('settings')}/intelligence`)) {
+          setLeaving({ to, what: 'table' });
+          return false;
+        }
         if (usersDirty && !to.startsWith(`${areaHref('settings')}/users`)) {
           setLeaving({ to, what: 'users' });
           return false;
@@ -291,7 +298,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
         }
         return true;
       },
-      dirty: () => cameraDirty > 0 || globalDirty > 0 || usersDirty,
+      dirty: () => cameraDirty > 0 || globalDirty > 0 || usersDirty || tableDirty > 0,
     };
   });
   useEffect(() => {
@@ -345,10 +352,15 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
         )}
         {/*
          * While searching the page goes, its rows being in the results, except an open camera's
-         * panel: hidden, not closed, so its unsaved edits stay. The wrapper keeps it in place.
+         * panel and the Intelligence page (its camera table's edits): hidden, not closed, so their
+         * unsaved edits stay. The wrapper keeps them in place.
          */}
         <div hidden={searching} className={styles.page}>
-          {(!searching || section?.id === 'cameras' || section?.id === 'users') && page()}
+          {(!searching ||
+            section?.id === 'cameras' ||
+            section?.id === 'users' ||
+            section?.id === 'intelligence') &&
+            page()}
         </div>
       </>
     );
@@ -370,6 +382,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           <CamerasSection
             devices={devices}
             openId={sub === '' ? null : decodeURIComponent(sub)}
+            openTab={third === 'streams' || third === 'settings' ? third : undefined}
             names={names}
             global={global}
             onSaved={loadHealth}
@@ -386,6 +399,16 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
         return <NetworkSection scope={global} />;
       case 'system':
         return <SystemSection scope={global} names={names} health={health} />;
+      case 'intelligence':
+        return (
+          <IntelligenceSection
+            scope={global}
+            names={names}
+            onDirty={setTableDirty}
+            onSaved={onSaved}
+            searching={searching}
+          />
+        );
       default:
         return <GeneralSection scope={global} />;
     }
@@ -456,7 +479,8 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           className={openCamera !== null && !phone ? styles.dockedRoom : undefined}
         >
           {content()}
-          {global.settings !== null && (
+          {/* The Intelligence page draws its own bar: it saves the camera table's layers too. */}
+          {global.settings !== null && (section?.id !== 'intelligence' || searching) && (
             <SaveBar
               scope={global}
               names={names}
@@ -481,7 +505,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           onConfirm={() => {
             const { to, what } = leaving;
             setLeaving(null);
-            if (what === 'global') global.discard();
+            if (what === 'global' || what === 'table') global.discard();
             navigate(to, { force: true });
           }}
         >
@@ -489,7 +513,9 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
             ? lostText(cameraDirty, 'to this camera')
             : leaving.what === 'users'
               ? 'The unsaved changes in the open user panel are lost.'
-              : lostText(globalDirty, 'on the settings pages')}
+              : leaving.what === 'table'
+                ? lostText(tableDirty + globalDirty, 'on the Intelligence page')
+                : lostText(globalDirty, 'on the settings pages')}
         </ConfirmDialog>
       )}
       <ToastRegion className={styles.toast}>

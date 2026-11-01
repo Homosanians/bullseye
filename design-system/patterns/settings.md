@@ -29,10 +29,9 @@ Every control (`Switch`, `RadioGroup`, `SegmentedControl`, `Checkbox`, `Select`,
 
 ## Settings screens
 
-
 Rules for the settings screens (fix round 1, after the design review):
 
-- **Save model.** One sticky save bar per settings layer, shown only while something is unsaved: "N unsaved changes", a text-link Discard and the primary Save, starting at the control column. Save sends every edited setting of the layer with the revision, whatever section it is on. A refusal of a row on another page is listed in the bar as a link that goes there and focuses the field; a refused control of any kind is marked and takes the focus; a closed Advanced section with a refused row opens. In the camera panel the footer is the same bar. Leaving the settings area, closing a camera panel with edits, or choosing another camera asks first ("Discard changes?", Cancel focused).
+- **Save model.** One sticky save bar per settings layer, shown only while something is unsaved: "N unsaved changes", a text-link Discard and the primary Save, starting at the control column. Save sends every edited setting of the layer with the revision, whatever section it is on. A refusal of a row on another page is listed in the bar as a link that goes there and focuses the field; a refused control of any kind is marked and takes the focus; a closed Advanced section with a refused row opens. In the camera panel the footer is the same bar. Leaving the settings area, closing a camera panel with edits, or choosing another camera asks first ("Discard changes?", Cancel focused). Tables are no exception: a setting in a table cell joins the screen's Save bar, and a page that edits several layers (the Intelligence page: the global layer and each camera's) has one bar for all of them, one count and one Save.
 - **Captions.** Nothing visible for a default (global) or an inherited value (camera); it is read out with the control ("Default value.", "Follows the global setting: 30 days."). The reset is a small rotate-ccw icon button (`reset={{text, onReset}}`) on the label line, after the (i) tip, with a 44 px touch target and no change to the row's height. Globally it shows only when the value differs from the built-in default ("Reset to default: 30 days"); on a camera it shows whenever the camera has its own value, even one equal to the global value ("Use the global value: 30 days"), with an accent mark by the label and one summary line at the top of the panel's settings ("Rows without a note follow the global settings; N set for this camera."). Rows are back to 48 px.
 - **Reset** is an edit like any other: the field shows what it returns to, the bar counts it, and Save sends `inherit`. The default in the link comes from `web/src/api/settingDefaults.ts`, a hand copy of the server's `BuiltInDefaults` that the mock also reads.
 - **A row's explanation is behind its (i), never text under the control**. That holds for a row whose control is a button, such as PTZ "Calibration": a `SettingRow` with `info` and `labelFor="group"`, the button as its control. `note` is for a short live value or a refusal, not for help text.
@@ -41,8 +40,6 @@ Rules for the settings screens (fix round 1, after the design review):
 - Only settings the server lists for the scope get a row.
 - Destructive text-link actions confirm in a dialog.
 - Coloured words only where the colour carries meaning; always the word as well.
-
-
 
 ## Options panel and card footer
 
@@ -54,3 +51,5 @@ Rules for the settings screens (fix round 1, after the design review):
 - **A card's head is its title line** ("too much space" on a phone). A `SettingGroup` title alone takes its 20 px line and 12 px of air at every pointer; only a head with an `action` grows to the control height (44 px on touch).
 - **A card's own actions**: `SettingGroup footer`, a hairline across the card and one row of actions under it, primary first, `--space-4` from the content. No screen builds its own save row.
 - **Every length of time** in a setting is `DurationSetting` (sec, min or hours); no field shows a fixed "s".
+- **An (i) about one choice** (a model's licence and training data) sits right after that radio, on its line, never wrapped apart from it: `Choice` `info` (`RadioGroup` option `after`). One (i) per choice, not one for the list.
+- **Some of a few** (a list of words on the wire, such as the detector's labels): `ChecklistSetting` in `web/src/screens/settings/fields.tsx` (its control is `Checklist`), a `Checkbox` per choice on the control's line, beside the label, `--space-4` apart as a choice's radios are (`.checklist`). Ticking none is a value of its own, not an error. More than a line of choices, or choices with an "all", is a `CheckboxTree` instead.

@@ -1,11 +1,17 @@
 import { useState, type ReactNode } from 'react';
 import type { SettingData } from '../../api/types';
 import { Checkbox } from '../../components/Checkbox';
+import { InfoTip } from '../../components/InfoTip';
 import { NumberField } from '../../components/NumberField';
 import { RadioGroup } from '../../components/Radio';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
-import { SettingRow, type SettingReset } from '../../components/SettingRow';
+import {
+  SettingMark,
+  SettingResetButton,
+  SettingRow,
+  type SettingReset,
+} from '../../components/SettingRow';
 import { Switch } from '../../components/Switch';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
@@ -232,6 +238,8 @@ export interface Choice {
   value: string;
   label: string;
   disabled?: boolean;
+  /** An (i) about this choice alone, on its line (radios only): a model's licence and training data. */
+  info?: ReactNode;
 }
 
 /** One of a few: a segmented capsule (default) or a row of radios. */
@@ -292,7 +300,15 @@ export function ChoiceSetting({
             ) : (
               <RadioGroup
                 label={label}
-                options={choices}
+                options={choices.map((choice) => ({
+                  ...choice,
+                  after:
+                    choice.info === undefined ? undefined : (
+                      <InfoTip about={choice.label} placement="bottom" align="start">
+                        {choice.info}
+                      </InfoTip>
+                    ),
+                }))}
                 value={value}
                 onChange={set}
                 invalid={ids.invalid}
@@ -372,6 +388,137 @@ export function OnOffSetting({
         }
       </SettingRow>
       {on && children}
+    </>
+  );
+}
+
+/** The control of some of a few: a checkbox per choice on one line (`ChecklistSetting`, and the design-system page). */
+export function Checklist({
+  labelledBy,
+  describedBy,
+  invalid = false,
+  choices,
+  ticked,
+  onTick,
+}: {
+  labelledBy: string;
+  describedBy?: string;
+  invalid?: boolean;
+  choices: readonly Choice[];
+  ticked: ReadonlySet<string>;
+  onTick: (choice: string, on: boolean) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
+      className={styles.checklist}
+    >
+      {choices.map((choice) => (
+        <Checkbox
+          key={choice.value}
+          label={choice.label}
+          checked={ticked.has(choice.value)}
+          disabled={choice.disabled}
+          invalid={invalid}
+          onChange={(event) => {
+            onTick(choice.value, event.target.checked);
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * One setting in a cell of a dense table, drawn as a settings row draws it on one line: the accent
+ * mark for the layer's own value, the control, and the reset after it; where the value comes from
+ * (and a refusal) is read out with the control through `describedBy`. `shown` is `caption()`'s.
+ * It only edits the layer's draft: the screen's Save bar saves it, as every other setting
+ *.
+ */
+export function SettingCell({
+  shown,
+  describedBy,
+  error,
+  path,
+  children,
+}: {
+  shown: Caption;
+  describedBy: string;
+  error?: string;
+  path?: string;
+  children: ReactNode;
+}) {
+  return (
+    <span className={styles.settingCell} data-setting-path={path}>
+      {shown.marked && <SettingMark />}
+      {children}
+      {shown.reset && <SettingResetButton reset={shown.reset} />}
+      <span id={describedBy} className="sr-only">
+        {[shown.description, error].filter(Boolean).join(' ')}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * Some of a few, as a list of words on the wire (`detection.labels`): a checkbox per choice on the
+ * control's line, in the order of `choices`. Ticking none is a value of its own (an empty list).
+ */
+export function ChecklistSetting({
+  scope,
+  layer,
+  path,
+  label,
+  info,
+  badge,
+  choices,
+  children,
+}: FieldProps & { choices: readonly Choice[] }) {
+  const stored = scope.stored(path);
+  if (!stored) return null;
+  const value = current(scope, path);
+  const ticked = new Set(Array.isArray(value) ? value.map(String) : []);
+  const format = (shown: SettingData | null) =>
+    Array.isArray(shown)
+      ? shown.length === 0
+        ? 'none'
+        : choices
+            .filter((choice) => shown.map(String).includes(choice.value))
+            .map((choice) => choice.label)
+            .join(', ')
+      : describeValue(shown, stored.unit);
+  const set = (choice: string, on: boolean) => {
+    const next = choices
+      .map((one) => one.value)
+      .filter((one) => (one === choice ? on : ticked.has(one)));
+    scope.setDraft(path, { wire: next, complete: true });
+  };
+  return (
+    <>
+      <SettingRow
+        label={label}
+        labelFor="group"
+        info={info ?? stored.description}
+        badge={badge}
+        path={path}
+        error={scope.errors[path]}
+        {...caption(scope, layer, path, label, format)}
+      >
+        {(ids) => (
+          <Checklist
+            labelledBy={ids.labelId}
+            describedBy={ids.describedBy}
+            invalid={ids.invalid}
+            choices={choices}
+            ticked={ticked}
+            onTick={set}
+          />
+        )}
+      </SettingRow>
+      {children}
     </>
   );
 }

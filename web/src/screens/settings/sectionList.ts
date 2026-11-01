@@ -5,6 +5,7 @@ import {
   HardDrive,
   MonitorCog,
   Network,
+  ScanEye,
   Settings as SettingsIcon,
   UsersRound,
   Video,
@@ -29,6 +30,7 @@ export const GROUPS: readonly (readonly Section[])[] = [
     { id: 'recording', label: 'Recording', icon: Video, adminOnly: true },
     { id: 'storage', label: 'Storage & Retention', icon: HardDrive, adminOnly: true },
     { id: 'cameras', label: 'Cameras', icon: Cctv, adminOnly: true },
+    { id: 'intelligence', label: 'Intelligence', icon: ScanEye, adminOnly: true },
     { id: 'time', label: 'Time', icon: Clock, adminOnly: true },
   ],
   [

@@ -2,6 +2,7 @@ using System.Globalization;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Domain.Time;
+using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
@@ -20,7 +21,7 @@ public static class HealthApi
     public static void Map(RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
-        api.MapGet("health", (HttpContext context, HealthReport report, CameraStore cameras) => For(context.Principal(), report.Now(), cameras.List().Select(camera => camera.Id)))
+        api.MapGet("health", (HttpContext context, HealthReport report, CameraStore cameras, AnalysisConfigurationPusher analysis) => For(context.Principal(), report.Now(analysis.Last), cameras.List().Select(camera => camera.Id)))
             .WithName("GetHealth").WithTags("Health")
 
             // UseApp: any signed-in user, who is told of the cameras they may watch and of the recorder not answering (Q3), and
@@ -82,7 +83,8 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
     private readonly Lock _gate = new();
     private Dictionary<(string Kind, string? Camera), DateTimeOffset> _seen = [];
 
-    public HealthModel Now()
+    /// <summary>Health now. <paramref name="analysis"/> is the AI host's answer to the last configuration push, which may refuse the model or cameras.</summary>
+    public HealthModel Now(ApplyOutcome? analysis = null)
     {
         MediaLinkSnapshot known = link.Snapshot;
         DateTimeOffset now = time.GetUtcNow();
@@ -237,6 +239,8 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
             }
         }
 
+        AddAnalysisAlerts(alerts, analysis, stored, all);
+
         if (mailFailures?.Current() is { } mail)
         {
             alerts.Add((AlertKinds.MailFailing, false, "Mail could not be sent three times in a row. " + Notifications.MailTexts.Describe(mail.Last) + " Check the mail server in the notification settings.", null, mail.Since));
@@ -277,6 +281,32 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
         return withFootage.Count == 0
             ? []
             : [.. cameras.RetiredIds().Where(retired => withFootage.Contains(retired.Id)).Select(retired => new DeletedCameraModel(retired.Id, retired.Name, retired.RetiredUtc))];
+    }
+
+    /// <summary>
+    /// What the AI host refused at the last push: the model (one alert, naming the model and the cameras with detection on, which go on with
+    /// the model it had) and each camera whose analysis settings it refused.
+    /// </summary>
+    private static void AddAnalysisAlerts(List<(string, bool, string, string?, DateTimeOffset?)> alerts, ApplyOutcome? analysis, StoredSettings stored, IReadOnlyList<CameraRecord> all)
+    {
+        if (analysis is null)
+        {
+            return;
+        }
+
+        if (analysis.RefusedModel is { Length: > 0 } model)
+        {
+            string[] detecting = [.. all.Where(camera => stored.Resolve(camera.Id).Settings.DetectionEnabled).Select(camera => camera.Name)];
+            string affected = detecting.Length == 0
+                ? "No camera has detection on."
+                : $"Detection on {string.Join(", ", detecting)} goes on with the model it had.";
+            alerts.Add((AlertKinds.AiModelRefused, false, $"The AI host refused the detector model {model}, or did not load it in time. {affected} See Settings, Intelligence.", null, null));
+        }
+
+        foreach (CameraRecord camera in all.Where(camera => analysis.RefusedCameras.Contains(camera.Id, StringComparer.Ordinal)))
+        {
+            alerts.Add((AlertKinds.AiModelRefused, false, $"The AI host refused the analysis settings of {camera.Name}, so it does not look for objects on it. See Settings, Intelligence.", camera.Id, null));
+        }
     }
 
     /// <summary>Cameras that do not run what they were asked to: refused by the media core, or not there at all.</summary>

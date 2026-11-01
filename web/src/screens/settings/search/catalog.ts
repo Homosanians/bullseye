@@ -25,6 +25,16 @@ import {
   PUBLIC_ADDRESS_INFO,
   TRUSTED_PROXIES_INFO,
 } from '../networkText';
+import {
+  DETECTION_LABELS,
+  DETECTOR_LABEL_CHOICES,
+  LABELS_INFO as DETECTOR_LABELS_INFO,
+  MODEL_LABEL,
+  MODEL_PATH,
+  MOTION_SOURCE_CHOICES,
+  MOTION_SOURCE_INFO,
+  RATE_INFO,
+} from '../DetectionSettings';
 import type { SettingsScope } from '../useSettingsScope';
 import { words } from './match';
 import type { IndexedRow } from './rank';
@@ -54,6 +64,8 @@ export const CARD_IDS = [
   'cameras.finding',
   'cameras.certificates',
   'cameras.ptz',
+  'intelligence.model',
+  'intelligence.detection',
   'time.box',
   'time.cameras',
   'network.facts',
@@ -153,6 +165,18 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     title: 'PTZ',
     href: `${settings}/cameras`,
   },
+  'intelligence.model': {
+    id: 'intelligence.model',
+    page: ['Intelligence'],
+    title: 'Model',
+    href: `${settings}/intelligence`,
+  },
+  'intelligence.detection': {
+    id: 'intelligence.detection',
+    page: ['Intelligence'],
+    title: 'Detection',
+    href: `${settings}/intelligence`,
+  },
   'time.box': { id: 'time.box', page: ['Time'], title: 'Server time', href: `${settings}/time` },
   'time.cameras': {
     id: 'time.cameras',
@@ -218,6 +242,8 @@ export interface CatalogEntry {
   parent?: string;
   /** Shown only when this setting is listed by the server (a row that needs it to draw). */
   needs?: string;
+  /** The row's choices come from the box (the AI host's model list), so the index cannot hold their words. */
+  optionsFromBox?: true;
   /**
    * The key is a family's prefix and `*` (`events.record.*`): the page draws a row for each path of
    * it the server lists, labelled by its kind, and the index files each of them under this entry.
@@ -752,6 +778,84 @@ export const CATALOG: readonly CatalogEntry[] = [
     label: 'Button speed',
     help: '0.1 to 1: how fast a held PTZ button moves the camera, 1 being the fastest. The joystick goes faster the further you drag it and does not use this.',
     keywords: ['ptz', 'speed', 'buttons', 'slow', 'fast', 'pan tilt'],
+  },
+  // ---------- Intelligence ----------
+  {
+    key: MODEL_PATH,
+    card: 'intelligence.model',
+    label: MODEL_LABEL,
+    optionsFromBox: true,
+    keywords: [
+      'ai',
+      'detector',
+      'neural network',
+      'yolo',
+      'object detection',
+      'licence',
+      'license',
+    ],
+  },
+  {
+    key: 'detection.enabled',
+    card: 'intelligence.detection',
+    label: DETECTION_LABELS['detection.enabled'],
+    keywords: [
+      'ai',
+      'smart detection',
+      'people',
+      'person',
+      'vehicle',
+      'car',
+      'animal',
+      'analytics',
+    ],
+  },
+  {
+    key: 'detection.labels',
+    card: 'intelligence.detection',
+    label: DETECTION_LABELS['detection.labels'],
+    help: DETECTOR_LABELS_INFO,
+    options: DETECTOR_LABEL_CHOICES.map((choice) => choice.label),
+    keywords: ['labels', 'classes', 'objects', 'people', 'cars', 'pets'],
+  },
+  {
+    key: 'detection.motion_source',
+    card: 'intelligence.detection',
+    label: DETECTION_LABELS['detection.motion_source'],
+    help: MOTION_SOURCE_INFO,
+    options: MOTION_SOURCE_CHOICES.map((choice) => choice.label),
+    keywords: ['motion source', 'trigger', 'wake', 'camera motion', 'cpu', 'cost', 'decode'],
+  },
+  {
+    key: 'detection.motion_sensitivity',
+    card: 'intelligence.detection',
+    label: DETECTION_LABELS['detection.motion_sensitivity'],
+    keywords: ['motion', 'sensitive', 'threshold', 'small changes'],
+  },
+  {
+    key: 'detection.rate_fps',
+    card: 'intelligence.detection',
+    label: DETECTION_LABELS['detection.rate_fps'],
+    help: RATE_INFO,
+    keywords: ['fps', 'frame rate', 'rate cap', 'detection rate', 'load'],
+  },
+  {
+    key: 'detection.min_score',
+    card: 'intelligence.detection',
+    label: DETECTION_LABELS['detection.min_score'],
+    keywords: ['confidence', 'threshold', 'false positives', 'sure'],
+  },
+  {
+    key: 'detection.min_box_height',
+    card: 'intelligence.detection',
+    label: DETECTION_LABELS['detection.min_box_height'],
+    keywords: ['minimum size', 'insects', 'bugs', 'spiders', 'small objects', 'box height'],
+  },
+  {
+    key: 'detection.ptz_away_alerts',
+    card: 'intelligence.detection',
+    label: DETECTION_LABELS['detection.ptz_away_alerts'],
+    keywords: ['ptz', 'away from home', 'patrol', 'zones paused'],
   },
   // ---------- Time ----------
   {

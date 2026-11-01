@@ -74,6 +74,16 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'time.zone': 'UTC',
   'time.clock_format': '24h',
   'time.date_format': 'dmy',
+  // Detection: off until switched on, woken by the box's own motion, every label, the registry's default model.
+  'detection.enabled': false,
+  'detection.motion_source': 'server',
+  'detection.motion_sensitivity': 50,
+  'detection.rate_fps': 5,
+  'detection.labels': ['person', 'vehicle', 'animal'],
+  'detection.min_score': 0.5,
+  'detection.min_box_height': 3,
+  'detection.ptz_away_alerts': false,
+  'detection.model': 'yolo11n',
 };
 
 /** The default of a setting, or undefined for a setting this copy does not know. */

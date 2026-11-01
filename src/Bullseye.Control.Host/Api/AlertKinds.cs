@@ -65,6 +65,13 @@ public static class AlertKinds
 
     /// <summary>Warning: three mails in a row could not be sent. It ends with the next mail that goes, or when the mail server settings change.</summary>
     public const string MailFailing = "mail-failing";
+
+    /// <summary>
+    /// Warning: the AI host refused the detector model, or did not load it in time, and keeps the model it had; the message names the model and
+    /// the cameras with detection on. For a camera: the AI host refused that camera's analysis settings. Raised from the AI host's answer to the
+    /// last configuration push, and ends with the next push it takes whole (the admin has to know).
+    /// </summary>
+    public const string AiModelRefused = "ai-model-refused";
     /// <summary>
     /// Warning: an open case holds clips, and the recorder is older than the contract that can keep locked footage, so it ignores the
     /// lock and retention may delete the footage of those clips. Update the recorder.
@@ -164,6 +171,6 @@ public static class AlertKinds
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
         SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, AnalysisFeedUnavailable, RetentionShortHistory, CameraClockRateCorrected,
-        MailFailing,
+        MailFailing, AiModelRefused,
     ];
 }

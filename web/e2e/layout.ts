@@ -14,6 +14,7 @@ const SETTINGS_SECTIONS: readonly (readonly [string, string])[] = [
   ['recording', 'Recording'],
   ['storage', 'Storage & Retention'],
   ['cameras', 'Cameras'],
+  ['intelligence', 'Intelligence'],
   ['notifications', 'Notifications'],
   ['users', 'Users & Access'],
   ['network', 'Network'],
