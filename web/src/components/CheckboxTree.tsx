@@ -226,7 +226,11 @@ export function CheckboxTree({
           </span>
           <span className={styles.foldSpace} aria-hidden="true" />
           {columns.map((column) => (
-            <span key={column.key} className={cx(styles.cell, column.wide && styles.cellWide)} {...dataOf(column.data)}>
+            <span
+              key={column.key}
+              className={cx(styles.cell, column.wide && styles.cellWide)}
+              {...dataOf(column.data)}
+            >
               <HeadLabel label={column.label} tip={column.tip} />
             </span>
           ))}
