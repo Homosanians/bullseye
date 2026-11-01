@@ -120,9 +120,10 @@ test('the grid’s standing scroller gives the zoom slider a track a mouse can u
   const width = async (locator: Locator) => (await locator.boundingBox())?.width ?? 0;
   expect(await width(zoom)).toBeGreaterThanOrEqual(96);
   expect(await width(zoom.locator('> span').first())).toBeGreaterThanOrEqual(80);
-  // The span is read out, not written, in the narrow column.
+  // The span is read out; with the Timeline and Detections tabs the column is
+  // as wide as one camera's panel, and the span is written too.
   await expect(zoom).toHaveAttribute('aria-valuetext', '1 h on the scale');
-  await expect(zoom.getByText('1 h')).toBeHidden();
+  await expect(zoom.getByText('1 h')).toBeVisible();
 });
 
 async function centre(locator: Locator): Promise<[number, number]> {

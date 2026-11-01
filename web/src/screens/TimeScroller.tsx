@@ -846,6 +846,16 @@ export interface TimeScrollerProps {
     onView?: (fromMs: number, toMs: number) => void;
   } | null;
   /**
+   * The grid's standing scale on a wider screen (with `cameras`): the tabs of one camera's panel,
+   * whose Detections lists the day's detections of every camera of the grid in one list (owner,
+   * 2026-11-01), each row named by `nameOf`. A press opens that camera at the event through
+   * `onOpen`, as a mark of the grid's timeline does. Whatever the timeline's marks show.
+   */
+  gridDetections?: {
+    nameOf: (cameraId: string) => string;
+    onOpen: (cameraId: string, timeMs: number) => void;
+  } | null;
+  /**
    * The scale lies on its side, as on a phone: later is at the right end, earlier to the left,
    * the same drag, tap and keys as the vertical one. The size of the box decides the rest.
    */
@@ -904,6 +914,7 @@ export function TimeScroller({
   eventMarks = false,
   cameraName,
   gridMarks = null,
+  gridDetections = null,
   horizontal = false,
   picturesByDefault = false,
   phone = false,
@@ -1197,17 +1208,36 @@ export function TimeScroller({
   const picturesAlways = phone || (singleMarks && !horizontal);
   const stripOpen = marksOn && (stripChosen || picturesAlways);
   // One camera's standing panel has two tabs: the scale, and its detections of
-  // the day shown as a list. The list's events are asked for only while it is open.
-  const tabsOn = singleMarks && !phone && !horizontal;
+  // the day shown as a list. The list's events are asked for only while it is open. The grid's
+  // standing scale on a wider screen has the same two, its list every camera's.
+  const gridTabs = cameras !== undefined && gridDetections !== null && !phone && !horizontal;
+  const tabsOn = (singleMarks && !phone && !horizontal) || gridTabs;
   const tabsId = useId();
   const [tab, setTab] = useState<'timeline' | 'detections'>('timeline');
   const listing = tabsOn && tab === 'detections';
   const shownDay = clock.dayOfDateValue(clock.dateValue(at));
   const dayFrom = shownDay?.fromMs ?? at;
   const dayTo = shownDay?.toMs ?? at + 1;
+  const listedCameras = useMemo(
+    () => (cameras === undefined ? deviceId : cameras.map((camera) => camera.id)),
+    [cameras, deviceId],
+  );
   // The day is read a page at a time, newest first, as the list scrolls (a busy
-  // day lists its detections and loads more, never "too many").
-  const dayEvents = useDayDetections(deviceId, listing && shownDay !== null, dayFrom, dayTo);
+  // day lists its detections and loads more, never "too many"); the grid's cameras in one query.
+  const dayEvents = useDayDetections(listedCameras, listing && shownDay !== null, dayFrom, dayTo);
+  /** Who the list's rows name: the one camera, or on the grid each event's own. */
+  const listNaming: CameraNaming = gridTabs
+    ? (cameraId) => (cameraId === null ? '' : gridDetections.nameOf(cameraId))
+    : (cameraName ?? deviceId);
+  /** A row: this camera plays there, or the grid opens the event's camera there. */
+  const playListed = (timeMs: number, event: BoxEventModel) => {
+    if (gridTabs && event.cameraId !== null) {
+      stopMotion();
+      gridDetections.onOpen(event.cameraId, Math.round(timeMs));
+      return;
+    }
+    playEvent(timeMs, event);
+  };
   // The list keeps to the day itself, and to the kinds the timeline's event filter shows (owner,
   // 2026-10-31).
   const showsKind = markFilter.shows;
@@ -2197,7 +2227,9 @@ export function TimeScroller({
       data-horizontal={horizontal ? '' : undefined}
       data-strip={stripOpen ? '' : undefined}
       data-phone={phone ? '' : undefined}
-      data-tabs={tabsOn ? '' : undefined}
+      // One camera's head (the thin zoom, room above the date) is its own; the grid keeps its zoom.
+      data-tabs={tabsOn && !gridTabs ? '' : undefined}
+      data-grid-tabs={gridTabs ? '' : undefined}
       style={{ '--strip-thumb-width': `${String(thumbPx)}px` } as CSSProperties}
       onPointerDownCapture={touch}
       onKeyDownCapture={touch}
@@ -2539,10 +2571,10 @@ export function TimeScroller({
         <TabPanel idBase={tabsId} value="detections" className={styles.scrollerDetections}>
           <DetectionList
             events={dayList}
-            cameraName={cameraName ?? deviceId}
+            cameraName={listNaming}
             clock={clock}
             leadInMs={leadInMs}
-            onPlay={playEvent}
+            onPlay={playListed}
             loading={dayEvents.loading}
             done={dayEvents.done}
             failed={dayEvents.failed}

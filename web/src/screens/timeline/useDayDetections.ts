@@ -40,21 +40,33 @@ const fresh = (key: string): Held => ({
 });
 
 /**
- * One camera's detections of one day, for the Detections tab, read a page at a time with the
- * server's keyset cursor (`before`, the last id read), so events that arrive meanwhile never shift
- * a page. The first page is asked for at once; the next ones by `more` (the list's end in view).
- * New events of the day come from the events socket. Status reports are left out, as on the marks.
+ * One camera's detections of one day (or the grid's cameras', in one list), for the Detections
+ * tab, read a page at a time with the server's keyset cursor (`before`, the last id read), so
+ * events that arrive meanwhile never shift a page. The first page is asked for at once; the next
+ * ones by `more` (the list's end in view). New events of the day come from the events socket.
+ * Status reports are left out, as on the marks.
  */
 export function useDayDetections(
-  deviceId: string,
+  /** The camera, or the grid's cameras: one paged query for the set. */
+  cameras: string | readonly string[],
   enabled: boolean,
   fromMs: number,
   toMs: number,
 ): DayDetections {
   const api = useApi();
   const { classes, note } = useEventKinds(enabled);
+  const one = typeof cameras === 'string';
+  // The set is one key (not its list, which is new at every reading of the devices), so that the
+  // day is read again only when a camera is added or removed.
+  const cameraKey = typeof cameras === 'string' ? cameras : [...cameras].sort().join(',');
+  const shown = useMemo(
+    () => new Set(one ? [cameraKey] : cameraKey.split(',').filter((id) => id !== '')),
+    [one, cameraKey],
+  );
+  // A grid of no cameras asks for nothing: an empty set would be every camera's events.
+  const asks = enabled && shown.size > 0;
   // Closing the tab drops what is held: reopened, the day is read again from its first page.
-  const key = `${deviceId}|${String(fromMs)}|${String(toMs)}|${String(enabled)}`;
+  const key = `${cameraKey}|${String(fromMs)}|${String(toMs)}|${String(asks)}`;
   const [held, setHeld] = useState<Held>(() => fresh(key));
   /** Which ask is the latest: an answer for an earlier camera, day or reset is ignored. */
   const ticket = useRef(0);
@@ -69,7 +81,7 @@ export function useDayDetections(
       ticket.current += 1;
       asking.current = false;
     },
-    [key, enabled, resets],
+    [key, asks, resets],
   );
 
   /** Asks for the page below `before` (the day's first page when undefined). */
@@ -80,7 +92,7 @@ export function useDayDetections(
       const mine = ++ticket.current;
       api
         .listEventsPage({
-          camera: deviceId,
+          ...(one ? { camera: cameraKey } : { cameras: [...shown] }),
           from: new Date(fromMs).toISOString(),
           to: new Date(toMs).toISOString(),
           limit: DETECTION_PAGE,
@@ -111,25 +123,25 @@ export function useDayDetections(
           },
         );
     },
-    [api, key, deviceId, fromMs, toMs],
+    [api, key, one, cameraKey, shown, fromMs, toMs],
   );
 
   const more = useCallback(() => {
-    if (!enabled || asking.current) return;
+    if (!asks || asking.current) return;
     if (held.key !== key || held.before === null) return;
     setHeld((last) => (last.key === key ? { ...last, loading: true, failed: false } : last));
     fetchPage(held.before);
-  }, [enabled, held.key, held.before, key, fetchPage]);
+  }, [asks, held.key, held.before, key, fetchPage]);
 
   // The first page of a day is asked for at once (its wait is shown while nothing is held).
-  const starts = enabled && held.key === key && held.before === undefined && !held.failed;
+  const starts = asks && held.key === key && held.before === undefined && !held.failed;
   useEffect(() => {
     if (starts) fetchPage(undefined);
   }, [starts, fetchPage, resets]);
 
   const onEvent = useCallback(
     (event: BoxEventModel) => {
-      if (event.cameraId !== deviceId) return;
+      if (event.cameraId === null || !shown.has(event.cameraId)) return;
       const start = Date.parse(event.start);
       if (start < fromMs || start >= toMs) return;
       setHeld((last) => {
@@ -139,23 +151,24 @@ export function useDayDetections(
         return { ...last, events };
       });
     },
-    [deviceId, fromMs, toMs, key],
+    [shown, fromMs, toMs, key],
   );
   const onResync = useCallback(() => {
     // Events may have been missed: the day is read again from its first page.
     setHeld(fresh(key));
     setResets((count) => count + 1);
   }, [key]);
-  useEventStream(enabled, api.eventsSocketUrl(), onEvent, onResync);
+  useEventStream(asks, api.eventsSocketUrl(), onEvent, onResync);
 
   const events = useMemo(
     () =>
-      !enabled || held.key !== key
+      !asks || held.key !== key
         ? []
         : [...held.events.values()].filter(
-            (event) => event.cameraId === deviceId && drawsMark(classes, event),
+            (event) =>
+              event.cameraId !== null && shown.has(event.cameraId) && drawsMark(classes, event),
           ),
-    [enabled, held, key, deviceId, classes],
+    [asks, held, key, shown, classes],
   );
   // A camera kind the server has not classed yet asks for the kinds again (once), so it is listed
   // when it is an alarm without waiting for a reload.
@@ -164,11 +177,13 @@ export function useDayDetections(
       if (isDrawnSource(event.source)) note(event.source, event.kind);
     }
   }, [held, note]);
-  const current = enabled && held.key === key;
+  const current = asks && held.key === key;
+  // With no camera to ask for, the day is read at once, and empty.
+  const nobody = enabled && !asks;
   return {
     events,
-    loading: current ? held.loading || (held.before === undefined && !held.failed) : enabled,
-    done: current && held.before === null,
+    loading: current ? held.loading || (held.before === undefined && !held.failed) : asks,
+    done: nobody || (current && held.before === null),
     failed: current && held.failed,
     more,
   };

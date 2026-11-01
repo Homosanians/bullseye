@@ -7,6 +7,7 @@ import { playFromMs } from '../../events/playFrom';
 import { StillImage } from '../../search/StillImage';
 import { useEventStill } from '../../search/useStill';
 import type { ZoneClock } from '../zoneClock';
+import { type CameraNaming, nameOf, namesEach } from './cameraNaming';
 import styles from './detectionList.module.css';
 
 /** About a screen of rows stands in for the first page while it is on its way. */
@@ -15,7 +16,8 @@ const SKELETON_ROWS = 8;
 interface DetectionListProps {
   /** The camera's events of the day shown, loaded so far, as the event filter shows them. */
   events: readonly BoxEventModel[];
-  cameraName: string;
+  /** The one camera's name, or on the grid each event's own: each row then says its camera. */
+  cameraName: CameraNaming;
   clock: ZoneClock;
   /** The camera's effective pre-roll (ms). */
   leadInMs: number;
@@ -36,6 +38,7 @@ interface DetectionListProps {
  * day shown, newest first, each its picture, its kind and its time and source. A press plays the
  * event from its start less the pre-roll, as a picture of the strip does. The list loads a page at
  * a time: the next one when its end nears the bottom of the panel, never a "too many" note.
+ * The grid's lists its cameras' events in one list, each row naming its camera.
  */
 export function DetectionList({
   events,
@@ -145,24 +148,27 @@ function Row({
   onPlay,
 }: {
   event: BoxEventModel;
-  cameraName: string;
+  cameraName: CameraNaming;
   clock: ZoneClock;
   onPlay: () => void;
 }) {
   const still = useEventStill(event);
   const look = kindLook(event.source, event.kind);
   const time = clock.clock(Date.parse(event.start));
+  const camera = nameOf(cameraName, event);
+  // On the grid each row names its camera, on a line of its own under the kind.
+  const each = namesEach(cameraName);
   return (
     <li>
       <button
         type="button"
         className={styles.row}
         data-testid="detection-row"
-        aria-label={`${look.label} at ${time}, ${look.sourceLabel}. Play`}
+        aria-label={`${look.label}${each ? `, ${camera},` : ''} at ${time}, ${look.sourceLabel}. Play`}
         onClick={onPlay}
       >
         <StillImage
-          cameraName={cameraName}
+          cameraName={camera}
           time={time}
           still={still}
           words={(ms) => clock.clock(ms)}
@@ -170,6 +176,11 @@ function Row({
         />
         <span className={styles.words} aria-hidden="true">
           <span className={styles.kind}>{look.label}</span>
+          {each && (
+            <span className={styles.meta} data-testid="detection-camera">
+              {camera}
+            </span>
+          )}
           <span className={styles.meta}>
             {time} · {look.sourceLabel}
           </span>

@@ -1242,6 +1242,14 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                   }
                 : null
             }
+            // The column beside the pictures has the one-camera panel's tabs:
+            // Detections lists every camera of the grid, whatever the timeline's marks show. A
+            // phone keeps its own head.
+            gridDetections={
+              layout.gridScroller === 'column'
+                ? { nameOf: nameOfCamera, onOpen: openAtEvent }
+                : null
+            }
           />
         </GridTimelineDock>
       )}

@@ -565,7 +565,10 @@ export interface MockOptions {
    * days starts from `days`.
    */
   retentionStrategy?: 'space' | 'days';
-  /** At least this many cameras (the seed has 10), for a browser test of a grid taller than the screen. */
+  /**
+   * This many cameras (the seed has 10): more for a browser test of a grid taller than the screen,
+   * fewer (the seed's first) for a small grid.
+   */
   cameras?: number;
   /** `live` makes the box sign in as `ben`, a live-only user who sees one camera, to try that experience. */
   as?: 'live';
@@ -583,6 +586,8 @@ export function createMockControlPlane(
   options: MockOptions = {},
 ): MockControlPlane {
   const devices = seedDevices();
+  // A browser test of a small grid keeps the seed's first cameras; their events stay in the log.
+  if (options.cameras !== undefined && options.cameras > 0) devices.splice(options.cameras);
   // A browser test of a long grid asks for more cameras than the seed has.
   for (let at = devices.length + 1; at <= (options.cameras ?? 0); at += 1) {
     devices.push(

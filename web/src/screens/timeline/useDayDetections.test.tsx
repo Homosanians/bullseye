@@ -259,3 +259,45 @@ test('A Bullseye detection from the socket is listed at once, and its update rep
   expect(result.current.events.map((one) => one.id)).toEqual(['camera', 'ours']);
   expect(asks).toHaveLength(1);
 });
+
+test("the grid's cameras are read in one paged ask, and the socket adds a shown camera's event only", async () => {
+  const { asks, sockets, wrapper } = setup();
+  const { result, rerender } = renderHook(
+    ({ cameras }: { cameras: readonly string[] }) =>
+      useDayDetections(cameras, true, DAY, DAY + 24 * HOUR),
+    { wrapper, initialProps: { cameras: ['yard', 'gate'] } },
+  );
+  await waitFor(() => {
+    expect(asks).toHaveLength(1);
+  });
+  expect(asks[0]?.query.getAll('camera').sort()).toEqual(['gate', 'yard']);
+  await act(async () => {
+    asks[0]?.answer([event('y1', 'yard', DAY + 2 * HOUR), event('g1', 'gate', DAY + HOUR)]);
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(result.current.events.map((one) => one.id)).toEqual(['y1', 'g1']);
+  });
+  // The devices are read again: the same set in a new list asks for nothing.
+  rerender({ cameras: ['gate', 'yard'] });
+  expect(asks).toHaveLength(1);
+  const socket = sockets.opened.at(-1);
+  if (!socket) throw new Error('no socket');
+  act(() => {
+    socket.open();
+    socket.text({ type: 'event', event: event('g2', 'gate', DAY + 3 * HOUR) });
+    socket.text({ type: 'event', event: event('s1', 'shed', DAY + 3 * HOUR) });
+  });
+  expect(result.current.events.map((one) => one.id)).toEqual(['y1', 'g1', 'g2']);
+  expect(asks).toHaveLength(1);
+});
+
+test('a grid of no cameras asks for nothing and lists nothing', () => {
+  const { asks, wrapper } = setup();
+  const { result } = renderHook(() => useDayDetections([], true, DAY, DAY + 24 * HOUR), {
+    wrapper,
+  });
+  expect(asks).toHaveLength(0);
+  expect(result.current.done).toBe(true);
+  expect(result.current.loading).toBe(false);
+});
