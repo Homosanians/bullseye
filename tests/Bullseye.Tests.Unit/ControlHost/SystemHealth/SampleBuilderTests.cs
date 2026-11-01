@@ -1,0 +1,212 @@
+using Bullseye.Control.Domain.SystemHealth;
+using Bullseye.Control.Host.SystemHealth;
+using Bullseye.Diagnostics;
+using AiWire = Bullseye.Contracts.Ai;
+using Wire = Bullseye.Contracts.Media;
+
+namespace Bullseye.Tests.Unit.ControlHost.SystemHealth;
+
+public sealed class SampleBuilderTests
+{
+    private static readonly TimeSpan FiveSeconds = TimeSpan.FromSeconds(5);
+
+    private static HostSnapshot Host(DiskCounters? disk = null, NetworkCounters? network = null, double? cpuMedia = 20, double? cpuSystem = 50) => new(
+        new MemoryReading(UsedBytes: 1_000, CacheBytes: 500, TotalBytes: 4_000, SwapUsedBytes: 0, SwapTotalBytes: 1_000),
+        Load1: 0.5,
+        IoWait: 2,
+        disk,
+        network,
+        new PressureReading(Cpu: 1, Io: 2, Memory: 3),
+        cpuMedia,
+        CpuControl: 3,
+        cpuSystem);
+
+    private static Wire.StreamStatus Stream(string camera, Wire.StreamRole role, long received, long written = 0, long slowDisk = 0, double? bitsPerSecond = null)
+    {
+        var stream = new Wire.StreamStatus
+        {
+            CameraId = camera,
+            Role = role,
+            FramesReceived = received,
+            FramesWritten = written,
+            FramesDroppedSlowDisk = slowDisk,
+        };
+        if (bitsPerSecond is double bits)
+        {
+            stream.BitsPerSecond = bits;
+        }
+
+        return stream;
+    }
+
+    private static Wire.StatusReply Media(long startedUnixMs, params Wire.StreamStatus[] streams)
+    {
+        var reply = new Wire.StatusReply { StartedUnixMs = startedUnixMs };
+        reply.Streams.AddRange(streams);
+        return reply;
+    }
+
+    private static AiWire.AiStatusReply Detection(params AiWire.CameraAnalysisStatus[] cameras)
+    {
+        var reply = new AiWire.AiStatusReply();
+        reply.Cameras.AddRange(cameras);
+        return reply;
+    }
+
+    [Fact]
+    public void Rates_come_from_counters_between_two_samples()
+    {
+        var builder = new SampleBuilder();
+        builder.Build(
+            Host(new DiskCounters(ReadOps: 0, ReadSectors: 0, WriteOps: 0, WriteSectors: 0, IoMilliseconds: 0)),
+            Media(1, Stream("gate", Wire.StreamRole.Main, received: 100, written: 100, slowDisk: 0)),
+            ai: null,
+            TimeSpan.Zero);
+
+        IReadOnlyDictionary<string, double?> values = builder.Build(
+            Host(new DiskCounters(ReadOps: 0, ReadSectors: 0, WriteOps: 50, WriteSectors: 20_480, IoMilliseconds: 500)),
+            Media(1, Stream("gate", Wire.StreamRole.Main, received: 225, written: 220, slowDisk: 5)),
+            ai: null,
+            FiveSeconds);
+
+        Assert.Equal(25.0, values[SeriesKey.Camera("gate", "received")]);
+        Assert.Equal(24.0, values[SeriesKey.Camera("gate", "written")]);
+        Assert.Equal(60.0, values[SeriesKey.Camera("gate", "dropped")]);
+        Assert.Equal(60.0, values[SeriesKey.Dropped]);
+        Assert.Equal(20_480 * 512 / 5.0, values[SeriesKey.DiskWrite]);
+        Assert.Equal(10.0, values[SeriesKey.DiskOps]);
+        Assert.Equal(10.0, values[SeriesKey.DiskBusy]);
+    }
+
+    [Fact]
+    public void A_counter_that_restarted_gives_no_rate_for_that_interval()
+    {
+        var builder = new SampleBuilder();
+        builder.Build(Host(), Media(1, Stream("gate", Wire.StreamRole.Main, received: 1_000, written: 1_000)), ai: null, TimeSpan.Zero);
+
+        IReadOnlyDictionary<string, double?> restarted = builder.Build(Host(), Media(1, Stream("gate", Wire.StreamRole.Main, received: 20, written: 20)), ai: null, FiveSeconds);
+        IReadOnlyDictionary<string, double?> after = builder.Build(Host(), Media(1, Stream("gate", Wire.StreamRole.Main, received: 145, written: 145)), ai: null, FiveSeconds);
+
+        Assert.Null(restarted[SeriesKey.Camera("gate", "received")]);
+        Assert.Null(restarted[SeriesKey.Camera("gate", "written")]);
+        Assert.Equal(25.0, after[SeriesKey.Camera("gate", "received")]);
+    }
+
+    [Fact]
+    public void A_media_core_that_started_again_gives_no_rate_even_when_its_counters_passed_the_old_ones()
+    {
+        var builder = new SampleBuilder();
+        builder.Build(Host(), Media(1, Stream("gate", Wire.StreamRole.Main, received: 10, slowDisk: 2)), ai: null, TimeSpan.Zero);
+
+        IReadOnlyDictionary<string, double?> values = builder.Build(Host(), Media(2, Stream("gate", Wire.StreamRole.Main, received: 50, slowDisk: 3)), ai: null, FiveSeconds);
+
+        Assert.Null(values[SeriesKey.Camera("gate", "received")]);
+        Assert.Null(values[SeriesKey.Camera("gate", "dropped")]);
+    }
+
+    [Fact]
+    public void A_camera_adds_its_streams()
+    {
+        var builder = new SampleBuilder();
+        builder.Build(
+            Host(),
+            Media(1, Stream("gate", Wire.StreamRole.Main, received: 0), Stream("gate", Wire.StreamRole.Sub, received: 0)),
+            ai: null,
+            TimeSpan.Zero);
+
+        IReadOnlyDictionary<string, double?> values = builder.Build(
+            Host(),
+            Media(1, Stream("gate", Wire.StreamRole.Main, received: 125, bitsPerSecond: 4_000_000), Stream("gate", Wire.StreamRole.Sub, received: 50, bitsPerSecond: 500_000)),
+            ai: null,
+            FiveSeconds);
+
+        Assert.Equal(35.0, values[SeriesKey.Camera("gate", "received")]);
+        Assert.Equal(4_500_000.0, values[SeriesKey.Camera("gate", "in")]);
+    }
+
+    [Fact]
+    public void Skipped_is_the_hourly_share_of_frames_asked_for()
+    {
+        var builder = new SampleBuilder();
+
+        IReadOnlyDictionary<string, double?> values = builder.Build(
+            Host(),
+            media: null,
+            Detection(new AiWire.CameraAnalysisStatus { CameraId = "gate", DecodedFps = 6, RateInForce = 5, ShedFramesHour = 1_800, InferenceMs = 90, DecodeMsPerFrame = 6 }),
+            FiveSeconds);
+
+        Assert.Equal(10.0, values[SeriesKey.Camera("gate", "skipped")]);
+        Assert.Equal(6.0, values[SeriesKey.Camera("gate", "decoded")]);
+        Assert.Equal(5.0, values[SeriesKey.Camera("gate", "analysed")]);
+        Assert.Equal(30.0, values[SeriesKey.Skipped]);
+        Assert.Equal(90.0, values[SeriesKey.Inference]);
+        Assert.Equal(6.0, values[SeriesKey.Decode]);
+    }
+
+    [Fact]
+    public void Without_detection_the_detector_figures_are_empty()
+    {
+        var builder = new SampleBuilder();
+        builder.Build(Host(), Media(1, Stream("gate", Wire.StreamRole.Main, received: 0)), ai: null, TimeSpan.Zero);
+
+        IReadOnlyDictionary<string, double?> values = builder.Build(Host(), Media(1, Stream("gate", Wire.StreamRole.Main, received: 125)), ai: null, FiveSeconds);
+
+        Assert.Null(values[SeriesKey.Inference]);
+        Assert.Null(values[SeriesKey.Decode]);
+        Assert.Null(values[SeriesKey.Capacity]);
+        Assert.Null(values[SeriesKey.Skipped]);
+        Assert.Null(values[SeriesKey.CpuDetection]);
+        Assert.Null(values[SeriesKey.Camera("gate", "decoded")]);
+        Assert.Null(values[SeriesKey.Camera("gate", "analysed")]);
+        Assert.Null(values[SeriesKey.Camera("gate", "skipped")]);
+        Assert.Equal(25.0, values[SeriesKey.Camera("gate", "received")]);
+    }
+
+    [Fact]
+    public void A_missing_host_file_leaves_its_figure_empty()
+    {
+        var builder = new SampleBuilder();
+        var nothing = new HostSnapshot(default, Load1: null, IoWait: null, Disk: null, Network: null, default, CpuMedia: null, CpuControl: null, CpuSystem: null);
+        builder.Build(nothing, media: null, ai: null, TimeSpan.Zero);
+
+        IReadOnlyDictionary<string, double?> values = builder.Build(nothing, media: null, ai: null, FiveSeconds);
+
+        foreach (string key in new[]
+        {
+            SeriesKey.MemUsed, SeriesKey.MemCache, SeriesKey.Swap, SeriesKey.Load, SeriesKey.IoWait,
+            SeriesKey.DiskRead, SeriesKey.DiskWrite, SeriesKey.DiskOps, SeriesKey.DiskBusy,
+            SeriesKey.NetIn, SeriesKey.NetOut, SeriesKey.NetPackets, SeriesKey.NetErrors,
+            SeriesKey.PressureCpu, SeriesKey.PressureIo, SeriesKey.PressureMemory,
+            SeriesKey.CpuRecording, SeriesKey.CpuOther, SeriesKey.Dropped,
+        })
+        {
+            Assert.True(values.ContainsKey(key), key);
+            Assert.Null(values[key]);
+        }
+    }
+
+    [Fact]
+    public void Other_cpu_is_the_box_less_recording_and_never_below_zero()
+    {
+        var builder = new SampleBuilder();
+
+        IReadOnlyDictionary<string, double?> values = builder.Build(Host(cpuMedia: 20, cpuSystem: 50), media: null, ai: null, FiveSeconds);
+        IReadOnlyDictionary<string, double?> skewed = builder.Build(Host(cpuMedia: 30, cpuSystem: 25), media: null, ai: null, FiveSeconds);
+
+        Assert.Equal(20.0, values[SeriesKey.CpuRecording]);
+        Assert.Equal(30.0, values[SeriesKey.CpuOther]);
+        Assert.Equal(0.0, skewed[SeriesKey.CpuOther]);
+    }
+
+    [Fact]
+    public void A_source_that_was_away_gives_no_rate_on_its_return()
+    {
+        var builder = new SampleBuilder();
+        builder.Build(Host(), Media(1, Stream("gate", Wire.StreamRole.Main, received: 0)), ai: null, TimeSpan.Zero);
+        builder.Build(Host(), media: null, ai: null, FiveSeconds);
+
+        IReadOnlyDictionary<string, double?> back = builder.Build(Host(), Media(1, Stream("gate", Wire.StreamRole.Main, received: 375)), ai: null, FiveSeconds);
+
+        Assert.Null(back[SeriesKey.Camera("gate", "received")]);
+    }
+}
