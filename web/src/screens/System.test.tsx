@@ -160,6 +160,22 @@ test('the GPU reads Not measured yet while the box does not report it', async ()
   expect(gpu.nextElementSibling?.textContent).toBe('Not measured yet');
 });
 
+test('the Acceleration card shows the decode path and box codecs', async () => {
+  renderSystem();
+  const acceleration = await screen.findByRole('region', { name: 'Acceleration' });
+  const decoding = within(acceleration).getByText('Decoding');
+  expect(decoding.nextElementSibling?.textContent).toBe(
+    'Hardware (VA-API) on 5 cameras, software on 1',
+  );
+
+  const codecs = screen.getByRole('table', { name: 'Codecs' });
+  const boxDecodes = within(codecs)
+    .getAllByRole('row')
+    .slice(1)
+    .map((row) => row.querySelectorAll('td')[2]?.textContent);
+  expect(boxDecodes).toEqual(['Hardware', 'Hardware', 'Software']);
+});
+
 test('detection off everywhere leaves the detector chart Not measured yet', async () => {
   const whole = await mockClient().getSystemMetrics('1h');
   const off: SystemMetrics = {

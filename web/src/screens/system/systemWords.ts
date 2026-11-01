@@ -150,13 +150,39 @@ export function deviceWords(device: string): string {
 }
 
 const DECODE_WORDS: Readonly<Record<string, string>> = {
-  vaapi: 'GPU, VA-API',
-  software: 'Software',
+  vaapi: 'hardware (VA-API)',
+  software: 'software',
 };
 
-/** A decoding path in words: "GPU, VA-API". */
+/** The decode paths in the order they are told: hardware first. */
+const DECODE_ORDER: readonly string[] = ['vaapi', 'software'];
+
+/** A decoding path in words that read inside a sentence: "hardware (VA-API)". */
 export function decodeWords(path: string): string {
   return DECODE_WORDS[path] ?? path;
+}
+
+/**
+ * The cameras on each decode path, hardware first: "Hardware (VA-API) on 6 cameras, software on
+ * 2"; "Not measured yet" while no camera reports a path.
+ */
+export function decodingSummary(paths: readonly (string | null)[]): string {
+  const counts = new Map<string, number>();
+  for (const path of paths) if (path !== null) counts.set(path, (counts.get(path) ?? 0) + 1);
+  if (counts.size === 0) return NOT_MEASURED;
+  const rank = (path: string) => {
+    const at = DECODE_ORDER.indexOf(path);
+    return at === -1 ? DECODE_ORDER.length : at;
+  };
+  const text = [...counts]
+    .sort(([a], [b]) => rank(a) - rank(b))
+    .map(([path, count], index) =>
+      index === 0
+        ? `${decodeWords(path)} on ${String(count)} ${count === 1 ? 'camera' : 'cameras'}`
+        : `${decodeWords(path)} on ${String(count)}`,
+    )
+    .join(', ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 const CODEC_WORDS: Readonly<Record<string, string>> = { h264: 'H.264', h265: 'H.265', av1: 'AV1' };

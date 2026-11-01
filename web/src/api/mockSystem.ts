@@ -61,6 +61,8 @@ interface MockCamera {
   skipped: number;
   /** The share of its frames recording drops, 0 to 100. */
   dropped: number;
+  /** How the AI host decodes its stream; left out while it has not said. */
+  decodePath?: 'vaapi' | 'software';
 }
 
 const CAMERAS: readonly MockCamera[] = [
@@ -72,10 +74,38 @@ const CAMERAS: readonly MockCamera[] = [
     detecting: true,
     skipped: 0,
     dropped: 0,
+    decodePath: 'vaapi',
   },
-  { id: 'yard', name: 'Yard', mbps: 5.1, fps: 15, detecting: true, skipped: 18, dropped: 0 },
-  { id: 'gantry', name: 'Gantry', mbps: 3.6, fps: 12, detecting: true, skipped: 0, dropped: 6.5 },
-  { id: 'dune', name: 'Dune', mbps: 4.8, fps: 15, detecting: true, skipped: 0, dropped: 0 },
+  {
+    id: 'yard',
+    name: 'Yard',
+    mbps: 5.1,
+    fps: 15,
+    detecting: true,
+    skipped: 18,
+    dropped: 0,
+    decodePath: 'vaapi',
+  },
+  {
+    id: 'gantry',
+    name: 'Gantry',
+    mbps: 3.6,
+    fps: 12,
+    detecting: true,
+    skipped: 0,
+    dropped: 6.5,
+    decodePath: 'vaapi',
+  },
+  {
+    id: 'dune',
+    name: 'Dune',
+    mbps: 4.8,
+    fps: 15,
+    detecting: true,
+    skipped: 0,
+    dropped: 0,
+    decodePath: 'vaapi',
+  },
   {
     id: 'back-garden',
     name: 'Back garden',
@@ -84,7 +114,9 @@ const CAMERAS: readonly MockCamera[] = [
     detecting: true,
     skipped: 0,
     dropped: 0,
+    decodePath: 'vaapi',
   },
+  // The AI host has not said yet how it decodes this one.
   {
     id: 'side-gate',
     name: 'Side gate',
@@ -95,7 +127,16 @@ const CAMERAS: readonly MockCamera[] = [
     dropped: 0,
   },
   { id: 'hallway', name: 'Hallway', mbps: 1.8, fps: 10, detecting: false, skipped: 0, dropped: 0 },
-  { id: 'porch', name: 'Porch', mbps: 3.1, fps: 15, detecting: true, skipped: 0, dropped: 0 },
+  {
+    id: 'porch',
+    name: 'Porch',
+    mbps: 3.1,
+    fps: 15,
+    detecting: true,
+    skipped: 0,
+    dropped: 0,
+    decodePath: 'software',
+  },
 ];
 
 /** A figure's shape: its level, how far it swings, how fast, and its floor and ceiling. */
@@ -234,7 +275,7 @@ function figuresOf(camera: MockCamera): CameraFigures {
     analysedFps: camera.detecting ? round2(5 * (1 - camera.skipped / 100)) : null,
     detectMs: camera.detecting ? 41 : null,
     decodeMs: camera.detecting ? 9 : null,
-    decodePath: null,
+    decodePath: camera.detecting ? (camera.decodePath ?? null) : null,
     skippedPercent: camera.detecting ? camera.skipped : null,
     detecting: camera.detecting,
     streams: [stream('main', 0.85), stream('sub', 0.15)],
@@ -273,9 +314,9 @@ function metricsOf(now: number, range: MetricsRange, since: number | null): Syst
       gpuBusy: null,
       gpuMemoryBytes: null,
       codecs: [
-        { codec: 'h264', records: true, boxDecodes: null },
-        { codec: 'h265', records: true, boxDecodes: null },
-        { codec: 'av1', records: false, boxDecodes: null },
+        { codec: 'h264', records: true, boxDecodes: 'hardware' },
+        { codec: 'h265', records: true, boxDecodes: 'hardware' },
+        { codec: 'av1', records: false, boxDecodes: 'software' },
       ],
     },
     cameras: CAMERAS.map(figuresOf),

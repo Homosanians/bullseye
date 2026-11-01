@@ -5,12 +5,13 @@ import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
 import { StatusDot } from '../../components/StatusDot';
 import { Table, type TableColumn } from '../../components/Table';
 import { useNow } from '../useNow';
+import { browserDecodes, type BrowserCodec, type BrowserDecodesAnswer } from './browserCodecs';
 import {
   bitsPerSecond,
   bytes,
   codecWords,
   decodesWords,
-  decodeWords,
+  decodingSummary,
   deviceWords,
   duration,
   NOT_MEASURED,
@@ -21,17 +22,20 @@ import styles from './system.module.css';
 /** How this browser plays a codec: `Hardware`, `Software` or `No`; null while not known. */
 export type BrowserDecodes = 'Hardware' | 'Software' | 'No';
 
-/** An MP4 stream of each codec at 1080p, as the box records it, for the browser's own check. */
-const CODEC_TYPES: Readonly<Record<string, string>> = {
-  h264: 'video/mp4; codecs="avc1.640028"',
-  h265: 'video/mp4; codecs="hvc1.1.6.L120.90"',
-  av1: 'video/mp4; codecs="av01.0.08M.08"',
+const BROWSER_WORDS: Readonly<Record<BrowserDecodesAnswer, BrowserDecodes>> = {
+  hardware: 'Hardware',
+  software: 'Software',
+  no: 'No',
 };
 
+function isBrowserCodec(codec: string): codec is BrowserCodec {
+  return codec === 'h264' || codec === 'h265' || codec === 'av1';
+}
+
 /**
- * Asks the browser whether it plays each codec from a media source, and how: power efficient is
- * hardware, supported but not efficient is software, unsupported is No. A browser without
- * `mediaCapabilities` leaves every answer null ("Not measured yet").
+ * Asks the browser how it plays each codec (`browserDecodes`). A browser without
+ * `mediaCapabilities` is not asked: its answers stay null ("Not measured yet"), as does one that
+ * fails to answer.
  */
 export function useBrowserDecodes(codecs: readonly string[]): Record<string, BrowserDecodes> {
   const [answers, setAnswers] = useState<Record<string, BrowserDecodes>>({});
@@ -41,21 +45,11 @@ export function useBrowserDecodes(codecs: readonly string[]): Record<string, Bro
     if (!capabilities || typeof capabilities.decodingInfo !== 'function') return;
     let cancelled = false;
     for (const codec of wanted.split(',')) {
-      const contentType = CODEC_TYPES[codec];
-      if (!contentType) continue;
-      capabilities
-        .decodingInfo({
-          type: 'media-source',
-          video: { contentType, width: 1920, height: 1080, bitrate: 4_000_000, framerate: 25 },
-        })
-        .then((info) => {
+      if (!isBrowserCodec(codec)) continue;
+      browserDecodes(codec)
+        .then((answer) => {
           if (cancelled) return;
-          const word: BrowserDecodes = !info.supported
-            ? 'No'
-            : info.powerEfficient
-              ? 'Hardware'
-              : 'Software';
-          setAnswers((old) => ({ ...old, [codec]: word }));
+          setAnswers((old) => ({ ...old, [codec]: BROWSER_WORDS[answer] }));
         })
         .catch(() => {
           // Not answered: the cell keeps "Not measured yet".
@@ -129,7 +123,6 @@ function accelerationItems(
   hardware: SystemHardware,
   cameras: readonly CameraFigures[],
 ): KeyValueItem[] {
-  const paths = [...new Set(cameras.map((c) => c.decodePath).filter((p) => p !== null))];
   return [
     {
       key: 'device',
@@ -152,7 +145,7 @@ function accelerationItems(
     {
       key: 'decoding',
       label: 'Decoding',
-      value: paths.length === 0 ? NOT_MEASURED : paths.map(decodeWords).join(', '),
+      value: decodingSummary(cameras.map((c) => c.decodePath)),
     },
     { key: 'gpu', label: 'GPU', value: hardware.gpuName ?? NOT_MEASURED },
     {

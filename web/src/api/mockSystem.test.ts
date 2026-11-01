@@ -42,9 +42,9 @@ test('the mock serves 8 cameras, the verdicts and a shape the guard accepts', as
   expect(metrics.detection.sentence).toBe('Detector is at capacity: 1 camera skips frames');
   expect(metrics.hardware.gpuName).toBeNull();
   expect(metrics.hardware.codecs).toEqual([
-    { codec: 'h264', records: true, boxDecodes: null },
-    { codec: 'h265', records: true, boxDecodes: null },
-    { codec: 'av1', records: false, boxDecodes: null },
+    { codec: 'h264', records: true, boxDecodes: 'hardware' },
+    { codec: 'h265', records: true, boxDecodes: 'hardware' },
+    { codec: 'av1', records: false, boxDecodes: 'software' },
   ]);
 });
 

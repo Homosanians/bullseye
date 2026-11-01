@@ -10,6 +10,7 @@ import {
   align,
   bitsPerSecond,
   byKey,
+  decodeWords,
   fps,
   ms,
   NOT_MEASURED,
@@ -236,7 +237,7 @@ function detectionStages(camera: Camera): { stages: FlowStage[]; max: number } {
   const skipped = camera.skippedPercent ?? 0;
   const decodeDetail = [
     camera.decodeMs === null ? null : `${ms(camera.decodeMs)} a frame`,
-    camera.decodePath,
+    camera.decodePath === null ? null : decodeWords(camera.decodePath),
   ]
     .filter((part): part is string => part !== null)
     .join(', ');
