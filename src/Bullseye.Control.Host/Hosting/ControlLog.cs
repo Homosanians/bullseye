@@ -556,6 +556,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Debug, Message = "Camera {Camera} events: pull {Pull} of the subscription asked {AskedSeconds} s and answered in {HeldSeconds} s with {Count} messages")]
     public static partial void CameraEventsPullHeld(ILogger logger, string camera, int pull, int askedSeconds, int heldSeconds, int count);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} events: pull {Pull} of the subscription, {SinceSubscribedSeconds} s after it opened, asked {AskedSeconds} s and had no answer in {WaitedSeconds} s")]
+    public static partial void CameraEventsPullTimedOut(ILogger logger, string camera, int pull, int sinceSubscribedSeconds, int askedSeconds, int waitedSeconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera} events: the renewal {SinceSubscribedSeconds} s after the subscription opened had no answer in {WaitedSeconds} s")]
+    public static partial void CameraEventsRenewTimedOut(ILogger logger, string camera, int sinceSubscribedSeconds, int waitedSeconds);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} events are coming in again")]
     public static partial void CameraEventsRecovered(ILogger logger, string camera);
 
