@@ -466,6 +466,12 @@ public sealed class AnalysisResultsIngest : IDisposable
             return;
         }
 
+        // A track already open when its label was switched off goes on to its end, and alerts no more.
+        if (!Records(row.CameraId, AnalysisSources.ServerAnalytics, row.Label))
+        {
+            return;
+        }
+
         if (_events.Find(AnalysisSources.ServerAnalytics, row.Label, row.CameraId, change.TrackId) is not { } e || e.Data.ContainsKey(AlertData.Zone)
             || _alerting(row.CameraId) is not { } setup)
         {

@@ -336,6 +336,32 @@ public sealed class AlertFlowTests
 
         Assert.Single(walk.Host.Events.List(new EventQuery(null, null, AnalysisSources.ServerMotion, null, null, null, 10)));
     }
+
+    [Fact]
+    public async Task A_label_the_counted_list_leaves_out_still_alerts_in_its_zone_while_it_is_recorded()
+    {
+        // The counted list keeps our footage only: our alerts come from the zone rule and the label's own switch.
+        await using AlertWalk walk = await AlertWalk.StartAsync();
+        walk.Save(walk.Layer with { CountedEvents = [new CountedEvent(EventSource.OnvifProfileT, "tamper")] });
+
+        await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone]));
+
+        Assert.Equal(["server_analytics.person"], walk.Push.Calls.Select(call => call.Notice.Trigger));
+    }
+
+    [Fact]
+    public async Task A_track_open_when_its_label_is_switched_off_ends_as_it_would_and_alerts_no_more()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync();
+        await walk.WalkAsync(walk.Track("confirmed", 1));
+
+        walk.Switch(("events.record.server_analytics.person", false));
+        await walk.WalkAsync(walk.Track("updated", 1, entered: [AlertWalk.GateZone]), walk.Track("ended", 1, ended: true));
+
+        Assert.Empty(walk.Push.Calls);
+        Assert.Equal(ObjectStore.Detection, walk.SeverityOf(1));
+        Assert.NotNull(walk.ObjectOf(1).End);
+    }
 }
 
 /// <summary>
@@ -403,9 +429,13 @@ internal sealed class AlertWalk : IAsyncDisposable
     public string TrackId(int n) => $"{_site}:{AnalysisResultsIngestTests.S1}:{n}";
 
     /// <summary>Saves the gate's layer again with these event types switched on or off.</summary>
-    public void Switch(params (string Path, bool On)[] kinds) =>
-        Assert.True(Host.Services.GetRequiredService<SettingsStore>().SaveCamera(
-            "gate", _layer with { EventRecording = kinds.ToDictionary(kind => kind.Path, kind => kind.On, StringComparer.Ordinal) }).IsSaved);
+    public void Switch(params (string Path, bool On)[] kinds) => Save(_layer with { EventRecording = kinds.ToDictionary(kind => kind.Path, kind => kind.On, StringComparer.Ordinal) });
+
+    /// <summary>Saves the gate's layer as given: the walk's layer with whatever the test changed.</summary>
+    public void Save(SettingsLayer layer) => Assert.True(Host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", layer).IsSaved);
+
+    /// <summary>The walk's layer for the gate, to change and <see cref="Save"/>.</summary>
+    public SettingsLayer Layer => _layer;
 
     /// <summary>One change of track <paramref name="n"/>, as the AI host sends it; <paramref name="entered"/> are the zones its ground point entered since the last.</summary>
     public TrackChange Track(string phase, int n, string label = "person", string[]? entered = null, bool ended = false, bool ptzAway = false)
