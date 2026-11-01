@@ -46,6 +46,8 @@ export interface CheckboxTreeColumn {
   invalid?: boolean;
   /** Data attributes of the column's header, as an item's `data`. */
   data?: Readonly<Record<string, string>>;
+  /** A header of two words ("Keep footage"): the column is wide enough to hold it and its (i). */
+  wide?: boolean;
 }
 
 export interface CheckboxTreeProps {
@@ -130,7 +132,7 @@ export function CheckboxTree({
     const ticked = leaves.filter((id) => column.checked.has(id)).length;
     const all = ticked === leaves.length;
     return (
-      <span key={column.key} className={styles.cell}>
+      <span key={column.key} className={cx(styles.cell, column.wide && styles.cellWide)}>
         <Checkbox
           className={styles.cellBox}
           label={null}
@@ -224,7 +226,7 @@ export function CheckboxTree({
           </span>
           <span className={styles.foldSpace} aria-hidden="true" />
           {columns.map((column) => (
-            <span key={column.key} className={styles.cell} {...dataOf(column.data)}>
+            <span key={column.key} className={cx(styles.cell, column.wide && styles.cellWide)} {...dataOf(column.data)}>
               <HeadLabel label={column.label} tip={column.tip} />
             </span>
           ))}

@@ -357,6 +357,7 @@ export function EventTypesTable({ scope, layer }: { scope: SettingsScope; layer:
               ? [
                   {
                     key: 'keep',
+                    wide: true,
                     label: 'Keep footage',
                     tip: KEEP_FOOTAGE_TIP,
                     checked: alerting,
