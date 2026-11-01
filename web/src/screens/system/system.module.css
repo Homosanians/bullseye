@@ -1,0 +1,291 @@
+/*
+ * The System page (design-system/patterns/system.md › System page): toolbar, verdicts, the chart
+ * grid, the cameras card and the hardware cards, top to bottom with one gap. Widths written as
+ * literals are layout widths of this page, not tokens.
+ */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-group);
+  padding: var(--space-4);
+  min-width: 0;
+}
+
+/* The live mark and the range, at the page's right end. */
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  white-space: nowrap;
+}
+
+.error {
+  color: var(--color-status-danger);
+}
+
+.quiet {
+  color: var(--color-text-tertiary);
+}
+
+/* ---------- Verdicts ---------- */
+.verdicts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: var(--space-2);
+}
+
+.verdict {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+}
+
+.sentence {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-bold);
+}
+
+.evidence {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+/* ---------- Charts ---------- */
+
+/* Two a row from 1024 px, three once each can be 440 px wide (never more), two on a tablet, one on a phone. */
+.charts {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(max(440px, calc((100% - 2 * var(--space-2)) / 3)), 1fr)
+  );
+  gap: var(--space-2);
+}
+
+@media (max-width: 1023px) {
+  .charts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 599px) {
+  .charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.chartBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* A card's figures: each value over its label, side by side, wrapping as a whole figure. */
+.figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-6);
+  margin: 0;
+}
+
+.figure {
+  display: flex;
+  flex-direction: column-reverse;
+  white-space: nowrap;
+}
+
+.figureLabel {
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.figureValue,
+.figureMissing {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.figureValue {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-readout);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-readout);
+}
+
+/* Not measured: small regular words on the figure's line, never a big 0. */
+.figureMissing {
+  display: flex;
+  align-items: flex-end;
+  min-height: var(--line-height-readout);
+  color: var(--color-text-tertiary);
+}
+
+/* ---------- Cameras ---------- */
+
+/* The cameras card is where "Show the cameras" scrolls to: it stops under the top bar. */
+.anchor {
+  scroll-margin-top: var(--space-4);
+}
+
+/* A loss cell, one line: the dot, the share, the cause in regular tertiary words. */
+.loss {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  white-space: nowrap;
+}
+
+.cause {
+  color: var(--color-text-tertiary);
+}
+
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.flows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: var(--space-2);
+}
+
+@media (max-width: 599px) {
+  .flows {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.flowOff {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+  color: var(--color-text-secondary);
+}
+
+.miniCharts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--space-2);
+}
+
+/* A phone's camera cards, one above another. */
+.cameraCards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The card's name and worst loss: the whole line is the button that opens its flow paths. */
+.cardToggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--size-control);
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-text-secondary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cardToggle:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.cardName {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-bold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Hardware ---------- */
+
+/*
+ * Box, Acceleration and Codecs. The Codecs table must fit its card from 768 px (owner,
+ * 2026-11-01): three cards a row only once each is wide enough for its four columns: the table
+ * is 380 px (Hardware.tsx), a card 412 px with its padding, three and two gaps 1252 px; from a
+ * 1280 px box, a margin over that; below that Box and Acceleration share a row and Codecs takes the next one whole; on a
+ * phone one a row, where the table may scroll in its own box.
+ */
+.hardwareBox {
+  container-type: inline-size;
+}
+
+.hardware {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+@container (width >= 600px) {
+  .hardware {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .codecs {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (width >= 1280px) {
+  .hardware {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .codecs {
+    grid-column: auto;
+  }
+}
+
+/* A state in a fact row: its dot and words stay on one line. */
+.dotWords {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  white-space: nowrap;
+}
+
+/* No camera to show (a verdict's filter that matches none now): the words, then the way back. */
+.empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+}

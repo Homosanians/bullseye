@@ -13,6 +13,7 @@ import { createMockPhase1b } from './mockPhase1b';
 import { createMockPhase1j } from './mockPhase1j';
 import { createMockPhase1c } from './mockPhase1c';
 import { createMockPhase1d } from './mockPhase1d';
+import { createMockSystem } from './mockSystem';
 import { createMockPhase1e, segmentAudioOf } from './mockPhase1e';
 import { createMockPtz, type MockHolder, type PtzOutcome } from './mockPtz';
 import { allocateBudgets } from './retentionShare';
@@ -705,6 +706,12 @@ export function createMockControlPlane(
     hasCamera: (cameraId) => findDevice(cameraId) !== undefined,
   });
 
+  /** The System page's route: administrators only (the 1b mock gives them every right). */
+  const system = createMockSystem({
+    now,
+    mayChangeSystemSettings: () => phase1b.mayManageSystem(),
+  });
+
   /** The Phase 1e routes: what a camera's streams carry as audio, and the audio encoder. */
   const phase1e = createMockPhase1e({
     now,
@@ -1029,6 +1036,7 @@ export function createMockControlPlane(
     ...phase1c.handlers,
     ...phase1d.handlers,
     ...phase1e.handlers,
+    ...system.handlers,
 
     'GET session': () => ok(200, session()),
 

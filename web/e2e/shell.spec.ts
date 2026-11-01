@@ -17,7 +17,7 @@ test('opens on the live grid inside the shell', async ({ page }) => {
   await page.goto('./');
 
   await expect(page.getByRole('banner')).toContainText('Home');
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(8);
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(9);
   await expect(page.getByRole('link', { name: 'Live' })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
   await expect(page).toHaveTitle('Live · Bullseye');
@@ -28,7 +28,7 @@ test('the rail navigates between the areas', async ({ page }) => {
   const rail = page.getByRole('navigation', { name: 'Main' });
 
   expect(PLACEHOLDER_AREAS.size).toBeGreaterThan(0);
-  for (const area of ['Search', 'Rules', 'Cases', 'Settings', 'Logs']) {
+  for (const area of ['Search', 'Rules', 'Cases', 'Settings', 'Logs', 'System']) {
     await rail.getByRole('link', { name: area }).click();
 
     await expect(page).toHaveURL(new RegExp(`#/${area.toLowerCase()}$`));

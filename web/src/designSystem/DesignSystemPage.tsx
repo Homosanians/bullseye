@@ -759,6 +759,9 @@ const CHART_START = Date.UTC(2026, 10, 1, 9, 0);
 const CHART_STEP = 60_000;
 
 /** A smooth made-up series around a level, with a gap of not-measured minutes in the middle. */
+/** A series the box does not report yet: its legend says so. */
+const NOT_MEASURED_YET: readonly null[] = Array.from({ length: 61 }, () => null);
+
 function wave(seed: number, level: number, swing: number): (number | null)[] {
   return Array.from({ length: 61 }, (_, i) =>
     i >= 28 && i < 31
@@ -871,6 +874,12 @@ function Organisms() {
                   { key: 'in', label: 'In from cameras', color: 1, values: wave(3, 70, 8) },
                   { key: 'out', label: 'Out to viewers', color: 2, values: wave(4, 12, 9) },
                 ]}
+                line={{
+                  key: 'packets',
+                  label: 'Packets/s',
+                  color: 5,
+                  values: NOT_MEASURED_YET,
+                }}
                 leftUnit="Mb/s"
               />
             </Card>
@@ -892,7 +901,8 @@ function Organisms() {
 
 const EXPANDABLE_COLUMNS: readonly TableColumn<Camera>[] = [
   { key: 'name', header: 'Name', render: (row: Camera) => row.name },
-  { key: 'model', header: 'Model', render: (row: Camera) => row.model },
+  { key: 'status', header: 'Status', group: 'Now', render: (row: Camera) => row.status },
+  { key: 'model', header: 'Model', group: 'Hardware', render: (row: Camera) => row.model },
 ];
 
 /** A table whose rows open onto a details row (the System page's camera flow paths). */

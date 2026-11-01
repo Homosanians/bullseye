@@ -20,6 +20,11 @@
   white-space: nowrap;
 }
 
+/* One width for every strip's name, so the cells of strips side by side or one above another line up. */
+.label {
+  min-width: var(--size-pressure-label);
+}
+
 .strip {
   display: flex;
   flex: 1;

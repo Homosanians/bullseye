@@ -227,6 +227,7 @@
   --size-usage-bar: 8px;
   --size-chart: 160px;                    /* a time chart's plot height (TimeChart); its width is its container's */
   --size-pressure-strip: 8px;             /* a pressure strip's cells (PressureStrip); its width is its container's */
+  --size-pressure-label: 112px;           /* a pressure strip's name column (PressureStrip): every strip's cells start at the same place, so strips in a row of cards line up */
   --size-flow-band: 48px;                 /* the band under a flow path's stages and the room its lost branches drop into (FlowPath) */
   --size-severity-segment: 8px;           /* one of the four segments of the severity glyph */
   --size-tooltip: 280px;                  /* widest info tip */

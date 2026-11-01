@@ -1,4 +1,5 @@
 import {
+  Activity,
   Cctv,
   ClipboardList,
   FolderOpen,
@@ -19,6 +20,7 @@ import { Placeholder } from './Placeholder';
 import { Settings as SettingsScreen } from './Settings';
 import { Recordings } from './Recordings';
 import { Search } from './Search';
+import { System } from './System';
 
 export interface ScreenProps {
   area: Area;
@@ -72,6 +74,14 @@ export const AREAS: readonly Area[] = [
     icon: ClipboardList,
     group: 'footer',
     screen: Logs,
+    needs: 'admin',
+  },
+  {
+    id: 'system',
+    label: 'System',
+    icon: Activity,
+    group: 'footer',
+    screen: System,
     needs: 'admin',
   },
 ];

@@ -665,3 +665,36 @@ test("a camera's settings are read and changed at the device's own address", asy
     'PATCH api/v1/devices/gate%201/settings',
   ]);
 });
+
+const METRICS_NOW = Date.parse('2026-11-02T12:00:00Z');
+
+test('getSystemMetrics asks for the range and since', async () => {
+  const sent: string[] = [];
+  const box = createMockControlPlane(METRICS_NOW);
+  const api = createApiClient({
+    fetch: (input, init) => {
+      sent.push(input);
+      return box.fetch(input, init);
+    },
+  });
+
+  await api.getSystemMetrics('6h');
+  await api.getSystemMetrics('1h', 1_700_000_000_000);
+
+  expect(sent).toEqual([
+    'api/v1/system/metrics?range=6h',
+    'api/v1/system/metrics?range=1h&since=1700000000000',
+  ]);
+});
+
+test('a malformed answer is refused', async () => {
+  const api = answering(
+    () =>
+      new Response(JSON.stringify({ nowUnixMs: 1, cameras: 'none' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+  );
+
+  await expect(api.getSystemMetrics('1h')).rejects.toBeInstanceOf(MalformedResponseError);
+});

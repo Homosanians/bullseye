@@ -31,6 +31,11 @@ export interface TableColumn<Row> {
   hideHeader?: boolean;
   /** An (i) tip after the header's words: what the column holds, or what its choice costs. */
   info?: ReactNode;
+  /**
+   * The column group it belongs to ("Recording"): neighbouring columns of one group share a header
+   * cell above theirs. A table with no group has no such row.
+   */
+  group?: string;
   /** `dot`: the 24 px status column. `type`: the 60 px glyph column. */
   kind?: 'text' | 'dot' | 'type';
   /** Layout width in px. Column widths follow the view, so they are not tokens. */
@@ -79,6 +84,12 @@ export interface TableProps<Row> {
     render: (row: Row) => ReactNode;
     /** Names the row in the chevron's name ("Show details for …"). Default: the first column's text if it is a string, else the row key. */
     label?: (row: Row) => string;
+    /**
+     * The details stay as wide as the table's visible box and do not scroll sideways with a table
+     * wider than its box (a camera's flow paths under a wide figures table). Default: they span
+     * the whole table.
+     */
+    fitVisible?: boolean;
   };
   sort?: SortState | null;
   /** Called with the column key when a sortable header is activated. */
@@ -86,6 +97,20 @@ export interface TableProps<Row> {
   /** Shown in place of the rows when there are none. */
   empty?: ReactNode;
   className?: string;
+}
+
+/** Neighbouring columns of one group, for the header row above the columns'; none when no column has a group. */
+function groupRuns<Row>(
+  columns: readonly TableColumn<Row>[],
+): { key: string; group: string | undefined; span: number }[] {
+  if (!columns.some((column) => column.group !== undefined)) return [];
+  const runs: { key: string; group: string | undefined; span: number }[] = [];
+  for (const column of columns) {
+    const last = runs[runs.length - 1];
+    if (last && last.group === column.group) last.span += 1;
+    else runs.push({ key: column.key, group: column.group, span: 1 });
+  }
+  return runs;
 }
 
 function moveRowFocus(event: KeyboardEvent<HTMLButtonElement>) {
@@ -299,7 +324,24 @@ export function Table<Row>({
     onToggleRef.current?.(key);
   }, []);
   const detailsPrefix = useId();
+  const groups = groupRuns(columns);
   useUnstableColumnsWarning(label, columns);
+  const fitVisible = expansion?.fitVisible === true;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  // The visible box's width, for details that keep to it (`fitVisible`).
+  useEffect(() => {
+    const box = scrollRef.current;
+    if (!fitVisible || !box || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      box.style.setProperty('--table-visible', `${String(box.clientWidth)}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => {
+      observer.disconnect();
+    };
+  }, [fitVisible]);
   // The table never squeezes a column to nothing: below this width it scrolls inside its box.
   const minWidth =
     columns.reduce((sum, column) => sum + (column.width ?? column.minWidth ?? AUTO_COLUMN_MIN), 0) +
@@ -323,7 +365,14 @@ export function Table<Row>({
   );
 
   return (
-    <div className={cx(styles.scroll, expansion && styles.scrollExpandable)}>
+    <div
+      ref={scrollRef}
+      className={cx(
+        styles.scroll,
+        expansion && styles.scrollExpandable,
+        fitVisible && styles.fitVisible,
+      )}
+    >
       <table
         aria-label={label}
         className={cx(styles.table, className)}
@@ -342,6 +391,19 @@ export function Table<Row>({
           ))}
         </colgroup>
         <thead>
+          {groups.length > 0 && (
+            <tr className={styles.groupRow}>
+              {groups.map((run) =>
+                run.group === undefined ? (
+                  <td key={run.key} colSpan={run.span} />
+                ) : (
+                  <th key={run.key} scope="colgroup" colSpan={run.span}>
+                    {run.group}
+                  </th>
+                ),
+              )}
+            </tr>
+          )}
           <tr>
             {columns.map((column) => {
               const direction = sort?.key === column.key ? sort.direction : null;

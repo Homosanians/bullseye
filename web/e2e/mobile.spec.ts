@@ -84,10 +84,16 @@ test('every item of the bottom bar goes where it says, and More holds the rest',
     'page',
   );
 
-  for (const area of ['Rules', 'Cases', 'Settings', 'Logs']) {
+  for (const area of ['Rules', 'Cases', 'Settings', 'Logs', 'System']) {
     await bar(page).getByRole('button', { name: 'More' }).tap();
     const sheet = page.getByRole('dialog', { name: 'More' });
-    await expect(sheet.getByRole('link')).toHaveText(['Rules', 'Cases', 'Settings', 'Logs']);
+    await expect(sheet.getByRole('link')).toHaveText([
+      'Rules',
+      'Cases',
+      'Settings',
+      'Logs',
+      'System',
+    ]);
     // The sheet covers the bar while it is open.
     const covered = await page.evaluate(() => {
       const nav = document.querySelector('nav')?.getBoundingClientRect();
