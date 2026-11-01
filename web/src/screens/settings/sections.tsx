@@ -65,7 +65,7 @@ import {
 import { SectionForm, type SettingPlace } from './SectionForm';
 import { moveModeChoices } from './ptzMoveModes';
 import { TIME_PATHS } from './TimeSection';
-import { DETECTION_LABELS, DETECTION_PATHS, MODEL_PATH } from './DetectionSettings';
+import { DETECTION_LABELS, DETECTION_PATHS, MODEL_LABEL, MODEL_PATH } from './DetectionSettings';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -1719,7 +1719,7 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   ...Object.fromEntries(
     DETECTION_PATHS.map((path) => [path, { label: DETECTION_LABELS[path], ...INTELLIGENCE_WHERE }]),
   ),
-  [MODEL_PATH]: { label: 'Model', ...INTELLIGENCE_WHERE },
+  [MODEL_PATH]: { label: MODEL_LABEL, ...INTELLIGENCE_WHERE },
 };
 
 /** The one setting of the Notifications page. */

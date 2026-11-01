@@ -29,7 +29,6 @@ Every control (`Switch`, `RadioGroup`, `SegmentedControl`, `Checkbox`, `Select`,
 
 ## Settings screens
 
-
 Rules for the settings screens (fix round 1, after the design review):
 
 - **Save model.** One sticky save bar per settings layer, shown only while something is unsaved: "N unsaved changes", a text-link Discard and the primary Save, starting at the control column. Save sends every edited setting of the layer with the revision, whatever section it is on. A refusal of a row on another page is listed in the bar as a link that goes there and focuses the field; a refused control of any kind is marked and takes the focus; a closed Advanced section with a refused row opens. In the camera panel the footer is the same bar. Leaving the settings area, closing a camera panel with edits, or choosing another camera asks first ("Discard changes?", Cancel focused).
@@ -42,8 +41,6 @@ Rules for the settings screens (fix round 1, after the design review):
 - Destructive text-link actions confirm in a dialog.
 - Coloured words only where the colour carries meaning; always the word as well.
 
-
-
 ## Options panel and card footer
 
 - **An options panel** (of View options: "Spacings and divider lines live their own life. Complete chaos."): a popover `--size-toast`-wide (360 px) on `--color-surface-raised`, `--radius-card`, `--shadow-popover`, `--space-4` inside; its title in bold body text, `--space-4` over the first section. It is built from `Groups` > `Section` > `Group` only:
@@ -54,3 +51,4 @@ Rules for the settings screens (fix round 1, after the design review):
 - **A card's head is its title line** ("too much space" on a phone). A `SettingGroup` title alone takes its 20 px line and 12 px of air at every pointer; only a head with an `action` grows to the control height (44 px on touch).
 - **A card's own actions**: `SettingGroup footer`, a hairline across the card and one row of actions under it, primary first, `--space-4` from the content. No screen builds its own save row.
 - **Every length of time** in a setting is `DurationSetting` (sec, min or hours); no field shows a fixed "s".
+- **Some of a few** (a list of words on the wire, such as the detector's labels): `ChecklistSetting` in `web/src/screens/settings/fields.tsx`, a `Checkbox` per choice on the control's line, beside the label, `--space-4` apart as a choice's radios are (`.checklist`). Ticking none is a value of its own, not an error. More than a line of choices, or choices with an "all", is a `CheckboxTree` instead.

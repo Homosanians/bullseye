@@ -112,6 +112,7 @@ test('the menu lists the sections in two groups and marks the current one', asyn
     'Recording',
     'Storage & Retention',
     'Cameras',
+    'Intelligence',
     'Time',
     'Notifications',
     'Users & Access',

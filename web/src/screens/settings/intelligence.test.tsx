@@ -29,7 +29,8 @@ function renderPage(change?: (status: IntelligenceStatus) => IntelligenceStatus,
   const writes: string[] = [];
   const fetch: Fetch = async (input, init) => {
     const method = init?.method ?? 'GET';
-    if (method !== 'GET') writes.push(`${method} ${route(input)} ${String(init?.body ?? '')}`);
+    if (method !== 'GET')
+      writes.push(`${method} ${route(input)} ${typeof init?.body === 'string' ? init.body : ''}`);
     const answer = await box.fetch(input, init);
     if (!change || method !== 'GET' || route(input) !== 'intelligence' || !answer.ok) {
       return answer;

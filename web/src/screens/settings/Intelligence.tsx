@@ -35,6 +35,7 @@ import {
   DETECTION_LABELS,
   DETECTION_PATHS,
   DetectionRows,
+  MODEL_LABEL,
   MODEL_PATH,
   MOTION_SOURCE_CHOICES,
   MOTION_SOURCE_INFO,
@@ -66,7 +67,7 @@ const TYPING_SAVE_MS = 500;
 type CameraStatus = IntelligenceStatus['cameras'][number];
 
 /** The settings a camera's row on this page writes, at once (no save bar: a switch in a table). */
-const ROW_PATHS = ['detection.enabled', 'detection.rate_fps', 'detection.motion_source'] as const;
+type RowPath = 'detection.enabled' | 'detection.rate_fps' | 'detection.motion_source';
 
 const DEVICE_WORDS: Readonly<Record<NonNullable<IntelligenceStatus['device']>, string>> = {
   'openvino-gpu': 'Intel GPU (OpenVINO)',
@@ -196,12 +197,20 @@ function SettingCell({
 }: {
   camera: string;
   name: string;
-  path: (typeof ROW_PATHS)[number];
+  path: RowPath;
   label: string;
   format?: (value: SettingData | null) => string;
   children: (scope: SettingsScope, named: string, describedBy: string) => ReactNode;
 }) {
   const scope = useCameraScope(camera);
+  if (scope?.settings === null && scope.notice?.kind === 'failure') {
+    return (
+      <span className={styles.muted} title={scope.notice.text}>
+        <span aria-hidden="true">–</span>
+        <span className="sr-only">This camera's settings cannot be read: {scope.notice.text}</span>
+      </span>
+    );
+  }
   if (!scope?.settings || !scope.stored(path)) {
     return <span className={styles.muted}>…</span>;
   }
@@ -221,6 +230,16 @@ function SettingCell({
 }
 
 const ms = (value: number | null) => (value === null ? null : `${value.toFixed(1)} ms`);
+
+const fps = (value: number | null) => (value === null ? null : `${String(value)} fps`);
+
+/** "4.2 ms at 5 fps": what a frame costs to decode, and how many are decoded a second. */
+function decodeText(camera: CameraStatus): string | null {
+  const cost = ms(camera.decodeMsPerFrame);
+  const rate = fps(camera.decodedFps);
+  if (cost === null) return rate;
+  return rate === null ? cost : `${cost} at ${rate}`;
+}
 
 /** A figure, or a dash read out as "Not measured yet". */
 function Figure({ text }: { text: string | null }) {
@@ -243,17 +262,17 @@ const feedText = (camera: CameraStatus) =>
     .join(', ');
 
 const COLUMNS: readonly TableColumn<CellRow>[] = [
-  { key: 'name', header: 'Camera', minWidth: 120, render: (row) => row.name },
+  { key: 'name', header: 'Camera', minWidth: 96, render: (row) => row.name },
   {
     key: 'enabled',
     header: 'Detection',
-    width: 120,
+    width: 96,
     render: (row) => (
       <SettingCell
         camera={row.status.camera}
         name={row.name}
         path="detection.enabled"
-        label={DETECTION_LABELS['detection.enabled']}
+        label="Detection"
       >
         {(scope, named, describedBy) => (
           <Switch
@@ -274,14 +293,14 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
     key: 'rate',
     header: 'Rate cap',
     info: RATE_INFO,
-    width: 156,
+    width: 144,
     render: (row) => (
       <SettingCell
         camera={row.status.camera}
         name={row.name}
         path="detection.rate_fps"
         label="Frames a second"
-        format={(value) => `${String(value)} fps`}
+        format={(value) => `${choiceText(value)} fps`}
       >
         {(scope, named, describedBy) => {
           const edit = scope.draft['detection.rate_fps'];
@@ -314,14 +333,14 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
     key: 'source',
     header: 'Woken by',
     info: MOTION_SOURCE_INFO,
-    width: 176,
+    width: 128,
     render: (row) => (
       <SettingCell
         camera={row.status.camera}
         name={row.name}
         path="detection.motion_source"
         label={DETECTION_LABELS['detection.motion_source']}
-        format={(value) => MOTION_SOURCE_WORDS[String(value)] ?? String(value)}
+        format={(value) => MOTION_SOURCE_WORDS[choiceText(value)] ?? choiceText(value)}
       >
         {(scope, named, describedBy) => (
           <Select
@@ -345,40 +364,34 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
   {
     key: 'decode',
     header: 'Decode',
-    info: 'Milliseconds to decode one frame of the sub stream. Decoding costs in proportion to the frame rate.',
-    width: 88,
-    render: (row) => <Figure text={ms(row.status.decodeMsPerFrame)} />,
+    info: 'Milliseconds to decode one frame of the sub stream, and the frames a second decoded. Decoding costs in proportion to the frame rate.',
+    width: 128,
+    render: (row) => <Figure text={decodeText(row.status)} />,
   },
   {
     key: 'inference',
     header: 'Inference',
     info: 'Milliseconds the detector takes on one frame.',
-    width: 96,
+    width: 100,
     render: (row) => <Figure text={ms(row.status.inferenceMs)} />,
-  },
-  {
-    key: 'fps',
-    header: 'Decoded',
-    info: 'Frames a second decoded from the sub stream.',
-    width: 88,
-    render: (row) => (
-      <Figure
-        text={row.status.decodedFps === null ? null : `${String(row.status.decodedFps)} fps`}
-      />
-    ),
   },
   {
     key: 'shed',
     header: 'Shed',
     info: 'Frames due for detection in the last hour that were dropped because the detector was still busy with an earlier one.',
-    width: 80,
+    width: 72,
     render: (row) => (
       <Figure
         text={row.status.shedFramesHour === null ? null : String(row.status.shedFramesHour)}
       />
     ),
   },
-  { key: 'feed', header: 'Feed', minWidth: 140, render: (row) => feedText(row.status) },
+  {
+    key: 'feed',
+    header: 'Feed',
+    minWidth: 96,
+    render: (row) => <span title={feedText(row.status)}>{feedText(row.status)}</span>,
+  },
 ];
 
 /** The cameras on a phone: a card each, with the same settings as rows and the figures under them. */
@@ -399,7 +412,7 @@ function CameraCard({ row }: { row: CellRow }) {
             scope={scope}
             layer="camera"
             path="detection.rate_fps"
-            label={DETECTION_LABELS['detection.rate_fps']}
+            label="Rate cap"
             info={RATE_INFO}
             unit="fps"
             min={1}
@@ -424,7 +437,7 @@ function CameraCard({ row }: { row: CellRow }) {
           {
             key: 'fps',
             label: 'Decoded',
-            value: status.decodedFps === null ? NOT_MEASURED : `${String(status.decodedFps)} fps`,
+            value: fps(status.decodedFps) ?? NOT_MEASURED,
           },
           {
             key: 'shed',
@@ -585,12 +598,13 @@ function LicencesTip({ models }: { models: IntelligenceStatus['models'] }) {
 
 function ModelCard({ scope, status }: { scope: SettingsScope; status: IntelligenceStatus | null }) {
   const [asking, setAsking] = useState<string | null>(null);
-  const [saveModel, setSaveModel] = useState(false);
+  // Confirmed: the choice is written as soon as its edit is in the layer.
+  const saveModel = useRef(false);
   useEffect(() => {
-    if (!saveModel || scope.draft[MODEL_PATH] === undefined) return;
-    setSaveModel(false);
+    if (!saveModel.current || scope.draft[MODEL_PATH] === undefined) return;
+    saveModel.current = false;
     scope.save([MODEL_PATH]);
-  }, [saveModel, scope]);
+  });
   const value = choiceText(current(scope, MODEL_PATH));
   const models = status?.models ?? [];
   const choices = [
@@ -610,7 +624,7 @@ function ModelCard({ scope, status }: { scope: SettingsScope; status: Intelligen
         scope={scope}
         layer="global"
         path={MODEL_PATH}
-        label="Model"
+        label={MODEL_LABEL}
         look="radios"
         choices={choices}
         after={<LicencesTip models={models} />}
@@ -635,12 +649,27 @@ function ModelCard({ scope, status }: { scope: SettingsScope; status: Intelligen
           onConfirm={() => {
             scope.setDraft(MODEL_PATH, { wire: asking, complete: true });
             setAsking(null);
-            setSaveModel(true);
+            saveModel.current = true;
           }}
         >
           Live tracks end and the new model loads; objects already stored keep their model.
         </ConfirmDialog>
       )}
+    </SettingGroup>
+  );
+}
+
+/** The model card alone (a search result): it reads the AI host's list itself. */
+export function IntelligenceModelCard({ scope }: { scope: SettingsScope }) {
+  const { status } = useIntelligence();
+  return <ModelCard scope={scope} status={status} />;
+}
+
+/** The global detection settings: their card on the page, and alone as a search result. */
+export function DetectionCard({ scope }: { scope: SettingsScope }) {
+  return (
+    <SettingGroup title="Detection">
+      <DetectionRows scope={scope} layer="global" />
     </SettingGroup>
   );
 }
@@ -808,9 +837,7 @@ export function IntelligenceSection({
       />
       <SectionForm scope={scope} name="Intelligence">
         <ModelCard scope={scope} status={status} />
-        <SettingGroup title="Detection">
-          <DetectionRows scope={scope} layer="global" />
-        </SettingGroup>
+        <DetectionCard scope={scope} />
       </SectionForm>
       <LoadCard status={status} />
       {rows.length === 0 ? (
@@ -822,7 +849,8 @@ export function IntelligenceSection({
       ) : null}
       <CameraScopesProvider cameras={ids} global={scope}>
         {rows.length > 0 && (
-          <SettingGroup title="Cameras">
+          // On a phone each camera is a card of its own under the heading, not a card in a card.
+          <SettingGroup title="Cameras" variant={phone ? 'plain' : 'card'}>
             {phone ? (
               <div className={styles.cards}>
                 {rows.map((row) => (

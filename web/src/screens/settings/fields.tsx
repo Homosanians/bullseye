@@ -424,7 +424,6 @@ export function ChecklistSetting({
           <div
             role="group"
             aria-labelledby={ids.labelId}
-            aria-invalid={ids.invalid ? true : undefined}
             aria-describedby={ids.describedBy}
             className={styles.checklist}
           >

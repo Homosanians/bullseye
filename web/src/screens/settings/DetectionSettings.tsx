@@ -19,6 +19,9 @@ export const DETECTION_PATHS = [
 
 export const MODEL_PATH = 'detection.model';
 
+/** The model row's label, shared with the search index. */
+export const MODEL_LABEL = 'Detector model';
+
 export const DETECTOR_LABEL_CHOICES = [
   { value: 'person', label: 'Person' },
   { value: 'vehicle', label: 'Vehicle' },
@@ -50,7 +53,7 @@ export const LABELS_INFO =
 
 /** The labels of the rows, shared with the search index. */
 export const DETECTION_LABELS: Readonly<Record<(typeof DETECTION_PATHS)[number], string>> = {
-  'detection.enabled': 'Detection',
+  'detection.enabled': 'Object detection',
   'detection.labels': 'Look for',
   'detection.motion_source': 'Woken by',
   'detection.motion_sensitivity': 'Motion sensitivity',
