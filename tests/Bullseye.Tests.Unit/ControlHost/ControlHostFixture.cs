@@ -232,6 +232,13 @@ internal sealed class ControlHostFixture : IAsyncDisposable
             builder.Services.Remove(sweeper);
         }
 
+        // Likewise the system figures sampler (every five seconds): it would ask the media core for its status and start a timer
+        // of its own, which tests that count status calls or wait for the next delay would see.
+        foreach (ServiceDescriptor sampler in builder.Services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationFactory is Func<IServiceProvider, Bullseye.Control.Host.SystemHealth.SystemSampler>).ToList())
+        {
+            builder.Services.Remove(sampler);
+        }
+
         // The fake media core, before the caller's services, so a test can swap in another.
         builder.Services.RemoveAll<IMediaCore>();
         builder.Services.AddSingleton<IMediaCore>(new FakeMediaCore());

@@ -188,6 +188,39 @@ public sealed class MediaControlTests : IAsyncDisposable
     }
 
     [Fact]
+    public void The_status_names_why_frames_were_dropped()
+    {
+        var stream = new StreamStatus("porch", StreamRole.Main, StreamState.Receiving, null, 0, 0, default, 0, 8, 0, null)
+        {
+            SlowDisk = new SlowDiskState(false, null, null, 0, FramesDroppedSlowDisk: 5, FramesDroppedTooLarge: 2, FramesDroppedWriterStopped: 1, 0, null),
+        };
+
+        Wire.StreamStatus wired = MediaControl.Wired(stream);
+
+        Assert.Equal((5L, 2L, 1L), (wired.FramesDroppedSlowDisk, wired.FramesDroppedTooLarge, wired.FramesDroppedWriterStopped));
+    }
+
+    [Fact]
+    public void The_status_carries_the_write_queue_use()
+    {
+        Assert.True(_core.Budget.TryReserve(StreamRole.Main, 1234, out WriteQueueReservation? held));
+        try
+        {
+            WriteQueueUsage budget = _core.Budget.Snapshot();
+
+            Wire.StatusReply status = _control.Status();
+
+            Assert.Equal((budget.UsedBytes, budget.TotalBytes), (status.WriteQueueUsedBytes, status.WriteQueueBudgetBytes));
+            Assert.Equal(1234, status.WriteQueueUsedBytes);
+            Assert.True(status.WriteQueueBudgetBytes > 0);
+        }
+        finally
+        {
+            held.Release();
+        }
+    }
+
+    [Fact]
     public async Task The_status_reports_the_audio_a_stream_carries()
     {
         Start();
