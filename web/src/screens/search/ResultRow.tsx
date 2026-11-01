@@ -4,7 +4,7 @@ import type { EventHit } from '../../api/types';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { EventGlyph } from '../../events/EventGlyph';
-import { isMarkSource, kindLook } from '../../events/eventKinds';
+import { isDrawnSource, kindLook } from '../../events/eventKinds';
 import { StillImage } from '../../search/StillImage';
 import { useEventStill } from '../../search/useStill';
 import { formatClock } from '../../time/boxTime';
@@ -73,9 +73,9 @@ function Facts({
   tag: string | null;
 }) {
   const { event } = hit;
-  // A glyph is the look of a timeline mark: the camera's alarms have one, its status reports do not.
-  const look =
-    tag === null && isMarkSource(event.source) ? kindLook(event.source, event.kind) : null;
+  // A glyph is the look of a timeline mark: the camera's alarms and Bullseye's detections have one,
+  // Bullseye's plain motion does not.
+  const look = isDrawnSource(event.source) ? kindLook(event.source, event.kind) : null;
   const start = Date.parse(event.start);
   const note = shortNoPlay(access);
   return (

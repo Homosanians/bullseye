@@ -3,7 +3,7 @@ import { useRef } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { EventGlyph } from '../../events/EventGlyph';
-import { isMarkSource, kindLook } from '../../events/eventKinds';
+import { isDrawnSource, kindLook } from '../../events/eventKinds';
 import { StillImage } from '../../search/StillImage';
 import { useEventStill } from '../../search/useStill';
 import { formatClock } from '../../time/boxTime';
@@ -30,8 +30,7 @@ export function ResultCard({ hit, cameraName, onOpen, tag, fresh = false }: Resu
   const fitOnFocus = () => {
     requestAnimationFrame(fit);
   };
-  const look =
-    tag === null && isMarkSource(event.source) ? kindLook(event.source, event.kind) : null;
+  const look = isDrawnSource(event.source) ? kindLook(event.source, event.kind) : null;
   const start = Date.parse(event.start);
   const time = formatClock(start, { seconds: true });
   const name = event.cameraId === null ? 'The server' : cameraName;

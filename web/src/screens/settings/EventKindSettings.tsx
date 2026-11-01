@@ -43,9 +43,10 @@ import type { SettingsScope } from './useSettingsScope';
  *   Detect clears Alert.
  *
  * Global on Recording > Events, and the same table as a camera's override in its panel. The groups
- * of Bullseye's own detector (`server_motion`, `server_analytics`) are not drawn: no camera has that
- * detector yet, and nothing tells the app which one would. Their entries in `events.counted` are
- * kept as they are. When it comes, a camera with it shows in Alert that its alerts come from zones.
+ * of Bullseye's own detector (`server_motion`, `server_analytics`) are not drawn here: the detector
+ * makes their events (its detections show on the timeline, both in Search and in Logs), but this
+ * tree does not offer them yet. Their entries in `events.counted` are kept as they are, and the detector's alerts
+ * come from its zones.
  */
 
 const COUNTED = 'events.counted';
