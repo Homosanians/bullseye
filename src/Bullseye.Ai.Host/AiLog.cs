@@ -85,4 +85,16 @@ internal static partial class AiLog
 
     [LoggerMessage(EventId = 28, Level = LogLevel.Information, Message = "Camera {Camera} decodes {Fps:0.#} frames a second at {DecodeMs:0.#} ms each, a large share of what the box has for it; lower its sub stream to 5-10 fps on the camera")]
     public static partial void LowerSubStreamFps(ILogger logger, string camera, double fps, double decodeMs);
+
+    [LoggerMessage(EventId = 29, Level = LogLevel.Information, Message = "The box decodes on VA-API: {Codecs}")]
+    public static partial void HardwareCodecs(ILogger logger, string codecs);
+
+    [LoggerMessage(EventId = 30, Level = LogLevel.Warning, Message = "The VA-API codec probe failed ({Kind}: {Reason}); the box's hardware codecs are not reported this run")]
+    public static partial void CodecProbeFailed(ILogger logger, string kind, string reason);
+
+    [LoggerMessage(EventId = 31, Level = LogLevel.Warning, Message = "The VA-API codec probe did not finish within {Seconds} s; the box's hardware codecs are not reported this run")]
+    public static partial void CodecProbeTimedOut(ILogger logger, double seconds);
+
+    [LoggerMessage(EventId = 32, Level = LogLevel.Debug, Message = "The VA-API codec probe found no hardware decoding of {Codec}: {Reason}")]
+    public static partial void CodecNotHardware(ILogger logger, string codec, string reason);
 }

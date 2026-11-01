@@ -251,7 +251,7 @@ public sealed unsafe class FfmpegDecoder : IDecoder
     public void Dispose() => Close();
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static AVPixelFormat PickVaapi(AVCodecContext* context, AVPixelFormat* formats)
+    internal static AVPixelFormat PickVaapi(AVCodecContext* context, AVPixelFormat* formats)
     {
         for (AVPixelFormat* format = formats; *format != AVPixelFormat.AV_PIX_FMT_NONE; format++)
         {
@@ -298,7 +298,7 @@ public sealed unsafe class FfmpegDecoder : IDecoder
 
     private static int Even(int value) => value & ~1;
 
-    private static string Describe(int error)
+    internal static string Describe(int error)
     {
         const int size = 256;
         byte* text = stackalloc byte[size];

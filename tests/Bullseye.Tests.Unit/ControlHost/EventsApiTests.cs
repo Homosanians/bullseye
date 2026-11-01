@@ -1,9 +1,11 @@
+using System.Globalization;
 using System.Net;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Search;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Hosting;
@@ -184,6 +186,45 @@ public sealed class EventsApiTests
         Assert.Equal(["-"], Cameras(await GetAsync(host, "api/v1/events?kind=storage_problem")));
         Assert.Empty((await GetAsync(host, "api/v1/events?source=onvif_profile_t")).GetProperty("items").EnumerateArray());
         Assert.Equal(["cam-3", "cam-2"], Cameras(await GetAsync(host, "api/v1/events?from=2026-10-13T08:02:00Z&to=2026-10-13T08:04:00Z")));
+    }
+
+    [Fact]
+    public async Task The_list_takes_several_cameras_in_one_paged_query_and_leaves_out_the_others()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        for (int n = 0; n < 5; n++)
+        {
+            Raise(host, SystemEventKinds.CameraOffline, $"cam-{n}");
+            host.Time.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        JsonElement first = await GetAsync(host, "api/v1/events?camera=cam-0&camera=cam-2&camera=cam-4&limit=2");
+        string last = first.GetProperty("items").EnumerateArray().Last().GetProperty("id").GetString()!;
+        JsonElement second = await GetAsync(host, $"api/v1/events?camera=cam-0&camera=cam-2&camera=cam-4&limit=2&before={last}");
+
+        Assert.Equal(["cam-4", "cam-2"], Cameras(first));
+        Assert.Equal(["cam-0"], Cameras(second));
+    }
+
+    [Fact]
+    public async Task Several_cameras_asked_for_keep_only_those_the_user_may_see()
+    {
+        await using ControlHostFixture host = await SignedInAsync(ViewOnlyOfGate);
+        Raise(host, SystemEventKinds.CameraOffline, "gate");
+        Raise(host, SystemEventKinds.CameraOffline, "yard");
+
+        Assert.Equal(["gate"], Cameras(await GetAsync(host, "api/v1/events?camera=gate&camera=yard")));
+    }
+
+    [Fact]
+    public async Task More_cameras_than_a_search_takes_are_a_validation_problem()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        string query = string.Join('&', Enumerable.Range(0, EventFilter.MaxCameras + 1).Select(n => $"camera=cam-{n.ToString(CultureInfo.InvariantCulture)}"));
+
+        using HttpResponseMessage response = await host.Client.GetAsync("api/v1/events?" + query);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
     }
 
     [Fact]

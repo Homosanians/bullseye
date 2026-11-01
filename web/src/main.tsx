@@ -67,7 +67,8 @@ async function start() {
     const box = (await import('./api/mock')).createMockControlPlane(Date.now(), {
       ...(fixedDays ? { retentionStrategy: 'days' as const } : {}),
       ...(liveOnly ? { as: 'live' as const } : {}),
-      // ?cameras=<n> adds cameras to the demo box, up to n in all, for a grid taller than the screen.
+      // ?cameras=<n> gives the demo box n cameras: more than its 10 for a grid taller than the
+      // screen, fewer for a small grid.
       ...(cameraCount > 0 ? { cameras: cameraCount } : {}),
       ...(eventCount > 0 ? { events: eventCount } : {}),
       // The demo box starts with times the way this browser shows them (its zone, a 12-hour clock,

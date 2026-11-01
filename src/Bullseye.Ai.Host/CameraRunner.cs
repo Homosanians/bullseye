@@ -135,6 +135,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
     public CameraAnalysisStatus Status()
     {
+        long shed = _slot.Shed;
         lock (_gate)
         {
             return new CameraAnalysisStatus
@@ -144,10 +145,12 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
                 InferenceMs = _inferenceMs,
                 DecodedFps = _frameInterval > 0 ? 1 / _frameInterval : 0,
                 RateInForce = _pipeline.Settings.RateFps,
-                ShedFramesHour = _shedHour.Over(_slot.Shed),
+                ShedFramesHour = _shedHour.Over(shed),
+                ShedFramesTotal = shed,
                 Feed = _decoding.Failed ? "decoder failed" : _decoding.LastDecoderError is { } error ? _feedState + "; last decode error: " + error : _feedState,
                 Motion = _motion,
                 PtzAway = _ptzAway,
+                DecodePath = _decoding.DecodePath ?? string.Empty,
             };
         }
     }

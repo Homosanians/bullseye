@@ -23,8 +23,9 @@ public readonly record struct HostSnapshot(
 
 /// <summary>
 /// Turns one sample of the host, the media core and the AI host into one point per series (<see cref="SeriesKey"/>). It keeps
-/// the previous running totals (disk, network, and per stream the frames received, written and dropped) to turn them into
-/// rates over <c>elapsed</c>. A total that went down (a restart), a media core that started again, a source that was away for
+/// the previous running totals (disk, network, per stream the frames received, written and dropped, and per camera the frames
+/// the AI host shed) to turn them into rates over <c>elapsed</c>. A total that went down (a restart), a media core or AI host
+/// that started again, a source that was away for
 /// the previous sample, or no time passed: no rate for that interval, never a negative or a spike. Not thread-safe: one
 /// sampler calls it.
 /// </summary>
@@ -38,24 +39,29 @@ internal sealed class SampleBuilder
     private NetworkCounters? _network;
     private long? _mediaStarted;
 
+    // Per camera, the AI host's running total of frames shed, of the AI host run in _aiStarted.
+    private Dictionary<string, long> _shedTotals = new(StringComparer.Ordinal);
+    private string? _aiStarted;
+
     public IReadOnlyDictionary<string, double?> Build(HostSnapshot host, Wire.StatusReply? media, AiStatusReply? ai, TimeSpan elapsed)
     {
         var values = new Dictionary<string, double?>(StringComparer.Ordinal);
-        AddHost(values, host, elapsed);
+        AddHost(values, host, ai, elapsed);
         string[] cameras = AddMedia(values, media, elapsed);
-        AddDetection(values, ai, cameras);
+        AddDetection(values, ai, cameras, elapsed);
         return values;
     }
 
-    private void AddHost(Dictionary<string, double?> values, HostSnapshot host, TimeSpan elapsed)
+    private void AddHost(Dictionary<string, double?> values, HostSnapshot host, AiStatusReply? ai, TimeSpan elapsed)
     {
         values[SeriesKey.CpuRecording] = host.CpuMedia;
 
-        // The AI host does not report its process CPU yet: its share stays in "other" until it does.
-        values[SeriesKey.CpuDetection] = null;
+        // The AI host's own process, as it reports it; an older one does not, and its share then stays in "other".
+        double? detection = ai is { HasProcessCpuPercent: true } ? ai.ProcessCpuPercent : null;
+        values[SeriesKey.CpuDetection] = detection;
 
-        // The box and the media core are read over slightly different windows, so the difference is kept from going below zero.
-        values[SeriesKey.CpuOther] = host.CpuSystem is double system && host.CpuMedia is double recording ? Math.Max(0, system - recording) : null;
+        // The box and the processes are read over slightly different windows, so the difference is kept from going below zero.
+        values[SeriesKey.CpuOther] = host.CpuSystem is double system && host.CpuMedia is double recording ? Math.Max(0, system - recording - (detection ?? 0)) : null;
         values[SeriesKey.IoWait] = host.IoWait;
         values[SeriesKey.Load] = host.Load1;
         values[SeriesKey.MemUsed] = host.Memory.UsedBytes;
@@ -143,7 +149,7 @@ internal sealed class SampleBuilder
         return [.. cameras.Keys];
     }
 
-    private static void AddDetection(Dictionary<string, double?> values, AiStatusReply? ai, string[] recorded)
+    private void AddDetection(Dictionary<string, double?> values, AiStatusReply? ai, string[] recorded, TimeSpan elapsed)
     {
         foreach (string camera in recorded)
         {
@@ -158,27 +164,68 @@ internal sealed class SampleBuilder
         values[SeriesKey.Skipped] = null;
         if (ai is null)
         {
+            // Away: the next reply has nothing to be compared with.
+            _shedTotals.Clear();
+            _aiStarted = null;
             return;
         }
 
+        if (_aiStarted != ai.StartId)
+        {
+            // Started again: its totals began from zero, even where they have already passed the old ones.
+            _shedTotals.Clear();
+            _aiStarted = ai.StartId;
+        }
+
+        var totals = new Dictionary<string, long>(StringComparer.Ordinal);
         double shedAMinute = 0;
+        bool anyShed = false;
         foreach (CameraAnalysisStatus camera in ai.Cameras)
         {
             bool asked = camera.RateInForce > 0;
             values[SeriesKey.Camera(camera.CameraId, "decoded")] = camera.DecodedFps;
             values[SeriesKey.Camera(camera.CameraId, "analysed")] = asked ? Math.Min(camera.DecodedFps, camera.RateInForce) : null;
 
-            // Until the AI host keeps a running total, the share of the last hour's asked-for frames it skipped (spec call 1).
-            values[SeriesKey.Camera(camera.CameraId, "skipped")] = asked ? camera.ShedFramesHour / (camera.RateInForce * SecondsAnHour) * 100 : null;
-            shedAMinute += camera.ShedFramesHour / SecondsAMinute;
+            (double? skipped, double? shed) = Shed(camera, asked, elapsed, totals);
+            values[SeriesKey.Camera(camera.CameraId, "skipped")] = skipped;
+            if (shed is double frames)
+            {
+                shedAMinute += frames;
+                anyShed = true;
+            }
         }
+
+        _shedTotals = totals;
 
         values[SeriesKey.Inference] = MeanOfMeasured(ai.Cameras.Select(camera => camera.InferenceMs));
         values[SeriesKey.Decode] = MeanOfMeasured(ai.Cameras.Select(camera => camera.DecodeMsPerFrame));
 
         // The estimate is how many cameras the box can analyse; 0 until the AI host works it out.
         values[SeriesKey.Capacity] = ai.CapacityEstimate > 0 ? ai.Cameras.Count(camera => camera.RateInForce > 0) * 100.0 / ai.CapacityEstimate : null;
-        values[SeriesKey.Skipped] = shedAMinute;
+        values[SeriesKey.Skipped] = anyShed || ai.Cameras.Count == 0 ? shedAMinute : null;
+    }
+
+    /// <summary>
+    /// A camera's skipped frames: the share of the asked-for frames it skipped, and frames a minute. From the running total over the
+    /// interval when the AI host reports one (none on its first sample, or when it went down: the camera started again); else
+    /// from the last hour's count, as an AI host before the total reported it.
+    /// </summary>
+    private (double? Percent, double? AMinute) Shed(CameraAnalysisStatus camera, bool asked, TimeSpan elapsed, Dictionary<string, long> totals)
+    {
+        if (!camera.HasShedFramesTotal)
+        {
+            return (asked ? camera.ShedFramesHour / (camera.RateInForce * SecondsAnHour) * 100 : null, camera.ShedFramesHour / SecondsAMinute);
+        }
+
+        totals[camera.CameraId] = camera.ShedFramesTotal;
+        if (elapsed <= TimeSpan.Zero || !_shedTotals.TryGetValue(camera.CameraId, out long before) || camera.ShedFramesTotal < before)
+        {
+            return (null, null);
+        }
+
+        double seconds = elapsed.TotalSeconds;
+        long shed = camera.ShedFramesTotal - before;
+        return (asked ? shed / (camera.RateInForce * seconds) * 100 : null, shed / seconds * SecondsAMinute);
     }
 
     /// <summary>The mean of the figures above zero (a camera not measured yet reports 0); null when there is none.</summary>

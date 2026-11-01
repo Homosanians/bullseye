@@ -1519,6 +1519,8 @@ export interface EventQuery {
   source?: string;
   kind?: string;
   camera?: string;
+  /** Events of any of these cameras (a grid's), in one paged query; at most 64. */
+  cameras?: readonly string[];
   before?: string;
   limit?: number;
 }
