@@ -68,6 +68,34 @@ public sealed class SystemSamplerTests
     }
 
     [Fact]
+    public async Task A_media_core_that_answers_again_is_logged_once_and_its_figures_come_back()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        SystemSampler sampler = host.Services.GetRequiredService<SystemSampler>();
+        MetricHistory history = host.Services.GetRequiredService<MetricHistory>();
+        sampler.Start();
+        host.Media.Down = true;
+        await sampler.SampleOnceAsync(CancellationToken.None);
+        host.Time.Advance(SystemSampler.Interval);
+        await sampler.SampleOnceAsync(CancellationToken.None);
+
+        host.Media.Down = false;
+        host.Media.Status.Streams.Add(Stream("gate", 0));
+        foreach (long frames in new long[] { 0, 125, 250 })
+        {
+            host.Media.Status.Streams[0].FramesReceived = frames;
+            host.Media.Status.Streams[0].FramesWritten = frames;
+            host.Time.Advance(SystemSampler.Interval);
+            await sampler.SampleOnceAsync(CancellationToken.None);
+        }
+
+        Assert.Single(host.Logs.Lines, line => line.Message.Contains("media core gives its status again", StringComparison.Ordinal));
+        IReadOnlyList<MetricPoint> gate = history.Read(SeriesKey.Camera("gate", "received"), Tier.Fine, 0);
+        Assert.Equal(new double?[] { null, 25.0, 25.0 }, gate.Select(point => point.Value));
+    }
+
+    [Fact]
     public async Task Kept_minutes_load_at_start_without_the_series_of_removed_cameras()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
