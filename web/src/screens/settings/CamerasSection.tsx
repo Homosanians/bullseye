@@ -12,14 +12,15 @@ import { areaHref } from '../areas';
 import { DEVICE_KIND, statusDot, statusWord } from '../deviceLook';
 import { DeviceCards } from '../devices/DeviceCards';
 import { RECORDING_MODE_LABEL, statusLabel } from '../format';
-import { CameraPanel } from './CameraPanel';
+import { CameraPanel, type CameraPanelTab } from './CameraPanel';
 import { SectionForm } from './SectionForm';
 import { CertificatesCard, FindingCamerasCard, PtzCard } from './sections';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
-export const cameraHref = (id?: string) =>
-  `${areaHref('settings')}/cameras${id ? `/${encodeURIComponent(id)}` : ''}`;
+/** A camera's panel in Settings › Cameras; with `tab`, opened on that tab (`#/settings/cameras/gate/streams`). */
+export const cameraHref = (id?: string, tab?: CameraPanelTab) =>
+  `${areaHref('settings')}/cameras${id ? `/${encodeURIComponent(id)}` : ''}${id && tab ? `/${tab}` : ''}`;
 
 const COLUMNS: readonly TableColumn<Device>[] = [
   {
@@ -97,6 +98,8 @@ export interface CamerasSectionProps {
   devices: readonly Device[] | null;
   /** The camera whose panel is open, from the address. */
   openId: string | null;
+  /** The tab the panel opens on, from the address (a link to a camera's Streams). */
+  openTab?: CameraPanelTab;
   names: ReadonlyMap<string, string>;
   /** The global layer, for what a camera inherits. */
   global: SettingsScope;
@@ -115,6 +118,7 @@ export interface CamerasSectionProps {
 export function CamerasSection({
   devices,
   openId,
+  openTab,
   names,
   global,
   onSaved,
@@ -198,6 +202,7 @@ export function CamerasSection({
         <CameraPanel
           key={open.id}
           device={open}
+          initialTab={openTab}
           overview={<CameraFacts device={open} />}
           names={names}
           global={global}

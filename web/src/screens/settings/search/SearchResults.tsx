@@ -10,6 +10,7 @@ import { useTheme, type ThemeChoice } from '../../../theme';
 import { NetworkFactsCard, PublicAddressCard } from '../NetworkSection';
 import { SectionForm, UnreadableWarning } from '../SectionForm';
 import { TimeBoxCard, TimeCamerasCard } from '../TimeSection';
+import { DetectionCard, IntelligenceModelCard } from '../Intelligence';
 import { isAdminOnlyHref } from '../sectionList';
 import { MailServerCard } from '../MailServerCard';
 import { BreakTimeCard, OfflineAfterCard, PushDevicesCard } from '../NotificationsSection';
@@ -181,6 +182,10 @@ export function CardView({
       return <CertificatesCard scope={scope} />;
     case 'cameras.ptz':
       return <PtzCard scope={scope} />;
+    case 'intelligence.model':
+      return <IntelligenceModelCard scope={scope} />;
+    case 'intelligence.detection':
+      return <DetectionCard scope={scope} />;
     case 'notifications.device':
       return <PushDevicesCard />;
     case 'notifications.offline':

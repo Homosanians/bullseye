@@ -32,6 +32,7 @@ import { SearchField } from '../components/SearchField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
 import { SettingGroup, SettingRow, SettingSubheading } from '../components/SettingRow';
+import { Checklist, SettingCell } from '../screens/settings/fields';
 import { Severity } from '../components/Severity';
 import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import { Slider } from '../components/Slider';
@@ -495,6 +496,7 @@ export function DesignSystemPage() {
         <Molecules />
         <Organisms />
         <SettingsPattern />
+        <SettingsTablePattern />
         <OptionsPattern />
         <FeedbackPattern />
       </main>
@@ -808,7 +810,83 @@ function Organisms() {
   );
 }
 
+function SettingsTablePattern() {
+  const [own, setOwn] = useState<Readonly<Record<string, boolean>>>({ Gantry: true });
+  // What is saved; `own` is the table's draft until the page's Save bar writes it.
+  const saved: Readonly<Record<string, boolean>> = { Gantry: true };
+  const staged = CAMERAS.filter((row) => own[row.name] !== saved[row.name]).length;
+  const inherited = false;
+  return (
+    <Block
+      id="settings-table"
+      title="Settings in a table"
+      rule="A dense table may hold one setting per cell (the Intelligence page's cameras): the accent mark for a camera's own value, the control, and the reset to the global value after it, as a settings row has them. A cell never saves on its own: its change, and its reset, join the screen's Save bar like every other setting. A column's explanation is an (i) after its header."
+    >
+      <div className={styles.panel}>
+        <Table
+          label="Cameras and their detection"
+          columns={[
+            { key: 'name', header: 'Camera', render: (row: Camera) => row.name },
+            {
+              key: 'detection',
+              header: 'Detection',
+              info: 'Each camera follows the global setting until it has its own value.',
+              render: (row: Camera) => {
+                const value = own[row.name];
+                const id = `ds-detection-${row.name}`;
+                return (
+                  <SettingCell
+                    describedBy={id}
+                    shown={
+                      value === undefined
+                        ? { marked: false, description: 'Follows the global setting: off.' }
+                        : {
+                            marked: true,
+                            description: 'Set for this camera.',
+                            reset: {
+                              text: 'Use the global value: off',
+                              name: `Use the global value for Detection on ${row.name}: off`,
+                              onReset: () => {
+                                setOwn(
+                                  Object.fromEntries(
+                                    Object.entries(own).filter(([name]) => name !== row.name),
+                                  ),
+                                );
+                              },
+                            },
+                          }
+                    }
+                  >
+                    <Switch
+                      label={`Detection on ${row.name}`}
+                      hideLabel
+                      checked={value ?? inherited}
+                      describedBy={id}
+                      onChange={(next) => {
+                        setOwn({ ...own, [row.name]: next });
+                      }}
+                    />
+                  </SettingCell>
+                );
+              },
+            },
+            { key: 'model', header: 'Model', render: (row: Camera) => row.model },
+          ]}
+          rows={CAMERAS}
+          rowKey={(row) => row.name}
+        />
+        <span className={styles.caption}>
+          {staged === 0
+            ? 'Nothing unsaved.'
+            : `${String(staged)} unsaved ${staged === 1 ? 'change' : 'changes'}: the page's Save bar writes them.`}
+        </span>
+      </div>
+    </Block>
+  );
+}
+
 function SettingsPattern() {
+  const [labels, setLabels] = useState<readonly string[]>(['person', 'vehicle']);
   const [mode, setMode] = useState('always');
   const [audio, setAudio] = useState(true);
   const [days, setDays] = useState('30');
@@ -851,6 +929,26 @@ function SettingsPattern() {
         </SettingRow>
         <SettingRow label="Record audio">
           <Switch label="Record audio" hideLabel checked={audio} onChange={setAudio} />
+        </SettingRow>
+        <SettingRow
+          label="Look for"
+          labelFor="group"
+          info="Some of a few: a checkbox per choice on the control's line."
+        >
+          {(ids) => (
+            <Checklist
+              labelledBy={ids.labelId}
+              choices={[
+                { value: 'person', label: 'Person' },
+                { value: 'vehicle', label: 'Vehicle' },
+                { value: 'animal', label: 'Animal' },
+              ]}
+              ticked={new Set(labels)}
+              onTick={(choice, on) => {
+                setLabels(on ? [...labels, choice] : labels.filter((label) => label !== choice));
+              }}
+            />
+          )}
         </SettingRow>
         <SettingSubheading info="Rows most people never change.">Advanced</SettingSubheading>
         <SettingRow label="Days kept" note="High quality ≈ 4.3 days">

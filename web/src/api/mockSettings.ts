@@ -68,6 +68,32 @@ const oneOf = (allowed: readonly string[]) => (value: SettingData) =>
 
 const onOff = (value: SettingData) => (typeof value === 'boolean' ? null : 'Must be on or off.');
 
+/** A number from `min` to `max`, whole when `whole` (the detection settings' limits, `SettingLimits`). */
+const between =
+  (min: number, max: number, whole: boolean, unit = '') =>
+  (value: SettingData) =>
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    (!whole || Number.isInteger(value)) &&
+    value >= min &&
+    value <= max
+      ? null
+      : `Must be ${whole ? 'a whole number' : 'a number'} from ${min} to ${max}${unit}.`;
+
+const DETECTOR_LABELS = ['person', 'vehicle', 'animal'];
+
+const detectorLabels = (value: SettingData) =>
+  Array.isArray(value) &&
+  value.every((label) => typeof label === 'string' && DETECTOR_LABELS.includes(label)) &&
+  new Set(value).size === value.length
+    ? null
+    : 'Must be a list of person, vehicle and animal.';
+
+const modelName = (value: SettingData) =>
+  typeof value === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(value)
+    ? null
+    : 'Must be the name of a model: 1 to 64 letters, digits, dots, dashes or underscores.';
+
 const bytesAtLeast = (min: number, unit: string) => (value: SettingData) =>
   isInteger(value) && value >= min ? null : `Must be at least ${min} ${unit}.`;
 
@@ -102,6 +128,85 @@ function countedProblems(value: SettingData): FieldError[] {
 
 /** The catalog, in the server's order; `alerts.disabled_rules` is a mode-only setting and not listed. */
 export const MOCK_SETTINGS: readonly MockSetting[] = [
+  {
+    path: 'detection.enabled',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['detection.enabled'] ?? null,
+    unit: 'on/off',
+    description:
+      "Look for people, vehicles and animals in the camera's sub stream; off unless switched on.",
+    check: onOff,
+  },
+  {
+    path: 'detection.motion_source',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['detection.motion_source'] ?? null,
+    unit: 'source',
+    description:
+      "What wakes the detector: server (the box looks for motion in the sub stream), camera (the camera's own motion events) or both (either one).",
+    check: oneOf(['server', 'camera', 'both']),
+  },
+  {
+    path: 'detection.motion_sensitivity',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['detection.motion_sensitivity'] ?? null,
+    unit: 'sensitivity',
+    description:
+      'How little change in the picture counts as motion for the box, 1 to 100; higher finds smaller changes.',
+    check: between(1, 100, true),
+  },
+  {
+    path: 'detection.rate_fps',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['detection.rate_fps'] ?? null,
+    unit: 'frames per second',
+    description: 'The most frames a second the detector looks at on this camera, 1 to 10.',
+    check: between(1, 10, true),
+  },
+  {
+    path: 'detection.labels',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['detection.labels'] ?? null,
+    unit: 'labels',
+    description:
+      'What the detector reports: any of person, vehicle and animal. An empty list reports nothing, so only motion is recorded.',
+    check: detectorLabels,
+  },
+  {
+    path: 'detection.min_score',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['detection.min_score'] ?? null,
+    unit: 'score',
+    description: 'How sure the detector must be before it reports an object, 0.3 to 0.85.',
+    check: between(0.3, 0.85, false),
+  },
+  {
+    path: 'detection.min_box_height',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['detection.min_box_height'] ?? null,
+    unit: 'percent',
+    description:
+      "Objects shorter than this share of the picture's height are ignored, 0 to 30 percent; insects at the infrared lights at night are the usual reason to raise it.",
+    check: between(0, 30, false, " percent of the picture's height"),
+  },
+  {
+    path: 'detection.ptz_away_alerts',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['detection.ptz_away_alerts'] ?? null,
+    unit: 'on/off',
+    description:
+      'While a PTZ camera is away from its home position its zones pause; when on, an alert label anywhere in the picture alerts instead.',
+    check: onOff,
+  },
+  {
+    path: 'detection.model',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['detection.model'] ?? null,
+    unit: 'model name',
+    description:
+      'The detector model, by its name in the model registry. A change ends the objects being followed and loads the new model; stored objects keep theirs.',
+    check: modelName,
+  },
   {
     path: 'recording.mode',
     levels: BOTH,

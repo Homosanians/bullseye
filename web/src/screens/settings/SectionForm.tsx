@@ -56,24 +56,33 @@ function NoticeText({
   places,
   isHere,
   onKeep,
+  layerName,
 }: {
   scope: SettingsScope;
   names: ReadonlyMap<string, string>;
   places: Readonly<Record<string, SettingPlace>>;
   isHere: (path: string) => boolean;
   onKeep: () => void;
+  /** For a layer saved with the bar's own (a camera of a table): its name leads each notice. */
+  layerName?: string;
 }) {
   const { notice } = scope;
+  const lead = layerName === undefined ? '' : `${layerName}: `;
   // Refusals of this layer's settings whose rows are on another page: links that go there.
   const elsewhere = Object.entries(scope.errors).filter(([path]) => !isHere(path) && places[path]);
   return (
     <>
-      {notice?.kind === 'failure' && <p>{notice.text}</p>}
+      {notice?.kind === 'failure' && (
+        <p>
+          {lead}
+          {notice.text}
+        </p>
+      )}
       {notice?.kind === 'unreadable' && (
         <>
           <p>
-            Some stored settings cannot be read. Saving now removes them for good; nothing has been
-            saved yet.
+            {lead}Some stored settings cannot be read. Saving now removes them for good; nothing has
+            been saved yet.
           </p>
           <div className={styles.noticeActions}>
             <Button variant="primary" disabled={scope.pending} onClick={scope.discardUnreadable}>
@@ -93,19 +102,22 @@ function NoticeText({
       {notice?.kind === 'changed' && (
         <>
           <p>
-            The settings were changed by someone else. Your changes were not saved. Loading the
-            current settings throws away every unsaved change on these pages.
+            {layerName === undefined
+              ? 'The settings were changed by someone else. Your changes were not saved. Loading the current settings throws away every unsaved change on these pages.'
+              : `The settings of ${layerName} were changed by someone else. Its changes were not saved. Loading its current settings throws away its unsaved changes.`}
           </p>
           <div className={styles.noticeActions}>
             <Button variant="primary" onClick={scope.reload}>
-              Load the current settings
+              {layerName === undefined
+                ? 'Load the current settings'
+                : `Load the current settings of ${layerName}`}
             </Button>
           </div>
         </>
       )}
       {notice?.kind === 'refused' && (
         <>
-          <p>These settings were refused.</p>
+          <p>{lead}These settings were refused.</p>
           <ul className={styles.noticeList}>
             {notice.entries.map((entry, index) => (
               <li key={index}>
@@ -157,6 +169,13 @@ export interface SaveBarProps {
   variant?: 'page' | 'panel';
   /** A polite status line: the panel's "Saved for this camera at …". */
   status?: string | null;
+  /**
+   * Other layers whose rows are on the same page and are saved with this one (the Intelligence
+   * page's camera table: each camera's own layer, with the camera's name). One count, one Save,
+   * one Discard for all of them (a setting in a table joins the screen's Save
+   * bar); each one's failure, conflict or refusal is said in the bar under its name.
+   */
+  alsoSaves?: readonly { scope: SettingsScope; name: string }[];
 }
 
 const changesText = (count: number) => `${count} unsaved ${count === 1 ? 'change' : 'changes'}`;
@@ -174,15 +193,31 @@ export function SaveBar({
   isHere = () => true,
   variant = 'page',
   status,
+  alsoSaves = [],
 }: SaveBarProps) {
   const bar = useRef<HTMLDivElement>(null);
   const alert = useRef<HTMLDivElement>(null);
   // Save and Discard go away with the edits; the focus then goes to the first field they were
   // about, or to the heading, not to the page's body.
   const refocus = useRef<string | null>(null);
-  const count = scope.changed().length;
+  const layers = [scope, ...alsoSaves.map((layer) => layer.scope)];
+  const count = layers.reduce((sum, layer) => sum + layer.changed().length, 0);
   const dirty = count > 0;
-  const idle = !dirty && scope.notice === null && Object.keys(scope.errors).length === 0 && !status;
+  const pending = layers.some((layer) => layer.pending);
+  const complete = layers.every((layer) => layer.complete());
+  // A layer that could not be read is said where its rows are (its cells), not here: the bar
+  // speaks of what Save did.
+  const loaded = alsoSaves.filter((layer) => layer.scope.settings !== null);
+  const refusedElsewhere = loaded.some(
+    (layer) => layer.scope.notice !== null || Object.keys(layer.scope.errors).length > 0,
+  );
+  const idle =
+    !dirty &&
+    scope.notice === null &&
+    Object.keys(scope.errors).length === 0 &&
+    !refusedElsewhere &&
+    !status;
+  const firstChanged = () => layers.flatMap((layer) => layer.changed())[0] ?? null;
 
   const root = () => bar.current?.closest('[data-scope]') ?? null;
   const focusFirstField = () => {
@@ -259,6 +294,17 @@ export function SaveBar({
           isHere={isHere}
           onKeep={focusFirstField}
         />
+        {loaded.map((layer) => (
+          <NoticeText
+            key={layer.name}
+            scope={layer.scope}
+            names={names}
+            places={places}
+            isHere={() => true}
+            onKeep={focusFirstField}
+            layerName={layer.name}
+          />
+        ))}
       </div>
       {status !== undefined && <Status className="sr-only">{status}</Status>}
       {dirty && (
@@ -267,23 +313,23 @@ export function SaveBar({
           {/* aria-disabled, not disabled, while a save runs: a disabled button drops the focus. */}
           <Button
             variant="link"
-            aria-disabled={scope.pending || undefined}
+            aria-disabled={pending || undefined}
             onClick={() => {
-              if (scope.pending) return;
-              refocus.current = scope.changed()[0] ?? null;
-              scope.discard();
+              if (pending) return;
+              refocus.current = firstChanged();
+              for (const layer of layers) layer.discard();
             }}
           >
             Discard
           </Button>
           <Button
             variant="primary"
-            disabled={!scope.pending && !scope.complete()}
-            aria-disabled={scope.pending || undefined}
+            disabled={!pending && !complete}
+            aria-disabled={pending || undefined}
             onClick={() => {
-              if (scope.pending) return;
-              refocus.current = scope.changed()[0] ?? null;
-              scope.save();
+              if (pending) return;
+              refocus.current = firstChanged();
+              for (const layer of layers) if (layer.changed().length > 0) layer.save();
             }}
           >
             Save

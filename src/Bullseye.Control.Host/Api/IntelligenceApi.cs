@@ -15,6 +15,7 @@ public sealed record WrongDetectionsModel(long Count, long Bytes);
 /// <summary>
 /// One camera on the Intelligence page: its own settings, and what the AI host reports of it while it runs (null otherwise).
 /// <paramref name="Note"/> says what the admin should know: the box is under the Analysis tier, or the AI host refused the camera.
+/// <paramref name="LowerSubFpsAdvised"/> is the AI host's advice, passed on as it came: the camera's decoding costs a large share of the box.
 /// </summary>
 public sealed record IntelligenceCameraModel(
     string Camera,
@@ -27,7 +28,8 @@ public sealed record IntelligenceCameraModel(
     long? ShedFramesHour,
     string? Feed,
     bool PtzAway,
-    string? Note);
+    string? Note,
+    bool LowerSubFpsAdvised);
 
 /// <summary>The AI host as the admin sees it (1d Task 12b; the page is Task 18). <paramref name="Running"/> is false while it is not reached.</summary>
 public sealed record IntelligenceModel(
@@ -113,7 +115,8 @@ public static class IntelligenceApi
                 seen?.ShedFramesHour,
                 seen is { Feed.Length: > 0 } ? seen.Feed : null,
                 seen?.PtzAway == true,
-                note));
+                note,
+                seen?.LowerSubFpsAdvised == true));
         }
 
         return new IntelligenceModel(

@@ -143,5 +143,32 @@ public sealed class IntelligenceApiTests
         JsonElement gate = Assert.Single(status.GetProperty("cameras").EnumerateArray());
         Assert.Equal("open", gate.GetProperty("feed").GetString());
         Assert.Equal(12, gate.GetProperty("inferenceMs").GetDouble());
+        Assert.False(gate.GetProperty("lowerSubFpsAdvised").GetBoolean());
+    }
+
+    [Fact]
+    public async Task The_ai_host_s_advice_to_lower_the_sub_stream_rate_is_passed_on_as_it_came()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        var ai = (FakeAiHost)host.Services.GetRequiredService<IAiHost>();
+        MediaLinkTests.AddCamera(host, "gate");
+        MediaLinkTests.AddCamera(host, "yard");
+        ai.Status = new AiStatusReply
+        {
+            Device = "cpu",
+            Cameras =
+            {
+                new CameraAnalysisStatus { CameraId = "gate", DecodeMsPerFrame = 40, DecodedFps = 25, LowerSubFpsAdvised = true },
+                new CameraAnalysisStatus { CameraId = "yard", DecodeMsPerFrame = 3, DecodedFps = 5 },
+            },
+        };
+        await host.SignInAsync();
+
+        JsonElement status = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/intelligence");
+
+        Dictionary<string, bool> advised = status.GetProperty("cameras").EnumerateArray()
+            .ToDictionary(camera => camera.GetProperty("camera").GetString()!, camera => camera.GetProperty("lowerSubFpsAdvised").GetBoolean());
+        Assert.True(advised["gate"]);
+        Assert.False(advised["yard"]);
     }
 }

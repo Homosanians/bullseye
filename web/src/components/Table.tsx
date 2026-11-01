@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { cx } from './cx';
 import { Icon } from './Icon';
+import { InfoTip } from './InfoTip';
 import styles from './Table.module.css';
 
 export type SortDirection = 'ascending' | 'descending';
@@ -27,6 +28,8 @@ export interface TableColumn<Row> {
   /** The header's full words for assistive technology, where the visible one is short ("Resolution"). */
   fullHeader?: string;
   hideHeader?: boolean;
+  /** An (i) tip after the header's words: what the column holds, or what its choice costs. */
+  info?: ReactNode;
   /** `dot`: the 24 px status column. `type`: the 60 px glyph column. */
   kind?: 'text' | 'dot' | 'type';
   /** Layout width in px. Column widths follow the view, so they are not tokens. */
@@ -225,6 +228,23 @@ export function Table<Row>({
     0,
   );
 
+  const sortButton = (
+    key: string,
+    header: string,
+    fullHeader: string | undefined,
+    direction: SortDirection | null,
+  ) => (
+    <button
+      type="button"
+      className={cx(styles.sortButton, direction && styles.sorted)}
+      aria-label={fullHeader}
+      onClick={() => onSort?.(key)}
+    >
+      {header}
+      <Icon icon={direction === 'ascending' ? ArrowUp : ArrowDown} size="sm" />
+    </button>
+  );
+
   return (
     <div className={styles.scroll}>
       <table
@@ -249,18 +269,24 @@ export function Table<Row>({
                   aria-label={column.fullHeader}
                   className={cx(column.kind === 'dot' && styles.dotCell)}
                 >
-                  {column.sortable ? (
-                    <button
-                      type="button"
-                      className={cx(styles.sortButton, direction && styles.sorted)}
-                      aria-label={column.fullHeader}
-                      onClick={() => onSort?.(column.key)}
-                    >
-                      {column.header}
-                      <Icon icon={direction === 'ascending' ? ArrowUp : ArrowDown} size="sm" />
-                    </button>
+                  {column.sortable && column.info === undefined ? (
+                    sortButton(column.key, column.header, column.fullHeader, direction)
+                  ) : column.sortable ? (
+                    <span className={styles.headWithInfo}>
+                      {sortButton(column.key, column.header, column.fullHeader, direction)}
+                      <InfoTip about={column.header} placement="bottom" align="start">
+                        {column.info}
+                      </InfoTip>
+                    </span>
                   ) : column.hideHeader ? (
                     <span className="sr-only">{column.header}</span>
+                  ) : column.info !== undefined ? (
+                    <span className={styles.headWithInfo}>
+                      <span className={styles.headText}>{column.header}</span>
+                      <InfoTip about={column.header} placement="bottom" align="start">
+                        {column.info}
+                      </InfoTip>
+                    </span>
                   ) : (
                     column.header
                   )}

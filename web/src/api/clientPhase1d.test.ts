@@ -84,6 +84,7 @@ const STATUS: IntelligenceStatus = {
       feed: null,
       ptzAway: false,
       note: null,
+      lowerSubFpsAdvised: false,
     },
   ],
 };

@@ -698,6 +698,8 @@ describe('the index covers every row', () => {
         .map((choice) => choice.textContent),
       ...Array.from(controlColumn?.querySelectorAll('[role="combobox"]') ?? []).flatMap(optionsOf),
     ].filter((text) => text.trim() !== '');
+    // Choices read from the box (the AI host's models) cannot be in the index.
+    if (entry.optionsFromBox) return;
     for (const choice of choices) {
       expect(
         (entry.options ?? []).some((known) => same(known, choice)),

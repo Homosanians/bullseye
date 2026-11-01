@@ -1,0 +1,49 @@
+/* Settings › Intelligence: cards one under the other in the page's card rhythm, no margins of their own. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* A card never grows to the camera table's width: the table scrolls inside its own box. */
+.page > * {
+  min-width: 0;
+}
+
+.muted {
+  color: var(--color-text-tertiary-small);
+}
+
+/* On a phone the table is a card per camera, in the card rhythm. */
+.cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* The advice: a camera's name, then each suggestion on a line of its own, tight under it. */
+.adviceList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-group);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.advice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-row);
+}
+
+.adviceCamera {
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-primary);
+}
+
+.adviceLine {
+  color: var(--color-text-secondary);
+}
