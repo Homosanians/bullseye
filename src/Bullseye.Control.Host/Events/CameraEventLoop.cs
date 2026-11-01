@@ -352,9 +352,11 @@ internal sealed class CameraEventLoop(
         bool restartSession = !_restartHandled;
         bool first = true;
         int pulls = 0;
+        int pullNumber = 0;
         try
         {
             // Some cameras send the state of every property when a subscription starts and some only when asked.
+            DateTimeOffset synchronizing = time.GetUtcNow();
             try
             {
                 await LimitedAsync(options.CallLimit, async token =>
@@ -366,6 +368,10 @@ internal sealed class CameraEventLoop(
             catch (Exception error) when (error is OnvifException || (error is OperationCanceledException && !stopping.IsCancellationRequested))
             {
                 // A camera that does not know the call, or is slow with it, is still pulled from.
+                if (error is OperationCanceledException)
+                {
+                    ControlLog.CameraEventsSynchronizeTimedOut(logger, camera.Id, Seconds(time.GetUtcNow() - synchronizing));
+                }
             }
 
             if (isBasic)
@@ -387,11 +393,21 @@ internal sealed class CameraEventLoop(
                         break;
                     }
 
-                    await LimitedAsync(options.CallLimit, async token =>
+                    try
                     {
-                        await point.RenewAsync(options.Termination, token).ConfigureAwait(false);
-                        return true;
-                    }, stopping).ConfigureAwait(false);
+                        await LimitedAsync(options.CallLimit, async token =>
+                        {
+                            await point.RenewAsync(options.Termination, token).ConfigureAwait(false);
+                            return true;
+                        }, stopping).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (!stopping.IsCancellationRequested)
+                    {
+                        // Which call ran out of time, and when, is what tells a camera's own timing from a fault.
+                        ControlLog.CameraEventsRenewTimedOut(logger, camera.Id, Seconds(now - subscribedAt), Seconds(now - renewedAt), Seconds(options.Termination), Seconds(time.GetUtcNow() - now));
+                        throw;
+                    }
+
                     renewedAt = now;
                 }
 
@@ -416,7 +432,18 @@ internal sealed class CameraEventLoop(
                 // holds an empty pull for its own time, whatever timeout it was asked for, is not a camera that failed. An empty reply is success.
                 // The times are such that a renewal made after the longest wait still lands before the subscription ends (RenewHeadroom).
                 TimeSpan answerLimit = (timeout > options.PullTimeout ? timeout : options.PullTimeout) + options.PullMargin;
-                PullMessagesResult result = await LimitedAsync(answerLimit, token => point.PullAsync(timeout, options.PullLimit, token), stopping).ConfigureAwait(false);
+                pullNumber++;
+                PullMessagesResult result;
+                try
+                {
+                    result = await LimitedAsync(answerLimit, token => point.PullAsync(timeout, options.PullLimit, token), stopping).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!stopping.IsCancellationRequested)
+                {
+                    ControlLog.CameraEventsPullTimedOut(logger, camera.Id, pullNumber, Seconds(asked - subscribedAt), Seconds(asked - renewedAt), Seconds(timeout), Seconds(time.GetUtcNow() - asked), Seconds(answerLimit));
+                    throw;
+                }
+
                 DateTimeOffset arrival = time.GetUtcNow();
                 if (pulls < PullsToLog && logger.IsEnabled(LogLevel.Debug))
                 {
