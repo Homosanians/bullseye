@@ -279,14 +279,17 @@ public sealed class AppliedConfigurationFile
     private sealed record CameraModel(string Id, string? UserName, string? Password, List<StreamModel> Streams, RetentionModel Retention, TalkModel? Talk = null);
 
     /// <summary>A camera's talk target as saved, login included: the file is sealed. One that does not read back is dropped, never the camera.</summary>
-    private sealed record TalkModel(CoreTalkMethod Method, string Address, string Codec, int SampleRate, string? ContentType, string? UserName, string? Password)
+    private sealed record TalkModel(CoreTalkMethod Method, string Address, string Codec, int SampleRate, string? ContentType, string? UserName, string? Password, double? VolumePercent = null)
     {
         public static TalkModel? Of(CoreTalk? talk) =>
-            talk is null ? null : new(talk.Method, talk.Address.OriginalString, talk.Codec, talk.SampleRate, talk.ContentType, talk.UserName, talk.Password);
+            talk is null ? null : new(talk.Method, talk.Address.OriginalString, talk.Codec, talk.SampleRate, talk.ContentType, talk.UserName, talk.Password, talk.VolumePercent);
 
         public CoreTalk? ToTalk() =>
             Enum.IsDefined(Method) && Uri.TryCreate(Address, UriKind.Absolute, out Uri? address) && CoreTalk.Codecs.Contains(Codec) && SampleRate > 0
                 ? new CoreTalk(Method, address, Codec, SampleRate, ContentType, UserName, Password)
+                {
+                    VolumePercent = VolumePercent is >= 1 and <= 100 ? VolumePercent.Value : 100,
+                }
                 : null;
     }
 

@@ -27,6 +27,9 @@ public sealed record SettingsLayer
     /// <summary><c>audio.auto_aac</c>: switch a stream whose audio is on to AAC when the camera offers it.</summary>
     public bool? AutoAac { get; init; }
 
+    /// <summary><c>audio.talk_volume</c>: how loud a talk reaches the camera's speaker, in percent of the captured voice.</summary>
+    public double? TalkVolume { get; init; }
+
     /// <summary>
     /// <c>recording.audio_retention_days</c> (D18): past this many days a segment's audio is removed in place. Three states at
     /// a layer, like <see cref="RetentionMaxDays"/>: left out (inherit), a value, or <see cref="OptionalValue.Unset{T}"/> (the
@@ -265,6 +268,9 @@ public sealed record EffectiveSettings
 
     public required bool AutoAac { get; init; }
 
+    /// <summary>How loud a talk reaches the camera's speaker, 1 to 100 percent of the captured voice.</summary>
+    public required double TalkVolume { get; init; }
+
     /// <summary>How long recorded audio is kept (D18); null is the video's retention.</summary>
     public int? AudioRetentionDays { get; init; }
 
@@ -463,6 +469,7 @@ public sealed record EffectiveSettings
         Streams = Streams,
         Audio = Audio,
         AutoAac = AutoAac,
+        TalkVolume = TalkVolume,
         AudioRetentionDays = OptionalValue.From(AudioRetentionDays),
         SegmentLength = SegmentLength,
         PreRoll = PreRoll,
@@ -560,6 +567,10 @@ public static class BuiltInDefaults
         Streams = RecordedStreams.Both,
         Audio = false,
         AutoAac = false,
+
+        // Half the captured level: the browser's gain brings speech near full scale, which a small camera speaker at its own full
+        // volume turns into loud mumbling.
+        TalkVolume = 50,
         SegmentLength = TimeSpan.FromSeconds(60),
         PreRoll = TimeSpan.FromSeconds(5),
         PostRoll = TimeSpan.FromSeconds(10),
