@@ -45,6 +45,20 @@ test('TimeChart draws one path per area and a dashed line for the right scale', 
   expect(chart).toHaveAttribute('tabindex', '0');
 });
 
+function stubBox() {
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    top: 0,
+    right: 100,
+    bottom: 100,
+    width: 100,
+    height: 100,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  });
+}
+
 test('hovering one chart moves the crosshair of every chart in the same ChartCrosshair', () => {
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
     left: 0,
@@ -67,12 +81,12 @@ test('hovering one chart moves the crosshair of every chart in the same ChartCro
 
   const plot = container.querySelector('.plot');
   if (!plot) throw new Error('no plot');
-  fireEvent.mouseMove(plot, { clientX: 50 });
+  fireEvent.pointerMove(plot, { clientX: 50, pointerType: 'mouse' });
 
   expect(container.querySelectorAll('.crosshair')).toHaveLength(2);
   expect(rows(container)).toEqual(['Recording20%', 'Detection6 MB/s']);
 
-  fireEvent.mouseLeave(plot);
+  fireEvent.pointerLeave(plot, { pointerType: 'mouse' });
   expect(container.querySelectorAll('.crosshair')).toHaveLength(0);
 });
 
@@ -104,4 +118,66 @@ test('arrow keys move the crosshair and the tooltip names each series with its v
 
   await user.keyboard('{Escape}');
   expect(container.querySelectorAll('.crosshair')).toHaveLength(0);
+});
+
+test('pointer events move and clear the crosshair, a finger keeps it until a tap outside', () => {
+  stubBox();
+  const { container } = render(
+    <div>
+      <ChartCrosshair>
+        <TimeChart label="CPU" startMs={START} stepMs={STEP} areas={[recording]} leftUnit="%" />
+      </ChartCrosshair>
+      <button type="button">Elsewhere</button>
+    </div>,
+  );
+  const plot = container.querySelector('.plot');
+  if (!plot) throw new Error('no plot');
+
+  fireEvent.pointerDown(plot, { clientX: 0, pointerType: 'touch' });
+  expect(rows(container)).toEqual(['Recording10%']);
+  fireEvent.pointerMove(plot, { clientX: 100, pointerType: 'touch' });
+  expect(rows(container)).toEqual(['RecordingNot measured yet']);
+  fireEvent.pointerLeave(plot, { pointerType: 'touch' });
+  expect(container.querySelectorAll('.crosshair')).toHaveLength(1);
+
+  fireEvent.pointerDown(plot, { clientX: 50, pointerType: 'touch' });
+  expect(container.querySelectorAll('.crosshair')).toHaveLength(1);
+  fireEvent.pointerDown(screen.getByRole('button', { name: 'Elsewhere' }));
+  expect(container.querySelectorAll('.crosshair')).toHaveLength(0);
+
+  fireEvent.pointerMove(plot, { clientX: 50, pointerType: 'mouse' });
+  fireEvent.pointerCancel(plot);
+  expect(container.querySelectorAll('.crosshair')).toHaveLength(0);
+});
+
+test('one measured moment draws a dot and shows a single time', () => {
+  const { container } = render(
+    <TimeChart
+      label="Disk"
+      startMs={START}
+      stepMs={STEP}
+      areas={[{ key: 'w', label: 'Write', color: 1, values: [-3] }]}
+      leftUnit="MB/s"
+    />,
+  );
+
+  expect(container.querySelectorAll('path.point')).toHaveLength(1);
+  expect(container.querySelector('path.point')?.getAttribute('d')).toBe('M1000,100 h0');
+  expect(container.querySelectorAll('.axisTime span')).toHaveLength(1);
+});
+
+test('the right scale has no labels while its line has no measured value', () => {
+  const { container } = render(
+    <TimeChart
+      label="CPU"
+      startMs={START}
+      stepMs={STEP}
+      areas={[detection]}
+      line={{ ...load, values: [null, null, null] }}
+      leftUnit="%"
+    />,
+  );
+
+  expect(container.querySelector('.axisRight')?.textContent).toBe('');
+  expect(container.querySelector('.axisLeft')?.textContent).toBe('10%5%0%');
 });

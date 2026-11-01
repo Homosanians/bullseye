@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { niceMax, smoothPath, smoothPathWithGaps } from './chartScale';
+import { niceMax, smoothPath, smoothPathWithGaps, tooltipLeft } from './chartScale';
 
 test('niceMax rounds up to 1, 2, 2.5 or 5 times a power of ten', () => {
   expect(niceMax(93)).toBe(100);
@@ -38,4 +38,12 @@ test('a null value splits the line', () => {
   expect(d).toContain('M3,30');
   expect(d).not.toContain('NaN');
   expect(d).not.toMatch(/null/);
+});
+
+test('the tooltip sits beside the crosshair and never outside its box', () => {
+  expect(tooltipLeft(10, 50, 200)).toBe(18);
+  expect(tooltipLeft(190, 50, 200)).toBe(132);
+  expect(tooltipLeft(100, 150, 160)).toBe(10);
+  expect(tooltipLeft(20, 150, 160)).toBe(0);
+  expect(tooltipLeft(100, 300, 200)).toBe(0);
 });

@@ -16,6 +16,7 @@
 }
 
 .chart {
+  position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-rows: var(--size-chart) auto;
@@ -44,10 +45,13 @@
   align-items: flex-start;
 }
 
-/* Half a label line above and below, so the labels' middles sit on the top and bottom lines. */
+/*
+ * Half a label line above and below, so the labels' middles sit on the top and bottom lines.
+ * A finger dragged sideways scrubs the crosshair; dragged up or down it scrolls the page.
+ */
 .plot {
-  position: relative;
   min-width: 0;
+  touch-action: pan-y;
   margin-block: calc(var(--line-height-sm) / 2);
 }
 
@@ -64,6 +68,11 @@
   justify-content: space-between;
   padding-top: var(--space-1);
   white-space: nowrap;
+}
+
+/* One moment measured: its time alone, under the point at the newest end. */
+.single {
+  justify-content: flex-end;
 }
 
 .grid {
@@ -110,20 +119,31 @@
   stroke-linejoin: round;
 }
 
+/* A lone measured point between gaps: a dot (a zero-length stroke with round caps). */
+.point {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
 .crosshair {
   stroke: var(--color-text-tertiary);
   stroke-width: 1;
 }
 
 /*
- * The crosshair's tooltip, styled as a popover (surface tokens). It sits beside the line inside
- * the plot and flips to the line's left past the middle, so it never leaves the chart's width.
+ * The crosshair's tooltip, styled as a popover (surface tokens). TimeChart measures it and sets
+ * its left (tooltipLeft): beside the line, inside the chart's box. It is never wider than the
+ * chart: a long name wraps, a value never does.
  */
 .tooltip {
   position: absolute;
-  top: 0;
+  top: calc(var(--line-height-sm) / 2);
+  left: 0;
   z-index: 1;
   box-sizing: border-box;
+  max-width: 100%;
   padding: var(--space-2) var(--space-3);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-card);
@@ -131,13 +151,7 @@
   box-shadow: var(--shadow-popover);
   color: var(--color-text-secondary);
   font-weight: var(--font-weight-regular);
-  white-space: nowrap;
   pointer-events: none;
-  transform: translateX(var(--space-2));
-}
-
-.flip {
-  transform: translateX(calc(-100% - var(--space-2)));
 }
 
 .tipTime {
@@ -153,10 +167,12 @@
 
 .name {
   flex: 1;
+  min-width: 0;
 }
 
 .value {
   color: var(--color-text-primary);
+  white-space: nowrap;
 }
 
 .dot {
@@ -171,7 +187,7 @@
   flex: none;
   width: var(--space-3);
   height: 0;
-  border-top: 2px dashed currentColor;
+  border-top: calc(2 * var(--border-width)) dashed currentColor;
 }
 
 .legend {

@@ -69,3 +69,17 @@ export function runsBetweenGaps(
 export function smoothPathWithGaps(points: readonly (readonly [number, number | null])[]): string {
   return runsBetweenGaps(points).map(smoothPath).join(' ');
 }
+
+/** The room between a crosshair and its tooltip: `--space-2`. */
+const TOOLTIP_GAP = 8;
+
+/**
+ * Where a tooltip `tipWidth` wide starts, beside a crosshair at `x` in a box `boxWidth` wide:
+ * right of the line when it fits, else left of it, else centred on the line and pushed inside
+ * the box. It never starts before the box; one wider than the box starts at its left edge.
+ */
+export function tooltipLeft(x: number, tipWidth: number, boxWidth: number): number {
+  if (x + TOOLTIP_GAP + tipWidth <= boxWidth) return x + TOOLTIP_GAP;
+  if (x - TOOLTIP_GAP - tipWidth >= 0) return x - TOOLTIP_GAP - tipWidth;
+  return Math.max(0, Math.min(boxWidth - tipWidth, x - tipWidth / 2));
+}
