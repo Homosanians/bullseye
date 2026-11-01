@@ -27,6 +27,7 @@ import { cameraHref } from './CamerasSection';
 import {
   DETECTION_LABELS,
   DETECTION_PATHS,
+  FaceRecognitionRow,
   DetectionRows,
   MODEL_LABEL,
   MODEL_PATH,
@@ -669,6 +670,7 @@ export function DetectionCard({ scope }: { scope: SettingsScope }) {
   return (
     <SettingGroup title="Detection">
       <DetectionRows scope={scope} layer="global" />
+      <FaceRecognitionRow scope={scope} layer="global" />
     </SettingGroup>
   );
 }

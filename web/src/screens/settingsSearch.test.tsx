@@ -708,6 +708,14 @@ describe('the index covers every row', () => {
     }
   }
 
+  test('face recognition is not offered while it does not work yet', async () => {
+    expect(CATALOG.some((entry) => entry.key === 'analysis.face_recognition')).toBe(false);
+    window.location.hash = '#/settings?q=face recognition';
+    renderSettings();
+    const found = await results();
+    expect(within(found).queryByRole('checkbox', { name: 'Face recognition' })).toBeNull();
+  });
+
   test('every setting a page edits has an entry, whether its row is drawn now or not', () => {
     const missing = Object.values(SECTION_PATHS)
       .flat()

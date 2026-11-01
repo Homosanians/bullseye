@@ -28,6 +28,9 @@ import {
 import {
   DETECTION_LABELS,
   DETECTOR_LABEL_CHOICES,
+  FACE_INFO,
+  FACE_LABEL,
+  FACE_PATH,
   LABELS_INFO as DETECTOR_LABELS_INFO,
   MODEL_LABEL,
   MODEL_PATH,
@@ -35,6 +38,7 @@ import {
   MOTION_SOURCE_INFO,
   RATE_INFO,
 } from '../DetectionSettings';
+import { FACE_RECOGNITION_AVAILABLE } from '../features';
 import type { SettingsScope } from '../useSettingsScope';
 import { words } from './match';
 import type { IndexedRow } from './rank';
@@ -272,13 +276,6 @@ export const CATALOG: readonly CatalogEntry[] = [
     help: 'A preset suggests starting values for privacy settings where you live. Presets are not checked by a lawyer yet; going beyond one asks you first.',
     options: ['No preset'],
     keywords: ['country', 'region', 'law', 'legal', 'gdpr', 'privacy', 'compliance'],
-  },
-  {
-    key: 'analysis.face_recognition',
-    card: 'general.privacy',
-    label: 'Face recognition',
-    help: 'Off unless switched on. Each camera can switch it on or off for itself. Analysis arrives in a later version; the choice is kept until then.',
-    keywords: ['faces', 'people', 'identify', 'recognise', 'biometric', 'labs', 'ai'],
   },
   {
     key: 'analysis.unknown_face_days',
@@ -857,6 +854,18 @@ export const CATALOG: readonly CatalogEntry[] = [
     label: DETECTION_LABELS['detection.ptz_away_alerts'],
     keywords: ['ptz', 'away from home', 'patrol', 'zones paused'],
   },
+  // Offered only once face recognition works; hidden, a search does not find it.
+  ...(FACE_RECOGNITION_AVAILABLE
+    ? [
+        {
+          key: FACE_PATH,
+          card: 'intelligence.detection' as const,
+          label: FACE_LABEL,
+          help: FACE_INFO,
+          keywords: ['faces', 'people', 'identify', 'recognise', 'biometric', 'labs', 'ai'],
+        },
+      ]
+    : []),
   // ---------- Time ----------
   {
     key: 'time.zone',

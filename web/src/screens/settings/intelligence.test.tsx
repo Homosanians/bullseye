@@ -507,6 +507,14 @@ test('the global detection card writes the global layer', async () => {
   });
 });
 
+test('the detection card has no face switch while face recognition does not work yet', async () => {
+  renderPage();
+  const card = await screen.findByRole('region', { name: 'Detection' });
+  await within(card).findByRole('checkbox', { name: 'Animal' });
+  expect(within(card).queryByRole('checkbox', { name: 'Face recognition' })).toBeNull();
+  expect(screen.queryByText('Face recognition')).toBeNull();
+});
+
 test('a non admin does not see the menu entry', async () => {
   renderPage(undefined, {
     id: 'ben',

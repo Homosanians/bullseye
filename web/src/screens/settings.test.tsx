@@ -949,7 +949,7 @@ test('a refused choice is marked, and its checked radio takes the focus', async 
   expect(within(group).getByRole('radio', { name: 'Equal' })).toHaveFocus();
 });
 
-test('a refused select and a refused checkbox are marked and the first takes the focus', async () => {
+test('a refused select and a refused switch are marked and the first takes the focus', async () => {
   const user = userEvent.setup();
   window.location.hash = '#/settings/general';
   renderSettings((method, path) =>
@@ -959,23 +959,24 @@ test('a refused select and a refused checkbox are marked and the first takes the
           title: 'x',
           errors: [
             { path: 'privacy.jurisdiction', message: 'No such preset.', cameraId: null },
-            { path: 'analysis.face_recognition', message: 'Not in this release.', cameraId: null },
+            { path: 'liveview.seamless_tiles', message: 'Not in this release.', cameraId: null },
           ],
         })
       : undefined,
   );
   const form = await general();
-  const face = within(form).getByRole('checkbox', { name: 'Face recognition' });
-  await user.click(face);
+  const tiles = within(form).getByRole('switch', { name: 'Seamless tiles' });
+  await user.click(tiles);
   await save(user);
 
   await within(form).findByText('Not in this release.');
   const select = within(form).getByRole('combobox', { name: 'Jurisdiction preset' });
   expect(select).toHaveAttribute('aria-invalid', 'true');
   expect(select).toHaveAccessibleDescription(expect.stringContaining('No such preset.'));
-  expect(select).toHaveFocus();
-  expect(face).toHaveAttribute('aria-invalid', 'true');
-  expect(face).toHaveAccessibleDescription(expect.stringContaining('Not in this release.'));
+  expect(tiles).toHaveAttribute('aria-invalid', 'true');
+  expect(tiles).toHaveAccessibleDescription(expect.stringContaining('Not in this release.'));
+  // Live view comes before the privacy rows, so the switch is the first.
+  expect(tiles).toHaveFocus();
 });
 
 test('a refused setting in a closed Advanced section opens it', async () => {
@@ -1143,7 +1144,7 @@ test('the recording mode is saved as chosen', async () => {
 
 // ---------- General ----------
 
-test('General follows the long list: the theme is kept in this browser, Advanced holds the Labs settings', async () => {
+test('General follows the long list: the theme is kept in this browser, Advanced holds the privacy Labs setting', async () => {
   const user = userEvent.setup();
   window.location.hash = '#/settings/general';
   renderSettings();
@@ -1154,11 +1155,26 @@ test('General follows the long list: the theme is kept in this browser, Advanced
 
   const form = await general();
   expect(within(form).getByRole('heading', { name: 'Advanced' })).toBeInTheDocument();
-  expect(within(form).getAllByText('Labs')).toHaveLength(2);
+  expect(within(form).getAllByText('Labs')).toHaveLength(1);
   expect(within(form).getByRole('combobox', { name: 'Jurisdiction preset' })).toHaveValue('none');
-  // The row's label names the bare checkbox, and its (i) sits by the label.
-  expect(within(form).getByRole('checkbox', { name: 'Face recognition' })).not.toBeChecked();
-  expect(within(form).getByRole('button', { name: 'More about Face recognition' })).toBeVisible();
+  expect(
+    within(form).getByRole('radiogroup', { name: 'Faces of unknown people' }),
+  ).toBeInTheDocument();
+  // Face recognition lives with detection, and is hidden until it works.
+  expect(within(form).queryByRole('checkbox', { name: 'Face recognition' })).toBeNull();
+});
+
+test('a stored face recognition value is kept: saving General does not send it', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/general';
+  const { calls } = renderSettings();
+  const form = await general();
+  await user.click(within(form).getByRole('switch', { name: 'Seamless tiles' }));
+  await save(user);
+  await waitFor(() => {
+    expect(patches(calls)).toHaveLength(1);
+  });
+  expect(patches(calls)[0]).not.toContain('analysis.face_recognition');
 });
 
 test('faces of unknown people go back to the stored number of days', async () => {

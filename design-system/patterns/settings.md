@@ -38,6 +38,8 @@ Rules for the settings screens (fix round 1, after the design review):
 - **Not yet available** choices are shown disabled with an (i) saying when they come (Recording mode "Events only", decision D24).
 - A choice that reveals rows (Recording mode → hold window; the high/low quality switch → high-quality days; Event footage "Its own number of days" → event days; Space limit "Fixed size" → size in GB) renders the dependent rows right under it.
 - Only settings the server lists for the scope get a row.
+- **Analysis settings live with detection** (of face recognition under Advanced). Detection, and later faces, plates and the rest of the analysis, have their global value in Settings › Intelligence (the Detection card) and a camera's own value in the camera panel's Detection group, never under General or a panel's Advanced. Their privacy side (the jurisdiction preset, how long unknown faces are kept) stays in General's privacy card.
+- **A setting with no working feature behind it is not shown**: no row and no settings search entry until the feature works, while the server keeps the setting and its stored value. One switch per feature in `web/src/screens/settings/features.ts` (`FACE_RECOGNITION_AVAILABLE`) turns its rows and its search entry on together. This differs from a not yet available choice of a working setting, which is shown disabled (above).
 - Destructive text-link actions confirm in a dialog.
 - Coloured words only where the colour carries meaning; always the word as well.
 
