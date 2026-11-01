@@ -49,6 +49,18 @@ function renderPage() {
   return { writes };
 }
 
+/** The Gate camera panel's Settings tab, and its Detection group. */
+async function cameraDetection(user: ReturnType<typeof userEvent.setup>) {
+  window.location.hash = '#/settings/cameras/gate';
+  const panel = await screen
+    .findByRole('dialog', { name: 'Gate' })
+    .catch(() => screen.findByRole('complementary', { name: 'Gate' }));
+  await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
+  const group = await within(panel).findByRole('region', { name: 'Detection' });
+  await within(group).findByRole('radiogroup', { name: 'Woken by' });
+  return { panel, group };
+}
+
 beforeEach(() => {
   window.location.hash = '#/settings/intelligence';
 });
@@ -91,4 +103,21 @@ test('the search finds face recognition in the Detection card', async () => {
   expect(
     await within(found).findByRole('checkbox', { name: 'Face recognition' }),
   ).toBeInTheDocument();
+});
+
+test("a camera's face switch is in its Detection group, not under Advanced, and writes the camera layer", async () => {
+  const user = userEvent.setup();
+  const { writes } = renderPage();
+  const { panel, group } = await cameraDetection(user);
+  const face = within(group).getByRole('checkbox', { name: 'Recognize faces on this camera' });
+  expect(
+    within(panel).getAllByRole('checkbox', { name: 'Recognize faces on this camera' }),
+  ).toEqual([face]);
+  await user.click(face);
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(writes.find((write) => write.startsWith('PATCH devices/gate/settings'))).toContain(
+      '"analysis.face_recognition":true',
+    );
+  });
 });

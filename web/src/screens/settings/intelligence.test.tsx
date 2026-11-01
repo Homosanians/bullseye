@@ -74,6 +74,18 @@ async function rowOf(name: string) {
 const lastWrite = (writes: string[], target: string) =>
   [...writes].reverse().find((write) => write.startsWith(target));
 
+/** The Gate camera panel's Settings tab, and its Detection group. */
+async function cameraDetection(user: ReturnType<typeof userEvent.setup>) {
+  window.location.hash = '#/settings/cameras/gate';
+  const panel = await screen
+    .findByRole('dialog', { name: 'Gate' })
+    .catch(() => screen.findByRole('complementary', { name: 'Gate' }));
+  await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
+  const group = await within(panel).findByRole('region', { name: 'Detection' });
+  await within(group).findByRole('radiogroup', { name: 'Woken by' });
+  return { panel, group };
+}
+
 beforeEach(() => {
   window.location.hash = '#/settings/intelligence';
 });
@@ -513,6 +525,16 @@ test('the detection card has no face switch while face recognition does not work
   await within(card).findByRole('checkbox', { name: 'Animal' });
   expect(within(card).queryByRole('checkbox', { name: 'Face recognition' })).toBeNull();
   expect(screen.queryByText('Face recognition')).toBeNull();
+});
+
+test('a camera panel has no face switch while face recognition does not work yet', async () => {
+  const user = userEvent.setup();
+  renderPage();
+  const { panel } = await cameraDetection(user);
+  expect(
+    within(panel).queryByRole('checkbox', { name: /Recognize faces|Face recognition/ }),
+  ).toBeNull();
+  expect(within(panel).queryByText('Face recognition')).toBeNull();
 });
 
 test('a non admin does not see the menu entry', async () => {
