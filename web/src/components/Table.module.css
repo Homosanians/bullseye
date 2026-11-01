@@ -189,6 +189,11 @@
   text-overflow: ellipsis;
 }
 
+/* The first cell of a table whose rows open lets its chevron's 44 px target and focus ring show past the dense row. */
+.table td.expandTd {
+  overflow: visible;
+}
+
 /* The glyph is 16 px; the button is 44 px for a finger and does not make the dense row taller. */
 .chevron {
   display: inline-flex;
@@ -204,7 +209,14 @@
   background: none;
   color: var(--color-text-tertiary);
   cursor: pointer;
+  position: relative;
+  z-index: 1;
   transition: transform var(--motion-fast);
+}
+
+.chevron:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
 }
 
 .chevron:hover {
@@ -237,4 +249,9 @@
 .detailsBox {
   max-width: 100%;
   overflow-x: auto;
+}
+
+/* The last row's chevron target reaches below the dense row: room for it, so the box has no scrollbar of its own. */
+.scrollExpandable {
+  padding-bottom: calc((var(--size-rail-item) - var(--size-row)) / 2);
 }

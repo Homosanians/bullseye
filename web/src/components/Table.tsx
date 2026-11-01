@@ -72,6 +72,8 @@ export interface TableProps<Row> {
     openKey: string | null;
     onToggle: (key: string) => void;
     render: (row: Row) => ReactNode;
+    /** Names the row in the chevron's name ("Show details for …"). Default: the first column's text if it is a string, else the row key. */
+    label?: (row: Row) => string;
   };
   sort?: SortState | null;
   /** Called with the column key when a sortable header is activated. */
@@ -122,6 +124,8 @@ interface BodyRowProps<Row> {
   expandable?: boolean;
   open?: boolean;
   detailsId?: string;
+  /** What the chevron's name calls the row. */
+  chevronLabel?: string;
   details?: ReactNode;
   /** Stable for the table's life, like `onSelect`. */
   onToggle?: (key: string) => void;
@@ -137,6 +141,7 @@ function BodyRowView<Row>({
   expandable = false,
   open = false,
   detailsId,
+  chevronLabel,
   details,
   onToggle,
 }: BodyRowProps<Row>) {
@@ -187,6 +192,7 @@ function BodyRowView<Row>({
             className={cx(
               column.kind === 'dot' && styles.dotCell,
               column.kind === 'type' && styles.typeCell,
+              expandable && index === 0 && styles.expandTd,
             )}
           >
             {expandable && index === 0 ? (
@@ -195,8 +201,8 @@ function BodyRowView<Row>({
                   type="button"
                   className={cx(styles.chevron, open && styles.chevronOpen)}
                   aria-expanded={open}
-                  aria-controls={detailsId}
-                  aria-label={`Show details for ${rowId}`}
+                  aria-controls={open ? detailsId : undefined}
+                  aria-label={`Show details for ${chevronLabel ?? rowId}`}
                   onClick={() => {
                     onToggle?.(rowId);
                   }}
@@ -253,6 +259,9 @@ function useUnstableColumnsWarning(label: string, columns: readonly { key: strin
 /** The least width, in px, of a column that has no width of its own (the table is fixed-layout). */
 const AUTO_COLUMN_MIN = 96;
 
+/** The chevron's 44 px button and the gap after it, added to the first column of a table whose rows open. */
+const CHEVRON_SPACE = 48;
+
 export function Table<Row>({
   label,
   columns,
@@ -284,10 +293,9 @@ export function Table<Row>({
   const detailsPrefix = useId();
   useUnstableColumnsWarning(label, columns);
   // The table never squeezes a column to nothing: below this width it scrolls inside its box.
-  const minWidth = columns.reduce(
-    (sum, column) => sum + (column.width ?? column.minWidth ?? AUTO_COLUMN_MIN),
-    0,
-  );
+  const minWidth =
+    columns.reduce((sum, column) => sum + (column.width ?? column.minWidth ?? AUTO_COLUMN_MIN), 0) +
+    (expansion ? CHEVRON_SPACE : 0);
 
   const sortButton = (
     key: string,
@@ -307,15 +315,22 @@ export function Table<Row>({
   );
 
   return (
-    <div className={styles.scroll}>
+    <div className={cx(styles.scroll, expansion && styles.scrollExpandable)}>
       <table
         aria-label={label}
         className={cx(styles.table, className)}
         style={{ '--table-min': `${String(minWidth)}px` } as CSSProperties}
       >
         <colgroup>
-          {columns.map((column) => (
-            <col key={column.key} style={column.width ? { width: column.width } : undefined} />
+          {columns.map((column, index) => (
+            <col
+              key={column.key}
+              style={
+                column.width
+                  ? { width: column.width + (expansion && index === 0 ? CHEVRON_SPACE : 0) }
+                  : undefined
+              }
+            />
           ))}
         </colgroup>
         <thead>
@@ -359,6 +374,10 @@ export function Table<Row>({
         <tbody>
           {rows.map((row) => {
             const key = rowKey(row);
+            const first = expansion && !expansion.label ? columns[0]?.render(row) : undefined;
+            const chevronLabel = expansion
+              ? (expansion.label?.(row) ?? (typeof first === 'string' ? first : key))
+              : undefined;
             return (
               <BodyRow
                 key={key}
@@ -374,6 +393,7 @@ export function Table<Row>({
                   expansion ? `${detailsPrefix}-details-${encodeURIComponent(key)}` : undefined
                 }
                 details={expansion?.openKey === key ? expansion.render(row) : undefined}
+                chevronLabel={chevronLabel}
                 onToggle={toggle}
               />
             );
