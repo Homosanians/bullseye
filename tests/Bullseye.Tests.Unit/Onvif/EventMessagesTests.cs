@@ -24,6 +24,18 @@ public class EventMessagesTests
 
     private const string MotionSource = "<tt:SimpleItem Name=\"VideoSourceConfigurationToken\" Value=\"source\"/>";
 
+    [Theory]
+    [InlineData(9.9876543, "PT9S")]
+    [InlineData(20, "PT20S")]
+    [InlineData(1.5, "PT1S")]
+    public void A_pull_asks_its_hold_in_whole_seconds_rounded_down(double seconds, string expected)
+    {
+        // A camera (Hikvision) that reads PT9.9876543S as no hold it knows never answers an empty pull.
+        XElement body = XElement.Parse(EventMessages.PullMessages(TimeSpan.FromSeconds(seconds), 50));
+
+        Assert.Equal(expected, body.Elements().Single(element => element.Name.LocalName == "Timeout").Value);
+    }
+
     [Fact]
     public void The_create_body_asks_for_a_pull_point_that_lasts_the_given_time()
     {

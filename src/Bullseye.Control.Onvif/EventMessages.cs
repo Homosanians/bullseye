@@ -276,5 +276,7 @@ public static class EventMessages
             .Take(MaxItems),
     ];
 
-    private static string Duration(TimeSpan span) => XmlConvert.ToString(span < TimeSpan.Zero ? TimeSpan.Zero : span);
+    // Whole seconds, rounded down: a camera (Hikvision) that is asked to hold a pull for PT9.9876543S never answers it.
+    private static string Duration(TimeSpan span) =>
+        XmlConvert.ToString(span < TimeSpan.Zero ? TimeSpan.Zero : TimeSpan.FromSeconds(Math.Floor(span.TotalSeconds)));
 }
