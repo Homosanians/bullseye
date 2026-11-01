@@ -236,6 +236,26 @@ public class AnalysisRuntimeTests
     }
 
     [Fact]
+    public async Task A_camera_whose_decoding_takes_a_large_share_is_advised_in_its_status_to_lower_its_sub_stream()
+    {
+        var time = new ManualTimeProvider(RuntimeRig.Start);
+        RuntimeRig rig = null!;
+        rig = new RuntimeRig(time, decoders: camera => camera == "gate" ? new SlowDecoder(new RuntimeRig.SceneDecoder(camera, rig), time) : null);
+        await using (rig)
+        {
+            await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera("gate"), RuntimeRig.Camera("yard")));
+
+            // Both send 25 fps; gate takes 2 s of the box's time per frame, yard none that the clock sees.
+            rig.PumpUnits("gate", 0, 2, fps: 25);
+            rig.PumpUnits("yard", 0, 1, fps: 25);
+
+            AiStatusReply status = rig.Runtime.GetStatus();
+            Assert.True(status.Cameras.Single(c => c.CameraId == "gate").LowerSubFpsAdvised);
+            Assert.False(status.Cameras.Single(c => c.CameraId == "yard").LowerSubFpsAdvised);
+        }
+    }
+
+    [Fact]
     public async Task With_no_registry_entry_known_a_wide_stream_is_decoded_at_the_capped_width()
     {
         await using var rig = new RuntimeRig(factory: new FakeDetectorFactory { DefaultModel = null });
@@ -445,5 +465,25 @@ public class AnalysisRuntimeTests
         public void Dispose()
         {
         }
+    }
+
+    /// <summary>A decoder that moves the clock on by 2 s for each unit, as a camera far too costly to decode does.</summary>
+    private sealed class SlowDecoder(IDecoder inner, ManualTimeProvider time) : IDecoder
+    {
+        public string Path => inner.Path;
+
+        public long Failures => inner.Failures;
+
+        public void Open(StreamFormat format, int analysisWidth) => inner.Open(format, analysisWidth);
+
+        public DecodedFrame? Decode(in EncodedUnit unit)
+        {
+            time.Advance(TimeSpan.FromSeconds(2));
+            return inner.Decode(unit);
+        }
+
+        public void Flush() => inner.Flush();
+
+        public void Dispose() => inner.Dispose();
     }
 }

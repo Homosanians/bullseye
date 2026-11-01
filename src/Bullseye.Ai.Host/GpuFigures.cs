@@ -43,9 +43,10 @@ public sealed class GpuFigures
     /// </summary>
     public GpuReading Read()
     {
-        DrmUsage? usage = Parse(_read() ?? []);
+        // The read and its time together, so two status reads at once never pair one's figures with the other's time.
         lock (_gate)
         {
+            DrmUsage? usage = Parse(_read() ?? []);
             long now = _time.GetTimestamp();
             double busy = Unavailable;
             if (usage is not null && _lastEngines is not null)
@@ -62,7 +63,7 @@ public sealed class GpuFigures
                         }
                     }
 
-                    busy = most < 0 ? Unavailable : Math.Clamp(most, 0, 1);
+                    busy = most < 0 || !double.IsFinite(most) ? Unavailable : Math.Clamp(most, 0, 1);
                 }
             }
 
@@ -143,12 +144,12 @@ public sealed class GpuFigures
         return fields;
     }
 
-    // "25662044495 ns", "2048 KiB", "2": the number and its unit, if any.
+    // "25662044495 ns", "2048 KiB", "2": the number and its unit, if any. "NaN" or "Infinity" is no number.
     private static bool Number(string value, out double number, out string unit)
     {
         int space = value.IndexOf(' ', StringComparison.Ordinal);
         unit = space < 0 ? string.Empty : value[(space + 1)..].Trim();
-        return double.TryParse(space < 0 ? value : value[..space], NumberStyles.Float, CultureInfo.InvariantCulture, out number);
+        return double.TryParse(space < 0 ? value : value[..space], NumberStyles.Float, CultureInfo.InvariantCulture, out number) && double.IsFinite(number);
     }
 
     // The fdinfo of each descriptor open on a DRM render node (/dev/dri/renderD*). A descriptor closed between the listing and

@@ -4,6 +4,7 @@ using Bullseye.Ai.Domain.Decode;
 using Bullseye.Ai.Domain.Detection;
 using Bullseye.Ai.Domain.Feed;
 using Bullseye.Ai.Domain.Pipeline;
+using Bullseye.Ai.Domain.Tracking;
 using Bullseye.Contracts.Ai;
 using Google.Protobuf;
 using Microsoft.Extensions.Logging;
@@ -52,6 +53,9 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     // The camera's thread: the latest camera trigger, its end and when it came.
     private DateTimeOffset _triggerUntil = DateTimeOffset.MinValue;
     private DateTimeOffset _triggerAt;
+
+    // The camera's thread: the last unit decoded for a PTZ move.
+    private DateTimeOffset _wokenUntil = DateTimeOffset.MinValue;
 
     /// <param name="decoder">The camera's decoder; the runner owns it.</param>
     /// <param name="encoder">The camera's JPEG encoder, owned by the runner; null when FFmpeg is not available (no best-frame picture).</param>
@@ -257,7 +261,8 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
     // The camera's thread, before each unit: whether to decode it, and from when a decoder out of step seeks back. With the
     // camera's own motion as its gate (motion_source camera), a unit is decoded only while something needs frames: a trigger not
-    // yet expired, a live track (the 1 fps floor) or a PTZ move. With server motion (server or both) every unit is.
+    // yet expired, a PTZ move, or a live track (the 1 fps floor) until the tracker's remove-after time past the last of those.
+    // With server motion (server or both) every unit is.
     private DateTimeOffset? DecodeFrom(EncodedUnit unit)
     {
         if (_stopped)
@@ -266,14 +271,33 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         }
 
         Drain();
-        if (_pipeline.Settings.MotionSource != MotionSource.Camera || _pipeline.LiveTracks > 0 || _pipeline.Ptz is { IsPtz: true, Moving: true })
+        if (_pipeline.Settings.MotionSource != MotionSource.Camera)
         {
+            return unit.At;
+        }
+
+        if (_pipeline.Ptz is { IsPtz: true, Moving: true })
+        {
+            _wokenUntil = unit.At > _wokenUntil ? unit.At : _wokenUntil;
             return unit.At;
         }
 
         if (unit.At < _triggerUntil)
         {
             return _triggerAt;
+        }
+
+        if (_pipeline.LiveTracks > 0)
+        {
+            // The 1 fps floor, but only for as long as the tracker would take to see a track go: an object that stays in view is
+            // matched on every frame and its track would never end, so the camera would never pause. After that the tracks end.
+            DateTimeOffset woken = _triggerUntil > _wokenUntil ? _triggerUntil : _wokenUntil;
+            if (unit.At - woken < ByteTracker.DefaultRemoveAfter)
+            {
+                return unit.At;
+            }
+
+            _pipeline.EndAll();
         }
 
         lock (_gate)

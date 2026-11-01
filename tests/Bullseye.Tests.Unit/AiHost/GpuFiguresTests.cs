@@ -85,6 +85,20 @@ public class GpuFiguresTests
     }
 
     [Fact]
+    public void A_figure_that_is_not_a_finite_number_reports_unavailable()
+    {
+        var time = new ManualTimeProvider(Start);
+        string broken = RenderNode(3, 0, 0, memory: "drm-memory-system0:\tNaN KiB").Replace("drm-engine-render:\t0 ns", "drm-engine-render:\tNaN ns", StringComparison.Ordinal)
+            .Replace("drm-engine-video:\t0 ns", "drm-engine-video:\tInfinity ns", StringComparison.Ordinal).Replace("drm-engine-copy:\t0 ns", "drm-engine-copy:\tNaN ns", StringComparison.Ordinal);
+        var gpu = new GpuFigures(() => [broken], time);
+
+        gpu.Read();
+        time.Advance(TimeSpan.FromSeconds(1));
+
+        Assert.Equal(new GpuReading(GpuFigures.Unavailable, -1), gpu.Read());
+    }
+
+    [Fact]
     public void A_newer_kernel_s_resident_memory_is_read_where_the_older_key_is_not_printed()
     {
         var time = new ManualTimeProvider(Start);

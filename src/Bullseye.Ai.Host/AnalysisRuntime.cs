@@ -560,15 +560,15 @@ public sealed class AnalysisRuntime : IDisposable
         return CapacityEstimate.Cameras(Environment.ProcessorCount, decoding.Average(s => s.DecodeMsPerFrame), decoding.Average(s => s.DecodedFps), inferencesPerSecond, rate);
     }
 
-    // Q5, D11: the advice to lower a camera's sub stream, said once each time a camera comes to need it. The status has no field
-    // for it; the control side can work it out from the same figures.
+    // Q5, D11: the advice to lower a camera's sub stream, in the camera's status and logged once each time a camera comes to need it.
     private void Advise(List<CameraAnalysisStatus> running)
     {
         lock (_gate)
         {
             foreach (CameraAnalysisStatus status in running)
             {
-                if (!DecodeAdvice.SuggestLowerSubFps(status.DecodeMsPerFrame, status.DecodedFps, Environment.ProcessorCount, running.Count))
+                status.LowerSubFpsAdvised = DecodeAdvice.SuggestLowerSubFps(status.DecodeMsPerFrame, status.DecodedFps, Environment.ProcessorCount, running.Count);
+                if (!status.LowerSubFpsAdvised)
                 {
                     _advised.Remove(status.CameraId);
                 }

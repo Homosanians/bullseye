@@ -107,4 +107,5 @@ message CameraAnalysisStatus {
   string feed = 7;
   bool motion = 8;
   bool ptz_away = 9;
+  bool lower_sub_fps_advised = 10;   // the camera's decoding takes a large share of the box: lower its sub stream to 5-10 fps
 }

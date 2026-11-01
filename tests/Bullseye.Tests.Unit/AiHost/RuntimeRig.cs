@@ -129,20 +129,20 @@ internal sealed class RuntimeRig : IAsyncDisposable
     }
 
     /// <summary>
-    /// Writes the camera's units at 10 a second from <paramref name="from"/> to <paramref name="to"/> seconds, a keyframe every
+    /// Writes the camera's units at <paramref name="fps"/> a second from <paramref name="from"/> to <paramref name="to"/> seconds, a keyframe every
     /// <paramref name="keyframeEvery"/> units, each once the camera has read the previous one, decoded or not. With
     /// <paramref name="waitForWorker"/> it also waits for the worker to take any frame due.
     /// </summary>
-    public void PumpUnits(string camera, double from, double to, int keyframeEvery = 10, bool waitForWorker = true)
+    public void PumpUnits(string camera, double from, double to, int keyframeEvery = 10, bool waitForWorker = true, int fps = 10)
     {
         MemoryFeed feed = Opened(camera);
         CameraRunner runner = Runtime.Runner(camera) ?? throw new InvalidOperationException(camera + " has no runner.");
         long read = runner.UnitsRead;
-        int units = (int)Math.Round((to - from) * 10);
+        int units = (int)Math.Round((to - from) * fps);
         for (int i = 0; i < units; i++)
         {
             ulong sequence = ++_sequence[camera];
-            Write(camera, feed, new EncodedUnit(sequence, Start.AddSeconds(from + (i / 10.0)), (sequence - 1) % (ulong)keyframeEvery == 0, false, new byte[] { 1 }));
+            Write(camera, feed, new EncodedUnit(sequence, Start.AddSeconds(from + (i / (double)fps)), (sequence - 1) % (ulong)keyframeEvery == 0, false, new byte[] { 1 }));
             long expected = read + i + 1;
             Until(() => runner.UnitsRead >= expected, $"{camera} to read unit {sequence}");
             if (waitForWorker)
