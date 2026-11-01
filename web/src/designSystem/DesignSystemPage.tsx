@@ -812,12 +812,15 @@ function Organisms() {
 
 function SettingsTablePattern() {
   const [own, setOwn] = useState<Readonly<Record<string, boolean>>>({ Gantry: true });
+  // What is saved; `own` is the table's draft until the page's Save bar writes it.
+  const saved: Readonly<Record<string, boolean>> = { Gantry: true };
+  const staged = CAMERAS.filter((row) => own[row.name] !== saved[row.name]).length;
   const inherited = false;
   return (
     <Block
       id="settings-table"
       title="Settings in a table"
-      rule="A dense table may hold one setting per cell (the Intelligence page's cameras): the accent mark for a camera's own value, the control, and the reset to the global value after it, as a settings row has them. A cell writes at once. A column's explanation is an (i) after its header."
+      rule="A dense table may hold one setting per cell (the Intelligence page's cameras): the accent mark for a camera's own value, the control, and the reset to the global value after it, as a settings row has them. A cell never saves on its own: its change, and its reset, join the screen's Save bar like every other setting. A column's explanation is an (i) after its header."
     >
       <div className={styles.panel}>
         <Table
@@ -872,6 +875,11 @@ function SettingsTablePattern() {
           rows={CAMERAS}
           rowKey={(row) => row.name}
         />
+        <span className={styles.caption}>
+          {staged === 0
+            ? 'Nothing unsaved.'
+            : `${String(staged)} unsaved ${staged === 1 ? 'change' : 'changes'}: the page's Save bar writes them.`}
+        </span>
       </div>
     </Block>
   );

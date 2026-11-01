@@ -44,12 +44,12 @@ import {
   OnOffSetting,
   parseNumber,
   SettingCell,
-  useSaveAtOnce,
 } from './fields';
 import styles from './intelligence.module.css';
 import settingStyles from './settings.module.css';
-import { SectionForm } from './SectionForm';
-import { useSettingsScope, type SettingsScope } from './useSettingsScope';
+import { SaveBar, SectionForm } from './SectionForm';
+import { SECTION_PATHS, SETTING_PLACES } from './sections';
+import { ownsPath, useSettingsScope, type SettingsScope } from './useSettingsScope';
 
 /** How often the page reads the AI host's status while it is shown. */
 export const INTELLIGENCE_POLL_MS = 5000;
@@ -90,7 +90,7 @@ export function suggestsCameraMotion(camera: CameraStatus, source: string): bool
   return share !== null && share > SHED_ADVICE_SHARE && source !== 'camera';
 }
 
-// ---------- Each camera's own layer, written at once ----------
+// ---------- Each camera's own layer, saved with the page's Save bar ----------
 
 const CameraScopes = createContext<ReadonlyMap<string, SettingsScope>>(new Map());
 
@@ -118,7 +118,6 @@ function CameraScope({
       return value === undefined ? settingDefault(path) : value.value;
     },
   });
-  useSaveAtOnce(scope);
   const value = useMemo(() => new Map(parent).set(camera, scope), [parent, camera, scope]);
   return <CameraScopes value={value}>{children}</CameraScopes>;
 }
@@ -803,12 +802,57 @@ function useIntelligence() {
  * Detection card and the model write the global layer (with the save bar); each camera's switch,
  * rate cap and motion source in the table write that camera's own layer at once.
  */
-export function IntelligenceSection({
+/**
+ * The page's one Save bar: the global layer (the model, the Detection card) and every camera's own
+ * layer of the table, counted, saved and discarded together (a setting in a
+ * table joins the screen's Save bar). It tells the page how many camera changes it holds, for the
+ * warning on leaving.
+ */
+function PageSaveBar({
   scope,
   names,
+  onDirty,
 }: {
   scope: SettingsScope;
   names: ReadonlyMap<string, string>;
+  onDirty?: (count: number) => void;
+}) {
+  const cameras = [...useContext(CameraScopes).values()];
+  const count = cameras.reduce((sum, camera) => sum + camera.changed().length, 0);
+  const report = useRef(onDirty);
+  useEffect(() => {
+    report.current = onDirty;
+  });
+  useEffect(() => {
+    report.current?.(count);
+  }, [count]);
+  useEffect(
+    () => () => {
+      report.current?.(0);
+    },
+    [],
+  );
+  if (scope.settings === null) return null;
+  return (
+    <SaveBar
+      scope={scope}
+      names={names}
+      places={SETTING_PLACES}
+      isHere={(path) => ownsPath(SECTION_PATHS.intelligence ?? [], path)}
+      alsoSaves={cameras}
+    />
+  );
+}
+
+export function IntelligenceSection({
+  scope,
+  names,
+  onDirty,
+}: {
+  scope: SettingsScope;
+  names: ReadonlyMap<string, string>;
+  /** How many changes the camera table holds: the settings area asks before they are lost. */
+  onDirty?: (count: number) => void;
 }) {
   const { status, failed, refresh } = useIntelligence();
   const phone = useMediaQuery(PHONE_QUERY);
@@ -871,8 +915,9 @@ export function IntelligenceSection({
             </ul>
           </SettingGroup>
         )}
+        <DatasetCard status={status} onCleared={refresh} />
+        <PageSaveBar scope={scope} names={names} onDirty={onDirty} />
       </CameraScopesProvider>
-      <DatasetCard status={status} onCleared={refresh} />
     </div>
   );
 }

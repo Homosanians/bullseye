@@ -96,6 +96,28 @@ test('the page says where detection runs, the model and whether it is loaded', a
   expect(within(status).getByText('Model unloaded (loads on the next motion)')).toBeInTheDocument();
 });
 
+const saveBar = () => screen.findByRole('button', { name: 'Save' });
+
+const patches = (writes: string[], target: string) =>
+  writes.filter((write) => write.startsWith(target));
+
+test('a table change marks the form dirty and writes nothing until save', async () => {
+  const user = userEvent.setup();
+  const { writes } = renderPage();
+  const row = await rowOf('Gate');
+  await user.click(within(row).getByRole('switch', { name: 'Detection on Gate' }));
+  expect(await screen.findByText('1 unsaved change')).toBeInTheDocument();
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  expect(writes.filter((write) => write.startsWith('PATCH'))).toEqual([]);
+  await user.click(await saveBar());
+  await waitFor(() => {
+    expect(lastWrite(writes, 'PATCH devices/gate/settings')).toContain('"detection.enabled":true');
+  });
+  await waitFor(() => {
+    expect(screen.queryByText(/unsaved change/)).toBeNull();
+  });
+});
+
 test('a camera switch writes the camera override and reset returns to inherited', async () => {
   const user = userEvent.setup();
   const { writes } = renderPage();
@@ -105,13 +127,18 @@ test('a camera switch writes the camera override and reset returns to inherited'
   expect(toggle).not.toBeChecked();
   expect(within(row).queryByRole('button', { name: /Use the global value/ })).toBeNull();
   await user.click(toggle);
+  await user.click(await saveBar());
   await waitFor(() => {
     expect(lastWrite(writes, 'PATCH devices/gate/settings')).toContain('"detection.enabled":true');
   });
   const reset = await within(row).findByRole('button', {
     name: 'Use the global value for Detection on Gate: off',
   });
+  // The reset is staged like any other change: nothing is written until Save.
   await user.click(reset);
+  expect(await screen.findByText('1 unsaved change')).toBeInTheDocument();
+  expect(patches(writes, 'PATCH devices/gate/settings')).toHaveLength(1);
+  await user.click(await saveBar());
   await waitFor(() => {
     expect(lastWrite(writes, 'PATCH devices/gate/settings')).toContain(
       '"inherit":["detection.enabled"]',
@@ -130,23 +157,62 @@ test('the rate cap writes the camera override', async () => {
   const rate = within(row).getByRole('spinbutton', { name: 'Frames a second on Yard' });
   await user.clear(rate);
   await user.type(rate, '3');
+  expect(patches(writes, 'PATCH devices/yard/settings')).toEqual([]);
+  await user.click(await saveBar());
   await waitFor(() => {
     expect(lastWrite(writes, 'PATCH devices/yard/settings')).toContain('"detection.rate_fps":3');
   });
 });
 
-test('a refused rate cap is written once and marked at its cell', async () => {
+test('one save writes every changed camera and the detection card together', async () => {
   const user = userEvent.setup();
   const { writes } = renderPage();
-  const row = await rowOf('Yard');
-  const rate = within(row).getByRole('spinbutton', { name: 'Frames a second on Yard' });
+  const gate = await rowOf('Gate');
+  const yard = await rowOf('Yard');
+  await user.click(within(gate).getByRole('switch', { name: 'Detection on Gate' }));
+  const rate = within(yard).getByRole('spinbutton', { name: 'Frames a second on Yard' });
   await user.clear(rate);
-  await user.type(rate, '11');
+  await user.type(rate, '2');
+  const card = await screen.findByRole('region', { name: 'Detection' });
+  await user.click(within(card).getByRole('checkbox', { name: 'Animal' }));
+  expect(await screen.findByText('3 unsaved changes')).toBeInTheDocument();
+  expect(writes.filter((write) => write.startsWith('PATCH'))).toEqual([]);
+  await user.click(await saveBar());
   await waitFor(() => {
-    expect(rate).toHaveAttribute('aria-invalid', 'true');
+    expect(lastWrite(writes, 'PATCH devices/gate/settings')).toContain('"detection.enabled":true');
+    expect(lastWrite(writes, 'PATCH devices/yard/settings')).toContain('"detection.rate_fps":2');
+    expect(lastWrite(writes, 'PATCH settings')).toContain(
+      '"detection.labels":["person","vehicle"]',
+    );
   });
-  await new Promise((resolve) => setTimeout(resolve, 1500));
-  expect(writes.filter((write) => write.startsWith('PATCH devices/yard/settings'))).toHaveLength(1);
+  expect(writes.filter((write) => write.startsWith('PATCH'))).toHaveLength(3);
+});
+
+test('discard drops the table changes and the card changes together', async () => {
+  const user = userEvent.setup();
+  const { writes } = renderPage();
+  const gate = await rowOf('Gate');
+  await user.click(within(gate).getByRole('switch', { name: 'Detection on Gate' }));
+  const card = await screen.findByRole('region', { name: 'Detection' });
+  await user.click(within(card).getByRole('checkbox', { name: 'Animal' }));
+  await user.click(await screen.findByRole('button', { name: 'Discard' }));
+  await waitFor(() => {
+    expect(screen.queryByText(/unsaved change/)).toBeNull();
+  });
+  expect(within(gate).getByRole('switch', { name: 'Detection on Gate' })).not.toBeChecked();
+  expect(writes.filter((write) => write.startsWith('PATCH'))).toEqual([]);
+});
+
+test('leaving the page with unsaved table changes asks first', async () => {
+  const user = userEvent.setup();
+  renderPage();
+  const gate = await rowOf('Gate');
+  await user.click(within(gate).getByRole('switch', { name: 'Detection on Gate' }));
+  await screen.findByText('1 unsaved change');
+  const menu = screen.getByRole('navigation', { name: 'Settings' });
+  await user.click(within(menu).getByRole('link', { name: 'Time' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
+  expect(dialog).toHaveTextContent('The unsaved change on the Intelligence page is lost.');
 });
 
 test('the camera table and the camera panel write the same override', async () => {
@@ -156,6 +222,10 @@ test('the camera table and the camera panel write the same override', async () =
   const source = within(row).getByRole('combobox', { name: 'Woken by on Gate' });
   await user.click(source);
   await user.click(await screen.findByRole('option', { name: 'Camera' }));
+  await user.click(await saveBar());
+  await waitFor(() => {
+    expect(screen.queryByText(/unsaved change/)).toBeNull();
+  });
   await within(row).findByRole('button', { name: /Use the global value for Woken by on Gate/ });
 
   window.location.hash = '#/settings/cameras/gate';
@@ -230,9 +300,11 @@ test('a camera shedding more than a tenth of its frames gets the camera motion s
     name: "Use the camera's own motion events on Gate",
   });
   expect(within(advice).getAllByRole('button', { name: /own motion events/ })).toHaveLength(1);
-  // A suggestion, never done on its own.
+  // A suggestion, never done on its own: the link stages the change, and Save writes it.
   expect(writes.some((write) => write.includes('detection.motion_source'))).toBe(false);
   await user.click(link);
+  expect(writes.some((write) => write.includes('detection.motion_source'))).toBe(false);
+  await user.click(await saveBar());
   await waitFor(() => {
     expect(lastWrite(writes, 'PATCH devices/gate/settings')).toContain(
       '"detection.motion_source":"camera"',

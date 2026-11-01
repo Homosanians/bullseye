@@ -94,7 +94,7 @@ interface Leaving {
    * `camera`: the open camera panel's edits are lost; `global`: the settings pages' edits;
    * `users`: the open user panel's.
    */
-  what: 'camera' | 'global' | 'users';
+  what: 'camera' | 'global' | 'users' | 'table';
 }
 
 /**
@@ -131,6 +131,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   const [toastCount, setToastCount] = useState(0);
   const [cameraDirty, setCameraDirty] = useState(0);
   const [usersDirty, setUsersDirty] = useState(false);
+  const [tableDirty, setTableDirty] = useState(0);
   const [leaving, setLeaving] = useState<Leaving | null>(null);
   const phone = useMediaQuery(PHONE_QUERY);
   const mounted = useRef(true);
@@ -282,6 +283,11 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           setLeaving({ to, what: 'camera' });
           return false;
         }
+        // The camera table's changes live with the Intelligence page: leaving it loses them.
+        if (tableDirty > 0 && !to.startsWith(`${areaHref('settings')}/intelligence`)) {
+          setLeaving({ to, what: 'table' });
+          return false;
+        }
         if (usersDirty && !to.startsWith(`${areaHref('settings')}/users`)) {
           setLeaving({ to, what: 'users' });
           return false;
@@ -292,7 +298,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
         }
         return true;
       },
-      dirty: () => cameraDirty > 0 || globalDirty > 0 || usersDirty,
+      dirty: () => cameraDirty > 0 || globalDirty > 0 || usersDirty || tableDirty > 0,
     };
   });
   useEffect(() => {
@@ -389,7 +395,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
       case 'system':
         return <SystemSection scope={global} names={names} health={health} />;
       case 'intelligence':
-        return <IntelligenceSection scope={global} names={names} />;
+        return <IntelligenceSection scope={global} names={names} onDirty={setTableDirty} />;
       default:
         return <GeneralSection scope={global} />;
     }
@@ -460,7 +466,8 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           className={openCamera !== null && !phone ? styles.dockedRoom : undefined}
         >
           {content()}
-          {global.settings !== null && (
+          {/* The Intelligence page draws its own bar: it saves the camera table's layers too. */}
+          {global.settings !== null && (section?.id !== 'intelligence' || searching) && (
             <SaveBar
               scope={global}
               names={names}
@@ -485,7 +492,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           onConfirm={() => {
             const { to, what } = leaving;
             setLeaving(null);
-            if (what === 'global') global.discard();
+            if (what === 'global' || what === 'table') global.discard();
             navigate(to, { force: true });
           }}
         >
@@ -493,7 +500,9 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
             ? lostText(cameraDirty, 'to this camera')
             : leaving.what === 'users'
               ? 'The unsaved changes in the open user panel are lost.'
-              : lostText(globalDirty, 'on the settings pages')}
+              : leaving.what === 'table'
+                ? lostText(tableDirty + globalDirty, 'on the Intelligence page')
+                : lostText(globalDirty, 'on the settings pages')}
         </ConfirmDialog>
       )}
       <ToastRegion className={styles.toast}>

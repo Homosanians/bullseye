@@ -157,6 +157,12 @@ export interface SaveBarProps {
   variant?: 'page' | 'panel';
   /** A polite status line: the panel's "Saved for this camera at …". */
   status?: string | null;
+  /**
+   * Other layers whose rows are on the same page and are saved with this one (the Intelligence
+   * page's camera table: each camera's own layer). One count, one Save, one Discard for all of them
+   * (a setting in a table joins the screen's Save bar).
+   */
+  alsoSaves?: readonly SettingsScope[];
 }
 
 const changesText = (count: number) => `${count} unsaved ${count === 1 ? 'change' : 'changes'}`;
@@ -174,15 +180,26 @@ export function SaveBar({
   isHere = () => true,
   variant = 'page',
   status,
+  alsoSaves = [],
 }: SaveBarProps) {
   const bar = useRef<HTMLDivElement>(null);
   const alert = useRef<HTMLDivElement>(null);
   // Save and Discard go away with the edits; the focus then goes to the first field they were
   // about, or to the heading, not to the page's body.
   const refocus = useRef<string | null>(null);
-  const count = scope.changed().length;
+  const layers = [scope, ...alsoSaves];
+  const count = layers.reduce((sum, layer) => sum + layer.changed().length, 0);
   const dirty = count > 0;
-  const idle = !dirty && scope.notice === null && Object.keys(scope.errors).length === 0 && !status;
+  const pending = layers.some((layer) => layer.pending);
+  const complete = layers.every((layer) => layer.complete());
+  const refusedElsewhere = alsoSaves.some((layer) => Object.keys(layer.errors).length > 0);
+  const idle =
+    !dirty &&
+    scope.notice === null &&
+    Object.keys(scope.errors).length === 0 &&
+    !refusedElsewhere &&
+    !status;
+  const firstChanged = () => layers.flatMap((layer) => layer.changed())[0] ?? null;
 
   const root = () => bar.current?.closest('[data-scope]') ?? null;
   const focusFirstField = () => {
@@ -267,23 +284,23 @@ export function SaveBar({
           {/* aria-disabled, not disabled, while a save runs: a disabled button drops the focus. */}
           <Button
             variant="link"
-            aria-disabled={scope.pending || undefined}
+            aria-disabled={pending || undefined}
             onClick={() => {
-              if (scope.pending) return;
-              refocus.current = scope.changed()[0] ?? null;
-              scope.discard();
+              if (pending) return;
+              refocus.current = firstChanged();
+              for (const layer of layers) layer.discard();
             }}
           >
             Discard
           </Button>
           <Button
             variant="primary"
-            disabled={!scope.pending && !scope.complete()}
-            aria-disabled={scope.pending || undefined}
+            disabled={!pending && !complete}
+            aria-disabled={pending || undefined}
             onClick={() => {
-              if (scope.pending) return;
-              refocus.current = scope.changed()[0] ?? null;
-              scope.save();
+              if (pending) return;
+              refocus.current = firstChanged();
+              for (const layer of layers) if (layer.changed().length > 0) layer.save();
             }}
           >
             Save

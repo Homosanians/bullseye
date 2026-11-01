@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { SettingData } from '../../api/types';
 import { Checkbox } from '../../components/Checkbox';
 import { InfoTip } from '../../components/InfoTip';
@@ -435,6 +435,8 @@ export function Checklist({
  * One setting in a cell of a dense table, drawn as a settings row draws it on one line: the accent
  * mark for the layer's own value, the control, and the reset after it; where the value comes from
  * (and a refusal) is read out with the control through `describedBy`. `shown` is `caption()`'s.
+ * It only edits the layer's draft: the screen's Save bar saves it, as every other setting
+ *.
  */
 export function SettingCell({
   shown,
@@ -459,41 +461,6 @@ export function SettingCell({
       </span>
     </span>
   );
-}
-
-/** How long a typed number waits before a cell writes it, so "10" is not written as "1" first. */
-export const TYPING_SAVE_MS = 500;
-
-/**
- * Writes a layer's edits as they are made, for settings in table cells (no save bar): a choice at
- * once, a typed number once typing stops. The same edits are sent once: a refused value stays
- * marked at its cell until it is changed, and is never sent again on its own.
- */
-export function useSaveAtOnce(scope: SettingsScope) {
-  const changed = scope.changed();
-  const edits = JSON.stringify(changed.map((path) => [path, scope.draft[path]]));
-  const typing = changed.some((path) => scope.draft[path]?.text !== undefined);
-  const latest = useRef(scope);
-  const sent = useRef<string | null>(null);
-  useEffect(() => {
-    latest.current = scope;
-  });
-  const pending = scope.pending;
-  const blocked = scope.notice !== null;
-  useEffect(() => {
-    if (edits === '[]' || pending || blocked || edits === sent.current) return;
-    const timer = setTimeout(
-      () => {
-        if (!latest.current.complete()) return;
-        sent.current = edits;
-        latest.current.save();
-      },
-      typing ? TYPING_SAVE_MS : 0,
-    );
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [edits, typing, pending, blocked]);
 }
 
 /**
