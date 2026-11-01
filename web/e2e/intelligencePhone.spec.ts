@@ -23,3 +23,14 @@ test('the intelligence page fits a phone without sideways scroll', async ({ page
     await page.screenshot({ path: `${process.env.SHOT_DIR}/intelligence-360-cameras.png` });
   }
 });
+
+test('a changed setting in a camera card keeps its control in place', async ({ page }) => {
+  await page.goto('./#/settings/intelligence');
+  const card = page.getByRole('region', { name: 'Yard' });
+  const rate = card.getByRole('spinbutton', { name: 'Rate cap' });
+  await expect(rate).toBeVisible();
+  const before = (await rate.boundingBox())?.x;
+  await rate.fill('3');
+  await expect(page.getByText('1 unsaved change')).toBeVisible();
+  expect((await rate.boundingBox())?.x).toBe(before);
+});

@@ -61,6 +61,11 @@
   background: var(--color-accent);
 }
 
+/* The mark's place, held undrawn: the control after it stays put when the mark shows. */
+.markSpace {
+  visibility: hidden;
+}
+
 /* Small text under the control: source, hint. The darker small-text grey. */
 .note {
   display: flex;
