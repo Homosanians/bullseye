@@ -24,21 +24,32 @@ test('the intelligence page scrolls sideways only inside the camera table', asyn
   }
 });
 
-test('the shed column says frames in the last hour, in full, at 1280', async ({ page }) => {
+test('the shed and feed columns are read in full at 1280', async ({ page }) => {
   await page.goto('./#/settings/intelligence');
   const table = page.getByRole('table', { name: 'Cameras' });
-  const header = table.getByRole('columnheader', { name: /^Shed, 1 h/ });
+  const header = table.getByRole('columnheader', { name: /^Shed\/hour/ });
   await expect(header).toBeVisible();
   const cell = table.getByRole('cell', { name: '120 frames' });
   await expect(cell).toBeVisible();
-  // Neither the header's words nor the figure give way to an ellipsis: no box that clips them
-  // holds more than it shows.
+  // The feed's longest state on the page: a PTZ camera away from home, on two lines.
+  const feed = table.getByRole('cell', { name: 'Away from home' });
+  await expect(feed).toBeVisible();
+  // No words give way to an ellipsis: no box that clips them holds more than it shows.
   const clipped = (element: Element) =>
-    [element, ...element.querySelectorAll('*')].some(
-      (one) => getComputedStyle(one).overflowX !== 'visible' && one.scrollWidth > one.clientWidth,
-    );
+    [element, ...element.querySelectorAll('*')].some((one) => {
+      const style = getComputedStyle(one);
+      return (
+        (style.overflowX !== 'visible' && one.scrollWidth > one.clientWidth) ||
+        (style.overflowY !== 'visible' && one.scrollHeight > one.clientHeight)
+      );
+    });
   expect(await header.evaluate(clipped)).toBe(false);
   expect(await cell.evaluate(clipped)).toBe(false);
+  expect(await feed.evaluate(clipped)).toBe(false);
+  if (process.env.SHOT_DIR) {
+    await table.scrollIntoViewIfNeeded();
+    await table.screenshot({ path: `${process.env.SHOT_DIR}/intelligence-1280-table.png` });
+  }
   // The column still fits: the table's own box does not scroll at 1280.
   const scrolls = await table.evaluate((element) => {
     const box = element.parentElement;

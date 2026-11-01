@@ -378,23 +378,26 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
     key: 'inference',
     header: 'Inference',
     info: 'Milliseconds the detector takes on one frame.',
-    width: 104,
+    // Its header and (i) take 98 px; the figure ("12.4 ms") far less.
+    width: 100,
     render: (row) => <Figure text={ms(row.status.inferenceMs)} />,
   },
   {
     key: 'shed',
     // The window in the header, the unit in the cell ("120 frames"). "Shed, last hour" (the phone's
     // label) would not fit beside the other columns at 1280.
-    header: 'Shed, 1 h',
-    info: 'Frames due for detection in the last hour that were dropped because the detector was still busy with an earlier one.',
-    width: 100,
+    header: 'Shed/hour',
+    info: 'A count of frames, not a share: the frames due for detection in the last hour that were dropped because the detector was still busy with an earlier one.',
+    width: 106,
     render: (row) => <Figure text={frames(row.status.shedFramesHour)} />,
   },
   {
     key: 'feed',
     header: 'Feed',
-    // Its long states give way to an ellipsis and the title, so it yields the room Shed's words take.
+    // A state in words: it takes two lines where it needs them ("Away from home" at 1280), and a
+    // longer one gives way to an ellipsis, the whole in its title.
     minWidth: 80,
+    wrap: true,
     // A PTZ camera away from home says that first: it is why its zones pause. The whole state is in the title.
     render: (row) => (
       <span title={feedText(row.status)}>
