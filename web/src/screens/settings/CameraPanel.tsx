@@ -11,6 +11,7 @@ import { formatClock } from '../../time/boxTime';
 import { CameraSettingsContext } from '../devices/CameraClockCard';
 import { FIT_CHOICES, FIT_INFO } from '../liveOptions';
 import { StreamTunePanel } from '../StreamTune';
+import { SERVER_MOTION_PATH, eventRecordDefault } from '../../api/eventRecordPaths';
 import { settingDefault } from '../../api/settingDefaults';
 import {
   DetectionRows,
@@ -21,7 +22,7 @@ import {
 import { EventTypeSettings, eventRecordPaths } from './EventKindSettings';
 import { BreakTimeSetting } from './NotificationsSection';
 import { PtzSettings } from './PtzSettings';
-import { ChoiceSetting } from './fields';
+import { ChoiceSetting, current } from './fields';
 import { SaveBar, ScopeLoading, SectionForm } from './SectionForm';
 import {
   CAMERA_RETENTION_PATHS,
@@ -136,6 +137,10 @@ export function CameraPanel({
     ownPaths: CAMERA_PANEL_PATHS,
     inheritedValue: (path) => {
       const value = global.stored(path);
+      // Bullseye's motion that the global layer does not set follows this camera's own detector.
+      if (path === SERVER_MOTION_PATH && value?.source !== 'global') {
+        return eventRecordDefault(path, current(scope, 'detection.enabled') === true);
+      }
       // A kind the global layer does not list yet is recorded there: the built-in default.
       return value === undefined ? settingDefault(path) : value.value;
     },

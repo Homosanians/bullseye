@@ -63,7 +63,7 @@ test('turning Motion off for Gate stops its new motion marks and leaves its othe
   await expect(
     kinds.getByRole('button', { name: 'Use the global value for Motion: on' }),
   ).toHaveCount(0);
-  await kinds.getByRole('checkbox', { name: 'Detect Motion' }).uncheck();
+  await kinds.getByRole('checkbox', { name: 'Detect Motion', exact: true }).uncheck();
   await panel.getByRole('button', { name: 'Save' }).click();
   await expect(
     kinds.getByRole('button', { name: 'Use the global value for Motion: on' }),

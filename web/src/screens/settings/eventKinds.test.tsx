@@ -388,11 +388,17 @@ test("on a camera whose detector is on, Bullseye's motion starts unticked, its l
     expect(patches(calls).at(-1)).toContain('devices/gate/settings');
   });
   expect(lastValues(calls)[OUR_MOTION]).toBe(true);
-  await waitFor(() => {
-    expect(
-      within(table).getByRole('button', {
-        name: /^Use the global value for Motion, Bullseye motion/,
-      }),
-    ).toBeInTheDocument();
+  // Its reset says what the camera returns to, which follows its own detector: off.
+  const reset = await within(table).findByRole('button', {
+    name: 'Use the global value for Motion, Bullseye motion: off',
   });
+  await user.click(reset);
+  expect(box(table, 'Detect Motion, Bullseye motion')).not.toBeChecked();
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(patches(calls).at(-1)).toContain(`"inherit":["${OUR_MOTION}"]`);
+  });
+  const stored = await createApiClient({ fetch: box0.fetch }).getCameraSettings('gate');
+  expect(stored.values.find((value) => value.path === OUR_MOTION)?.value).toBe(false);
+  expect(box(table, 'Detect Motion, Bullseye motion')).not.toBeChecked();
 });
