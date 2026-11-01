@@ -24,7 +24,8 @@ const TONE_AMPLITUDE = 0.3;
 /**
  * The speaker's 1 kHz power that says it heard the tone: an amplitude of ~450 of 32768 at least
  * (silence is 0). The browser's noise suppression and gain control take a steady tone down: one
- * run with Chrome heard 877 000 (an amplitude of ~1300) for the 9830 sent.
+ * run with Chrome heard 877 000 (an amplitude of ~1300) for the 9830 sent, before `audio.talk_volume`;
+ * at its default of 50 percent that is a quarter, ~219 000, still twice this.
  */
 const HEARD_POWER = 100_000;
 
