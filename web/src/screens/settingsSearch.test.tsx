@@ -565,6 +565,27 @@ describe('moving through the results', () => {
     );
   });
 
+  test('a jump to a PTZ axis switch opens the PTZ card’s Advanced group', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#/settings?q=invert%20up%20and%20down';
+    renderSettings();
+    const [first] = await cards();
+    if (!first) throw new Error('no card');
+    // In the results the group is open, so the row found is in sight.
+    expect(within(first).getByRole('switch', { name: 'Invert up and down' })).toBeVisible();
+    field().focus();
+    await user.keyboard('{Enter}');
+    expect(window.location.hash).toBe('#/settings/cameras');
+    await waitFor(() => {
+      expect(screen.getByRole('switch', { name: 'Invert up and down' })).toHaveFocus();
+    });
+    const card = screen.getByRole('region', { name: 'PTZ' });
+    expect(within(card).getByRole('button', { name: 'Advanced' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+
   test('a jump to a row with nothing to focus focuses its card’s heading', async () => {
     const user = userEvent.setup();
     window.location.hash = '#/settings/recording?q=log%20level';

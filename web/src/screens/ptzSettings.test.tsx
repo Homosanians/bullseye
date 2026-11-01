@@ -1,11 +1,16 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiError, createApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
-import { PROBLEM_FORBIDDEN, type PtzCapabilities, type PtzSelfTest } from '../api/types';
+import {
+  PROBLEM_FORBIDDEN,
+  PROBLEM_VALIDATION,
+  type PtzCapabilities,
+  type PtzSelfTest,
+} from '../api/types';
 import { PtzCapabilityList } from './ptz/PtzSelfTest';
 import { Settings } from './Settings';
 
@@ -36,14 +41,21 @@ afterEach(() => {
 
 vi.setConfig({ testTimeout: 15_000 });
 
-async function openCamera(name: string) {
+const AXES = ['Swap up/down with left/right', 'Invert left and right', 'Invert up and down'];
+
+async function openCamera(
+  name: string,
+  /** An answer of its own for a request, instead of the mock box's. */
+  answer?: (method: string, input: string) => Response | undefined,
+) {
   const calls: string[] = [];
   const box = createMockControlPlane();
   const fetch: Fetch = (input, init) => {
     calls.push(
       `${init?.method ?? 'GET'} ${input} ${typeof init?.body === 'string' ? init.body : ''}`.trim(),
     );
-    return box.fetch(input, init);
+    const own = answer?.(init?.method ?? 'GET', input);
+    return own ? Promise.resolve(own) : box.fetch(input, init);
   };
   const client = createApiClient({ fetch });
   render(
@@ -162,17 +174,19 @@ test('the return-home time is the camera’s own setting, saved with its other s
   ).toBe(true);
 });
 
-test('a camera’s PTZ settings hold the control, the speed of its buttons and the three axis switches, saved for the camera', async () => {
+test('a camera’s PTZ settings hold the control, the speed of its buttons and, under a closed Advanced, the three axis switches, saved for the camera', async () => {
   const { user, form, panel, calls } = await openCamera('Yard');
   const section = await within(form).findByRole('region', { name: 'PTZ' });
 
   expect(within(section).getByRole('radio', { name: 'Joystick' })).toBeChecked();
   expect(within(section).getByRole('spinbutton', { name: 'Button speed' })).toHaveValue(0.5);
-  for (const name of [
-    'Swap up/down with left/right',
-    'Invert left and right',
-    'Invert up and down',
-  ]) {
+  const advanced = within(section).getByRole('button', { name: 'Advanced' });
+  expect(advanced).toHaveAttribute('aria-expanded', 'false');
+  for (const name of AXES) {
+    expect(within(section).queryByRole('switch', { name })).toBeNull();
+  }
+  await user.click(advanced);
+  for (const name of AXES) {
     expect(within(section).getByRole('switch', { name })).not.toBeChecked();
   }
 
@@ -190,6 +204,44 @@ test('a camera’s PTZ settings hold the control, the speed of its buttons and t
   );
   expect(patch).toContain('"ptz.swap_axes":true');
   expect(patch).toContain('"ptz.button_speed":0.8');
+});
+
+test('a refused axis switch opens the closed Advanced group of the camera’s PTZ card, and not the panel’s own Advanced', async () => {
+  const { user, form, panel } = await openCamera('Yard', (method, input) =>
+    method === 'PATCH' && input === 'api/v1/devices/yard/settings'
+      ? new Response(
+          JSON.stringify({
+            status: 422,
+            type: PROBLEM_VALIDATION,
+            title: 'A setting cannot be saved',
+            errors: [{ path: 'ptz.invert_pan', message: 'Not now.', cameraId: null }],
+          }),
+          { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+        )
+      : undefined,
+  );
+  const section = await within(form).findByRole('region', { name: 'PTZ' });
+  const advanced = within(section).getByRole('button', { name: 'Advanced' });
+  await user.click(advanced);
+  await user.click(within(section).getByRole('switch', { name: 'Invert left and right' }));
+  await user.click(advanced);
+  expect(advanced).toHaveAttribute('aria-expanded', 'false');
+
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(advanced).toHaveAttribute('aria-expanded', 'true');
+  });
+  expect(within(section).getByRole('switch', { name: 'Invert left and right' })).toHaveAttribute(
+    'aria-invalid',
+    'true',
+  );
+  // The panel's own Advanced, outside the PTZ card, stays closed.
+  // A plain query: a role query over the whole panel is slow.
+  const others = Array.from(form.querySelectorAll('button[aria-expanded]')).filter(
+    (button) => button.textContent === 'Advanced' && !section.contains(button),
+  );
+  expect(others.length).toBeGreaterThan(0);
+  for (const other of others) expect(other).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('a PTZ setting a camera has set can go back to the global value, with the reset beside its label', async () => {
@@ -224,6 +276,7 @@ test('the global PTZ card holds the same rows, with a button speed between 0.1 a
   const card = await screen.findByRole('region', { name: 'PTZ' });
 
   expect(within(card).getByRole('radio', { name: 'Joystick' })).toBeChecked();
+  await user.click(within(card).getByRole('button', { name: 'Advanced' }));
   await user.click(within(card).getByRole('switch', { name: 'Invert up and down' }));
   expect(within(card).getByRole('switch', { name: 'Invert up and down' })).toBeChecked();
   expect(
@@ -235,6 +288,86 @@ test('the global PTZ card holds the same rows, with a button speed between 0.1 a
   await user.type(speed, '3');
   await user.click(screen.getByRole('button', { name: 'Save' }));
   expect(await screen.findByText('Must be a number between 0.1 and 1.')).toBeInTheDocument();
+});
+
+test('the global PTZ card keeps the three axis switches in a closed Advanced group, saved as before', async () => {
+  window.location.hash = '#/settings/cameras';
+  const calls: string[] = [];
+  const box = createMockControlPlane();
+  const fetch: Fetch = (input, init) => {
+    calls.push(
+      `${init?.method ?? 'GET'} ${input} ${typeof init?.body === 'string' ? init.body : ''}`.trim(),
+    );
+    return box.fetch(input, init);
+  };
+  render(
+    <ApiContext value={createApiClient({ fetch })}>
+      <Routed />
+    </ApiContext>,
+  );
+  const user = userEvent.setup();
+  const card = await screen.findByRole('region', { name: 'PTZ' });
+
+  const advanced = within(card).getByRole('button', { name: 'Advanced' });
+  expect(advanced).toHaveAttribute('aria-expanded', 'false');
+  for (const name of [
+    'Swap up/down with left/right',
+    'Invert left and right',
+    'Invert up and down',
+  ]) {
+    expect(within(card).queryByRole('switch', { name })).toBeNull();
+  }
+  // The rows every setup needs stay in sight.
+  expect(within(card).getByRole('spinbutton', { name: 'Button speed' })).toBeVisible();
+
+  await user.click(advanced);
+  expect(advanced).toHaveAttribute('aria-expanded', 'true');
+  await user.click(within(card).getByRole('switch', { name: 'Invert left and right' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(calls.some((call) => call.includes('"ptz.invert_pan":true'))).toBe(true);
+  });
+  expect(calls).toContainEqual(expect.stringMatching(/^PATCH api\/v1\/settings /));
+});
+
+test('a refused axis switch opens the closed Advanced group of the global PTZ card', async () => {
+  window.location.hash = '#/settings/cameras';
+  const box = createMockControlPlane();
+  const fetch: Fetch = (input, init) =>
+    (init?.method ?? 'GET') === 'PATCH' && input === 'api/v1/settings'
+      ? Promise.resolve(
+          new Response(
+            JSON.stringify({
+              status: 422,
+              type: PROBLEM_VALIDATION,
+              title: 'A setting cannot be saved',
+              errors: [{ path: 'ptz.invert_tilt', message: 'Not now.', cameraId: null }],
+            }),
+            { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+          ),
+        )
+      : box.fetch(input, init);
+  render(
+    <ApiContext value={createApiClient({ fetch })}>
+      <Routed />
+    </ApiContext>,
+  );
+  const user = userEvent.setup();
+  const card = await screen.findByRole('region', { name: 'PTZ' });
+  const advanced = within(card).getByRole('button', { name: 'Advanced' });
+  await user.click(advanced);
+  await user.click(within(card).getByRole('switch', { name: 'Invert up and down' }));
+  await user.click(advanced);
+  expect(advanced).toHaveAttribute('aria-expanded', 'false');
+
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(advanced).toHaveAttribute('aria-expanded', 'true');
+  });
+  expect(within(card).getByRole('switch', { name: 'Invert up and down' })).toHaveAttribute(
+    'aria-invalid',
+    'true',
+  );
 });
 
 test('a camera with the Absolute move mode shows its two measured shares, unset as the built-in ones, and offers the calibration', async () => {

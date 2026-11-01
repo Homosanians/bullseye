@@ -1393,7 +1393,7 @@ const aimsWithShares = (moveModes: readonly string[] | undefined, mode: string) 
   moveModes?.includes('absolute') === true &&
   (mode === '' || mode === 'auto' || mode === 'absolute');
 
-/** The rows that make a PTZ camera's controls fit the camera and the person: the pad, the speed of its buttons, and the axes. */
+/** The rows that make a PTZ camera's controls fit the camera and the person: the pad, the speed of its buttons and how a click moves it. */
 export function PtzControlRows({
   scope,
   layer,
@@ -1472,6 +1472,17 @@ export function PtzControlRows({
             {calibrate}
           </>
         )}
+    </>
+  );
+}
+
+/** The settings that make a camera's controls go the way they say: not every setup needs them. */
+export const PTZ_AXIS_PATHS = ['ptz.swap_axes', 'ptz.invert_pan', 'ptz.invert_tilt'];
+
+/** The three switches that swap or invert a PTZ camera's axes. */
+function PtzAxisRows({ scope, layer }: SectionProps & { layer: Layer }) {
+  return (
+    <>
       <OnOffSetting
         scope={scope}
         layer={layer}
@@ -1497,12 +1508,28 @@ export function PtzControlRows({
   );
 }
 
+/**
+ * The axis switches of a PTZ card, last in it under a closed Advanced, globally and on a camera alike. It opens for a refused one or a jump to one; `open` opens it at first.
+ */
+export function PtzAxisAdvanced({ scope, layer, open = false }: AdvancedProps & { layer: Layer }) {
+  return (
+    <Collapsible
+      title="Advanced"
+      defaultOpen={open}
+      forceOpen={refused(scope, PTZ_AXIS_PATHS) || asked(scope, PTZ_AXIS_PATHS)}
+    >
+      <PtzAxisRows scope={scope} layer={layer} />
+    </Collapsible>
+  );
+}
+
 /** Settings › Cameras › PTZ: what a PTZ camera does when nobody is steering it, and how its controls go. */
-export function PtzCard({ scope }: SectionProps) {
+export function PtzCard({ scope, open = false }: AdvancedProps) {
   return (
     <SettingGroup title="PTZ">
       <ReturnHomeSetting scope={scope} layer="global" />
       <PtzControlRows scope={scope} layer="global" />
+      <PtzAxisAdvanced scope={scope} layer="global" open={open} />
     </SettingGroup>
   );
 }
