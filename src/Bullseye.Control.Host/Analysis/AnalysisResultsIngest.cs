@@ -24,6 +24,10 @@ namespace Bullseye.Control.Host.Analysis;
 /// the object and its event, and links it (D16). An <c>ended</c> whose <c>confirmed</c> was lost makes the whole object; an
 /// <c>updated</c> before any <c>confirmed</c> waits for the <c>ended</c>, which carries everything (D6).</item>
 /// <item>Every change is applied by (camera, track id): one seen twice changes nothing, and none changes an ended object.</item>
+/// <item>Each of our kinds is a switch (<c>events.record.server_motion.motion</c>, <c>events.record.server_analytics.&lt;label&gt;</c>;
+/// a project decision), read per camera as the camera's own event loop reads its kinds (<see cref="CameraEventRecording"/>). A kind that is off
+/// makes nothing new: no motion event, and for a track no event, no object, no best frame and so no alert. What is already open ends as
+/// it would. The AI host is told nothing of it: our motion keeps waking the detector there, whatever its event.</item>
 /// <item>A change that enters zones, or one seen while a PTZ camera is away, asks the alert rule (<see cref="Alert"/>): the first fire makes
 /// the review item an alert and writes <see cref="AlertData"/> into the event, which only then notifies.</item>
 /// <item>A newer start id of the AI host (start ids are global ids and sort by time; from a track's id or its status when the watch opens
@@ -64,12 +68,18 @@ public sealed class AnalysisResultsIngest : IDisposable
     private string? _startId;
 
     private readonly Func<string, CameraAlerting?>? _alerting;
+    private readonly SettingsStore? _settings;
+
+    // Which of our kinds each camera's settings record, read again only after a save; used under _gate only.
+    private readonly Dictionary<string, CameraEventRecording> _recording = new(StringComparer.Ordinal);
 
     /// <param name="alerting">What the alert rule needs of a camera, read when a change could alert; null: nothing alerts.</param>
+    /// <param name="settings">Where each camera's switches of our kinds are read; null: every kind has its default.</param>
     public AnalysisResultsIngest(ObjectStore objects, OpenEvents events, BestFrameStore frames, IAiHost ai, string siteId, TimeProvider time, ILoggerFactory loggers,
-        Func<string, CameraAlerting?>? alerting = null)
+        Func<string, CameraAlerting?>? alerting = null, SettingsStore? settings = null)
     {
         _alerting = alerting;
+        _settings = settings;
         _objects = objects ?? throw new ArgumentNullException(nameof(objects));
         _events = events ?? throw new ArgumentNullException(nameof(events));
         _frames = frames ?? throw new ArgumentNullException(nameof(frames));
@@ -245,7 +255,12 @@ public sealed class AnalysisResultsIngest : IDisposable
                 stop.Timer.Dispose();
             }
 
-            _events.Ensure(AnalysisSources.ServerMotion, CameraEventKinds.Motion, camera, MotionKey, EventSeverity.Info, "Detector: motion", at);
+            // Off: no event, while the AI host goes on waking the detector on this motion.
+            if (Records(camera, AnalysisSources.ServerMotion, CameraEventKinds.Motion))
+            {
+                _events.Ensure(AnalysisSources.ServerMotion, CameraEventKinds.Motion, camera, MotionKey, EventSeverity.Info, "Detector: motion", at);
+            }
+
             return;
         }
 
@@ -356,6 +371,12 @@ public sealed class AnalysisResultsIngest : IDisposable
     private void Make(TrackChange change, DateTimeOffset start, bool ended)
     {
         string camera = change.CameraId;
+        if (!Records(camera, AnalysisSources.ServerAnalytics, change.Label))
+        {
+            // Off for this label: nothing of the track is kept, so its later changes find no object and make nothing either.
+            return;
+        }
+
         string id = GlobalIds.New(start, Random);
         var data = new Dictionary<string, string>(StringComparer.Ordinal) { [ModelData] = change.Model, [ModelVersionData] = change.ModelVersion };
         BoxEvent e = _events.Ensure(AnalysisSources.ServerAnalytics, change.Label, camera, change.TrackId, EventSeverity.Info, $"Detector: {CameraEventKinds.PlainWords(change.Label)}", start, data);
@@ -483,6 +504,18 @@ public sealed class AnalysisResultsIngest : IDisposable
             [AlertData.ObjectId] = row.Id,
         });
         ControlLog.DetectorAlerted(_logger, row.CameraId, row.Label, alert.Id);
+    }
+
+    /// <summary>Whether the camera's settings record this kind of ours: its switch, or the default (<see cref="CameraEventRecording"/>).</summary>
+    private bool Records(string camera, string source, string kind)
+    {
+        if (!_recording.TryGetValue(camera, out CameraEventRecording? recording))
+        {
+            recording = new CameraEventRecording(_settings, camera, _logger);
+            _recording[camera] = recording;
+        }
+
+        return recording.Records(source, kind);
     }
 
     /// <summary>Ends every open object of ours whose track is of an older start of the AI host, at its last update, and our motion events.</summary>

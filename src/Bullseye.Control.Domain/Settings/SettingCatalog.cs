@@ -346,7 +346,7 @@ public static class SettingCatalog
     /// path per source and kind, which the codec, the resolver and the settings list name one by one.
     /// </summary>
     public static SettingInfo EventRecord { get; } = new(
-        EventRecordPaths.Prefix + "<source>.<kind>", GlobalAndCamera, "on/off", "Record the camera's events of this type. Off makes no event, no timeline mark and no notification; video recording goes on.");
+        EventRecordPaths.Prefix + "<source>.<kind>", GlobalAndCamera, "on/off", "Record events of this type. Off makes no event, no timeline mark and no notification; video recording goes on.");
 
     public static IReadOnlyList<SettingInfo> All { get; } =
     [
@@ -441,6 +441,12 @@ public static class SettingCatalog
 /// (<see cref="Events.EventClasses.Status"/>: processor load, a clock synchronisation, a restart) are diagnostics: they are always
 /// recorded, so a path that names one is no setting, a layer cannot hold it, and the settings never list it.
 /// </para>
+/// <para>
+/// Every detection is a switch, the box's own included: our motion (<c>server_motion.motion</c>) and each label of our detector (<c>server_analytics.&lt;label&gt;</c>, one
+/// of <see cref="Analysis.DetectorLabels.All"/>). Off makes no event of it. Our motion still wakes the detector, which the AI host does
+/// whatever the event, so motion can stop being a detection without the detector going blind. Our motion starts off on a camera whose
+/// detector is on (<see cref="DefaultOf(string, bool)"/>).
+/// </para>
 /// </summary>
 public static class EventRecordPaths
 {
@@ -450,8 +456,15 @@ public static class EventRecordPaths
     /// <summary>The longest kind a path may name: the topic map's 80 characters and its <c>vendor.</c>, with room to spare.</summary>
     public const int MaxKindLength = 100;
 
-    /// <summary>The sources whose kinds can be switched off: the camera's own two.</summary>
-    public static IReadOnlyList<string> Sources { get; } = Events.CameraEventSources.All;
+    /// <summary>
+    /// The sources whose kinds can be switched off: the camera's own two and our two (<see cref="Analysis.AnalysisSources"/>). Not
+    /// <see cref="Events.CameraEventSources.All"/>, which the camera's event loop owns.
+    /// </summary>
+    public static IReadOnlyList<string> Sources { get; } =
+        [.. Events.CameraEventSources.All, Analysis.AnalysisSources.ServerMotion, Analysis.AnalysisSources.ServerAnalytics];
+
+    /// <summary>The path of our motion, which starts off where the detector is on (<see cref="DefaultOf(string, bool)"/>).</summary>
+    public static string ServerMotion { get; } = Prefix + Analysis.AnalysisSources.ServerMotion + "." + Events.CameraEventKinds.Motion;
 
     /// <summary>The path of one source and kind.</summary>
     public static string Of(string source, string kind)
@@ -462,39 +475,62 @@ public static class EventRecordPaths
     }
 
     /// <summary>
-    /// What a path is when no layer sets it: on, except the types of <see cref="Events.DetectOffByDefault"/>. A path that is not of the
-    /// family is on (nothing switches it).
+    /// What a path is when no layer sets it, in a scope whose <c>detection.enabled</c> is <paramref name="detectionEnabled"/>: on, except
+    /// the types of <see cref="Events.DetectOffByDefault"/>, and our motion where the detector is on (controller ruling, 2026-11-01: there
+    /// it only wakes the detector, whose detections are the events). A path that is not of the family is on (nothing switches it).
     /// </summary>
-    public static bool DefaultOf(string path) =>
-        !(TryShape(path, out string source, out string kind) && Events.DetectOffByDefault.Applies(source, kind));
-
-    /// <summary>Whether the resolved entries record this path: the entry a layer stored, or the default (<see cref="DefaultOf"/>).</summary>
-    public static bool Records(IReadOnlyDictionary<string, bool> entries, string path)
+    public static bool DefaultOf(string path, bool detectionEnabled)
     {
-        ArgumentNullException.ThrowIfNull(entries);
-        return entries.TryGetValue(path, out bool on) ? on : DefaultOf(path);
+        if (string.Equals(path, ServerMotion, StringComparison.Ordinal))
+        {
+            return !detectionEnabled;
+        }
+
+        return !(TryShape(path, out string source, out string kind) && Events.DetectOffByDefault.Applies(source, kind));
     }
 
-    /// <summary>Whether the resolved entries record this source and kind (<see cref="Records(IReadOnlyDictionary{string, bool}, string)"/>).</summary>
-    public static bool Records(IReadOnlyDictionary<string, bool> entries, string source, string kind) => Records(entries, Of(source, kind));
+    /// <summary>
+    /// Whether the resolved entries record this path: the entry a layer stored, or the default for the scope's <c>detection.enabled</c>
+    /// (<see cref="DefaultOf(string, bool)"/>).
+    /// </summary>
+    public static bool Records(IReadOnlyDictionary<string, bool> entries, string path, bool detectionEnabled)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        return entries.TryGetValue(path, out bool on) ? on : DefaultOf(path, detectionEnabled);
+    }
+
+    /// <summary>Whether the resolved entries record this source and kind (<see cref="Records(IReadOnlyDictionary{string, bool}, string, bool)"/>).</summary>
+    public static bool Records(IReadOnlyDictionary<string, bool> entries, string source, string kind, bool detectionEnabled) =>
+        Records(entries, Of(source, kind), detectionEnabled);
 
     /// <summary>True for a path that starts like the family, whether or not it names a source and kind that can be set.</summary>
     public static bool IsFamily(string? path) => path is not null && path.StartsWith(Prefix, StringComparison.Ordinal);
 
     /// <summary>
-    /// The source and kind a path names, when it is a path of the family with a camera source and an alarm kind of the topic map's shape.
+    /// The source and kind a path names, when it is a path of the family with a camera source and an alarm kind of the topic map's shape,
+    /// our motion, or a label of our detector.
     /// </summary>
     public static bool TryParse(string? path, out string source, out string kind) =>
-        TryShape(path, out source, out kind) && Events.EventClasses.Of(source, kind) == Events.EventClasses.Alarm;
+        TryShape(path, out source, out kind) && source switch
+        {
+            Analysis.AnalysisSources.ServerMotion => kind == Events.CameraEventKinds.Motion,
+            Analysis.AnalysisSources.ServerAnalytics => Analysis.DetectorLabels.IsKnown(kind),
+            _ => Events.EventClasses.Of(source, kind) == Events.EventClasses.Alarm,
+        };
 
     /// <summary>True for a path of the family that names a source and kind that can be set.</summary>
     public static bool IsValid(string? path) => TryParse(path, out _, out _);
 
-    /// <summary>Why a path of the family is not a setting: it names a status report, or no camera source and event type.</summary>
+    /// <summary>Why a path of the family is not a setting: it names a status report, a kind our detector does not make, or no source and type.</summary>
     public static string Refusal(string path) =>
-        TryShape(path, out _, out _)
-            ? $"{path} is a camera status report, which is always recorded: only a camera's alarms can be switched off."
-            : $"{path} is not a setting: after {Prefix} come a camera event source (onvif_profile_t or onvif_profile_m), a dot and an event type.";
+        !TryShape(path, out string source, out _)
+            ? $"{path} is not a setting: after {Prefix} come an event source (onvif_profile_t, onvif_profile_m, server_motion or server_analytics), a dot and an event type."
+            : source switch
+            {
+                Analysis.AnalysisSources.ServerMotion => $"{path} is not a setting: Bullseye's motion has one type, motion.",
+                Analysis.AnalysisSources.ServerAnalytics => $"{path} is not a setting: Bullseye's detector labels are {Analysis.DetectorLabels.Words}.",
+                _ => $"{path} is a camera status report, which is always recorded: only a camera's alarms can be switched off.",
+            };
 
     private static bool TryShape(string? path, out string source, out string kind)
     {

@@ -10,6 +10,8 @@ public class EventRecordSettingsTests
     private const string Tamper = "events.record.onvif_profile_t.tamper";
     private const string AnalyticsPerson = "events.record.onvif_profile_m.person";
     private const string AlarmPerson = "events.record.onvif_profile_t.person";
+    private const string OurMotion = "events.record.server_motion.motion";
+    private const string OurPerson = "events.record.server_analytics.person";
 
     private static readonly EffectiveSettings Defaults = BuiltInDefaults.Settings;
 
@@ -87,12 +89,14 @@ public class EventRecordSettingsTests
 
     [Theory]
     [InlineData("events.record.system.camera_offline")]
-    [InlineData("events.record.server_motion.motion")]
+    [InlineData("events.record.server_motion.person")]
+    [InlineData("events.record.server_analytics.motion")]
+    [InlineData("events.record.server_analytics.vendor.RuleEngine/FieldDetector")]
     [InlineData("events.record.onvif_profile_t")]
     [InlineData("events.record.onvif_profile_t.")]
     [InlineData("events.record.onvif_profile_t.mo tion")]
     [InlineData("events.record.onvif_profile_t.motion\u0007")]
-    public void A_path_without_a_camera_source_and_a_kind_of_the_topic_maps_shape_is_refused(string path)
+    public void A_path_without_a_source_and_a_kind_it_makes_is_refused(string path)
     {
         var problems = new List<SettingProblem>();
         SettingsLayer layer = Apply(SettingsLayer.Empty, JsonSerializer.Serialize(new Dictionary<string, bool> { [path] = false }), problems);
@@ -198,5 +202,75 @@ public class EventRecordSettingsTests
 
         Assert.Equal(false, SettingsCodec.ValueOf(settings, Motion));
         Assert.Equal(true, SettingsCodec.ValueOf(settings, Tamper));
+    }
+
+    private static EffectiveSettings Detecting(bool on) => Defaults with { DetectionEnabled = on };
+
+    [Fact]
+    public void Our_motion_and_each_label_of_our_detector_are_settings_of_their_own()
+    {
+        var problems = new List<SettingProblem>();
+        SettingsLayer layer = Apply(SettingsLayer.Empty, $"{{ \"{OurMotion}\": true, \"{OurPerson}\": false }}", problems);
+
+        Assert.Empty(problems);
+        Assert.True(EventRecordPaths.TryParse(OurPerson, out string source, out string kind));
+        Assert.Equal(("server_analytics", "person"), (source, kind));
+        Assert.All(["person", "vehicle", "animal"], label => Assert.True(SettingsCodec.IsSetting($"events.record.server_analytics.{label}")));
+        EffectiveSettings settings = SettingsResolver.Resolve(Detecting(true), layer).Settings;
+        Assert.True(settings.RecordsEvent("server_motion", "motion"));
+        Assert.False(settings.RecordsEvent("server_analytics", "person"));
+        Assert.True(settings.RecordsEvent("server_analytics", "vehicle"));
+    }
+
+    [Fact]
+    public void Our_motion_starts_off_where_the_detector_is_on_and_on_where_it_is_off()
+    {
+        EffectiveSettings detecting = SettingsResolver.Resolve(Detecting(true), SettingsLayer.Empty).Settings;
+        EffectiveSettings idle = SettingsResolver.Resolve(Detecting(false), SettingsLayer.Empty).Settings;
+
+        Assert.False(detecting.RecordsEvent("server_motion", "motion"));
+        Assert.Equal(false, SettingsCodec.ValueOf(detecting, OurMotion));
+        Assert.True(idle.RecordsEvent("server_motion", "motion"));
+        Assert.Equal(true, SettingsCodec.ValueOf(idle, OurMotion));
+
+        // Every other kind starts on either way, our labels too.
+        Assert.True(detecting.RecordsEvent("server_analytics", "person"));
+        Assert.True(detecting.RecordsEvent("onvif_profile_t", "motion"));
+    }
+
+    [Fact]
+    public void Our_motion_follows_the_cameras_own_detection_switch_until_a_layer_sets_it()
+    {
+        var detectorOnHere = new SettingsLayer { DetectionEnabled = true };
+
+        EffectiveSettings camera = SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, detectorOnHere).Settings;
+        EffectiveSettings pinned = SettingsResolver.Resolve(Defaults, Layer((OurMotion, true)), detectorOnHere).Settings;
+
+        Assert.False(camera.RecordsEvent("server_motion", "motion"));
+        Assert.True(SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, SettingsLayer.Empty).Settings.RecordsEvent("server_motion", "motion"));
+        Assert.True(pinned.RecordsEvent("server_motion", "motion"));
+    }
+
+    [Fact]
+    public void A_camera_value_of_our_kinds_beats_the_global_one_both_ways()
+    {
+        EffectiveSettings on = SettingsResolver.Resolve(Defaults, Layer((OurPerson, false), (OurMotion, false)), Layer((OurPerson, true), (OurMotion, true))).Settings;
+        EffectiveSettings off = SettingsResolver.Resolve(Defaults, Layer((OurPerson, true)), Layer((OurPerson, false))).Settings;
+
+        Assert.True(on.RecordsEvent("server_analytics", "person"));
+        Assert.True(on.RecordsEvent("server_motion", "motion"));
+        Assert.False(off.RecordsEvent("server_analytics", "person"));
+    }
+
+    [Fact]
+    public void The_cameras_sources_resolve_and_refuse_as_before()
+    {
+        EffectiveSettings detecting = SettingsResolver.Resolve(Detecting(true), Layer((Motion, false))).Settings;
+
+        Assert.False(detecting.RecordsEvent("onvif_profile_t", "motion"));
+        Assert.True(detecting.RecordsEvent("onvif_profile_t", "tamper"));
+        Assert.False(detecting.RecordsEvent("onvif_profile_t", "io_input"));
+        Assert.Contains("status report", EventRecordPaths.Refusal("events.record.onvif_profile_t.vendor.Monitoring/ProcessorUsage"), StringComparison.Ordinal);
+        Assert.False(EventRecordPaths.TryParse("events.record.onvif_profile_t.vendor.Monitoring/ProcessorUsage", out _, out _));
     }
 }

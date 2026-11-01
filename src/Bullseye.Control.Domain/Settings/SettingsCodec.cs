@@ -897,8 +897,7 @@ public static class SettingsCodec
             }
         }
 
-        public override object? Effective(EffectiveSettings settings) =>
-            EventRecordPaths.Records(settings.EventRecording, Path);
+        public override object? Effective(EffectiveSettings settings) => settings.RecordsEvent(Path);
     }
 
     private sealed class Optional<T>(

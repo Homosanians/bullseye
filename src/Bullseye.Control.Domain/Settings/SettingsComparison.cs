@@ -134,8 +134,7 @@ public static class SettingsComparison
 
         return changes;
 
-        static bool Records(EffectiveSettings settings, string path) =>
-            EventRecordPaths.Records(settings.EventRecording, path);
+        static bool Records(EffectiveSettings settings, string path) => settings.RecordsEvent(path);
 
         void Live(string path, bool same)
         {

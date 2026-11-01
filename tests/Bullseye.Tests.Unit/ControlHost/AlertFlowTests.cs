@@ -283,6 +283,59 @@ public sealed class AlertFlowTests
             [("onvif_profile_t.tamper", "gate"), ("onvif_profile_m.person", "yard")],
             walk.Push.Calls.Select(call => (call.Notice.Trigger, call.Notice.CameraId!)));
     }
+
+    [Fact]
+    public async Task A_label_switched_off_makes_no_event_no_object_and_no_alert_and_another_label_is_still_recorded()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync();
+        walk.Switch(("events.record.server_analytics.person", false));
+
+        await walk.WalkAsync(
+            walk.Track("confirmed", 1, entered: [AlertWalk.GateZone]),
+            walk.Track("updated", 1),
+            walk.Track("ended", 1, ended: true),
+            walk.Track("confirmed", 2, label: "vehicle", entered: [AlertWalk.DriveZone]));
+
+        Assert.Null(walk.Host.Services.GetRequiredService<ObjectStore>().ByTrack("gate", walk.TrackId(1), walk.ObjectOf(2).Start));
+        Assert.Single(walk.Host.Services.GetRequiredService<ObjectStore>().OpenDetector());
+        Assert.Equal(["vehicle"], walk.Host.Events.List(new EventQuery(null, null, AnalysisSources.ServerAnalytics, null, null, null, 10)).Select(e => e.Kind));
+        Assert.Equal(["server_analytics.vehicle"], walk.Push.Calls.Select(call => call.Notice.Trigger));
+        Assert.Equal(ObjectStore.Alert, walk.SeverityOf(2));
+    }
+
+    [Fact]
+    public async Task Our_motion_switched_off_makes_no_motion_event_and_the_track_it_woke_still_becomes_a_detection()
+    {
+        // The detector wakes on motion in the AI host, which is told nothing of the switch: the replay is its motion, then the track it found.
+        await using AlertWalk walk = await AlertWalk.StartAsync();
+        walk.Switch(("events.record.server_motion.motion", false));
+        AnalysisResultsIngest ingest = walk.Host.Services.GetRequiredService<AnalysisResultsIngest>();
+        DateTimeOffset now = walk.Host.Time.GetUtcNow();
+
+        ingest.Apply(new AnalysisResult { Motion = new MotionChange { CameraId = "gate", Started = true, AtUnixMs = now.ToUnixTimeMilliseconds() } });
+        await walk.WalkAsync(walk.Track("confirmed", 1));
+        ingest.Apply(new AnalysisResult { Motion = new MotionChange { CameraId = "gate", Started = false, AtUnixMs = now.AddSeconds(3).ToUnixTimeMilliseconds() } });
+
+        Assert.Empty(walk.Host.Events.List(new EventQuery(null, null, AnalysisSources.ServerMotion, null, null, null, 10)));
+        Assert.Equal(AnalysisSources.ServerAnalytics, walk.EventOf(1).Source);
+        Assert.Equal(ObjectStore.Detection, walk.SeverityOf(1));
+    }
+
+    [Fact]
+    public async Task Our_motion_is_off_from_the_start_on_a_camera_with_the_detector_on_and_a_switch_on_brings_it_back()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync();
+        AnalysisResultsIngest ingest = walk.Host.Services.GetRequiredService<AnalysisResultsIngest>();
+        void Motion(bool started) => ingest.Apply(new AnalysisResult { Motion = new MotionChange { CameraId = "gate", Started = started, AtUnixMs = walk.Host.Time.GetUtcNow().ToUnixTimeMilliseconds() } });
+
+        Motion(true);
+        Assert.Empty(walk.Host.Events.List(new EventQuery(null, null, AnalysisSources.ServerMotion, null, null, null, 10)));
+
+        walk.Switch(("events.record.server_motion.motion", true));
+        Motion(true);
+
+        Assert.Single(walk.Host.Events.List(new EventQuery(null, null, AnalysisSources.ServerMotion, null, null, null, 10)));
+    }
 }
 
 /// <summary>
@@ -299,11 +352,13 @@ internal sealed class AlertWalk : IAsyncDisposable
     private readonly IDisposable _subscription;
     private readonly DateTimeOffset _start;
     private readonly string _site;
+    private readonly SettingsLayer _layer;
 
-    private AlertWalk(ControlHostFixture host, FakeNotificationChannel push)
+    private AlertWalk(ControlHostFixture host, FakeNotificationChannel push, SettingsLayer layer)
     {
         Host = host;
         Push = push;
+        _layer = layer;
         _start = host.Time.GetUtcNow().AddMinutes(-1);
         _site = host.Services.GetRequiredService<ControlDatabase>().SiteId();
         _subscription = host.Services.GetRequiredService<IEventBus>().Subscribe("alert-walk", (change, _) =>
@@ -327,7 +382,8 @@ internal sealed class AlertWalk : IAsyncDisposable
         var push = new FakeNotificationChannel("push");
         ControlHostFixture host = await ControlHostFixture.StartAsync(services => services.AddSingleton<INotificationChannel>(push));
         AddCamera(host, "gate", "Gate");
-        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { DetectionEnabled = true, PtzAwayAlerts = ptzAwayAlerts, MotionSource = motion });
+        var layer = new SettingsLayer { DetectionEnabled = true, PtzAwayAlerts = ptzAwayAlerts, MotionSource = motion };
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", layer);
         ZonePoint[] square = [new(0.2, 0.5), new(0.8, 0.5), new(0.8, 1), new(0.2, 1)];
         Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("gate",
         [
@@ -336,7 +392,7 @@ internal sealed class AlertWalk : IAsyncDisposable
             new Zone(PorchZone, "the Porch", ZoneKind.Alert, square, ["person"], null, null, "zone-4"),
             new Zone(ExcludeZone, "Hedge", ZoneKind.Exclude, square, [], null, null, "zone-3"),
         ]));
-        return new AlertWalk(host, push);
+        return new AlertWalk(host, push, layer);
     }
 
     public static void AddCamera(ControlHostFixture host, string id, string name) =>
@@ -345,6 +401,11 @@ internal sealed class AlertWalk : IAsyncDisposable
             new CameraSecret("u", "p", new Uri("rtsp://192.0.2.50/live"), null));
 
     public string TrackId(int n) => $"{_site}:{AnalysisResultsIngestTests.S1}:{n}";
+
+    /// <summary>Saves the gate's layer again with these event types switched on or off.</summary>
+    public void Switch(params (string Path, bool On)[] kinds) =>
+        Assert.True(Host.Services.GetRequiredService<SettingsStore>().SaveCamera(
+            "gate", _layer with { EventRecording = kinds.ToDictionary(kind => kind.Path, kind => kind.On, StringComparer.Ordinal) }).IsSaved);
 
     /// <summary>One change of track <paramref name="n"/>, as the AI host sends it; <paramref name="entered"/> are the zones its ground point entered since the last.</summary>
     public TrackChange Track(string phase, int n, string label = "person", string[]? entered = null, bool ended = false, bool ptzAway = false)

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
@@ -83,7 +84,8 @@ public static class SettingsApi
     /// <summary>
     /// Every setting the layer of <paramref name="cameraId"/> (null: the global layer) can set, as it resolves, from one snapshot. The
     /// event-recording family (<see cref="EventRecordPaths"/>) is listed for the kinds that matter here: each kind of a camera source the
-    /// event log holds (the camera's own, for a camera; any camera's, globally) and each kind a layer in effect here switches on or off.
+    /// event log holds (the camera's own, for a camera; any camera's, globally), each kind a layer in effect here switches on or off, and
+    /// our own kinds (<see cref="OurKinds"/>), whether or not the detector has made one yet.
     /// </summary>
     /// <param name="kinds">The (source, kind, camera) triples of the event log (<see cref="EventStore.Kinds"/>).</param>
     public static SettingsModel Model(StoredSettings stored, string? cameraId, IEnumerable<(string Source, string Kind, string? CameraId)> kinds)
@@ -98,6 +100,7 @@ public static class SettingsApi
             .Where(item => cameraId is null ? item.CameraId is not null : item.CameraId == cameraId)
             .Select(item => EventRecordPaths.Of(item.Source, item.Kind))
             .Concat(resolved.Settings.EventRecording.Keys)
+            .Concat(OurKinds(resolved.Settings))
             .Where(EventRecordPaths.IsValid)
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal);
@@ -119,6 +122,12 @@ public static class SettingsApi
             stored.RevisionOf(cameraId),
             stored.Unreadable.Any(problem => problem.CameraId == cameraId));
     }
+
+    /// <summary>Our own kinds, each a switch of its own: our motion, and one per label the scope's detector looks for (<c>detection.labels</c>).</summary>
+    private static IEnumerable<string> OurKinds(EffectiveSettings settings) =>
+        settings.DetectionLabels
+            .Select(label => EventRecordPaths.Of(AnalysisSources.ServerAnalytics, label))
+            .Prepend(EventRecordPaths.ServerMotion);
 
     /// <summary>
     /// The kinds the Event types tree lists: those the event log holds an event of, and those a camera sent that made no event, their

@@ -420,9 +420,16 @@ public sealed record EffectiveSettings
     /// </summary>
     public IReadOnlyDictionary<string, bool> EventRecording { get; init; } = new Dictionary<string, bool>(StringComparer.Ordinal);
 
-    /// <summary>Whether the server makes an event of this source and kind: the layers' entry, or the default (<see cref="EventRecordPaths.DefaultOf"/>).</summary>
+    /// <summary>
+    /// Whether the server makes an event of this source and kind: the layers' entry, or the default for this scope's
+    /// <see cref="DetectionEnabled"/> (<see cref="EventRecordPaths.DefaultOf(string, bool)"/>).
+    /// </summary>
     public bool RecordsEvent(string source, string kind) =>
-        EventRecordPaths.Records(EventRecording, source, kind);
+        EventRecordPaths.Records(EventRecording, source, kind, DetectionEnabled);
+
+    /// <summary>Whether the server makes an event of this path of the family (<see cref="RecordsEvent(string, string)"/>).</summary>
+    public bool RecordsEvent(string path) =>
+        EventRecordPaths.Records(EventRecording, path, DetectionEnabled);
 
     /// <summary>How long event footage is kept: its own number, or the total age when unset.</summary>
     public int EventRetentionDays => RetentionEventDays ?? RetentionTotalDays;

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Store;
@@ -16,6 +17,10 @@ public sealed class EventRecordSettingsApiTests
     private const string Tamper = "events.record.onvif_profile_t.tamper";
     private const string Person = "events.record.onvif_profile_m.person";
     private const string ProcessorUsage = "vendor.Monitoring/ProcessorUsage";
+    private const string OurMotion = "events.record.server_motion.motion";
+    private const string OurPerson = "events.record.server_analytics.person";
+    private const string OurVehicle = "events.record.server_analytics.vehicle";
+    private const string OurAnimal = "events.record.server_analytics.animal";
     private static readonly string[] InheritMotion = [Motion];
 
     private static async Task<ControlHostFixture> HostAsync(bool audit = false)
@@ -49,8 +54,15 @@ public sealed class EventRecordSettingsApiTests
     private static async Task<JsonElement> GetAsync(HttpClient client, string path) =>
         JsonDocument.Parse(await client.GetStringAsync("api/v1/" + path)).RootElement.Clone();
 
+    /// <summary>The paths of the family listed for the camera's sources; ours are listed whatever the log holds (<see cref="Ours"/>).</summary>
     private static string[] Family(JsonElement settings) =>
-        [.. settings.GetProperty("values").EnumerateArray().Select(value => value.GetProperty("path").GetString()!).Where(path => path.StartsWith("events.record.", StringComparison.Ordinal))];
+        [.. All(settings).Where(path => path.StartsWith("events.record.onvif_", StringComparison.Ordinal))];
+
+    private static string[] Ours(JsonElement settings) =>
+        [.. All(settings).Where(path => path.StartsWith("events.record.server_", StringComparison.Ordinal))];
+
+    private static IEnumerable<string> All(JsonElement settings) =>
+        settings.GetProperty("values").EnumerateArray().Select(value => value.GetProperty("path").GetString()!);
 
     private static (bool On, string? Source) Of(JsonElement settings, string path)
     {
@@ -128,6 +140,42 @@ public sealed class EventRecordSettingsApiTests
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Equal((true, "default"), Of(gate, Motion));
         Assert.Equal((false, "camera"), Of(gate, Tamper));
+    }
+
+    [Fact]
+    public async Task Our_motion_and_each_label_the_detector_looks_for_are_listed_at_both_layers_with_motion_off_where_the_detector_is_on()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { DetectionEnabled = true, DetectionLabels = ["person"] });
+
+        JsonElement global = await GetAsync(host.Client, "settings");
+        JsonElement gate = await GetAsync(host.Client, "devices/gate/settings");
+        JsonElement yard = await GetAsync(host.Client, "devices/yard/settings");
+
+        Assert.Equal([OurAnimal, OurPerson, OurVehicle, OurMotion], Ours(global));
+        Assert.Equal([OurPerson, OurMotion], Ours(gate));
+        Assert.Equal((true, "default"), Of(global, OurMotion));
+        Assert.Equal((false, "default"), Of(gate, OurMotion));
+        Assert.Equal((true, "default"), Of(yard, OurMotion));
+        Assert.Equal((true, "default"), Of(gate, OurPerson));
+
+        (HttpStatusCode status, gate) = await PatchAsync(host.Client, "devices/gate/settings", new { values = new Dictionary<string, object> { [OurMotion] = true, [OurPerson] = false } });
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal((true, "camera"), Of(gate, OurMotion));
+        Assert.Equal((false, "camera"), Of(gate, OurPerson));
+    }
+
+    [Theory]
+    [InlineData("events.record.server_motion.person")]
+    [InlineData("events.record.server_analytics.dragon")]
+    public async Task A_kind_our_detector_does_not_make_is_a_422(string path)
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        (HttpStatusCode status, JsonElement problem) = await PatchAsync(host.Client, "settings", new { values = new Dictionary<string, object> { [path] = false } });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
+        Assert.Equal(path, problem.GetProperty("errors")[0].GetProperty("path").GetString());
     }
 
     [Fact]
