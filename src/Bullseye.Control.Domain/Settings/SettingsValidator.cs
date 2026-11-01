@@ -146,6 +146,8 @@ public static class SettingsValidator
 
         check.Level(SettingCatalog.Audio, layer.Audio is not null);
         check.Level(SettingCatalog.AutoAac, layer.AutoAac is not null);
+        check.Level(SettingCatalog.TalkVolume, layer.TalkVolume is not null);
+        check.Percent(SettingPaths.TalkVolume, layer.TalkVolume);
         check.Level(SettingCatalog.AudioRetentionDays, layer.AudioRetentionDays is not null);
         check.Days(SettingPaths.AudioRetentionDays, layer.AudioRetentionDays?.Value);
 

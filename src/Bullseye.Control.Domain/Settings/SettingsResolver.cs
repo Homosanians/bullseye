@@ -54,6 +54,7 @@ public static class SettingsResolver
             Streams = pass.Value(SettingCatalog.Streams, layer => layer.Streams, defaults.Streams),
             Audio = pass.Value(SettingCatalog.Audio, layer => layer.Audio, defaults.Audio),
             AutoAac = pass.Value(SettingCatalog.AutoAac, layer => layer.AutoAac, defaults.AutoAac),
+            TalkVolume = pass.Value(SettingCatalog.TalkVolume, layer => layer.TalkVolume, defaults.TalkVolume),
             AudioRetentionDays = pass.Optional(SettingCatalog.AudioRetentionDays, layer => layer.AudioRetentionDays, defaults.AudioRetentionDays),
             SegmentLength = pass.Value(SettingCatalog.SegmentLength, layer => layer.SegmentLength, defaults.SegmentLength),
             PreRoll = pass.Value(SettingCatalog.PreRoll, layer => layer.PreRoll, defaults.PreRoll),

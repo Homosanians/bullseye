@@ -85,6 +85,12 @@ public sealed class CoreTalk(CoreTalkMethod method, Uri address, string codec, i
 
     public string? Password { get; } = password;
 
+    /// <summary>
+    /// How loud the voice is sent, 1 to 100 percent of what the browser captured (<c>audio.talk_volume</c>). Not part of
+    /// <see cref="SameAs"/>: it shapes each talk's encoding, not the way to the speaker.
+    /// </summary>
+    public double VolumePercent { get; init; } = 100;
+
     /// <summary>True when <paramref name="other"/> says the same in every member: a way to the speaker opened for one serves the other.</summary>
     public bool SameAs(CoreTalk? other) =>
         other is not null
@@ -97,7 +103,7 @@ public sealed class CoreTalk(CoreTalkMethod method, Uri address, string codec, i
         && string.Equals(Password, other.Password, StringComparison.Ordinal);
 
     /// <summary>Holds no address and no login.</summary>
-    public override string ToString() => $"CoreTalk {{ Method = {Method}, Codec = {Codec}, SampleRate = {SampleRate} }}";
+    public override string ToString() => $"CoreTalk {{ Method = {Method}, Codec = {Codec}, SampleRate = {SampleRate}, VolumePercent = {VolumePercent} }}";
 }
 
 /// <summary>
