@@ -24,9 +24,11 @@ import { Collapsible } from '../components/Collapsible';
 import { CameraFilterGroup } from '../components/FilterColumn';
 import type { CameraFilter } from '../components/cameraTree';
 import { Group, Groups, Section } from '../components/Grouping';
+import { FlowPath, type FlowStage } from '../components/FlowPath';
 import { Icon } from '../components/Icon';
 import { InfoTip } from '../components/InfoTip';
 import { NumberField } from '../components/NumberField';
+import { PressureStrip } from '../components/PressureStrip';
 import { RadioGroup } from '../components/Radio';
 import { SearchField } from '../components/SearchField';
 import { SegmentedControl } from '../components/SegmentedControl';
@@ -38,8 +40,9 @@ import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import { Slider } from '../components/Slider';
 import { StatusDot } from '../components/StatusDot';
 import { Switch } from '../components/Switch';
-import { Table } from '../components/Table';
+import { Table, type TableColumn } from '../components/Table';
 import { Tabs } from '../components/Tabs';
+import { ChartCrosshair, TimeChart } from '../components/TimeChart';
 import { TextInput } from '../components/TextInput';
 import { Toast, ToastRow } from '../components/Toast';
 import { UsageBar } from '../components/UsageBar';
@@ -751,6 +754,41 @@ const CAMERAS: readonly Camera[] = [
   { name: 'Workshop', status: 'Offline', model: 'Dome 2K' },
 ];
 
+/* The time charts' sample: an hour by the minute, fixed so the page builds the same each time. */
+const CHART_START = Date.UTC(2026, 10, 1, 9, 0);
+const CHART_STEP = 60_000;
+
+/** A smooth made-up series around a level, with a gap of not-measured minutes in the middle. */
+function wave(seed: number, level: number, swing: number): (number | null)[] {
+  return Array.from({ length: 61 }, (_, i) =>
+    i >= 28 && i < 31
+      ? null
+      : Math.max(0, level + swing * Math.sin(i / 6 + seed) * Math.cos(i / 17 + seed * 2)),
+  );
+}
+
+/** A pressure strip's sample: an hour by the minute, calm, a gap not measured, then busier to 34 %. */
+const PRESSURE: readonly (number | null)[] = Array.from({ length: 61 }, (_, i) => {
+  if (i >= 18 && i < 24) return null;
+  if (i >= 50) return 14 + 2 * (i - 50);
+  return 2 + 4 * Math.abs(Math.sin(i / 5));
+});
+
+/** A flow path's sample: the detection stream of one camera, losing frames while the detector is busy. */
+const FLOW: readonly FlowStage[] = [
+  { label: 'Camera', value: '5 fps', detail: 'sub stream, 1.2 Mb/s', rate: 5, state: 'ok' },
+  { label: 'Received', value: '5 fps', detail: 'none lost', rate: 5, state: 'ok' },
+  {
+    label: 'Decoded',
+    value: '5 fps',
+    detail: 'hardware, 6 ms a frame',
+    rate: 5,
+    state: 'warning',
+    lost: { rate: 0.9, label: '0.9 fps skipped while busy' },
+  },
+  { label: 'Analysed', value: '4.1 fps', detail: 'of 5 asked', rate: 4.1, state: 'none' },
+];
+
 function Organisms() {
   const [selected, setSelected] = useState<string | null>('Gantry');
   return (
@@ -805,8 +843,79 @@ function Organisms() {
             selection={{ columnKey: 'name', selectedKey: selected, onSelect: setSelected }}
           />
         </div>
+        <div className={styles.panel}>
+          <ExpandableTable />
+        </div>
+        <ChartCrosshair>
+          <div className={styles.grid}>
+            <Card title="CPU">
+              <TimeChart
+                label="CPU"
+                startMs={CHART_START}
+                stepMs={CHART_STEP}
+                areas={[
+                  { key: 'rec', label: 'Recording', color: 1, values: wave(0, 18, 6) },
+                  { key: 'det', label: 'Detection', color: 2, values: wave(1, 34, 12) },
+                ]}
+                stacked
+                line={{ key: 'load', label: 'Load average', color: 5, values: wave(2, 2.4, 1) }}
+                leftUnit="%"
+              />
+            </Card>
+            <Card title="Network">
+              <TimeChart
+                label="Network"
+                startMs={CHART_START}
+                stepMs={CHART_STEP}
+                areas={[
+                  { key: 'in', label: 'In from cameras', color: 1, values: wave(3, 70, 8) },
+                  { key: 'out', label: 'Out to viewers', color: 2, values: wave(4, 12, 9) },
+                ]}
+                leftUnit="Mb/s"
+              />
+            </Card>
+          </div>
+        </ChartCrosshair>
+        <Card title="Pressure">
+          <div className={styles.stack}>
+            <PressureStrip label="CPU pressure" values={PRESSURE} now={34} />
+            <PressureStrip label="Memory pressure" values={[null, null, null]} now={null} />
+          </div>
+        </Card>
+        <Card title="Dune">
+          <FlowPath title="Detection path" stages={FLOW} max={5} />
+        </Card>
       </div>
     </Block>
+  );
+}
+
+const EXPANDABLE_COLUMNS: readonly TableColumn<Camera>[] = [
+  { key: 'name', header: 'Name', render: (row: Camera) => row.name },
+  { key: 'model', header: 'Model', render: (row: Camera) => row.model },
+];
+
+/** A table whose rows open onto a details row (the System page's camera flow paths). */
+function ExpandableTable() {
+  const [open, setOpen] = useState<string | null>('Gantry');
+  return (
+    <Table
+      label="Cameras with details"
+      columns={EXPANDABLE_COLUMNS}
+      rows={CAMERAS}
+      rowKey={(row) => row.name}
+      expansion={{
+        openKey: open,
+        onToggle: (key) => {
+          setOpen((current) => (current === key ? null : key));
+        },
+        render: (row) => (
+          <span className={styles.caption}>
+            {row.name}: {row.status}, {row.model}.
+          </span>
+        ),
+      }}
+    />
   );
 }
 

@@ -35,6 +35,21 @@
   font-weight: var(--font-weight-bold);
 }
 
+/* A column of states in words (`TableColumn` `wrap`): up to two lines, the row grows to hold them. */
+.table td.wrapCell {
+  padding-block: var(--space-1);
+  white-space: normal;
+}
+
+.clamp {
+  display: -webkit-box;
+  overflow: hidden;
+  line-height: var(--line-height-md);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
 /* A header with an (i) after its words: the words give way (ellipsis) before the tip does. */
 .headWithInfo {
   display: inline-flex;
@@ -172,4 +187,86 @@
 
 .table .empty {
   color: var(--color-text-tertiary);
+}
+
+/* A table whose rows open: the chevron stands before the first column's content. */
+.expandCell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.expandContent {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The first cell of a table whose rows open lets its chevron's 44 px target and focus ring show past the dense row. */
+.table td.expandTd {
+  overflow: visible;
+}
+
+/* The glyph is 16 px; the button is 44 px for a finger and does not make the dense row taller. */
+.chevron {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-rail-item);
+  height: var(--size-rail-item);
+  margin: calc((var(--size-row) - var(--size-rail-item)) / 2) 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+  position: relative;
+  z-index: 1;
+  transition: transform var(--motion-fast);
+}
+
+.chevron:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.chevron:hover {
+  color: var(--color-text-primary);
+}
+
+.chevronOpen {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
+}
+
+/* The open row's details: one cell across the table, no hover fill, its own scroll box. */
+.table tbody tr.detailsRow:hover td {
+  background: none;
+}
+
+.table td.details {
+  height: auto;
+  padding: var(--space-2);
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.detailsBox {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* The last row's chevron target reaches below the dense row: room for it, so the box has no scrollbar of its own. */
+.scrollExpandable {
+  padding-bottom: calc((var(--size-rail-item) - var(--size-row)) / 2);
 }

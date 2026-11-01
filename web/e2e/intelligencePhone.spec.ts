@@ -15,6 +15,9 @@ test('the intelligence page fits a phone without sideways scroll', async ({ page
   // The cameras as cards, with their settings as rows: no table on a phone.
   await expect(page.getByRole('region', { name: 'Gate' })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Cameras' })).toHaveCount(0);
+  // The shed figure says what it counts.
+  await expect(page.getByRole('region', { name: 'Gantry' }).getByText('120 frames')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Gate' }).getByText('0 frames')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Load' })).toBeVisible();
   await expectNoSidewaysScroll(page, '#/settings/intelligence');
   if (process.env.SHOT_DIR) {

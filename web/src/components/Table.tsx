@@ -1,9 +1,10 @@
-import { ArrowDown, ArrowUp } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronRight } from 'lucide-react';
 import {
   memo,
   type CSSProperties,
   useCallback,
   useEffect,
+  useId,
   useRef,
   type KeyboardEvent,
   type MouseEvent,
@@ -36,6 +37,11 @@ export interface TableColumn<Row> {
   width?: number;
   /** The least width, in px, of a column that has no width of its own (a text column wants more). */
   minWidth?: number;
+  /**
+   * The cell's words may take two lines (a state in words, in a column with little room); beyond
+   * two they give way to an ellipsis, so the screen puts the whole in a title. Rows grow to fit.
+   */
+  wrap?: boolean;
   sortable?: boolean;
   render: (row: Row) => ReactNode;
   /**
@@ -61,6 +67,18 @@ export interface TableProps<Row> {
     columnKey: string;
     selectedKey: string | null;
     onSelect: (key: string) => void;
+  };
+  /**
+   * Makes rows open onto a details row. The first column gets a chevron button before its content
+   * (`aria-expanded`); the open row is followed by one full-width row holding `render(row)`, which
+   * scrolls in its own box when it is wider than the table. Absent: a plain table.
+   */
+  expansion?: {
+    openKey: string | null;
+    onToggle: (key: string) => void;
+    render: (row: Row) => ReactNode;
+    /** Names the row in the chevron's name ("Show details for …"). Default: the first column's text if it is a string, else the row key. */
+    label?: (row: Row) => string;
   };
   sort?: SortState | null;
   /** Called with the column key when a sortable header is activated. */
@@ -107,6 +125,15 @@ interface BodyRowProps<Row> {
   selected: boolean | undefined;
   /** Stable for the table's life: it calls the latest `selection.onSelect`. */
   onSelect: (key: string) => void;
+  /** Set for a table whose rows open; `details` is the open row's content, absent while closed. */
+  expandable?: boolean;
+  open?: boolean;
+  detailsId?: string;
+  /** What the chevron's name calls the row. */
+  chevronLabel?: string;
+  details?: ReactNode;
+  /** Stable for the table's life, like `onSelect`. */
+  onToggle?: (key: string) => void;
 }
 
 function BodyRowView<Row>({
@@ -116,6 +143,12 @@ function BodyRowView<Row>({
   selectColumn,
   selected,
   onSelect,
+  expandable = false,
+  open = false,
+  detailsId,
+  chevronLabel,
+  details,
+  onToggle,
 }: BodyRowProps<Row>) {
   const selectable = selectColumn !== null;
   const selectButton = (content: ReactNode) => (
@@ -132,41 +165,74 @@ function BodyRowView<Row>({
       {content}
     </button>
   );
+  const cellContent = (column: TableColumn<Row>) =>
+    selectColumn === column.key ? (
+      column.accessory ? (
+        <div className={styles.rowCell}>
+          {selectButton(column.render(row))}
+          {column.accessory(row)}
+        </div>
+      ) : (
+        selectButton(column.render(row))
+      )
+    ) : column.wrap ? (
+      <span className={styles.clamp}>{column.render(row)}</span>
+    ) : (
+      column.render(row)
+    );
   return (
-    // The row click is a pointer shortcut only; the button in the row is the control.
-    <tr
-      className={cx(selectable && styles.selectable, selected && styles.selected)}
-      onClick={
-        selectable
-          ? (event) => {
-              if (isPlainRowClick(event)) onSelect(rowId);
-            }
-          : undefined
-      }
-    >
-      {columns.map((column) => (
-        <td
-          key={column.key}
-          className={cx(
-            column.kind === 'dot' && styles.dotCell,
-            column.kind === 'type' && styles.typeCell,
-          )}
-        >
-          {selectColumn === column.key ? (
-            column.accessory ? (
-              <div className={styles.rowCell}>
-                {selectButton(column.render(row))}
-                {column.accessory(row)}
+    <>
+      {/* The row click is a pointer shortcut only; the button in the row is the control. */}
+      <tr
+        className={cx(selectable && styles.selectable, selected && styles.selected)}
+        onClick={
+          selectable
+            ? (event) => {
+                if (isPlainRowClick(event)) onSelect(rowId);
+              }
+            : undefined
+        }
+      >
+        {columns.map((column, index) => (
+          <td
+            key={column.key}
+            className={cx(
+              column.kind === 'dot' && styles.dotCell,
+              column.kind === 'type' && styles.typeCell,
+              column.wrap && styles.wrapCell,
+              expandable && index === 0 && styles.expandTd,
+            )}
+          >
+            {expandable && index === 0 ? (
+              <div className={styles.expandCell}>
+                <button
+                  type="button"
+                  className={cx(styles.chevron, open && styles.chevronOpen)}
+                  aria-expanded={open}
+                  aria-controls={open ? detailsId : undefined}
+                  aria-label={`Show details for ${chevronLabel ?? rowId}`}
+                  onClick={() => {
+                    onToggle?.(rowId);
+                  }}
+                >
+                  <Icon icon={ChevronRight} size="sm" />
+                </button>
+                <div className={styles.expandContent}>{cellContent(column)}</div>
               </div>
             ) : (
-              selectButton(column.render(row))
-            )
-          ) : (
-            column.render(row)
-          )}
-        </td>
-      ))}
-    </tr>
+              cellContent(column)
+            )}
+          </td>
+        ))}
+      </tr>
+      {open && (
+        <tr id={detailsId} className={styles.detailsRow}>
+          <td colSpan={columns.length} className={styles.details}>
+            <div className={styles.detailsBox}>{details}</div>
+          </td>
+        </tr>
+      )}
+    </>
   );
 }
 
@@ -201,12 +267,16 @@ function useUnstableColumnsWarning(label: string, columns: readonly { key: strin
 /** The least width, in px, of a column that has no width of its own (the table is fixed-layout). */
 const AUTO_COLUMN_MIN = 96;
 
+/** The chevron's 44 px button and the gap after it, added to the first column of a table whose rows open. */
+const CHEVRON_SPACE = 48;
+
 export function Table<Row>({
   label,
   columns,
   rows,
   rowKey,
   selection,
+  expansion,
   sort = null,
   onSort,
   empty,
@@ -221,12 +291,19 @@ export function Table<Row>({
   const select = useCallback((key: string) => {
     onSelect.current?.(key);
   }, []);
+  const onToggleRef = useRef(expansion?.onToggle);
+  useEffect(() => {
+    onToggleRef.current = expansion?.onToggle;
+  });
+  const toggle = useCallback((key: string) => {
+    onToggleRef.current?.(key);
+  }, []);
+  const detailsPrefix = useId();
   useUnstableColumnsWarning(label, columns);
   // The table never squeezes a column to nothing: below this width it scrolls inside its box.
-  const minWidth = columns.reduce(
-    (sum, column) => sum + (column.width ?? column.minWidth ?? AUTO_COLUMN_MIN),
-    0,
-  );
+  const minWidth =
+    columns.reduce((sum, column) => sum + (column.width ?? column.minWidth ?? AUTO_COLUMN_MIN), 0) +
+    (expansion ? CHEVRON_SPACE : 0);
 
   const sortButton = (
     key: string,
@@ -246,15 +323,22 @@ export function Table<Row>({
   );
 
   return (
-    <div className={styles.scroll}>
+    <div className={cx(styles.scroll, expansion && styles.scrollExpandable)}>
       <table
         aria-label={label}
         className={cx(styles.table, className)}
         style={{ '--table-min': `${String(minWidth)}px` } as CSSProperties}
       >
         <colgroup>
-          {columns.map((column) => (
-            <col key={column.key} style={column.width ? { width: column.width } : undefined} />
+          {columns.map((column, index) => (
+            <col
+              key={column.key}
+              style={
+                column.width
+                  ? { width: column.width + (expansion && index === 0 ? CHEVRON_SPACE : 0) }
+                  : undefined
+              }
+            />
           ))}
         </colgroup>
         <thead>
@@ -298,6 +382,10 @@ export function Table<Row>({
         <tbody>
           {rows.map((row) => {
             const key = rowKey(row);
+            const first = expansion && !expansion.label ? columns[0]?.render(row) : undefined;
+            const chevronLabel = expansion
+              ? (expansion.label?.(row) ?? (typeof first === 'string' ? first : key))
+              : undefined;
             return (
               <BodyRow
                 key={key}
@@ -307,6 +395,14 @@ export function Table<Row>({
                 selectColumn={selection?.columnKey ?? null}
                 selected={selection ? selection.selectedKey === key : undefined}
                 onSelect={select}
+                expandable={expansion !== undefined}
+                open={expansion?.openKey === key}
+                detailsId={
+                  expansion ? `${detailsPrefix}-details-${encodeURIComponent(key)}` : undefined
+                }
+                details={expansion?.openKey === key ? expansion.render(row) : undefined}
+                chevronLabel={chevronLabel}
+                onToggle={toggle}
               />
             );
           })}

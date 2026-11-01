@@ -473,6 +473,45 @@ test('the stream tuning link opens the camera panel on its Streams tab', async (
   expect(tab).toHaveAttribute('aria-selected', 'true');
 });
 
+test('the shed figure says its unit and its window: frames in the last hour', async () => {
+  renderPage((status) => ({
+    ...status,
+    cameras: status.cameras.map((camera) =>
+      camera.camera === 'gate'
+        ? { ...camera, shedFramesHour: 1 }
+        : camera.camera === 'yard'
+          ? { ...camera, shedFramesHour: null }
+          : camera,
+    ),
+  }));
+  const shedOf = await shedCells();
+  expect(await shedOf('Gantry')).toHaveTextContent(/^120 frames$/);
+  expect(await shedOf('Gate')).toHaveTextContent(/^1 frame$/);
+  // Not measured: a dash, read out as before.
+  expect(await shedOf('Yard')).toHaveTextContent(/^–Not measured yet$/);
+});
+
+test('a camera that shed nothing reads "0 frames"', async () => {
+  renderPage((status) => ({
+    ...status,
+    cameras: status.cameras.map((camera) =>
+      camera.camera === 'gate' ? { ...camera, shedFramesHour: 0 } : camera,
+    ),
+  }));
+  const shedOf = await shedCells();
+  expect(await shedOf('Gate')).toHaveTextContent(/^0 frames$/);
+});
+
+/** The Shed column, found by its header ("Shed/hour"): a camera's cell in it. */
+async function shedCells() {
+  const table = await camerasTable();
+  const headers = await within(table).findAllByRole('columnheader');
+  const column = headers.findIndex((header) => header.textContent.startsWith('Shed/hour'));
+  expect(column).toBeGreaterThan(-1);
+  return async (name: string) =>
+    within(await rowOf(name)).getAllByRole('cell')[column] as HTMLElement;
+}
+
 test('the feed is said in plain words', async () => {
   renderPage((status) => ({
     ...status,

@@ -330,3 +330,114 @@ test('a short header keeps its full words for assistive technology, and only the
   );
   expect(header.querySelector('button')).not.toHaveClass('sorted');
 });
+
+function Openable({
+  openKey,
+  onToggle,
+}: {
+  openKey: string | null;
+  onToggle?: (key: string) => void;
+}) {
+  return (
+    <Table
+      label="Cameras"
+      columns={COLUMNS}
+      rows={CAMERAS}
+      rowKey={(camera) => camera.id}
+      expansion={{
+        openKey,
+        onToggle: onToggle ?? (() => undefined),
+        render: (camera) => <p>Flow of {camera.name}</p>,
+      }}
+    />
+  );
+}
+
+test('an opened row is followed by its details row', () => {
+  render(<Openable openKey="yard" />);
+
+  const rows = screen.getAllByRole('row');
+  // The header, then three cameras and the details of the second.
+  expect(rows).toHaveLength(5);
+  const details = rows[3];
+  expect(details).toHaveTextContent('Flow of Yard');
+  expect(within(details as HTMLElement).getAllByRole('cell')).toHaveLength(1);
+  expect(within(details as HTMLElement).getByRole('cell')).toHaveAttribute('colspan', '3');
+  expect(screen.queryByText('Flow of Gate')).not.toBeInTheDocument();
+});
+
+test('the chevron says whether the row is open', async () => {
+  const onToggle = vi.fn();
+  render(<Openable openKey="yard" onToggle={onToggle} />);
+
+  const open = screen.getByRole('button', { name: 'Show details for yard' });
+  expect(open).toHaveAttribute('aria-expanded', 'true');
+  expect(document.getElementById(open.getAttribute('aria-controls') ?? '')).toHaveTextContent(
+    'Flow of Yard',
+  );
+  const closed = screen.getByRole('button', { name: 'Show details for gate' });
+  expect(closed).toHaveAttribute('aria-expanded', 'false');
+
+  await userEvent.click(closed);
+  expect(onToggle).toHaveBeenCalledWith('gate');
+});
+
+test('a table without expansion has no chevrons', () => {
+  render(<Table label="Cameras" columns={COLUMNS} rows={CAMERAS} rowKey={(camera) => camera.id} />);
+  expect(screen.queryByRole('button', { name: /Show details/ })).not.toBeInTheDocument();
+});
+
+test('a closed row has no aria-controls, and the chevron names the row by its first cell or a label', () => {
+  const { rerender } = render(<Openable openKey={null} />);
+  const closed = screen.getByRole('button', { name: 'Show details for gate' });
+  expect(closed).toHaveAttribute('aria-expanded', 'false');
+  expect(closed).not.toHaveAttribute('aria-controls');
+
+  rerender(
+    <Table
+      label="Cameras"
+      columns={COLUMNS}
+      rows={CAMERAS}
+      rowKey={(camera) => camera.id}
+      expansion={{
+        openKey: null,
+        onToggle: () => undefined,
+        render: () => null,
+        label: (c) => c.model,
+      }}
+    />,
+  );
+  expect(screen.getByRole('button', { name: 'Show details for Bullet 4K' })).toBeInTheDocument();
+
+  // A first column of text names the row by that text.
+  rerender(
+    <Table
+      label="Cameras"
+      columns={[COLUMNS[1] as TableColumn<Camera>]}
+      rows={CAMERAS}
+      rowKey={(camera) => camera.id}
+      expansion={{ openKey: null, onToggle: () => undefined, render: () => null }}
+    />,
+  );
+  expect(screen.getByRole('button', { name: 'Show details for Gate' })).toBeInTheDocument();
+});
+
+test('a chevron click opens the row without selecting it', async () => {
+  const onSelect = vi.fn();
+  const onToggle = vi.fn();
+  render(
+    <Table
+      label="Cameras"
+      columns={COLUMNS}
+      rows={CAMERAS}
+      rowKey={(camera) => camera.id}
+      selection={{ columnKey: 'name', selectedKey: null, onSelect }}
+      expansion={{ openKey: null, onToggle, render: () => null }}
+    />,
+  );
+  await userEvent.click(
+    screen.getAllByRole('button', { name: /Show details for/ })[0] as HTMLElement,
+  );
+  expect(onToggle).toHaveBeenCalledWith('gate');
+  expect(onSelect).not.toHaveBeenCalled();
+});

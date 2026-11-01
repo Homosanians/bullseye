@@ -1,0 +1,441 @@
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from 'react';
+import {
+  niceMax,
+  runsBetweenGaps,
+  smoothPath,
+  smoothPathWithGaps,
+  tooltipLeft,
+} from './chartScale';
+import { cx } from './cx';
+import styles from './TimeChart.module.css';
+
+export interface ChartSeries {
+  key: string;
+  /** Named in the legend and the crosshair's tooltip: "Recording". */
+  label: string;
+  /** Which `--color-series-N`; a series keeps its colour on every chart. */
+  color: 1 | 2 | 3 | 4 | 5;
+  /** One value a step from `startMs`; null is not measured, and nothing is drawn across it. */
+  values: readonly (number | null)[];
+}
+
+export interface TimeChartProps {
+  /** Names the chart for assistive technology: "CPU". */
+  label: string;
+  /** The time of the first value, in Unix ms. */
+  startMs: number;
+  /** The time between two values. */
+  stepMs: number;
+  /** Filled areas on the left scale. */
+  areas: readonly ChartSeries[];
+  /** Areas are piled on each other (parts of one total) instead of overlapping. */
+  stacked?: boolean;
+  /** One dashed line on the right-hand scale: a second measure in other units. */
+  line?: ChartSeries;
+  /** The left scale's unit: "%", "GB", "MB/s". */
+  leftUnit: string;
+  /** The right scale's unit; none for a count. */
+  rightUnit?: string;
+  /** How a figure is written; up to three significant digits by default. */
+  format?: (v: number) => string;
+}
+
+/* The plot's own coordinates; the SVG stretches them to its box, and the text stays HTML. */
+const WIDTH = 1000;
+const HEIGHT = 100;
+
+/* Marks every chart, so a tap on any of them is not a tap outside the charts. */
+const CHART_ATTRIBUTE = 'data-time-chart';
+
+const threeDigits = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 3 });
+
+function defaultFormat(value: number): string {
+  return threeDigits.format(value);
+}
+
+/** A figure and its unit: "6 MB/s", but "20%" (writing.md). */
+function withUnit(text: string, unit: string): string {
+  if (unit === '' || unit === '%') return `${text}${unit}`;
+  return `${text} ${unit}`;
+}
+
+function pad(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+/** Local time of day: "09:30", with seconds when the steps are shorter than a minute. */
+function clock(ms: number, seconds: boolean): string {
+  const date = new Date(ms);
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return seconds ? `${time}:${pad(date.getSeconds())}` : time;
+}
+
+function measured(values: readonly (number | null)[]): number[] {
+  return values.filter((v): v is number => v !== null && Number.isFinite(v));
+}
+
+/** Nothing is drawn below the plot: a negative reading sits on the floor. */
+function floor(value: number | null | undefined): number | null {
+  return value === null || value === undefined || !Number.isFinite(value)
+    ? null
+    : Math.max(0, value);
+}
+
+/** A zero-length stroke with round caps: a lone measured point between gaps reads as a dot. */
+function dots(runs: readonly [number, number][][]): string {
+  return runs
+    .filter((run) => run.length === 1)
+    .map(([[x, y] = [0, 0]]) => `M${x},${y} h0`)
+    .join(' ');
+}
+
+interface Geometry {
+  count: number;
+  leftMax: number;
+  /** Null when the line has no measured value: its scale has nothing to say. */
+  rightMax: number | null;
+  areas: { series: ChartSeries; fill: string; edge: string; dots: string }[];
+  line: { path: string; dots: string } | null;
+}
+
+/** Everything drawn from the values alone; the crosshair moving does not recompute it. */
+function geometry(
+  areas: readonly ChartSeries[],
+  line: ChartSeries | undefined,
+  stacked: boolean,
+): Geometry {
+  const count = Math.max(0, ...areas.map((s) => s.values.length), line?.values.length ?? 0);
+  const x = (i: number) => (count > 1 ? (i / (count - 1)) * WIDTH : WIDTH);
+
+  // The top of each area: on the ones below it when stacked. A gap below is a gap above.
+  const tops: (number | null)[][] = [];
+  let base: (number | null)[] = Array.from({ length: count }, () => 0);
+  for (const series of areas) {
+    const top = base.map((under, i) => {
+      const value = floor(series.values[i]);
+      if (value === null || under === null) return null;
+      return (stacked ? under : 0) + value;
+    });
+    tops.push(top);
+    if (stacked) base = top;
+  }
+  const leftMax = niceMax(Math.max(0, ...tops.flatMap(measured)));
+  const lineValues = (line?.values ?? []).map(floor);
+  const lineMeasured = measured(lineValues);
+  const rightMax = lineMeasured.length > 0 ? niceMax(Math.max(0, ...lineMeasured)) : null;
+  const yLeft = (v: number) => HEIGHT - (v / leftMax) * HEIGHT;
+  const yRight = (v: number) => HEIGHT - (v / (rightMax ?? 1)) * HEIGHT;
+
+  const areaShapes = areas.map((series, k) => {
+    const top = tops[k] ?? [];
+    const under = stacked && k > 0 ? (tops[k - 1] ?? []) : null;
+    const fill = runsBetweenGaps(top.map((v, i) => [i, v] as const))
+      .filter((run) => run.length > 1)
+      .map((run) => {
+        const upper = run.map(([i, v]): [number, number] => [x(i), yLeft(v)]);
+        const lower = run.map(([i]): [number, number] => [x(i), yLeft(under?.[i] ?? 0)]).reverse();
+        return `${smoothPath(upper)} ${smoothPath(lower).replace(/^M/, 'L')} Z`;
+      })
+      .join(' ');
+    const points = top.map((v, i) => [x(i), v === null ? null : yLeft(v)] as const);
+    return {
+      series,
+      fill,
+      edge: smoothPathWithGaps(points),
+      dots: dots(runsBetweenGaps(points)),
+    };
+  });
+  const linePoints = lineValues.map((v, i) => [x(i), v === null ? null : yRight(v)] as const);
+  return {
+    count,
+    leftMax,
+    rightMax,
+    areas: areaShapes,
+    line: line
+      ? { path: smoothPathWithGaps(linePoints), dots: dots(runsBetweenGaps(linePoints)) }
+      : null,
+  };
+}
+
+interface Crosshair {
+  timeMs: number | null;
+  setTimeMs: (timeMs: number | null) => void;
+}
+
+const CrosshairContext = createContext<Crosshair | null>(null);
+
+/**
+ * One crosshair for every `TimeChart` inside: hovering or stepping through one chart shows the
+ * same moment on all of them. A chart outside it keeps a crosshair of its own.
+ */
+export function ChartCrosshair({ children }: { children: ReactNode }): JSX.Element {
+  const [timeMs, setTimeMs] = useState<number | null>(null);
+  const value = useMemo(() => ({ timeMs, setTimeMs }), [timeMs]);
+  return <CrosshairContext value={value}>{children}</CrosshairContext>;
+}
+
+function useCrosshair(): Crosshair {
+  const shared = useContext(CrosshairContext);
+  const [timeMs, setTimeMs] = useState<number | null>(null);
+  return shared ?? { timeMs, setTimeMs };
+}
+
+/**
+ * A time chart in hand-written SVG: areas on the left scale, stacked or overlapping, and at
+ * most one dashed line on the right scale, with a legend that names the right scale. It fills
+ * its container's width at a fixed height. The pointer (a mouse, or a finger dragged sideways)
+ * or Left and Right move a crosshair (shared through `ChartCrosshair`) with a tooltip of every
+ * series at that moment; Escape, leaving the chart or a tap outside the charts clears it.
+ */
+export function TimeChart({
+  label,
+  startMs,
+  stepMs,
+  areas,
+  stacked = false,
+  line,
+  leftUnit,
+  rightUnit = '',
+  format = defaultFormat,
+}: TimeChartProps): JSX.Element {
+  const chartRef = useRef<HTMLDivElement>(null);
+  const plotRef = useRef<HTMLDivElement>(null);
+  const tipRef = useRef<HTMLDivElement>(null);
+  const { timeMs, setTimeMs } = useCrosshair();
+  const [focused, setFocused] = useState(false);
+
+  const shape = useMemo(() => geometry(areas, line, stacked), [areas, line, stacked]);
+  const { count, leftMax, rightMax } = shape;
+
+  const index = timeMs === null || count === 0 ? null : Math.round((timeMs - startMs) / stepMs);
+  const shown = index !== null && index >= 0 && index < count ? index : null;
+  const seconds = stepMs < 60_000;
+  const crossX = shown === null ? 0 : count > 1 ? (shown / (count - 1)) * WIDTH : WIDTH;
+
+  // Place the tooltip beside the crosshair, inside the chart's box, once its width is known.
+  useLayoutEffect(() => {
+    const tip = tipRef.current;
+    const chart = chartRef.current?.getBoundingClientRect();
+    const plot = plotRef.current?.getBoundingClientRect();
+    if (!tip || !chart || !plot) return;
+    const x = plot.left - chart.left + (crossX / WIDTH) * plot.width;
+    tip.style.left = `${tooltipLeft(x, tip.offsetWidth, chart.width)}px`;
+  }, [crossX, shown]);
+
+  // A tap anywhere but on a chart clears the crosshair (a finger has no "leave").
+  const active = timeMs !== null;
+  useEffect(() => {
+    if (!active) return;
+    function onDown(event: globalThis.PointerEvent) {
+      const target = event.target;
+      if (target instanceof Element && target.closest(`[${CHART_ATTRIBUTE}]`)) return;
+      setTimeMs(null);
+    }
+    document.addEventListener('pointerdown', onDown);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+    };
+  }, [active, setTimeMs]);
+
+  function moveTo(i: number) {
+    setTimeMs(startMs + Math.max(0, Math.min(count - 1, i)) * stepMs);
+  }
+
+  function track(event: PointerEvent<HTMLDivElement>) {
+    const box = plotRef.current?.getBoundingClientRect();
+    if (!box || box.width <= 0 || count === 0) return;
+    const share = (event.clientX - box.left) / box.width;
+    moveTo(Math.round(share * (count - 1)));
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      if (count === 0) return;
+      event.preventDefault();
+      // The first step lands on the newest moment; the next ones move from there.
+      if (shown === null) moveTo(count - 1);
+      else moveTo(shown + (event.key === 'ArrowLeft' ? -1 : 1));
+    } else if (event.key === 'Escape' && timeMs !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      setTimeMs(null);
+    }
+  }
+
+  const value = (series: ChartSeries, unit: string, i: number) => {
+    const v = series.values[i] ?? null;
+    return v === null ? 'Not measured yet' : withUnit(format(v), unit);
+  };
+  const tipRows =
+    shown === null
+      ? []
+      : [
+          ...areas.map((series) => ({
+            series,
+            dashed: false,
+            text: value(series, leftUnit, shown),
+          })),
+          ...(line ? [{ series: line, dashed: true, text: value(line, rightUnit, shown) }] : []),
+        ];
+  const tipTime = shown === null ? '' : clock(startMs + shown * stepMs, seconds);
+
+  const endMs = startMs + Math.max(0, count - 1) * stepMs;
+  const scale = (max: number | null, unit: string) =>
+    max === null ? ['', '', ''] : [max, max / 2, 0].map((v) => withUnit(format(v), unit));
+
+  return (
+    <div className={cx(styles.timeChart, stacked && styles.stacked)} data-time-chart="">
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- a named picture the keyboard steps through: Left, Right, Escape */}
+      <div
+        ref={chartRef}
+        role="img"
+        aria-label={label}
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the chart takes the keyboard's crosshair
+        tabIndex={0}
+        className={styles.chart}
+        onKeyDown={onKeyDown}
+        onFocus={() => {
+          setFocused(true);
+        }}
+        onBlur={() => {
+          setFocused(false);
+        }}
+      >
+        <div className={styles.axisLeft}>
+          {scale(leftMax, leftUnit).map((text, i) => (
+            <span key={i}>{text}</span>
+          ))}
+        </div>
+        <div
+          ref={plotRef}
+          className={styles.plot}
+          onPointerDown={track}
+          onPointerMove={track}
+          onPointerLeave={(event) => {
+            // A lifted finger leaves too; its crosshair stays until a tap outside the charts.
+            if (event.pointerType !== 'touch') setTimeMs(null);
+          }}
+          onPointerCancel={() => {
+            setTimeMs(null);
+          }}
+        >
+          <svg
+            className={styles.svg}
+            viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+            preserveAspectRatio="none"
+            aria-hidden="true"
+            focusable="false"
+          >
+            {[0, HEIGHT / 2, HEIGHT].map((y) => (
+              <line
+                key={y}
+                className={styles.grid}
+                x1={0}
+                x2={WIDTH}
+                y1={y}
+                y2={y}
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+            {shape.areas.map(({ series, fill, edge, dots: lone }) => (
+              <g key={series.key} className={styles[`s${series.color}`]}>
+                <path className={styles.area} d={fill} />
+                <path className={styles.edge} d={edge} vectorEffect="non-scaling-stroke" />
+                {lone && (
+                  <path className={styles.point} d={lone} vectorEffect="non-scaling-stroke" />
+                )}
+              </g>
+            ))}
+            {line && shape.line && (
+              <g className={styles[`s${line.color}`]}>
+                <path
+                  className={styles.line}
+                  d={shape.line.path}
+                  strokeDasharray="4 3"
+                  vectorEffect="non-scaling-stroke"
+                />
+                {shape.line.dots && (
+                  <path
+                    className={styles.point}
+                    d={shape.line.dots}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                )}
+              </g>
+            )}
+            {shown !== null && (
+              <line
+                className={styles.crosshair}
+                x1={crossX}
+                x2={crossX}
+                y1={0}
+                y2={HEIGHT}
+                vectorEffect="non-scaling-stroke"
+              />
+            )}
+          </svg>
+        </div>
+        <div className={styles.axisRight}>
+          {line && scale(rightMax, rightUnit).map((text, i) => <span key={i}>{text}</span>)}
+        </div>
+        <div className={cx(styles.axisTime, count === 1 && styles.single)}>
+          {count === 1 && <span>{clock(startMs, false)}</span>}
+          {count > 1 && (
+            <>
+              <span>{clock(startMs, false)}</span>
+              <span>{clock((startMs + endMs) / 2, false)}</span>
+              <span>{clock(endMs, false)}</span>
+            </>
+          )}
+        </div>
+        {shown !== null && (
+          <div ref={tipRef} className={styles.tooltip}>
+            <div className={styles.tipTime}>{tipTime}</div>
+            {tipRows.map(({ series, dashed, text }) => (
+              <div key={series.key} className={styles.row}>
+                <span
+                  className={cx(dashed ? styles.dash : styles.dot, styles[`s${series.color}`])}
+                />
+                <span className={styles.name}>{series.label}</span>
+                <span className={styles.value}>{text}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      {/* Read out what the tooltip shows while the chart has the keyboard. */}
+      <div className="sr-only" aria-live="polite">
+        {focused && shown !== null
+          ? `${tipTime}: ${tipRows.map((r) => `${r.series.label} ${r.text}`).join(', ')}`
+          : ''}
+      </div>
+      <ul className={styles.legend}>
+        {areas.map((series) => (
+          <li key={series.key} className={styles.legendItem}>
+            <span className={cx(styles.dot, styles[`s${series.color}`])} />
+            {series.label}
+          </li>
+        ))}
+        {line && (
+          <li className={cx(styles.legendItem, styles.legendRight)}>
+            <span className={cx(styles.dash, styles[`s${line.color}`])} />
+            {line.label}
+            <span className={styles.scaleTag}>right scale</span>
+          </li>
+        )}
+      </ul>
+    </div>
+  );
+}

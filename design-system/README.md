@@ -17,6 +17,7 @@ Sleek, dense, quiet: a dark-first NVR interface in the manner of the reference, 
 | Saving, toasts, loading, skeletons, empty and error states | [patterns/feedback.md](patterns/feedback.md) |
 | Live, Playback, the timeline, the stage bar, PTZ, phone Live | [patterns/live-timeline.md](patterns/live-timeline.md) (long: search it for the rule you need) |
 | Devices, the camera panel, dense tables | [patterns/devices.md](patterns/devices.md) |
+| The System page, time charts, figures in tables | [patterns/system.md](patterns/system.md) |
 | Words on screen: labels, buttons, messages | [writing.md](writing.md) |
 | Where a value was measured from | [history/reference-measurements.md](history/reference-measurements.md) (record only; not maintained) |
 
