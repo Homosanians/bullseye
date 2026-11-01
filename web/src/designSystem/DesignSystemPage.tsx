@@ -40,7 +40,7 @@ import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import { Slider } from '../components/Slider';
 import { StatusDot } from '../components/StatusDot';
 import { Switch } from '../components/Switch';
-import { Table } from '../components/Table';
+import { Table, type TableColumn } from '../components/Table';
 import { Tabs } from '../components/Tabs';
 import { ChartCrosshair, TimeChart } from '../components/TimeChart';
 import { TextInput } from '../components/TextInput';
@@ -843,6 +843,9 @@ function Organisms() {
             selection={{ columnKey: 'name', selectedKey: selected, onSelect: setSelected }}
           />
         </div>
+        <div className={styles.panel}>
+          <ExpandableTable />
+        </div>
         <ChartCrosshair>
           <div className={styles.grid}>
             <Card title="CPU">
@@ -884,6 +887,35 @@ function Organisms() {
         </Card>
       </div>
     </Block>
+  );
+}
+
+const EXPANDABLE_COLUMNS: readonly TableColumn<Camera>[] = [
+  { key: 'name', header: 'Name', render: (row: Camera) => row.name },
+  { key: 'model', header: 'Model', render: (row: Camera) => row.model },
+];
+
+/** A table whose rows open onto a details row (the System page's camera flow paths). */
+function ExpandableTable() {
+  const [open, setOpen] = useState<string | null>('Gantry');
+  return (
+    <Table
+      label="Cameras with details"
+      columns={EXPANDABLE_COLUMNS}
+      rows={CAMERAS}
+      rowKey={(row) => row.name}
+      expansion={{
+        openKey: open,
+        onToggle: (key) => {
+          setOpen((current) => (current === key ? null : key));
+        },
+        render: (row) => (
+          <span className={styles.caption}>
+            {row.name}: {row.status}, {row.model}.
+          </span>
+        ),
+      }}
+    />
   );
 }
 

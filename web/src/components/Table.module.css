@@ -173,3 +173,68 @@
 .table .empty {
   color: var(--color-text-tertiary);
 }
+
+/* A table whose rows open: the chevron stands before the first column's content. */
+.expandCell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.expandContent {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The glyph is 16 px; the button is 44 px for a finger and does not make the dense row taller. */
+.chevron {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-rail-item);
+  height: var(--size-rail-item);
+  margin: calc((var(--size-row) - var(--size-rail-item)) / 2) 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+  transition: transform var(--motion-fast);
+}
+
+.chevron:hover {
+  color: var(--color-text-primary);
+}
+
+.chevronOpen {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
+}
+
+/* The open row's details: one cell across the table, no hover fill, its own scroll box. */
+.table tbody tr.detailsRow:hover td {
+  background: none;
+}
+
+.table td.details {
+  height: auto;
+  padding: var(--space-2);
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.detailsBox {
+  max-width: 100%;
+  overflow-x: auto;
+}

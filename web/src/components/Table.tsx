@@ -1,9 +1,10 @@
-import { ArrowDown, ArrowUp } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronRight } from 'lucide-react';
 import {
   memo,
   type CSSProperties,
   useCallback,
   useEffect,
+  useId,
   useRef,
   type KeyboardEvent,
   type MouseEvent,
@@ -62,6 +63,16 @@ export interface TableProps<Row> {
     selectedKey: string | null;
     onSelect: (key: string) => void;
   };
+  /**
+   * Makes rows open onto a details row. The first column gets a chevron button before its content
+   * (`aria-expanded`); the open row is followed by one full-width row holding `render(row)`, which
+   * scrolls in its own box when it is wider than the table. Absent: a plain table.
+   */
+  expansion?: {
+    openKey: string | null;
+    onToggle: (key: string) => void;
+    render: (row: Row) => ReactNode;
+  };
   sort?: SortState | null;
   /** Called with the column key when a sortable header is activated. */
   onSort?: (key: string) => void;
@@ -107,6 +118,13 @@ interface BodyRowProps<Row> {
   selected: boolean | undefined;
   /** Stable for the table's life: it calls the latest `selection.onSelect`. */
   onSelect: (key: string) => void;
+  /** Set for a table whose rows open; `details` is the open row's content, absent while closed. */
+  expandable?: boolean;
+  open?: boolean;
+  detailsId?: string;
+  details?: ReactNode;
+  /** Stable for the table's life, like `onSelect`. */
+  onToggle?: (key: string) => void;
 }
 
 function BodyRowView<Row>({
@@ -116,6 +134,11 @@ function BodyRowView<Row>({
   selectColumn,
   selected,
   onSelect,
+  expandable = false,
+  open = false,
+  detailsId,
+  details,
+  onToggle,
 }: BodyRowProps<Row>) {
   const selectable = selectColumn !== null;
   const selectButton = (content: ReactNode) => (
@@ -132,41 +155,70 @@ function BodyRowView<Row>({
       {content}
     </button>
   );
+  const cellContent = (column: TableColumn<Row>) =>
+    selectColumn === column.key ? (
+      column.accessory ? (
+        <div className={styles.rowCell}>
+          {selectButton(column.render(row))}
+          {column.accessory(row)}
+        </div>
+      ) : (
+        selectButton(column.render(row))
+      )
+    ) : (
+      column.render(row)
+    );
   return (
-    // The row click is a pointer shortcut only; the button in the row is the control.
-    <tr
-      className={cx(selectable && styles.selectable, selected && styles.selected)}
-      onClick={
-        selectable
-          ? (event) => {
-              if (isPlainRowClick(event)) onSelect(rowId);
-            }
-          : undefined
-      }
-    >
-      {columns.map((column) => (
-        <td
-          key={column.key}
-          className={cx(
-            column.kind === 'dot' && styles.dotCell,
-            column.kind === 'type' && styles.typeCell,
-          )}
-        >
-          {selectColumn === column.key ? (
-            column.accessory ? (
-              <div className={styles.rowCell}>
-                {selectButton(column.render(row))}
-                {column.accessory(row)}
+    <>
+      {/* The row click is a pointer shortcut only; the button in the row is the control. */}
+      <tr
+        className={cx(selectable && styles.selectable, selected && styles.selected)}
+        onClick={
+          selectable
+            ? (event) => {
+                if (isPlainRowClick(event)) onSelect(rowId);
+              }
+            : undefined
+        }
+      >
+        {columns.map((column, index) => (
+          <td
+            key={column.key}
+            className={cx(
+              column.kind === 'dot' && styles.dotCell,
+              column.kind === 'type' && styles.typeCell,
+            )}
+          >
+            {expandable && index === 0 ? (
+              <div className={styles.expandCell}>
+                <button
+                  type="button"
+                  className={cx(styles.chevron, open && styles.chevronOpen)}
+                  aria-expanded={open}
+                  aria-controls={detailsId}
+                  aria-label={`Show details for ${rowId}`}
+                  onClick={() => {
+                    onToggle?.(rowId);
+                  }}
+                >
+                  <Icon icon={ChevronRight} size="sm" />
+                </button>
+                <div className={styles.expandContent}>{cellContent(column)}</div>
               </div>
             ) : (
-              selectButton(column.render(row))
-            )
-          ) : (
-            column.render(row)
-          )}
-        </td>
-      ))}
-    </tr>
+              cellContent(column)
+            )}
+          </td>
+        ))}
+      </tr>
+      {open && (
+        <tr id={detailsId} className={styles.detailsRow}>
+          <td colSpan={columns.length} className={styles.details}>
+            <div className={styles.detailsBox}>{details}</div>
+          </td>
+        </tr>
+      )}
+    </>
   );
 }
 
@@ -207,6 +259,7 @@ export function Table<Row>({
   rows,
   rowKey,
   selection,
+  expansion,
   sort = null,
   onSort,
   empty,
@@ -221,6 +274,14 @@ export function Table<Row>({
   const select = useCallback((key: string) => {
     onSelect.current?.(key);
   }, []);
+  const onToggleRef = useRef(expansion?.onToggle);
+  useEffect(() => {
+    onToggleRef.current = expansion?.onToggle;
+  });
+  const toggle = useCallback((key: string) => {
+    onToggleRef.current?.(key);
+  }, []);
+  const detailsPrefix = useId();
   useUnstableColumnsWarning(label, columns);
   // The table never squeezes a column to nothing: below this width it scrolls inside its box.
   const minWidth = columns.reduce(
@@ -307,6 +368,13 @@ export function Table<Row>({
                 selectColumn={selection?.columnKey ?? null}
                 selected={selection ? selection.selectedKey === key : undefined}
                 onSelect={select}
+                expandable={expansion !== undefined}
+                open={expansion?.openKey === key}
+                detailsId={
+                  expansion ? `${detailsPrefix}-details-${encodeURIComponent(key)}` : undefined
+                }
+                details={expansion?.openKey === key ? expansion.render(row) : undefined}
+                onToggle={toggle}
               />
             );
           })}
