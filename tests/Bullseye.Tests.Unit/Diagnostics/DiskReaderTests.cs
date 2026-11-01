@@ -111,10 +111,24 @@ public class DiskReaderTests
     }
 
     [Fact]
-    public void A_missing_io_accounting_file_gives_no_counters_and_an_empty_one_gives_zeros()
+    public void A_missing_empty_or_unreadable_io_accounting_file_gives_no_counters()
     {
+        // Unknown is null, never zero.
         Assert.Null(DiskReader.ParseIoStat(null));
-        Assert.Equal(new DiskCounters(0, 0, 0, 0, null), DiskReader.ParseIoStat(""));
+        Assert.Null(DiskReader.ParseIoStat(""));
+        Assert.Null(DiskReader.ParseIoStat("garbage line\n8:16 nothing=here\n"));
+    }
+
+    [Fact]
+    public void A_device_line_missing_a_counter_is_skipped_not_half_summed()
+    {
+        const string ioStat =
+            "8:16 rbytes=1024 wbytes=4096 rios=2 wios=3\n"
+            + "230:0 rbytes=512 rios=1 wios=4\n"
+            + "230:1 rbytes=512 wbytes=512 rios=1\n";
+
+        Assert.Equal(new DiskCounters(ReadOps: 2, ReadSectors: 2, WriteOps: 3, WriteSectors: 8, IoMilliseconds: null), DiskReader.ParseIoStat(ioStat));
+        Assert.Null(DiskReader.ParseIoStat("230:0 rbytes=512 rios=1 wios=4\n"));
     }
 
     [Fact]

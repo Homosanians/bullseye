@@ -101,18 +101,16 @@ public static class DiskReader
     /// <summary>
     /// The container's own I/O from its cgroup v2 <c>io.stat</c> (<c>MAJ:MIN rbytes=… wbytes=… rios=… wios=…</c>, one line a
     /// device), every device summed; used where the recordings sit on no device of <c>/proc/diskstats</c> (a ZFS dataset or an
-    /// overlay in a container). It has no busy time, so <see cref="DiskCounters.IoMilliseconds"/> is null. Null when there is
-    /// no file; an empty one is a container that has done no I/O yet, all zeros. A malformed line or an unknown key is skipped.
+    /// overlay in a container). It has no busy time, so <see cref="DiskCounters.IoMilliseconds"/> is null. Unknown is null, never
+    /// zero: null for no file or no device line with all four counters. A device line missing one of them is skipped, not half
+    /// summed; an unknown key is ignored. A device that appears between two readings adds its whole total once (a one-off spike);
+    /// one that disappears makes a total go down, which gives no rate.
     /// </summary>
     public static DiskCounters? ParseIoStat(string? ioStat)
     {
-        if (ioStat is null)
-        {
-            return null;
-        }
-
         long readBytes = 0, writeBytes = 0, readOps = 0, writeOps = 0;
-        foreach (string line in ioStat.Split('\n'))
+        bool any = false;
+        foreach (string line in (ioStat ?? string.Empty).Split('\n'))
         {
             string[] parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             if (parts.Length < 2 || !parts[0].Contains(':', StringComparison.Ordinal))
@@ -120,25 +118,39 @@ public static class DiskReader
                 continue;
             }
 
+            long? rbytes = null, wbytes = null, rios = null, wios = null;
             foreach (string pair in parts.Skip(1))
             {
                 int equals = pair.IndexOf('=', StringComparison.Ordinal);
-                if (equals <= 0 || Number(pair[(equals + 1)..]) is not long value)
+                long? value = equals > 0 ? Number(pair[(equals + 1)..]) : null;
+                switch (equals > 0 ? pair[..equals] : null)
                 {
-                    continue;
+                    case "rbytes":
+                        rbytes = value;
+                        break;
+                    case "wbytes":
+                        wbytes = value;
+                        break;
+                    case "rios":
+                        rios = value;
+                        break;
+                    case "wios":
+                        wios = value;
+                        break;
                 }
+            }
 
-                switch (pair[..equals])
-                {
-                    case "rbytes": readBytes += value; break;
-                    case "wbytes": writeBytes += value; break;
-                    case "rios": readOps += value; break;
-                    case "wios": writeOps += value; break;
-                }
+            if (rbytes is long r && wbytes is long w && rios is long ro && wios is long wo)
+            {
+                readBytes += r;
+                writeBytes += w;
+                readOps += ro;
+                writeOps += wo;
+                any = true;
             }
         }
 
-        return new DiskCounters(readOps, readBytes / SectorBytes, writeOps, writeBytes / SectorBytes, IoMilliseconds: null);
+        return any ? new DiskCounters(readOps, readBytes / SectorBytes, writeOps, writeBytes / SectorBytes, IoMilliseconds: null) : null;
     }
 
     private static long? Number(string text) =>

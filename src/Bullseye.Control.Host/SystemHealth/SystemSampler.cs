@@ -91,7 +91,7 @@ public sealed class SystemSampler(
         {
             _processor = LoadReader.ParseProcessor(HostFiles.Read("/proc/cpuinfo"));
             _device = DiskReader.DeviceFor(options.RecordingsDirectory, HostFiles.Read("/proc/self/mountinfo"));
-            if (_device is null && DiskReader.ParseIoStat(HostFiles.Read(IoStatFile)) is not null)
+            if (_device is null && HostFiles.Read(IoStatFile) is not null)
             {
                 _containerIo = true;
                 SystemSamplerLog.ContainerDisk(log, options.RecordingsDirectory);
