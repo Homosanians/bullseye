@@ -84,6 +84,7 @@ public class SettingsCodecTests
         [SettingPaths.PtzAwayAlerts] = "true",
         [SettingPaths.HardwareDecode] = "\"vaapi\"",
         [SettingPaths.DetectionModel] = "\"dfine-n\"",
+        [SettingPaths.NotificationBreakTime] = "120",
     };
 
     private static readonly string[] OptionalPaths = [SettingPaths.AudioRetentionDays, SettingPaths.RetentionEventDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];

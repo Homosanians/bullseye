@@ -109,6 +109,7 @@ public class SettingsResolverTests
         new(SettingCatalog.PtzAwayAlerts, (l, n) => l with { PtzAwayAlerts = n != 2 }, s => s.PtzAwayAlerts, n => n != 2),
         new(SettingCatalog.HardwareDecode, (l, n) => l with { HardwareDecode = n == 2 ? HardwareDecodeMode.Software : HardwareDecodeMode.Vaapi }, s => s.HardwareDecode, n => n == 2 ? HardwareDecodeMode.Software : HardwareDecodeMode.Vaapi),
         new(SettingCatalog.DetectionModel, (l, n) => l with { DetectionModel = $"model-{n}" }, s => s.DetectionModel, n => $"model-{n}"),
+        new(SettingCatalog.NotificationBreakTime, (l, n) => l with { NotificationBreakTime = Seconds(60 + n) }, s => s.NotificationBreakTime, n => Seconds(60 + n)),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
 
     public static TheoryData<string, bool, bool, bool> EveryLayerCombination
@@ -259,6 +260,7 @@ public class SettingsResolverTests
         Assert.False(d.PtzAwayAlerts);
         Assert.Equal(HardwareDecodeMode.Auto, d.HardwareDecode);
         Assert.Equal("yolo11n", d.DetectionModel);
+        Assert.Equal(TimeSpan.FromSeconds(60), d.NotificationBreakTime);
 
         // Nothing is switched off or added until someone does so.
         Assert.Empty(d.DisabledAlertRules);

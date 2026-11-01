@@ -14,6 +14,7 @@ import { StreamTunePanel } from '../StreamTune';
 import { settingDefault } from '../../api/settingDefaults';
 import { DetectionRows, DETECTION_PATHS } from './DetectionSettings';
 import { EventTypeSettings, eventRecordPaths } from './EventKindSettings';
+import { BreakTimeSetting } from './NotificationsSection';
 import { PtzSettings } from './PtzSettings';
 import { ChoiceSetting, OnOffSetting } from './fields';
 import { SaveBar, ScopeLoading, SectionForm } from './SectionForm';
@@ -53,6 +54,7 @@ export const CAMERA_PANEL_PATHS = [
   'liveview.fit',
   'clock.sync',
   ...DETECTION_PATHS,
+  'notifications.break_time',
 ] as const;
 
 export type CameraPanelTab = 'overview' | 'settings' | 'streams';
@@ -238,6 +240,9 @@ export function CameraPanel({
                   <EventTypeSettings scope={scope} layer="camera" />
                 </SettingGroup>
                 <DetectionGroup deviceId={device.id} scope={scope} />
+                <SettingGroup title="Notifications">
+                  <BreakTimeSetting scope={scope} layer="camera" />
+                </SettingGroup>
                 <SettingGroup title="Live view">
                   <ChoiceSetting
                     scope={scope}

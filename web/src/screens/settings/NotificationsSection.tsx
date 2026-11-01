@@ -37,7 +37,7 @@ import {
 import { formatDateTime } from '../../time/boxTime';
 import { describeError, type ErrorMessage } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
-import { DurationSetting } from './fields';
+import { DurationSetting, type Layer } from './fields';
 import { MailServerCard } from './MailServerCard';
 import styles from './notifications.module.css';
 import { ScopeField } from './ScopeField';
@@ -659,6 +659,35 @@ export function OfflineAfterCard({ scope }: { scope: SettingsScope }) {
   );
 }
 
+/**
+ * `notifications.break_time`, kept in seconds and typed in seconds, minutes or hours: the global row
+ * and a camera's own. Shared by the Notifications page and a camera's panel.
+ */
+export function BreakTimeSetting({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
+  return (
+    <DurationSetting
+      scope={scope}
+      layer={layer}
+      path="notifications.break_time"
+      label="Break between pushes"
+      info="After a push about a camera, the next push about the same camera waits this long, whatever set it off. The next one says how many were held; every event stays on the timeline and in search. Tamper and offline cameras are never held. 0 turns the break off."
+      min={0}
+      max={3600}
+    />
+  );
+}
+
+/** For admins: the break between pushes about one camera, for every camera that sets none of its own. */
+export function BreakTimeCard({ scope }: { scope: SettingsScope }) {
+  const { isAdmin } = usePermissions();
+  if (!isAdmin) return null;
+  return (
+    <SettingGroup title="Camera pushes">
+      <BreakTimeSetting scope={scope} layer="global" />
+    </SettingGroup>
+  );
+}
+
 /** The Notifications page. */
 export function NotificationsSection({ scope }: { scope: SettingsScope }) {
   const { isAdmin } = usePermissions();
@@ -666,6 +695,7 @@ export function NotificationsSection({ scope }: { scope: SettingsScope }) {
     <div className={styles.stack}>
       <PushDevicesCard />
       <NotificationMatrixCard scope={scope} />
+      {isAdmin && <BreakTimeCard scope={scope} />}
       {isAdmin && <OfflineAfterCard scope={scope} />}
       {isAdmin && <MailServerCard />}
     </div>

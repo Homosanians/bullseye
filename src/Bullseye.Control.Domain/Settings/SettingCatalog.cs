@@ -88,6 +88,7 @@ public static class SettingPaths
     public const string PtzAwayAlerts = "detection.ptz_away_alerts";
     public const string HardwareDecode = "analysis.hw_decode";
     public const string DetectionModel = "detection.model";
+    public const string NotificationBreakTime = "notifications.break_time";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -331,6 +332,9 @@ public static class SettingCatalog
     public static SettingInfo PtzAwayAlerts { get; } = new(
         SettingPaths.PtzAwayAlerts, GlobalAndCamera, "on/off", "While a PTZ camera is away from its home position its zones pause; when on, an alert label anywhere in the picture alerts instead.");
 
+    public static SettingInfo NotificationBreakTime { get; } = new(
+        SettingPaths.NotificationBreakTime, GlobalAndCamera, "seconds", "After a push about a camera, the next push about it waits this long; what comes in between is counted into it. Tamper and the box's own notices are never held. 0 to 3600; 0 is off.");
+
     public static SettingInfo HardwareDecode { get; } = new(
         SettingPaths.HardwareDecode, GlobalOnly, "decoder", "How the box decodes video for detection: auto (VA-API when it works, else software), software or vaapi.");
 
@@ -417,6 +421,7 @@ public static class SettingCatalog
         PtzAwayAlerts,
         HardwareDecode,
         DetectionModel,
+        NotificationBreakTime,
     ];
 }
 

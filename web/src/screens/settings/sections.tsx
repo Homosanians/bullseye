@@ -1708,6 +1708,11 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
     where: 'Notifications',
     href: `${areaHref('settings')}/notifications`,
   },
+  'notifications.break_time': {
+    label: 'Break between pushes',
+    where: 'Notifications',
+    href: `${areaHref('settings')}/notifications`,
+  },
   'time.zone': { label: 'Time zone', ...TIME_WHERE },
   'time.clock_format': { label: 'Clock', ...TIME_WHERE },
   'time.date_format': { label: 'Date format', ...TIME_WHERE },
@@ -1722,8 +1727,8 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   [MODEL_PATH]: { label: MODEL_LABEL, ...INTELLIGENCE_WHERE },
 };
 
-/** The one setting of the Notifications page. */
-export const NOTIFICATIONS_PATHS = ['events.offline_after'] as const;
+/** The settings of the Notifications page. */
+export const NOTIFICATIONS_PATHS = ['notifications.break_time', 'events.offline_after'] as const;
 
 /** The settings of the global layer's rows, by the section that shows them. */
 export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
