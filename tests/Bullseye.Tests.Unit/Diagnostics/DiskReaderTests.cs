@@ -1,0 +1,86 @@
+using Bullseye.Diagnostics;
+
+namespace Bullseye.Tests.Unit.Diagnostics;
+
+/// <summary>The recordings disk from mountinfo and diskstats text.</summary>
+public class DiskReaderTests
+{
+    private const string Mountinfo =
+        "22 1 8:2 / / rw,relatime - ext4 /dev/sda2 rw\n"
+        + "30 22 8:17 / /recordings rw,relatime - ext4 /dev/sdb1 rw\n"
+        + "31 22 0:40 / /sys rw - sysfs sysfs rw\n";
+
+    private const string Diskstats =
+        "   8       2 sda2 100 0 2000 50 200 0 4000 80 0 130 130\n"
+        + "   8      17 sdb1 10 0 20 5 30 0 40 8 0 12 12\n";
+
+    [Fact]
+    public void The_recordings_path_maps_to_the_device_of_its_longest_mount()
+    {
+        Assert.Equal("8:17", DiskReader.DeviceFor("/recordings/cam", Mountinfo));
+        Assert.Equal("8:17", DiskReader.DeviceFor("/recordings", Mountinfo));
+        Assert.Equal("8:2", DiskReader.DeviceFor("/recordings-old/cam", Mountinfo));
+    }
+
+    [Fact]
+    public void A_path_on_an_overlay_has_no_device()
+    {
+        const string overlay = "10 1 0:50 / / rw - overlay overlay rw,lowerdir=/a\n";
+
+        Assert.Null(DiskReader.DeviceFor("/recordings", overlay));
+    }
+
+    [Fact]
+    public void A_missing_or_malformed_mountinfo_has_no_device()
+    {
+        Assert.Null(DiskReader.DeviceFor("/recordings", null));
+        Assert.Null(DiskReader.DeviceFor("/recordings", ""));
+        Assert.Null(DiskReader.DeviceFor("/recordings", "garbage\n1 2\n"));
+    }
+
+    [Fact]
+    public void The_counters_of_a_device_come_from_its_diskstats_line()
+    {
+        Assert.Equal(new DiskCounters(10, 20, 30, 40, 12), DiskReader.Parse(Diskstats, "8:17"));
+    }
+
+    [Fact]
+    public void A_device_missing_from_diskstats_or_a_bad_line_gives_no_counters()
+    {
+        Assert.Null(DiskReader.Parse(Diskstats, "9:0"));
+        Assert.Null(DiskReader.Parse(null, "8:17"));
+        Assert.Null(DiskReader.Parse("   8      17 sdb1 1 2 x\n", "8:17"));
+    }
+
+    [Fact]
+    public void Rates_come_from_two_readings()
+    {
+        var before = new DiskCounters(1000, 5000, 2000, 10000, 1000);
+        var after = new DiskCounters(1100, 5000 + 40960, 2180, 10000 + 20480, 1360);
+
+        DiskRates rates = DiskReader.Rate(before, after, TimeSpan.FromSeconds(2))!.Value;
+
+        Assert.Equal(10_485_760, rates.ReadBytesPerSecond);
+        Assert.Equal(5_242_880, rates.WriteBytesPerSecond);
+        Assert.Equal(140, rates.OpsPerSecond);
+        Assert.Equal(18.0, rates.BusyPercent, 6);
+    }
+
+    [Fact]
+    public void Busy_time_is_capped_at_a_hundred_percent()
+    {
+        var before = new DiskCounters(0, 0, 0, 0, 0);
+
+        Assert.Equal(100, DiskReader.Rate(before, new DiskCounters(0, 0, 0, 0, 5000), TimeSpan.FromSeconds(2))!.Value.BusyPercent);
+    }
+
+    [Fact]
+    public void A_counter_that_went_back_gives_no_rate()
+    {
+        var before = new DiskCounters(1000, 5000, 2000, 10000, 1000);
+
+        Assert.Null(DiskReader.Rate(before, before with { WriteOps = 1999 }, TimeSpan.FromSeconds(2)));
+        Assert.Null(DiskReader.Rate(before, before with { IoMilliseconds = 10 }, TimeSpan.FromSeconds(2)));
+        Assert.Null(DiskReader.Rate(before, before, TimeSpan.Zero));
+    }
+}
