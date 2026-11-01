@@ -105,6 +105,7 @@ test('an administrator sees every area in the rail, Cases after Devices', async 
     'Cases',
     'Settings',
     'Logs',
+    'System',
   ]);
 });
 

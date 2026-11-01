@@ -73,10 +73,13 @@
 
 /* ---------- Charts ---------- */
 
-/* Three a row from 1530 px, two on a laptop and a tablet, one on a phone. */
+/* Two a row from 1024 px, three once each can be 440 px wide (never more), two on a tablet, one on a phone. */
 .charts {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(480px, 1fr));
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(max(440px, calc((100% - 2 * var(--space-2)) / 3)), 1fr)
+  );
   gap: var(--space-2);
 }
 

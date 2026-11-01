@@ -10,7 +10,7 @@ test('the navigation is the icon rail, its names tooltips', async ({ page }) => 
   await page.goto('./#/live');
   const rail = page.getByRole('navigation', { name: 'Main' });
 
-  await expect(rail.getByRole('link')).toHaveCount(8);
+  await expect(rail.getByRole('link')).toHaveCount(9);
   await expect(rail.getByRole('link', { name: 'Live' })).toHaveAttribute('title', 'Live');
   await expect(rail.getByRole('button', { name: 'More' })).toHaveCount(0);
   const box = await rail.boundingBox();
