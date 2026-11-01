@@ -28,6 +28,9 @@ import {
 import {
   DETECTION_LABELS,
   DETECTOR_LABEL_CHOICES,
+  FACE_INFO,
+  FACE_LABEL,
+  FACE_PATH,
   LABELS_INFO as DETECTOR_LABELS_INFO,
   MODEL_LABEL,
   MODEL_PATH,
@@ -35,6 +38,7 @@ import {
   MOTION_SOURCE_INFO,
   RATE_INFO,
 } from '../DetectionSettings';
+import { FACE_RECOGNITION_AVAILABLE } from '../features';
 import type { SettingsScope } from '../useSettingsScope';
 import { words } from './match';
 import type { IndexedRow } from './rank';
@@ -74,6 +78,7 @@ export const CARD_IDS = [
   'notifications.device',
   'notifications.offline',
   'notifications.mail',
+  'notifications.pushes',
 ] as const;
 
 export type CardId = (typeof CARD_IDS)[number];
@@ -217,6 +222,13 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     href: `${settings}/notifications`,
     adminOnly: true,
   },
+  'notifications.pushes': {
+    id: 'notifications.pushes',
+    page: ['Notifications'],
+    title: 'Camera pushes',
+    href: `${settings}/notifications`,
+    adminOnly: true,
+  },
 };
 
 /** "Storage & Retention › Storage › Space": where a card is, as read. */
@@ -272,13 +284,6 @@ export const CATALOG: readonly CatalogEntry[] = [
     help: 'A preset suggests starting values for privacy settings where you live. Presets are not checked by a lawyer yet; going beyond one asks you first.',
     options: ['No preset'],
     keywords: ['country', 'region', 'law', 'legal', 'gdpr', 'privacy', 'compliance'],
-  },
-  {
-    key: 'analysis.face_recognition',
-    card: 'general.privacy',
-    label: 'Face recognition',
-    help: 'Off unless switched on. Each camera can switch it on or off for itself. Analysis arrives in a later version; the choice is kept until then.',
-    keywords: ['faces', 'people', 'identify', 'recognise', 'biometric', 'labs', 'ai'],
   },
   {
     key: 'analysis.unknown_face_days',
@@ -857,6 +862,18 @@ export const CATALOG: readonly CatalogEntry[] = [
     label: DETECTION_LABELS['detection.ptz_away_alerts'],
     keywords: ['ptz', 'away from home', 'patrol', 'zones paused'],
   },
+  // Offered only once face recognition works; hidden, a search does not find it.
+  ...(FACE_RECOGNITION_AVAILABLE
+    ? [
+        {
+          key: FACE_PATH,
+          card: 'intelligence.detection' as const,
+          label: FACE_LABEL,
+          help: FACE_INFO,
+          keywords: ['faces', 'people', 'identify', 'recognise', 'biometric', 'labs', 'ai'],
+        },
+      ]
+    : []),
   // ---------- Time ----------
   {
     key: 'time.zone',
@@ -1056,6 +1073,23 @@ export const CATALOG: readonly CatalogEntry[] = [
       'timeout',
       'alert',
       'notify',
+    ],
+  },
+  {
+    key: 'notifications.break_time',
+    card: 'notifications.pushes',
+    label: 'Break between pushes',
+    help: 'After a push about a camera, the next push about the same camera waits this long, whatever set it off. The next one says how many were held; every event stays on the timeline and in search. Tamper and offline cameras are never held. 0 turns the break off.',
+    keywords: [
+      'break',
+      'pause',
+      'cooldown',
+      'quiet',
+      'too many pushes',
+      'too many notifications',
+      'spam',
+      'repeat',
+      'push',
     ],
   },
   {

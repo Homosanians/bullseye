@@ -162,6 +162,23 @@ public static class NoticeTexts
         return folded > 0 ? notice with { Title = notice.Title + string.Create(CultureInfo.InvariantCulture, $" (and {folded} more)") } : notice;
     }
 
+    /// <summary>
+    /// The notice with what was held since the last push about its camera. With nothing held by the break it is <see cref="WithFolded"/>;
+    /// otherwise one number, the notices of its own trigger and those of every other the break held: "(and 3 more on Dune)".
+    /// </summary>
+    public static Notice WithHeld(Notice notice, int folded, int heldInBreak, string cameraName)
+    {
+        ArgumentNullException.ThrowIfNull(notice);
+        ArgumentNullException.ThrowIfNull(cameraName);
+        if (heldInBreak <= 0)
+        {
+            return WithFolded(notice, folded);
+        }
+
+        int held = Math.Max(0, folded) + heldInBreak;
+        return notice with { Title = notice.Title + string.Create(CultureInfo.InvariantCulture, $" (and {held} more on {cameraName})") };
+    }
+
     /// <summary>The one notice sent in place of the rest once a user has had <paramref name="limit"/> in an hour.</summary>
     public static Notice Summary(DateTimeOffset now, int limit) =>
         new("summary", "summary", "summary", null, "More notifications waiting", string.Create(CultureInfo.InvariantCulture, $"More than {limit} notifications in an hour. The rest are held back; open Bullseye to see them."), "#/live", now);

@@ -75,6 +75,9 @@ public static class SettingLimits
     /// <summary>The longest idle time before a PTZ camera goes home: an hour. Zero is never.</summary>
     public static TimeSpan MaxReturnHomeAfter { get; } = TimeSpan.FromSeconds(3600);
 
+    /// <summary>The longest break between pushes about one camera: an hour. Zero is off.</summary>
+    public static TimeSpan MaxNotificationBreak { get; } = TimeSpan.FromSeconds(3600);
+
     /// <summary>A held PTZ button moves the camera at 0.1 to 1 of its speed.</summary>
     public const double MinPtzButtonSpeed = 0.1;
 
@@ -307,6 +310,8 @@ public static class SettingsValidator
         check.Defined(SettingPaths.HardwareDecode, layer.HardwareDecode);
         check.Level(SettingCatalog.DetectionModel, layer.DetectionModel is not null);
         check.ModelName(layer.DetectionModel);
+        check.Level(SettingCatalog.NotificationBreakTime, layer.NotificationBreakTime is not null);
+        check.Range(SettingPaths.NotificationBreakTime, layer.NotificationBreakTime, TimeSpan.Zero, SettingLimits.MaxNotificationBreak);
 
         // Each kind that is switched on or off is a setting of its own, refused at a mode like any other the mode may not change. A layer
         // holds a bounded number of them: every entry is parsed with every read of the settings.

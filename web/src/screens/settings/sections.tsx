@@ -65,7 +65,15 @@ import {
 import { SectionForm, type SettingPlace } from './SectionForm';
 import { moveModeChoices } from './ptzMoveModes';
 import { TIME_PATHS } from './TimeSection';
-import { DETECTION_LABELS, DETECTION_PATHS, MODEL_LABEL, MODEL_PATH } from './DetectionSettings';
+import {
+  DETECTION_LABELS,
+  DETECTION_PATHS,
+  FACE_LABEL,
+  FACE_PATH,
+  FACE_PATHS,
+  MODEL_LABEL,
+  MODEL_PATH,
+} from './DetectionSettings';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -984,7 +992,6 @@ export function RetentionCard({ scope, health = null }: SectionProps & { health?
 
 export const GENERAL_PATHS = [
   'privacy.jurisdiction',
-  'analysis.face_recognition',
   'analysis.unknown_face_days',
   'liveview.seamless_tiles',
   'liveview.quality',
@@ -1206,20 +1213,6 @@ export function GeneralPrivacyCard({ scope }: SectionProps) {
         </SettingRow>
       )}
       <SettingSubheading>Advanced</SettingSubheading>
-      <OnOffSetting
-        scope={scope}
-        layer="global"
-        path="analysis.face_recognition"
-        label="Face recognition"
-        look="checkbox"
-        badge={<Badge icon={FlaskConical}>Labs</Badge>}
-        info={
-          <>
-            <p>Off unless switched on. Each camera can switch it on or off for itself.</p>
-            <p>Analysis arrives in a later version; the choice is kept until then.</p>
-          </>
-        }
-      />
       <UnknownFaces scope={scope} layer="global" />
     </SettingGroup>
   );
@@ -1682,7 +1675,6 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   },
   'storage.write_queue_budget_bytes': { label: 'Write queue memory', ...STORAGE_WHERE },
   'privacy.jurisdiction': { label: 'Jurisdiction preset', ...GENERAL_WHERE },
-  'analysis.face_recognition': { label: 'Face recognition', ...GENERAL_WHERE },
   'analysis.unknown_face_days': { label: 'Faces of unknown people', ...GENERAL_WHERE },
   'liveview.seamless_tiles': { label: 'Seamless tiles', ...GENERAL_WHERE },
   'liveview.quality': { label: 'Live quality', ...GENERAL_WHERE },
@@ -1708,6 +1700,11 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
     where: 'Notifications',
     href: `${areaHref('settings')}/notifications`,
   },
+  'notifications.break_time': {
+    label: 'Break between pushes',
+    where: 'Notifications',
+    href: `${areaHref('settings')}/notifications`,
+  },
   'time.zone': { label: 'Time zone', ...TIME_WHERE },
   'time.clock_format': { label: 'Clock', ...TIME_WHERE },
   'time.date_format': { label: 'Date format', ...TIME_WHERE },
@@ -1720,10 +1717,11 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
     DETECTION_PATHS.map((path) => [path, { label: DETECTION_LABELS[path], ...INTELLIGENCE_WHERE }]),
   ),
   [MODEL_PATH]: { label: MODEL_LABEL, ...INTELLIGENCE_WHERE },
+  [FACE_PATH]: { label: FACE_LABEL, ...INTELLIGENCE_WHERE },
 };
 
-/** The one setting of the Notifications page. */
-export const NOTIFICATIONS_PATHS = ['events.offline_after'] as const;
+/** The settings of the Notifications page. */
+export const NOTIFICATIONS_PATHS = ['notifications.break_time', 'events.offline_after'] as const;
 
 /** The settings of the global layer's rows, by the section that shows them. */
 export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
@@ -1736,5 +1734,5 @@ export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
   time: TIME_PATHS,
   network: ['network.public_url'],
   system: SYSTEM_PATHS,
-  intelligence: [...DETECTION_PATHS, MODEL_PATH],
+  intelligence: [...DETECTION_PATHS, MODEL_PATH, ...FACE_PATHS],
 };

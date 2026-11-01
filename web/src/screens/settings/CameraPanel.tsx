@@ -12,10 +12,16 @@ import { CameraSettingsContext } from '../devices/CameraClockCard';
 import { FIT_CHOICES, FIT_INFO } from '../liveOptions';
 import { StreamTunePanel } from '../StreamTune';
 import { settingDefault } from '../../api/settingDefaults';
-import { DetectionRows, DETECTION_PATHS } from './DetectionSettings';
+import {
+  DetectionRows,
+  DETECTION_PATHS,
+  FACE_PATHS,
+  FaceRecognitionRow,
+} from './DetectionSettings';
 import { EventTypeSettings, eventRecordPaths } from './EventKindSettings';
+import { BreakTimeSetting } from './NotificationsSection';
 import { PtzSettings } from './PtzSettings';
-import { ChoiceSetting, OnOffSetting } from './fields';
+import { ChoiceSetting } from './fields';
 import { SaveBar, ScopeLoading, SectionForm } from './SectionForm';
 import {
   CAMERA_RETENTION_PATHS,
@@ -38,7 +44,6 @@ import { useSettingsScope, type SettingsScope } from './useSettingsScope';
 export const CAMERA_PANEL_PATHS = [
   ...RECORDING_PATHS,
   ...CAMERA_RETENTION_PATHS,
-  'analysis.face_recognition',
   'cameras.tls_trust',
   'liveview.quality',
   'ptz.return_home_after',
@@ -53,6 +58,8 @@ export const CAMERA_PANEL_PATHS = [
   'liveview.fit',
   'clock.sync',
   ...DETECTION_PATHS,
+  ...FACE_PATHS,
+  'notifications.break_time',
 ] as const;
 
 export type CameraPanelTab = 'overview' | 'settings' | 'streams';
@@ -76,6 +83,7 @@ function DetectionGroup({ deviceId, scope }: { deviceId: string; scope: Settings
   return (
     <SettingGroup title="Detection">
       <DetectionRows scope={scope} layer="camera" ptz={ptz} />
+      <FaceRecognitionRow scope={scope} layer="camera" />
     </SettingGroup>
   );
 }
@@ -238,6 +246,9 @@ export function CameraPanel({
                   <EventTypeSettings scope={scope} layer="camera" />
                 </SettingGroup>
                 <DetectionGroup deviceId={device.id} scope={scope} />
+                <SettingGroup title="Notifications">
+                  <BreakTimeSetting scope={scope} layer="camera" />
+                </SettingGroup>
                 <SettingGroup title="Live view">
                   <ChoiceSetting
                     scope={scope}
@@ -261,19 +272,10 @@ export function CameraPanel({
                   title="Advanced"
                   variant="card"
                   forceOpen={
-                    scope.errors['analysis.face_recognition'] !== undefined ||
                     scope.errors['cameras.tls_trust'] !== undefined ||
                     scope.errors['cameras.timestamps'] !== undefined
                   }
                 >
-                  <OnOffSetting
-                    scope={scope}
-                    layer="camera"
-                    path="analysis.face_recognition"
-                    label="Face recognition"
-                    look="checkbox"
-                    checkboxLabel="Recognize faces on this camera"
-                  />
                   <ChoiceSetting
                     scope={scope}
                     layer="camera"

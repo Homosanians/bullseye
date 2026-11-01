@@ -466,6 +466,16 @@ message StreamStatus {
   int32 audio_listeners = 31;
   // The live audio transcodes of this stream that run now, one per target. Empty: none runs.
   repeated AudioTranscodeStatus audio_transcodes = 32;
+  // Frames dropped since the stream was started because the write queues were full: the disk is
+  // too slow. Absent or 0: none, or a media core older than the field.
+  int64 frames_dropped_slow_disk = 33;
+  // Frames dropped since the stream was started because the write-queue budget can never hold one
+  // of this stream's frames: a configuration problem, not the disk. Absent or 0: none, or a media
+  // core older than the field.
+  int64 frames_dropped_too_large = 34;
+  // Frames dropped since the stream was started because they were offered after the writing
+  // thread had stopped taking work. Absent or 0: none, or a media core older than the field.
+  int64 frames_dropped_writer_stopped = 35;
 }
 
 // One live audio transcode of a stream (D8): what it makes, for how many listeners, at what cost.
@@ -637,6 +647,12 @@ message StatusReply {
   // The outages worked out when this media core started that the control plane has not acknowledged yet,
   // oldest first (AcknowledgeOutages). Absent: none, or a media core older than this field.
   repeated Outage outages = 14;
+  // The bytes of frames queued for the writing thread now, all streams together. Absent or 0: none
+  // queued, or a media core older than the field.
+  int64 write_queue_used_bytes = 15;
+  // The memory every stream's write queue shares (storage.write_queue_budget_bytes, or its default).
+  // Absent or 0: a media core older than the field.
+  int64 write_queue_budget_bytes = 16;
 }
 
 // A stretch of time: from start, up to and not including end.

@@ -179,6 +179,9 @@ public partial class MediaCoreContractShapeTests
           30 audio_recorded bool
           31 audio_listeners int32
           32 audio_transcodes repeated AudioTranscodeStatus
+          33 frames_dropped_slow_disk int64
+          34 frames_dropped_too_large int64
+          35 frames_dropped_writer_stopped int64
         message AudioTranscodeStatus
           1 target string
           2 audio_sample_rate int32
@@ -234,6 +237,8 @@ public partial class MediaCoreContractShapeTests
           12 system_cpu_percent optional double
           13 event_footage_digest bytes
           14 outages repeated Outage
+          15 write_queue_used_bytes int64
+          16 write_queue_budget_bytes int64
         message TimeRange
           1 start_unix_ms int64
           2 end_unix_ms int64
@@ -433,7 +438,7 @@ public partial class MediaCoreContractShapeTests
         string[] counts =
         [
             "version", "applied_version", "runs_version", "streams_started", "streams_stopped", "streams_restarted", "contract_revision",
-            "reconnects", "frames_dropped", "frames_received", "frames_written", "live_viewers", "live_viewers_too_slow", "storage_failures", "segments", "width", "height", "delete_failures", "count", "holes",
+            "reconnects", "frames_dropped", "frames_dropped_slow_disk", "frames_dropped_too_large", "frames_dropped_writer_stopped", "frames_received", "frames_written", "live_viewers", "live_viewers_too_slow", "storage_failures", "segments", "width", "height", "delete_failures", "count", "holes",
             "audio_channels", "audio_frames_dropped", "audio_frames_received", "audio_frames_filled", "audio_listeners", "listeners",
         ];
         // The analysis feed's packet times are microseconds (the file's UNITS rule): "unix_us" and "*_unix_us".

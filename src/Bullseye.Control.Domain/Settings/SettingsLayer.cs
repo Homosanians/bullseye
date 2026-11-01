@@ -240,6 +240,9 @@ public sealed record SettingsLayer
     /// <summary><c>detection.model</c>: a model registry entry's name. Global only.</summary>
     public string? DetectionModel { get; init; }
 
+    /// <summary><c>notifications.break_time</c>: after a push about a camera, how long the next one about it waits; zero is off.</summary>
+    public TimeSpan? NotificationBreakTime { get; init; }
+
     /// <summary>
     /// <c>events.record.&lt;source&gt;.&lt;kind&gt;</c> (<see cref="EventRecordPaths"/>): the kinds this layer switches on or off, by path.
     /// Unlike a list setting, the entries layer one by one: a camera that sets motion still inherits every other kind. Null or
@@ -409,6 +412,8 @@ public sealed record EffectiveSettings
 
     public required string DetectionModel { get; init; }
 
+    public required TimeSpan NotificationBreakTime { get; init; }
+
     /// <summary>
     /// The kinds some layer switches on or off, by <see cref="EventRecordPaths"/> path, with every layer applied entry by entry. A kind
     /// that is not here has its default: on, except those of <see cref="Events.DetectOffByDefault"/> (<see cref="RecordsEvent"/>).
@@ -522,6 +527,7 @@ public sealed record EffectiveSettings
         PtzAwayAlerts = PtzAwayAlerts,
         HardwareDecode = HardwareDecode,
         DetectionModel = DetectionModel,
+        NotificationBreakTime = NotificationBreakTime,
         EventRecording = EventRecording.Count > 0 ? EventRecording : null,
     };
 }
@@ -628,5 +634,8 @@ public static class BuiltInDefaults
         PtzAwayAlerts = false,
         HardwareDecode = HardwareDecodeMode.Auto,
         DetectionModel = "yolo11n",
+
+        // A minute between pushes about one camera, across its triggers.
+        NotificationBreakTime = TimeSpan.FromSeconds(60),
     };
 }
