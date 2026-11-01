@@ -3,6 +3,7 @@ using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.SystemHealth;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Tests.Unit.ControlHost.SystemHealth;
@@ -85,5 +86,30 @@ public sealed class SystemSamplerTests
         Assert.Single(history.Read(SeriesKey.Load, Tier.Minute, 0));
         Assert.Single(history.Read(SeriesKey.Camera("yard", "received"), Tier.Minute, 0));
         Assert.Empty(history.Read(SeriesKey.Camera("gone", "received"), Tier.Minute, 0));
+    }
+
+    [Fact]
+    public async Task Run_as_a_service_it_adds_a_point_every_five_seconds_and_stops_quietly()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        SystemSampler sampler = host.Services.GetRequiredService<SystemSampler>();
+        MetricHistory history = host.Services.GetRequiredService<MetricHistory>();
+        int timers = host.Time.ActiveTimers;
+
+        await sampler.StartAsync(CancellationToken.None);
+        await host.Time.UntilAsync(time => time.ActiveTimers > timers);
+        host.Time.Advance(SystemSampler.Interval);
+
+        // The tick's sample runs on its own task; a bound for a failing test only.
+        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (history.Read(SeriesKey.Load, Tier.Fine, 0).Count == 0)
+        {
+            await Task.Delay(10, bound.Token);
+        }
+
+        await sampler.StopAsync(CancellationToken.None);
+
+        Assert.Single(history.Read(SeriesKey.Load, Tier.Fine, 0));
+        Assert.DoesNotContain(host.Logs.Lines, line => line.Level >= LogLevel.Warning && line.Category.Contains("SystemHealth", StringComparison.Ordinal));
     }
 }

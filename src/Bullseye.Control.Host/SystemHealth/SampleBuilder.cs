@@ -115,12 +115,7 @@ internal sealed class SampleBuilder
 
             CameraFigures camera = cameras.GetValueOrDefault(stream.CameraId) ?? new CameraFigures();
             cameras[stream.CameraId] = camera;
-            if (stream.HasBitsPerSecond)
-            {
-                camera.In = (camera.In ?? 0) + stream.BitsPerSecond;
-            }
-
-            camera.Add(rates);
+            camera.Add(rates, stream.HasBitsPerSecond ? stream.BitsPerSecond : null);
         }
 
         _streams.Clear();
@@ -212,15 +207,17 @@ internal sealed class SampleBuilder
     /// <summary>Frames a second received and written, frames a minute dropped.</summary>
     private readonly record struct StreamRates(double Received, double Written, double DroppedAMinute);
 
-    /// <summary>A camera's streams summed; a rate is null for the interval when any of its streams has none.</summary>
+    /// <summary>A camera's streams summed; a figure is null for the interval when any of its streams has none.</summary>
     private sealed class CameraFigures
     {
         private bool _whole = true;
+        private bool _allBits = true;
+        private double _bits;
         private double _received;
         private double _written;
         private double _dropped;
 
-        public double? In { get; set; }
+        public double? In => _allBits ? _bits : null;
 
         public double? Received => _whole ? _received : null;
 
@@ -228,8 +225,17 @@ internal sealed class SampleBuilder
 
         public double? Dropped => _whole ? _dropped : null;
 
-        public void Add(StreamRates? rates)
+        public void Add(StreamRates? rates, double? bitsPerSecond)
         {
+            if (bitsPerSecond is double bits)
+            {
+                _bits += bits;
+            }
+            else
+            {
+                _allBits = false;
+            }
+
             if (rates is not StreamRates r)
             {
                 _whole = false;

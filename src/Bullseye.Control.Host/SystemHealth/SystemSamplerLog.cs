@@ -27,6 +27,9 @@ internal static partial class SystemSamplerLog
     [LoggerMessage(Level = LogLevel.Information, Message = "System figures are sampled again")]
     public static partial void SampleBack(ILogger logger);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The system figures file could not be compacted; it keeps its older minutes until the next try, a day later: {Problem}")]
+    public static partial void CompactFailed(ILogger logger, string problem);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "A minute of system figures could not be kept: {Problem}")]
     public static partial void KeepFailed(ILogger logger, string problem);
 }

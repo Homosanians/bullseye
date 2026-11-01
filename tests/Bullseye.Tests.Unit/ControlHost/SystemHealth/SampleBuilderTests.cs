@@ -209,4 +209,18 @@ public sealed class SampleBuilderTests
 
         Assert.Null(back[SeriesKey.Camera("gate", "received")]);
     }
+
+    [Fact]
+    public void A_camera_has_no_bitrate_unless_every_stream_reports_one()
+    {
+        var builder = new SampleBuilder();
+
+        IReadOnlyDictionary<string, double?> values = builder.Build(
+            Host(),
+            Media(1, Stream("gate", Wire.StreamRole.Main, received: 0, bitsPerSecond: 4_000_000), Stream("gate", Wire.StreamRole.Sub, received: 0)),
+            ai: null,
+            FiveSeconds);
+
+        Assert.Null(values[SeriesKey.Camera("gate", "in")]);
+    }
 }

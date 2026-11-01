@@ -16,10 +16,7 @@ namespace Bullseye.Control.Host.SystemHealth;
 /// page (<see cref="SystemFacts"/>). Each closed minute is appended to the <see cref="HistoryFile"/>, which is loaded at start and
 /// compacted once a day. A media core or AI host that does not answer leaves its figures empty and is logged once per outage;
 /// nothing a sample does stops the sampling. A removed camera's series are forgotten.
-/// <para>
-/// The disk figures are of the device that holds the data directory: the control host is not told where the media core keeps
-/// the recordings.
-/// </para>
+/// <para>The disk figures are of the device that holds the recordings (<see cref="ControlOptions.RecordingsDirectory"/>).</para>
 /// </summary>
 public sealed class SystemSampler(
     MetricHistory history,
@@ -86,10 +83,10 @@ public sealed class SystemSampler(
         try
         {
             _processor = LoadReader.ParseProcessor(HostFiles.Read("/proc/cpuinfo"));
-            _device = DiskReader.DeviceFor(options.DataDirectory, HostFiles.Read("/proc/self/mountinfo"));
+            _device = DiskReader.DeviceFor(options.RecordingsDirectory, HostFiles.Read("/proc/self/mountinfo"));
             if (_device is null)
             {
-                SystemSamplerLog.NoDisk(log, options.DataDirectory);
+                SystemSamplerLog.NoDisk(log, options.RecordingsDirectory);
             }
 
             _cameras = CameraIds();
@@ -283,7 +280,14 @@ public sealed class SystemSampler(
     private void Compact()
     {
         _lastCompact = time.GetTimestamp();
-        file.Compact();
+        try
+        {
+            file.Compact();
+        }
+        catch (Exception error)
+        {
+            SystemSamplerLog.CompactFailed(log, error.Message);
+        }
     }
 
     /// <summary>Appends a closed minute to the file; a failure is logged once until a minute is kept again, never thrown into the sample.</summary>

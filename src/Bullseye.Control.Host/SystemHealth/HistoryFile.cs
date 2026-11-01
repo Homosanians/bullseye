@@ -218,7 +218,7 @@ public sealed class HistoryFile(string path, TimeProvider time, ILogger<HistoryF
             values = read;
             return true;
         }
-        catch (Exception error) when (error is EndOfStreamException or IOException or DecoderFallbackException)
+        catch (Exception error) when (error is EndOfStreamException or IOException or DecoderFallbackException or FormatException)
         {
             return false;
         }

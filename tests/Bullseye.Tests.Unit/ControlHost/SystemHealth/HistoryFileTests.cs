@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Bullseye.Control.Domain.SystemHealth;
 using Bullseye.Control.Host.SystemHealth;
 using Bullseye.Tests.Unit.Media;
@@ -128,5 +129,55 @@ public sealed class HistoryFileTests : IDisposable
     public void A_missing_file_loads_nothing()
     {
         Assert.Equal(0, Open().LoadInto(new MetricHistory(), _ => true));
+    }
+
+    [Fact]
+    public void The_checksum_is_the_standard_crc32()
+    {
+        Assert.Equal(0xCBF43926u, Crc32Ieee.Compute("123456789"u8));
+    }
+
+    [Fact]
+    public void A_file_that_claims_a_huge_record_loads_nothing_and_does_not_throw()
+    {
+        File.WriteAllBytes(FilePath, [0xFF, 0xFF, 0xFF, 0x7F, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+
+        Assert.Equal(0, Open().LoadInto(new MetricHistory(), _ => true));
+    }
+
+    [Fact]
+    public void A_record_with_a_good_checksum_and_a_bad_key_length_ends_the_load()
+    {
+        // A key length of five 0xFF bytes is not a 7-bit encoded number: BinaryReader throws FormatException.
+        byte[] record = new byte[4 + 8 + 2 + 5 + 4];
+        BinaryPrimitives.WriteInt32LittleEndian(record, record.Length - 4);
+        BinaryPrimitives.WriteInt64LittleEndian(record.AsSpan(4), MinutesAgo(1));
+        BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(12), 1);
+        record.AsSpan(14, 5).Fill(0xFF);
+        BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(19), Crc32Ieee.Compute(record.AsSpan(0, 19)));
+        File.WriteAllBytes(FilePath, record);
+
+        Assert.Equal(0, Open().LoadInto(new MetricHistory(), _ => true));
+    }
+
+    [Fact]
+    public void Minutes_appended_after_a_torn_tail_was_cut_load_back()
+    {
+        HistoryFile file = Open();
+        for (int n = 3; n >= 1; n--)
+        {
+            file.Append(MinutesAgo(n), Values((SeriesKey.CpuRecording, n)));
+        }
+
+        using (var stream = new FileStream(FilePath, FileMode.Open))
+        {
+            stream.SetLength(stream.Length - 5);
+        }
+
+        HistoryFile reopened = Open();
+        Assert.Equal(2, reopened.LoadInto(new MetricHistory(), _ => true));
+        reopened.Append(MinutesAgo(0), Values((SeriesKey.CpuRecording, 0)));
+
+        Assert.Equal(3, Open().LoadInto(new MetricHistory(), _ => true));
     }
 }
