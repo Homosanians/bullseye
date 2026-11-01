@@ -8,7 +8,8 @@ import { CAMERA_GROUP, CAMERA_STATUS_GROUP, SERVER_GROUP } from '../events/event
  * under its source (`<source>.<kind>`, as a notification trigger is), because a kind is only ever
  * chosen under its own source. The filters are held in the page's state as `source|kind` keys.
  * An empty `camera=` is every camera cleared, and an empty `group=` every event type cleared:
- * nothing is listed (ticked = shown). No `group=`, `kind=` or `source=` is every type.
+ * nothing is listed (ticked = shown). No `group=`, `kind=` or `source=` is every type. The audit
+ * tab's `user=` is the id of the one user whose actions are listed; none is anyone's.
  */
 
 export interface AddressFilters {
@@ -21,6 +22,8 @@ export interface AddressFilters {
   noCameras: boolean;
   /** Every event type was cleared (an empty `group=`): nothing is listed until one is ticked again. */
   noTypes: boolean;
+  /** The audit tab's user, by id; empty is anyone. */
+  actor: string;
 }
 
 /** The groups an older address's whole source is in. */
@@ -57,10 +60,11 @@ export function readAddress(path: string): AddressFilters {
     noTypes:
       query.has('group') &&
       unique([...query.getAll('group'), ...query.getAll('kind')]).length === 0,
+    actor: query.get('user') ?? '',
   };
 }
 
-/** The hash for a tab with its filters; the audit tab holds the cameras only. */
+/** The hash for a tab with its filters; the audit tab holds the cameras and the user only. */
 export function writeAddress(tab: 'events' | 'audit', filters: AddressFilters): string {
   const query = new URLSearchParams();
   if (tab === 'events') {
@@ -74,6 +78,7 @@ export function writeAddress(tab: 'events' | 'audit', filters: AddressFilters): 
   }
   for (const camera of filters.cameras) query.append('camera', camera);
   if (filters.noCameras && filters.cameras.length === 0) query.append('camera', '');
+  if (tab === 'audit' && filters.actor !== '') query.append('user', filters.actor);
   const text = query.toString();
   return `#/logs${tab === 'audit' ? '/audit' : ''}${text === '' ? '' : `?${text}`}`;
 }

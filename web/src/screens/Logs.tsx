@@ -11,6 +11,7 @@ import {
   type Device,
   type EventQuery,
   type EventSeverity,
+  type UserSummary,
 } from '../api/types';
 import { Badge } from '../components/Badge';
 import { Button } from '../components/Button';
@@ -84,6 +85,8 @@ interface Filters {
   kinds: readonly string[];
   actions: readonly string[];
   outcomes: readonly string[];
+  /** The audit tab's one user, by id (the server's `actor`); empty is anyone, the server included. */
+  actor: string;
   cameras: readonly string[];
   /** Every camera was cleared: nothing is listed until one is ticked again (ticked = shown). */
   noCameras: boolean;
@@ -102,6 +105,7 @@ const NO_FILTERS: Filters = {
   kinds: [],
   actions: [],
   outcomes: [],
+  actor: '',
   cameras: [],
   noCameras: false,
   noTypes: false,
@@ -193,6 +197,7 @@ function auditQuery(filters: Filters, now: number): AuditQuery {
     ...bounds(filters, now),
     ...(action ? { action } : {}),
     ...(outcome ? { outcome } : {}),
+    ...(filters.actor === '' ? {} : { actor: filters.actor }),
     ...(camera ? { camera } : {}),
   };
 }
@@ -450,6 +455,33 @@ function LogsView({ path }: ScreenProps) {
     };
   }, [api]);
 
+  // The audit tab's User filter picks from the box's users; the id goes to the server, so a name's
+  // case never matters. A deleted user is not listed, and the entries do not carry ids.
+  const [users, setUsers] = useState<UserSummary[]>([]);
+  const auditTab = tab === 'audit';
+  useEffect(() => {
+    if (!auditTab) return;
+    let current = true;
+    api.listUsers().then(
+      (list) => {
+        if (current) setUsers(list);
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [api, auditTab]);
+  const userOptions = useMemo(() => {
+    const named = users.map((each) => ({ value: each.id, label: each.name }));
+    // A link's user the box no longer lists still shows as chosen, by its id.
+    const unknown =
+      filters.actor === '' || users.some((each) => each.id === filters.actor)
+        ? []
+        : [{ value: filters.actor, label: filters.actor }];
+    return [{ value: '', label: 'Anyone' }, ...named, ...unknown];
+  }, [users, filters.actor]);
+
   const cameraNames = useMemo(
     () => new Map(devices.map((device) => [device.id, device.name])),
     [devices],
@@ -611,7 +643,9 @@ function LogsView({ path }: ScreenProps) {
         (filters.groups.length > 0 ? 1 : 0) +
         (filters.kinds.length > 0 ? 1 : 0) +
         (filters.noTypes ? 1 : 0)
-      : (filters.actions.length > 0 ? 1 : 0) + (filters.outcomes.length > 0 ? 1 : 0)) +
+      : (filters.actions.length > 0 ? 1 : 0) +
+        (filters.outcomes.length > 0 ? 1 : 0) +
+        (filters.actor === '' ? 0 : 1)) +
     (filters.cameras.length > 0 || filters.noCameras ? 1 : 0) +
     (filters.range === 'any' ? 0 : 1);
 
@@ -741,6 +775,20 @@ function LogsView({ path }: ScreenProps) {
               setFilters((last) => ({ ...last, outcomes: toggled(last.outcomes, value) }));
             }}
           />
+          {/* One user at a time: the server takes one actor. */}
+          <Collapsible title="User" defaultOpen className={styles.logTypes}>
+            <Group>
+              <Select
+                label="User"
+                hideLabel
+                options={userOptions}
+                value={filters.actor}
+                onChange={(event) => {
+                  setFilters((last) => ({ ...last, actor: event.target.value }));
+                }}
+              />
+            </Group>
+          </Collapsible>
         </>
       )}
       <div className={styles.logTime}>
