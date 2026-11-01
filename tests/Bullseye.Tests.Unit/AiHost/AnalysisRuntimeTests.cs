@@ -273,7 +273,13 @@ public class AnalysisRuntimeTests
         // The load finishes after all: the cameras decode at the width of the model the worker has, not of the last push.
         slow.Set();
         RuntimeRig.Until(() => rig.Runtime.GetStatus() is { Model: "blob-b", ModelLoaded: true }, "blob-b to load");
-        rig.Pump("gate", 1, 2);
+
+        // The width follows on the thread pool once the load is done: a unit at a time until the decoder opens again (bounded).
+        for (int unit = 10; unit < 50 && rig.OpenWidths("gate").Count < 2; unit++)
+        {
+            rig.Pump("gate", unit / 10.0, (unit + 1) / 10.0);
+        }
+
         Assert.Equal([FakeDetectorFactory.EntryA.InputWidth, FakeDetectorFactory.EntryB.InputWidth], rig.OpenWidths("gate"));
     }
 

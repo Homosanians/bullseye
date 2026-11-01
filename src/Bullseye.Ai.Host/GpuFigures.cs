@@ -8,7 +8,8 @@ public readonly record struct GpuReading(double Busy, long MemoryBytes);
 /// <summary>
 /// GPU busy and GPU memory as displayed figures (D11), never a control input. Read from the DRM fdinfo of the AI host's own
 /// render-node descriptors in <c>/proc/self/fdinfo/</c>: the busy fraction is the change of the busiest <c>drm-engine-*</c> over
-/// the wall time since the last read, and the memory the sum of the <c>drm-memory-*</c> regions. Where the kernel reports none
+/// the wall time since the last read, and the memory the sum of the <c>drm-memory-*</c> regions (<c>drm-resident-*</c> on newer
+/// kernels). Where the kernel reports none
 /// (another system, a driver without fdinfo, no device open yet) each figure is <see cref="Unavailable"/>, never a guess.
 /// </summary>
 /// <remarks>One instance for the process, read by whoever asks for the status; the reads are serialised.</remarks>
@@ -97,6 +98,10 @@ public sealed class GpuFigures
             }
 
             any = true;
+
+            // drm-memory-* is the older name; newer kernels print drm-resident-* (with drm-total-*) instead. One family per client,
+            // so a region is never counted twice.
+            string memoryKey = fields.Keys.Any(key => key.StartsWith("drm-memory-", StringComparison.Ordinal)) ? "drm-memory-" : "drm-resident-";
             foreach ((string key, string value) in fields)
             {
                 if (key.StartsWith("drm-engine-", StringComparison.Ordinal) && !key.StartsWith("drm-engine-capacity-", StringComparison.Ordinal)
@@ -106,7 +111,7 @@ public sealed class GpuFigures
                     double units = fields.TryGetValue("drm-engine-capacity-" + engine, out string? capacity) && Number(capacity, out double c, out _) && c > 0 ? c : 1;
                     engines[engine] = engines.GetValueOrDefault(engine) + (ns / units);
                 }
-                else if (key.StartsWith("drm-memory-", StringComparison.Ordinal) && Number(value, out double amount, out string unit))
+                else if (key.StartsWith(memoryKey, StringComparison.Ordinal) && Number(value, out double amount, out string unit))
                 {
                     anyMemory = true;
                     memory += (long)(amount * unit switch

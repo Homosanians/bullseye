@@ -83,4 +83,13 @@ public class GpuFiguresTests
 
         Assert.Equal((3L * 1024 * 1024) + 512, gpu.Read().MemoryBytes);
     }
+
+    [Fact]
+    public void A_newer_kernel_s_resident_memory_is_read_where_the_older_key_is_not_printed()
+    {
+        var time = new ManualTimeProvider(Start);
+        var gpu = new GpuFigures(() => [RenderNode(3, 5, 0, memory: "drm-total-system0:\t8 MiB\ndrm-shared-system0:\t0\ndrm-resident-system0:\t6 MiB")], time);
+
+        Assert.Equal(6L * 1024 * 1024, gpu.Read().MemoryBytes);
+    }
 }
