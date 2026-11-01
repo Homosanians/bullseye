@@ -12,7 +12,8 @@ namespace Bullseye.Control.Host.Analysis;
 /// <c>detection.motion_source</c> is <c>camera</c> or <c>both</c>, the start of the camera's motion (<c>onvif_profile_t.motion</c>) or of one of
 /// its Profile M objects wakes the detector until <see cref="Window"/> from now, renewed every <see cref="RenewEvery"/> while the event is
 /// open. The kinds are those <see cref="CameraEventGate.IsCoveredByTheDetector"/> names. An AI host that is not dialled is no error: nothing
-/// is sent and nothing is retried but the next renewal. The settings are read again at each renewal, so turning either off stops it.
+/// is sent and nothing is retried but the next renewal. The settings are read again at each renewal, so turning either off stops it, and
+/// renewals stop at <c>events.max_duration</c> even if the event's end never arrives.
 /// </summary>
 public sealed class CameraEventWake : IHostedService, IDisposable
 {
@@ -119,9 +120,32 @@ public sealed class CameraEventWake : IHostedService, IDisposable
         return settings.DetectionEnabled && settings.MotionSource is MotionSource.Camera or MotionSource.Both;
     }
 
+    /// <summary>
+    /// One renewal from the timer. It stops once the settings no longer wake the camera, and once the event has been open for
+    /// <c>events.max_duration</c>, the cap at which the box ends an event itself: an end the bus dropped never keeps the detector awake.
+    /// </summary>
     private async Task RenewAsync(BoxEvent e)
     {
-        if (!Wakes(e.CameraId!))
+        string camera = e.CameraId!;
+        bool renew;
+        try
+        {
+            EffectiveSettings settings = _settings.Resolve(camera).Settings;
+            renew = settings.DetectionEnabled && settings.MotionSource is MotionSource.Camera or MotionSource.Both
+                && _time.GetUtcNow() - e.StartUtc < settings.MaxEventDuration;
+        }
+#pragma warning disable CA1031 // Nothing awaits a renewal: a settings read that fails ends it, and is logged here.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            renew = false;
+            if (_warnings.Due(camera))
+            {
+                ControlLog.DetectorWakeFailed(_logger, camera, error.GetType().Name);
+            }
+        }
+
+        if (!renew)
         {
             lock (_gate)
             {

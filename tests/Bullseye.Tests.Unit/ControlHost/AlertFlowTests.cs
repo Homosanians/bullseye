@@ -121,6 +121,28 @@ public sealed class AlertFlowTests
     }
 
     [Fact]
+    public async Task A_camera_event_whose_end_never_arrives_stops_waking_the_detector_at_the_longest_event()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync(motion: MotionSource.Both);
+        var ai = (FakeAiHost)walk.Host.Services.GetRequiredService<IAiHost>();
+        CameraEventWake wake = walk.Host.Services.GetRequiredService<CameraEventWake>();
+        BoxEvent motion = walk.Host.Services.GetRequiredService<OpenEvents>().Ensure(CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", "m1", EventSeverity.Info, "Motion");
+        await wake.HandleAsync(new EventChange(motion, EventPhase.Started), CancellationToken.None);
+
+        // The bus may drop a slow listener's oldest changes, the end among them: the box ends an event itself at events.max_duration.
+        TimeSpan longest = walk.Host.Services.GetRequiredService<SettingsStore>().Resolve("gate").Settings.MaxEventDuration;
+        for (TimeSpan passed = TimeSpan.Zero; passed < longest; passed += CameraEventWake.RenewEvery)
+        {
+            walk.Host.Time.Advance(CameraEventWake.RenewEvery);
+        }
+
+        int woken = ai.Triggers.Count;
+        Assert.InRange(woken, 2, (int)(longest / CameraEventWake.RenewEvery) + 1);
+        walk.Host.Time.Advance(TimeSpan.FromMinutes(5));
+        Assert.Equal(woken, ai.Triggers.Count);
+    }
+
+    [Fact]
     public async Task An_alert_item_never_goes_back_to_detection()
     {
         await using AlertWalk walk = await AlertWalk.StartAsync();
