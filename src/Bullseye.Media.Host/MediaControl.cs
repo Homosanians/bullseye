@@ -298,6 +298,10 @@ public sealed class MediaControl
             }
         }
 
+        WriteQueueUsage queue = _core.Budget.Snapshot();
+        reply.WriteQueueUsedBytes = queue.UsedBytes;
+        reply.WriteQueueBudgetBytes = queue.TotalBytes;
+
         (double? processCpu, double? systemCpu) = _cpu.Read();
         if (processCpu is { } process)
         {
@@ -771,7 +775,7 @@ public sealed class MediaControl
     private static string ReasonOf(ArgumentException error) =>
         error.ParamName is { } name ? error.Message.Replace($" (Parameter '{name}')", string.Empty, StringComparison.Ordinal) : error.Message;
 
-    private static Wire.StreamStatus Wired(StreamStatus stream)
+    internal static Wire.StreamStatus Wired(StreamStatus stream)
     {
         var status = new Wire.StreamStatus
         {
@@ -798,6 +802,9 @@ public sealed class MediaControl
             AudioFramesFilled = stream.AudioFramesFilled,
             AudioRecorded = stream.AudioRecorded,
             AudioListeners = stream.AudioListeners,
+            FramesDroppedSlowDisk = stream.SlowDisk.FramesDroppedSlowDisk,
+            FramesDroppedTooLarge = stream.SlowDisk.FramesDroppedTooLarge,
+            FramesDroppedWriterStopped = stream.SlowDisk.FramesDroppedWriterStopped,
         };
         if (stream.ClockDriftMilliseconds is { } drift)
         {
