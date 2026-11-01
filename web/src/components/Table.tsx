@@ -31,6 +31,11 @@ export interface TableColumn<Row> {
   hideHeader?: boolean;
   /** An (i) tip after the header's words: what the column holds, or what its choice costs. */
   info?: ReactNode;
+  /**
+   * The column group it belongs to ("Recording"): neighbouring columns of one group share a header
+   * cell above theirs. A table with no group has no such row.
+   */
+  group?: string;
   /** `dot`: the 24 px status column. `type`: the 60 px glyph column. */
   kind?: 'text' | 'dot' | 'type';
   /** Layout width in px. Column widths follow the view, so they are not tokens. */
@@ -86,6 +91,20 @@ export interface TableProps<Row> {
   /** Shown in place of the rows when there are none. */
   empty?: ReactNode;
   className?: string;
+}
+
+/** Neighbouring columns of one group, for the header row above the columns'; none when no column has a group. */
+function groupRuns<Row>(
+  columns: readonly TableColumn<Row>[],
+): { key: string; group: string | undefined; span: number }[] {
+  if (!columns.some((column) => column.group !== undefined)) return [];
+  const runs: { key: string; group: string | undefined; span: number }[] = [];
+  for (const column of columns) {
+    const last = runs[runs.length - 1];
+    if (last && last.group === column.group) last.span += 1;
+    else runs.push({ key: column.key, group: column.group, span: 1 });
+  }
+  return runs;
 }
 
 function moveRowFocus(event: KeyboardEvent<HTMLButtonElement>) {
@@ -299,6 +318,7 @@ export function Table<Row>({
     onToggleRef.current?.(key);
   }, []);
   const detailsPrefix = useId();
+  const groups = groupRuns(columns);
   useUnstableColumnsWarning(label, columns);
   // The table never squeezes a column to nothing: below this width it scrolls inside its box.
   const minWidth =
@@ -342,6 +362,19 @@ export function Table<Row>({
           ))}
         </colgroup>
         <thead>
+          {groups.length > 0 && (
+            <tr className={styles.groupRow}>
+              {groups.map((run) =>
+                run.group === undefined ? (
+                  <td key={run.key} colSpan={run.span} />
+                ) : (
+                  <th key={run.key} scope="colgroup" colSpan={run.span}>
+                    {run.group}
+                  </th>
+                ),
+              )}
+            </tr>
+          )}
           <tr>
             {columns.map((column) => {
               const direction = sort?.key === column.key ? sort.direction : null;

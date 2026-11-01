@@ -35,6 +35,21 @@
   font-weight: var(--font-weight-bold);
 }
 
+/* The column groups' row (`TableColumn` `group`): each group's name over its columns, a rule under
+   it so the span reads; regular weight, under the bold column names. */
+.table .groupRow th,
+.table .groupRow td {
+  height: auto;
+  padding-top: var(--space-1);
+  border-top: none;
+  color: var(--color-text-tertiary);
+  font-weight: var(--font-weight-regular);
+}
+
+.table .groupRow th {
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
 /* A column of states in words (`TableColumn` `wrap`): up to two lines, the row grows to hold them. */
 .table td.wrapCell {
   padding-block: var(--space-1);

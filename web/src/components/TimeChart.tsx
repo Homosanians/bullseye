@@ -426,12 +426,18 @@ export function TimeChart({
           <li key={series.key} className={styles.legendItem}>
             <span className={cx(styles.dot, styles[`s${series.color}`])} />
             {series.label}
+            {measured(series.values).length === 0 && (
+              <span className={styles.legendNote}>Not measured yet</span>
+            )}
           </li>
         ))}
         {line && (
           <li className={cx(styles.legendItem, styles.legendRight)}>
             <span className={cx(styles.dash, styles[`s${line.color}`])} />
             {line.label}
+            {measured(line.values).length === 0 && (
+              <span className={styles.legendNote}>Not measured yet</span>
+            )}
             <span className={styles.scaleTag}>right scale</span>
           </li>
         )}

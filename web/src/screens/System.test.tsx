@@ -1,0 +1,219 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { App } from '../App';
+import { createApiClient, type ApiClient } from '../api/client';
+import { ApiContext } from '../api/context';
+import { createMockControlPlane } from '../api/mock';
+import type { SystemMetrics } from '../api/types';
+import { ADMIN_ME, AsAdmin } from '../test/asAdmin';
+import { System } from './System';
+
+const NOW = Date.UTC(2026, 10, 1, 12, 0);
+
+/** A window of this width, as far as the media queries on width go. */
+function viewportWidth(width: number) {
+  vi.stubGlobal('matchMedia', (query: string) => {
+    const max = /max-width:\s*(\d+)px/.exec(query);
+    const min = /min-width:\s*(\d+)px/.exec(query);
+    return {
+      matches: (max ? width <= Number(max[1]) : true) && (min ? width >= Number(min[1]) : true),
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+  });
+}
+
+function mockClient(): ApiClient {
+  return createApiClient({ fetch: createMockControlPlane(NOW).fetch });
+}
+
+function renderSystem(api: ApiClient = mockClient()) {
+  return render(
+    <ApiContext value={api}>
+      <System />
+    </ApiContext>,
+  );
+}
+
+/**
+ * Tests load every screen's style sheet with plain class names, so Select's `.chevron` (no pointer
+ * events) also lands on the Table's chevron here; a browser scopes the two apart.
+ */
+const clicker = () => userEvent.setup({ pointerEventsCheck: 0 });
+
+/** The cameras table's row that holds this camera's name. */
+async function cameraRow(name: string): Promise<HTMLElement> {
+  const table = await screen.findByRole('table', { name: 'Cameras' });
+  const cell = within(table).getByText(name);
+  return cell.closest('tr') as HTMLElement;
+}
+
+beforeEach(() => {
+  viewportWidth(1280);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+test("the System entry is in the rail's footer for admins only", () => {
+  window.location.hash = '#/devices';
+  const { unmount } = render(
+    <ApiContext value={mockClient()}>
+      <App />
+    </ApiContext>,
+  );
+  const rail = screen.getByRole('navigation', { name: 'Main' });
+  const names = within(rail)
+    .getAllByRole('link')
+    .map((link) => link.getAttribute('aria-label'));
+  expect(names.slice(-3)).toEqual(['Settings', 'Logs', 'System']);
+  expect(within(rail).getByRole('link', { name: 'System' })).toHaveAttribute('href', '#/system');
+  unmount();
+
+  const viewer = { ...ADMIN_ME, isAdmin: false };
+  render(
+    <ApiContext value={mockClient()}>
+      <App session={{ state: 'signedIn', userName: 'Viewer', me: viewer }} />
+    </ApiContext>,
+  );
+  const railAgain = screen.getByRole('navigation', { name: 'Main' });
+  expect(within(railAgain).queryByRole('link', { name: 'System' })).not.toBeInTheDocument();
+});
+
+test('a non-admin is told the page is for administrators and nothing is asked', () => {
+  const getSystemMetrics = vi.fn();
+  render(
+    <ApiContext value={{ getSystemMetrics } as unknown as ApiClient}>
+      <AsAdmin me={{ ...ADMIN_ME, isAdmin: false }}>
+        <System />
+      </AsAdmin>
+    </ApiContext>,
+  );
+  expect(screen.getByText('The System page is for administrators.')).toBeInTheDocument();
+  expect(getSystemMetrics).not.toHaveBeenCalled();
+});
+
+test("the verdicts read the server's sentences", async () => {
+  renderSystem();
+  const recording = await screen.findByRole('region', { name: 'Recording' });
+  expect(within(recording).getByText('1 camera dropped frames: disk too slow')).toBeInTheDocument();
+  expect(
+    within(recording).getByText('Work waited for the disk 34% of the last 10 minutes.'),
+  ).toBeInTheDocument();
+  const detection = screen.getByRole('region', { name: 'Detection' });
+  expect(
+    within(detection).getByText('Detector is at capacity: 1 camera skips frames'),
+  ).toBeInTheDocument();
+  expect(within(detection).getByRole('link', { name: 'Intelligence settings' })).toHaveAttribute(
+    'href',
+    '#/settings/intelligence',
+  );
+});
+
+test("Show the cameras filters the table to the verdict's cameras, and the filter clears", async () => {
+  const user = userEvent.setup();
+  renderSystem();
+  const detection = await screen.findByRole('region', { name: 'Detection' });
+  await user.click(within(detection).getByRole('button', { name: 'Show the cameras' }));
+
+  const table = screen.getByRole('table', { name: 'Cameras' });
+  expect(within(table).getByText('Yard')).toBeInTheDocument();
+  expect(within(table).queryByText('Gantry')).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Remove Detection: 1 camera' }));
+  expect(within(table).getByText('Gantry')).toBeInTheDocument();
+});
+
+test('a camera without detection shows off', async () => {
+  renderSystem();
+  const hallway = await cameraRow('Hallway');
+  expect(within(hallway).getAllByText('off').length).toBeGreaterThan(0);
+  const yard = await cameraRow('Yard');
+  expect(within(yard).queryByText('off')).not.toBeInTheDocument();
+  // A loss cell: a dot, the share and the cause, on one line.
+  const gantry = await cameraRow('Gantry');
+  expect(within(gantry).getByText('6.5%')).toBeInTheDocument();
+  expect(within(gantry).getByText('disk too slow')).toBeInTheDocument();
+});
+
+test('opening a camera shows its two flow paths', async () => {
+  const user = clicker();
+  renderSystem();
+  await cameraRow('Yard');
+  await user.click(screen.getByRole('button', { name: 'Show details for Yard' }));
+
+  expect(screen.getByRole('list', { name: 'Recording path' })).toBeInTheDocument();
+  expect(screen.getByRole('list', { name: 'Detection path' })).toBeInTheDocument();
+});
+
+test('the GPU reads Not measured yet while the box does not report it', async () => {
+  renderSystem();
+  const acceleration = await screen.findByRole('region', { name: 'Acceleration' });
+  const term = within(acceleration).getByText('GPU for detection');
+  expect(term.nextElementSibling?.textContent).toBe('Not measured yet');
+  const gpu = within(acceleration).getByText('GPU busy');
+  expect(gpu.nextElementSibling?.textContent).toBe('Not measured yet');
+});
+
+test('detection off everywhere leaves the detector chart Not measured yet', async () => {
+  const whole = await mockClient().getSystemMetrics('1h');
+  const off: SystemMetrics = {
+    ...whole,
+    cameras: whole.cameras.map((camera) => ({
+      ...camera,
+      detecting: false,
+      decodedFps: null,
+      analysedFps: null,
+      detectMs: null,
+      decodeMs: null,
+      skippedPercent: null,
+    })),
+    series: whole.series
+      .filter((s) => !/^cam\.[^.]+\.(decoded|analysed|skipped)$/.test(s.key))
+      .map((s) =>
+        s.key.startsWith('detector.') || s.key === 'lost.skipped'
+          ? { ...s, values: s.values.map(() => null) }
+          : s,
+      ),
+  };
+  const getSystemMetrics = vi.fn().mockResolvedValue(off);
+  renderSystem({ getSystemMetrics } as unknown as ApiClient);
+
+  const detector = await screen.findByRole('region', { name: 'Detector' });
+  // The chart stays, its figures and its series say they are not measured.
+  expect(within(detector).getByRole('img', { name: 'Detector' })).toBeInTheDocument();
+  expect(within(detector).getAllByText('Not measured yet').length).toBeGreaterThan(0);
+  expect(within(detector).getByText('a frame').nextElementSibling?.textContent).toBe(
+    'Not measured yet',
+  );
+  expect(within(detector).getByText('fps analysed').nextElementSibling?.textContent).toBe(
+    'Not measured yet',
+  );
+  const hallway = await cameraRow('Yard');
+  expect(within(hallway).getAllByText('off').length).toBeGreaterThan(0);
+});
+
+test('no rendered text uses an arrow or a middle dot as a separator', async () => {
+  const user = clicker();
+  renderSystem();
+  await cameraRow('Gantry');
+  await user.click(screen.getByRole('button', { name: 'Show details for Gantry' }));
+  expect(document.body.textContent).not.toMatch(/[→·▸▾●]/);
+});
+
+test('on a phone the cameras are cards that open onto their flow paths', async () => {
+  viewportWidth(390);
+  const user = userEvent.setup();
+  renderSystem();
+  const cameras = await screen.findByRole('region', { name: 'Cameras' });
+  expect(within(cameras).queryByRole('table')).not.toBeInTheDocument();
+  const yard = within(cameras).getByRole('button', { name: /Yard/ });
+  expect(yard).toHaveAttribute('aria-expanded', 'false');
+  await user.click(yard);
+  expect(yard).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByRole('list', { name: 'Detection path' })).toBeInTheDocument();
+});

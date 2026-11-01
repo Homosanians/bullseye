@@ -1,0 +1,247 @@
+/*
+ * The System page (design-system/patterns/system.md › System page): toolbar, verdicts, the chart
+ * grid, the cameras card and the hardware cards, top to bottom with one gap. Widths written as
+ * literals are layout widths of this page, not tokens.
+ */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-group);
+  padding: var(--space-4);
+  min-width: 0;
+}
+
+/* The live mark and the range, at the page's right end. */
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  white-space: nowrap;
+}
+
+.error {
+  color: var(--color-status-danger);
+}
+
+.quiet {
+  color: var(--color-text-tertiary);
+}
+
+/* ---------- Verdicts ---------- */
+.verdicts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: var(--space-2);
+}
+
+.verdict {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+}
+
+.sentence {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-bold);
+}
+
+.evidence {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+/* ---------- Charts ---------- */
+
+/* Three a row from 1530 px, two on a laptop and a tablet, one on a phone. */
+.charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(480px, 1fr));
+  gap: var(--space-2);
+}
+
+@media (max-width: 1023px) {
+  .charts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 599px) {
+  .charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.chartBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* A card's figures: each value over its label, side by side, wrapping as a whole figure. */
+.figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-6);
+  margin: 0;
+}
+
+.figure {
+  display: flex;
+  flex-direction: column-reverse;
+  white-space: nowrap;
+}
+
+.figureLabel {
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.figureValue,
+.figureMissing {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.figureValue {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-readout);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-readout);
+}
+
+/* Not measured: small regular words on the figure's line, never a big 0. */
+.figureMissing {
+  display: flex;
+  align-items: flex-end;
+  min-height: var(--line-height-readout);
+  color: var(--color-text-tertiary);
+}
+
+/* ---------- Cameras ---------- */
+
+/* The cameras card is where "Show the cameras" scrolls to: it stops under the top bar. */
+.anchor {
+  scroll-margin-top: var(--space-4);
+}
+
+/* A loss cell, one line: the dot, the share, the cause in regular tertiary words. */
+.loss {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  white-space: nowrap;
+}
+
+.cause {
+  color: var(--color-text-tertiary);
+}
+
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.flows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: var(--space-2);
+}
+
+@media (max-width: 599px) {
+  .flows {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.flowOff {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+  color: var(--color-text-secondary);
+}
+
+.miniCharts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--space-2);
+}
+
+/* A phone's camera cards, one above another. */
+.cameraCards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The card's name and worst loss: the whole line is the button that opens its flow paths. */
+.cardToggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--size-control);
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-text-secondary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cardToggle:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.cardName {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-bold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Hardware ---------- */
+.hardware {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: var(--space-2);
+}
+
+/* A state in a fact row: its dot and words stay on one line. */
+.dotWords {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  white-space: nowrap;
+}

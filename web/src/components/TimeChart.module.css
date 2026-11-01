@@ -212,6 +212,11 @@
   margin-left: auto;
 }
 
+/* A series with no measured value in the range says so after its name; it is still listed. */
+.legendNote {
+  color: var(--color-text-tertiary-small);
+}
+
 .scaleTag {
   padding-inline: var(--space-1);
   border: var(--border-width) solid var(--color-border);

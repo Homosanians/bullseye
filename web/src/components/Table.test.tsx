@@ -441,3 +441,22 @@ test('a chevron click opens the row without selecting it', async () => {
   expect(onToggle).toHaveBeenCalledWith('gate');
   expect(onSelect).not.toHaveBeenCalled();
 });
+
+test('neighbouring columns of one group share a group header above theirs', () => {
+  const grouped: TableColumn<Camera>[] = [
+    { key: 'name', header: 'Name', render: (camera) => camera.name },
+    { key: 'id', header: 'Id', group: 'Facts', render: (camera) => camera.id },
+    { key: 'model', header: 'Model', group: 'Facts', render: (camera) => camera.model },
+  ];
+  render(<Table label="Cameras" columns={grouped} rows={CAMERAS} rowKey={(c) => c.id} />);
+
+  const facts = screen.getByRole('columnheader', { name: 'Facts' });
+  expect(facts).toHaveAttribute('colspan', '2');
+  expect(facts).toHaveAttribute('scope', 'colgroup');
+  expect(screen.getAllByRole('row')[0]?.children).toHaveLength(2);
+});
+
+test('a table with no group has one header row', () => {
+  render(<Table label="Cameras" columns={COLUMNS} rows={CAMERAS} rowKey={(c) => c.id} />);
+  expect(screen.getAllByRole('row')).toHaveLength(CAMERAS.length + 1);
+});

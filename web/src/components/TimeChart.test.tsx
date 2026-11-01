@@ -181,3 +181,19 @@ test('the right scale has no labels while its line has no measured value', () =>
   expect(container.querySelector('.axisRight')?.textContent).toBe('');
   expect(container.querySelector('.axisLeft')?.textContent).toBe('10%5%0%');
 });
+
+test('a series with no measured value stays in the legend and says Not measured yet', () => {
+  render(
+    <TimeChart
+      label="CPU"
+      startMs={START}
+      stepMs={STEP}
+      areas={[recording, { ...detection, values: [null, null, null] }]}
+      line={load}
+      leftUnit="%"
+    />,
+  );
+
+  const items = screen.getAllByRole('listitem').map((item) => item.textContent);
+  expect(items).toEqual(['Recording', 'DetectionNot measured yet', 'Load averageright scale']);
+});
