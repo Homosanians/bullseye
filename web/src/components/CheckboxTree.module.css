@@ -122,6 +122,11 @@
   width: var(--size-list-row);
 }
 
+/* A column whose header is two words: its boxes stay centred under it. */
+.cellWide {
+  width: calc(var(--size-control) * 3);
+}
+
 .cellBox {
   justify-content: center;
   gap: 0;

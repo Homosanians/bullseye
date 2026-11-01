@@ -415,7 +415,8 @@ public static class ControlApp
             services.GetRequiredService<ControlDatabase>().SiteId(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>(),
-            AlertingOf(services.GetRequiredService<ZoneStore>(), services.GetRequiredService<SettingsStore>())));
+            AlertingOf(services.GetRequiredService<ZoneStore>(), services.GetRequiredService<SettingsStore>()),
+            services.GetRequiredService<SettingsStore>()));
         // 1d: the camera's own motion and objects wake the detector of a camera that takes the camera's word; started with the logs' services.
         builder.Services.AddSingleton(services => new CameraEventWake(
             services.GetRequiredService<IEventBus>(),

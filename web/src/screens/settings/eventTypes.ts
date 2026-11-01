@@ -1,6 +1,6 @@
 import type { EventClass, SettingData, SettingItem } from '../../api/types';
 import { NOTIFICATION_TRIGGERS } from '../../api/types';
-import { EVENT_RECORD_SOURCES } from '../../api/eventRecordPaths';
+import { CAMERA_RECORD_SOURCES, EVENT_RECORD_SOURCES } from '../../api/eventRecordPaths';
 import { compareKinds, isCameraStatus, kindLabelsInGroup } from '../../events/eventWords';
 
 /*
@@ -22,12 +22,16 @@ export interface CountedItem {
   kind?: string;
 }
 
-/** The sources a row can belong to today: the camera's own two (the server's own come with its detector). */
+/**
+ * The sources a row can belong to: the camera's own two and Bullseye's two. Bullseye's rows are
+ * the kinds the server lists for the scope: its motion, and a row per label the scope's detector
+ * looks for (`detection.labels`).
+ */
 export const TABLE_SOURCES: readonly string[] = EVENT_RECORD_SOURCES;
 
 /** The kinds this app names for each camera source: the rows of the notification matrix. */
 export const KNOWN_KINDS: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
-  TABLE_SOURCES.map((source) => [
+  CAMERA_RECORD_SOURCES.map((source) => [
     source,
     NOTIFICATION_TRIGGERS.filter((trigger) => trigger.startsWith(`${source}.`)).map((trigger) =>
       trigger.slice(source.length + 1),

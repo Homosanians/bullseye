@@ -123,4 +123,26 @@ public sealed class AnalysisConfigurationBuilderTests
         string[] fields = [.. typeof(ZoneAnalysisPlan).GetProperties().Select(property => property.Name)];
         Assert.Equal(["Id", "Kind", "Points", "Labels", "MinBoxHeight"], fields);
     }
+
+    [Fact]
+    public void Switching_our_motion_and_a_label_off_tells_the_ai_host_nothing_so_motion_still_wakes_the_detector()
+    {
+        var off = new SettingsLayer
+        {
+            EventRecording = new Dictionary<string, bool>(StringComparer.Ordinal)
+            {
+                ["events.record.server_motion.motion"] = false,
+                ["events.record.server_analytics.person"] = false,
+            },
+        };
+
+        CameraAnalysisPlan Plan(SettingsLayer? camera) =>
+            AnalysisConfigurationBuilder.Build("site-1", Resolve(), [new AnalysisCameraInput("gate", Resolve(camera), Ptz: false, [])]).Cameras.Single();
+        CameraAnalysisPlan before = Plan(null), after = Plan(off);
+
+        Assert.Equal(before with { Labels = [], Zones = [] }, after with { Labels = [], Zones = [] });
+        Assert.Equal(before.Labels, after.Labels);
+        Assert.True(after.Detector);
+        Assert.Equal("server", after.MotionSource);
+    }
 }

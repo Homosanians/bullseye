@@ -1,16 +1,35 @@
+import { DETECTOR_LABELS } from './types';
+
 /*
  * The paths of the event-recording family, `events.record.<source>.<kind>`, read by the shape the
  * server reads them by (`EventRecordPaths` in the control domain): one of the camera's two sources,
- * a dot, and a kind of the topic map's shape. The source never holds a dot; the kind may
- * (`vendor.RuleEngine/FieldDetector`). Every reader of these paths in the app and the mock uses
+ * a dot, and a kind of the topic map's shape; or Bullseye's own motion (`server_motion.motion`) or a
+ * label of its detector (`server_analytics.<label>`), every detection being a switch.
+ * The source never holds a dot; the kind may (`vendor.RuleEngine/FieldDetector`). Every reader of these paths in the app and the mock uses
  * this file. The server also refuses a camera's status reports, which are always recorded; that
  * needs the class of a kind, which the app takes from the server and the mock from `mockClassOf`.
  */
 
 export const EVENT_RECORD_PREFIX = 'events.record.';
 
-/** The sources whose event types can be switched off: the camera's own two. */
-export const EVENT_RECORD_SOURCES: readonly string[] = ['onvif_profile_t', 'onvif_profile_m'];
+/** The camera's own two sources. */
+export const CAMERA_RECORD_SOURCES: readonly string[] = ['onvif_profile_t', 'onvif_profile_m'];
+
+/** Bullseye's own motion: one kind, `motion`. */
+export const SERVER_MOTION = 'server_motion';
+
+/** Bullseye's own detector: one kind per label. */
+export const SERVER_ANALYTICS = 'server_analytics';
+
+/** The sources whose event types can be switched off: the camera's own two and Bullseye's two. */
+export const EVENT_RECORD_SOURCES: readonly string[] = [
+  ...CAMERA_RECORD_SOURCES,
+  SERVER_MOTION,
+  SERVER_ANALYTICS,
+];
+
+/** Bullseye's motion, which starts off where the detector is on (`eventRecordDefault`). */
+export const SERVER_MOTION_PATH = `events.record.${SERVER_MOTION}.motion`;
 
 /** The longest kind a path may name. */
 const MAX_KIND_LENGTH = 100;
@@ -27,6 +46,10 @@ export function parseEventRecordPath(path: string): { source: string; kind: stri
   const kind = rest.slice(dot + 1);
   if (!EVENT_RECORD_SOURCES.includes(source)) return null;
   if (kind.length === 0 || kind.length > MAX_KIND_LENGTH || !KIND.test(kind)) return null;
+  if (source === SERVER_MOTION && kind !== 'motion') return null;
+  if (source === SERVER_ANALYTICS && !(DETECTOR_LABELS as readonly string[]).includes(kind)) {
+    return null;
+  }
   return { source, kind };
 }
 
@@ -65,15 +88,20 @@ function isUnder(topic: string, branch: string): boolean {
 
 /** True for a camera source and kind whose Detect is off when no layer sets it. */
 export function detectOffByDefault(source: string, kind: string): boolean {
-  if (!EVENT_RECORD_SOURCES.includes(source)) return false;
+  if (!CAMERA_RECORD_SOURCES.includes(source)) return false;
   if (DETECT_OFF_KINDS.includes(kind)) return true;
   if (!kind.startsWith(VENDOR_PREFIX)) return false;
   const topic = kind.slice(VENDOR_PREFIX.length);
   return DETECT_OFF_VENDOR_TOPICS.some((branch) => isUnder(topic, branch));
 }
 
-/** Detect of a path when no layer sets it: on, except the types above. */
-export function eventRecordDefault(path: string): boolean {
+/**
+ * Detect of a path when no layer sets it: on, except the types above, and Bullseye's motion where
+ * the detector is on (`detection.enabled` of the scope): it still wakes the detector there, whose
+ * detections are the events.
+ */
+export function eventRecordDefault(path: string, detectionEnabled = false): boolean {
+  if (path === SERVER_MOTION_PATH) return !detectionEnabled;
   const pair = parseEventRecordPath(path);
   return pair === null || !detectOffByDefault(pair.source, pair.kind);
 }
