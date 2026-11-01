@@ -1,12 +1,5 @@
 /* A stream's audio encoder card: Settings › Cameras › a camera › Streams, under its video card. */
 
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: center;
-}
-
 /* "Switch to AAC" and its (i), at the right of the card's heading. */
 .switch {
   display: inline-flex;
