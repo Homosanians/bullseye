@@ -2,13 +2,16 @@ using System.Globalization;
 
 namespace Bullseye.Diagnostics;
 
-/// <summary>A disk's running totals from <c>/proc/diskstats</c>: operations, 512-byte sectors and time spent busy.</summary>
-public readonly record struct DiskCounters(long ReadOps, long ReadSectors, long WriteOps, long WriteSectors, long IoMilliseconds);
+/// <summary>
+/// A disk's running totals: operations, 512-byte sectors and time spent busy. From <c>/proc/diskstats</c>, or from the container's
+/// cgroup <c>io.stat</c>, which has no busy time (<c>IoMilliseconds</c> null).
+/// </summary>
+public readonly record struct DiskCounters(long ReadOps, long ReadSectors, long WriteOps, long WriteSectors, long? IoMilliseconds);
 
-/// <summary>What a disk did a second, between two readings.</summary>
-public readonly record struct DiskRates(double ReadBytesPerSecond, double WriteBytesPerSecond, double OpsPerSecond, double BusyPercent);
+/// <summary>What a disk did a second, between two readings. The busy share is null when the counters have no busy time.</summary>
+public readonly record struct DiskRates(double ReadBytesPerSecond, double WriteBytesPerSecond, double OpsPerSecond, double? BusyPercent);
 
-/// <summary>The disk under the recordings path: which device it is (<c>/proc/self/mountinfo</c>) and what it did (<c>/proc/diskstats</c>).</summary>
+/// <summary>The disk under the recordings path: which device it is (<c>/proc/self/mountinfo</c>) and what it did (<c>/proc/diskstats</c>, or the container's <c>io.stat</c>).</summary>
 public static class DiskReader
 {
     private const int SectorBytes = 512;
@@ -85,11 +88,57 @@ public static class DiskReader
         }
 
         double seconds = elapsed.TotalSeconds;
+        double? busy = before.IoMilliseconds is long busyBefore && after.IoMilliseconds is long busyAfter
+            ? Math.Min((busyAfter - busyBefore) / elapsed.TotalMilliseconds * 100, 100)
+            : null;
         return new DiskRates(
             (after.ReadSectors - before.ReadSectors) * (double)SectorBytes / seconds,
             (after.WriteSectors - before.WriteSectors) * (double)SectorBytes / seconds,
             ((after.ReadOps - before.ReadOps) + (after.WriteOps - before.WriteOps)) / seconds,
-            Math.Min((after.IoMilliseconds - before.IoMilliseconds) / elapsed.TotalMilliseconds * 100, 100));
+            busy);
+    }
+
+    /// <summary>
+    /// The container's own I/O from its cgroup v2 <c>io.stat</c> (<c>MAJ:MIN rbytes=… wbytes=… rios=… wios=…</c>, one line a
+    /// device), every device summed; used where the recordings sit on no device of <c>/proc/diskstats</c> (a ZFS dataset or an
+    /// overlay in a container). It has no busy time, so <see cref="DiskCounters.IoMilliseconds"/> is null. Null when there is
+    /// no file; an empty one is a container that has done no I/O yet, all zeros. A malformed line or an unknown key is skipped.
+    /// </summary>
+    public static DiskCounters? ParseIoStat(string? ioStat)
+    {
+        if (ioStat is null)
+        {
+            return null;
+        }
+
+        long readBytes = 0, writeBytes = 0, readOps = 0, writeOps = 0;
+        foreach (string line in ioStat.Split('\n'))
+        {
+            string[] parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (parts.Length < 2 || !parts[0].Contains(':', StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            foreach (string pair in parts.Skip(1))
+            {
+                int equals = pair.IndexOf('=', StringComparison.Ordinal);
+                if (equals <= 0 || Number(pair[(equals + 1)..]) is not long value)
+                {
+                    continue;
+                }
+
+                switch (pair[..equals])
+                {
+                    case "rbytes": readBytes += value; break;
+                    case "wbytes": writeBytes += value; break;
+                    case "rios": readOps += value; break;
+                    case "wios": writeOps += value; break;
+                }
+            }
+        }
+
+        return new DiskCounters(readOps, readBytes / SectorBytes, writeOps, writeBytes / SectorBytes, IoMilliseconds: null);
     }
 
     private static long? Number(string text) =>

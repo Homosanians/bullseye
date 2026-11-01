@@ -63,7 +63,7 @@ public class DiskReaderTests
         Assert.Equal(10_485_760, rates.ReadBytesPerSecond);
         Assert.Equal(5_242_880, rates.WriteBytesPerSecond);
         Assert.Equal(140, rates.OpsPerSecond);
-        Assert.Equal(18.0, rates.BusyPercent, 6);
+        Assert.Equal(18.0, rates.BusyPercent!.Value, 6);
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public class DiskReaderTests
     {
         var before = new DiskCounters(0, 0, 0, 0, 0);
 
-        Assert.Equal(100, DiskReader.Rate(before, new DiskCounters(0, 0, 0, 0, 5000), TimeSpan.FromSeconds(2))!.Value.BusyPercent);
+        Assert.Equal(100.0, DiskReader.Rate(before, new DiskCounters(0, 0, 0, 0, 5000), TimeSpan.FromSeconds(2))!.Value.BusyPercent);
     }
 
     [Fact]
@@ -96,5 +96,37 @@ public class DiskReaderTests
     public void A_path_that_is_not_absolute_has_no_device()
     {
         Assert.Null(DiskReader.DeviceFor("recordings", Mountinfo));
+    }
+
+    [Fact]
+    public void The_containers_io_accounting_sums_every_device_into_sectors_and_operations()
+    {
+        const string ioStat =
+            "8:16 rbytes=1024 wbytes=4096 rios=2 wios=3 dbytes=0 dios=0\n"
+            + "230:0 rbytes=512 wbytes=1536 rios=1 wios=4 dbytes=0 dios=0 cost.vrate=100\n"
+            + "garbage line\n";
+
+        // The busy time is not in io.stat: unknown, not zero.
+        Assert.Equal(new DiskCounters(ReadOps: 3, ReadSectors: 3, WriteOps: 7, WriteSectors: 11, IoMilliseconds: null), DiskReader.ParseIoStat(ioStat));
+    }
+
+    [Fact]
+    public void A_missing_io_accounting_file_gives_no_counters_and_an_empty_one_gives_zeros()
+    {
+        Assert.Null(DiskReader.ParseIoStat(null));
+        Assert.Equal(new DiskCounters(0, 0, 0, 0, null), DiskReader.ParseIoStat(""));
+    }
+
+    [Fact]
+    public void Rates_without_busy_time_have_no_busy_share()
+    {
+        var before = new DiskCounters(0, 0, 0, 0, null);
+        var after = new DiskCounters(10, 20, 30, 40, null);
+
+        DiskRates rates = DiskReader.Rate(before, after, TimeSpan.FromSeconds(2))!.Value;
+
+        Assert.Equal(20 * 512 / 2.0, rates.ReadBytesPerSecond);
+        Assert.Equal(20.0, rates.OpsPerSecond);
+        Assert.Null(rates.BusyPercent);
     }
 }

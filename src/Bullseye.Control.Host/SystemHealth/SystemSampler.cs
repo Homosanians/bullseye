@@ -16,7 +16,9 @@ namespace Bullseye.Control.Host.SystemHealth;
 /// page (<see cref="SystemFacts"/>). Each closed minute is appended to the <see cref="HistoryFile"/>, which is loaded at start and
 /// compacted once a day. A media core or AI host that does not answer leaves its figures empty and is logged once per outage;
 /// nothing a sample does stops the sampling. A removed camera's series are forgotten.
-/// <para>The disk figures are of the device that holds the recordings (<see cref="ControlOptions.RecordingsDirectory"/>).</para>
+/// <para>The disk figures are of the device that holds the recordings (<see cref="ControlOptions.RecordingsDirectory"/>); where no
+/// device of <c>/proc/diskstats</c> holds them (a ZFS dataset or an overlay in a container), of the container's own I/O accounting,
+/// without a busy share.</para>
 /// </summary>
 public sealed class SystemSampler(
     MetricHistory history,
@@ -38,10 +40,14 @@ public sealed class SystemSampler(
 
     private const string CameraPrefix = "cam.";
 
+    /// <summary>The container's own I/O (cgroup v2), read when the recordings sit on no device of <c>/proc/diskstats</c>.</summary>
+    private const string IoStatFile = "/sys/fs/cgroup/io.stat";
+
     private readonly SampleBuilder _builder = new();
     private readonly MediaWindow _window = new();
     private HashSet<string> _cameras = new(StringComparer.Ordinal);
     private string? _device;
+    private bool _containerIo;
     private string? _processor;
     private long[]? _cpuLine;
     private long? _lastSample;
@@ -85,7 +91,12 @@ public sealed class SystemSampler(
         {
             _processor = LoadReader.ParseProcessor(HostFiles.Read("/proc/cpuinfo"));
             _device = DiskReader.DeviceFor(options.RecordingsDirectory, HostFiles.Read("/proc/self/mountinfo"));
-            if (_device is null)
+            if (_device is null && DiskReader.ParseIoStat(HostFiles.Read(IoStatFile)) is not null)
+            {
+                _containerIo = true;
+                SystemSamplerLog.ContainerDisk(log, options.RecordingsDirectory);
+            }
+            else if (_device is null)
             {
                 SystemSamplerLog.NoDisk(log, options.RecordingsDirectory);
             }
@@ -225,13 +236,19 @@ public sealed class SystemSampler(
             MemoryReader.Read(),
             LoadReader.ParseLoad1(HostFiles.Read("/proc/loadavg")),
             ioWait,
-            _device is string device ? DiskReader.Parse(HostFiles.Read("/proc/diskstats"), device) : null,
+            ReadDisk(),
             NetworkReader.Read(),
             PressureReader.Read(),
             status is { HasProcessCpuPercent: true } ? status.ProcessCpuPercent : null,
             control,
             system ?? (status is { HasSystemCpuPercent: true } ? status.SystemCpuPercent : null));
     }
+
+    /// <summary>The recordings disk's counters: its <c>/proc/diskstats</c> line, else the container's <c>io.stat</c>, else none.</summary>
+    private DiskCounters? ReadDisk() =>
+        _device is string device ? DiskReader.Parse(HostFiles.Read("/proc/diskstats"), device)
+        : _containerIo ? DiskReader.ParseIoStat(HostFiles.Read(IoStatFile))
+        : null;
 
     /// <summary>The fastest link of the physical interfaces (those <see cref="NetworkReader.Read"/> counts); null where none says.</summary>
     private static long? ReadLinkBitsPerSecond()

@@ -6,8 +6,11 @@ internal static partial class SystemSamplerLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Loaded {Minutes} minutes of system figures kept in {Directory}")]
     public static partial void Loaded(ILogger logger, int minutes, string directory);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "The disk that holds {Path} was not found (no mountinfo, or a virtual mount); disk figures are not measured")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "The disk that holds {Path} was not found (no mountinfo, or a virtual mount) and the container has no I/O accounting; disk figures are not measured")]
     public static partial void NoDisk(ILogger logger, string path);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The disk that holds {Path} is not a device of the host (a ZFS dataset or a virtual mount); disk figures are measured through the container's I/O accounting, without a busy share")]
+    public static partial void ContainerDisk(ILogger logger, string path);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The media core did not give its status; recording figures are empty until it does: {Problem}")]
     public static partial void MediaFailed(ILogger logger, string problem);
