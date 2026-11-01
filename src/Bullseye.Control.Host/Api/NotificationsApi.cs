@@ -9,7 +9,7 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Control.Host.Api;
 
 /// <summary>One row of the signed-in user's matrix as the API gives it.</summary>
-/// <param name="Group"><c>system</c>, <c>cameras</c>, <c>onvif_profile_t</c> or <c>onvif_profile_m</c>.</param>
+/// <param name="Group"><c>system</c>, <c>cameras</c>, <c>onvif_profile_t</c>, <c>onvif_profile_m</c> or <c>server_analytics</c> (our detector's alerts).</param>
 /// <param name="PushAvailable">False when the user has no way to be pushed to; <paramref name="UnavailableReason"/> says why.</param>
 /// <param name="UnavailableReason">Plain words about what is missing; null when both channels can reach the user.</param>
 /// <param name="RecordedOff">True for a camera-event row whose type is not detected (<c>events.record.*</c>) on any camera the user may see: such a type makes no event, so nothing can be notified about it. With no such camera, the global settings decide. False for every other row.</param>

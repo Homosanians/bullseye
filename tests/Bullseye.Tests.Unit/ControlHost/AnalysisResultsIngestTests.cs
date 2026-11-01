@@ -348,7 +348,7 @@ public sealed class AnalysisResultsIngestTests : IDisposable
     }
 
     [Fact]
-    public async Task A_server_analytics_event_notifies_nobody_before_the_gate()
+    public async Task A_server_analytics_event_without_an_alert_notifies_nobody()
     {
         var changes = new List<EventChange>();
         using var seen = new SemaphoreSlim(0);

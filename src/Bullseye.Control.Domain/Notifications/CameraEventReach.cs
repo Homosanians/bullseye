@@ -5,7 +5,9 @@ namespace Bullseye.Control.Domain.Notifications;
 
 /// <summary>
 /// Whether a camera event can reach a notification under one camera's effective settings (or the global ones). The dispatcher and
-/// the matrix's notes ask the same two questions here, so what the matrix says can never drift from what is sent.
+/// the matrix's notes ask the same two questions here, so what the matrix says of detecting and counting never drifts from what is sent.
+/// The dispatcher asks one more, which the notes do not show yet: <see cref="Analysis.CameraEventGate"/>, by which a camera with our
+/// detector on does not alert on its own objects and motion. Its "turn on Alert" advice would be wrong there, so the gate is not folded in.
 /// </summary>
 public static class CameraEventReach
 {

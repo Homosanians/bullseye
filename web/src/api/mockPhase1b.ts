@@ -266,12 +266,16 @@ const DEFAULT_ON: Readonly<Record<string, { push: boolean; email: boolean }>> = 
   'onvif_profile_m.plate': { push: true, email: false },
   'onvif_profile_m.line_cross': { push: true, email: false },
   'onvif_profile_m.intrusion': { push: true, email: false },
+  'server_analytics.person': { push: true, email: false },
+  'server_analytics.vehicle': { push: true, email: false },
+  'server_analytics.animal': { push: true, email: false },
 };
 
 function groupOf(trigger: NotificationTrigger): NotificationRule['group'] {
   if (trigger === 'camera_offline' || trigger === 'camera_online') return 'cameras';
   if (trigger.startsWith('onvif_profile_t.')) return 'onvif_profile_t';
   if (trigger.startsWith('onvif_profile_m.')) return 'onvif_profile_m';
+  if (trigger.startsWith('server_analytics.')) return 'server_analytics';
   return 'system';
 }
 

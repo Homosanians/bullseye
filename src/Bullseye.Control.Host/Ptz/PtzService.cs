@@ -1148,10 +1148,9 @@ public sealed partial class PtzService(
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
-            // What the AI host is told never stops a camera command; a later fact or poll sets it right. Once a minute at most: a joystick refreshes every 2 s.
-            long now = time.GetTimestamp();
-            long last = Interlocked.Read(ref _reportWarned);
-            if ((last == 0 || time.GetElapsedTime(last, now) >= ReportWarnEvery) && Interlocked.CompareExchange(ref _reportWarned, now, last) == last)
+            // What the AI host is told never stops a camera command; a later fact or poll sets it right. Once a minute at most for each camera: a joystick
+            // refreshes every 2 s, and one camera's failures must not hide another's.
+            if (_reportWarnings.Due(cameraId))
             {
                 ControlLog.PtzHomeReportFailed(_logger, cameraId, error.GetType().Name);
             }
@@ -1159,7 +1158,7 @@ public sealed partial class PtzService(
     }
 
     private static readonly TimeSpan ReportWarnEvery = TimeSpan.FromMinutes(1);
-    private long _reportWarned;
+    private readonly PerCameraWarnings _reportWarnings = new(time, ReportWarnEvery);
 
     /// <summary>
     /// The home a read is compared with (1b PTZ rules): the camera's own, where it works and its position was read when it was set, or else the one Bullseye

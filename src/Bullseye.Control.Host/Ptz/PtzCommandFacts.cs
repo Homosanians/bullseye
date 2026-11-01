@@ -57,30 +57,31 @@ public static class PtzCommandKinds
 /// <summary>
 /// The camera's session as <see cref="PtzService"/> hands it out: each moving command is reported before it goes, whoever sends it (the actor's joystick moves,
 /// click-to-move, presets, home, calibration, the self-test). Before, because a send that times out may still have moved the camera, and away is the safe side.
-/// A continuous move carries the camera's own timeout, so that a held joystick reads as one move; each stop is reported too, since it ends one.
+/// A continuous move carries the camera's own timeout, so that a held joystick reads as one move. A stop ends one, so it is reported only once the camera took it:
+/// a stop that fails leaves the camera moving until its own timeout, and the AI host must not hear "stopped" before that.
 /// </summary>
 internal sealed class ReportingPtz(IPtz inner, Action<PtzCommandKind, TimeSpan?> report) : IPtz
 {
     public PtzNode Node => inner.Node;
 
-    public Task ContinuousMoveAsync(double pan, double tilt, double zoom, TimeSpan timeout, CancellationToken cancellationToken)
+    public async Task ContinuousMoveAsync(double pan, double tilt, double zoom, TimeSpan timeout, CancellationToken cancellationToken)
     {
-        if (pan != 0 || tilt != 0 || zoom != 0)
+        if (pan == 0 && tilt == 0 && zoom == 0)
         {
-            report(PtzCommandKind.Move, PtzMessages.CameraTimeout(timeout));
-        }
-        else
-        {
+            // A stop: reported once the camera took it.
+            await inner.ContinuousMoveAsync(pan, tilt, zoom, timeout, cancellationToken).ConfigureAwait(false);
             report(PtzCommandKind.Stop, null);
+            return;
         }
 
-        return inner.ContinuousMoveAsync(pan, tilt, zoom, timeout, cancellationToken);
+        report(PtzCommandKind.Move, PtzMessages.CameraTimeout(timeout));
+        await inner.ContinuousMoveAsync(pan, tilt, zoom, timeout, cancellationToken).ConfigureAwait(false);
     }
 
-    public Task StopAsync(bool panTilt, bool zoom, CancellationToken cancellationToken)
+    public async Task StopAsync(bool panTilt, bool zoom, CancellationToken cancellationToken)
     {
+        await inner.StopAsync(panTilt, zoom, cancellationToken).ConfigureAwait(false);
         report(PtzCommandKind.Stop, null);
-        return inner.StopAsync(panTilt, zoom, cancellationToken);
     }
 
     public Task RelativeMoveAsync(PtzRelativeMove move, CancellationToken cancellationToken)

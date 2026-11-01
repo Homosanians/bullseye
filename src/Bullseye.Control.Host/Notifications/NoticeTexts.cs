@@ -1,4 +1,5 @@
 using System.Globalization;
+using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
@@ -44,6 +45,7 @@ public static class NoticeTexts
             NotificationTriggers.RecorderUnreachable => ("The recorder is not answering", $"Since {Clock(e.StartUtc, zone, clock)}. Recording may still be running.", "#/live", e.StartUtc),
             NotificationTriggers.StorageProblem => ("Storage needs attention", e.Message, "#/settings/storage", e.StartUtc),
             NotificationTriggers.BullseyeOffline => ("Bullseye was down", $"{Clock(e.StartUtc, zone, clock)}–{Clock(end, zone, clock)}: {OutageWhy(e)}.", "#/live", end),
+            _ when NotificationTriggers.IsDetectorAlert(trigger) => DetectorAlert(e, cameraName, zone, clock),
             _ when NotificationTriggers.IsCameraEvent(trigger) => CameraEvent(trigger, e, cameraName, zone, clock),
             _ => throw new ArgumentOutOfRangeException(nameof(trigger)),
         };
@@ -53,8 +55,48 @@ public static class NoticeTexts
             title += string.Create(CultureInfo.InvariantCulture, $" (and {folded} more)");
         }
 
-        return new Notice(e.Id, NoticeTexts.PhaseName(phase), trigger, e.CameraId, title, body, path, at);
+        var notice = new Notice(e.Id, NoticeTexts.PhaseName(phase), trigger, e.CameraId, title, body, path, at);
+        return NotificationTriggers.IsDetectorAlert(trigger) ? notice with { Alert = AlertOf(e, cameraName) } : notice;
     }
+
+    /// <summary>The address of an object's best frame, relative to the app, as the web app asks for it (<c>GET objects/{id}/best-frame</c>).</summary>
+    public static string BestFramePath(string objectId)
+    {
+        ArgumentNullException.ThrowIfNull(objectId);
+        return $"api/v1/objects/{Uri.EscapeDataString(objectId)}/best-frame";
+    }
+
+    /// <summary>
+    /// The notice of our detector's alert with its picture (D28): the best frame of the object that alerted, which the device fetches with the
+    /// user's session (the route checks playback on the camera). None when the event names no object.
+    /// </summary>
+    public static Notice WithBestFrame(Notice notice, BoxEvent e)
+    {
+        ArgumentNullException.ThrowIfNull(notice);
+        ArgumentNullException.ThrowIfNull(e);
+        return notice with { Image = e.Data.TryGetValue(AlertData.ObjectId, out string? id) && id.Length > 0 ? BestFramePath(id) : null };
+    }
+
+    // "Person at the Gate": the label and the zone's name, the camera and the time of the entry in the body. The whole frame of a camera away
+    // from home names no zone.
+    private static (string Title, string Body, string Path, DateTimeOffset At) DetectorAlert(BoxEvent e, string cameraName, TimeZoneInfo zone, ClockFormat clock)
+    {
+        DateTimeOffset at = AlertAt(e);
+        // The detector's labels are plain words already (person, vehicle, animal).
+        string label = Capitalised(e.Kind);
+        string zoneName = e.Data.GetValueOrDefault(AlertData.ZoneName) ?? string.Empty;
+        return e.Data.GetValueOrDefault(AlertData.Zone) == AlertRule.WholeFrame || zoneName.Length == 0
+            ? ($"{label} seen", $"{cameraName}, {Clock(at, zone, clock)}, while the camera was away from its home view.", $"#/devices/{e.CameraId}", at)
+            : ($"{label} at {zoneName}", $"{cameraName}, {Clock(at, zone, clock)}.", $"#/devices/{e.CameraId}", at);
+    }
+
+    private static AlertFacts AlertOf(BoxEvent e, string cameraName) =>
+        new(cameraName, e.Kind, e.Data.GetValueOrDefault(AlertData.Zone) == AlertRule.WholeFrame ? string.Empty : e.Data.GetValueOrDefault(AlertData.ZoneName) ?? string.Empty);
+
+    private static DateTimeOffset AlertAt(BoxEvent e) =>
+        e.Data.TryGetValue(AlertData.At, out string? text) && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset at) ? at : e.StartUtc;
+
+    private static string Capitalised(string words) => words.Length == 0 ? words : char.ToUpperInvariant(words[0]) + words[1..];
 
     // Why Bullseye was down, in words; an unknown or missing reason is not taken for a harmless one.
     private static string OutageWhy(BoxEvent e) => e.Data.GetValueOrDefault(OutageData.Reason) switch

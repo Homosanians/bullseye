@@ -11,10 +11,17 @@ public sealed record Notice(string EventId, string Phase, string Trigger, string
 {
     /// <summary>
     /// The picture a push shows, as an address relative to the app (<c>api/v1/devices/&lt;camera&gt;/footage/still?at=…</c>,
-    /// <see cref="NoticeTexts.StillPath"/>); null for none. The device fetches it with the user's session, as the app does.
+    /// <see cref="NoticeTexts.StillPath"/>, or an alert's <see cref="NoticeTexts.BestFramePath"/>); null for none. The device fetches it
+    /// with the user's session, as the app does.
     /// </summary>
     public string? Image { get; init; }
+
+    /// <summary>For an alert of our detector, what it is about besides its words (D28); null for every other notice.</summary>
+    public AlertFacts? Alert { get; init; }
 }
+
+/// <summary>What an alert of our detector names: the camera's display name, the label, and the alert zone's name (empty for the whole frame).</summary>
+public sealed record AlertFacts(string CameraName, string Label, string Zone);
 
 /// <summary>How one send went.</summary>
 public enum DeliveryOutcome

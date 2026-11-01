@@ -1,4 +1,5 @@
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 
 namespace Bullseye.Control.Domain.Notifications;
@@ -37,10 +38,15 @@ public static class NotificationTriggers
     ];
 
     private static readonly HashSet<string> CameraEventTriggers = new(
-        ProfileTKinds.Select(kind => Join(CameraEventSources.ProfileT, kind)).Concat(ProfileMKinds.Select(kind => Join(CameraEventSources.ProfileM, kind))),
+        ProfileTKinds.Select(kind => Join(CameraEventSources.ProfileT, kind))
+            .Concat(ProfileMKinds.Select(kind => Join(CameraEventSources.ProfileM, kind)))
+            .Concat(DetectorLabels.All.Select(label => Join(AnalysisSources.ServerAnalytics, label))),
         StringComparer.Ordinal);
 
-    /// <summary>Every trigger, in the order the matrix lists them: the box, then Profile T in D26 order, then Profile M.</summary>
+    /// <summary>
+    /// Every trigger, in the order the matrix lists them: the box, then Profile T in D26 order, then Profile M, then our detector's alerts by
+    /// label (<c>server_analytics.person</c>: rows of their own, never pooled with the camera's person).
+    /// </summary>
     public static IReadOnlyList<string> All { get; } =
     [
         CameraOffline,
@@ -50,18 +56,31 @@ public static class NotificationTriggers
         StorageProblem,
         .. ProfileTKinds.Select(kind => Join(CameraEventSources.ProfileT, kind)),
         .. ProfileMKinds.Select(kind => Join(CameraEventSources.ProfileM, kind)),
+        .. DetectorLabels.All.Select(label => Join(AnalysisSources.ServerAnalytics, label)),
     ];
 
     /// <summary>True for a trigger about one camera: the first two and every camera-event trigger.</summary>
     public static bool IsAboutACamera(string trigger) => trigger is CameraOffline or CameraOnline || CameraEventTriggers.Contains(trigger);
 
-    /// <summary>True for a camera-event trigger, <c>&lt;source&gt;.&lt;kind&gt;</c>.</summary>
+    /// <summary>True for a camera-event trigger, <c>&lt;source&gt;.&lt;kind&gt;</c>, our detector's alerts included.</summary>
     public static bool IsCameraEvent(string trigger) => CameraEventTriggers.Contains(trigger);
 
-    /// <summary>The group a trigger is listed under: <c>system</c>, <c>cameras</c>, or the camera-event source (<c>onvif_profile_t</c>, <c>onvif_profile_m</c>).</summary>
+    /// <summary>True for an alert of our detector, <c>server_analytics.&lt;label&gt;</c>: made by the alert rule, never by a camera.</summary>
+    public static bool IsDetectorAlert(string trigger) =>
+        CameraEventTriggers.Contains(trigger) && trigger.StartsWith(AnalysisSources.ServerAnalytics + ".", StringComparison.Ordinal);
+
+    /// <summary>
+    /// The group a trigger is listed under: <c>system</c>, <c>cameras</c>, or the event source (<c>onvif_profile_t</c>, <c>onvif_profile_m</c>,
+    /// <c>server_analytics</c>).
+    /// </summary>
     public static string GroupOf(string trigger)
     {
         ArgumentNullException.ThrowIfNull(trigger);
+        if (IsDetectorAlert(trigger))
+        {
+            return AnalysisSources.ServerAnalytics;
+        }
+
         if (trigger.StartsWith(CameraEventSources.ProfileT + ".", StringComparison.Ordinal))
         {
             return CameraEventSources.ProfileT;
@@ -110,24 +129,31 @@ public static class NotificationRules
         .. NotificationTriggers.All.Where(NotificationTriggers.IsCameraEvent).Select(trigger => new RuleSetting(trigger, Push: CameraEventPushByDefault(trigger), Email: false)),
     ];
 
-    // D26 and Q21: tamper and every Profile M kind push by default; plain motion, loud sounds and wired inputs are off.
+    // D26 and Q21: tamper and every Profile M kind push by default; plain motion, loud sounds and wired inputs are off. Our detector's alerts
+    // push too: each one comes from a zone, a label and a schedule the user chose.
     private static bool CameraEventPushByDefault(string trigger) =>
         trigger == NotificationTriggers.ForCameraEvent(CameraEventSources.ProfileT, CameraEventKinds.Tamper)
-        || NotificationTriggers.GroupOf(trigger) == CameraEventSources.ProfileM;
+        || NotificationTriggers.GroupOf(trigger) == CameraEventSources.ProfileM
+        || NotificationTriggers.IsDetectorAlert(trigger);
 
     /// <summary>
     /// <c>camera_offline</c> Started gives <c>camera_offline</c>; <c>camera_offline</c> Ended gives <c>camera_online</c>;
-    /// <c>recorder_unreachable</c> and <c>storage_problem</c> Started give their own name; <c>bullseye_offline</c> Ended gives its own unless the outage is quiet; anything else (an update, another source,
-    /// an event about a camera that names none) gives null.
+    /// <c>recorder_unreachable</c> and <c>storage_problem</c> Started give their own name; <c>bullseye_offline</c> Ended gives its own unless the
+    /// outage is quiet; a camera event's start gives its <c>&lt;source&gt;.&lt;kind&gt;</c> row. A <c>server_analytics</c> event gives its row only
+    /// on the update that brings its alert (<see cref="AlertData.Zone"/> among <see cref="EventChange.NewFacts"/>), which the alert rule writes once. Anything else (another update,
+    /// another source, an event about a camera that names none) gives null. Whether a camera event may alert on its camera is
+    /// <see cref="CameraEventGate"/>'s, asked by the dispatcher, which knows the camera's settings.
     /// </summary>
     public static string? TriggerOf(EventChange change)
     {
         ArgumentNullException.ThrowIfNull(change);
         BoxEvent e = change.Event;
-        if (e.Source == Analysis.AnalysisSources.ServerAnalytics)
+        if (e.Source == AnalysisSources.ServerAnalytics)
         {
-            // D24: our detector's events notify nobody until the alert gate (1d Task 14) replaces this.
-            return null;
+            // Our detector's events notify only through the alert rule: the one update that sets the alert.
+            return change.Phase == EventPhase.Updated && e.CameraId is not null && e.Data.ContainsKey(AlertData.Zone) && change.NewFacts.Contains(AlertData.Zone)
+                ? NotificationTriggers.ForCameraEvent(e.Source, e.Kind)
+                : null;
         }
 
         if (CameraEventSources.IsKnown(e.Source))
