@@ -1,0 +1,52 @@
+/*
+ * A pressure strip (PressureStrip.tsx) on one line: the resource's name, the cells filling the
+ * rest of the width, and the latest share at the line's end. Each reading is one cell; a cell's
+ * colour is how long work waited, and a gap is drawn in the "not measured" colour.
+ */
+.pressureStrip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.label,
+.now {
+  flex: none;
+  white-space: nowrap;
+}
+
+.strip {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  height: var(--size-pressure-strip);
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-control);
+}
+
+.cell {
+  flex: 1;
+  min-width: 0;
+}
+
+.low {
+  background: var(--color-status-success);
+}
+
+.some {
+  background: var(--color-status-warning);
+}
+
+.high {
+  background: var(--color-status-danger);
+}
+
+.missing {
+  background: var(--color-status-neutral);
+}

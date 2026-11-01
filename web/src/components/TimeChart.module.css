@@ -1,0 +1,219 @@
+/*
+ * A time chart (TimeChart.tsx): the left scale, the plot and the right scale side by side, the
+ * time under the plot, the legend under that. The plot is an SVG stretched to its box; every
+ * word is HTML, so text never stretches. Nothing moves on its own: no transitions at all, so
+ * reduced motion has nothing to take away.
+ */
+.timeChart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--color-chart-axis-text);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: var(--size-chart) auto;
+  column-gap: var(--space-2);
+  border-radius: var(--radius-control);
+}
+
+.chart:focus-visible {
+  outline-offset: 4px;
+}
+
+/* Scale labels: max, half, 0, centred on the plot's top, middle and bottom grid lines. */
+.axisLeft,
+.axisRight {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  white-space: nowrap;
+}
+
+.axisLeft {
+  align-items: flex-end;
+}
+
+.axisRight {
+  align-items: flex-start;
+}
+
+/*
+ * Half a label line above and below, so the labels' middles sit on the top and bottom lines.
+ * A finger dragged sideways scrubs the crosshair; dragged up or down it scrolls the page.
+ */
+.plot {
+  min-width: 0;
+  touch-action: pan-y;
+  margin-block: calc(var(--line-height-sm) / 2);
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.axisTime {
+  display: flex;
+  grid-column: 2;
+  justify-content: space-between;
+  padding-top: var(--space-1);
+  white-space: nowrap;
+}
+
+/* One moment measured: its time alone, under the point at the newest end. */
+.single {
+  justify-content: flex-end;
+}
+
+.grid {
+  stroke: var(--color-chart-grid);
+  stroke-width: 1;
+}
+
+/* A series' colour, read by its area, edge, line, dot and dash through currentColor. */
+.s1 {
+  color: var(--color-series-1);
+}
+
+.s2 {
+  color: var(--color-series-2);
+}
+
+.s3 {
+  color: var(--color-series-3);
+}
+
+.s4 {
+  color: var(--color-series-4);
+}
+
+.s5 {
+  color: var(--color-series-5);
+}
+
+/* Overlapping areas stay see-through; stacked ones are parts of one total and read solid. */
+.area {
+  fill: currentColor;
+  fill-opacity: 0.3;
+}
+
+.stacked .area {
+  fill-opacity: 0.7;
+}
+
+.edge,
+.line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+/* A lone measured point between gaps: a dot (a zero-length stroke with round caps). */
+.point {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.crosshair {
+  stroke: var(--color-text-tertiary);
+  stroke-width: 1;
+}
+
+/*
+ * The crosshair's tooltip, styled as a popover (surface tokens). TimeChart measures it and sets
+ * its left (tooltipLeft): beside the line, inside the chart's box. It is never wider than the
+ * chart: a long name wraps, a value never does.
+ */
+.tooltip {
+  position: absolute;
+  top: calc(var(--line-height-sm) / 2);
+  left: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-popover);
+  color: var(--color-text-secondary);
+  font-weight: var(--font-weight-regular);
+  pointer-events: none;
+}
+
+.tipTime {
+  color: var(--color-text-tertiary-small);
+}
+
+/* One line per series: its dot (or dash), its name, its value; regular weight throughout. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+}
+
+.value {
+  color: var(--color-text-primary);
+  white-space: nowrap;
+}
+
+.dot {
+  flex: none;
+  width: var(--size-dot);
+  height: var(--size-dot);
+  border-radius: var(--radius-round);
+  background: currentColor;
+}
+
+.dash {
+  flex: none;
+  width: var(--space-3);
+  height: 0;
+  border-top: calc(2 * var(--border-width)) dashed currentColor;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  color: var(--color-text-tertiary-small);
+  list-style: none;
+}
+
+/* An entry never wraps: the "right scale" tag stays on its line's end. */
+.legendItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  white-space: nowrap;
+}
+
+.legendRight {
+  margin-left: auto;
+}
+
+.scaleTag {
+  padding-inline: var(--space-1);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+}
