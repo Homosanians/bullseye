@@ -39,6 +39,7 @@ public sealed class SystemSampler(
     private const string CameraPrefix = "cam.";
 
     private readonly SampleBuilder _builder = new();
+    private readonly MediaWindow _window = new();
     private HashSet<string> _cameras = new(StringComparer.Ordinal);
     private string? _device;
     private string? _processor;
@@ -141,7 +142,7 @@ public sealed class SystemSampler(
 
             long unixMs = time.GetUtcNow().ToUnixTimeMilliseconds();
             history.Add(unixMs, kept);
-            facts.Set(new SystemFactsReading(host, status, detection, _processor, ReadLinkBitsPerSecond(), unixMs));
+            facts.Set(new SystemFactsReading(host, status, detection, _processor, ReadLinkBitsPerSecond(), unixMs, _window.Add(unixMs, status)));
             if (time.GetElapsedTime(_lastCompact) >= CompactEvery)
             {
                 Compact();

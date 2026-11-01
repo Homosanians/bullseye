@@ -3,8 +3,15 @@ using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Control.Host.SystemHealth;
 
-/// <summary>What the last sample saw, whole: one reading replaced at once, so a reader never mixes two samples.</summary>
-public sealed record SystemFactsReading(HostSnapshot? Host, Wire.StatusReply? Media, AiStatusReply? Ai, string? Processor, long? LinkBitsPerSecond, long UnixMs);
+/// <summary>A media core status and the time of the sample that read it.</summary>
+public sealed record MediaSample(long UnixMs, Wire.StatusReply Status);
+
+/// <summary>
+/// What the last sample saw, whole: one reading replaced at once, so a reader never mixes two samples. <paramref name="MediaBefore"/> is
+/// the oldest status of the last 10 minutes from the same media core process as <paramref name="Media"/> (see <see cref="MediaWindow"/>),
+/// to turn its running totals into figures over the window; null when there is none.
+/// </summary>
+public sealed record SystemFactsReading(HostSnapshot? Host, Wire.StatusReply? Media, AiStatusReply? Ai, string? Processor, long? LinkBitsPerSecond, long UnixMs, MediaSample? MediaBefore = null);
 
 /// <summary>
 /// The latest facts of the box for the system page: the host figures, the media core's and the AI host's status as last

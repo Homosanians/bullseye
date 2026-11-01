@@ -204,9 +204,10 @@ public static class SystemMetricsApi
 
     /// <summary>
     /// Every kept series of the range, by key, each snapped to its tier's grid: a point goes to the slot its time falls in (a later
-    /// point wins a slot), a slot without one is null. A slot is served when its time is after <paramref name="fromUnixMs"/>.
+    /// point wins a slot), a slot without one is null, values to 2 decimals. A slot is served when its time is after
+    /// <paramref name="fromUnixMs"/>. A point before the last slot filled (the wall clock was stepped back) is left out.
     /// </summary>
-    private static List<SeriesModel> Series(MetricHistory history, Range range, long fromUnixMs, HashSet<string> cameras)
+    internal static List<SeriesModel> Series(MetricHistory history, Range range, long fromUnixMs, HashSet<string> cameras)
     {
         var series = new List<SeriesModel>();
         foreach (string key in history.Keys.Order(StringComparer.Ordinal))
@@ -227,13 +228,18 @@ public static class SystemMetricsApi
                 }
 
                 start ??= slot;
-                int index = (int)((slot - start.Value) / range.StepMs);
+                long index = (slot - start.Value) / range.StepMs;
+                if (index < values.Count - 1 || index < 0)
+                {
+                    continue;
+                }
+
                 while (values.Count <= index)
                 {
                     values.Add(null);
                 }
 
-                values[index] = point.Value;
+                values[(int)index] = point.Value is double value ? Math.Round(value, 2) : null;
             }
 
             if (start is long first)
@@ -254,20 +260,36 @@ public static class SystemMetricsApi
         Wire.StreamStatus[] streams = reading.Media is { } media
             ? [.. media.Streams.Where(stream => stream.CameraId == id).OrderBy(stream => stream.Role)]
             : [];
-        DropCause cause = LargestCause(streams);
+        StreamWindow?[] deltas = [.. streams.Select(stream => Delta(stream, reading.UnixMs, reading.MediaBefore))];
+        StreamWindow[] measured = [.. deltas.OfType<StreamWindow>()];
 
         // Now: the figures of the last sample, rates the sampler worked out from the media core's running totals.
         double? received = Latest(history, SeriesKey.Camera(id, "received"), reading);
-        double? droppedAMinute = Latest(history, SeriesKey.Camera(id, "dropped"), reading);
-        double? lost = LostPercent(received, droppedAMinute);
+
+        // Lost and its cause are the worst stream's over the window; without a window, the camera's last sample and the cause with the
+        // most frames dropped since the media core started.
+        double? lost;
+        string? lostCause;
+        if (measured.Length > 0)
+        {
+            StreamWindow? worst = measured.Where(stream => stream.LostPercent is not null).MaxBy(stream => stream.LostPercent);
+            lost = worst?.LostPercent;
+            lostCause = worst is { LostPercent: > 0 } ? CauseWords(LargestCause(worst.SlowDisk, worst.TooLarge, worst.WriterStopped)) : null;
+        }
+        else
+        {
+            lost = LostPercent(received, Latest(history, SeriesKey.Camera(id, "dropped"), reading));
+            lostCause = lost > 0 ? CauseWords(LargestCause(streams)) : null;
+        }
 
         AiWire.CameraAnalysisStatus? seen = reading.Ai?.Cameras.FirstOrDefault(status => status.CameraId == id);
         bool asked = seen is { RateInForce: > 0 };
         double? skipped = asked ? seen!.ShedFramesHour / (seen.RateInForce * 3600.0) * 100 : null;
         double? inference = seen is { InferenceMs: > 0 } ? seen.InferenceMs : null;
 
-        // With the AI host away nothing is reported: the cameras asked to detect still count, so the verdict says it is not running.
-        bool detecting = reading.Ai is null ? detectionEnabled(id) : asked;
+        // Asked to detect by its setting, or analysed by the AI host: a camera missing from its reply, or an AI host away, still counts,
+        // so the verdict says detection is not running for it.
+        bool detecting = detectionEnabled(id) || asked;
 
         var figures = new CameraFiguresModel(
             id,
@@ -276,7 +298,7 @@ public static class SystemMetricsApi
             received,
             Latest(history, SeriesKey.Camera(id, "written"), reading),
             lost,
-            lost > 0 ? CauseWords(cause) : null,
+            lostCause,
             seen?.DecodedFps,
             asked ? Math.Min(seen!.DecodedFps, seen.RateInForce) : null,
             inference,
@@ -284,35 +306,83 @@ public static class SystemMetricsApi
             DecodePath: null,
             skipped,
             detecting,
-            [.. streams.Select(stream => Stream(stream, reading.UnixMs))]);
+            [.. streams.Select((stream, index) => Stream(stream, deltas[index], reading.UnixMs))]);
 
-        // The last 10 minutes: frames dropped (the 5-second points are frames a minute), and the receive rate against the hour's usual.
-        double? dropped = Sum(history.Read(SeriesKey.Camera(id, "dropped"), Tier.Fine, nowUnixMs - WindowMs), FineStepMs / 60_000.0);
+        // The last 10 minutes: frames dropped by cause and reconnects from the streams' running totals; without a window, the history's
+        // dropped frames (5-second points of frames a minute) put to the cause with the most since the media core started.
+        double? slowDisk, tooLarge, writerStopped;
+        if (measured.Length > 0)
+        {
+            slowDisk = measured.Sum(stream => stream.SlowDisk);
+            tooLarge = measured.Sum(stream => stream.TooLarge);
+            writerStopped = measured.Sum(stream => stream.WriterStopped);
+        }
+        else
+        {
+            DropCause cause = LargestCause(streams);
+            double? dropped = Sum(history.Read(SeriesKey.Camera(id, "dropped"), Tier.Fine, nowUnixMs - WindowMs), FineStepMs / 60_000.0);
+            slowDisk = cause == DropCause.SlowDisk ? dropped : 0;
+            tooLarge = cause == DropCause.TooLarge ? dropped : 0;
+            writerStopped = cause == DropCause.WriterStopped ? dropped : 0;
+        }
+
         var window = new CameraWindow(
             CameraId: id,
             Name: camera.Name,
-            DroppedSlowDisk: cause == DropCause.SlowDisk ? dropped : 0,
-            DroppedTooLarge: cause == DropCause.TooLarge ? dropped : 0,
-            DroppedWriterStopped: cause == DropCause.WriterStopped ? dropped : 0,
+            DroppedSlowDisk: slowDisk,
+            DroppedTooLarge: tooLarge,
+            DroppedWriterStopped: writerStopped,
             ReceivedFps: Mean(history.Read(SeriesKey.Camera(id, "received"), Tier.Fine, nowUnixMs - WindowMs)),
             UsualReceivedFps: Median(history.Read(SeriesKey.Camera(id, "received"), Tier.Minute, nowUnixMs - HourMs)),
-            ReconnectsAdded: 0,
+            ReconnectsAdded: measured.Sum(stream => stream.Reconnects),
             Detecting: detecting,
             SkippedPercent: skipped,
             InferenceMs: inference);
         return (figures, window);
     }
 
-    private static StreamFiguresModel Stream(Wire.StreamStatus stream, long sampleUnixMs)
+    /// <summary>
+    /// One stream over the window, from its running totals in the latest status and in the oldest of the window; null without an older
+    /// status, or when a total went down (the stream was started again).
+    /// </summary>
+    private static StreamWindow? Delta(Wire.StreamStatus after, long afterUnixMs, MediaSample? before)
+    {
+        Wire.StreamStatus? earlier = before?.Status.Streams.FirstOrDefault(stream => stream.CameraId == after.CameraId && stream.Role == after.Role);
+        double seconds = before is null ? 0 : (afterUnixMs - before.UnixMs) / 1000.0;
+        if (earlier is null || seconds <= 0)
+        {
+            return null;
+        }
+
+        long received = after.FramesReceived - earlier.FramesReceived;
+        long written = after.FramesWritten - earlier.FramesWritten;
+        long slowDisk = after.FramesDroppedSlowDisk - earlier.FramesDroppedSlowDisk;
+        long tooLarge = after.FramesDroppedTooLarge - earlier.FramesDroppedTooLarge;
+        long writerStopped = after.FramesDroppedWriterStopped - earlier.FramesDroppedWriterStopped;
+        long reconnects = after.Reconnects - earlier.Reconnects;
+        if (received < 0 || written < 0 || slowDisk < 0 || tooLarge < 0 || writerStopped < 0 || reconnects < 0)
+        {
+            return null;
+        }
+
+        long dropped = slowDisk + tooLarge + writerStopped;
+        double? lost = received + dropped > 0 ? (double)dropped / (received + dropped) * 100 : null;
+        return new StreamWindow(received / seconds, written / seconds, lost, slowDisk, tooLarge, writerStopped, reconnects);
+    }
+
+    private static StreamFiguresModel Stream(Wire.StreamStatus stream, StreamWindow? window, long sampleUnixMs)
     {
         bool fresh = stream.HasLastFrameUnixMs && sampleUnixMs - stream.LastFrameUnixMs <= StaleStreamMs;
         return new StreamFiguresModel(
             stream.Role == Wire.StreamRole.Sub ? "sub" : "main",
             fresh && stream.HasBitsPerSecond ? stream.BitsPerSecond : null,
-            fresh && stream.HasFramesPerSecond ? stream.FramesPerSecond : null,
-            WrittenFps: null,
-            LostPercent: null);
+            window?.ReceivedFps ?? (fresh && stream.HasFramesPerSecond ? stream.FramesPerSecond : null),
+            window?.WrittenFps,
+            window?.LostPercent);
     }
+
+    /// <summary>One stream over the window: frames a second received and written, the share dropped (0–100) and the counts added.</summary>
+    private sealed record StreamWindow(double ReceivedFps, double WrittenFps, double? LostPercent, long SlowDisk, long TooLarge, long WriterStopped, long Reconnects);
 
     private static BoxWindow Box(long nowUnixMs, MetricHistory history, SystemFactsReading reading)
     {
@@ -378,14 +448,15 @@ public static class SystemMetricsApi
     /// The cause with the most frames dropped since the media core started, over the camera's streams. The history keeps one drop
     /// figure per camera, so its drops are put to this cause; with no count by cause, to the first, so drops are never left out.
     /// </summary>
-    private static DropCause LargestCause(Wire.StreamStatus[] streams)
+    private static DropCause LargestCause(Wire.StreamStatus[] streams) => LargestCause(
+        streams.Sum(stream => stream.FramesDroppedSlowDisk),
+        streams.Sum(stream => stream.FramesDroppedTooLarge),
+        streams.Sum(stream => stream.FramesDroppedWriterStopped));
+
+    // MaxBy keeps the first of equals: a tie, or no count at all, names the cause listed first, so drops are never left out.
+    private static DropCause LargestCause(long slowDisk, long tooLarge, long writerStopped)
     {
-        (DropCause Cause, long Frames)[] totals =
-        [
-            (DropCause.SlowDisk, streams.Sum(stream => stream.FramesDroppedSlowDisk)),
-            (DropCause.TooLarge, streams.Sum(stream => stream.FramesDroppedTooLarge)),
-            (DropCause.WriterStopped, streams.Sum(stream => stream.FramesDroppedWriterStopped)),
-        ];
+        (DropCause Cause, long Frames)[] totals = [(DropCause.SlowDisk, slowDisk), (DropCause.TooLarge, tooLarge), (DropCause.WriterStopped, writerStopped)];
         return totals.MaxBy(total => total.Frames).Cause;
     }
 
