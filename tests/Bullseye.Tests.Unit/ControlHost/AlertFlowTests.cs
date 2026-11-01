@@ -362,6 +362,103 @@ public sealed class AlertFlowTests
         Assert.Equal(ObjectStore.Detection, walk.SeverityOf(1));
         Assert.NotNull(walk.ObjectOf(1).End);
     }
+
+    [Fact]
+    public async Task With_no_alert_zone_a_confirmed_person_alerts_once_for_the_whole_frame()
+    {
+        // Until the camera has an alert zone, the whole frame stands for it; the exclusion zone it has does not count.
+        await using AlertWalk walk = await AlertWalk.StartAsync(alertZones: false);
+
+        await walk.WalkAsync(
+            walk.Track("confirmed", 1),
+            walk.Track("updated", 1),
+            walk.Track("confirmed", 1),
+            walk.Track("ended", 1, ended: true));
+
+        FakeNotificationChannel.Call call = Assert.Single(walk.Push.Calls);
+        Assert.Equal(("server_analytics.person", "Person seen"), (call.Notice.Trigger, call.Notice.Title));
+        Assert.DoesNotContain("home view", call.Notice.Body, StringComparison.Ordinal);
+        Assert.Equal(AlertRule.WholeFrame, walk.EventOf(1).Data[AlertData.Zone]);
+        Assert.Equal(ObjectStore.Alert, walk.SeverityOf(1));
+    }
+
+    [Fact]
+    public async Task With_no_alert_zone_a_second_track_pushes_again_after_the_break_time()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync(alertZones: false);
+        await walk.WalkAsync(walk.Track("confirmed", 1), walk.Track("ended", 1, ended: true));
+
+        walk.Host.Time.Advance(TimeSpan.FromMinutes(10));
+        await walk.WalkAsync(walk.Track("confirmed", 2), walk.Track("ended", 2, ended: true));
+
+        Assert.Equal(2, walk.Push.Calls.Count);
+        Assert.Equal(ObjectStore.Alert, walk.SeverityOf(2));
+    }
+
+    [Fact]
+    public async Task With_no_alert_zone_an_update_whose_confirmation_never_came_does_not_push()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync(alertZones: false);
+
+        await walk.WalkAsync(walk.Track("updated", 1), walk.Track("updated", 1));
+
+        Assert.Empty(walk.Push.Calls);
+    }
+
+    [Fact]
+    public async Task With_no_alert_zone_a_label_the_detector_does_not_look_for_does_not_push()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync(alertZones: false);
+        walk.Save(walk.Layer with { DetectionLabels = ["person"] });
+
+        await walk.WalkAsync(walk.Track("confirmed", 1, label: "vehicle"), walk.Track("ended", 1, label: "vehicle", ended: true));
+
+        Assert.Empty(walk.Push.Calls);
+        Assert.Equal(ObjectStore.Detection, walk.SeverityOf(1));
+    }
+
+    [Fact]
+    public async Task With_no_alert_zone_a_label_switched_off_does_not_push()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync(alertZones: false);
+        walk.Switch(("events.record.server_analytics.person", false));
+
+        await walk.WalkAsync(walk.Track("confirmed", 1), walk.Track("ended", 1, ended: true));
+
+        Assert.Empty(walk.Push.Calls);
+    }
+
+    [Fact]
+    public async Task Adding_an_alert_zone_ends_the_whole_frame_alerts_and_only_zone_entries_alert()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync(alertZones: false);
+        await walk.WalkAsync(walk.Track("confirmed", 1), walk.Track("ended", 1, ended: true));
+        Assert.Single(walk.Push.Calls);
+
+        // An alert zone for vehicles only: any alert zone ends the whole frame's alerts, not only one that lists the label.
+        ZonePoint[] square = [new(0.2, 0.5), new(0.8, 0.5), new(0.8, 1), new(0.2, 1)];
+        Assert.True(walk.Host.Services.GetRequiredService<ZoneStore>().Replace("gate",
+            [new Zone(AlertWalk.DriveZone, "Drive", ZoneKind.Alert, square, ["vehicle"], null, null, "zone-2")]));
+        walk.Host.Time.Advance(TimeSpan.FromMinutes(10));
+        await walk.WalkAsync(walk.Track("confirmed", 2), walk.Track("ended", 2, ended: true));
+        Assert.Single(walk.Push.Calls);
+
+        walk.Host.Time.Advance(TimeSpan.FromMinutes(10));
+        await walk.WalkAsync(walk.Track("confirmed", 3, label: "vehicle"), walk.Track("updated", 3, label: "vehicle", entered: [AlertWalk.DriveZone]));
+        Assert.Equal(2, walk.Push.Calls.Count);
+        Assert.Equal(AlertWalk.DriveZone, walk.EventOf(3).Data[AlertData.Zone]);
+    }
+
+    [Fact]
+    public async Task With_no_alert_zone_a_camera_with_the_detector_off_does_not_push()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync(alertZones: false);
+        walk.Save(walk.Layer with { DetectionEnabled = false });
+
+        await walk.WalkAsync(walk.Track("confirmed", 1), walk.Track("ended", 1, ended: true));
+
+        Assert.Empty(walk.Push.Calls);
+    }
 }
 
 /// <summary>
@@ -403,7 +500,8 @@ internal sealed class AlertWalk : IAsyncDisposable
 
     public FakeNotificationChannel Push { get; }
 
-    public static async Task<AlertWalk> StartAsync(bool ptzAwayAlerts = false, MotionSource motion = MotionSource.Server)
+    /// <param name="alertZones">False: the camera has the exclusion zone only, no alert zone.</param>
+    public static async Task<AlertWalk> StartAsync(bool ptzAwayAlerts = false, MotionSource motion = MotionSource.Server, bool alertZones = true)
     {
         var push = new FakeNotificationChannel("push");
         ControlHostFixture host = await ControlHostFixture.StartAsync(services => services.AddSingleton<INotificationChannel>(push));
@@ -411,13 +509,16 @@ internal sealed class AlertWalk : IAsyncDisposable
         var layer = new SettingsLayer { DetectionEnabled = true, PtzAwayAlerts = ptzAwayAlerts, MotionSource = motion };
         host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", layer);
         ZonePoint[] square = [new(0.2, 0.5), new(0.8, 0.5), new(0.8, 1), new(0.2, 1)];
-        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("gate",
-        [
-            new Zone(GateZone, "the Gate", ZoneKind.Alert, square, ["person"], null, null, "zone-1"),
-            new Zone(DriveZone, "Drive", ZoneKind.Alert, square, ["vehicle"], null, null, "zone-2"),
-            new Zone(PorchZone, "the Porch", ZoneKind.Alert, square, ["person"], null, null, "zone-4"),
-            new Zone(ExcludeZone, "Hedge", ZoneKind.Exclude, square, [], null, null, "zone-3"),
-        ]));
+        var exclude = new Zone(ExcludeZone, "Hedge", ZoneKind.Exclude, square, [], null, null, "zone-3");
+        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("gate", alertZones
+            ?
+            [
+                new Zone(GateZone, "the Gate", ZoneKind.Alert, square, ["person"], null, null, "zone-1"),
+                new Zone(DriveZone, "Drive", ZoneKind.Alert, square, ["vehicle"], null, null, "zone-2"),
+                new Zone(PorchZone, "the Porch", ZoneKind.Alert, square, ["person"], null, null, "zone-4"),
+                exclude,
+            ]
+            : [exclude]));
         return new AlertWalk(host, push, layer);
     }
 

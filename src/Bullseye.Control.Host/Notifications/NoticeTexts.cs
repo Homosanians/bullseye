@@ -78,13 +78,18 @@ public static class NoticeTexts
     }
 
     // "Person at the Gate": the label and the zone's name, the camera and the time of the entry in the body. The whole frame of a camera away
-    // from home names no zone.
+    // from home names no zone, nor does that of a camera with no alert zone yet, which was never away.
     private static (string Title, string Body, string Path, DateTimeOffset At) DetectorAlert(BoxEvent e, string cameraName, TimeZoneInfo zone, ClockFormat clock)
     {
         DateTimeOffset at = AlertAt(e);
         // The detector's labels are plain words already (person, vehicle, animal).
         string label = Capitalised(e.Kind);
         string zoneName = e.Data.GetValueOrDefault(AlertData.ZoneName) ?? string.Empty;
+        if (e.Data.GetValueOrDefault(AlertData.NoAlertZone) == "true")
+        {
+            return ($"{label} seen", $"{cameraName}, {Clock(at, zone, clock)}.", $"#/devices/{e.CameraId}", at);
+        }
+
         return e.Data.GetValueOrDefault(AlertData.Zone) == AlertRule.WholeFrame || zoneName.Length == 0
             ? ($"{label} seen", $"{cameraName}, {Clock(at, zone, clock)}, while the camera was away from its home view.", $"#/devices/{e.CameraId}", at)
             : ($"{label} at {zoneName}", $"{cameraName}, {Clock(at, zone, clock)}.", $"#/devices/{e.CameraId}", at);
