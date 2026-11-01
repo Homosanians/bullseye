@@ -82,4 +82,7 @@ internal static partial class AiLog
 
     [LoggerMessage(EventId = 27, Level = LogLevel.Warning, Message = "The analysis configuration names no detection model; the registry's default runs: {Model}")]
     public static partial void NoModelNamed(ILogger logger, string model);
+
+    [LoggerMessage(EventId = 28, Level = LogLevel.Information, Message = "Camera {Camera} decodes {Fps:0.#} frames a second at {DecodeMs:0.#} ms each, a large share of what the box has for it; lower its sub stream to 5-10 fps on the camera")]
+    public static partial void LowerSubStreamFps(ILogger logger, string camera, double fps, double decodeMs);
 }

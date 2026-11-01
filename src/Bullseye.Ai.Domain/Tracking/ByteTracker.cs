@@ -37,6 +37,9 @@ public sealed class ByteTracker
     private const float MinScoreFloor = 0.3f;
     private const float MinScoreCeiling = 0.85f;
 
+    /// <summary>A track unseen this long is removed, unless the options say otherwise.</summary>
+    public static readonly TimeSpan DefaultRemoveAfter = TimeSpan.FromSeconds(3);
+
     private readonly Options _options;
     private readonly Func<long> _nextTrackNumber;
     private readonly TimeSpan _lostAfter;
@@ -57,7 +60,7 @@ public sealed class ByteTracker
         _options = options;
         _nextTrackNumber = nextTrackNumber;
         _lostAfter = options.LostAfter ?? TimeSpan.FromSeconds(1.5);
-        _removeAfter = options.RemoveAfter ?? TimeSpan.FromSeconds(3);
+        _removeAfter = options.RemoveAfter ?? DefaultRemoveAfter;
     }
 
     private static void Validate(Options o)
@@ -71,7 +74,7 @@ public sealed class ByteTracker
         }
 
         TimeSpan lost = o.LostAfter ?? TimeSpan.FromSeconds(1.5);
-        TimeSpan remove = o.RemoveAfter ?? TimeSpan.FromSeconds(3);
+        TimeSpan remove = o.RemoveAfter ?? DefaultRemoveAfter;
         Require(o.Low > 0f && o.Low <= 1f, nameof(o.Low), o.Low);
         Require(o.High >= o.Low && o.High <= 1f, nameof(o.High), o.High);
         Require(o.NewTrack >= 0f && o.NewTrack <= 1f, nameof(o.NewTrack), o.NewTrack);

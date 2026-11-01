@@ -81,10 +81,13 @@ internal sealed class RuntimeRig : IAsyncDisposable
 
     public List<AnalysisResult> Received { get; } = [];
 
+    /// <summary>The width of the format the feeds send.</summary>
+    public int FormatWidth { get; set; } = 640;
+
     /// <summary>What a camera's scene shows at a time (seconds from <see cref="Start"/>).</summary>
     public Dictionary<string, Func<double, Box[]>> Scenes { get; } = [];
 
-    public static CameraAnalysis Camera(string id, int rateFps = 5) => new() { CameraId = id, Detector = true, MotionSource = "server", MotionSensitivity = 50, RateFps = rateFps, MinScore = 0.5, MinBoxHeight = 3 };
+    public static CameraAnalysis Camera(string id, int rateFps = 5, string motionSource = "server") => new() { CameraId = id, Detector = true, MotionSource = motionSource, MotionSensitivity = 50, RateFps = rateFps, MinScore = 0.5, MinBoxHeight = 3 };
 
     public static AnalysisConfiguration Configuration(long version, string model, params CameraAnalysis[] cameras)
     {
@@ -111,23 +114,41 @@ internal sealed class RuntimeRig : IAsyncDisposable
     /// <summary>Writes the camera's units at 10 a second from <paramref name="from"/> to <paramref name="to"/> seconds, each once the previous frame is handled.</summary>
     public void Pump(string camera, double from, double to)
     {
-        MemoryFeed feed = Feeds.Get(camera);
-        if (!_sequence.ContainsKey(camera))
-        {
-            _sequence[camera] = 0;
-            feed.Write(new FeedItem.Format(new StreamFormat(StreamFormat.H264, 640, 360, new byte[] { 1 }, [new byte[] { 0, 0, 0, 1, 0x67 }])));
-        }
-
+        MemoryFeed feed = Opened(camera);
         int units = (int)Math.Round((to - from) * 10);
         for (int i = 0; i < units; i++)
         {
             ulong sequence = ++_sequence[camera];
-            feed.Write(new FeedItem.Unit(new EncodedUnit(sequence, Start.AddSeconds(from + (i / 10.0)), sequence == 1, false, new byte[] { 1 })));
+            Write(camera, feed, new EncodedUnit(sequence, Start.AddSeconds(from + (i / 10.0)), sequence == 1, false, new byte[] { 1 }));
 
             // The camera has decoded this unit (so handled the one before), and the worker has taken any frame due.
             Until(() => Feeds.Decoded(camera) >= (long)sequence, $"{camera} to decode unit {sequence}");
             CameraRunner? runner = Runtime.Runner(camera);
             Until(() => runner is null || runner.Slot.Waiting is null, $"the worker to take {camera}'s frame");
+        }
+    }
+
+    /// <summary>
+    /// Writes the camera's units at <paramref name="fps"/> a second from <paramref name="from"/> to <paramref name="to"/> seconds, a keyframe every
+    /// <paramref name="keyframeEvery"/> units, each once the camera has read the previous one, decoded or not. With
+    /// <paramref name="waitForWorker"/> it also waits for the worker to take any frame due.
+    /// </summary>
+    public void PumpUnits(string camera, double from, double to, int keyframeEvery = 10, bool waitForWorker = true, int fps = 10)
+    {
+        MemoryFeed feed = Opened(camera);
+        CameraRunner runner = Runtime.Runner(camera) ?? throw new InvalidOperationException(camera + " has no runner.");
+        long read = runner.UnitsRead;
+        int units = (int)Math.Round((to - from) * fps);
+        for (int i = 0; i < units; i++)
+        {
+            ulong sequence = ++_sequence[camera];
+            Write(camera, feed, new EncodedUnit(sequence, Start.AddSeconds(from + (i / (double)fps)), (sequence - 1) % (ulong)keyframeEvery == 0, false, new byte[] { 1 }));
+            long expected = read + i + 1;
+            Until(() => runner.UnitsRead >= expected, $"{camera} to read unit {sequence}");
+            if (waitForWorker)
+            {
+                Until(() => runner.Slot.Waiting is null, $"the worker to take {camera}'s frame");
+            }
         }
     }
 
@@ -147,6 +168,25 @@ internal sealed class RuntimeRig : IAsyncDisposable
         }
     }
 
+    private MemoryFeed Opened(string camera)
+    {
+        MemoryFeed feed = Feeds.Get(camera);
+        if (!_sequence.ContainsKey(camera))
+        {
+            _sequence[camera] = 0;
+            feed.Write(new FeedItem.Format(new StreamFormat(StreamFormat.H264, FormatWidth, FormatWidth * 9 / 16, new byte[] { 1 }, [new byte[] { 0, 0, 0, 1, 0x67 }])));
+        }
+
+        return feed;
+    }
+
+    // As the feed client does: the unit goes into the camera's packet buffer, then to its reader.
+    private void Write(string camera, MemoryFeed feed, EncodedUnit unit)
+    {
+        Feeds.BufferOf(camera).Add(unit);
+        feed.Write(new FeedItem.Unit(unit));
+    }
+
     public async ValueTask DisposeAsync()
     {
         Runtime.Dispose();
@@ -162,6 +202,8 @@ internal sealed class RuntimeRig : IAsyncDisposable
     {
         private readonly Dictionary<string, MemoryFeed> _feeds = [];
         private readonly Dictionary<string, long> _decoded = [];
+        private readonly Dictionary<string, List<EncodedUnit>> _decodedUnits = [];
+        private readonly Dictionary<string, PacketBuffer> _buffers = [];
 
         public IReadOnlySet<string> Set { get; private set; } = new HashSet<string>();
 
@@ -176,6 +218,7 @@ internal sealed class RuntimeRig : IAsyncDisposable
                 foreach (string removed in Set.Where(c => !set.Contains(c)))
                 {
                     // As the feed client does: a camera left out ends with "removed", and a new feed starts if it comes back.
+                    _buffers.Remove(removed);
                     if (_feeds.Remove(removed, out MemoryFeed? feed))
                     {
                         feed.Write(new FeedItem.Ended("removed"));
@@ -192,6 +235,22 @@ internal sealed class RuntimeRig : IAsyncDisposable
             return Set.Contains(cameraId) ? Get(cameraId) : null;
         }
 
+        public PacketBuffer? Buffer(string cameraId) => Set.Contains(cameraId) ? BufferOf(cameraId) : null;
+
+        public PacketBuffer BufferOf(string camera)
+        {
+            lock (_feeds)
+            {
+                if (!_buffers.TryGetValue(camera, out PacketBuffer? buffer))
+                {
+                    buffer = new PacketBuffer();
+                    _buffers[camera] = buffer;
+                }
+
+                return buffer;
+            }
+        }
+
         public MemoryFeed Get(string camera)
         {
             lock (_feeds)
@@ -206,11 +265,27 @@ internal sealed class RuntimeRig : IAsyncDisposable
             }
         }
 
-        public void CountDecode(string camera)
+        public void CountDecode(string camera, in EncodedUnit unit)
         {
             lock (_decoded)
             {
                 _decoded[camera] = _decoded.GetValueOrDefault(camera) + 1;
+                if (!_decodedUnits.TryGetValue(camera, out List<EncodedUnit>? units))
+                {
+                    units = [];
+                    _decodedUnits[camera] = units;
+                }
+
+                units.Add(unit);
+            }
+        }
+
+        /// <summary>The units the camera's decoder was given, in order.</summary>
+        public List<EncodedUnit> DecodedUnits(string camera)
+        {
+            lock (_decoded)
+            {
+                return [.. _decodedUnits.GetValueOrDefault(camera) ?? []];
             }
         }
 
@@ -270,7 +345,7 @@ internal sealed class RuntimeRig : IAsyncDisposable
 
         public DecodedFrame? Decode(in EncodedUnit unit)
         {
-            rig.Feeds.CountDecode(camera);
+            rig.Feeds.CountDecode(camera, unit);
             double seconds = (unit.At - Start).TotalSeconds;
             return _renderer.Frame(unit.At, rig.Scenes.TryGetValue(camera, out Func<double, Box[]>? scene) ? scene(seconds) : []);
         }

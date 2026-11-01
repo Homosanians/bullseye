@@ -16,6 +16,7 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
     private readonly string _startId;
     private readonly ILogger _logger;
     private readonly AnalysisRuntime? _runtime;
+    private readonly GpuFigures? _gpu;
     private readonly Lock _gate = new();
     private AnalysisConfiguration? _configuration;
     private CancellationTokenSource? _watch;
@@ -23,7 +24,8 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
     /// <param name="dataDirectory">Where <c>ai/analysis.json</c> lives; the last applied configuration is read from it now.</param>
     /// <param name="startId">A global id (D30) that names this run of the process; track ids carry it.</param>
     /// <param name="runtime">The cameras' analysis; null to store configurations only.</param>
-    public AiHostService(string dataDirectory, ResultQueue results, string startId, ILogger logger, AnalysisRuntime? runtime = null)
+    /// <param name="gpu">The GPU's figures for a status without a runtime (the runtime reads its own); null to report them unavailable.</param>
+    public AiHostService(string dataDirectory, ResultQueue results, string startId, ILogger logger, AnalysisRuntime? runtime = null, GpuFigures? gpu = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(dataDirectory);
         ArgumentNullException.ThrowIfNull(results);
@@ -34,6 +36,7 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
         _startId = startId;
         _logger = logger;
         _runtime = runtime;
+        _gpu = gpu;
         _configuration = AnalysisConfigurationFile.Load(dataDirectory);
         if (_configuration is null && File.Exists(AnalysisConfigurationFile.PathIn(dataDirectory)))
         {
@@ -99,11 +102,10 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
             Model = configuration?.Model ?? string.Empty,
             ModelLoaded = false,
             StartId = _startId,
-
-            // Not measured yet, and so said to be unavailable.
-            GpuBusy = -1,
-            GpuMemoryBytes = -1,
         };
+        GpuReading gpu = _gpu?.Read() ?? new GpuReading(GpuFigures.Unavailable, -1);
+        reply.GpuBusy = gpu.Busy;
+        reply.GpuMemoryBytes = gpu.MemoryBytes;
         foreach (CameraAnalysis camera in configuration?.Cameras ?? [])
         {
             reply.Cameras.Add(new CameraAnalysisStatus { CameraId = camera.CameraId, RateInForce = camera.RateFps });

@@ -37,6 +37,8 @@ public sealed class CameraDecoding : IDisposable
     private readonly ILogger _logger;
     private readonly Action<DecodedFrame> _onFrame;
     private readonly Action<string>? _onEnded;
+    private readonly Func<EncodedUnit, DateTimeOffset?>? _decodeFrom;
+    private readonly PacketBuffer? _buffer;
     private readonly CancellationTokenSource _stop = new();
     private readonly object _gate = new();
     private Thread? _thread;
@@ -44,12 +46,23 @@ public sealed class CameraDecoding : IDisposable
     private bool _disposed;
     private long _failures;
     private double _decodeMs;
+    private long _unitsRead;
+    private bool _inStep;
+    private ulong? _decodedThrough;
 
     /// <param name="decoder">The camera's decoder; this stage owns it and disposes of it.</param>
     /// <param name="onFrame">Called on the camera's thread with each frame, which is valid until the call returns.</param>
     /// <param name="onEnded">Called on the camera's thread when the media core ends the camera's feed, with its reason.</param>
     /// <param name="initialFormat">The format in force on the feed already (a camera started again on its feed): opened first, since the feed sends it only once.</param>
-    public CameraDecoding(IAnalysisFeed feed, IDecoder decoder, int analysisWidth, DecoderMetrics metrics, TimeProvider time, ILogger logger, Action<DecodedFrame> onFrame, Action<string>? onEnded = null, StreamFormat? initialFormat = null)
+    /// <param name="decodeFrom">
+    /// Asked on the camera's thread before each unit: null to leave the unit undecoded (the camera's own motion is its gate and
+    /// nothing wakes it), or, when the decoder is out of step after such a pause, the time the seek back starts from. Without it
+    /// every unit is decoded.
+    /// </param>
+    /// <param name="buffer">The camera's packet buffer, which a seek back reads; without it, decoding starts again at the feed's next keyframe.</param>
+    public CameraDecoding(
+        IAnalysisFeed feed, IDecoder decoder, int analysisWidth, DecoderMetrics metrics, TimeProvider time, ILogger logger, Action<DecodedFrame> onFrame, Action<string>? onEnded = null,
+        StreamFormat? initialFormat = null, Func<EncodedUnit, DateTimeOffset?>? decodeFrom = null, PacketBuffer? buffer = null)
     {
         ArgumentNullException.ThrowIfNull(feed);
         ArgumentNullException.ThrowIfNull(decoder);
@@ -66,6 +79,8 @@ public sealed class CameraDecoding : IDisposable
         _onFrame = onFrame;
         _onEnded = onEnded;
         _format = initialFormat;
+        _decodeFrom = decodeFrom;
+        _buffer = buffer;
     }
 
     /// <summary>Formats opened so far: the first, and one per new format.</summary>
@@ -110,6 +125,9 @@ public sealed class CameraDecoding : IDisposable
             Interlocked.Exchange(ref _replacement, decoder)?.Dispose();
         }
     }
+
+    /// <summary>Units read from the feed so far, decoded or not.</summary>
+    internal long UnitsRead => Interlocked.Read(ref _unitsRead);
 
     /// <summary>The decode time per unit, a running average (one part in 16 for each new unit), in milliseconds.</summary>
     public double DecodeMsPerFrame => Volatile.Read(ref _decodeMs);
@@ -174,6 +192,7 @@ public sealed class CameraDecoding : IDisposable
             if (_format is { } inForce)
             {
                 Open(inForce);
+                _inStep = true;
             }
 
             // The camera's thread waits for its next item; the wait is the channel's, completed by the feed's read loop.
@@ -238,25 +257,18 @@ public sealed class CameraDecoding : IDisposable
 
                 Volatile.Write(ref _format, format.Value);
                 Open(format.Value);
+
+                // The feed sends a new format's units from a keyframe, and their sequence numbers may start again.
+                _inStep = true;
+                _decodedThrough = null;
                 break;
-            case FeedItem.Unit unit when _open:
-                long start = _time.GetTimestamp();
-                DecodedFrame? frame = _decoder.Decode(unit.Value);
-                long failures = _decoder.Failures;
-                TimeSpan elapsed = _time.GetElapsedTime(start);
-                _metrics.Record(_feed.CameraId, elapsed, frame is not null, failures - _failures);
-                Volatile.Write(ref _decodeMs, _decodeMs + ((elapsed.TotalMilliseconds - _decodeMs) / 16));
-                if (failures > _failures && _decoder.LastError is { } error)
+            case FeedItem.Unit unit:
+                if (_open)
                 {
-                    Said(error, failures);
+                    Take(unit.Value);
                 }
 
-                _failures = failures;
-                if (frame is not null)
-                {
-                    _onFrame(frame);
-                }
-
+                Interlocked.Increment(ref _unitsRead);
                 break;
             case FeedItem.Ended ended:
                 if (_open)
@@ -264,8 +276,100 @@ public sealed class CameraDecoding : IDisposable
                     _decoder.Flush();
                 }
 
+                _inStep = false;
+                _decodedThrough = null;
                 _onEnded?.Invoke(ended.Reason);
                 break;
+        }
+    }
+
+    // Q5: a camera whose own motion is its gate reads its units without decoding them until something wakes it. Then the decoder
+    // starts again at the newest keyframe at or before the wake, from the packet buffer, and decodes forward to the newest unit in
+    // one burst, so detection starts at once rather than at the camera's next keyframe.
+    private void Take(in EncodedUnit unit)
+    {
+        if (_decodeFrom is null)
+        {
+            Decode(unit);
+            return;
+        }
+
+        if (_decodeFrom(unit) is not { } from)
+        {
+            if (_inStep)
+            {
+                _decoder.Flush();
+                _inStep = false;
+            }
+
+            return;
+        }
+
+        if (!_inStep)
+        {
+            // The burst's units stay valid until the reader's next release, which comes when it asks for its next item.
+            IReadOnlyList<EncodedUnit> burst = _buffer?.From(from < unit.At ? from : unit.At) ?? [];
+
+            // Only a burst that holds this very unit is this feed call's: after a reconnect the buffer may hold the next call's.
+            if (Holds(burst, unit))
+            {
+                _inStep = true;
+                foreach (EncodedUnit earlier in burst)
+                {
+                    Decode(earlier);
+                }
+
+                // Units the burst read ahead of the channel are not decoded again when the channel hands them over.
+                _decodedThrough = burst[^1].Sequence;
+                return;
+            }
+
+            if (!unit.Keyframe)
+            {
+                return;
+            }
+
+            _inStep = true;
+        }
+
+        if (_decodedThrough is { } through && unit.Sequence <= through)
+        {
+            return;
+        }
+
+        Decode(unit);
+    }
+
+    private static bool Holds(IReadOnlyList<EncodedUnit> burst, in EncodedUnit unit)
+    {
+        foreach (EncodedUnit held in burst)
+        {
+            if (held.Sequence == unit.Sequence && held.At == unit.At)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void Decode(in EncodedUnit unit)
+    {
+        long start = _time.GetTimestamp();
+        DecodedFrame? frame = _decoder.Decode(unit);
+        long failures = _decoder.Failures;
+        TimeSpan elapsed = _time.GetElapsedTime(start);
+        _metrics.Record(_feed.CameraId, elapsed, frame is not null, failures - _failures);
+        Volatile.Write(ref _decodeMs, _decodeMs + ((elapsed.TotalMilliseconds - _decodeMs) / 16));
+        if (failures > _failures && _decoder.LastError is { } error)
+        {
+            Said(error, failures);
+        }
+
+        _failures = failures;
+        if (frame is not null)
+        {
+            _onFrame(frame);
         }
     }
 
