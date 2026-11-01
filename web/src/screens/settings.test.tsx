@@ -1333,6 +1333,40 @@ test('in the camera panel an inherited row says nothing; an override says so and
   });
 });
 
+test('the break row writes the camera override and reset returns to inherited', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/cameras';
+  const { calls } = renderSettings();
+  const { panel, form } = await openCamera(user, 'Gate');
+  const label = 'Break between pushes';
+  const field = within(form).getByRole('spinbutton', { name: label });
+  expect(field).toHaveAccessibleDescription(
+    expect.stringContaining('Follows the global setting: 1 min.'),
+  );
+
+  await type(user, form, label, '5');
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+
+  expect(calls).toContain(
+    'PATCH api/v1/devices/gate/settings {"values":{"notifications.break_time":300},"revision":1}',
+  );
+  expect(await within(panel).findByRole('status')).toHaveTextContent(/^Saved for this camera at /);
+
+  await user.click(
+    getResetButton(form, label, 'Use the global value for Break between pushes: 1 min'),
+  );
+  expect(within(form).getByRole('spinbutton', { name: label })).toHaveValue(1);
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  expect(calls).toContain(
+    'PATCH api/v1/devices/gate/settings {"inherit":["notifications.break_time"],"revision":2}',
+  );
+  await waitFor(() => {
+    expect(within(form).getByRole('spinbutton', { name: label })).toHaveAccessibleDescription(
+      expect.stringContaining('Follows the global setting: 1 min.'),
+    );
+  });
+});
+
 test('the camera panel closes on Escape and gives the focus back to its row', async () => {
   const user = userEvent.setup();
   window.location.hash = '#/settings/cameras';

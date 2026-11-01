@@ -6,6 +6,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Ptz;
+using Bullseye.Control.Domain.SystemHealth;
 using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Api;
@@ -22,6 +23,7 @@ using Bullseye.Control.Host.Search;
 using Bullseye.Control.Host.Sharing;
 using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
+using Bullseye.Control.Host.SystemHealth;
 using Bullseye.Control.Host.Talk;
 using Bullseye.Control.Host.Time;
 using Bullseye.Control.Onvif;
@@ -175,6 +177,26 @@ public static class ControlApp
         // What the open live sockets have done, and the box's own CPU, for the stats overlay (task 88).
         builder.Services.AddSingleton(services => new RelayRegistry(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new CpuMeter(services.GetRequiredService<TimeProvider>()));
+        // The system page: the figures over time, the file that keeps their minutes over a restart, the latest facts, and the
+        // sampler that fills them every five seconds.
+        builder.Services.AddSingleton(_ => new MetricHistory());
+        builder.Services.AddSingleton(services => new HistoryFile(
+            Path.Combine(options.DataDirectory, "system-metrics.bin"),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILogger<HistoryFile>>()));
+        builder.Services.AddSingleton(_ => new SystemFacts());
+        builder.Services.AddSingleton(services => new SystemSampler(
+            services.GetRequiredService<MetricHistory>(),
+            services.GetRequiredService<HistoryFile>(),
+            services.GetRequiredService<SystemFacts>(),
+            services.GetRequiredService<IMediaCore>(),
+            services.GetRequiredService<IAiHost>(),
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<CpuMeter>(),
+            services.GetRequiredService<ControlOptions>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILogger<SystemSampler>>()));
+        builder.Services.AddHostedService(services => services.GetRequiredService<SystemSampler>());
         builder.Services.AddSingleton(_ => new ViewAuditThrottle());
         builder.Services.AddSingleton(_ => new RefusedSignInFold());
         // Keyframe requests to cameras when a picture hands over to a stream (Task 49).

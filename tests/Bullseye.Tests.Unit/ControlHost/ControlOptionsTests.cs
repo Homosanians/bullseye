@@ -19,6 +19,7 @@ public class ControlOptionsTests
         Assert.Equal("/data", options.DataDirectory);
         Assert.Equal(Path.Combine("/data", "keys"), options.Keys);
         Assert.Equal("/app/web", options.WebRoot);
+        Assert.Equal("/recordings", options.RecordingsDirectory);
         Assert.Equal(new Uri("https://127.0.0.1:7443"), options.MediaCoreAddress);
         Assert.Null(options.AdminUser);
         Assert.Null(options.AdminPassword);
@@ -33,6 +34,7 @@ public class ControlOptionsTests
             ("BULLSEYE_DATA", "/srv/data"),
             ("BULLSEYE_KEY_DIR", "/srv/keys"),
             ("BULLSEYE_WEB_ROOT", "/srv/web"),
+            ("BULLSEYE_RECORDINGS", "/srv/recordings"),
             ("BULLSEYE_MEDIA_URL", "https://127.0.0.1:9443"),
             ("BULLSEYE_ADMIN_USER", "admin"),
             ("BULLSEYE_ADMIN_PASSWORD", ""),
@@ -40,6 +42,7 @@ public class ControlOptionsTests
             ("BULLSEYE_OPENAPI", "1"));
 
         Assert.Equal(("/srv/data", "/srv/keys", "/srv/web"), (options.DataDirectory, options.Keys, options.WebRoot));
+        Assert.Equal("/srv/recordings", options.RecordingsDirectory);
         Assert.Equal(new Uri("https://127.0.0.1:9443"), options.MediaCoreAddress);
         Assert.Equal(("admin", (string?)null), (options.AdminUser, options.AdminPassword));
         Assert.Equal(LogLevel.Debug, options.LogLevel);

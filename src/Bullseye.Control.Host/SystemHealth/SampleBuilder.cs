@@ -1,0 +1,250 @@
+using Bullseye.Contracts.Ai;
+using Bullseye.Control.Domain.SystemHealth;
+using Bullseye.Diagnostics;
+using Wire = Bullseye.Contracts.Media;
+
+namespace Bullseye.Control.Host.SystemHealth;
+
+/// <summary>
+/// What the host files said at one sample. The I/O wait is already a share (from two <c>/proc/stat</c> readings); the disk and
+/// network are running totals that <see cref="SampleBuilder"/> turns into rates. CPU figures are percent of the whole box:
+/// the media core's own process, this control host's process, and the box. Any figure the host does not give is null.
+/// </summary>
+public readonly record struct HostSnapshot(
+    MemoryReading Memory,
+    double? Load1,
+    double? IoWait,
+    DiskCounters? Disk,
+    NetworkCounters? Network,
+    PressureReading Pressure,
+    double? CpuMedia,
+    double? CpuControl,
+    double? CpuSystem);
+
+/// <summary>
+/// Turns one sample of the host, the media core and the AI host into one point per series (<see cref="SeriesKey"/>). It keeps
+/// the previous running totals (disk, network, and per stream the frames received, written and dropped) to turn them into
+/// rates over <c>elapsed</c>. A total that went down (a restart), a media core that started again, a source that was away for
+/// the previous sample, or no time passed: no rate for that interval, never a negative or a spike. Not thread-safe: one
+/// sampler calls it.
+/// </summary>
+internal sealed class SampleBuilder
+{
+    private const double SecondsAMinute = 60;
+    private const double SecondsAnHour = 3600;
+
+    private readonly Dictionary<(string Camera, Wire.StreamRole Role), StreamCounters> _streams = [];
+    private DiskCounters? _disk;
+    private NetworkCounters? _network;
+    private long? _mediaStarted;
+
+    public IReadOnlyDictionary<string, double?> Build(HostSnapshot host, Wire.StatusReply? media, AiStatusReply? ai, TimeSpan elapsed)
+    {
+        var values = new Dictionary<string, double?>(StringComparer.Ordinal);
+        AddHost(values, host, elapsed);
+        string[] cameras = AddMedia(values, media, elapsed);
+        AddDetection(values, ai, cameras);
+        return values;
+    }
+
+    private void AddHost(Dictionary<string, double?> values, HostSnapshot host, TimeSpan elapsed)
+    {
+        values[SeriesKey.CpuRecording] = host.CpuMedia;
+
+        // The AI host does not report its process CPU yet: its share stays in "other" until it does.
+        values[SeriesKey.CpuDetection] = null;
+
+        // The box and the media core are read over slightly different windows, so the difference is kept from going below zero.
+        values[SeriesKey.CpuOther] = host.CpuSystem is double system && host.CpuMedia is double recording ? Math.Max(0, system - recording) : null;
+        values[SeriesKey.IoWait] = host.IoWait;
+        values[SeriesKey.Load] = host.Load1;
+        values[SeriesKey.MemUsed] = host.Memory.UsedBytes;
+        values[SeriesKey.MemCache] = host.Memory.CacheBytes;
+        values[SeriesKey.Swap] = host.Memory.SwapUsedBytes;
+
+        DiskRates? disk = _disk is DiskCounters diskBefore && host.Disk is DiskCounters diskAfter ? DiskReader.Rate(diskBefore, diskAfter, elapsed) : null;
+        _disk = host.Disk;
+        values[SeriesKey.DiskRead] = disk?.ReadBytesPerSecond;
+        values[SeriesKey.DiskWrite] = disk?.WriteBytesPerSecond;
+        values[SeriesKey.DiskOps] = disk?.OpsPerSecond;
+        values[SeriesKey.DiskBusy] = disk?.BusyPercent;
+
+        NetworkRates? network = _network is NetworkCounters networkBefore && host.Network is NetworkCounters networkAfter ? NetworkReader.Rate(networkBefore, networkAfter, elapsed) : null;
+        _network = host.Network;
+        values[SeriesKey.NetIn] = network?.InBitsPerSecond;
+        values[SeriesKey.NetOut] = network?.OutBitsPerSecond;
+        values[SeriesKey.NetPackets] = network?.PacketsPerSecond;
+
+        // Errors and drops together, a minute.
+        values[SeriesKey.NetErrors] = network is NetworkRates n ? (n.ErrorsAdded + n.DropsAdded) / elapsed.TotalSeconds * SecondsAMinute : null;
+
+        values[SeriesKey.PressureCpu] = host.Pressure.Cpu;
+        values[SeriesKey.PressureIo] = host.Pressure.Io;
+        values[SeriesKey.PressureMemory] = host.Pressure.Memory;
+    }
+
+    /// <summary>Adds the per-camera recording figures and the box's dropped frames; returns the cameras the media core listed.</summary>
+    private string[] AddMedia(Dictionary<string, double?> values, Wire.StatusReply? media, TimeSpan elapsed)
+    {
+        if (media is null)
+        {
+            // Away: the next reply has nothing to be compared with.
+            _streams.Clear();
+            _mediaStarted = null;
+            values[SeriesKey.Dropped] = null;
+            return [];
+        }
+
+        if (_mediaStarted != media.StartedUnixMs)
+        {
+            // Started again: its totals began from zero, even where they have already passed the old ones.
+            _streams.Clear();
+            _mediaStarted = media.StartedUnixMs;
+        }
+
+        var seen = new Dictionary<(string Camera, Wire.StreamRole Role), StreamCounters>();
+        var cameras = new Dictionary<string, CameraFigures>(StringComparer.Ordinal);
+        foreach (Wire.StreamStatus stream in media.Streams)
+        {
+            var counters = new StreamCounters(
+                stream.FramesReceived,
+                stream.FramesWritten,
+                stream.FramesDroppedSlowDisk + stream.FramesDroppedTooLarge + stream.FramesDroppedWriterStopped);
+            seen[(stream.CameraId, stream.Role)] = counters;
+            StreamRates? rates = _streams.TryGetValue((stream.CameraId, stream.Role), out StreamCounters before) ? Rate(before, counters, elapsed) : null;
+
+            CameraFigures camera = cameras.GetValueOrDefault(stream.CameraId) ?? new CameraFigures();
+            cameras[stream.CameraId] = camera;
+            camera.Add(rates, stream.HasBitsPerSecond ? stream.BitsPerSecond : null);
+        }
+
+        _streams.Clear();
+        foreach ((var key, StreamCounters counters) in seen)
+        {
+            _streams[key] = counters;
+        }
+
+        double dropped = 0;
+        bool anyDropped = false;
+        foreach ((string id, CameraFigures camera) in cameras)
+        {
+            values[SeriesKey.Camera(id, "in")] = camera.In;
+            values[SeriesKey.Camera(id, "received")] = camera.Received;
+            values[SeriesKey.Camera(id, "written")] = camera.Written;
+            values[SeriesKey.Camera(id, "dropped")] = camera.Dropped;
+            if (camera.Dropped is double d)
+            {
+                dropped += d;
+                anyDropped = true;
+            }
+        }
+
+        values[SeriesKey.Dropped] = anyDropped || cameras.Count == 0 ? dropped : null;
+        return [.. cameras.Keys];
+    }
+
+    private static void AddDetection(Dictionary<string, double?> values, AiStatusReply? ai, string[] recorded)
+    {
+        foreach (string camera in recorded)
+        {
+            values[SeriesKey.Camera(camera, "decoded")] = null;
+            values[SeriesKey.Camera(camera, "analysed")] = null;
+            values[SeriesKey.Camera(camera, "skipped")] = null;
+        }
+
+        values[SeriesKey.Inference] = null;
+        values[SeriesKey.Decode] = null;
+        values[SeriesKey.Capacity] = null;
+        values[SeriesKey.Skipped] = null;
+        if (ai is null)
+        {
+            return;
+        }
+
+        double shedAMinute = 0;
+        foreach (CameraAnalysisStatus camera in ai.Cameras)
+        {
+            bool asked = camera.RateInForce > 0;
+            values[SeriesKey.Camera(camera.CameraId, "decoded")] = camera.DecodedFps;
+            values[SeriesKey.Camera(camera.CameraId, "analysed")] = asked ? Math.Min(camera.DecodedFps, camera.RateInForce) : null;
+
+            // Until the AI host keeps a running total, the share of the last hour's asked-for frames it skipped (spec call 1).
+            values[SeriesKey.Camera(camera.CameraId, "skipped")] = asked ? camera.ShedFramesHour / (camera.RateInForce * SecondsAnHour) * 100 : null;
+            shedAMinute += camera.ShedFramesHour / SecondsAMinute;
+        }
+
+        values[SeriesKey.Inference] = MeanOfMeasured(ai.Cameras.Select(camera => camera.InferenceMs));
+        values[SeriesKey.Decode] = MeanOfMeasured(ai.Cameras.Select(camera => camera.DecodeMsPerFrame));
+
+        // The estimate is how many cameras the box can analyse; 0 until the AI host works it out.
+        values[SeriesKey.Capacity] = ai.CapacityEstimate > 0 ? ai.Cameras.Count(camera => camera.RateInForce > 0) * 100.0 / ai.CapacityEstimate : null;
+        values[SeriesKey.Skipped] = shedAMinute;
+    }
+
+    /// <summary>The mean of the figures above zero (a camera not measured yet reports 0); null when there is none.</summary>
+    private static double? MeanOfMeasured(IEnumerable<double> figures)
+    {
+        double[] measured = figures.Where(figure => figure > 0).ToArray();
+        return measured.Length == 0 ? null : measured.Average();
+    }
+
+    private static StreamRates? Rate(StreamCounters before, StreamCounters after, TimeSpan elapsed)
+    {
+        if (elapsed <= TimeSpan.Zero || after.Received < before.Received || after.Written < before.Written || after.Dropped < before.Dropped)
+        {
+            return null;
+        }
+
+        double seconds = elapsed.TotalSeconds;
+        return new StreamRates(
+            (after.Received - before.Received) / seconds,
+            (after.Written - before.Written) / seconds,
+            (after.Dropped - before.Dropped) / seconds * SecondsAMinute);
+    }
+
+    private readonly record struct StreamCounters(long Received, long Written, long Dropped);
+
+    /// <summary>Frames a second received and written, frames a minute dropped.</summary>
+    private readonly record struct StreamRates(double Received, double Written, double DroppedAMinute);
+
+    /// <summary>A camera's streams summed; a figure is null for the interval when any of its streams has none.</summary>
+    private sealed class CameraFigures
+    {
+        private bool _whole = true;
+        private bool _allBits = true;
+        private double _bits;
+        private double _received;
+        private double _written;
+        private double _dropped;
+
+        public double? In => _allBits ? _bits : null;
+
+        public double? Received => _whole ? _received : null;
+
+        public double? Written => _whole ? _written : null;
+
+        public double? Dropped => _whole ? _dropped : null;
+
+        public void Add(StreamRates? rates, double? bitsPerSecond)
+        {
+            if (bitsPerSecond is double bits)
+            {
+                _bits += bits;
+            }
+            else
+            {
+                _allBits = false;
+            }
+
+            if (rates is not StreamRates r)
+            {
+                _whole = false;
+                return;
+            }
+
+            _received += r.Received;
+            _written += r.Written;
+            _dropped += r.DroppedAMinute;
+        }
+    }
+}

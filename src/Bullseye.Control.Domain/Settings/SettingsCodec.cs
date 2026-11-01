@@ -110,6 +110,7 @@ public static class SettingsCodec
         new Plain<bool>(SettingPaths.PtzAwayAlerts, layer => layer.PtzAwayAlerts, (layer, value) => layer with { PtzAwayAlerts = value }, Kinds.Boolean, settings => settings.PtzAwayAlerts),
         new Plain<HardwareDecodeMode>(SettingPaths.HardwareDecode, layer => layer.HardwareDecode, (layer, value) => layer with { HardwareDecode = value }, Kinds.HardwareDecode, settings => settings.HardwareDecode),
         new Reference<string>(SettingPaths.DetectionModel, layer => layer.DetectionModel, (layer, value) => layer with { DetectionModel = value }, Kinds.Text, settings => settings.DetectionModel),
+        new Plain<TimeSpan>(SettingPaths.NotificationBreakTime, layer => layer.NotificationBreakTime, (layer, value) => layer with { NotificationBreakTime = value }, Kinds.Seconds, settings => settings.NotificationBreakTime),
     ];
 
     private static readonly Dictionary<string, Binding> ByPath = Bindings.ToDictionary(binding => binding.Path, StringComparer.Ordinal);

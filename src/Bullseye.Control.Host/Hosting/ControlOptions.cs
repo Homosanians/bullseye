@@ -19,6 +19,9 @@ public sealed record ControlOptions
     /// <summary><c>BULLSEYE_WEB_ROOT</c>: the built web app. Default <c>/app/web</c>. When the directory is missing only the API is served.</summary>
     public string WebRoot { get; init; } = "/app/web";
 
+    /// <summary><c>BULLSEYE_RECORDINGS</c>: where the media core keeps the recordings (the same variable and default as the media host; both run in one container). Default <c>/recordings</c>. Read only to find the disk the system page measures.</summary>
+    public string RecordingsDirectory { get; init; } = "/recordings";
+
     /// <summary>
     /// <c>BULLSEYE_MEDIA_URL</c>: where the media core listens. Default <c>https://127.0.0.1:7443</c>.
     /// Always https, on a loopback address or <c>localhost</c>, without a path: the two processes
@@ -323,6 +326,7 @@ public sealed record ControlOptions
             DataDirectory = Value("BULLSEYE_DATA") ?? defaults.DataDirectory,
             KeyDirectory = Value("BULLSEYE_KEY_DIR"),
             WebRoot = Value("BULLSEYE_WEB_ROOT") ?? defaults.WebRoot,
+            RecordingsDirectory = Value("BULLSEYE_RECORDINGS") ?? defaults.RecordingsDirectory,
             MediaCoreAddress = media,
             AdminUser = Value(FirstAdminFromEnvironment.UserVariable),
             AdminPassword = Value(FirstAdminFromEnvironment.PasswordVariable),
@@ -351,7 +355,7 @@ public sealed record ControlOptions
     /// <summary>Without the password, so options that end up in a log show nothing worth having.</summary>
     public override string ToString() => string.Create(
         CultureInfo.InvariantCulture,
-        $"ControlOptions {{ DataDirectory = {DataDirectory}, Keys = {Keys}, WebRoot = {WebRoot}, MediaCoreAddress = {MediaCoreAddress}, AdminUser = {AdminUser}, LogLevel = {LogLevel}, ExposeOpenApi = {ExposeOpenApi}, Hostnames = [{string.Join(", ", Hostnames)}], HttpsPort = {HttpsPort}, HttpPort = {HttpPort}, PublicHttpsPort = {PublicHttpsPort}, TlsCertificateFile = {TlsCertificateFile}, TlsKeyFile = {TlsKeyFile}, CertificateAddresses = [{string.Join(", ", CertificateAddresses)}], ProxyMode = {ProxyMode}, TrustedProxies = [{string.Join(", ", TrustedProxies)}], BasePath = {BasePath}, AiSocket = {AiSocket}, AiAddress = {AiAddress}, AiPidFile = {AiPidFile}, AiMarker = {AiMarker} }}");
+        $"ControlOptions {{ DataDirectory = {DataDirectory}, Keys = {Keys}, WebRoot = {WebRoot}, RecordingsDirectory = {RecordingsDirectory}, MediaCoreAddress = {MediaCoreAddress}, AdminUser = {AdminUser}, LogLevel = {LogLevel}, ExposeOpenApi = {ExposeOpenApi}, Hostnames = [{string.Join(", ", Hostnames)}], HttpsPort = {HttpsPort}, HttpPort = {HttpPort}, PublicHttpsPort = {PublicHttpsPort}, TlsCertificateFile = {TlsCertificateFile}, TlsKeyFile = {TlsKeyFile}, CertificateAddresses = [{string.Join(", ", CertificateAddresses)}], ProxyMode = {ProxyMode}, TrustedProxies = [{string.Join(", ", TrustedProxies)}], BasePath = {BasePath}, AiSocket = {AiSocket}, AiAddress = {AiAddress}, AiPidFile = {AiPidFile}, AiMarker = {AiMarker} }}");
 }
 
 /// <summary>

@@ -123,6 +123,9 @@ public static class SettingsComparison
         Live(SettingPaths.HardwareDecode, before.HardwareDecode == after.HardwareDecode);
         Live(SettingPaths.DetectionModel, string.Equals(before.DetectionModel, after.DetectionModel, StringComparison.Ordinal));
 
+        // The dispatcher reads it with each event.
+        Live(SettingPaths.NotificationBreakTime, before.NotificationBreakTime == after.NotificationBreakTime);
+
         // One change per kind switched on or off; a kind no layer names has its default (EventRecordPaths.DefaultOf), so naming it with that value changes nothing.
         foreach (string path in before.EventRecording.Keys.Union(after.EventRecording.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {

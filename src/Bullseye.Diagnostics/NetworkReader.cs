@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace Bullseye.Diagnostics;
 
-/// <summary>The running totals of every network interface but loopback, summed, from <c>/proc/net/dev</c>.</summary>
+/// <summary>The running totals of the counted network interfaces (never loopback), summed, from <c>/proc/net/dev</c>.</summary>
 public readonly record struct NetworkCounters(long ReceivedBytes, long ReceivedPackets, long SentBytes, long SentPackets, long Errors, long Drops);
 
 /// <summary>What the network did a second, between two readings, and how many errors and drops came in that time.</summary>
@@ -14,7 +14,7 @@ public static class NetworkReader
     /// <summary>Reads the host's counters over its physical interfaces only (those with a <c>/sys/class/net/NAME/device</c>), so bridges and veth pairs do not count traffic twice; null where there is no <c>/proc/net/dev</c>.</summary>
     public static NetworkCounters? Read() => Parse(HostFiles.Read("/proc/net/dev"), static name => Directory.Exists($"/sys/class/net/{name}/device"));
 
-    /// <summary>Sums every interface but <c>lo</c>; null where there is no text, no such interface or only malformed lines.</summary>
+    /// <summary>Sums every interface <paramref name="include"/> accepts (every one when it is null), never <c>lo</c>; null where there is no text, no such interface or only malformed lines.</summary>
     public static NetworkCounters? Parse(string? procNetDev, Func<string, bool>? include = null)
     {
         bool any = false;

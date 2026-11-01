@@ -80,6 +80,7 @@ public class SettingsComparisonTests
         [SettingPaths.PtzAwayAlerts] = s => s with { PtzAwayAlerts = true },
         [SettingPaths.HardwareDecode] = s => s with { HardwareDecode = HardwareDecodeMode.Vaapi },
         [SettingPaths.DetectionModel] = s => s with { DetectionModel = "dfine-n" },
+        [SettingPaths.NotificationBreakTime] = s => s with { NotificationBreakTime = TimeSpan.FromSeconds(120) },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];
