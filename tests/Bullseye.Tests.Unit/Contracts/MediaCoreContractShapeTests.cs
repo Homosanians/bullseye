@@ -393,6 +393,7 @@ public partial class MediaCoreContractShapeTests
           5 audio_sample_rate int32
           6 user_name string
           7 password string
+          8 volume_percent optional double
         """;
 
     [Fact]

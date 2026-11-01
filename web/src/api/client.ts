@@ -697,6 +697,14 @@ function queryOf(query: object): Record<string, string> {
   );
 }
 
+/** The event list's query: `camera` once for each of `cameras`, as the server takes a set. */
+function eventsQuery(query: EventQuery): URLSearchParams {
+  const { cameras, ...single } = query;
+  const search = new URLSearchParams(queryOf(single));
+  for (const camera of cameras ?? []) search.append('camera', camera);
+  return search;
+}
+
 /** The header that names this tab to the box's PTZ (`PtzApi.ClientHeader`). */
 export const PTZ_CLIENT_HEADER = 'X-Bullseye-Ptz-Client';
 
@@ -1140,10 +1148,10 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       return call('POST invites/accept', null, { token, password });
     },
     listEventsPage(query) {
-      return call('GET events', null, undefined, queryOf(query));
+      return call('GET events', null, undefined, eventsQuery(query));
     },
     async listEvents(query) {
-      return (await call('GET events', null, undefined, queryOf(query))).items;
+      return (await call('GET events', null, undefined, eventsQuery(query))).items;
     },
     eventsSocketUrl() {
       return socketUrl(`${baseUrl}/events/stream`);

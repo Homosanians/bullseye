@@ -220,6 +220,22 @@ test('events are filtered, paged and limited, and a bad limit is refused', async
   );
 });
 
+test('events of several cameras come in one paged list, without the other cameras', async () => {
+  const { client } = box();
+  const all = await client.listEvents({});
+  const cameras = [...new Set(all.map((event) => event.cameraId).filter((id) => id !== null))];
+  const asked = cameras.slice(0, 2);
+
+  const listed = await client.listEvents({ cameras: asked });
+
+  expect(asked).toHaveLength(2);
+  expect(listed.map((event) => event.id)).toEqual(
+    all
+      .filter((event) => event.cameraId !== null && asked.includes(event.cameraId))
+      .map((event) => event.id),
+  );
+});
+
 test('a live-only user sees only the events of the cameras in their scope', async () => {
   const { client } = box({ as: 'live' });
 

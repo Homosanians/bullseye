@@ -76,7 +76,10 @@ public static class WireMapping
             rate,
             known.method == CoreTalkMethod.HttpPost && talk.ContentType.Length > 0 ? talk.ContentType : null,
             login ? talk.UserName : null,
-            login ? talk.Password : null);
+            login ? talk.Password : null)
+        {
+            VolumePercent = talk.HasVolumePercent && talk.VolumePercent is >= 1 and <= 100 ? talk.VolumePercent : 100,
+        };
     }
 
     /// <summary>Main or sub; null for a role that is not one of them (unspecified, or one this build does not know).</summary>
