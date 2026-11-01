@@ -51,10 +51,11 @@ const CAMERA_PART_WORDS: Readonly<Record<string, string>> = {
   onvif_profile_m: 'Analytics',
 };
 
-/** How a mark of each camera source is drawn, for a legend. */
-const CAMERA_PART_DRAWN: Readonly<Record<string, string>> = {
+/** How a mark of each drawn source is drawn, for a legend. */
+const SOURCE_DRAWN: Readonly<Record<string, string>> = {
   onvif_profile_t: 'Outlined: alarms',
   onvif_profile_m: 'Filled: analytics',
+  server_analytics: 'Tinted: Bullseye detections',
 };
 
 // ---------- Detections (Search) ----------
@@ -182,9 +183,14 @@ export function cameraPartWords(source: string): string {
   return CAMERA_PART_WORDS[source] ?? plainWords(source);
 }
 
+/** How the marks of a source are drawn: 'Outlined: alarms', 'Tinted: Bullseye detections'. */
+export function sourceDrawn(source: string): string {
+  return SOURCE_DRAWN[source] ?? plainWords(source);
+}
+
 /** How the marks of a camera source are drawn: 'Outlined: alarms'. */
 export function cameraPartDrawn(source: string): string {
-  return CAMERA_PART_DRAWN[source] ?? plainWords(source);
+  return sourceDrawn(source);
 }
 
 // ---------- Kinds ----------

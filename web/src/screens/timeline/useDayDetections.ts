@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../../api/context';
 import type { BoxEventModel } from '../../api/types';
-import { isMarkSource } from '../../events/eventKinds';
+import { isDrawnSource } from '../../events/eventKinds';
 import { drawsMark, useEventKinds } from '../../events/useKindClasses';
 import { useEventStream } from '../logsData';
 import { keepNewer } from './useEventMarks';
@@ -10,7 +10,7 @@ import { keepNewer } from './useEventMarks';
 export const DETECTION_PAGE = 50;
 
 export interface DayDetections {
-  /** The camera's alarms of the day loaded so far (the server's newest first, then the socket's). */
+  /** The day's detections loaded so far, the camera's and Bullseye's (the server's newest first, then the socket's). */
   events: BoxEventModel[];
   /** A page is on its way. */
   loading: boolean;
@@ -161,7 +161,7 @@ export function useDayDetections(
   // when it is an alarm without waiting for a reload.
   useEffect(() => {
     for (const event of held.events.values()) {
-      if (isMarkSource(event.source)) note(event.source, event.kind);
+      if (isDrawnSource(event.source)) note(event.source, event.kind);
     }
   }, [held, note]);
   const current = enabled && held.key === key;

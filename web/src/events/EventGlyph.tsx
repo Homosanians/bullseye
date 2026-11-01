@@ -16,14 +16,14 @@ const PATHS: Readonly<Record<MarkShape, string>> = {
 };
 
 interface EventGlyphProps {
-  look: Pick<KindLook, 'shape' | 'filled' | 'tone'>;
+  look: Pick<KindLook, 'shape' | 'fill' | 'tone'>;
   /** Plain motion is small. */
   small?: boolean;
   className?: string;
 }
 
 /**
- * The glyph of a source and kind: its shape says the kind, filled or outlined says the source, and
+ * The glyph of a source and kind: its shape says the kind, its fill (outlined, filled, tinted) the source, and
  * the tone is a second cue only. Decorative: the control or the row around it says it in words.
  */
 export function EventGlyph({ look, small = false, className }: EventGlyphProps) {
@@ -34,7 +34,7 @@ export function EventGlyph({ look, small = false, className }: EventGlyphProps) 
       focusable="false"
       className={`${styles.glyph}${className ? ` ${className}` : ''}`}
       data-shape={look.shape}
-      data-fill={look.filled ? 'filled' : 'outlined'}
+      data-fill={look.fill}
       data-tone={look.tone}
       data-small={small ? '' : undefined}
     >
@@ -43,8 +43,8 @@ export function EventGlyph({ look, small = false, className }: EventGlyphProps) 
   );
 }
 
-/** The swatch of a source alone: a circle, outlined for the camera's basic alarms, filled for its analytics. */
+/** The swatch of a source alone: a circle, outlined for the camera's basic alarms, filled for its analytics, tinted for Bullseye's. */
 export function SourceGlyph({ source, small = false }: { source: string; small?: boolean }) {
-  const { filled } = kindLook(source, '');
-  return <EventGlyph look={{ shape: 'circle', filled, tone: 'neutral' }} small={small} />;
+  const { fill } = kindLook(source, '');
+  return <EventGlyph look={{ shape: 'circle', fill, tone: 'neutral' }} small={small} />;
 }

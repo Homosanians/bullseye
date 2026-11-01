@@ -4,7 +4,7 @@ import { useApi } from '../api/context';
 import { MeContext } from '../api/permissions';
 import type { EventClass, EventKind } from '../api/types';
 import { classOf, classesOf } from './eventWords';
-import { isMarkSource } from './eventKinds';
+import { isDrawnSource } from './eventKinds';
 
 /*
  * The kinds the server holds, with their class (`events/kinds`), asked once per page and shared by
@@ -144,10 +144,10 @@ export function useEventKinds(enabled = true): EventKinds {
   return { ...state, note };
 }
 
-/** True for an event the timeline draws as a mark: a camera's alarm. Status reports and the server's own events never draw. */
+/** True for a detection the timeline draws as a mark and the Detections list shows: a camera's alarm, or a detection of Bullseye's detector. Status reports, the server's own events and Bullseye's plain motion never draw. */
 export function drawsMark(
   classes: ReadonlyMap<string, EventClass>,
   event: { source: string; kind: string },
 ): boolean {
-  return isMarkSource(event.source) && classOf(classes, event.source, event.kind) === 'alarm';
+  return isDrawnSource(event.source) && classOf(classes, event.source, event.kind) === 'alarm';
 }

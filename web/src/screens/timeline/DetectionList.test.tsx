@@ -261,7 +261,8 @@ test('the event filter holds across pages, and a page it hides entirely is follo
   scroller(day(70, (index) => (index < DETECTION_PAGE ? 'person' : 'vehicle')));
   await screen.findAllByTestId('event-mark');
   await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
-  const menu = screen.getByRole('dialog', { name: 'Event marks' });
+  const dialog = screen.getByRole('dialog', { name: 'Event marks' });
+  const menu = within(dialog).getByRole('group', { name: 'Camera' });
   await userEvent.click(within(menu).getByRole('checkbox', { name: 'Person' }));
   await userEvent.keyboard('{Escape}');
   await openDetections();

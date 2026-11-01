@@ -305,7 +305,8 @@ test('the Detections tab follows the event filter of the timeline', async () => 
   scroller([event('a', 40), event('b', 20, { kind: 'vehicle' })]);
   await screen.findAllByTestId('event-mark');
   await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
-  const menu = screen.getByRole('dialog', { name: 'Event marks' });
+  const dialog = screen.getByRole('dialog', { name: 'Event marks' });
+  const menu = within(dialog).getByRole('group', { name: 'Camera' });
   await userEvent.click(within(menu).getByRole('checkbox', { name: 'Person' }));
   await userEvent.keyboard('{Escape}');
   await userEvent.click(screen.getByRole('tab', { name: 'Detections' }));

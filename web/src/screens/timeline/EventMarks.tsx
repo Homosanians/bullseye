@@ -8,13 +8,14 @@ import { Skeleton } from '../../components/Skeleton';
 import { Truncate } from '../../components/Truncate';
 import { Icon } from '../../components/Icon';
 import { EventGlyph, SourceGlyph } from '../../events/EventGlyph';
-import { MARK_SOURCES, kindLook, knownKinds } from '../../events/eventKinds';
+import { DETECTOR_SOURCE, MARK_SOURCES, kindLook, knownKinds } from '../../events/eventKinds';
 import {
   CAMERA_GROUP,
   compareKinds,
-  cameraPartDrawn,
+  detectionGroupOf,
   groupWords,
   kindLabelsInGroup,
+  sourceDrawn,
 } from '../../events/eventWords';
 import { EVENT_LEAD_IN_MS, playFromMs, skewWords } from '../../events/playFrom';
 import { EventPreview } from './EventPreview';
@@ -33,7 +34,7 @@ const HIT_PX = MARK_TARGET_PX;
 
 const NO_BARS: readonly SkeletonBar[] = [];
 
-/** "Motion, Tamper, Person": the kinds a fold holds, each once. Every mark is the camera's. */
+/** "Motion, Tamper, Person": the kinds a fold holds, each once; its swatches say the sources. */
 function foldWords(events: readonly BoxEventModel[]): string {
   const labels = kindLabelsInGroup(events);
   return [...new Set(events.map((event) => labels.get(`${event.source}.${event.kind}`)))].join(
@@ -106,8 +107,8 @@ interface EventMarksProps {
  * The marks of a camera's events on the scroller, over the scale as its sibling (a slider's
  * children are not reachable): one per event at its start (at the edge, when it began before what
  * the scale shows), with a length when the event has an end, and folded into one with a count
- * where they crowd. A mark has the shape of its kind and is outlined or filled by its source
- * (`EventGlyph`). Pressing one opens what it is, when, and "Play from here".
+ * where they crowd. A mark has the shape of its kind and is outlined, filled or tinted by its
+ * source (`EventGlyph`). Pressing one opens what it is, when, and "Play from here".
  */
 export function EventMarks({
   events,
@@ -200,7 +201,7 @@ export function EventMarks({
                 data-source={single ? first.source : undefined}
                 data-kind={single ? first.kind : undefined}
                 data-count={single ? undefined : mark.events.length}
-                data-fill={single ? (look.filled ? 'filled' : 'outlined') : undefined}
+                data-fill={single ? look.fill : undefined}
                 data-quiet={single && look.quiet ? '' : undefined}
                 data-clipped={mark.clipped ? '' : undefined}
                 data-horizontal={horizontal ? '' : undefined}
@@ -302,12 +303,14 @@ export function EventMarks({
               return (
                 <li key={event.id} className={styles.event}>
                   <dl className={styles.facts}>
-                    {/* Every mark is the camera's: its kind's glyph (outlined alarm, filled
-                        analytics) says which of its sources, and the camera is named below. */}
+                    {/* The kind's glyph (outlined alarm, filled analytics, tinted Bullseye) and
+                        its source in words, then the camera. */}
                     <dt>Kind</dt>
                     <dd>
                       <EventGlyph look={look} /> {look.label}
                     </dd>
+                    <dt>Source</dt>
+                    <dd>{look.sourceLabel}</dd>
                     <dt>Camera</dt>
                     <dd>{nameOf(cameraName, event)}</dd>
                     <dt>Time</dt>
@@ -342,35 +345,41 @@ export function EventMarks({
 }
 
 /**
- * The Camera group of the legend: how its two sources are drawn (outlined alarms, filled
- * analytics), a box for the whole group, and a box for each kind with its glyph. The kinds stay
- * kinds of their own source (a hidden kind is `source|kind`), and the same words from both are
- * told apart.
+ * A group of the legend: how its sources are drawn (the camera's outlined alarms and filled
+ * analytics; Bullseye's tinted detections), a box for the whole group, and a box for each kind
+ * with its glyph. The kinds stay kinds of their own source (a hidden kind is `source|kind`), and
+ * the same words from two sources are told apart. A group never holds another group's source.
  */
-function CameraLegend({
+function SourceLegend({
+  title,
+  sources,
   hidden,
   onToggle,
   events,
-}: Pick<EventMarksMenuProps, 'hidden' | 'onToggle' | 'events'>) {
-  const pairs = MARK_SOURCES.flatMap((source) => {
-    const seen = events.filter((event) => event.source === source).map((event) => event.kind);
-    return [...new Set([...knownKinds(source), ...seen])].map((kind) => ({ source, kind }));
-  }).sort(compareKinds);
+}: Pick<EventMarksMenuProps, 'hidden' | 'onToggle' | 'events'> & {
+  title: string;
+  sources: readonly string[];
+}) {
+  const pairs = sources
+    .flatMap((source) => {
+      const seen = events.filter((event) => event.source === source).map((event) => event.kind);
+      return [...new Set([...knownKinds(source), ...seen])].map((kind) => ({ source, kind }));
+    })
+    .sort(compareKinds);
   const labels = kindLabelsInGroup(pairs);
   const keyOf = ({ source, kind }: { source: string; kind: string }) => `${source}|${kind}`;
   const hiddenKeys = [
-    ...MARK_SOURCES.filter((source) => hidden.has(source)),
+    ...sources.filter((source) => hidden.has(source)),
     ...pairs.map(keyOf).filter((key) => hidden.has(key)),
   ];
   const sourceHidden = (source: string) => hidden.has(source);
-  const allHidden = MARK_SOURCES.every(sourceHidden);
-  const group = groupWords(CAMERA_GROUP);
+  const allHidden = sources.every(sourceHidden);
   return (
     <fieldset className={styles.group}>
-      <legend className={styles.legend}>{group}</legend>
-      {MARK_SOURCES.map((source) => (
+      <legend className={styles.legend}>{title}</legend>
+      {sources.map((source) => (
         <p key={source} className={styles.how}>
-          <SourceGlyph source={source} /> {cameraPartDrawn(source)}
+          <SourceGlyph source={source} /> {sourceDrawn(source)}
         </p>
       ))}
       <Checkbox
@@ -378,9 +387,9 @@ function CameraLegend({
         checked={!allHidden}
         indeterminate={!allHidden && hiddenKeys.length > 0}
         onChange={() => {
-          // Anything hidden: show it all. Nothing hidden: hide both of the camera's sources.
+          // Anything hidden: show it all. Nothing hidden: hide the group's sources.
           if (hiddenKeys.length > 0) for (const key of hiddenKeys) onToggle(key);
-          else for (const source of MARK_SOURCES) onToggle(source);
+          else for (const source of sources) onToggle(source);
         }}
       />
       {pairs.map((pair) => {
@@ -409,6 +418,8 @@ function CameraLegend({
   );
 }
 
+const DETECTOR_SOURCES: readonly string[] = [DETECTOR_SOURCE];
+
 interface EventMarksMenuProps {
   /** The sources and the kinds the filter holds hidden (`useMarkFilter`). */
   hidden: ReadonlySet<string>;
@@ -420,8 +431,9 @@ interface EventMarksMenuProps {
 }
 
 /**
- * The legend and the filter of the marks, in the scroller's header: each source (with how it is
- * drawn, outlined or filled) and under it its kinds, each with its own glyph. Unchecking one
+ * The legend and the filter of the marks, in the scroller's header: the Camera group, then
+ * Bullseye's detections; each source with how it is drawn (outlined, filled or tinted), and under
+ * it its kinds, each with its own glyph. Unchecking one
  * takes its marks off the scale at once; the button says in a number how many are hidden.
  */
 export function EventMarksMenu({ hidden, onToggle, events, scale }: EventMarksMenuProps) {
@@ -460,7 +472,20 @@ export function EventMarksMenu({ hidden, onToggle, events, scale }: EventMarksMe
           }}
         >
           <div className={styles.menu}>
-            <CameraLegend hidden={hidden} onToggle={onToggle} events={events} />
+            <SourceLegend
+              title={groupWords(CAMERA_GROUP)}
+              sources={MARK_SOURCES}
+              hidden={hidden}
+              onToggle={onToggle}
+              events={events}
+            />
+            <SourceLegend
+              title={groupWords(detectionGroupOf(DETECTOR_SOURCE))}
+              sources={DETECTOR_SOURCES}
+              hidden={hidden}
+              onToggle={onToggle}
+              events={events}
+            />
           </div>
         </ScrollerPopover>
       )}
