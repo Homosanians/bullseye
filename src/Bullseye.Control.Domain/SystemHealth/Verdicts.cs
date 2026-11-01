@@ -43,6 +43,7 @@ public sealed record BoxWindow(
     double? PressureMemory,
     double? GpuBusy,
     string? DetectionDevice,
+    bool MediaReachable,
     bool AiReachable);
 
 /// <summary>
@@ -86,6 +87,11 @@ public static class Verdicts
 
         string? evidence = StallEvidence(box);
 
+        if (!box.MediaReachable)
+        {
+            return new Verdict(VerdictState.Problem, "Recording is not running", evidence, Ids([.. cameras]));
+        }
+
         List<CameraWindow> dropping = cameras.Where(Dropped).ToList();
         if (dropping.Count > 0)
         {
@@ -113,7 +119,7 @@ public static class Verdicts
             1 => "1 camera recording every frame",
             _ => $"All {cameras.Count.ToString(Invariant)} cameras recording every frame",
         };
-        return new Verdict(VerdictState.Ok, allWell, evidence, []);
+        return new Verdict(VerdictState.Ok, allWell, null, []);
     }
 
     /// <summary>The detection verdict: skipping frames is a warning, most frames or no AI host a problem.</summary>
@@ -154,7 +160,11 @@ public static class Verdicts
     }
 
     private static bool Dropped(CameraWindow camera) =>
-        (camera.DroppedSlowDisk ?? 0) + (camera.DroppedTooLarge ?? 0) + (camera.DroppedWriterStopped ?? 0) > 0;
+        Lost(camera.DroppedSlowDisk) + Lost(camera.DroppedTooLarge) + Lost(camera.DroppedWriterStopped) > 0;
+
+    // Only positive, finite frames count: a reset (negative) or broken (NaN) counter must not hide another cause.
+    private static double Lost(double? frames) =>
+        frames is > 0 and < double.PositiveInfinity ? frames.Value : 0;
 
     private static bool WeakLink(CameraWindow camera) =>
         camera.ReconnectsAdded > 0
@@ -166,9 +176,9 @@ public static class Verdicts
     {
         (DropCause Cause, double Frames)[] totals =
         [
-            (DropCause.SlowDisk, dropping.Sum(c => c.DroppedSlowDisk ?? 0)),
-            (DropCause.TooLarge, dropping.Sum(c => c.DroppedTooLarge ?? 0)),
-            (DropCause.WriterStopped, dropping.Sum(c => c.DroppedWriterStopped ?? 0)),
+            (DropCause.SlowDisk, dropping.Sum(c => Lost(c.DroppedSlowDisk))),
+            (DropCause.TooLarge, dropping.Sum(c => Lost(c.DroppedTooLarge))),
+            (DropCause.WriterStopped, dropping.Sum(c => Lost(c.DroppedWriterStopped))),
         ];
 
         // MaxBy keeps the first of equals, so a tie names the cause listed first.
@@ -199,7 +209,7 @@ public static class Verdicts
     /// <summary>Where the detector waits: a stalled CPU it runs on, a full GPU, its frame time, else the box stall.</summary>
     private static string? DetectorEvidence(BoxWindow box, List<CameraWindow> skipping)
     {
-        double? inferenceMs = skipping.MaxBy(c => c.SkippedPercent ?? 0)!.InferenceMs;
+        double? inferenceMs = skipping.Max(c => c.InferenceMs);
 
         if (RunsOnCpu(box.DetectionDevice) && box.PressureCpu is { } cpu && cpu > PressureHighPercent)
         {

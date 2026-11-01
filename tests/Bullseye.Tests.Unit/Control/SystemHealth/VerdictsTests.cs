@@ -6,7 +6,7 @@ public class VerdictsTests
 {
     private static readonly BoxWindow CalmBox = new(
         WriteQueueShare: 0.1, PressureCpu: 2, PressureIo: 3, PressureMemory: 0,
-        GpuBusy: null, DetectionDevice: "openvino-gpu", AiReachable: true);
+        GpuBusy: null, DetectionDevice: "openvino-gpu", MediaReachable: true, AiReachable: true);
 
     private static CameraWindow Camera(
         string id,
@@ -102,6 +102,41 @@ public class VerdictsTests
 
         Assert.Equal(VerdictState.Problem, verdict.State);
         Assert.Equal(["a"], verdict.CameraIds);
+    }
+
+    [Theory]
+    [InlineData(-5.0)]
+    [InlineData(double.NaN)]
+    [InlineData(double.NegativeInfinity)]
+    public void A_reset_counter_on_one_cause_does_not_hide_drops_on_another(double broken)
+    {
+        Verdict verdict = Verdicts.Recording(CalmBox, [Camera("a", slowDisk: broken, tooLarge: 3)]);
+
+        Assert.Equal(VerdictState.Problem, verdict.State);
+        Assert.Equal("1 camera dropped frames: write queue too small", verdict.Sentence);
+        Assert.Equal(["a"], verdict.CameraIds);
+    }
+
+    [Fact]
+    public void An_unreachable_media_core_is_a_problem_for_every_camera()
+    {
+        BoxWindow box = CalmBox with { MediaReachable = false, PressureIo = 45 };
+
+        Verdict verdict = Verdicts.Recording(box, [Camera("a"), Camera("b")]);
+
+        Assert.Equal(VerdictState.Problem, verdict.State);
+        Assert.Equal("Recording is not running", verdict.Sentence);
+        Assert.Equal(["a", "b"], verdict.CameraIds);
+        Assert.Equal("Work waited for the disk 45% of the last 10 minutes.", verdict.Evidence);
+    }
+
+    [Fact]
+    public void Recording_that_keeps_up_quotes_no_stall()
+    {
+        Verdict verdict = Verdicts.Recording(CalmBox with { PressureCpu = 60 }, [Camera("a"), Camera("b")]);
+
+        Assert.Equal(VerdictState.Ok, verdict.State);
+        Assert.Null(verdict.Evidence);
     }
 
     [Fact]
@@ -282,6 +317,22 @@ public class VerdictsTests
         Assert.Equal(
             "Detection runs on the CPU. Work waited for the CPU 30% of the last 10 minutes.",
             verdict.Evidence);
+    }
+
+    [Fact]
+    public void The_detector_time_quoted_is_the_slowest_known_among_skipping_cameras()
+    {
+        CameraWindow[] cameras =
+        [
+            Camera("a", detecting: true, skipped: 30, inferenceMs: null),
+            Camera("b", detecting: true, skipped: 10, inferenceMs: 72.2),
+            Camera("c", detecting: true, skipped: 20, inferenceMs: 40),
+            Camera("d", detecting: true, skipped: 1, inferenceMs: 200),
+        ];
+
+        Verdict verdict = Verdicts.Detection(CalmBox, cameras);
+
+        Assert.Equal("Detection takes 72 ms a frame.", verdict.Evidence);
     }
 
     [Fact]
