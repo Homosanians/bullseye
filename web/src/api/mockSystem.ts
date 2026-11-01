@@ -6,7 +6,9 @@
  *
  * What the mock gives, for tests and the gallery:
  * - 8 cameras. `gantry` drops frames (disk too slow), `yard` is detected but the detector skips 18%
- *   of its frames, `hallway` is not detected;
+ *   of its frames, `hallway` is not detected; `side-gate` is detected but the AI host has not
+ *   reported its figures, and the media core has not reported `back-garden`'s streams (their
+ *   cells read "Not measured yet");
  * - the verdicts are the sentences the server's `Verdicts` write for exactly that situation;
  * - the box is an 8-core mini PC with no GPU measured yet; it records h264 and h265, not av1;
  * - a series for every `SeriesKey`, sized like the server's tiers (1h: 5 s x 720; 6h and 24h: 1 min;
@@ -63,6 +65,10 @@ interface MockCamera {
   dropped: number;
   /** How the AI host decodes its stream; left out while it has not said. */
   decodePath?: 'vaapi' | 'software';
+  /** Detected, but the AI host has not reported its figures yet: they read "Not measured yet". */
+  detectionUnread?: boolean;
+  /** The media core has not reported its streams yet: In, Received, Written and Lost are null. */
+  recordingUnread?: boolean;
 }
 
 const CAMERAS: readonly MockCamera[] = [
@@ -114,6 +120,7 @@ const CAMERAS: readonly MockCamera[] = [
     detecting: true,
     skipped: 0,
     dropped: 0,
+    recordingUnread: true,
     decodePath: 'vaapi',
   },
   // The AI host has not said yet how it decodes this one.
@@ -125,6 +132,7 @@ const CAMERAS: readonly MockCamera[] = [
     detecting: true,
     skipped: 0,
     dropped: 0,
+    detectionUnread: true,
   },
   { id: 'hallway', name: 'Hallway', mbps: 1.8, fps: 10, detecting: false, skipped: 0, dropped: 0 },
   {
@@ -254,29 +262,32 @@ function seriesOf(now: number, range: MetricsRange, since: number | null): Metri
 }
 
 function figuresOf(camera: MockCamera): CameraFigures {
-  const lost = camera.dropped;
-  const written = round2(camera.fps - lost / 10);
+  // What the media core and the AI host report; null for a camera they have not reported yet.
+  const read = !camera.recordingUnread;
+  const analysed = camera.detecting && !camera.detectionUnread;
+  const lost = read ? camera.dropped : null;
+  const written = read ? round2(camera.fps - camera.dropped / 10) : null;
   const stream = (role: string, share: number) => ({
     role,
-    inBitsPerSecond: Math.round(camera.mbps * 1e6 * share),
-    receivedFps: camera.fps,
+    inBitsPerSecond: read ? Math.round(camera.mbps * 1e6 * share) : null,
+    receivedFps: read ? camera.fps : null,
     writtenFps: written,
     lostPercent: lost,
   });
   return {
     id: camera.id,
     name: camera.name,
-    inBitsPerSecond: Math.round(camera.mbps * 1e6),
-    receivedFps: camera.fps,
+    inBitsPerSecond: read ? Math.round(camera.mbps * 1e6) : null,
+    receivedFps: read ? camera.fps : null,
     writtenFps: written,
     lostPercent: lost,
-    lostCause: lost > 0 ? 'disk too slow' : null,
-    decodedFps: camera.detecting ? 5 : null,
-    analysedFps: camera.detecting ? round2(5 * (1 - camera.skipped / 100)) : null,
-    detectMs: camera.detecting ? 41 : null,
-    decodeMs: camera.detecting ? 9 : null,
-    decodePath: camera.detecting ? (camera.decodePath ?? null) : null,
-    skippedPercent: camera.detecting ? camera.skipped : null,
+    lostCause: lost !== null && lost > 0 ? 'disk too slow' : null,
+    decodedFps: analysed ? 5 : null,
+    analysedFps: analysed ? round2(5 * (1 - camera.skipped / 100)) : null,
+    detectMs: analysed ? 41 : null,
+    decodeMs: analysed ? 9 : null,
+    decodePath: analysed ? (camera.decodePath ?? null) : null,
+    skippedPercent: analysed ? camera.skipped : null,
     detecting: camera.detecting,
     streams: [stream('main', 0.85), stream('sub', 0.15)],
   };

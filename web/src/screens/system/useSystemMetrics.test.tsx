@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import type { ApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import type { MetricsRange, MetricsSeries, SystemMetrics } from '../../api/types';
-import { mergeSeries, newestPoint, POLL_MS, useSystemMetrics } from './useSystemMetrics';
+import { mergeSeries, newestPoint, POLL_MS, sinceOf, useSystemMetrics } from './useSystemMetrics';
 
 const T = 1_700_000_000_000;
 const STEP = 5_000;
@@ -79,7 +79,7 @@ test('the hook asks for the range, then every 5 s for what is newer, and starts 
   await act(async () => {
     await vi.advanceTimersByTimeAsync(POLL_MS);
   });
-  expect(getSystemMetrics).toHaveBeenNthCalledWith(2, '1h', T + STEP);
+  expect(getSystemMetrics).toHaveBeenNthCalledWith(2, '1h', T);
   expect(result.current.data?.series[0]?.values).toEqual([1, 2, 3]);
 
   rerender({ range: '6h' });
@@ -147,4 +147,26 @@ test('a poll that brings nothing new keeps the same data, so nothing draws again
   expect(getSystemMetrics).toHaveBeenCalledTimes(2);
   expect(result.current.data).toBe(held);
   expect(renders).toBe(before);
+});
+
+test('the next ask starts one step before the newest point, so a lagging key fills its slot', () => {
+  const held = [series('a', T, [1, 2]), series('b', T, [1])];
+  // b lagged: it has no point at T + STEP yet.
+  expect(sinceOf(held)).toBe(T);
+  // The answer after T: a again at T + STEP (the same value) and its next point, b's late point.
+  const merged = mergeSeries(
+    held,
+    [series('a', T + STEP, [2, 3]), series('b', T + STEP, [5, 6])],
+    60 * 60_000,
+  );
+  expect(merged.find((s) => s.key === 'b')?.values).toEqual([1, 5, 6]);
+  expect(merged.find((s) => s.key === 'a')?.values).toEqual([1, 2, 3]);
+  expect(sinceOf([])).toBeUndefined();
+});
+
+test('points asked again with the same values give back the same series array', () => {
+  const previous = [series('a', T, [1, 2]), series('b', T, [3, 4])];
+  expect(
+    mergeSeries(previous, [series('a', T + STEP, [2]), series('b', T + STEP, [4])], 60 * 60_000),
+  ).toBe(previous);
 });

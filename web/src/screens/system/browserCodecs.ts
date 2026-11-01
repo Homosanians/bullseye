@@ -14,21 +14,25 @@ const CONTENT_TYPES: Readonly<Record<BrowserCodec, string>> = {
 /**
  * Asks the browser whether it plays a codec from a media source, and how: power efficient is
  * hardware, supported but not efficient is software, unsupported is no. A browser without
- * `mediaCapabilities` reads no.
+ * `mediaCapabilities`, or one whose check fails, has not said: null ("Not measured yet").
  */
-export async function browserDecodes(codec: BrowserCodec): Promise<BrowserDecodesAnswer> {
+export async function browserDecodes(codec: BrowserCodec): Promise<BrowserDecodesAnswer | null> {
   const capabilities = (navigator as Partial<Navigator>).mediaCapabilities;
-  if (!capabilities || typeof capabilities.decodingInfo !== 'function') return 'no';
-  const info = await capabilities.decodingInfo({
-    type: 'media-source',
-    video: {
-      contentType: CONTENT_TYPES[codec],
-      width: 1920,
-      height: 1080,
-      bitrate: 4_000_000,
-      framerate: 25,
-    },
-  });
-  if (info.powerEfficient && info.supported) return 'hardware';
-  return info.supported ? 'software' : 'no';
+  if (!capabilities || typeof capabilities.decodingInfo !== 'function') return null;
+  try {
+    const info = await capabilities.decodingInfo({
+      type: 'media-source',
+      video: {
+        contentType: CONTENT_TYPES[codec],
+        width: 1920,
+        height: 1080,
+        bitrate: 4_000_000,
+        framerate: 25,
+      },
+    });
+    if (info.powerEfficient && info.supported) return 'hardware';
+    return info.supported ? 'software' : 'no';
+  } catch {
+    return null;
+  }
 }

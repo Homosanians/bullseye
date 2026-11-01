@@ -18,7 +18,7 @@ test('a missing reading reads Not measured yet', () => {
 
 test('a cell is coloured by how long work waited, and a gap is not measured', () => {
   const { container } = render(
-    <PressureStrip label="I/O pressure" values={[0, 7.9, 8, 25, 25.1, null]} now={1} />,
+    <PressureStrip label="I/O pressure" values={[0, 7.4, 8, 25, 25.6, null]} now={1} />,
   );
 
   const cells = [...container.querySelectorAll('.cell')].map((cell) => cell.className);
@@ -29,4 +29,13 @@ test('a cell is coloured by how long work waited, and a gap is not measured', ()
   expect(cells[3]).toContain('some');
   expect(cells[4]).toContain('high');
   expect(cells[5]).toContain('missing');
+});
+
+test('a cell and the words agree on the rounded share: 7.6 is 8% waiting, a warning', () => {
+  const { container } = render(
+    <PressureStrip label="CPU pressure" values={[7.4, 7.6]} now={7.6} />,
+  );
+  expect(screen.getByText('8% waiting')).toBeInTheDocument();
+  const cells = [...container.querySelectorAll('.cell')].map((cell) => cell.className);
+  expect(cells).toEqual(['cell low', 'cell some']);
 });

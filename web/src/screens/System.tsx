@@ -79,10 +79,13 @@ function SystemPage(): JSX.Element {
   return (
     <div className={styles.page}>
       <div className={styles.toolbar}>
-        <span className={styles.live}>
-          <StatusDot tone={live ? 'success' : 'neutral'} />
-          {live ? 'Live' : 'Not updating'}
-        </span>
+        {/* Nothing while the first answer is on its way; "Not updating" only after a failed call. */}
+        {(live || error !== null) && (
+          <span className={styles.live}>
+            <StatusDot tone={live ? 'success' : 'neutral'} />
+            {live ? 'Live' : 'Not updating'}
+          </span>
+        )}
         <SegmentedControl
           label="Range"
           variant="track"
@@ -121,10 +124,7 @@ function SystemPage(): JSX.Element {
               filter={
                 filter &&
                 filterIds && (
-                  <Chip
-                    label={`${filter}: ${camerasWords(filterIds.length)}`}
-                    onRemove={clearFilter}
-                  />
+                  <Chip label={`${filter}: ${camerasWords(shown.length)}`} onRemove={clearFilter} />
                 )
               }
               empty={

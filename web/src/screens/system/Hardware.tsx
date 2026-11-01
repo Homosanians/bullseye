@@ -33,27 +33,20 @@ function isBrowserCodec(codec: string): codec is BrowserCodec {
 }
 
 /**
- * Asks the browser how it plays each codec (`browserDecodes`). A browser without
- * `mediaCapabilities` is not asked: its answers stay null ("Not measured yet"), as does one that
- * fails to answer.
+ * Asks the browser how it plays each codec (`browserDecodes`). A codec the browser has not said
+ * about (no `mediaCapabilities`, or a failed check) stays out: its cell reads "Not measured yet".
  */
 export function useBrowserDecodes(codecs: readonly string[]): Record<string, BrowserDecodes> {
   const [answers, setAnswers] = useState<Record<string, BrowserDecodes>>({});
   const wanted = codecs.join(',');
   useEffect(() => {
-    const capabilities = (navigator as Partial<Navigator>).mediaCapabilities;
-    if (!capabilities || typeof capabilities.decodingInfo !== 'function') return;
     let cancelled = false;
     for (const codec of wanted.split(',')) {
       if (!isBrowserCodec(codec)) continue;
-      browserDecodes(codec)
-        .then((answer) => {
-          if (cancelled) return;
-          setAnswers((old) => ({ ...old, [codec]: BROWSER_WORDS[answer] }));
-        })
-        .catch(() => {
-          // Not answered: the cell keeps "Not measured yet".
-        });
+      void browserDecodes(codec).then((answer) => {
+        if (cancelled || answer === null) return;
+        setAnswers((old) => ({ ...old, [codec]: BROWSER_WORDS[answer] }));
+      });
     }
     return () => {
       cancelled = true;

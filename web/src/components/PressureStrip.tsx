@@ -16,10 +16,12 @@ export interface PressureStripProps {
   now: number | null;
 }
 
+/** A cell's colour, from the share rounded as the words write it: 7.6 is "8% waiting", a warning. */
 function tone(value: number | null): 'missing' | 'low' | 'some' | 'high' {
   if (value === null || !Number.isFinite(value)) return 'missing';
-  if (value < PRESSURE_SOME) return 'low';
-  if (value <= PRESSURE_HIGH) return 'some';
+  const shown = Math.round(value);
+  if (shown < PRESSURE_SOME) return 'low';
+  if (shown <= PRESSURE_HIGH) return 'some';
   return 'high';
 }
 

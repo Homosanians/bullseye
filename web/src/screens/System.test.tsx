@@ -324,3 +324,32 @@ test('Up for moves on by itself while the polls bring nothing new', async () => 
   expect(getSystemMetrics.mock.calls.length).toBeGreaterThan(1);
   expect(within(box).getByText('Up for').nextElementSibling?.textContent).toBe('2 hours');
 });
+
+test('a camera the AI host or the media core has not reported reads Not measured yet, never 0', async () => {
+  renderSystem();
+  const sideGate = await cameraRow('Side gate');
+  // Decoded, Analysed, Detect and Skipped.
+  expect(within(sideGate).getAllByText('Not measured yet')).toHaveLength(4);
+  expect(within(sideGate).queryByText('off')).not.toBeInTheDocument();
+  const backGarden = await cameraRow('Back garden');
+  // In, Received, Written and Lost.
+  expect(within(backGarden).getAllByText('Not measured yet')).toHaveLength(4);
+});
+
+test('while the first answer is on its way the page says neither Live nor Not updating', async () => {
+  let fail: (reason: unknown) => void = () => undefined;
+  const getSystemMetrics = vi.fn(
+    () =>
+      new Promise<SystemMetrics>((_resolve, reject) => {
+        fail = reject;
+      }),
+  );
+  renderSystem({ getSystemMetrics } as unknown as ApiClient);
+  expect(screen.queryByText('Not updating')).not.toBeInTheDocument();
+  expect(screen.queryByText('Live')).not.toBeInTheDocument();
+  await act(async () => {
+    fail(new Error('offline'));
+    await Promise.resolve();
+  });
+  expect(await screen.findByText('Not updating')).toBeInTheDocument();
+});

@@ -86,3 +86,22 @@ test('the mock answers since with only the newer points and is repeatable', asyn
   expect(cpu?.values).toEqual(first.values.slice(first.values.length - (cpu?.values.length ?? 0)));
   expect(await api.getSystemMetrics('1h')).toEqual(whole);
 });
+
+test('the mock has a detected camera the AI host has not reported, and one the media core has not', async () => {
+  const metrics = await box().getSystemMetrics('1h');
+  const sideGate = metrics.cameras.find((camera) => camera.id === 'side-gate');
+  expect(sideGate).toMatchObject({
+    detecting: true,
+    decodedFps: null,
+    analysedFps: null,
+    detectMs: null,
+    skippedPercent: null,
+  });
+  const backGarden = metrics.cameras.find((camera) => camera.id === 'back-garden');
+  expect(backGarden).toMatchObject({
+    inBitsPerSecond: null,
+    receivedFps: null,
+    writtenFps: null,
+    lostPercent: null,
+  });
+});

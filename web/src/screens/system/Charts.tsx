@@ -251,23 +251,32 @@ export function Charts({
   hardware: SystemHardware;
   cameras: readonly CameraFigures[];
 }): JSX.Element {
-  const charts = useMemo(() => {
-    const map = byKey(series);
-    return SPECS.map((spec) => {
-      const pressure = PRESSURE[spec.title];
-      const strip = pressure ? map.get(pressure.key) : undefined;
-      return {
-        spec,
-        built: build(spec, map),
-        pressure: pressure && {
-          label: pressure.label,
-          values: worstOf(strip?.values ?? [], PRESSURE_CELLS),
-          now: latest(strip),
-        },
-        figures: figuresOf(spec.title, map, hardware, cameras),
-      };
-    });
-  }, [series, hardware, cameras]);
+  // What is drawn depends on the series alone: a new answer with the same series keeps the
+  // charts' arrays (TimeChart memoises on them), whatever the verdicts or cameras say.
+  const map = useMemo(() => byKey(series), [series]);
+  const drawn = useMemo(
+    () =>
+      SPECS.map((spec) => {
+        const pressure = PRESSURE[spec.title];
+        const strip = pressure ? map.get(pressure.key) : undefined;
+        return {
+          spec,
+          built: build(spec, map),
+          pressure: pressure && {
+            label: pressure.label,
+            values: worstOf(strip?.values ?? [], PRESSURE_CELLS),
+            now: latest(strip),
+          },
+        };
+      }),
+    [map],
+  );
+  // The header figures read the series, the hardware and the cameras.
+  const figures = useMemo(
+    () => SPECS.map((spec) => figuresOf(spec.title, map, hardware, cameras)),
+    [map, hardware, cameras],
+  );
+  const charts = drawn.map((chart, i) => ({ ...chart, figures: figures[i] ?? [] }));
 
   return (
     <div className={styles.charts}>

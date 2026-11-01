@@ -52,11 +52,27 @@ for (const theme of ['light', 'dark'] as const) {
           );
         }
 
+        if (size.width === 1280) {
+          // Every cell on one line and whole: "Not measured yet" (Side gate, Back garden) included.
+          const clipped = await page
+            .getByRole('table', { name: 'Cameras' })
+            .evaluate((table) =>
+              [...table.querySelectorAll('th, td')]
+                .filter((cell) => cell.scrollWidth > cell.clientWidth)
+                .map((cell) => cell.textContent),
+            );
+          expect(clipped, 'cells cut off in the Cameras table').toEqual([]);
+          await expect(
+            page.getByRole('table', { name: 'Cameras' }).getByText('Not measured yet').first(),
+          ).toBeVisible();
+        }
+
         if (size.width < 600) {
           const yard = cameras.getByRole('button', { name: /Yard/ });
           await expect(yard).toHaveAttribute('aria-expanded', 'false');
           await yard.click();
           await expect(yard).toHaveAttribute('aria-expanded', 'true');
+          await expect(page.getByRole('list', { name: 'Recording path' })).toBeVisible();
         } else {
           await page.getByRole('button', { name: 'Show details for Yard' }).click();
           await expect(page.getByRole('list', { name: 'Recording path' })).toBeVisible();

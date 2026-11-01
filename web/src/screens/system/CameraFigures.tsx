@@ -86,27 +86,34 @@ function detectionCell(camera: Camera, value: number | null, format: (v: number)
   return orNotMeasured(value, format);
 }
 
+/**
+ * A figure column's width: "Not measured yet" on one line (106 px of text and the cell's 16 px
+ * of padding), which every figure cell reads while the media core or the AI host is away. The
+ * table is then wider than a laptop's card and scrolls in its own box.
+ */
+const NOT_MEASURED_COLUMN = 128;
+
 const COLUMN: Readonly<Record<string, TableColumn<Camera>>> = {
   name: { key: 'name', header: 'Camera', width: 160, render: (c) => c.name },
   in: {
     key: 'in',
     header: 'In',
     group: 'Recording',
-    width: 96,
+    width: NOT_MEASURED_COLUMN,
     render: (c) => orNotMeasured(c.inBitsPerSecond, bitsPerSecond),
   },
   received: {
     key: 'received',
     header: 'Received',
     group: 'Recording',
-    width: 88,
+    width: NOT_MEASURED_COLUMN,
     render: (c) => orNotMeasured(c.receivedFps, fps),
   },
   written: {
     key: 'written',
     header: 'Written',
     group: 'Recording',
-    width: 88,
+    width: NOT_MEASURED_COLUMN,
     render: (c) => orNotMeasured(c.writtenFps, fps),
   },
   lost: {
@@ -120,21 +127,21 @@ const COLUMN: Readonly<Record<string, TableColumn<Camera>>> = {
     key: 'decoded',
     header: 'Decoded',
     group: 'Detection',
-    width: 88,
+    width: NOT_MEASURED_COLUMN,
     render: (c) => detectionCell(c, c.decodedFps, fps),
   },
   analysed: {
     key: 'analysed',
     header: 'Analysed',
     group: 'Detection',
-    width: 88,
+    width: NOT_MEASURED_COLUMN,
     render: (c) => detectionCell(c, c.analysedFps, fps),
   },
   detect: {
     key: 'detect',
     header: 'Detect',
     group: 'Detection',
-    width: 72,
+    width: NOT_MEASURED_COLUMN,
     render: (c) => detectionCell(c, c.detectMs, ms),
   },
   skipped: {

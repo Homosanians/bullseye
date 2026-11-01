@@ -48,7 +48,15 @@ test('an unsupported codec reads no', async () => {
   expect(await browserDecodes('av1')).toBe('no');
 });
 
-test('a browser without mediaCapabilities reads no', async () => {
+test('a browser without mediaCapabilities has not said: null', async () => {
   expect('mediaCapabilities' in navigator).toBe(false);
-  expect(await browserDecodes('h264')).toBe('no');
+  expect(await browserDecodes('h264')).toBeNull();
+});
+
+test('a check that fails has not said: null', async () => {
+  Object.defineProperty(navigator, 'mediaCapabilities', {
+    value: { decodingInfo: () => Promise.reject(new Error('not allowed')) },
+    configurable: true,
+  });
+  expect(await browserDecodes('h265')).toBeNull();
 });

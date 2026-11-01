@@ -28,11 +28,31 @@ export function newestPoint(list: readonly MetricsSeries[]): number | null {
   return newest;
 }
 
+/**
+ * What to ask after: one step before the newest point held, so a key that lagged a slot behind the
+ * others gets that slot next time (a value asked again replaces the one held).
+ */
+export function sinceOf(list: readonly MetricsSeries[]): number | undefined {
+  const newest = newestPoint(list);
+  if (newest === null) return undefined;
+  const step = list.find((s) => s.values.length > 0 && endOf(s) === newest)?.stepMs ?? 0;
+  return newest - step;
+}
+
 /** One series with the newer points laid in by time: a slot between is null, a newer value wins. */
 function joinOne(old: MetricsSeries, newer: MetricsSeries): MetricsSeries {
   if (old.stepMs !== newer.stepMs || old.values.length === 0) return newer;
   if (newer.values.length === 0) return old;
   const step = old.stepMs;
+  // Points it already holds, with the same values: the same series, so nothing draws again.
+  const inside = Math.round((newer.startUnixMs - old.startUnixMs) / step);
+  if (
+    inside >= 0 &&
+    endOf(newer) <= endOf(old) &&
+    newer.values.every((value, i) => old.values[inside + i] === value)
+  ) {
+    return old;
+  }
   const start = Math.min(old.startUnixMs, newer.startUnixMs);
   const end = Math.max(endOf(old), endOf(newer));
   const values: (number | null)[] = Array.from(
@@ -68,7 +88,8 @@ function trim(series: MetricsSeries, newest: number, rangeMs: number): MetricsSe
 /**
  * The series after a `since` answer: each key's newer points joined to the ones it had by time,
  * a key the answer leaves out kept as it was, and every series trimmed to the range. When the
- * answer brings no point at all, the previous array itself comes back, so nothing draws again.
+ * answer changes no point (none, or only the ones held with the same values), the previous array
+ * itself comes back, so nothing draws again.
  */
 export function mergeSeries(
   previous: MetricsSeries[],
@@ -83,8 +104,11 @@ export function mergeSeries(
   }
   const all = [...byKey.values()];
   const newest = newestPoint(all);
-  if (newest === null) return all;
-  return all.map((series) => trim(series, newest, rangeMs));
+  const trimmed = newest === null ? all : all.map((series) => trim(series, newest, rangeMs));
+  // Every key as it was: the previous array itself.
+  const same =
+    trimmed.length === previous.length && trimmed.every((series, i) => series === previous[i]);
+  return same ? previous : trimmed;
 }
 
 /** Whether two answers say the same apart from their series and the clock. */
@@ -137,7 +161,7 @@ export function useSystemMetrics(range: MetricsRange): SystemMetricsState {
     async function ask() {
       if (busy || stopped()) return;
       busy = true;
-      const since = held ? (newestPoint(held.series) ?? undefined) : undefined;
+      const since = held ? sinceOf(held.series) : undefined;
       try {
         const answer = await api.getSystemMetrics(range, since);
         if (stopped()) return;
