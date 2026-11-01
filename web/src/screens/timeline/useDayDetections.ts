@@ -9,6 +9,9 @@ import { keepNewer } from './useEventMarks';
 /** How many events one page of the list asks for. */
 export const DETECTION_PAGE = 50;
 
+/** The most cameras one `GET events` names (`EventFilter.MaxCameras` on the server). */
+export const MAX_QUERY_CAMERAS = 64;
+
 export interface DayDetections {
   /** The day's detections loaded so far, the camera's and Bullseye's (the server's newest first, then the socket's). */
   events: BoxEventModel[];
@@ -92,7 +95,13 @@ export function useDayDetections(
       const mine = ++ticket.current;
       api
         .listEventsPage({
-          ...(one ? { camera: cameraKey } : { cameras: [...shown] }),
+          // More cameras than one query names (the server's limit) ask for every camera the user
+          // may see, in the same keyset pages; the set is kept here, as it is for the socket.
+          ...(one
+            ? { camera: cameraKey }
+            : shown.size <= MAX_QUERY_CAMERAS
+              ? { cameras: [...shown] }
+              : {}),
           from: new Date(fromMs).toISOString(),
           to: new Date(toMs).toISOString(),
           limit: DETECTION_PAGE,

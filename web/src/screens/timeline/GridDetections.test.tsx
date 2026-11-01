@@ -97,20 +97,31 @@ function view(events: BoxEventModel[], props: Partial<TimeScrollerProps> = {}) {
     }
     return box.fetch(input, init);
   };
-  render(
-    <ApiContext value={createApiClient({ fetch })}>
+  const api = createApiClient({ fetch });
+  const tree = (cameraIds: readonly string[], heldAt: number | null = null) => (
+    <ApiContext value={api}>
       <LiveSocketContext value={sockets.create}>
         <TimeScroller
           deviceId="all-cameras"
-          cameras={['gate', 'yard'].map((id) => ({ id, streams: ['main', 'sub'] as const }))}
+          cameras={cameraIds.map((id) => ({ id, streams: ['main', 'sub'] as const }))}
           gridDetections={{ nameOf: (id) => NAMES[id] ?? id, onOpen }}
           onPlayAt={vi.fn()}
           onLive={vi.fn()}
+          heldAt={heldAt}
           {...props}
         />
       </LiveSocketContext>
-    </ApiContext>,
+    </ApiContext>
   );
+  const { rerender } = render(tree(['gate', 'yard']));
+  /** The grid's cameras change (one added or taken away). */
+  const showCameras = (cameraIds: readonly string[]) => {
+    rerender(tree(cameraIds));
+  };
+  /** The grid is held at another moment (another day). */
+  const holdAt = (atMs: number) => {
+    rerender(tree(['gate', 'yard'], atMs));
+  };
   /** An event on every socket the page holds open (the list's among them). */
   const tell = (one: BoxEventModel) => {
     act(() => {
@@ -120,8 +131,72 @@ function view(events: BoxEventModel[], props: Partial<TimeScrollerProps> = {}) {
       }
     });
   };
-  return { asked, onOpen, tell };
+  return { asked, onOpen, tell, showCameras, holdAt };
 }
+
+const menuKinds = async () => {
+  await userEvent.click(await screen.findByRole('button', { name: 'Event marks' }));
+  const camera = within(screen.getByRole('dialog', { name: 'Event marks' })).getByRole('group', {
+    name: 'Camera',
+  });
+  const names = within(camera)
+    .getAllByRole('checkbox')
+    .map((box) => box.getAttribute('aria-label') ?? box.closest('label')?.textContent ?? '');
+  await userEvent.keyboard('{Escape}');
+  return names.join('|');
+};
+
+test("a camera added to the grid while Detections is open rereads the list, and the filter's list-only kinds start afresh", async () => {
+  const { asked, showCameras } = view([
+    event('e1', 'gate', 30, 'onvif_profile_m', 'cell_motion'),
+    event('e2', 'yard', 20),
+    event('e3', 'shed', 10),
+  ]);
+  await openDetections();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(2);
+  });
+  // The shed is added: the list reads the day again for the new set, with the shed's row.
+  showCameras(['gate', 'yard', 'shed']);
+  await waitFor(() => {
+    expect(rows()).toHaveLength(3);
+  });
+  expect(asked.at(-1)?.getAll('camera').sort()).toEqual(['gate', 'shed', 'yard']);
+  expect(asked.at(-1)?.get('before')).toBeNull();
+  // The gate is taken away: its row goes, and its list-only kind leaves the filter.
+  showCameras(['yard', 'shed']);
+  await waitFor(() => {
+    expect(rows()).toHaveLength(2);
+  });
+  await userEvent.click(screen.getByRole('tab', { name: 'Timeline' }));
+  expect(await menuKinds()).not.toContain('Cell motion');
+});
+
+test('the filter keeps a kind the list showed for that day and those cameras', async () => {
+  view([event('e1', 'gate', 30, 'onvif_profile_m', 'cell_motion'), event('e2', 'yard', 20)]);
+  await openDetections();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(2);
+  });
+  await userEvent.click(screen.getByRole('tab', { name: 'Timeline' }));
+  expect(await menuKinds()).toContain('Cell motion');
+});
+
+test('the filter forgets the kinds the list showed when another day is shown', async () => {
+  const { holdAt } = view([
+    event('e1', 'gate', 30, 'onvif_profile_m', 'cell_motion'),
+    event('e2', 'yard', 20),
+  ]);
+  await openDetections();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(2);
+  });
+  await userEvent.click(screen.getByRole('tab', { name: 'Timeline' }));
+  expect(await menuKinds()).toContain('Cell motion');
+  // The grid is held two days back: that day's list has not shown the kind.
+  holdAt(NOW - 2 * 24 * 60 * MINUTE);
+  expect(await menuKinds()).not.toContain('Cell motion');
+});
 
 const rows = () =>
   within(screen.getByRole('list', { name: 'Detections' })).getAllByTestId('detection-row');

@@ -7,7 +7,7 @@ import { createMockControlPlane } from '../../api/mock';
 import type { BoxEventModel } from '../../api/types';
 import { LiveSocketContext } from '../../video/context';
 import { fakeSockets } from '../../video/fakes';
-import { useDayDetections } from './useDayDetections';
+import { MAX_QUERY_CAMERAS, useDayDetections } from './useDayDetections';
 
 const DAY = Date.parse('2026-10-13T00:00:00Z');
 const HOUR = 3_600_000;
@@ -290,6 +290,66 @@ test("the grid's cameras are read in one paged ask, and the socket adds a shown 
   });
   expect(result.current.events.map((one) => one.id)).toEqual(['y1', 'g1', 'g2']);
   expect(asks).toHaveLength(1);
+});
+
+test('a grid of more cameras than one query names asks for all and keeps its own', async () => {
+  const { asks, wrapper } = setup();
+  const cameras = Array.from({ length: MAX_QUERY_CAMERAS + 1 }, (_, n) => `cam-${String(n)}`);
+  const { result } = renderHook(() => useDayDetections(cameras, true, DAY, DAY + 24 * HOUR), {
+    wrapper,
+  });
+  await waitFor(() => {
+    expect(asks).toHaveLength(1);
+  });
+  expect(asks[0]?.query.getAll('camera')).toEqual([]);
+  await act(async () => {
+    asks[0]?.answer([event('o1', 'other', DAY + 2 * HOUR), event('c1', 'cam-64', DAY + HOUR)]);
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(result.current.events.map((one) => one.id)).toEqual(['c1']);
+  });
+  expect(result.current.failed).toBe(false);
+});
+
+test('a camera added to or taken from the grid reads the day again from its first page', async () => {
+  const { asks, wrapper } = setup();
+  const { result, rerender } = renderHook(
+    ({ cameras }: { cameras: readonly string[] }) =>
+      useDayDetections(cameras, true, DAY, DAY + 24 * HOUR),
+    { wrapper, initialProps: { cameras: ['gate', 'yard'] } },
+  );
+  await waitFor(() => {
+    expect(asks).toHaveLength(1);
+  });
+  await act(async () => {
+    asks[0]?.answer([event('y1', 'yard', DAY + 2 * HOUR), event('g1', 'gate', DAY + HOUR)]);
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(result.current.done).toBe(true);
+  });
+  // A camera is added: the list starts over and asks for the new set.
+  rerender({ cameras: ['gate', 'yard', 'shed'] });
+  expect(result.current.events).toEqual([]);
+  await waitFor(() => {
+    expect(asks).toHaveLength(2);
+  });
+  expect(asks[1]?.query.getAll('camera').sort()).toEqual(['gate', 'shed', 'yard']);
+  expect(asks[1]?.query.get('before')).toBeNull();
+  await act(async () => {
+    asks[1]?.answer([event('s1', 'shed', DAY + 3 * HOUR), event('g1', 'gate', DAY + HOUR)]);
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(result.current.events.map((one) => one.id)).toEqual(['s1', 'g1']);
+  });
+  // One is taken away: again from the first page, without it.
+  rerender({ cameras: ['shed'] });
+  await waitFor(() => {
+    expect(asks).toHaveLength(3);
+  });
+  expect(asks[2]?.query.getAll('camera')).toEqual(['shed']);
 });
 
 test('a grid of no cameras asks for nothing and lists nothing', () => {

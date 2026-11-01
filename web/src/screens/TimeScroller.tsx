@@ -180,6 +180,8 @@ function worthAskingAgain(error: unknown): boolean {
 
 /** The grid's scroller asks for this many cameras' coverage at once. */
 export const COVERAGE_CONCURRENCY = 4;
+/** No kinds the list has shown yet: one empty list, so the filter's events stay put. */
+const NO_EVENTS: readonly BoxEventModel[] = [];
 /** The grid with no cameras' marks chosen: one empty list, so the marks' key stays put. */ const NO_CAMERAS: readonly string[] =
   [];
 /** An answer is reused this long: a camera added to the grid asks for itself only. */
@@ -1227,7 +1229,13 @@ export function TimeScroller({
   const dayEvents = useDayDetections(listedCameras, listing && shownDay !== null, dayFrom, dayTo);
   // The kinds the list has shown stay in the filter after the tab is left (one event of each), so
   // that a kind the marks do not draw (the grid marks Alerts only) can still be hidden from it.
-  const [listKinds, setListKinds] = useState<readonly BoxEventModel[]>([]);
+  // They are the day's and the cameras': another day or another set of cameras starts afresh.
+  const kindsKey = `${typeof listedCameras === 'string' ? listedCameras : [...listedCameras].sort().join(',')}|${String(dayFrom)}`;
+  const [heldKinds, setHeldKinds] = useState<{
+    key: string;
+    events: readonly BoxEventModel[];
+  }>({ key: kindsKey, events: [] });
+  const listKinds = heldKinds.key === kindsKey ? heldKinds.events : NO_EVENTS;
   const unseenKinds = useMemo(() => {
     const known = new Set(listKinds.map((one) => `${one.source}|${one.kind}`));
     return dayEvents.events.filter((one) => {
@@ -1237,7 +1245,9 @@ export function TimeScroller({
       return true;
     });
   }, [listKinds, dayEvents.events]);
-  if (unseenKinds.length > 0) setListKinds([...listKinds, ...unseenKinds]);
+  if (heldKinds.key !== kindsKey || unseenKinds.length > 0) {
+    setHeldKinds({ key: kindsKey, events: [...listKinds, ...unseenKinds] });
+  }
   const menuEvents = useMemo(() => [...cameraEvents, ...listKinds], [cameraEvents, listKinds]);
   /** Who the list's rows name: the one camera, or on the grid each event's own. */
   const listNaming: CameraNaming = gridTabs
