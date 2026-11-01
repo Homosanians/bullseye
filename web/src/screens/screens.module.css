@@ -2538,6 +2538,16 @@ a.cardStorage:hover {
   --live-scroller: calc(128px + 40px + 96px);
 }
 
+/*
+ * The grid's standing scroller with its Timeline and Detections tabs, always
+ * wide: as wide as one camera's panel with its pictures,
+ * whether its own pictures are open or not, so that the tabs and the rows of the list fit and the
+ * column keeps its width from one tab to the other.
+ */
+.livePage:has(.scroller[data-grid-tabs]:not([data-horizontal])) {
+  --live-scroller: calc(128px + 40px + 96px);
+}
+
 .scroller[data-horizontal] .scrollerScaleHost {
   grid-area: scale;
   flex: none;
@@ -4367,26 +4377,8 @@ a.cardStorage:hover {
   height: 100%;
 }
 
-/*
- * The grid's standing scroller with its pictures hidden: the column is as wide as − and + with the slider's least width between them
- * (`4 × --size-chip`, 96 px), and the span is read out, not written. The open pictures widen it
- * further (the `[data-strip]` rule above). The folded cards' edge follows the same width.
- */
-.liveGridPage:has(
-  > .gridScroller > .scroller:not([data-horizontal], [data-phone], [data-tabs], [data-strip])
-) {
-  --live-scroller: calc(6 * var(--size-chip) + 2 * var(--space-1) + 2 * var(--space-2));
-}
-
-.gridScroller
-  > .scroller:not([data-horizontal], [data-phone], [data-tabs], [data-strip])
-  .scrollerZoomLabel {
-  display: none;
-}
-
-.gridScroller
-  > .scroller:not([data-horizontal], [data-phone], [data-tabs], [data-strip])
-  .scrollerZoomSlider {
+/* The grid's standing zoom slider never shrinks to its thumb. */
+.gridScroller > .scroller:not([data-horizontal], [data-phone]) .scrollerZoomSlider {
   min-width: calc(4 * var(--size-chip));
 }
 

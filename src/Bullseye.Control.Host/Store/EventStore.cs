@@ -1,4 +1,5 @@
 
+using System.Globalization;
 using System.Text.Json;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Host.Analysis;
@@ -11,7 +12,11 @@ namespace Bullseye.Control.Host.Store;
 /// <param name="To">Events that started before this.</param>
 /// <param name="BeforeId">The id of the last event of the previous page: the page continues below it.</param>
 /// <param name="Limit">The most rows to return.</param>
-public sealed record EventQuery(DateTimeOffset? From, DateTimeOffset? To, string? Source, string? Kind, string? CameraId, string? BeforeId, int Limit);
+public sealed record EventQuery(DateTimeOffset? From, DateTimeOffset? To, string? Source, string? Kind, string? CameraId, string? BeforeId, int Limit)
+{
+    /// <summary>Events of any one of these cameras (a grid's): one paged query for the set. Not applied when null or empty.</summary>
+    public IReadOnlyList<string>? AnyCameraOf { get; init; }
+}
 
 /// <summary>
 /// The event log: <c>events</c> in <c>logs.sqlite</c>. Events are listed newest first by id, and ids sort by
@@ -229,6 +234,19 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         {
             where.Add("camera_id = $camera");
             command.Parameters.AddWithValue("$camera", query.CameraId);
+        }
+
+        if (query.AnyCameraOf is { Count: > 0 } cameras)
+        {
+            List<string> names = [];
+            for (int i = 0; i < cameras.Count; i++)
+            {
+                string name = "$camera" + i.ToString(CultureInfo.InvariantCulture);
+                names.Add(name);
+                command.Parameters.AddWithValue(name, cameras[i]);
+            }
+
+            where.Add("camera_id IN (" + string.Join(", ", names) + ")");
         }
 
         if (query.BeforeId is not null)

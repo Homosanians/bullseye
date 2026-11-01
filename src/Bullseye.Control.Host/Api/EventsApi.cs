@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Search;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Hosting;
@@ -139,7 +140,7 @@ public static class EventsApi
         e.EndUtc is not null && e.Data.TryGetValue(CameraEventData.Ended, out string? ended) && ended == CameraEventData.EndedByLimit ? ended : null,
         e.Source == EventSources.System && e.Kind == SystemEventKinds.BullseyeOffline ? e.Data.GetValueOrDefault(OutageData.Reason) : null);
 
-    private static IResult ListEvents(HttpContext context, EventStore store, string? from, string? to, string? source, string? kind, string? camera, string? before, string? limit)
+    private static IResult ListEvents(HttpContext context, EventStore store, string? from, string? to, string? source, string? kind, string[]? camera, string? before, string? limit)
     {
         List<FieldError> errors = [];
         DateTimeOffset? start = Time(from, "from", errors);
@@ -150,9 +151,16 @@ public static class EventsApi
             errors.Add(new FieldError("limit", $"Must be a whole number from 1 to {MaxLimit.ToString(CultureInfo.InvariantCulture)}."));
         }
 
-        if (camera is not null && !CameraIds.IsCanonical(camera))
+        // One camera, or several (a grid's) in one paged query, as many as a search takes.
+        string[] cameras = [.. (camera ?? []).Distinct(StringComparer.Ordinal)];
+        if (cameras.Any(c => !CameraIds.IsCanonical(c)))
         {
             errors.Add(new FieldError("camera", "Must be a camera id."));
+        }
+
+        if (cameras.Length > EventFilter.MaxCameras)
+        {
+            errors.Add(new FieldError("camera", $"At most {EventFilter.MaxCameras.ToString(CultureInfo.InvariantCulture)} cameras."));
         }
 
         if (errors.Count > 0)
@@ -174,7 +182,7 @@ public static class EventsApi
         for (int page = 0; page < MaxPages && kept.Count < count; page++)
         {
             more = false;
-            IReadOnlyList<BoxEvent> rows = store.List(new EventQuery(start, end, source, kind, camera, cursor, count));
+            IReadOnlyList<BoxEvent> rows = store.List(new EventQuery(start, end, source, kind, null, cursor, count) { AnyCameraOf = cameras });
             foreach (BoxEvent row in rows)
             {
                 if (MaySee(viewer, row))

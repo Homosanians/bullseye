@@ -1225,12 +1225,13 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       if (errors.length > 0) return invalid('The query cannot be used', errors);
       const source = query.get('source');
       const kind = query.get('kind');
-      const camera = query.get('camera');
+      // One camera, or several (a grid's) in one paged query.
+      const cameras = new Set(query.getAll('camera'));
       const rows = events.filter(
         (event) =>
           (source === null || event.source === source) &&
           (kind === null || event.kind === kind) &&
-          (camera === null || event.cameraId === camera),
+          (cameras.size === 0 || (event.cameraId !== null && cameras.has(event.cameraId))),
       );
       // Like the server: read pages of `limit` rows, keep what the user may see, and stop after five
       // pages; a short page that stopped before the log ended names where, in `next`.
