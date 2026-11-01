@@ -486,7 +486,7 @@ test('the shed figure says its unit and its window: frames in the last hour', as
   }));
   const table = await camerasTable();
   const headers = await within(table).findAllByRole('columnheader');
-  const column = headers.findIndex((header) => header.textContent?.startsWith('Shed, 1 h'));
+  const column = headers.findIndex((header) => header.textContent.startsWith('Shed, 1 h'));
   expect(column).toBeGreaterThan(-1);
   const shedOf = async (name: string) =>
     within(await rowOf(name)).getAllByRole('cell')[column] as HTMLElement;

@@ -35,8 +35,7 @@ test('the shed column says frames in the last hour, in full, at 1280', async ({ 
   // holds more than it shows.
   const clipped = (element: Element) =>
     [element, ...element.querySelectorAll('*')].some(
-      (one) =>
-        getComputedStyle(one).overflowX !== 'visible' && one.scrollWidth > one.clientWidth,
+      (one) => getComputedStyle(one).overflowX !== 'visible' && one.scrollWidth > one.clientWidth,
     );
   expect(await header.evaluate(clipped)).toBe(false);
   expect(await cell.evaluate(clipped)).toBe(false);
