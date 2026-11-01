@@ -57,8 +57,11 @@ public sealed record ReviewItemRow(string Id, string CameraId, DateTimeOffset St
 /// </summary>
 public sealed class ObjectStore(LogDatabase database, TimeProvider time)
 {
-    /// <summary>The severity of every review item of 1c: alerts come with the alert rule of 1d.</summary>
+    /// <summary>The severity of a review item that holds no alert: every item starts as one.</summary>
     public const string Detection = "detection";
+
+    /// <summary>The severity of a review item one of whose objects alerted (1d alert rule). An item never goes back from it.</summary>
+    public const string Alert = "alert";
 
     /// <summary>The end reason of an object whose event ended.</summary>
     public const string EndedByEvent = "event";
@@ -121,6 +124,22 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
             }
 
             return kept;
+        });
+    }
+
+    /// <summary>Makes the review item an alert; its <c>updated_ms</c> moves only when it was not one. False when there is no such item.</summary>
+    public bool MakeAlert(string itemId)
+    {
+        ArgumentNullException.ThrowIfNull(itemId);
+        return database.Write((connection, transaction) =>
+        {
+            if (ItemById(connection, transaction, itemId) is not { } item)
+            {
+                return false;
+            }
+
+            WriteItem(connection, transaction, item with { Severity = Alert });
+            return true;
         });
     }
 
@@ -523,12 +542,14 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
     {
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = """
+        // An alert item stays one, whatever a writer with an older read of it says.
+        command.CommandText = $"""
             INSERT INTO review_items (id, camera_id, start_ms, end_ms, severity, updated_ms)
             VALUES ($id, $camera, $start, $end, $severity, $updated)
-            ON CONFLICT (id) DO UPDATE SET start_ms = excluded.start_ms, end_ms = excluded.end_ms, severity = excluded.severity,
-                updated_ms = excluded.updated_ms
-            WHERE start_ms IS NOT excluded.start_ms OR end_ms IS NOT excluded.end_ms OR severity IS NOT excluded.severity;
+            ON CONFLICT (id) DO UPDATE SET start_ms = excluded.start_ms, end_ms = excluded.end_ms,
+                severity = CASE WHEN review_items.severity = '{Alert}' THEN '{Alert}' ELSE excluded.severity END, updated_ms = excluded.updated_ms
+            WHERE start_ms IS NOT excluded.start_ms OR end_ms IS NOT excluded.end_ms
+                OR (severity IS NOT excluded.severity AND review_items.severity IS NOT '{Alert}');
             """;
         command.Parameters.AddWithValue("$id", row.Id);
         command.Parameters.AddWithValue("$camera", row.CameraId);

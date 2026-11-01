@@ -1,5 +1,6 @@
 using System.Diagnostics.Metrics;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
@@ -15,7 +16,8 @@ namespace Bullseye.Control.Host.Notifications;
 /// finds the users who may be told, whose camera filter holds the camera and whose matrix has a channel on, and sends:
 /// <list type="bullet">
 /// <item><b>Only what counts:</b> a camera event alerts only when it counts for its camera (<c>events.counted</c>, the Alert column
-/// of the event types); the matrix then chooses the channels. The box's own events are not counted.</item>
+/// of the event types); the matrix then chooses the channels. The box's own events are not counted. On a camera with our detector on,
+/// the camera's objects and motion do not alert (<see cref="CameraEventGate"/>); our detector's alerts come from the alert rule.</item>
 /// <item><b>At most once</b> per (event, phase, user, channel): the right to send is taken in the delivery log first
 /// (<see cref="NotificationStore.TryBeginDelivery"/>), so a replay, a second dispatcher or a restart sends nothing again. A send
 /// that was cut off by a restart is not repeated.</item>
@@ -136,7 +138,7 @@ public sealed class NotificationDispatcher : BackgroundService
     public async Task HandleAsync(EventChange change, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(change);
-        if (NotificationRules.TriggerOf(change) is not { } trigger || !Counts(change.Event))
+        if (NotificationRules.TriggerOf(change) is not { } trigger || !MayAlert(change.Event))
         {
             return;
         }
@@ -216,8 +218,9 @@ public sealed class NotificationDispatcher : BackgroundService
                 || _accounts.FindUser(due.UserId) is not { } user
                 || !_channels.TryGetValue(due.Channel, out INotificationChannel? channel)
                 || _events.Find(due.EventId) is not { } e
-                || NotificationRules.TriggerOf(new EventChange(e, phase)) is not { } trigger
-                || !Counts(e)
+                // A retry repeats the change its delivery row was taken for: what that change brought is in the event now.
+                || NotificationRules.TriggerOf(new EventChange(e, phase) { NewFacts = [.. e.Data.Keys] }) is not { } trigger
+                || !MayAlert(e)
                 || !Wants(user, trigger, e.CameraId, out RuleSetting? rule)
                 || !IsOn(rule!, channel.Name)
                 || channel.UnavailableReason(user) is not null)
@@ -272,11 +275,13 @@ public sealed class NotificationDispatcher : BackgroundService
     }
 
     /// <summary>
-    /// Whether the event may alert at all: a camera event (a source <c>events.counted</c> can name) only when it counts for its
-    /// camera, the camera's own list or the global one it follows. The matrix then chooses the channels. The box's own events
-    /// (a camera offline, storage) are not counted and always may.
+    /// Whether the event may alert at all. A camera's own event first passes <see cref="CameraEventGate"/>: on a camera with our detector
+    /// on, its objects and motion are our detector's to alert on (Q6), and the rest keep the 1b rule. Then any event of a source
+    /// <c>events.counted</c> can name, our detector's alerts included, alerts only when it counts for its camera, the camera's own list or
+    /// the global one it follows. The matrix then chooses the channels. The box's own events (a camera offline, storage) are not counted
+    /// and always may. Asked for a first send and again before each retry.
     /// </summary>
-    private bool Counts(BoxEvent e)
+    private bool MayAlert(BoxEvent e)
     {
         if (!EventSourceNames.TryParse(e.Source, out _))
         {
@@ -284,6 +289,11 @@ public sealed class NotificationDispatcher : BackgroundService
         }
 
         EffectiveSettings settings = e.CameraId is { } camera ? _settings.Resolve(camera).Settings : _settings.ResolveGlobal().Settings;
+        if (CameraEventSources.IsKnown(e.Source) && !CameraEventGate.MayAlert(e.Source, e.Kind, settings.DetectionEnabled))
+        {
+            return false;
+        }
+
         return CameraEventReach.MayAlert(settings, e.Source, e.Kind);
     }
 
@@ -324,6 +334,12 @@ public sealed class NotificationDispatcher : BackgroundService
         string cameraName = e.CameraId is { } id ? _cameras.Find(id)?.Name ?? "A camera" : string.Empty;
         EffectiveSettings settings = _settings.ResolveGlobal().Settings;
         Notice notice = NoticeTexts.For(trigger, e, phase, cameraName, settings.TimeZone, settings.TimeClockFormat, folded: 0);
+        if (NotificationTriggers.IsDetectorAlert(trigger))
+        {
+            // D28: our detector's alert shows its object's best frame, never a still.
+            return NoticeTexts.WithBestFrame(notice, e);
+        }
+
         if (!NotificationTriggers.IsCameraEvent(trigger) || e.CameraId is not { } camera || _stills is null)
         {
             return notice;

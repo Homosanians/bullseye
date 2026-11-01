@@ -303,7 +303,16 @@ test('the notification defaults are those of D7 and D26, in their groups', async
     'onvif_profile_m.plate',
     'onvif_profile_m.line_cross',
     'onvif_profile_m.intrusion',
+    'server_analytics.person',
+    'server_analytics.vehicle',
+    'server_analytics.animal',
   ]);
+  // Bullseye's own detector alerts: a group of their own, push on, as the server's defaults.
+  expect(rules.find((rule) => rule.trigger === 'server_analytics.person')).toMatchObject({
+    group: 'server_analytics',
+    push: true,
+    email: false,
+  });
   expect(rules.find((rule) => rule.trigger === 'onvif_profile_t.motion')).toMatchObject({
     group: 'onvif_profile_t',
     push: false,

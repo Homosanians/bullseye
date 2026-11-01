@@ -87,7 +87,14 @@ public sealed record BoxEvent(
     IReadOnlyDictionary<string, string> Data);
 
 /// <summary>An event as it is after a start, an update or an end.</summary>
-public sealed record EventChange(BoxEvent Event, EventPhase Phase);
+public sealed record EventChange(BoxEvent Event, EventPhase Phase)
+{
+    /// <summary>
+    /// For an update, the names of the facts in <see cref="BoxEvent.Data"/> that this update added or changed; empty when it changed none
+    /// (a message, a severity, an end moved out). A listener that acts on a fact acts once, on the update that brought it.
+    /// </summary>
+    public IReadOnlyCollection<string> NewFacts { get; init; } = [];
+}
 
 /// <summary>Event ids: they sort by the time the event started.</summary>
 public static class EventIds

@@ -169,8 +169,8 @@ test('The_matrix_has_the_groups_of_Search_and_motion_is_off', async () => {
   const headings = screen
     .getAllByRole('heading', { level: 4 })
     .map((heading) => heading.textContent);
-  // The groups of Search, in its order: the camera's alarms, its analytics, and Server.
-  expect(headings).toEqual(['Camera alarms', 'Camera analytics', 'Server']);
+  // The groups of Search, in its order: the camera's alarms, its analytics, Bullseye's own detections, and Server.
+  expect(headings).toEqual(['Camera alarms', 'Camera analytics', 'Bullseye detections', 'Server']);
 
   // Plain motion is off, and is not an Alert by default, which its row says. Each source holds its own kinds.
   expect(motion).toHaveAttribute('aria-pressed', 'false');
@@ -212,6 +212,40 @@ test('Turning_a_row_on_saves_the_trigger_with_its_source_and_kind', async () => 
   // The same word under the other source is another row, and stays as it was.
   expect(body.rules.find((rule) => rule.trigger === 'onvif_profile_m.person')?.push).toBe(true);
   expect(body.rules.some((rule) => rule.trigger === 'motion')).toBe(false);
+});
+
+test('Bullseye detections are rows of their own, which a user can switch off and save', async () => {
+  const harness = setup();
+  await addDevice(harness.api);
+  const user = userEvent.setup();
+  show(<NotificationMatrixCard />, harness);
+
+  // Never folded into the camera's rows: our person and the camera's person are two rows in two sections.
+  const ours = await screen.findByRole('region', { name: 'Bullseye detections' });
+  const person = within(ours).getByRole('button', { name: 'Push for Person' });
+  expect(within(ours).getByRole('button', { name: 'Push for Vehicle' })).toBeVisible();
+  expect(within(ours).getByRole('button', { name: 'Push for Animal' })).toBeVisible();
+  const analytics = screen.getByRole('region', { name: 'Camera analytics' });
+  expect(within(analytics).getByRole('button', { name: 'Push for Person' })).not.toBe(person);
+  await waitFor(() => {
+    expect(person).toBeEnabled();
+  });
+  expect(person).toHaveAttribute('aria-pressed', 'true');
+
+  await user.click(person);
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  await waitFor(() => {
+    expect(harness.bodies.some((line) => line.startsWith('PUT notifications/rules'))).toBe(true);
+  });
+  const line = harness.bodies.find((one) => one.startsWith('PUT notifications/rules')) ?? '';
+  const body = JSON.parse(line.slice(line.indexOf('{'))) as {
+    rules: { trigger: string; push: boolean }[];
+  };
+  expect(body.rules.find((rule) => rule.trigger === 'server_analytics.person')?.push).toBe(false);
+  expect(body.rules.find((rule) => rule.trigger === 'onvif_profile_m.person')?.push).toBe(true);
+  const saved = await harness.api.getNotificationRules();
+  expect(saved.rules.find((rule) => rule.trigger === 'server_analytics.person')?.push).toBe(false);
 });
 
 const NOT_DETECTED = 'Not detected: turn on in Recording › Event types';

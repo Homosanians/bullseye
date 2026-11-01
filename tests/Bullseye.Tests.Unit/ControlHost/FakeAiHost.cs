@@ -165,7 +165,37 @@ internal sealed class FakeAiHost : IAiHost
         }
     }
 
-    public Task TriggerAsync(string cameraId, DateTimeOffset until, string source, string kind, CancellationToken cancellation) => Task.CompletedTask;
+    /// <summary>Every wake of a camera's detector asked for, in order.</summary>
+    public IReadOnlyList<(string CameraId, DateTimeOffset Until, string Source, string Kind)> Triggers
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _triggers];
+            }
+        }
+    }
+
+    /// <summary>While set, a wake is refused as by an AI host that is not dialled.</summary>
+    public bool TriggerUnavailable { get; set; }
+
+    private readonly List<(string, DateTimeOffset, string, string)> _triggers = [];
+
+    public Task TriggerAsync(string cameraId, DateTimeOffset until, string source, string kind, CancellationToken cancellation)
+    {
+        if (TriggerUnavailable)
+        {
+            return Task.FromException(new AiHostUnavailableException("The fake AI host is not dialled."));
+        }
+
+        lock (_gate)
+        {
+            _triggers.Add((cameraId, until, source, kind));
+        }
+
+        return Task.CompletedTask;
+    }
 
     /// <summary>Every PTZ state sent, in order (Task 12c).</summary>
     public IReadOnlyList<(string CameraId, bool AtHome, bool Moving)> PtzStates

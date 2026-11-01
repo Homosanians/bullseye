@@ -392,6 +392,15 @@ public static class ControlApp
             services.GetRequiredService<IAiHost>(),
             services.GetRequiredService<ControlDatabase>().SiteId(),
             services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>(),
+            AlertingOf(services.GetRequiredService<ZoneStore>(), services.GetRequiredService<SettingsStore>())));
+        // 1d: the camera's own motion and objects wake the detector of a camera that takes the camera's word; started with the logs' services.
+        builder.Services.AddSingleton(services => new CameraEventWake(
+            services.GetRequiredService<IEventBus>(),
+            services.GetRequiredService<IAiHost>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddHostedService(services => new BestFrameSweep(
             services.GetRequiredService<ObjectStore>(),
@@ -983,6 +992,10 @@ public static class ControlApp
             CryptographicOperations.ZeroMemory(key);
         }
     }
+
+    /// <summary>What the alert rule reads of a camera when one of its tracks could alert: its zones, its away-from-home option, and the box's zone.</summary>
+    private static Func<string, CameraAlerting?> AlertingOf(ZoneStore zones, SettingsStore settings) => camera =>
+        new CameraAlerting(zones.List(camera), settings.Resolve(camera).Settings.PtzAwayAlerts, settings.ResolveGlobal().Settings.TimeZone);
 
     /// <summary>The box for the mail password: the same key file as the cameras' box, a purpose of its own.</summary>
     private static SecretBox MailKey(ControlOptions options)
