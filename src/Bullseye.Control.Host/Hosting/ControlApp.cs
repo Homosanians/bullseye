@@ -832,6 +832,7 @@ public static class ControlApp
         FootageSearchApi.Map(api);
         ZonesApi.Map(api);
         IntelligenceApi.Map(api);
+        SystemMetricsApi.Map(api);
         StreamStatsApi.Map(api);
         EventsApi.Map(api);
         CameraEventsApi.Map(api);
