@@ -8,12 +8,18 @@ import {
   SettingSubheading,
 } from '../../components/SettingRow';
 import {
+  CAMERA_RECORD_SOURCES,
+  SERVER_MOTION,
   eventRecordDefault,
   eventRecordPath,
   isEventRecordPath,
   parseEventRecordPath,
 } from '../../api/eventRecordPaths';
-import { compareDetectionGroups, detectionGroupWords } from '../../events/eventWords';
+import {
+  compareDetectionGroups,
+  detectionGroupOf,
+  detectionGroupWords,
+} from '../../events/eventWords';
 import { useEventKinds } from '../../events/useKindClasses';
 import {
   counts,
@@ -42,10 +48,12 @@ import type { SettingsScope } from './useSettingsScope';
  *   Notifications picks the channels). Alert needs Detect: ticking Alert ticks Detect, and unticking
  *   Detect clears Alert.
  *
- * Global on Recording > Events, and the same table as a camera's override in its panel. The groups
- * of Bullseye's own detector (`server_motion`, `server_analytics`) are not drawn here: the detector
- * makes their events (its detections show on the timeline, both in Search and in Logs), but this
- * tree does not offer them yet. Their entries in `events.counted` are kept as they are, and the detector's alerts
+ * Global on Recording > Events, and the same table as a camera's override in its panel. Every
+ * detection is a switch, so Bullseye's own sources are groups of
+ * their own after the camera's: "Bullseye motion" (one row, motion) and "Bullseye detections" (a row
+ * per label the scope's detector looks for, as the server lists them). Bullseye's motion still
+ * wakes its detector when its Detect is off, and starts off where the detector is on. Alert on
+ * their rows is their place in `events.counted`, as for the camera's; the detector's alerts still
  * come from its zones.
  */
 
@@ -64,12 +72,20 @@ export const MOTION_HELP: Readonly<Record<Layer, string>> = {
     "False alarms from cobwebs, rain or leaves? Untick Detect for all cameras, or use Bullseye's own detection with zones once it is available.",
 };
 
+/** The note on Bullseye's motion: unticked, it still wakes the detector. */
+export const SERVER_MOTION_HELP =
+  "Bullseye's motion wakes its detector either way. Detect also makes each motion an event of its own; it starts off where the detector is on.";
+
 export const DETECT_TIP =
   'Make an event of this type: a timeline mark you can search for. Off makes nothing, and the video still records.';
 export const ALERT_TIP =
   'Keep the footage of this type for the event days and let it notify you; Notifications chooses how. It turns Detect on.';
 
 const onOff = (value: unknown) => (value === false ? 'off' : 'on');
+
+/** The default of a path in this scope: Bullseye's motion follows the scope's `detection.enabled`. */
+const defaultOf = (scope: SettingsScope, path: string) =>
+  eventRecordDefault(path, current(scope, 'detection.enabled') === true);
 
 /**
  * Detect of a row: the edit, the listed value, or the default of a kind no layer sets (on, except
@@ -78,14 +94,14 @@ const onOff = (value: unknown) => (value === false ? 'off' : 'on');
 function detectOf(scope: SettingsScope, path: string): boolean {
   if (scope.stored(path) === undefined) {
     const wire = scope.draft[path]?.wire;
-    return typeof wire === 'boolean' ? wire : eventRecordDefault(path);
+    return typeof wire === 'boolean' ? wire : defaultOf(scope, path);
   }
   return current(scope, path) !== false;
 }
 
 function setDetect(scope: SettingsScope, path: string, on: boolean) {
   // A kind the server does not list has its default everywhere: setting it back to that is no change.
-  if (scope.stored(path) === undefined && on === eventRecordDefault(path)) {
+  if (scope.stored(path) === undefined && on === defaultOf(scope, path)) {
     if (scope.draft[path] !== undefined) scope.discard([path]);
     return;
   }
@@ -111,7 +127,7 @@ function listedPairs(scope: SettingsScope) {
   });
 }
 
-/** One group of the tree: a camera source and its rows. */
+/** One group of the tree: a source and its rows. */
 interface SourceRows {
   source: string;
   label: string;
@@ -158,7 +174,7 @@ export function EventTypesTable({ scope, layer }: { scope: SettingsScope; layer:
 
   const groups: SourceRows[] = [...TABLE_SOURCES].sort(compareDetectionGroups).map((source) => ({
     source,
-    label: detectionGroupWords(source),
+    label: detectionGroupWords(detectionGroupOf(source)),
     rows: rowsOf(source, listed, list, classes),
   }));
   const all = groups.flatMap((group) => group.rows);
@@ -220,7 +236,16 @@ export function EventTypesTable({ scope, layer }: { scope: SettingsScope; layer:
     ariaLabel: `Detect all ${group.label}`,
     fold: 'open',
     children: group.rows.map((row) => {
-      const shown = caption(scope, layer, pathOf(row), row.label, onOff);
+      // Bullseye's rows share their words with the camera's (Motion, Person): their name says the group.
+      const ours = !CAMERA_RECORD_SOURCES.includes(row.source);
+      const name = ours ? `${row.label}, ${group.label}` : row.label;
+      const help =
+        row.kind !== 'motion'
+          ? null
+          : row.source === SERVER_MOTION
+            ? SERVER_MOTION_HELP
+            : MOTION_HELP[layer];
+      const shown = caption(scope, layer, pathOf(row), name, onOff);
       return {
         id: leafId(row),
         label: (
@@ -231,15 +256,15 @@ export function EventTypesTable({ scope, layer }: { scope: SettingsScope; layer:
             </span>
           </>
         ),
-        title: row.label,
-        ariaLabel: `Detect ${row.label}`,
+        title: name,
+        ariaLabel: `Detect ${name}`,
         data: { 'setting-path': pathOf(row), 'setting-row': pathOf(row), ...lit(pathOf(row)) },
         after:
-          row.kind === 'motion' || shown.reset ? (
+          help !== null || shown.reset ? (
             <>
-              {row.kind === 'motion' && (
-                <InfoTip about={row.label} placement="bottom" align="start">
-                  {MOTION_HELP[layer]}
+              {help !== null && (
+                <InfoTip about={name} placement="bottom" align="start">
+                  {help}
                 </InfoTip>
               )}
               {shown.reset && <SettingResetButton reset={shown.reset} />}

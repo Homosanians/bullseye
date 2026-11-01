@@ -5,7 +5,13 @@
  * (Task 27): each scope lists only the settings that may be set there; a refusal never repeats
  * a submitted value; the order of the checks is stale revision, unreadable layer, validation.
  */
-import { eventRecordDefault, parseEventRecordPath } from './eventRecordPaths';
+import {
+  SERVER_ANALYTICS,
+  SERVER_MOTION_PATH,
+  eventRecordDefault,
+  eventRecordPath,
+  parseEventRecordPath,
+} from './eventRecordPaths';
 import { mockClassOf } from './mockPhase1b';
 import { SETTING_DEFAULTS } from './settingDefaults';
 import type { FieldError, SettingData, Settings, UpdateSettingsRequest } from './types';
@@ -843,11 +849,12 @@ const known = (path: string) =>
 
 /** The description every path of the event-recording family shares (`SettingCatalog.EventRecord`). */
 export const EVENT_RECORD_DESCRIPTION =
-  "Record the camera's events of this type. Off makes no event, no timeline mark and no notification; video recording goes on.";
+  'Record events of this type. Off makes no event, no timeline mark and no notification; video recording goes on.';
 
 /**
- * A path the server takes as a setting of the family: a camera source and an alarm type. A camera's
- * status reports are always recorded, so the server never lists them and refuses to switch one off.
+ * A path the server takes as a setting of the family: a camera source and an alarm type, or one of
+ * Bullseye's own kinds. A camera's status reports are always recorded, so the server never lists
+ * them and refuses to switch one off.
  */
 function isSwitchablePath(path: string): boolean {
   const pair = parseEventRecordPath(path);
@@ -906,12 +913,21 @@ export function createMockSettings(
   };
 
   /** A value as it resolves for one camera (or for the global layer), and where it comes from. */
-  function resolve(path: string, globalLayer: Layer, cameraLayer?: Layer) {
+  function resolve(
+    path: string,
+    globalLayer: Layer,
+    cameraLayer?: Layer,
+  ): { value: SettingData | null; source: 'camera' | 'global' | 'default' } {
     if (cameraLayer?.has(path)) {
       return { value: cameraLayer.get(path) ?? null, source: 'camera' as const };
     }
     if (globalLayer.has(path)) {
       return { value: globalLayer.get(path) ?? null, source: 'global' as const };
+    }
+    // Bullseye's motion starts off where the detector is on (`EventRecordPaths.DefaultOf`).
+    if (path === SERVER_MOTION_PATH) {
+      const detecting = resolve('detection.enabled', globalLayer, cameraLayer).value === true;
+      return { value: eventRecordDefault(path, detecting), source: 'default' as const };
     }
     return {
       value: Object.hasOwn(defaults, path)
@@ -923,12 +939,22 @@ export function createMockSettings(
 
   function answer(level: Level, cameraId?: string): Settings {
     const scope = cameraId ? cameraScope(cameraId) : global;
-    // The event-recording family: each kind the camera (any camera, globally) has sent, and each kind a layer here switches.
+    // The event-recording family: each kind the camera (any camera, globally) has sent, each kind a layer here
+    // switches, and Bullseye's own kinds: its motion and each label the scope's detector looks for.
+    const labels = resolve(
+      'detection.labels',
+      global.layer,
+      cameraId ? scope.layer : undefined,
+    ).value;
     const recorded = [
       ...new Set([
         ...kindsOf(cameraId).map(({ source, kind }) => `events.record.${source}.${kind}`),
         ...global.layer.keys(),
         ...(cameraId ? scope.layer.keys() : []),
+        SERVER_MOTION_PATH,
+        ...(Array.isArray(labels) ? labels : []).flatMap((label) =>
+          typeof label === 'string' ? [eventRecordPath(SERVER_ANALYTICS, label)] : [],
+        ),
       ]),
     ]
       .filter(isSwitchablePath)
