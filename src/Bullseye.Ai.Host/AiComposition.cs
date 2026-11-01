@@ -96,13 +96,15 @@ public static class AiComposition
         builder.Services.AddSingleton<ResultQueue>();
         builder.Services.AddSingleton(services => new AiMetrics(services.GetRequiredService<ResultQueue>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new StartId(GlobalIds.New(services.GetRequiredService<TimeProvider>().GetUtcNow(), RandomNumberGenerator.Create())));
+        builder.Services.AddSingleton(services => GpuFigures.ForThisProcess(services.GetRequiredService<TimeProvider>()));
         AddAnalysis(builder.Services, options);
         builder.Services.AddSingleton(services => new AiHostService(
             options.DataDirectory,
             services.GetRequiredService<ResultQueue>(),
             services.GetRequiredService<StartId>().Value,
             services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host"),
-            services.GetRequiredService<AnalysisRuntime>()));
+            services.GetRequiredService<AnalysisRuntime>(),
+            services.GetRequiredService<GpuFigures>()));
         configure?.Invoke(builder);
 
         WebApplication app = builder.Build();
@@ -201,7 +203,8 @@ public static class AiComposition
                 services.GetRequiredService<DetectorMetrics>(),
                 services.GetRequiredService<TimeProvider>(),
                 services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host"),
-                services.GetRequiredService<AiMetrics>().Meter);
+                services.GetRequiredService<AiMetrics>().Meter,
+                services.GetRequiredService<GpuFigures>());
         });
     }
 

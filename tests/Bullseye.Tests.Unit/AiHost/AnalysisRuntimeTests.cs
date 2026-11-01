@@ -236,6 +236,74 @@ public class AnalysisRuntimeTests
     }
 
     [Fact]
+    public async Task A_camera_whose_decoding_takes_a_large_share_is_advised_in_its_status_to_lower_its_sub_stream()
+    {
+        var time = new ManualTimeProvider(RuntimeRig.Start);
+        RuntimeRig rig = null!;
+        rig = new RuntimeRig(time, decoders: camera => camera == "gate" ? new SlowDecoder(new RuntimeRig.SceneDecoder(camera, rig), time) : null);
+        await using (rig)
+        {
+            await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera("gate"), RuntimeRig.Camera("yard")));
+
+            // Both send 25 fps; gate takes 2 s of the box's time per frame, yard none that the clock sees.
+            rig.PumpUnits("gate", 0, 2, fps: 25);
+            rig.PumpUnits("yard", 0, 1, fps: 25);
+
+            AiStatusReply status = rig.Runtime.GetStatus();
+            Assert.True(status.Cameras.Single(c => c.CameraId == "gate").LowerSubFpsAdvised);
+            Assert.False(status.Cameras.Single(c => c.CameraId == "yard").LowerSubFpsAdvised);
+        }
+    }
+
+    [Fact]
+    public async Task With_no_registry_entry_known_a_wide_stream_is_decoded_at_the_capped_width()
+    {
+        await using var rig = new RuntimeRig(factory: new FakeDetectorFactory { DefaultModel = null });
+        rig.FormatWidth = 3840;
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, string.Empty, RuntimeRig.Camera("gate")));
+
+        rig.Pump("gate", 0, 1);
+
+        Assert.Equal([AnalysisRuntime.UnknownModelWidth], rig.OpenWidths("gate"));
+    }
+
+    [Fact]
+    public async Task After_a_switch_that_timed_out_the_decode_width_follows_the_model_the_worker_loaded()
+    {
+        var time = new ManualTimeProvider(RuntimeRig.Start);
+        await using var rig = new RuntimeRig(time);
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera("gate")));
+        rig.Runtime.Trigger(Trigger("gate", 2));
+        rig.Pump("gate", 0, 1);
+        Assert.Equal(["blob-a"], rig.Factory.Loads);
+
+        // blob-b's load outlasts the switch wait: the push says it failed, and the cameras keep blob-a's width.
+        using var slow = new ManualResetEventSlim(false);
+        rig.Factory.LoadGates["blob-b"] = slow;
+        Task<ApplyAnalysisReply> apply = rig.Runtime.ApplyAsync(RuntimeRig.Configuration(2, "blob-b", RuntimeRig.Camera("gate")));
+        for (int step = 0; step < 1000 && !apply.IsCompleted; step++)
+        {
+            time.Advance(TimeSpan.FromSeconds(5));
+            await Task.Delay(5);
+        }
+
+        Assert.Equal("blob-b", (await apply).RefusedModel);
+        Assert.Equal([FakeDetectorFactory.EntryA.InputWidth], rig.OpenWidths("gate"));
+
+        // The load finishes after all: the cameras decode at the width of the model the worker has, not of the last push.
+        slow.Set();
+        RuntimeRig.Until(() => rig.Runtime.GetStatus() is { Model: "blob-b", ModelLoaded: true }, "blob-b to load");
+
+        // The width follows on the thread pool once the load is done: a unit at a time until the decoder opens again (bounded).
+        for (int unit = 10; unit < 50 && rig.OpenWidths("gate").Count < 2; unit++)
+        {
+            rig.Pump("gate", unit / 10.0, (unit + 1) / 10.0);
+        }
+
+        Assert.Equal([FakeDetectorFactory.EntryA.InputWidth, FakeDetectorFactory.EntryB.InputWidth], rig.OpenWidths("gate"));
+    }
+
+    [Fact]
     public async Task A_camera_whose_decoder_failed_decodes_again_after_a_hw_decode_push()
     {
         int made = 0;
@@ -397,5 +465,25 @@ public class AnalysisRuntimeTests
         public void Dispose()
         {
         }
+    }
+
+    /// <summary>A decoder that moves the clock on by 2 s for each unit, as a camera far too costly to decode does.</summary>
+    private sealed class SlowDecoder(IDecoder inner, ManualTimeProvider time) : IDecoder
+    {
+        public string Path => inner.Path;
+
+        public long Failures => inner.Failures;
+
+        public void Open(StreamFormat format, int analysisWidth) => inner.Open(format, analysisWidth);
+
+        public DecodedFrame? Decode(in EncodedUnit unit)
+        {
+            time.Advance(TimeSpan.FromSeconds(2));
+            return inner.Decode(unit);
+        }
+
+        public void Flush() => inner.Flush();
+
+        public void Dispose() => inner.Dispose();
     }
 }
