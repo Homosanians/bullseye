@@ -67,6 +67,7 @@ On the one-camera live view, **Hold to talk** sends your voice to the camera's s
 - **The https address is required.** Browsers allow the microphone only on a secure page. Open the box at its `https://` address. On plain `http://` the button says why it cannot work.
 - **The 60 second limit:** a camera's own audio API may end one talk after a minute. Release and hold again to carry on.
 - **Each talk is audited.** The audit log keeps one entry for each talk, and one for each refusal. The voice itself is not recorded.
+- **Talk volume:** `audio.talk_volume` (**Talk volume**, under Recording) sets how loud your voice reaches the speaker, 1 to 100 percent of what the browser captured. The default is 50. The browser already evens out quiet and loud microphones, so this setting is about the camera's speaker: if the voice comes out as loud mumbling, lower it (or the camera's own speaker volume). The loudest peaks are softened at any setting. It is a global setting with a per-camera override, and applies from the next talk (a press within five seconds of the last one still belongs to it).
 
 ## When the sound does not play
 

@@ -17,6 +17,7 @@ public class SettingsCodecTests
         [SettingPaths.Streams] = "\"main\"",
         [SettingPaths.Audio] = "true",
         [SettingPaths.AutoAac] = "true",
+        [SettingPaths.TalkVolume] = "35.5",
         [SettingPaths.AudioRetentionDays] = "7",
         [SettingPaths.SegmentLength] = "30",
         [SettingPaths.PreRoll] = "5.5",

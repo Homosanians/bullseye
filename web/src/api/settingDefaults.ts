@@ -13,6 +13,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'recording.audio': false,
   'recording.audio_retention_days': null,
   'audio.auto_aac': false,
+  'audio.talk_volume': 50,
   'recording.segment_length': 60,
   'events.pre_roll': 5,
   'events.post_roll': 10,
