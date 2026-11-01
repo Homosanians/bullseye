@@ -1,0 +1,140 @@
+import { ChecklistSetting, ChoiceSetting, NumberSetting, OnOffSetting, type Layer } from './fields';
+import type { SettingsScope } from './useSettingsScope';
+
+/**
+ * The detection settings with a global value and a camera's override (D20): the Intelligence
+ * page's Detection card writes the global layer, a camera panel's Detection group the camera's.
+ * The model is the box's alone (`detection.model`, the Intelligence page's model choice).
+ */
+export const DETECTION_PATHS = [
+  'detection.enabled',
+  'detection.labels',
+  'detection.motion_source',
+  'detection.motion_sensitivity',
+  'detection.rate_fps',
+  'detection.min_score',
+  'detection.min_box_height',
+  'detection.ptz_away_alerts',
+] as const;
+
+export const MODEL_PATH = 'detection.model';
+
+export const DETECTOR_LABEL_CHOICES = [
+  { value: 'person', label: 'Person' },
+  { value: 'vehicle', label: 'Vehicle' },
+  { value: 'animal', label: 'Animal' },
+];
+
+export const MOTION_SOURCE_CHOICES = [
+  { value: 'server', label: 'Server' },
+  { value: 'camera', label: 'Camera' },
+  { value: 'both', label: 'Both' },
+];
+
+/** The words for a motion source in a table cell, a caption or an advice line. */
+export const MOTION_SOURCE_WORDS: Readonly<Record<string, string>> = {
+  server: 'Server',
+  camera: 'Camera',
+  both: 'Both',
+};
+
+/** What wakes the detector, and what each choice costs (the cost difference is the point). */
+export const MOTION_SOURCE_INFO =
+  "What wakes the detector. Server: the server looks for motion itself, so it decodes this camera's sub stream all the time, which costs processor time for every frame. Camera: the camera's own motion events wake it, and the server decodes only while the camera reports motion, which costs the least. Both: either one wakes it, at the cost of Server.";
+
+export const RATE_INFO =
+  'The most frames a second the detector looks at on a camera, 1 to 10. Each frame costs one inference: a lower cap lets the server analyse more cameras.';
+
+export const LABELS_INFO =
+  'What the detector reports. With none ticked it reports nothing, and only motion is recorded.';
+
+/** The labels of the rows, shared with the search index. */
+export const DETECTION_LABELS: Readonly<Record<(typeof DETECTION_PATHS)[number], string>> = {
+  'detection.enabled': 'Detection',
+  'detection.labels': 'Look for',
+  'detection.motion_source': 'Woken by',
+  'detection.motion_sensitivity': 'Motion sensitivity',
+  'detection.rate_fps': 'Frames a second, at most',
+  'detection.min_score': 'Least score',
+  'detection.min_box_height': 'Smallest object',
+  'detection.ptz_away_alerts': 'Alerts while a PTZ camera is away',
+};
+
+/**
+ * The rows of the detection settings, one implementation for both layers: the global Detection
+ * card and a camera's Detection group show the same rows with the same words.
+ */
+export function DetectionRows({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
+  const label = DETECTION_LABELS;
+  return (
+    <>
+      <OnOffSetting
+        scope={scope}
+        layer={layer}
+        path="detection.enabled"
+        label={label['detection.enabled']}
+      />
+      <ChecklistSetting
+        scope={scope}
+        layer={layer}
+        path="detection.labels"
+        label={label['detection.labels']}
+        info={LABELS_INFO}
+        choices={DETECTOR_LABEL_CHOICES}
+      />
+      <ChoiceSetting
+        scope={scope}
+        layer={layer}
+        path="detection.motion_source"
+        label={label['detection.motion_source']}
+        info={MOTION_SOURCE_INFO}
+        choices={MOTION_SOURCE_CHOICES}
+      />
+      <NumberSetting
+        scope={scope}
+        layer={layer}
+        path="detection.motion_sensitivity"
+        label={label['detection.motion_sensitivity']}
+        unit=""
+        min={1}
+        max={100}
+      />
+      <NumberSetting
+        scope={scope}
+        layer={layer}
+        path="detection.rate_fps"
+        label={label['detection.rate_fps']}
+        info={RATE_INFO}
+        unit="fps"
+        min={1}
+        max={10}
+      />
+      <NumberSetting
+        scope={scope}
+        layer={layer}
+        path="detection.min_score"
+        label={label['detection.min_score']}
+        unit=""
+        min={0.3}
+        max={0.85}
+        step={0.05}
+      />
+      <NumberSetting
+        scope={scope}
+        layer={layer}
+        path="detection.min_box_height"
+        label={label['detection.min_box_height']}
+        unit="%"
+        min={0}
+        max={30}
+        step="any"
+      />
+      <OnOffSetting
+        scope={scope}
+        layer={layer}
+        path="detection.ptz_away_alerts"
+        label={label['detection.ptz_away_alerts']}
+      />
+    </>
+  );
+}

@@ -552,3 +552,11 @@
   align-items: center;
   gap: var(--space-row);
 }
+
+/* Some of a few (`ChecklistSetting`): the checkboxes on the control's line, spaced as a choice's radios are. */
+.checklist {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}

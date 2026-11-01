@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { cx } from './cx';
 import { Icon } from './Icon';
+import { InfoTip } from './InfoTip';
 import styles from './Table.module.css';
 
 export type SortDirection = 'ascending' | 'descending';
@@ -27,6 +28,8 @@ export interface TableColumn<Row> {
   /** The header's full words for assistive technology, where the visible one is short ("Resolution"). */
   fullHeader?: string;
   hideHeader?: boolean;
+  /** An (i) tip after the header's words: what the column holds, or what its choice costs. */
+  info?: ReactNode;
   /** `dot`: the 24 px status column. `type`: the 60 px glyph column. */
   kind?: 'text' | 'dot' | 'type';
   /** Layout width in px. Column widths follow the view, so they are not tokens. */
@@ -261,6 +264,13 @@ export function Table<Row>({
                     </button>
                   ) : column.hideHeader ? (
                     <span className="sr-only">{column.header}</span>
+                  ) : column.info !== undefined ? (
+                    <span className={styles.headWithInfo}>
+                      <span className={styles.headText}>{column.header}</span>
+                      <InfoTip about={column.header} placement="bottom" align="start">
+                        {column.info}
+                      </InfoTip>
+                    </span>
                   ) : (
                     column.header
                   )}

@@ -65,6 +65,7 @@ import {
 import { SectionForm, type SettingPlace } from './SectionForm';
 import { moveModeChoices } from './ptzMoveModes';
 import { TIME_PATHS } from './TimeSection';
+import { DETECTION_LABELS, DETECTION_PATHS, MODEL_PATH } from './DetectionSettings';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -1645,6 +1646,7 @@ const CAMERAS_WHERE = { where: 'Cameras', href: `${areaHref('settings')}/cameras
 const TIME_WHERE = { where: 'Time', href: `${areaHref('settings')}/time` };
 const NETWORK_WHERE = { where: 'Network', href: `${areaHref('settings')}/network` };
 const SYSTEM_WHERE = { where: 'System', href: `${areaHref('settings')}/system` };
+const INTELLIGENCE_WHERE = { where: 'Intelligence', href: `${areaHref('settings')}/intelligence` };
 
 /** Where each global setting's row is: a refusal of one not in the page links to it. */
 export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
@@ -1714,6 +1716,10 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'network.public_url': { label: 'Public address', ...NETWORK_WHERE },
   'logs.event_days': { label: 'Keep events for', ...SYSTEM_WHERE },
   'logs.audit_days': { label: 'Keep the audit log for', ...SYSTEM_WHERE },
+  ...Object.fromEntries(
+    DETECTION_PATHS.map((path) => [path, { label: DETECTION_LABELS[path], ...INTELLIGENCE_WHERE }]),
+  ),
+  [MODEL_PATH]: { label: 'Model', ...INTELLIGENCE_WHERE },
 };
 
 /** The one setting of the Notifications page. */
@@ -1730,4 +1736,5 @@ export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
   time: TIME_PATHS,
   network: ['network.public_url'],
   system: SYSTEM_PATHS,
+  intelligence: [...DETECTION_PATHS, MODEL_PATH],
 };

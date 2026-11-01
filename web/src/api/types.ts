@@ -1267,6 +1267,7 @@ export const ALERT_KINDS = [
   'retention-short-history',
   'camera-clock-rate-corrected',
   'mail-failing',
+  'ai-model-refused',
 ] as const;
 
 export interface HealthAlert {
@@ -2449,6 +2450,8 @@ export interface IntelligenceStatus {
     feed: string | null;
     ptzAway: boolean;
     note: string | null; // e.g. "Detection needs an Analysis-tier box"
+    /** The AI host's advice: this camera's decoding costs a large share of the box; lower its sub stream to 5-10 fps. */
+    lowerSubFpsAdvised: boolean;
   }[];
 }
 

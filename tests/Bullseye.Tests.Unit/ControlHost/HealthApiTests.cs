@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Store;
 using Bullseye.Tests.Unit.Contracts;
@@ -557,6 +559,57 @@ public partial class HealthApiTests
 
     [GeneratedRegex(@"export const ALERT_KINDS = \[(?<list>[^\]]*)\]", RegexOptions.Singleline)]
     private static partial Regex WebKinds();
+
+    [Fact]
+    public async Task A_model_the_ai_host_refused_is_an_alert_that_names_the_model_and_the_cameras_it_affects()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        MediaLinkTests.AddCamera(host, "yard");
+        var ai = (FakeAiHost)host.Services.GetRequiredService<IAiHost>();
+        ai.Reply = _ => new Bullseye.Contracts.Ai.ApplyAnalysisReply { RefusedModel = "slow-model" };
+        var settings = host.Services.GetRequiredService<SettingsStore>();
+        settings.SaveGlobal(settings.Global() with { DetectionModel = "slow-model" });
+        settings.SaveCamera("gate", new SettingsLayer { DetectionEnabled = true });
+        await host.SyncAsync();
+        await host.Services.GetRequiredService<AnalysisConfigurationPusher>().SyncOnceAsync(CancellationToken.None);
+
+        JsonElement alert = Assert.Single(
+            (await HealthAsync(host)).GetProperty("alerts").EnumerateArray(),
+            alert => alert.GetProperty("kind").GetString() == AlertKinds.AiModelRefused);
+
+        Assert.Equal("warning", alert.GetProperty("severity").GetString());
+        Assert.Equal(JsonValueKind.Null, alert.GetProperty("cameraId").ValueKind);
+        string message = alert.GetProperty("message").GetString()!;
+        Assert.Contains("slow-model", message, StringComparison.Ordinal);
+        Assert.Contains("gate", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("yard", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_camera_the_ai_host_refused_is_an_alert_for_that_camera_and_none_is_raised_while_all_is_taken()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        MediaLinkTests.AddCamera(host, "yard");
+        var ai = (FakeAiHost)host.Services.GetRequiredService<IAiHost>();
+        var settings = host.Services.GetRequiredService<SettingsStore>();
+        settings.SaveGlobal(settings.Global() with { DetectionEnabled = true });
+        await host.SyncAsync();
+        var pusher = host.Services.GetRequiredService<AnalysisConfigurationPusher>();
+        await pusher.SyncOnceAsync(CancellationToken.None);
+        Assert.DoesNotContain(Alerts(await HealthAsync(host)), alert => alert.Kind == AlertKinds.AiModelRefused);
+
+        ai.Reply = _ => new Bullseye.Contracts.Ai.ApplyAnalysisReply { RefusedCameras = { "yard" } };
+        settings.SaveCamera("yard", new SettingsLayer { DetectionRateFps = 3 });
+        await pusher.SyncOnceAsync(CancellationToken.None);
+
+        JsonElement alert = Assert.Single(
+            (await HealthAsync(host)).GetProperty("alerts").EnumerateArray(),
+            alert => alert.GetProperty("kind").GetString() == AlertKinds.AiModelRefused);
+        Assert.Equal("yard", alert.GetProperty("cameraId").GetString());
+        Assert.Contains("yard", alert.GetProperty("message").GetString()!, StringComparison.Ordinal);
+    }
 
     [Fact]
     public void The_server_and_the_web_app_know_the_same_alert_kinds()

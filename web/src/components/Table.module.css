@@ -32,6 +32,19 @@
   font-weight: var(--font-weight-bold);
 }
 
+/* A header with an (i) after its words: the words give way (ellipsis) before the tip does. */
+.headWithInfo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+}
+
+.headText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* The rule belongs to the top of each body row and closes the last one. No header fill, no zebra. */
 .table td {
   border-top: var(--border-width) solid var(--color-border);

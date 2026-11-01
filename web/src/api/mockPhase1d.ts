@@ -73,8 +73,8 @@ const ALERT_SHARE = 0.2;
 const SEED = 20_261_025;
 const SERVER = 'server_analytics';
 const CAMERA = 'onvif_profile_m';
-const MODEL = 'mock-detector';
-const MODEL_VERSION = '1.0';
+const MODEL = 'yolo11n';
+const MODEL_VERSION = '1';
 /** What one stored wrong-detection mark weighs on disk, in the mock. */
 const WRONG_MARK_BYTES = 61_440;
 const NAME_MAX = 40;
@@ -372,7 +372,7 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
           version: MODEL_VERSION,
           family: 'yolo',
           licence: 'Apache-2.0',
-          trainingData: 'COCO',
+          trainingData: 'COCO 2017',
           refused: null,
         },
         {
@@ -400,6 +400,7 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
           shedFramesHour: 0,
           feed: 'sub',
           ptzAway: false,
+          lowerSubFpsAdvised: false,
           note: null,
         },
         {
@@ -413,6 +414,7 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
           shedFramesHour: 0,
           feed: 'sub',
           ptzAway: true,
+          lowerSubFpsAdvised: false,
           note: null,
         },
         {
@@ -426,6 +428,7 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
           shedFramesHour: 120,
           feed: 'sub',
           ptzAway: false,
+          lowerSubFpsAdvised: true,
           note: null,
         },
         {
@@ -439,6 +442,7 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
           shedFramesHour: null,
           feed: null,
           ptzAway: false,
+          lowerSubFpsAdvised: false,
           note: 'Detection is off for this camera.',
         },
       ],

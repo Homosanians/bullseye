@@ -12,6 +12,7 @@ import { CameraSettingsContext } from '../devices/CameraClockCard';
 import { FIT_CHOICES, FIT_INFO } from '../liveOptions';
 import { StreamTunePanel } from '../StreamTune';
 import { settingDefault } from '../../api/settingDefaults';
+import { DetectionRows, DETECTION_PATHS } from './DetectionSettings';
 import { EventTypeSettings, eventRecordPaths } from './EventKindSettings';
 import { PtzSettings } from './PtzSettings';
 import { ChoiceSetting, OnOffSetting } from './fields';
@@ -51,6 +52,7 @@ export const CAMERA_PANEL_PATHS = [
   'ptz.view_tilt_share',
   'liveview.fit',
   'clock.sync',
+  ...DETECTION_PATHS,
 ] as const;
 
 export type CameraPanelTab = 'overview' | 'settings' | 'streams';
@@ -70,6 +72,8 @@ export interface CameraPanelProps {
   onDirty: (count: number) => void;
   /** The Overview tab: the camera's facts, and on Devices its picture and actions. */
   overview: ReactNode;
+  /** The tab it opens on: Overview unless a link asks for another (the Intelligence page's advice opens Streams). */
+  initialTab?: CameraPanelTab;
 }
 
 /**
@@ -87,9 +91,10 @@ export function CameraPanel({
   onSaved,
   onDirty,
   overview,
+  initialTab = 'overview',
 }: CameraPanelProps) {
   const api = useApi();
-  const [tab, setTab] = useState<CameraPanelTab>('overview');
+  const [tab, setTab] = useState<CameraPanelTab>(initialTab);
   // The panel says a save itself (on a phone the page behind it is inert, so the page toast would
   // not be read out). The time makes each save's text new, so a second save is announced too.
   const [savedText, setSavedText] = useState<string | null>(null);
@@ -208,6 +213,9 @@ export function CameraPanel({
                 <SettingGroup title="Events">
                   <LongestEventSetting scope={scope} layer="camera" />
                   <EventTypeSettings scope={scope} layer="camera" />
+                </SettingGroup>
+                <SettingGroup title="Detection">
+                  <DetectionRows scope={scope} layer="camera" />
                 </SettingGroup>
                 <SettingGroup title="Live view">
                   <ChoiceSetting

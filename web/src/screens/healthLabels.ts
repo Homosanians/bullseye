@@ -43,6 +43,7 @@ export const HEALTH_LABELS: Readonly<Record<string, string>> = {
   'retention-short-history': 'Short recording history',
   'camera-clock-rate-corrected': 'Camera clock corrected',
   'mail-failing': 'Mail is not being sent',
+  'ai-model-refused': 'Detection model or camera refused',
 };
 
 export const GENERIC_HEALTH_LABEL = 'Needs attention';

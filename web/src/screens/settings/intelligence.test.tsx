@@ -1,0 +1,323 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useSyncExternalStore } from 'react';
+import { beforeEach, expect, test } from 'vitest';
+import { createApiClient, type Fetch } from '../../api/client';
+import { ApiContext } from '../../api/context';
+import { createMockControlPlane } from '../../api/mock';
+import type { IntelligenceStatus, Me } from '../../api/types';
+import { AsAdmin } from '../../test/asAdmin';
+import { Settings } from '../Settings';
+
+function subscribe(onChange: () => void) {
+  window.addEventListener('hashchange', onChange);
+  return () => {
+    window.removeEventListener('hashchange', onChange);
+  };
+}
+
+function Routed() {
+  const hash = useSyncExternalStore(subscribe, () => window.location.hash);
+  return <Settings path={hash.replace(/^#\/settings\/?/, '')} />;
+}
+
+const route = (input: string) => input.replace(/^api\/v1\//, '');
+
+/** The page on the mock, with the AI host's status changed by `change`; every write is kept. */
+function renderPage(change?: (status: IntelligenceStatus) => IntelligenceStatus, me?: Me) {
+  const box = createMockControlPlane(Date.now());
+  const writes: string[] = [];
+  const fetch: Fetch = async (input, init) => {
+    const method = init?.method ?? 'GET';
+    if (method !== 'GET') writes.push(`${method} ${route(input)} ${String(init?.body ?? '')}`);
+    const answer = await box.fetch(input, init);
+    if (!change || method !== 'GET' || route(input) !== 'intelligence' || !answer.ok) {
+      return answer;
+    }
+    const status = (await answer.json()) as IntelligenceStatus;
+    return new Response(JSON.stringify(change(status)), {
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+  render(
+    <ApiContext value={createApiClient({ fetch })}>
+      <AsAdmin {...(me ? { me } : {})}>
+        <Routed />
+      </AsAdmin>
+    </ApiContext>,
+  );
+  return { writes };
+}
+
+const page = () => screen.findByRole('region', { name: 'Detection status' });
+const camerasTable = () => screen.findByRole('table', { name: 'Cameras' });
+
+/** The table row of a camera, once its own settings have come. */
+async function rowOf(name: string) {
+  const table = await camerasTable();
+  const cell = await within(table).findByRole('cell', { name });
+  const row = cell.closest('tr');
+  if (!row) throw new Error(`no row for ${name}`);
+  await within(row).findByRole('switch', { name: `Detection on ${name}` });
+  return row;
+}
+
+const lastWrite = (writes: string[], target: string) =>
+  [...writes].reverse().find((write) => write.startsWith(target));
+
+beforeEach(() => {
+  window.location.hash = '#/settings/intelligence';
+});
+
+test('the page says when detection is not running and why', async () => {
+  renderPage((status) => ({
+    ...status,
+    running: false,
+    device: null,
+    model: null,
+    modelVersion: null,
+    modelLoaded: false,
+    cameras: status.cameras.map((camera) => ({ ...camera, enabled: false })),
+  }));
+  const status = await page();
+  expect(
+    await within(status).findByText('Not running: no camera has detection on'),
+  ).toBeInTheDocument();
+  expect(within(status).queryByText(/Detection runs on/)).not.toBeInTheDocument();
+});
+
+test('the page says where detection runs, the model and whether it is loaded', async () => {
+  renderPage((status) => ({ ...status, modelLoaded: false }));
+  const status = await page();
+  expect(await within(status).findByText('Intel GPU (OpenVINO)')).toBeInTheDocument();
+  expect(within(status).getByText(/yolo11n, version 1/)).toBeInTheDocument();
+  expect(within(status).getByText(/Apache-2\.0/)).toBeInTheDocument();
+  expect(within(status).getByText('Model unloaded (loads on the next motion)')).toBeInTheDocument();
+});
+
+test('a camera switch writes the camera override and reset returns to inherited', async () => {
+  const user = userEvent.setup();
+  const { writes } = renderPage();
+  const row = await rowOf('Gate');
+  const toggle = within(row).getByRole('switch', { name: 'Detection on Gate' });
+  // The mock's global value is off: Gate follows it until it is switched.
+  expect(toggle).not.toBeChecked();
+  expect(within(row).queryByRole('button', { name: /Use the global value/ })).toBeNull();
+  await user.click(toggle);
+  await waitFor(() => {
+    expect(lastWrite(writes, 'PATCH devices/gate/settings')).toContain('"detection.enabled":true');
+  });
+  const reset = await within(row).findByRole('button', {
+    name: 'Use the global value for Detection on Gate: off',
+  });
+  await user.click(reset);
+  await waitFor(() => {
+    expect(lastWrite(writes, 'PATCH devices/gate/settings')).toContain(
+      '"inherit":["detection.enabled"]',
+    );
+  });
+  await waitFor(() => {
+    expect(within(row).getByRole('switch', { name: 'Detection on Gate' })).not.toBeChecked();
+  });
+  expect(within(row).queryByRole('button', { name: /Use the global value/ })).toBeNull();
+});
+
+test('the rate cap writes the camera override', async () => {
+  const user = userEvent.setup();
+  const { writes } = renderPage();
+  const row = await rowOf('Yard');
+  const rate = within(row).getByRole('spinbutton', { name: 'Frames a second on Yard' });
+  await user.clear(rate);
+  await user.type(rate, '3');
+  await waitFor(() => {
+    expect(lastWrite(writes, 'PATCH devices/yard/settings')).toContain('"detection.rate_fps":3');
+  });
+});
+
+test('the camera table and the camera panel write the same override', async () => {
+  const user = userEvent.setup();
+  renderPage();
+  const row = await rowOf('Gate');
+  const source = within(row).getByRole('combobox', { name: 'Woken by on Gate' });
+  await user.click(source);
+  await user.click(await screen.findByRole('option', { name: 'Camera' }));
+  await within(row).findByRole('button', { name: /Use the global value for Woken by on Gate/ });
+
+  window.location.hash = '#/settings/cameras/gate';
+  const panel = await screen
+    .findByRole('dialog', { name: 'Gate' })
+    .catch(() => screen.findByRole('complementary', { name: 'Gate' }));
+  await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
+  const group = await within(panel).findByRole('region', { name: 'Detection' });
+  const woken = within(group).getByRole('radiogroup', { name: 'Woken by' });
+  expect(within(woken).getByRole('radio', { name: 'Camera' })).toBeChecked();
+});
+
+test('the model select writes detection model after one confirmation and shows each licence as recorded', async () => {
+  const user = userEvent.setup();
+  const { writes } = renderPage((status) => ({
+    ...status,
+    models: [
+      ...status.models,
+      {
+        name: 'dfine-n',
+        version: '2',
+        family: 'detr',
+        licence: 'Apache-2.0',
+        trainingData: 'Objects365 and COCO',
+        refused: null,
+      },
+    ],
+  }));
+  const models = await screen.findByRole('region', { name: 'Model' });
+  await within(models).findByRole('radio', { name: /dfine-n/ });
+  const tip = within(models)
+    .getAllByRole('tooltip', { hidden: true })
+    .find((candidate) => candidate.textContent.includes('licence'));
+  expect(tip).toHaveTextContent('yolo11n: licence Apache-2.0; trained on COCO 2017.');
+  expect(tip).toHaveTextContent('dfine-n: licence Apache-2.0; trained on Objects365 and COCO.');
+  // A refused entry is greyed, with its reason.
+  expect(within(models).getByRole('radio', { name: /mock-large/ })).toBeDisabled();
+  expect(
+    within(models).getByText(/The file does not match its pinned SHA-256/),
+  ).toBeInTheDocument();
+
+  await user.click(within(models).getByRole('radio', { name: /dfine-n/ }));
+  const dialog = await screen.findByRole('dialog', { name: 'Switch the model to dfine-n?' });
+  expect(dialog).toHaveTextContent(
+    'Live tracks end and the new model loads; objects already stored keep their model.',
+  );
+  expect(writes.some((write) => write.includes('detection.model'))).toBe(false);
+  await user.click(within(dialog).getByRole('button', { name: 'Switch the model' }));
+  await waitFor(() => {
+    expect(lastWrite(writes, 'PATCH settings')).toContain('"detection.model":"dfine-n"');
+  });
+  expect(screen.queryByRole('dialog', { name: /Switch the model/ })).toBeNull();
+});
+
+test('a camera shedding more than a tenth of its frames gets the camera motion suggestion', async () => {
+  const user = userEvent.setup();
+  const { writes } = renderPage((status) => ({
+    ...status,
+    cameras: status.cameras.map((camera) =>
+      camera.camera === 'gate'
+        ? { ...camera, motionSource: 'server', rateInForce: 5, shedFramesHour: 5 * 3600 * 0.2 }
+        : { ...camera, shedFramesHour: 0 },
+    ),
+  }));
+  const advice = await screen.findByRole('region', { name: 'Advice' });
+  const link = await within(advice).findByRole('button', {
+    name: "Use the camera's own motion events on Gate",
+  });
+  expect(within(advice).getAllByRole('button', { name: /own motion events/ })).toHaveLength(1);
+  // A suggestion, never done on its own.
+  expect(writes.some((write) => write.includes('detection.motion_source'))).toBe(false);
+  await user.click(link);
+  await waitFor(() => {
+    expect(lastWrite(writes, 'PATCH devices/gate/settings')).toContain(
+      '"detection.motion_source":"camera"',
+    );
+  });
+});
+
+test('a camera whose decode is costly gets the lower sub stream fps suggestion linking to stream tuning', async () => {
+  renderPage((status) => ({
+    ...status,
+    cameras: status.cameras.map((camera) => ({
+      ...camera,
+      lowerSubFpsAdvised: camera.camera === 'yard',
+    })),
+  }));
+  const advice = await screen.findByRole('region', { name: 'Advice' });
+  const links = await within(advice).findAllByRole('link', {
+    name: /Lower this camera's sub stream to 5–10 fps/,
+  });
+  expect(links).toHaveLength(1);
+  expect(links[0]).toHaveAttribute('href', '#/settings/cameras/yard/streams');
+  expect(within(advice).getByText(/Yard/)).toBeInTheDocument();
+});
+
+test('the stream tuning link opens the camera panel on its Streams tab', async () => {
+  window.location.hash = '#/settings/cameras/yard/streams';
+  renderPage();
+  const tab = await screen.findByRole('tab', { name: 'Streams' });
+  expect(tab).toHaveAttribute('aria-selected', 'true');
+});
+
+test('gpu figures show as not reported when unavailable', async () => {
+  renderPage((status) => ({
+    ...status,
+    gpuBusy: null,
+    gpuMemoryBytes: null,
+    capacityEstimate: 0,
+  }));
+  const load = await screen.findByRole('region', { name: 'Load' });
+  expect(await within(load).findAllByText('Not reported by this system')).toHaveLength(2);
+  expect(within(load).getByText('Not measured yet')).toBeInTheDocument();
+});
+
+test('gpu figures and the capacity are shown in plain words when measured', async () => {
+  renderPage((status) => ({ ...status, gpuBusy: 0.354, capacityEstimate: 6 }));
+  const load = await screen.findByRole('region', { name: 'Load' });
+  expect(
+    await within(load).findByText('This box can analyse about 6 cameras at 5 fps'),
+  ).toBeInTheDocument();
+  expect(within(load).getByText('35 %')).toBeInTheDocument();
+});
+
+test('clearing the wrong detection dataset asks first', async () => {
+  const user = userEvent.setup();
+  const { writes } = renderPage((status) => ({
+    ...status,
+    wrongDetections: { count: 3, bytes: 3_000_000 },
+  }));
+  const dataset = await screen.findByRole('region', { name: 'Wrong detections' });
+  expect(await within(dataset).findByText(/3 detections/)).toBeInTheDocument();
+  expect(within(dataset).getByText(/3\.00 MB/)).toBeInTheDocument();
+  await user.click(within(dataset).getByRole('button', { name: 'Clear the dataset' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Clear the dataset?' });
+  expect(dialog).toHaveTextContent(/3 detections/);
+  expect(writes.some((write) => write.startsWith('DELETE intelligence/wrong-detections'))).toBe(
+    false,
+  );
+  await user.click(within(dialog).getByRole('button', { name: 'Clear the dataset' }));
+  await waitFor(() => {
+    expect(writes.some((write) => write.startsWith('DELETE intelligence/wrong-detections'))).toBe(
+      true,
+    );
+  });
+});
+
+test('the global detection card writes the global layer', async () => {
+  const user = userEvent.setup();
+  const { writes } = renderPage();
+  const card = await screen.findByRole('region', { name: 'Detection' });
+  await user.click(within(card).getByRole('checkbox', { name: 'Animal' }));
+  await user.click(await screen.findByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(lastWrite(writes, 'PATCH settings')).toContain(
+      '"detection.labels":["person","vehicle"]',
+    );
+  });
+});
+
+test('a non admin does not see the menu entry', async () => {
+  renderPage(undefined, {
+    id: 'ben',
+    name: 'Ben',
+    email: null,
+    level: 'custom',
+    permissions: ['live'],
+    isAdmin: false,
+    mustChangePassword: false,
+  });
+  const menu = await screen.findByRole('navigation', { name: 'Settings' });
+  expect(within(menu).queryByRole('link', { name: 'Intelligence' })).not.toBeInTheDocument();
+  expect(within(menu).getByRole('link', { name: 'General' })).toBeInTheDocument();
+});
+
+test('an admin sees the menu entry', async () => {
+  renderPage();
+  const menu = await screen.findByRole('navigation', { name: 'Settings' });
+  expect(within(menu).getByRole('link', { name: 'Intelligence' })).toBeInTheDocument();
+});

@@ -377,6 +377,78 @@ export function OnOffSetting({
 }
 
 /**
+ * Some of a few, as a list of words on the wire (`detection.labels`): a checkbox per choice on the
+ * control's line, in the order of `choices`. Ticking none is a value of its own (an empty list).
+ */
+export function ChecklistSetting({
+  scope,
+  layer,
+  path,
+  label,
+  info,
+  badge,
+  choices,
+  children,
+}: FieldProps & { choices: readonly Choice[] }) {
+  const stored = scope.stored(path);
+  if (!stored) return null;
+  const value = current(scope, path);
+  const ticked = new Set(Array.isArray(value) ? value.map(String) : []);
+  const format = (shown: SettingData | null) =>
+    Array.isArray(shown)
+      ? shown.length === 0
+        ? 'none'
+        : choices
+            .filter((choice) => shown.map(String).includes(choice.value))
+            .map((choice) => choice.label)
+            .join(', ')
+      : describeValue(shown, stored.unit);
+  const set = (choice: string, on: boolean) => {
+    const next = choices
+      .map((one) => one.value)
+      .filter((one) => (one === choice ? on : ticked.has(one)));
+    scope.setDraft(path, { wire: next, complete: true });
+  };
+  return (
+    <>
+      <SettingRow
+        label={label}
+        labelFor="group"
+        info={info ?? stored.description}
+        badge={badge}
+        path={path}
+        error={scope.errors[path]}
+        {...caption(scope, layer, path, label, format)}
+      >
+        {(ids) => (
+          <div
+            role="group"
+            aria-labelledby={ids.labelId}
+            aria-invalid={ids.invalid ? true : undefined}
+            aria-describedby={ids.describedBy}
+            className={styles.checklist}
+          >
+            {choices.map((choice) => (
+              <Checkbox
+                key={choice.value}
+                label={choice.label}
+                checked={ticked.has(choice.value)}
+                disabled={choice.disabled}
+                invalid={ids.invalid}
+                onChange={(event) => {
+                  set(choice.value, event.target.checked);
+                }}
+              />
+            ))}
+          </div>
+        )}
+      </SettingRow>
+      {children}
+    </>
+  );
+}
+
+/**
  * A number revealed by a choice ("Its own number of days" → the days): a row of its own under
  * the choice, with the setting's refusal when the number is what was refused.
  */

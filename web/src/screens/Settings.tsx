@@ -14,6 +14,7 @@ import { areaHref, type ScreenProps } from './areas';
 import { CamerasSection, cameraHref } from './settings/CamerasSection';
 import { NotificationsSection } from './settings/NotificationsSection';
 import { TimeSection } from './settings/TimeSection';
+import { IntelligenceSection } from './settings/Intelligence';
 import { focusRow, SaveBar, ScopeLoading } from './settings/SectionForm';
 import {
   GeneralSection,
@@ -105,7 +106,7 @@ interface Leaving {
 export function Settings({ path = '' }: Partial<ScreenProps>) {
   const api = useApi();
   const { where, query: addressQuery } = splitPath(path);
-  const [sectionId = '', sub = ''] = where.split('/');
+  const [sectionId = '', sub = '', third = ''] = where.split('/');
   // The search is typed here and written to the address without a history entry per key; a new
   // address (a link, Back) brings its own.
   const [query, setQuery] = useState(addressQuery);
@@ -370,6 +371,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           <CamerasSection
             devices={devices}
             openId={sub === '' ? null : decodeURIComponent(sub)}
+            openTab={third === 'streams' || third === 'settings' ? third : undefined}
             names={names}
             global={global}
             onSaved={loadHealth}
@@ -386,6 +388,8 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
         return <NetworkSection scope={global} />;
       case 'system':
         return <SystemSection scope={global} names={names} health={health} />;
+      case 'intelligence':
+        return <IntelligenceSection scope={global} names={names} />;
       default:
         return <GeneralSection scope={global} />;
     }
