@@ -64,4 +64,12 @@ public class MemoryReaderTests
     {
         Assert.Equal(new MemoryReading(null, null, null, null, null), MemoryReader.Parse("x", "", "file", "-", "?", "MemTotal: lots\nSwapFree\n"));
     }
+
+    [Fact]
+    public void A_swap_limit_above_the_machine_swap_gives_the_machine_swap()
+    {
+        MemoryReading m = MemoryReader.Parse(null, null, null, "0\n", "99999999999\n", Meminfo);
+
+        Assert.Equal(2_048_000_000, m.SwapTotalBytes);
+    }
 }

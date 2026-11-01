@@ -19,6 +19,11 @@ public static class DiskReader
     /// </summary>
     public static string? DeviceFor(string path, string? mountinfo)
     {
+        if (!path.StartsWith('/'))
+        {
+            return null;
+        }
+
         string? best = null;
         int bestLength = -1;
         foreach (string line in (mountinfo ?? string.Empty).Split('\n'))
@@ -32,7 +37,7 @@ public static class DiskReader
 
             string mount = Unescape(parts[4]);
             bool covers = mount == "/" || path == mount || path.StartsWith(mount + "/", StringComparison.Ordinal);
-            if (covers && mount.Length > bestLength)
+            if (covers && mount.Length >= bestLength)
             {
                 best = parts[2];
                 bestLength = mount.Length;

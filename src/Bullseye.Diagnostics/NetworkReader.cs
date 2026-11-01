@@ -11,11 +11,11 @@ public readonly record struct NetworkRates(double InBitsPerSecond, double OutBit
 /// <summary>Network throughput, packets, errors and drops of the box from <c>/proc/net/dev</c>, and the link speed from <c>/sys</c>.</summary>
 public static class NetworkReader
 {
-    /// <summary>Reads the host's counters; null where there is no <c>/proc/net/dev</c>.</summary>
-    public static NetworkCounters? Read() => Parse(HostFiles.Read("/proc/net/dev"));
+    /// <summary>Reads the host's counters over its physical interfaces only (those with a <c>/sys/class/net/NAME/device</c>), so bridges and veth pairs do not count traffic twice; null where there is no <c>/proc/net/dev</c>.</summary>
+    public static NetworkCounters? Read() => Parse(HostFiles.Read("/proc/net/dev"), static name => Directory.Exists($"/sys/class/net/{name}/device"));
 
     /// <summary>Sums every interface but <c>lo</c>; null where there is no text, no such interface or only malformed lines.</summary>
-    public static NetworkCounters? Parse(string? procNetDev)
+    public static NetworkCounters? Parse(string? procNetDev, Func<string, bool>? include = null)
     {
         bool any = false;
         long receivedBytes = 0, receivedPackets = 0, sentBytes = 0, sentPackets = 0, errors = 0, drops = 0;
@@ -23,7 +23,7 @@ public static class NetworkReader
         {
             // iface: rx bytes packets errs drop fifo frame compressed multicast, tx bytes packets errs drop ...
             int colon = line.IndexOf(':', StringComparison.Ordinal);
-            if (colon <= 0 || line[..colon].Trim() is not { Length: > 0 } name || name == "lo")
+            if (colon <= 0 || line[..colon].Trim() is not { Length: > 0 } name || name == "lo" || include?.Invoke(name) == false)
             {
                 continue;
             }

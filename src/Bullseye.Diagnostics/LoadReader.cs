@@ -40,9 +40,9 @@ public static class LoadReader
     }
 
     /// <summary>The figures of the aggregate <c>cpu</c> line (user, nice, system, idle, iowait, ...); null when there is none or it is malformed.</summary>
-    public static long[]? ParseCpuLine(string? procStatFirstLine)
+    public static long[]? ParseCpuLine(string? procStat)
     {
-        foreach (string line in (procStatFirstLine ?? string.Empty).Split('\n'))
+        foreach (string line in (procStat ?? string.Empty).Split('\n'))
         {
             if (!line.StartsWith("cpu ", StringComparison.Ordinal))
             {

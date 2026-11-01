@@ -18,12 +18,7 @@ public static class MemoryReader
     {
         long? memTotal = MeminfoBytes(procMeminfo, "MemTotal");
         long? limit = ParseNumber(cgroupMax);
-        long? total = (limit, memTotal) switch
-        {
-            ({ } l, { } m) => Math.Min(l, m),
-            ({ } l, null) => l,
-            (null, var m) => m,
-        };
+        long? total = MinOf(limit, memTotal);
 
         long? used;
         long? cache;
@@ -38,7 +33,7 @@ public static class MemoryReader
             cache = MeminfoBytes(procMeminfo, "Cached");
         }
 
-        long? swapTotal = ParseNumber(cgroupSwapMax) ?? MeminfoBytes(procMeminfo, "SwapTotal");
+        long? swapTotal = MinOf(ParseNumber(cgroupSwapMax), MeminfoBytes(procMeminfo, "SwapTotal"));
         long? swapUsed = ParseNumber(cgroupSwapCurrent)
             ?? (MeminfoBytes(procMeminfo, "SwapTotal") is { } st && MeminfoBytes(procMeminfo, "SwapFree") is { } free ? Math.Max(st - free, 0) : null);
 
@@ -53,6 +48,13 @@ public static class MemoryReader
         HostFiles.Read($"{CgroupDirectory}/memory.swap.current"),
         HostFiles.Read($"{CgroupDirectory}/memory.swap.max"),
         HostFiles.Read("/proc/meminfo"));
+
+    private static long? MinOf(long? a, long? b) => (a, b) switch
+    {
+        ({ } x, { } y) => Math.Min(x, y),
+        ({ } x, null) => x,
+        (null, var y) => y,
+    };
 
     private static long? ParseNumber(string? text) =>
         text is not null && long.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out long value) ? value : null;

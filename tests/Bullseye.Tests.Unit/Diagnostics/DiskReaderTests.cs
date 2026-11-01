@@ -83,4 +83,18 @@ public class DiskReaderTests
         Assert.Null(DiskReader.Rate(before, before with { IoMilliseconds = 10 }, TimeSpan.FromSeconds(2)));
         Assert.Null(DiskReader.Rate(before, before, TimeSpan.Zero));
     }
+
+    [Fact]
+    public void The_later_of_two_mounts_on_one_path_is_the_visible_one()
+    {
+        const string stacked = "22 1 8:2 / /data rw - ext4 /dev/sda2 rw\n23 22 8:17 / /data rw - ext4 /dev/sdb1 rw\n";
+
+        Assert.Equal("8:17", DiskReader.DeviceFor("/data/x", stacked));
+    }
+
+    [Fact]
+    public void A_path_that_is_not_absolute_has_no_device()
+    {
+        Assert.Null(DiskReader.DeviceFor("recordings", Mountinfo));
+    }
 }

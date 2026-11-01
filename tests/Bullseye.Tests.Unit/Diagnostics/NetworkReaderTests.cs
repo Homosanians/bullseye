@@ -60,4 +60,16 @@ public class NetworkReaderTests
         Assert.Null(NetworkReader.Rate(before, before with { Drops = 0 }, TimeSpan.FromSeconds(2)));
         Assert.Null(NetworkReader.Rate(before, before, TimeSpan.Zero));
     }
+
+    [Fact]
+    public void Only_the_interfaces_it_is_told_to_count_are_summed()
+    {
+        const string text =
+            "    lo: 9000 90 0 0 0 0 0 0 9000 90 0 0 0 0 0 0\n"
+            + "  eth0: 1000 10 1 2 0 0 0 0 2000 20 3 4 0 0 0 0\n"
+            + "docker0: 5000 50 0 0 0 0 0 0 6000 60 0 0 0 0 0 0\n"
+            + "veth1a2b: 6000 60 0 0 0 0 0 0 5000 50 0 0 0 0 0 0\n";
+
+        Assert.Equal(new NetworkCounters(1000, 10, 2000, 20, 4, 6), NetworkReader.Parse(text, name => name == "eth0"));
+    }
 }
