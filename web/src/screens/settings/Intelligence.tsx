@@ -301,7 +301,7 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
     key: 'rate',
     header: 'Rate cap',
     info: RATE_INFO,
-    width: 144,
+    width: 156,
     render: (row) => (
       <SettingCell
         camera={row.status.camera}
@@ -341,7 +341,7 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
     key: 'source',
     header: 'Woken by',
     info: MOTION_SOURCE_INFO,
-    width: 128,
+    width: 120,
     render: (row) => (
       <SettingCell
         camera={row.status.camera}
@@ -373,21 +373,21 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
     key: 'decode',
     header: 'Decode',
     info: 'Milliseconds to decode one frame of the sub stream, and the frames a second decoded. Decoding costs in proportion to the frame rate.',
-    width: 128,
+    width: 124,
     render: (row) => <Figure text={decodeText(row.status)} />,
   },
   {
     key: 'inference',
     header: 'Inference',
     info: 'Milliseconds the detector takes on one frame.',
-    width: 100,
+    width: 108,
     render: (row) => <Figure text={ms(row.status.inferenceMs)} />,
   },
   {
     key: 'shed',
     header: 'Shed',
     info: 'Frames due for detection in the last hour that were dropped because the detector was still busy with an earlier one.',
-    width: 72,
+    width: 80,
     render: (row) => (
       <Figure
         text={row.status.shedFramesHour === null ? null : String(row.status.shedFramesHour)}

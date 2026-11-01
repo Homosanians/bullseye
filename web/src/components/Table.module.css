@@ -1,5 +1,8 @@
 /* Where the screen is narrower than the columns, the table scrolls sideways inside its own box. */
 .scroll {
+  /* The containing block of what a cell places absolutely (the words read out only), so it scrolls
+     with the table and never widens the page. */
+  position: relative;
   max-width: 100%;
   overflow-x: auto;
 }

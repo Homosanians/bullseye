@@ -6,6 +6,11 @@
   min-width: 0;
 }
 
+/* A card never grows to the camera table's width: the table scrolls inside its own box. */
+.page > * {
+  min-width: 0;
+}
+
 /* A setting in a cell of the camera table: the camera's mark, the control and its reset on one line. */
 .cell {
   --number-field-width: calc(3 * var(--size-control));
