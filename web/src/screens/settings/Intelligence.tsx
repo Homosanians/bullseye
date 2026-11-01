@@ -59,7 +59,7 @@ export const SHED_ADVICE_SHARE = 0.1;
 
 type CameraStatus = IntelligenceStatus['cameras'][number];
 
-/** The settings a camera's row on this page writes, at once (no save bar: a switch in a table). */
+/** The settings a camera's row on this page edits; the page's Save bar saves them. */
 type RowPath = 'detection.enabled' | 'detection.rate_fps' | 'detection.motion_source';
 
 const DEVICE_WORDS: Readonly<Record<NonNullable<IntelligenceStatus['device']>, string>> = {
@@ -100,10 +100,12 @@ const useCameraScope = (camera: string) => useContext(CameraScopes).get(camera);
 function CameraScope({
   camera,
   global,
+  onSaved,
   children,
 }: {
   camera: string;
   global: SettingsScope;
+  onSaved?: () => void;
   children: ReactNode;
 }) {
   const api = useApi();
@@ -117,6 +119,7 @@ function CameraScope({
       const value = global.stored(path);
       return value === undefined ? settingDefault(path) : value.value;
     },
+    onSaved,
   });
   const value = useMemo(() => new Map(parent).set(camera, scope), [parent, camera, scope]);
   return <CameraScopes value={value}>{children}</CameraScopes>;
@@ -126,17 +129,19 @@ function CameraScope({
 function CameraScopesProvider({
   cameras,
   global,
+  onSaved,
   children,
 }: {
   cameras: readonly string[];
   global: SettingsScope;
+  onSaved?: () => void;
   children: ReactNode;
 }) {
   const [first, ...rest] = cameras;
   if (first === undefined) return children;
   return (
-    <CameraScope key={first} camera={first} global={global}>
-      <CameraScopesProvider cameras={rest} global={global}>
+    <CameraScope key={first} camera={first} global={global} onSaved={onSaved}>
+      <CameraScopesProvider cameras={rest} global={global} onSaved={onSaved}>
         {children}
       </CameraScopesProvider>
     </CameraScope>
@@ -797,12 +802,6 @@ function useIntelligence() {
 }
 
 /**
- * Settings › Intelligence: what detection runs on and with which model, what it costs per camera,
- * how many cameras the box can analyse, the advice, and the dataset of wrong detections. The
- * Detection card and the model write the global layer (with the save bar); each camera's switch,
- * rate cap and motion source in the table write that camera's own layer at once.
- */
-/**
  * The page's one Save bar: the global layer (the model, the Detection card) and every camera's own
  * layer of the table, counted, saved and discarded together (a setting in a
  * table joins the screen's Save bar). It tells the page how many camera changes it holds, for the
@@ -812,13 +811,19 @@ function PageSaveBar({
   scope,
   names,
   onDirty,
+  hidden,
 }: {
   scope: SettingsScope;
   names: ReadonlyMap<string, string>;
   onDirty?: (count: number) => void;
+  /** While a settings search shows: the page stays, its edits kept, and the area's bar shows. */
+  hidden: boolean;
 }) {
-  const cameras = [...useContext(CameraScopes).values()];
-  const count = cameras.reduce((sum, camera) => sum + camera.changed().length, 0);
+  const cameras = [...useContext(CameraScopes).entries()].map(([id, camera]) => ({
+    scope: camera,
+    name: names.get(id) ?? id,
+  }));
+  const count = cameras.reduce((sum, camera) => sum + camera.scope.changed().length, 0);
   const report = useRef(onDirty);
   useEffect(() => {
     report.current = onDirty;
@@ -832,7 +837,7 @@ function PageSaveBar({
     },
     [],
   );
-  if (scope.settings === null) return null;
+  if (scope.settings === null || hidden) return null;
   return (
     <SaveBar
       scope={scope}
@@ -844,15 +849,27 @@ function PageSaveBar({
   );
 }
 
+/**
+ * Settings › Intelligence: what detection runs on and with which model, what it costs per camera,
+ * how many cameras the box can analyse, the advice, and the dataset of wrong detections. The model
+ * and the Detection card edit the global layer, the camera table each camera's own; one Save bar
+ * saves them all.
+ */
 export function IntelligenceSection({
   scope,
   names,
   onDirty,
+  onSaved,
+  searching = false,
 }: {
   scope: SettingsScope;
   names: ReadonlyMap<string, string>;
   /** How many changes the camera table holds: the settings area asks before they are lost. */
   onDirty?: (count: number) => void;
+  /** After a camera's layer is saved: the area's "Settings saved" toast. */
+  onSaved?: () => void;
+  /** A settings search shows over the page, which stays (hidden) with its edits. */
+  searching?: boolean;
 }) {
   const { status, failed, refresh } = useIntelligence();
   const phone = useMediaQuery(PHONE_QUERY);
@@ -886,7 +903,7 @@ export function IntelligenceSection({
           <SettingNote>{status === null ? 'Loading cameras…' : 'No cameras yet.'}</SettingNote>
         </SettingGroup>
       ) : null}
-      <CameraScopesProvider cameras={ids} global={scope}>
+      <CameraScopesProvider cameras={ids} global={scope} onSaved={onSaved}>
         {rows.length > 0 && (
           // On a phone each camera is a card of its own under the heading, not a card in a card.
           <SettingGroup title="Cameras" variant={phone ? 'plain' : 'card'}>
@@ -916,7 +933,7 @@ export function IntelligenceSection({
           </SettingGroup>
         )}
         <DatasetCard status={status} onCleared={refresh} />
-        <PageSaveBar scope={scope} names={names} onDirty={onDirty} />
+        <PageSaveBar scope={scope} names={names} onDirty={onDirty} hidden={searching} />
       </CameraScopesProvider>
     </div>
   );

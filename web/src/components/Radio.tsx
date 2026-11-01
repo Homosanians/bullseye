@@ -66,7 +66,7 @@ export function RadioGroup<Value extends string>({
         return option.after === undefined ? (
           radio
         ) : (
-          <span key={option.value} className={styles.withAfter}>
+          <span key={option.value} className={styles.optionWithInfo}>
             {radio}
             {option.after}
           </span>

@@ -69,8 +69,8 @@
   gap: var(--space-2) var(--space-4);
 }
 
-/* An option and its (i): one unit that never wraps apart. */
-.withAfter {
+/* A radio option and its (i) (`RadioGroup` option `after`): one unit that never wraps apart. */
+.optionWithInfo {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);

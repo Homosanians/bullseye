@@ -352,10 +352,15 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
         )}
         {/*
          * While searching the page goes, its rows being in the results, except an open camera's
-         * panel: hidden, not closed, so its unsaved edits stay. The wrapper keeps it in place.
+         * panel and the Intelligence page (its camera table's edits): hidden, not closed, so their
+         * unsaved edits stay. The wrapper keeps them in place.
          */}
         <div hidden={searching} className={styles.page}>
-          {(!searching || section?.id === 'cameras' || section?.id === 'users') && page()}
+          {(!searching ||
+            section?.id === 'cameras' ||
+            section?.id === 'users' ||
+            section?.id === 'intelligence') &&
+            page()}
         </div>
       </>
     );
@@ -395,7 +400,15 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
       case 'system':
         return <SystemSection scope={global} names={names} health={health} />;
       case 'intelligence':
-        return <IntelligenceSection scope={global} names={names} onDirty={setTableDirty} />;
+        return (
+          <IntelligenceSection
+            scope={global}
+            names={names}
+            onDirty={setTableDirty}
+            onSaved={onSaved}
+            searching={searching}
+          />
+        );
       default:
         return <GeneralSection scope={global} />;
     }

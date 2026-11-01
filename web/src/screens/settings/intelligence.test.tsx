@@ -5,7 +5,7 @@ import { beforeEach, expect, test } from 'vitest';
 import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
-import type { IntelligenceStatus, Me } from '../../api/types';
+import { PROBLEM_SETTINGS_CHANGED, type IntelligenceStatus, type Me } from '../../api/types';
 import { AsAdmin } from '../../test/asAdmin';
 import { Settings } from '../Settings';
 
@@ -24,13 +24,21 @@ function Routed() {
 const route = (input: string) => input.replace(/^api\/v1\//, '');
 
 /** The page on the mock, with the AI host's status changed by `change`; every write is kept. */
-function renderPage(change?: (status: IntelligenceStatus) => IntelligenceStatus, me?: Me) {
+function renderPage(
+  change?: (status: IntelligenceStatus) => IntelligenceStatus,
+  me?: Me,
+  /** An answer of its own for a write (`PATCH devices/gate/settings`), instead of the mock's. */
+  answerWrite?: (target: string) => Response | undefined,
+) {
   const box = createMockControlPlane(Date.now());
   const writes: string[] = [];
   const fetch: Fetch = async (input, init) => {
     const method = init?.method ?? 'GET';
-    if (method !== 'GET')
+    if (method !== 'GET') {
       writes.push(`${method} ${route(input)} ${typeof init?.body === 'string' ? init.body : ''}`);
+      const own = answerWrite?.(`${method} ${route(input)}`);
+      if (own) return own;
+    }
     const answer = await box.fetch(input, init);
     if (!change || method !== 'GET' || route(input) !== 'intelligence' || !answer.ok) {
       return answer;
@@ -213,6 +221,90 @@ test('leaving the page with unsaved table changes asks first', async () => {
   await user.click(within(menu).getByRole('link', { name: 'Time' }));
   const dialog = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
   expect(dialog).toHaveTextContent('The unsaved change on the Intelligence page is lost.');
+});
+
+const problemAnswer = (status: number, body: Record<string, unknown>) =>
+  new Response(JSON.stringify({ status, ...body }), {
+    status,
+    headers: { 'Content-Type': 'application/problem+json' },
+  });
+
+test('a camera whose save fails is named in the bar, and saving again recovers', async () => {
+  const user = userEvent.setup();
+  let fail = true;
+  const { writes } = renderPage(undefined, undefined, (target) =>
+    target === 'PATCH devices/gate/settings' && fail
+      ? problemAnswer(500, { title: 'The server could not save the settings' })
+      : undefined,
+  );
+  const gate = await rowOf('Gate');
+  await user.click(within(gate).getByRole('switch', { name: 'Detection on Gate' }));
+  await user.click(await saveBar());
+  const alert = await screen.findByText(/^Gate: /);
+  expect(alert).toHaveTextContent('Gate: The server could not save the settings');
+  expect(screen.getByText('1 unsaved change')).toBeInTheDocument();
+  fail = false;
+  await user.click(await saveBar());
+  await waitFor(() => {
+    expect(patches(writes, 'PATCH devices/gate/settings')).toHaveLength(2);
+    expect(screen.queryByText(/^Gate: /)).toBeNull();
+  });
+});
+
+test('a camera whose settings changed meanwhile offers to load them, beside a global save that succeeds', async () => {
+  const user = userEvent.setup();
+  let conflict = true;
+  const { writes } = renderPage(undefined, undefined, (target) =>
+    target === 'PATCH devices/yard/settings' && conflict
+      ? problemAnswer(409, {
+          type: PROBLEM_SETTINGS_CHANGED,
+          title: 'The settings were changed by someone else',
+        })
+      : undefined,
+  );
+  const yard = await rowOf('Yard');
+  await user.click(within(yard).getByRole('switch', { name: 'Detection on Yard' }));
+  const card = await screen.findByRole('region', { name: 'Detection' });
+  await user.click(within(card).getByRole('checkbox', { name: 'Animal' }));
+  await user.click(await saveBar());
+  await waitFor(() => {
+    expect(lastWrite(writes, 'PATCH settings')).toContain(
+      '"detection.labels":["person","vehicle"]',
+    );
+  });
+  expect(
+    await screen.findByText(/The settings of Yard were changed by someone else/),
+  ).toBeInTheDocument();
+  conflict = false;
+  await user.click(screen.getByRole('button', { name: 'Load the current settings of Yard' }));
+  await waitFor(() => {
+    expect(screen.queryByText(/The settings of Yard were changed/)).toBeNull();
+  });
+  expect(screen.queryByText(/unsaved change/)).toBeNull();
+});
+
+test('a settings search keeps the table changes, and the page shows them again after it', async () => {
+  const user = userEvent.setup();
+  renderPage();
+  const gate = await rowOf('Gate');
+  await user.click(within(gate).getByRole('switch', { name: 'Detection on Gate' }));
+  await screen.findByText('1 unsaved change');
+  const search = screen.getByRole('searchbox', { name: 'Search settings' });
+  await user.type(search, 'disk');
+  await user.keyboard('{Escape}');
+  await waitFor(() => {
+    expect(screen.getByRole('switch', { name: 'Detection on Gate' })).toBeChecked();
+  });
+  expect(screen.getByText('1 unsaved change')).toBeInTheDocument();
+});
+
+test('saving only camera changes says the settings were saved', async () => {
+  const user = userEvent.setup();
+  renderPage();
+  const gate = await rowOf('Gate');
+  await user.click(within(gate).getByRole('switch', { name: 'Detection on Gate' }));
+  await user.click(await saveBar());
+  expect(await screen.findByText('Settings saved')).toBeInTheDocument();
 });
 
 test('the camera table and the camera panel write the same override', async () => {
