@@ -28,7 +28,7 @@ namespace Bullseye.Control.Host.Analysis;
 /// a project decision), read per camera as the camera's own event loop reads its kinds (<see cref="CameraEventRecording"/>). A kind that is off
 /// makes nothing new: no motion event, and for a track no event, no object, no best frame and so no alert. What is already open ends as
 /// it would. The AI host is told nothing of it: our motion keeps waking the detector there, whatever its event.</item>
-/// <item>A change that enters zones, or one seen while a PTZ camera is away, asks the alert rule (<see cref="Alert"/>): the first fire makes
+/// <item>A change that enters zones, one seen while a PTZ camera is away, or a track's first, asks the alert rule (<see cref="Alert"/>): the first fire makes
 /// the review item an alert and writes <see cref="AlertData"/> into the event, which only then notifies.</item>
 /// <item>A newer start id of the AI host (start ids are global ids and sort by time; from a track's id or its status when the watch opens
 /// again) ends every open object of an older start at its last update, with its event, and our open motion events: the process that
@@ -390,8 +390,8 @@ public sealed class AnalysisResultsIngest : IDisposable
         ObjectRow? stored = _objects.UpsertDetector(row);
         if (stored is not null)
         {
-            // Before the end: the alert is an update of the open event.
-            Alert(stored, change);
+            // Before the end: the alert is an update of the open event. The track is seen for the first time, confirmed.
+            Alert(stored, change, firstSeen: true);
         }
 
         if (ended)
@@ -457,11 +457,12 @@ public sealed class AnalysisResultsIngest : IDisposable
     /// makes the review item an alert and writes the alert into the track's open event, as an update the dispatcher sends through the
     /// matrix. One push per track, not per zone: its event keeps the first alert, so a zone entered again or a replay
     /// sends nothing more, and a later alert zone of the same track is recorded on its object (<c>zones_entered</c>, shown with its review
-    /// item) and does not push again.
+    /// item) and does not push again. A camera with the detector on and no alert zone yet alerts for the whole frame too, when a track of a
+    /// label in <c>detection.labels</c> is first seen; its first alert zone ends that, read again at each track.
     /// </summary>
-    private void Alert(ObjectRow row, TrackChange change)
+    private void Alert(ObjectRow row, TrackChange change, bool firstSeen = false)
     {
-        if (_alerting is null || row.ReviewItemId is not { } item || (change.EnteredNow.Count == 0 && !change.PtzAway))
+        if (_alerting is null || row.ReviewItemId is not { } item || (change.EnteredNow.Count == 0 && !change.PtzAway && !firstSeen))
         {
             return;
         }
@@ -478,7 +479,7 @@ public sealed class AnalysisResultsIngest : IDisposable
             return;
         }
 
-        (string Id, string Name, DateTimeOffset At)? fired = null;
+        (string Id, string Name, DateTimeOffset At, bool NoAlertZone)? fired = null;
         foreach (string entered in change.EnteredNow)
         {
             DateTimeOffset at = change.Zones.LastOrDefault(visit => visit.ZoneId == entered) is { InUnixMs: > 0 } visit
@@ -486,14 +487,19 @@ public sealed class AnalysisResultsIngest : IDisposable
                 : _time.GetUtcNow();
             if (setup.Zones.FirstOrDefault(zone => zone.Id == entered) is { } zone && AlertRule.Fires(row.Label, zone, at, setup.BoxZone))
             {
-                fired = (zone.Id, zone.Name, at);
+                fired = (zone.Id, zone.Name, at, false);
                 break;
             }
         }
 
         if (fired is null && change.PtzAway && setup.PtzAwayAlerts && AlertRule.FiresForTheWholeFrame(row.Label, setup.Zones))
         {
-            fired = (AlertRule.WholeFrame, string.Empty, _time.GetUtcNow());
+            fired = (AlertRule.WholeFrame, string.Empty, _time.GetUtcNow(), false);
+        }
+
+        if (fired is null && firstSeen && AlertRule.FiresWithoutAlertZones(row.Label, setup.Zones, setup.DetectionEnabled, setup.DetectionLabels))
+        {
+            fired = (AlertRule.WholeFrame, string.Empty, _time.GetUtcNow(), true);
         }
 
         if (fired is not { } alert)
@@ -502,13 +508,19 @@ public sealed class AnalysisResultsIngest : IDisposable
         }
 
         _objects.MakeAlert(item);
-        _events.Mark(AnalysisSources.ServerAnalytics, row.Label, row.CameraId, change.TrackId, new Dictionary<string, string>(StringComparer.Ordinal)
+        var data = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [AlertData.Zone] = alert.Id,
             [AlertData.ZoneName] = alert.Name,
             [AlertData.At] = alert.At.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
             [AlertData.ObjectId] = row.Id,
-        });
+        };
+        if (alert.NoAlertZone)
+        {
+            data[AlertData.NoAlertZone] = "true";
+        }
+
+        _events.Mark(AnalysisSources.ServerAnalytics, row.Label, row.CameraId, change.TrackId, data);
         ControlLog.DetectorAlerted(_logger, row.CameraId, row.Label, alert.Id);
     }
 

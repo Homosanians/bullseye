@@ -1017,9 +1017,12 @@ public static class ControlApp
         }
     }
 
-    /// <summary>What the alert rule reads of a camera when one of its tracks could alert: its zones, its away-from-home option, and the box's zone.</summary>
+    /// <summary>What the alert rule reads of a camera when one of its tracks could alert: its zones, its away-from-home option, the box's zone, and its detector's switch and labels.</summary>
     private static Func<string, CameraAlerting?> AlertingOf(ZoneStore zones, SettingsStore settings) => camera =>
-        new CameraAlerting(zones.List(camera), settings.Resolve(camera).Settings.PtzAwayAlerts, settings.ResolveGlobal().Settings.TimeZone);
+    {
+        Domain.Settings.EffectiveSettings resolved = settings.Resolve(camera).Settings;
+        return new CameraAlerting(zones.List(camera), resolved.PtzAwayAlerts, settings.ResolveGlobal().Settings.TimeZone, resolved.DetectionEnabled, resolved.DetectionLabels);
+    };
 
     /// <summary>The box for the mail password: the same key file as the cameras' box, a purpose of its own.</summary>
     private static SecretBox MailKey(ControlOptions options)
