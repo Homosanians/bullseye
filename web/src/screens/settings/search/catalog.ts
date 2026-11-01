@@ -3,6 +3,7 @@ import { kindLabel } from '../../../events/eventWords';
 import { parseEventRecordPath } from '../../../api/eventRecordPaths';
 import { choiceText, describeValue } from '../fields';
 import { DIM_INFO, FIT_INFO, FOLLOW_INFO, LABELS_INFO } from '../../liveOptions';
+import { TALK_VOLUME_INFO } from '../talkText';
 import {
   AGE_LIMIT_INFO,
   AUDIO_RETENTION_INFO,
@@ -354,6 +355,22 @@ export const CATALOG: readonly CatalogEntry[] = [
     label: 'Switch audio to AAC automatically',
     help: "Changes the camera's own setting, which its other apps and recorders also get.",
     keywords: ['aac', 'audio codec', 'sound codec', 'g711', 'g.711', 'convert audio'],
+  },
+  {
+    key: 'audio.talk_volume',
+    card: 'recording.main',
+    label: 'Talk volume',
+    help: TALK_VOLUME_INFO,
+    keywords: [
+      'talk',
+      'two-way audio',
+      'speaker',
+      'volume',
+      'loud',
+      'distorted',
+      'push to talk',
+      'intercom',
+    ],
   },
   {
     key: 'events.pre_roll',

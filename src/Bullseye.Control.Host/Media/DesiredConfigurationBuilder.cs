@@ -99,6 +99,10 @@ public static class DesiredConfigurationBuilder
             if (talk is not null && talk.TryGetValue(stored.Camera.Id, out TalkFacts? facts))
             {
                 camera.Talk = TalkTarget(stored.Camera, login, facts, profiles);
+                if (camera.Talk is not null)
+                {
+                    camera.Talk.VolumePercent = own.TalkVolume;
+                }
             }
 
             desired.Cameras.Add(camera);

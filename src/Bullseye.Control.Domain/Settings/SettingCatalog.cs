@@ -21,6 +21,7 @@ public static class SettingPaths
     public const string Streams = "recording.streams";
     public const string Audio = "recording.audio";
     public const string AutoAac = "audio.auto_aac";
+    public const string TalkVolume = "audio.talk_volume";
     public const string AudioRetentionDays = "recording.audio_retention_days";
     public const string SegmentLength = "recording.segment_length";
     public const string PreRoll = "events.pre_roll";
@@ -136,6 +137,9 @@ public static class SettingCatalog
 
     public static SettingInfo AutoAac { get; } = new(
         SettingPaths.AutoAac, GlobalAndCamera, "on/off", "Switch a stream whose audio is on to AAC when the camera offers it, at adoption and at each refresh of its audio. It never turns audio on.");
+
+    public static SettingInfo TalkVolume { get; } = new(
+        SettingPaths.TalkVolume, GlobalAndCamera, "percent", "How loud your voice reaches the camera's speaker, 1 to 100 percent of what the browser captured. Lower it when the speaker distorts; the loudest peaks are softened either way.");
 
     public static SettingInfo AudioRetentionDays { get; } = new(
         SettingPaths.AudioRetentionDays, GlobalAndCamera, "days", "Removes the sound from older footage and keeps its picture: past this many days a segment's audio is overwritten in place. At most the video's retention; unset means the video's retention.");
@@ -354,6 +358,7 @@ public static class SettingCatalog
         Streams,
         Audio,
         AutoAac,
+        TalkVolume,
         AudioRetentionDays,
         SegmentLength,
         PreRoll,

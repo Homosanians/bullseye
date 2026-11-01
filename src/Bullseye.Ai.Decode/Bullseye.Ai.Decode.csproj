@@ -13,6 +13,10 @@
     <PackageReference Include="FFmpeg.AutoGen" />
   </ItemGroup>
   <ItemGroup>
+    <!-- One keyframe of each codec for the VA-API probe at start (HardwareCodecProbe). -->
+    <EmbeddedResource Include="Samples\*.bin" LogicalName="probe.%(Filename).bin" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="Bullseye.Tests.Unit" />
     <InternalsVisibleTo Include="Bullseye.Tests.Component" />
   </ItemGroup>

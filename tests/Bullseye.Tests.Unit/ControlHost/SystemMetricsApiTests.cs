@@ -123,6 +123,37 @@ public sealed class SystemMetricsApiTests
         Assert.Equal(1_000_000_000, hardware.GetProperty("linkBitsPerSecond").GetInt64());
         Assert.Equal<string?>(["h264", "h265", "av1"], hardware.GetProperty("codecs").EnumerateArray().Select(codec => codec.GetProperty("codec").GetString()));
         Assert.Equal<bool>([true, true, false], hardware.GetProperty("codecs").EnumerateArray().Select(codec => codec.GetProperty("records").GetBoolean()));
+
+        // The AI host listed no codec: what the box decodes is not measured.
+        Assert.All(hardware.GetProperty("codecs").EnumerateArray(), codec => Assert.Equal(JsonValueKind.Null, codec.GetProperty("boxDecodes").ValueKind));
+    }
+
+    [Fact]
+    public async Task The_decode_path_and_what_the_box_decodes_in_hardware_are_served()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        AddCamera(host, "gate", "Gate");
+        AddCamera(host, "yard", "Yard");
+        long now = host.Time.GetUtcNow().ToUnixTimeMilliseconds();
+        var ai = new AiWire.AiStatusReply { Device = "openvino-gpu" };
+        ai.Cameras.Add(new AiWire.CameraAnalysisStatus { CameraId = "gate", RateInForce = 5, DecodePath = "vaapi" });
+        ai.Cameras.Add(new AiWire.CameraAnalysisStatus { CameraId = "yard", RateInForce = 5 });
+        ai.HardwareDecode.Add(new AiWire.CodecSupport { Codec = "h264", Hardware = true });
+        ai.HardwareDecode.Add(new AiWire.CodecSupport { Codec = "h265", Hardware = true });
+        ai.HardwareDecode.Add(new AiWire.CodecSupport { Codec = "av1", Hardware = false });
+        host.Services.GetRequiredService<SystemFacts>().Set(new SystemFactsReading(Host, new Wire.StatusReply(), ai, null, null, now));
+        await host.SignInAsync();
+
+        JsonElement metrics = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/system/metrics?range=1h");
+
+        Dictionary<string, JsonElement> cameras = metrics.GetProperty("cameras").EnumerateArray().ToDictionary(camera => camera.GetProperty("id").GetString()!);
+        Assert.Equal("vaapi", cameras["gate"].GetProperty("decodePath").GetString());
+
+        // A decoder not open yet reports no path.
+        Assert.Equal(JsonValueKind.Null, cameras["yard"].GetProperty("decodePath").ValueKind);
+        Assert.Equal<string?>(
+            ["hardware", "hardware", "software"],
+            metrics.GetProperty("hardware").GetProperty("codecs").EnumerateArray().Select(codec => codec.GetProperty("boxDecodes").GetString()));
     }
 
     [Fact]

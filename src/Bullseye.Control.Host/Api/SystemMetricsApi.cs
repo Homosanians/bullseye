@@ -303,7 +303,7 @@ public static class SystemMetricsApi
             asked ? Math.Min(seen!.DecodedFps, seen.RateInForce) : null,
             inference,
             seen is { DecodeMsPerFrame: > 0 } ? seen.DecodeMsPerFrame : null,
-            DecodePath: null,
+            seen is { DecodePath.Length: > 0 } ? seen.DecodePath : null,
             skipped,
             detecting,
             [.. streams.Select((stream, index) => Stream(stream, deltas[index], reading.UnixMs))]);
@@ -425,7 +425,20 @@ public static class SystemMetricsApi
             GpuName: null,
             GpuBusy(ai),
             ai is { GpuMemoryBytes: > 0 } ? ai.GpuMemoryBytes : null,
-            Codecs);
+            CodecsOf(ai));
+    }
+
+    /// <summary>The codecs with what the AI host's probe found for each; a codec it did not list, or an AI host that lists none, is not measured.</summary>
+    private static IReadOnlyList<CodecModel> CodecsOf(AiWire.AiStatusReply? ai)
+    {
+        if (ai is not { HardwareDecode.Count: > 0 })
+        {
+            return Codecs;
+        }
+
+        return [.. Codecs.Select(codec => ai.HardwareDecode.FirstOrDefault(found => found.Codec == codec.Codec) is { } found
+            ? codec with { BoxDecodes = found.Hardware ? "hardware" : "software" }
+            : codec)];
     }
 
     /// <summary>The AI host reports −1 when it cannot read the GPU and 0 before it has: both are not measured yet.</summary>

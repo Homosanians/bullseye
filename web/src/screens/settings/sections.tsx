@@ -32,6 +32,7 @@ import { AutomaticRetentionRows } from './RetentionAutomatic';
 import { StorageOverview } from './StorageOverview';
 import { formatBytes as formatSize } from '../dashboardFacts';
 import { footageOlderThan } from './retentionPreview';
+import { TALK_VOLUME_INFO } from './talkText';
 import {
   AUDIO_RETENTION_INFO,
   AUDIT_LOG_DAYS_INFO,
@@ -128,6 +129,7 @@ export const RECORDING_PATHS = [
   'recording.audio',
   'recording.audio_retention_days',
   'audio.auto_aac',
+  'audio.talk_volume',
   'events.pre_roll',
   'events.post_roll',
   'recording.segment_length',
@@ -293,6 +295,17 @@ export function RecordingRows({
         path="audio.auto_aac"
         label="Switch audio to AAC automatically"
         info="Changes the camera's own setting, which its other apps and recorders also get."
+      />
+      <NumberSetting
+        scope={scope}
+        layer={layer}
+        path="audio.talk_volume"
+        label="Talk volume"
+        info={TALK_VOLUME_INFO}
+        unit="%"
+        min={1}
+        max={100}
+        step="any"
       />
       <DurationSetting
         scope={scope}
@@ -1676,6 +1689,7 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'recording.audio': { label: 'Audio', ...RECORDING_WHERE },
   'recording.audio_retention_days': { label: 'Audio retention', ...RECORDING_WHERE },
   'audio.auto_aac': { label: 'Switch audio to AAC automatically', ...RECORDING_WHERE },
+  'audio.talk_volume': { label: 'Talk volume', ...RECORDING_WHERE },
   'events.pre_roll': { label: 'Pre-roll', ...RECORDING_WHERE },
   'events.post_roll': { label: 'Post-roll', ...RECORDING_WHERE },
   'events.max_duration': { label: 'Longest event', ...RECORDING_WHERE },
