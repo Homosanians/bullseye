@@ -48,10 +48,12 @@ test('the scroller of Gate shows a person and a tamper mark, and the legend hide
   await dialog.getByRole('button', { name: 'Play from here' }).click();
   await expect(dialog).toHaveCount(0);
 
-  // The legend: one group, Camera, saying how its two sources are drawn; hide Person and its
+  // The legend's Camera group, saying how its two sources are drawn; hide Person and its
   // mark goes, the alarms stay.
   await page.getByRole('button', { name: 'Event marks' }).click();
-  const legend = page.getByRole('dialog', { name: 'Event marks' });
+  const legend = page
+    .getByRole('dialog', { name: 'Event marks' })
+    .getByRole('group', { name: 'Camera' });
   await expect(legend.getByText('Filled: analytics')).toBeVisible();
   await legend.getByRole('checkbox', { name: 'Person', exact: true }).uncheck();
   await expect(page.getByRole('button', { name: /^Person, Camera,/ })).toHaveCount(0);

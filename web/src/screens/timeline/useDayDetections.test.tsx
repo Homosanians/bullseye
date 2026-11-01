@@ -185,3 +185,77 @@ test('a failed page is asked for again by more, and then listed', async () => {
   });
   expect(result.current.done).toBe(true);
 });
+
+test("Bullseye's detections are listed beside the camera's, and its plain motion is not", async () => {
+  const { asks, wrapper } = setup();
+  const { result } = renderHook(() => useDayDetections('gate', true, DAY, DAY + 24 * HOUR), {
+    wrapper,
+  });
+  await waitFor(() => {
+    expect(asks).toHaveLength(1);
+  });
+  await act(async () => {
+    asks[0]?.answer([
+      { ...event('ours', 'gate', DAY + 3 * HOUR), source: 'server_analytics' },
+      { ...event('motion', 'gate', DAY + 2 * HOUR), source: 'server_motion', kind: 'motion' },
+      event('camera', 'gate', DAY + HOUR),
+    ]);
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(result.current.events.map((one) => `${one.id}/${one.source}`)).toEqual([
+      'ours/server_analytics',
+      'camera/onvif_profile_m',
+    ]);
+  });
+});
+
+test('A Bullseye detection from the socket is listed at once, and its update replaces it', async () => {
+  const { asks, sockets, wrapper } = setup();
+  const { result } = renderHook(() => useDayDetections('gate', true, DAY, DAY + 24 * HOUR), {
+    wrapper,
+  });
+  await waitFor(() => {
+    expect(asks).toHaveLength(1);
+  });
+  await act(async () => {
+    asks[0]?.answer([event('camera', 'gate', DAY + HOUR)]);
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(result.current.done).toBe(true);
+  });
+  const socket = sockets.opened.at(-1);
+  if (!socket) throw new Error('no socket');
+  const ours: BoxEventModel = {
+    ...event('ours', 'gate', DAY + 2 * HOUR),
+    source: 'server_analytics',
+    end: null,
+  };
+  act(() => {
+    socket.open();
+    socket.text({ type: 'event', event: ours });
+  });
+  expect(result.current.events.map((one) => one.id)).toEqual(['camera', 'ours']);
+  expect(result.current.events.find((one) => one.id === 'ours')?.end).toBeNull();
+  // The track ends: the same event again, with its end.
+  const end = new Date(DAY + 2 * HOUR + 40_000).toISOString();
+  act(() => {
+    socket.text({ type: 'event', event: { ...ours, end } });
+  });
+  expect(result.current.events).toHaveLength(2);
+  expect(result.current.events.find((one) => one.id === 'ours')?.end).toBe(end);
+  // Our plain motion on the socket is not listed.
+  act(() => {
+    socket.text({
+      type: 'event',
+      event: {
+        ...event('motion', 'gate', DAY + 3 * HOUR),
+        source: 'server_motion',
+        kind: 'motion',
+      },
+    });
+  });
+  expect(result.current.events.map((one) => one.id)).toEqual(['camera', 'ours']);
+  expect(asks).toHaveLength(1);
+});

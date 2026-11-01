@@ -210,6 +210,63 @@ test('A_camera_status_report_draws_no_mark_and_its_alarms_do', async () => {
   });
 });
 
+test('Bullseye_detections_draw_marks_of_their_own_and_its_motion_does_not', async () => {
+  const at = (minutes: number) => new Date(NOW - minutes * MINUTE).toISOString();
+  scroller({
+    answer: () =>
+      json({
+        items: [
+          event('camera', { start: at(5) }),
+          event('ours', { source: 'server_analytics', kind: 'person', start: at(10) }),
+          event('animal', { source: 'server_analytics', kind: 'animal', start: at(15) }),
+          // Our plain motion is an alarm to the server, but never a detection.
+          event('motion', { source: 'server_motion', kind: 'motion', start: at(20) }),
+        ],
+      }),
+  });
+  await waitFor(async () => {
+    expect(
+      (await marks()).map((mark) => `${mark.dataset.source ?? ''}.${mark.dataset.kind ?? ''}`),
+    ).toEqual(['onvif_profile_m.person', 'server_analytics.person', 'server_analytics.animal']);
+  });
+  const [camera, ours] = screen.getAllByTestId('event-mark');
+  // The same kind from two sources: one shape, told apart by the fill, and named by its source.
+  expect(camera).toHaveAttribute('data-fill', 'filled');
+  expect(ours).toHaveAttribute('data-fill', 'tinted');
+  expect(ours).toHaveAccessibleName(/^Person, Bullseye detections, /);
+});
+
+test('The_filter_menu_hides_Bullseye_detections_on_their_own', async () => {
+  const at = (minutes: number) => new Date(NOW - minutes * MINUTE).toISOString();
+  scroller({
+    answer: () =>
+      json({
+        items: [
+          event('camera', { start: at(5) }),
+          event('ours', { source: 'server_analytics', kind: 'person', start: at(10) }),
+        ],
+      }),
+  });
+  await waitFor(async () => {
+    expect(await marks()).toHaveLength(2);
+  });
+  const sources = () => screen.queryAllByTestId('event-mark').map((one) => one.dataset.source);
+  await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
+  const menu = screen.getByRole('dialog', { name: 'Event marks' });
+  const group = within(menu).getByRole('group', { name: 'Bullseye detections' });
+  expect(within(group).getByText('Tinted: Bullseye detections')).toBeInTheDocument();
+  await userEvent.click(within(group).getByRole('checkbox', { name: 'Show all' }));
+  expect(sources()).toEqual(['onvif_profile_m']);
+  // The camera's group is untouched by it.
+  const camera = within(menu).getByRole('group', { name: 'Camera' });
+  expect(within(camera).getByRole('checkbox', { name: 'Show all' })).toBeChecked();
+  await userEvent.click(within(group).getByRole('checkbox', { name: 'Show all' }));
+  expect(sources()).toEqual(['onvif_profile_m', 'server_analytics']);
+  // A kind of ours alone, and the camera's Person stays.
+  await userEvent.click(within(group).getByRole('checkbox', { name: 'Person' }));
+  expect(sources()).toEqual(['onvif_profile_m']);
+});
+
 test('An_open_event_says_happening_now', async () => {
   scroller();
   const tamper = (await marks()).find((one) => one.getAttribute('data-kind') === 'tamper');
@@ -271,8 +328,10 @@ test('The_filter_menu_hides_a_source_and_shows_it_again', async () => {
   expect(person()).toHaveLength(1);
 
   await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
-  const menu = screen.getByRole('dialog', { name: 'Event marks' });
-  // One group, Camera, with how each of its sources is drawn.
+  // The Camera group, with how each of its sources is drawn.
+  const menu = within(screen.getByRole('dialog', { name: 'Event marks' })).getByRole('group', {
+    name: 'Camera',
+  });
   expect(within(menu).getByText('Outlined: alarms')).toBeInTheDocument();
   expect(within(menu).getByText('Filled: analytics')).toBeInTheDocument();
   await userEvent.click(within(menu).getByRole('checkbox', { name: 'Person' }));

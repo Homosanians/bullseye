@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../../api/context';
 import type { BoxEventModel } from '../../api/types';
-import { isMarkSource } from '../../events/eventKinds';
+import { isDrawnSource } from '../../events/eventKinds';
 import { drawsMark, useEventKinds } from '../../events/useKindClasses';
 import { useEventStream } from '../logsData';
 
@@ -225,7 +225,7 @@ export function useEventMarks(
   // when it is an alarm without waiting for a reload.
   useEffect(() => {
     for (const event of held.events.values()) {
-      if (isMarkSource(event.source)) note(event.source, event.kind);
+      if (isDrawnSource(event.source)) note(event.source, event.kind);
     }
   }, [held, note]);
   if (!enabled || held.deviceId !== deviceId) {

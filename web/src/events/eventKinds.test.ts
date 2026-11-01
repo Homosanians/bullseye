@@ -1,10 +1,11 @@
 import { expect, test } from 'vitest';
-import { PROFILE_M_KINDS, PROFILE_T_KINDS } from '../api/types';
-import { kindLook } from './eventKinds';
+import { DETECTOR_LABELS, PROFILE_M_KINDS, PROFILE_T_KINDS } from '../api/types';
+import { isDrawnSource, kindLook } from './eventKinds';
 
 const ROWS = [
   ...PROFILE_T_KINDS.map((kind) => ['onvif_profile_t', kind] as const),
   ...PROFILE_M_KINDS.map((kind) => ['onvif_profile_m', kind] as const),
+  ...DETECTOR_LABELS.map((kind) => ['server_analytics', kind] as const),
 ];
 
 test('Every_kind_with_a_matrix_row_has_a_label_a_glyph_and_a_colour', () => {
@@ -22,16 +23,41 @@ test('Two_sources_never_share_a_glyph_and_colour_for_the_same_kind', () => {
   const seen = new Map<string, string>();
   for (const [source, kind] of ROWS) {
     const look = kindLook(source, kind);
-    const key = `${look.shape}/${look.filled ? 'filled' : 'outlined'}`;
+    const key = `${look.shape}/${look.fill}`;
     expect(seen.get(key), `${source}.${kind} repeats ${seen.get(key) ?? ''}`).toBeUndefined();
     seen.set(key, `${source}.${kind}`);
   }
   // A kind name both sources send is drawn with a different fill.
-  expect(kindLook('onvif_profile_t', 'person').filled).not.toBe(
-    kindLook('onvif_profile_m', 'person').filled,
+  expect(kindLook('onvif_profile_t', 'person').fill).not.toBe(
+    kindLook('onvif_profile_m', 'person').fill,
   );
-  expect(kindLook('onvif_profile_t', 'motion').filled).toBe(false);
-  expect(kindLook('onvif_profile_m', 'person').filled).toBe(true);
+  expect(kindLook('onvif_profile_t', 'motion').fill).toBe('outlined');
+  expect(kindLook('onvif_profile_m', 'person').fill).toBe('filled');
+});
+
+test('Bullseye_detections_have_a_look_of_their_own_told_apart_from_the_camera_by_the_fill', () => {
+  for (const kind of DETECTOR_LABELS) {
+    const look = kindLook('server_analytics', kind);
+    expect(look.known, kind).toBe(true);
+    expect(look.shape).not.toBe('dot');
+    expect(look.tone).not.toBe('neutral');
+    expect(look.fill).toBe('tinted');
+    expect(look.sourceLabel).toBe('Bullseye detections');
+  }
+  // The same kind keeps its shape: the fill says the source.
+  expect(kindLook('server_analytics', 'person').shape).toBe(
+    kindLook('onvif_profile_m', 'person').shape,
+  );
+  expect(kindLook('onvif_profile_m', 'person').fill).toBe('filled');
+  expect(kindLook('onvif_profile_t', 'motion').fill).toBe('outlined');
+});
+
+test('Only_detections_are_drawn_never_plain_motion_of_our_own_nor_the_system', () => {
+  expect(isDrawnSource('onvif_profile_t')).toBe(true);
+  expect(isDrawnSource('onvif_profile_m')).toBe(true);
+  expect(isDrawnSource('server_analytics')).toBe(true);
+  expect(isDrawnSource('server_motion')).toBe(false);
+  expect(isDrawnSource('system')).toBe(false);
 });
 
 test('An_unknown_kind_gets_the_neutral_mark_and_its_own_text', () => {
@@ -40,5 +66,5 @@ test('An_unknown_kind_gets_the_neutral_mark_and_its_own_text', () => {
   expect(look.shape).toBe('dot');
   expect(look.tone).toBe('neutral');
   expect(look.label).toBe('Cell motion');
-  expect(look.filled).toBe(false);
+  expect(look.fill).toBe('outlined');
 });

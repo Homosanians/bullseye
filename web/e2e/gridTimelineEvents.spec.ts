@@ -36,7 +36,7 @@ test('the grid timeline marks the cameras’ alerts, and a mark opens its camera
   await marks(page).first().click();
   const dialog = page.getByRole('dialog', { name: /camera events?$/ });
   await expect(dialog).toBeVisible();
-  const camera = (await dialog.locator('dd').nth(1).textContent()) ?? '';
+  const camera = (await dialog.locator('dt:text-is("Camera") + dd').first().textContent()) ?? '';
   expect(camera).not.toBe('');
   await dialog.getByRole('button', { name: 'Play from here' }).first().click();
   await expect(page).toHaveURL(/#\/live\/[\w-]+\?at=\d+$/);

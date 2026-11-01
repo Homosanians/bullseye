@@ -43,7 +43,7 @@ import {
   CAMERA_GROUP,
   CAMERA_STATUS_GROUP,
   SERVER_GROUP,
-  cameraPartDrawn,
+  sourceDrawn,
   compareGroups,
   compareKinds,
   groupOfKind,
@@ -53,7 +53,7 @@ import {
   kindLabelsInGroup,
 } from '../events/eventWords';
 import { useEventKinds } from '../events/useKindClasses';
-import { isMarkSource, kindLook } from '../events/eventKinds';
+import { isDrawnSource, kindLook } from '../events/eventKinds';
 import { navigate, replaceAddress } from '../navigation';
 import type { ScreenProps } from './areas';
 import { describeError } from './errors';
@@ -280,7 +280,7 @@ function actorName(entry: AuditEntryModel): string {
   return entry.actorKind === 'share' ? 'Share link' : 'Server';
 }
 
-/** The source of an event, in its own cell; a camera source has its fill (outlined or filled) beside it. */
+/** The source of an event, in its own cell; a drawn source has its fill (outlined, filled or tinted) beside it. */
 function SourceCell({
   event,
   group,
@@ -292,13 +292,14 @@ function SourceCell({
   column?: boolean;
 }) {
   const { source } = event;
-  // The camera's alarms carry how their marks are drawn (outlined alarms, filled analytics); its
-  // status reports draw no mark.
-  const drawn = group === CAMERA_GROUP && isMarkSource(source);
+  // The camera's alarms and Bullseye's detections carry how their marks are drawn (outlined
+  // alarms, filled analytics, tinted Bullseye detections); status reports and Bullseye's plain
+  // motion draw no mark.
+  const drawn = group !== CAMERA_STATUS_GROUP && isDrawnSource(source);
   return (
     <span
       className={cx(styles.logName, styles.logSourceName)}
-      title={drawn ? cameraPartDrawn(source) : undefined}
+      title={drawn ? sourceDrawn(source) : undefined}
     >
       {drawn ? (
         <SourceGlyph source={source} />
@@ -314,7 +315,7 @@ function SourceCell({
 function KindCell({ event, status }: { event: BoxEventModel; status: boolean }) {
   return (
     <span className={styles.logName}>
-      {isMarkSource(event.source) && !status ? (
+      {isDrawnSource(event.source) && !status ? (
         <EventGlyph look={kindLook(event.source, event.kind)} />
       ) : (
         <span className={styles.logGlyphRoom} aria-hidden="true" />

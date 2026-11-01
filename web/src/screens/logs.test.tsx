@@ -236,6 +236,29 @@ test('a new event over the stream appears at the top', async () => {
   expect(bodyRows(await eventsTable())).toHaveLength(count);
 });
 
+test("Bullseye's detections carry the timeline's tinted glyph, and its plain motion none", async () => {
+  const { sockets } = renderLogs();
+  await eventsTable();
+  await waitFor(() => {
+    expect(sockets).toHaveLength(1);
+  });
+  const socket = sockets[0] as FakeSocket;
+  act(() => socket.onopen?.());
+  const at = new Date().toISOString();
+  const camera = { cameraId: 'gate', severity: 'info' as const, start: at };
+  socket.say(event('motion', { ...camera, source: 'server_motion', kind: 'motion' }));
+  socket.say(event('ours', { ...camera, source: 'server_analytics', kind: 'person' }));
+  const [ours, motion] = bodyRows(await eventsTable()) as [HTMLElement, HTMLElement];
+  const glyphs = (row: HTMLElement) =>
+    [...row.querySelectorAll('svg[data-shape]')].map(
+      (svg) => `${svg.getAttribute('data-shape') ?? ''}/${svg.getAttribute('data-fill') ?? ''}`,
+    );
+  // The kind's glyph and the source's swatch, both tinted.
+  expect(glyphs(ours)).toEqual(['circle/tinted', 'circle/tinted']);
+  expect(ours).toHaveTextContent('Bullseye detections');
+  expect(glyphs(motion)).toEqual([]);
+});
+
 test('an event the longest-event limit ended says so, and one its camera ended does not', async () => {
   const { sockets } = renderLogs();
   await eventsTable();

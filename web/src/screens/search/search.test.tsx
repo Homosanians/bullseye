@@ -468,6 +468,43 @@ test('a result says its kind, and the results are detections only', async () => 
   }
 });
 
+test("Bullseye's detections carry the timeline's tinted glyph, and its plain motion none", async () => {
+  const at = (ms: number) => new Date(NOW - ms).toISOString();
+  renderSearch({
+    path: '?camera=gate',
+    answer: (_url, body) => {
+      const page = body as { items: EventHit[] };
+      const template = page.items[0];
+      if (!template) return body;
+      const hit = (id: string, source: string, kind: string, ago: number): EventHit => ({
+        ...template,
+        event: { ...template.event, id, source, kind, cameraId: 'gate', start: at(ago) },
+      });
+      return {
+        ...page,
+        items: [
+          hit('ours', 'server_analytics', 'person', 1000),
+          hit('motion', 'server_motion', 'motion', 2000),
+          hit('camera', 'onvif_profile_m', 'person', 3000),
+        ],
+        total: { count: 3, more: false },
+      };
+    },
+  });
+  await loaded();
+  const glyph = (id: string) =>
+    results()
+      .find((item) => item.dataset.eventId === id)
+      ?.querySelector('svg[data-shape]');
+  expect(glyph('ours')).toHaveAttribute('data-fill', 'tinted');
+  expect(glyph('ours')).toHaveAttribute('data-shape', 'circle');
+  expect(glyph('camera')).toHaveAttribute('data-fill', 'filled');
+  expect(glyph('motion')).toBeNull();
+  expect(results().find((item) => item.dataset.eventId === 'ours')).toHaveTextContent(
+    'Bullseye detections',
+  );
+});
+
 test('an expired result is marked in the list and has no menu or picture', async () => {
   renderSearch({
     answer: (_url, body) => {
