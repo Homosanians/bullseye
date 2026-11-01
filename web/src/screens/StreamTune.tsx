@@ -622,7 +622,27 @@ export function StreamTuneCard({ tuner, measured, buttons }: CardProps) {
       : undefined);
 
   return (
-    <SettingGroup title={title}>
+    <SettingGroup
+      title={title}
+      footer={
+        buttons ? (
+          <>
+            <Button
+              variant="primary"
+              disabled={!tuner.canApply}
+              onClick={() => {
+                void tuner.apply();
+              }}
+            >
+              {tuner.applying ? 'Applying…' : 'Apply'}
+            </Button>
+            <Button disabled={!hasChange(tuner.change) || tuner.applying} onClick={tuner.revert}>
+              Revert
+            </Button>
+          </>
+        ) : undefined
+      }
+    >
       {measuredLine && <SettingNote>Measured now: {measuredLine}.</SettingNote>}
       {encoder.shared && (
         <SettingNote>
@@ -836,22 +856,6 @@ export function StreamTuneCard({ tuner, measured, buttons }: CardProps) {
 
       <Status className={styles.message}>{appliedMessage(result)}</Status>
       <ErrorAlert className={styles.error}>{tuner.failure}</ErrorAlert>
-      {buttons && (
-        <div className={styles.actions}>
-          <Button
-            variant="primary"
-            disabled={!tuner.canApply}
-            onClick={() => {
-              void tuner.apply();
-            }}
-          >
-            {tuner.applying ? 'Applying…' : 'Apply'}
-          </Button>
-          <Button disabled={!hasChange(tuner.change) || tuner.applying} onClick={tuner.revert}>
-            Revert
-          </Button>
-        </div>
-      )}
     </SettingGroup>
   );
 }

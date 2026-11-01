@@ -316,11 +316,11 @@ export function AudioEncoderCard({ deviceId, role, reads = 0 }: AudioEncoderCard
 
   if (encoder.state === 'off') {
     return (
-      <SettingGroup title={title} info={info}>
-        <SettingNote>Audio is off for this stream.</SettingNote>
-        {failure}
-        {encoder.canTurnOn && (
-          <div className={styles.actions}>
+      <SettingGroup
+        title={title}
+        info={info}
+        footer={
+          encoder.canTurnOn ? (
             <Button
               disabled={tuner.applying}
               onClick={() => {
@@ -329,8 +329,11 @@ export function AudioEncoderCard({ deviceId, role, reads = 0 }: AudioEncoderCard
             >
               {tuner.applying ? 'Turning on…' : 'Turn on audio'}
             </Button>
-          </div>
-        )}
+          ) : undefined
+        }
+      >
+        <SettingNote>Audio is off for this stream.</SettingNote>
+        {failure}
       </SettingGroup>
     );
   }
@@ -385,6 +388,22 @@ export function AudioEncoderCard({ deviceId, role, reads = 0 }: AudioEncoderCard
             </InfoTip>
           </span>
         )
+      }
+      footer={
+        <>
+          <Button
+            variant="primary"
+            disabled={!hasChange || tuner.applying}
+            onClick={() => {
+              void tuner.send(tuner.change);
+            }}
+          >
+            {tuner.applying ? 'Applying…' : 'Apply'}
+          </Button>
+          <Button disabled={!hasChange || tuner.applying} onClick={tuner.revert}>
+            Revert
+          </Button>
+        </>
       }
     >
       <SettingRow
@@ -447,20 +466,6 @@ export function AudioEncoderCard({ deviceId, role, reads = 0 }: AudioEncoderCard
       )}
       <Status className={styles.message}>{appliedMessage(result)}</Status>
       {failure}
-      <div className={styles.actions}>
-        <Button
-          variant="primary"
-          disabled={!hasChange || tuner.applying}
-          onClick={() => {
-            void tuner.send(tuner.change);
-          }}
-        >
-          {tuner.applying ? 'Applying…' : 'Apply'}
-        </Button>
-        <Button disabled={!hasChange || tuner.applying} onClick={tuner.revert}>
-          Revert
-        </Button>
-      </div>
     </SettingGroup>
   );
 }
