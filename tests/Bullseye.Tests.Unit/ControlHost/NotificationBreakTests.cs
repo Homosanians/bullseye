@@ -232,6 +232,30 @@ public sealed partial class NotificationBreakTests
         Assert.Equal(raised, push.Calls.Count + counted);
     }
 
+    [Fact]
+    public void A_break_as_long_as_the_maximum_is_not_forgotten_by_the_sweep_before_it_ends()
+    {
+        Assert.Equal(SettingLimits.MaxNotificationBreak, NoticeCoalescer.LongestBreak);
+        var coalescer = new NoticeCoalescer();
+        TimeSpan longest = SettingLimits.MaxNotificationBreak;
+        var start = new DateTimeOffset(2026, 11, 1, 12, 0, 0, TimeSpan.Zero);
+        const string person = "onvif_profile_m.person";
+
+        // The first sweep runs a second before the gate's push; the next runs at the first offer an hour or more after it.
+        Assert.True(coalescer.Offer("vera", person, "yard", start - TimeSpan.FromSeconds(1), longest).Send);
+        Assert.True(coalescer.Offer("vera", person, "gate", start, longest).Send);
+
+        // A second before the gate's break ends, the sweep runs (an offer about the yard), and the gate's break is still held.
+        DateTimeOffset late = start + longest - TimeSpan.FromSeconds(1);
+        Assert.True(longest >= TimeSpan.FromHours(1), "the sweep runs at most once an hour");
+        Assert.True(coalescer.Offer("vera", person, "yard", late, longest).Send);
+        Assert.False(coalescer.Offer("vera", "onvif_profile_m.line_cross", "gate", late, longest).Send);
+
+        CoalesceDecision after = coalescer.Offer("vera", "onvif_profile_m.vehicle", "gate", start + longest, longest);
+        Assert.True(after.Send);
+        Assert.Equal(1, after.HeldInBreak);
+    }
+
     private static int HeldIn(string title) =>
         HeldCount().Match(title) is { Success: true } match ? int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : 0;
 

@@ -239,12 +239,16 @@ public readonly record struct CoalesceDecision(bool Send, int Folded, bool Summa
 /// to a user, no notice of a trigger <see cref="NotificationTriggers.IsHeldByTheBreak"/> about that camera goes to them until the break
 /// ends, whatever its trigger; those held are counted into the next that goes (<see cref="CoalesceDecision.HeldInBreak"/>). A notice the
 /// break holds is not counted again by the window or the cap. Triggers the break never holds neither start it nor carry its count.
+/// A held count waits in memory until the next push about that camera goes to the user, or until a restart, which forgets it.
 /// </para>
 /// </summary>
 public sealed class NoticeCoalescer
 {
-    /// <summary>The longest break a camera may have; a break slot older than this with nothing held is forgotten.</summary>
-    public static readonly TimeSpan LongestBreak = TimeSpan.FromHours(1);
+    /// <summary>
+    /// The longest break a camera may have, the validator's own limit; a break slot older than this with nothing held is forgotten, so
+    /// raising the limit can never make the sweep forget a break that is still running.
+    /// </summary>
+    public static TimeSpan LongestBreak => Settings.SettingLimits.MaxNotificationBreak;
 
     public static readonly TimeSpan Window = TimeSpan.FromMinutes(5);
 
