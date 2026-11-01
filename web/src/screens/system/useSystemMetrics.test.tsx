@@ -110,3 +110,41 @@ test('a failed ask keeps the last answer and says so', async () => {
   expect(result.current.data?.series[0]?.values).toEqual([1]);
   expect(result.current.error).toBeInstanceOf(Error);
 });
+
+test('an answer with no newer point gives back the same series array', () => {
+  const previous = [series('a', T, [1, 2])];
+  expect(mergeSeries(previous, [], 60 * 60_000)).toBe(previous);
+  expect(mergeSeries(previous, [series('a', T + 2 * STEP, [])], 60 * 60_000)).toBe(previous);
+});
+
+test('a poll that brings nothing new keeps the same data, so nothing draws again', async () => {
+  vi.useFakeTimers();
+  const first = answer([series('a', T, [1, 2])]);
+  const getSystemMetrics = vi
+    .fn()
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce({ ...answer([]), nowUnixMs: T + STEP });
+  const api = { getSystemMetrics } as unknown as ApiClient;
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ApiContext value={api}>{children}</ApiContext>
+  );
+  let renders = 0;
+  const { result } = renderHook(
+    () => {
+      renders += 1;
+      return useSystemMetrics('1h');
+    },
+    { wrapper },
+  );
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  const held = result.current.data;
+  const before = renders;
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+  });
+  expect(getSystemMetrics).toHaveBeenCalledTimes(2);
+  expect(result.current.data).toBe(held);
+  expect(renders).toBe(before);
+});

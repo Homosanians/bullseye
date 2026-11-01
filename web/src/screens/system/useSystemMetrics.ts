@@ -67,13 +67,15 @@ function trim(series: MetricsSeries, newest: number, rangeMs: number): MetricsSe
 
 /**
  * The series after a `since` answer: each key's newer points joined to the ones it had by time,
- * a key the answer leaves out kept as it was, and every series trimmed to the range.
+ * a key the answer leaves out kept as it was, and every series trimmed to the range. When the
+ * answer brings no point at all, the previous array itself comes back, so nothing draws again.
  */
 export function mergeSeries(
-  previous: readonly MetricsSeries[],
+  previous: MetricsSeries[],
   newer: readonly MetricsSeries[],
   rangeMs: number,
 ): MetricsSeries[] {
+  if (newer.every((series) => series.values.length === 0)) return previous;
   const byKey = new Map(previous.map((series) => [series.key, series]));
   for (const series of newer) {
     const old = byKey.get(series.key);
@@ -83,6 +85,13 @@ export function mergeSeries(
   const newest = newestPoint(all);
   if (newest === null) return all;
   return all.map((series) => trim(series, newest, rangeMs));
+}
+
+/** Whether two answers say the same apart from their series and the clock. */
+function sameFigures(a: SystemMetrics, b: SystemMetrics): boolean {
+  const figures = (m: SystemMetrics) =>
+    JSON.stringify([m.recording, m.detection, m.hardware, m.cameras]);
+  return figures(a) === figures(b);
 }
 
 export interface SystemMetricsState {
@@ -111,6 +120,13 @@ export function useSystemMetrics(range: MetricsRange): SystemMetricsState {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let held: SystemMetrics | null = null;
     let busy = false;
+    // What the page was last given: an answer that changes nothing is not given again.
+    let given: SystemMetricsState = { data: null, error: null };
+    const give = (next: SystemMetricsState) => {
+      if (next.data === given.data && next.error === given.error) return;
+      given = next;
+      setState(next);
+    };
 
     const schedule = () => {
       clearTimeout(timer);
@@ -125,13 +141,16 @@ export function useSystemMetrics(range: MetricsRange): SystemMetricsState {
       try {
         const answer = await api.getSystemMetrics(range, since);
         if (stopped()) return;
-        held = held
-          ? { ...answer, series: mergeSeries(held.series, answer.series, RANGE_MS[range]) }
-          : answer;
-        setState({ data: held, error: null });
+        if (held === null) held = answer;
+        else {
+          const series = mergeSeries(held.series, answer.series, RANGE_MS[range]);
+          // Nothing new: the same objects stay, and the page does not draw again.
+          if (series !== held.series || !sameFigures(held, answer)) held = { ...answer, series };
+        }
+        give({ data: held, error: null });
       } catch (error) {
         if (stopped()) return;
-        setState({ data: held, error });
+        give({ data: held, error });
       } finally {
         busy = false;
         if (!stopped()) schedule();

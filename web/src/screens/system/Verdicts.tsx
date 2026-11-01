@@ -33,7 +33,7 @@ function Verdict({
 }: {
   name: VerdictName;
   verdict: MetricsVerdict;
-  onShowCameras: (name: VerdictName, cameraIds: readonly string[]) => void;
+  onShowCameras: (name: VerdictName) => void;
 }): JSX.Element {
   const showCameras = verdict.cameraIds.length > 0;
   const intelligence = name === 'Detection';
@@ -50,7 +50,7 @@ function Verdict({
             {showCameras && (
               <Button
                 onClick={() => {
-                  onShowCameras(name, verdict.cameraIds);
+                  onShowCameras(name);
                 }}
               >
                 Show the cameras
@@ -79,7 +79,7 @@ export function Verdicts({
 }: {
   recording: MetricsVerdict;
   detection: MetricsVerdict;
-  onShowCameras: (name: VerdictName, cameraIds: readonly string[]) => void;
+  onShowCameras: (name: VerdictName) => void;
 }): JSX.Element {
   return (
     <div className={styles.verdicts}>

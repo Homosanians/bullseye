@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState, type JSX } from 'react';
 import { usePermissions } from '../api/permissions';
 import type { MetricsRange } from '../api/types';
 import { TABLET_QUERY } from '../breakpoints';
+import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Skeleton, SkeletonGroup } from '../components/Skeleton';
@@ -23,11 +24,6 @@ const RANGES: readonly { value: MetricsRange; label: string }[] = [
   { value: '24h', label: '24 h' },
   { value: '7d', label: '7 d' },
 ];
-
-interface CameraFilter {
-  name: VerdictName;
-  ids: readonly string[];
-}
 
 function scrollBehaviour(): ScrollBehavior {
   return typeof window.matchMedia === 'function' &&
@@ -56,21 +52,27 @@ function SystemPage(): JSX.Element {
   const { data, error } = useSystemMetrics(range);
   const phone = useMediaQuery(PHONE_QUERY);
   const tablet = useMediaQuery(TABLET_QUERY);
-  const [filter, setFilter] = useState<CameraFilter | null>(null);
+  // The verdict whose cameras the table shows; its cameras are read from each new answer.
+  const [filter, setFilter] = useState<VerdictName | null>(null);
   const camerasRef = useRef<HTMLDivElement>(null);
 
-  const showCameras = useCallback((name: VerdictName, ids: readonly string[]) => {
-    setFilter({ name, ids });
+  const showCameras = useCallback((name: VerdictName) => {
+    setFilter(name);
     const cameras = camerasRef.current;
     if (cameras) scrollToTop(cameras);
   }, []);
 
+  const filterIds =
+    data && filter ? (filter === 'Recording' ? data.recording : data.detection).cameraIds : null;
   const allCameras = data?.cameras;
   const shown = useMemo(() => {
     if (!allCameras) return [];
-    if (!filter) return allCameras;
-    return allCameras.filter((camera) => filter.ids.includes(camera.id));
-  }, [allCameras, filter]);
+    if (!filterIds) return allCameras;
+    return allCameras.filter((camera) => filterIds.includes(camera.id));
+  }, [allCameras, filterIds]);
+  const clearFilter = useCallback(() => {
+    setFilter(null);
+  }, []);
 
   const live = data !== null && error === null;
 
@@ -117,13 +119,24 @@ function SystemPage(): JSX.Element {
               series={data.series}
               layout={phone ? 'phone' : tablet ? 'tablet' : 'wide'}
               filter={
-                filter && (
+                filter &&
+                filterIds && (
                   <Chip
-                    label={`${filter.name}: ${camerasWords(filter.ids.length)}`}
-                    onRemove={() => {
-                      setFilter(null);
-                    }}
+                    label={`${filter}: ${camerasWords(filterIds.length)}`}
+                    onRemove={clearFilter}
                   />
+                )
+              }
+              empty={
+                filter ? (
+                  <>
+                    <span>No camera matches this verdict now.</span>
+                    <Button variant="link" onClick={clearFilter}>
+                      Show every camera
+                    </Button>
+                  </>
+                ) : (
+                  'No camera records yet.'
                 )
               }
             />

@@ -235,10 +235,41 @@
 }
 
 /* ---------- Hardware ---------- */
+
+/*
+ * Box, Acceleration and Codecs. The Codecs table must fit its card from 768 px (owner,
+ * 2026-11-01): three cards a row only once each is wide enough for its four columns (a box of
+ * 1140 px); below that Box and Acceleration share a row and Codecs takes the next one whole; on a
+ * phone one a row, where the table may scroll in its own box.
+ */
+.hardwareBox {
+  container-type: inline-size;
+}
+
 .hardware {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
+}
+
+@container (width >= 600px) {
+  .hardware {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .codecs {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (width >= 1140px) {
+  .hardware {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .codecs {
+    grid-column: auto;
+  }
 }
 
 /* A state in a fact row: its dot and words stay on one line. */
@@ -247,4 +278,13 @@
   align-items: center;
   gap: var(--space-1-5);
   white-space: nowrap;
+}
+
+/* No camera to show (a verdict's filter that matches none now): the words, then the way back. */
+.empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
 }

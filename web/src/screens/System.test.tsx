@@ -163,6 +163,7 @@ test('detection off everywhere leaves the detector chart Not measured yet', asyn
   const whole = await mockClient().getSystemMetrics('1h');
   const off: SystemMetrics = {
     ...whole,
+    detection: { state: 'ok', sentence: 'Detection is off', evidence: null, cameraIds: [] },
     cameras: whole.cameras.map((camera) => ({
       ...camera,
       detecting: false,
@@ -183,6 +184,12 @@ test('detection off everywhere leaves the detector chart Not measured yet', asyn
   const getSystemMetrics = vi.fn().mockResolvedValue(off);
   renderSystem({ getSystemMetrics } as unknown as ApiClient);
 
+  // The verdict, the chart and the table say the same thing.
+  const verdict = await screen.findByRole('region', { name: 'Detection' });
+  expect(within(verdict).getByText('Detection is off')).toBeInTheDocument();
+  expect(
+    within(verdict).queryByRole('button', { name: 'Show the cameras' }),
+  ).not.toBeInTheDocument();
   const detector = await screen.findByRole('region', { name: 'Detector' });
   // The chart stays, its figures and its series say they are not measured.
   expect(within(detector).getByRole('img', { name: 'Detector' })).toBeInTheDocument();
@@ -216,4 +223,37 @@ test('on a phone the cameras are cards that open onto their flow paths', async (
   await user.click(yard);
   expect(yard).toHaveAttribute('aria-expanded', 'true');
   expect(screen.getByRole('list', { name: 'Detection path' })).toBeInTheDocument();
+});
+
+test('a verdict whose cameras are gone now says so, and the filter clears', async () => {
+  const whole = await mockClient().getSystemMetrics('1h');
+  const gone: SystemMetrics = {
+    ...whole,
+    detection: { ...whole.detection, cameraIds: ['removed-camera'] },
+  };
+  const user = userEvent.setup();
+  renderSystem({ getSystemMetrics: vi.fn().mockResolvedValue(gone) } as unknown as ApiClient);
+  const detection = await screen.findByRole('region', { name: 'Detection' });
+  await user.click(within(detection).getByRole('button', { name: 'Show the cameras' }));
+
+  const table = screen.getByRole('table', { name: 'Cameras' });
+  expect(within(table).getByText('No camera matches this verdict now.')).toBeInTheDocument();
+  await user.click(within(table).getByRole('button', { name: 'Show every camera' }));
+  expect(within(table).getByText('Gantry')).toBeInTheDocument();
+});
+
+test('on a tablet the reordered columns have no group headers', async () => {
+  viewportWidth(768);
+  renderSystem();
+  const table = await screen.findByRole('table', { name: 'Cameras' });
+  expect(within(table).queryByRole('columnheader', { name: 'Recording' })).not.toBeInTheDocument();
+  // A header's text may run on into its (i) tip's words: each starts with its name.
+  const heads = within(table)
+    .getAllByRole('columnheader')
+    .map((head) => head.textContent);
+  const order = ['Camera', 'Received', 'Lost', 'Analysed', 'Skipped', 'In', 'Written', 'Decoded'];
+  expect(heads).toHaveLength(order.length + 1);
+  order.forEach((name, i) => {
+    expect(heads[i]?.startsWith(name)).toBe(true);
+  });
 });

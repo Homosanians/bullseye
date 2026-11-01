@@ -460,3 +460,28 @@ test('a table with no group has one header row', () => {
   render(<Table label="Cameras" columns={COLUMNS} rows={CAMERAS} rowKey={(c) => c.id} />);
   expect(screen.getAllByRole('row')).toHaveLength(CAMERAS.length + 1);
 });
+
+test('details that fit the visible box are asked for, never given by default', () => {
+  const expansion = { openKey: 'yard', onToggle: () => undefined, render: () => 'Details' };
+  const { container, rerender } = render(
+    <Table
+      label="Cameras"
+      columns={COLUMNS}
+      rows={CAMERAS}
+      rowKey={(c) => c.id}
+      expansion={expansion}
+    />,
+  );
+  expect(container.querySelector('.fitVisible')).toBeNull();
+
+  rerender(
+    <Table
+      label="Cameras"
+      columns={COLUMNS}
+      rows={CAMERAS}
+      rowKey={(c) => c.id}
+      expansion={{ ...expansion, fitVisible: true }}
+    />,
+  );
+  expect(container.querySelector('.fitVisible .detailsBox')).toHaveTextContent('Details');
+});

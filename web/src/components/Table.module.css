@@ -281,6 +281,14 @@
   overflow-x: auto;
 }
 
+/* `expansion.fitVisible`: the details keep to the visible box (its width is measured into
+   --table-visible) and stay put while a wide table scrolls sideways under them. */
+.fitVisible .detailsBox {
+  position: sticky;
+  left: var(--space-2);
+  width: calc(var(--table-visible, 100%) - 2 * var(--space-2));
+}
+
 /* The last row's chevron target reaches below the dense row: room for it, so the box has no scrollbar of its own. */
 .scrollExpandable {
   padding-bottom: calc((var(--size-rail-item) - var(--size-row)) / 2);

@@ -84,6 +84,12 @@ export interface TableProps<Row> {
     render: (row: Row) => ReactNode;
     /** Names the row in the chevron's name ("Show details for …"). Default: the first column's text if it is a string, else the row key. */
     label?: (row: Row) => string;
+    /**
+     * The details stay as wide as the table's visible box and do not scroll sideways with a table
+     * wider than its box (a camera's flow paths under a wide figures table). Default: they span
+     * the whole table.
+     */
+    fitVisible?: boolean;
   };
   sort?: SortState | null;
   /** Called with the column key when a sortable header is activated. */
@@ -320,6 +326,22 @@ export function Table<Row>({
   const detailsPrefix = useId();
   const groups = groupRuns(columns);
   useUnstableColumnsWarning(label, columns);
+  const fitVisible = expansion?.fitVisible === true;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  // The visible box's width, for details that keep to it (`fitVisible`).
+  useEffect(() => {
+    const box = scrollRef.current;
+    if (!fitVisible || !box || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      box.style.setProperty('--table-visible', `${String(box.clientWidth)}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => {
+      observer.disconnect();
+    };
+  }, [fitVisible]);
   // The table never squeezes a column to nothing: below this width it scrolls inside its box.
   const minWidth =
     columns.reduce((sum, column) => sum + (column.width ?? column.minWidth ?? AUTO_COLUMN_MIN), 0) +
@@ -343,7 +365,14 @@ export function Table<Row>({
   );
 
   return (
-    <div className={cx(styles.scroll, expansion && styles.scrollExpandable)}>
+    <div
+      ref={scrollRef}
+      className={cx(
+        styles.scroll,
+        expansion && styles.scrollExpandable,
+        fitVisible && styles.fitVisible,
+      )}
+    >
       <table
         aria-label={label}
         className={cx(styles.table, className)}

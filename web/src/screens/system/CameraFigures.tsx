@@ -162,7 +162,11 @@ const WIDE_COLUMNS = pick([
   'skipped',
 ]);
 
-/** The tablet's: Camera, Received, Lost, Analysed and Skipped first; the rest scroll in the table's box. */
+/**
+ * The tablet's: Camera, Received, Lost, Analysed and Skipped first; the rest scroll in the table's
+ * box. Out of their order the columns have no group headers: a group shows only where its columns
+ * stand together.
+ */
 const TABLET_COLUMNS = pick([
   'name',
   'received',
@@ -173,7 +177,7 @@ const TABLET_COLUMNS = pick([
   'written',
   'decoded',
   'detect',
-]);
+]).map((column) => ({ ...column, group: undefined }));
 
 /** Per stream: "main 13 fps, sub 15 fps". */
 function perStream(camera: Camera, read: (s: Camera['streams'][number]) => number | null) {
@@ -427,12 +431,15 @@ export function CameraFiguresView({
   series,
   layout,
   filter,
+  empty,
 }: {
   cameras: readonly Camera[];
   series: readonly MetricsSeries[];
   layout: 'phone' | 'tablet' | 'wide';
   /** A chip that clears the verdict's filter; null when the table shows every camera. */
   filter: ReactNode;
+  /** Said in place of the cameras when there are none to show. */
+  empty: ReactNode;
 }): JSX.Element {
   const [openKey, setOpenKey] = useState<string | null>(null);
   const map = useMemo(() => byKey(series), [series]);
@@ -443,19 +450,23 @@ export function CameraFiguresView({
   return (
     <Card title="Cameras" action={filter}>
       {layout === 'phone' ? (
-        <ul className={styles.cameraCards}>
-          {cameras.map((camera) => (
-            <li key={camera.id}>
-              <CameraCard
-                camera={camera}
-                open={openKey === camera.id}
-                onToggle={() => {
-                  toggle(camera.id);
-                }}
-              />
-            </li>
-          ))}
-        </ul>
+        cameras.length === 0 ? (
+          <div className={styles.empty}>{empty}</div>
+        ) : (
+          <ul className={styles.cameraCards}>
+            {cameras.map((camera) => (
+              <li key={camera.id}>
+                <CameraCard
+                  camera={camera}
+                  open={openKey === camera.id}
+                  onToggle={() => {
+                    toggle(camera.id);
+                  }}
+                />
+              </li>
+            ))}
+          </ul>
+        )
       ) : (
         <Table
           label="Cameras"
@@ -466,9 +477,10 @@ export function CameraFiguresView({
             openKey,
             onToggle: toggle,
             label: (camera) => camera.name,
+            fitVisible: true,
             render: (camera) => <CameraDetails camera={camera} series={map} />,
           }}
-          empty="No camera records yet."
+          empty={empty}
         />
       )}
     </Card>

@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, useState, type JSX, type ReactNode } from 'react';
 import type { CameraFigures, CodecFigures, SystemHardware } from '../../api/types';
 import { Card } from '../../components/Card';
 import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
@@ -154,25 +154,33 @@ interface CodecRow extends CodecFigures {
   browser: BrowserDecodes | null;
 }
 
+/**
+ * A codec cell is one word, so the four columns fit their card from 768 px: what is not measured
+ * yet reads "Unknown" in the quiet colour (the facts above say "Not measured yet" in full).
+ */
+function codecCell(word: string | null): ReactNode {
+  return word ?? <span className={styles.quiet}>Unknown</span>;
+}
+
 const CODEC_COLUMNS: readonly TableColumn<CodecRow>[] = [
-  { key: 'codec', header: 'Codec', width: 64, render: (row) => codecWords(row.codec) },
+  { key: 'codec', header: 'Codec', width: 56, render: (row) => codecWords(row.codec) },
   {
     key: 'records',
     header: 'Records',
-    width: 72,
+    width: 68,
     render: (row) => (row.records ? 'Yes' : 'No'),
   },
   {
     key: 'box',
     header: 'Box decodes',
-    width: 136,
-    render: (row) => decodesWords(row.boxDecodes),
+    width: 100,
+    render: (row) => codecCell(row.boxDecodes === null ? null : decodesWords(row.boxDecodes)),
   },
   {
     key: 'browser',
     header: 'Browser decodes',
-    width: 136,
-    render: (row) => row.browser ?? NOT_MEASURED,
+    minWidth: 124,
+    render: (row) => codecCell(row.browser),
   },
 ];
 
@@ -192,16 +200,18 @@ export function Hardware({
     browser: browser[c.codec] ?? null,
   }));
   return (
-    <div className={styles.hardware}>
-      <Card title="Box">
-        <KeyValueList items={boxItems(hardware, nowMs)} />
-      </Card>
-      <Card title="Acceleration">
-        <KeyValueList items={accelerationItems(hardware, cameras)} />
-      </Card>
-      <Card title="Codecs">
-        <Table label="Codecs" columns={CODEC_COLUMNS} rows={rows} rowKey={(row) => row.codec} />
-      </Card>
+    <div className={styles.hardwareBox}>
+      <div className={styles.hardware}>
+        <Card title="Box">
+          <KeyValueList items={boxItems(hardware, nowMs)} />
+        </Card>
+        <Card title="Acceleration">
+          <KeyValueList items={accelerationItems(hardware, cameras)} />
+        </Card>
+        <Card title="Codecs" className={styles.codecs}>
+          <Table label="Codecs" columns={CODEC_COLUMNS} rows={rows} rowKey={(row) => row.codec} />
+        </Card>
+      </div>
     </div>
   );
 }
