@@ -19,6 +19,9 @@ public interface IFeedSource
 
     /// <summary>The camera's feed, or null when it is not set.</summary>
     IAnalysisFeed? Feed(string cameraId);
+
+    /// <summary>The camera's packet buffer, for a trigger's seek back (Q5); null when there is none.</summary>
+    PacketBuffer? Buffer(string cameraId) => null;
 }
 
 /// <summary>
@@ -33,6 +36,12 @@ public sealed class AnalysisRuntime : IDisposable
     /// <summary>How long <see cref="ApplyAsync"/> waits for a model switch to say whether the new model loaded.</summary>
     public static readonly TimeSpan SwitchWait = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// The analysis width when no registry entry is known for the model: the stream's own width, but no wider than this. A 4K sub
+    /// stream decoded at its own width is about 25 MB a frame.
+    /// </summary>
+    public const int UnknownModelWidth = 1280;
+
     private readonly IFeedSource _feed;
     private readonly Func<string, HardwareDecode, IDecoder>? _decoders;
     private readonly string _decoderProblem;
@@ -43,6 +52,8 @@ public sealed class AnalysisRuntime : IDisposable
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly InferenceWorker _worker;
+    private readonly GpuFigures? _gpu;
+    private readonly HashSet<string> _advised = new(StringComparer.Ordinal);
     private readonly Lock _gate = new();
     private readonly Dictionary<string, CameraRunner> _runners = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PtzCommandState> _ptz = new(StringComparer.Ordinal);
@@ -64,9 +75,11 @@ public sealed class AnalysisRuntime : IDisposable
     /// <param name="decoders">Makes a camera's decoder; null when FFmpeg's libraries are not available (<paramref name="decoderProblem"/> says why).</param>
     /// <param name="encoders">Makes a camera's best-frame encoder; it may return null (no picture).</param>
     /// <param name="startId">D30: this run's global id, made at start.</param>
+    /// <param name="gpu">The GPU's figures for the status; null to report them unavailable.</param>
     public AnalysisRuntime(
         IFeedSource feed, Func<string, HardwareDecode, IDecoder>? decoders, string? decoderProblem, Func<BestFrameEncoder?> encoders, IDetectorFactory factory,
-        ResultQueue results, string startId, DecoderMetrics decoderMetrics, DetectorMetrics? detectorMetrics, TimeProvider time, ILogger logger, Meter? meter = null)
+        ResultQueue results, string startId, DecoderMetrics decoderMetrics, DetectorMetrics? detectorMetrics, TimeProvider time, ILogger logger, Meter? meter = null,
+        GpuFigures? gpu = null)
     {
         ArgumentNullException.ThrowIfNull(feed);
         ArgumentNullException.ThrowIfNull(encoders);
@@ -87,8 +100,12 @@ public sealed class AnalysisRuntime : IDisposable
         _time = time;
         _logger = logger;
         _worker = new InferenceWorker(factory, detectorMetrics, time, logger);
+        _gpu = gpu;
         _analysisWidth = WidthOf(factory.DefaultModel);
         meter?.CreateObservableCounter("bullseye.ai.detect.too_small", ObserveTooSmall, unit: "{detection}", description: "Detections dropped under the minimum box height before the tracker (D27), per camera.");
+
+        // D11: shown, never acted on. Beside too_small, since only the runtime knows the cameras' slots.
+        meter?.CreateObservableCounter("bullseye.ai.detect.shed", ObserveShed, unit: "{frame}", description: "Frames replaced in a camera's latest-frame slot before the worker took them (D11), per camera.");
     }
 
     public string StartId { get; }
@@ -171,11 +188,10 @@ public sealed class AnalysisRuntime : IDisposable
             ModelLoaded = worker.Loaded,
             ModelLoadMs = worker.LoadMs,
             StartId = StartId,
-
-            // Not measured yet (Task 10b), and so said to be unavailable.
-            GpuBusy = -1,
-            GpuMemoryBytes = -1,
         };
+        GpuReading gpu = _gpu?.Read() ?? new GpuReading(GpuFigures.Unavailable, -1);
+        reply.GpuBusy = gpu.Busy;
+        reply.GpuMemoryBytes = gpu.MemoryBytes;
         foreach (ModelEntry entry in _factory.Known)
         {
             string refused = _factory is DetectorFactory known && known.Registry.RefusalOf(entry.Name) is { } refusal
@@ -184,16 +200,26 @@ public sealed class AnalysisRuntime : IDisposable
             reply.Models.Add(new ModelInfo { Name = entry.Name, Version = entry.Version, Family = entry.Family, Licence = entry.Licence, TrainingData = entry.TrainingData, Refused = refused });
         }
 
+        var running = new List<CameraAnalysisStatus>();
         lock (_gate)
         {
             foreach ((string camera, string state, int rate) in _cameras)
             {
-                reply.Cameras.Add(_runners.TryGetValue(camera, out CameraRunner? runner)
-                    ? runner.Status()
-                    : new CameraAnalysisStatus { CameraId = camera, Feed = state, RateInForce = rate });
+                if (_runners.TryGetValue(camera, out CameraRunner? runner))
+                {
+                    CameraAnalysisStatus status = runner.Status();
+                    running.Add(status);
+                    reply.Cameras.Add(status);
+                }
+                else
+                {
+                    reply.Cameras.Add(new CameraAnalysisStatus { CameraId = camera, Feed = state, RateInForce = rate });
+                }
             }
         }
 
+        reply.CapacityEstimate = Capacity(running);
+        Advise(running);
         return reply;
     }
 
@@ -388,7 +414,7 @@ public sealed class AnalysisRuntime : IDisposable
             TrackPrefix,
             () => Interlocked.Increment(ref _order),
             _analysisWidth,
-            _decoderMetrics, _time, _logger, format);
+            _decoderMetrics, _time, _logger, format, _feed.Buffer(settings.CameraId));
         if (_ptz.TryGetValue(settings.CameraId, out PtzCommandState ptz))
         {
             runner.SetPtz(ptz.AtHome, ptz.Moving);
@@ -435,13 +461,15 @@ public sealed class AnalysisRuntime : IDisposable
         string? refusal;
         try
         {
-            refusal = await switched.WaitAsync(SwitchWait).ConfigureAwait(false);
+            refusal = await switched.WaitAsync(SwitchWait, _time).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
-            // Not known to be in force: reported as failed. The load may still finish; the status then names the model.
+            // Not known to be in force: reported as failed. The load may still finish; the status then names the model, and the
+            // cameras then decode at its width rather than waiting for the next push.
             refusal = $"The switch to {model} did not finish within {SwitchWait.TotalSeconds} s.";
             AiLog.ModelRefused(_logger, model, refusal);
+            _ = switched.ContinueWith(_ => FollowModelWidth(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
         }
 
         if (refusal is null)
@@ -458,16 +486,23 @@ public sealed class AnalysisRuntime : IDisposable
 
     /// <summary>
     /// The owner's ruling: the analysis width is the input width of the model in force (its registry entry), or of the registry's
-    /// default before one is named; with no entry known, the stream's own width. Never a constant.
+    /// default before one is named; with no entry known, the stream's own width up to <see cref="UnknownModelWidth"/>.
     /// </summary>
-    private int WidthOf(string? model) => _factory.Known.FirstOrDefault(entry => entry.Name == model)?.InputWidth ?? int.MaxValue;
+    private int WidthOf(string? model) => _factory.Known.FirstOrDefault(entry => entry.Name == model)?.InputWidth ?? UnknownModelWidth;
 
-    // After a model switch to another input width, every camera decodes at the new one from its next unit; its tracks stay.
+    // After a model switch to another input width, every camera decodes at the new one from its next unit; its tracks stay. The
+    // model is the worker's own, which an idle unload keeps the name of: a switch that timed out and finished later counts.
     private void FollowModelWidth()
     {
         lock (_gate)
         {
-            int width = WidthOf(_requestedModel.Length > 0 ? _requestedModel : _factory.DefaultModel);
+            if (_disposed)
+            {
+                return;
+            }
+
+            string model = _worker.Status.Model is { Length: > 0 } loaded ? loaded : _requestedModel.Length > 0 ? _requestedModel : _factory.DefaultModel ?? string.Empty;
+            int width = WidthOf(model);
             if (width == _analysisWidth)
             {
                 return;
@@ -498,6 +533,52 @@ public sealed class AnalysisRuntime : IDisposable
         lock (_gate)
         {
             return [.. _runners.Values.Select(runner => new Measurement<long>(runner.TooSmall, new KeyValuePair<string, object?>("camera", runner.CameraId)))];
+        }
+    }
+
+    private List<Measurement<long>> ObserveShed()
+    {
+        lock (_gate)
+        {
+            return [.. _runners.Values.Select(runner => new Measurement<long>(runner.Slot.Shed, new KeyValuePair<string, object?>("camera", runner.CameraId)))];
+        }
+    }
+
+    // Q8: "this box can analyse about N cameras", from the running cameras' mean decode and inference costs. 0 until both are measured.
+    private static int Capacity(List<CameraAnalysisStatus> running)
+    {
+        List<CameraAnalysisStatus> decoding = [.. running.Where(s => s.DecodeMsPerFrame > 0 && s.DecodedFps > 0)];
+        List<CameraAnalysisStatus> inferring = [.. running.Where(s => s.InferenceMs > 0)];
+        if (decoding.Count == 0 || inferring.Count == 0)
+        {
+            return 0;
+        }
+
+        // One worker: its sustained rate is one inference per mean inference time.
+        double inferencesPerSecond = 1000 / inferring.Average(s => s.InferenceMs);
+        int rate = (int)Math.Round(running.Average(s => s.RateInForce));
+        return CapacityEstimate.Cameras(Environment.ProcessorCount, decoding.Average(s => s.DecodeMsPerFrame), decoding.Average(s => s.DecodedFps), inferencesPerSecond, rate);
+    }
+
+    // Q5, D11: the advice to lower a camera's sub stream, said once each time a camera comes to need it. The status has no field
+    // for it; the control side can work it out from the same figures.
+    private void Advise(List<CameraAnalysisStatus> running)
+    {
+        lock (_gate)
+        {
+            foreach (CameraAnalysisStatus status in running)
+            {
+                if (!DecodeAdvice.SuggestLowerSubFps(status.DecodeMsPerFrame, status.DecodedFps, Environment.ProcessorCount, running.Count))
+                {
+                    _advised.Remove(status.CameraId);
+                }
+                else if (_advised.Add(status.CameraId))
+                {
+                    AiLog.LowerSubStreamFps(_logger, status.CameraId, status.DecodedFps, status.DecodeMsPerFrame);
+                }
+            }
+
+            _advised.IntersectWith(running.Select(s => s.CameraId));
         }
     }
 

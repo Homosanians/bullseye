@@ -236,6 +236,48 @@ public class AnalysisRuntimeTests
     }
 
     [Fact]
+    public async Task With_no_registry_entry_known_a_wide_stream_is_decoded_at_the_capped_width()
+    {
+        await using var rig = new RuntimeRig(factory: new FakeDetectorFactory { DefaultModel = null });
+        rig.FormatWidth = 3840;
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, string.Empty, RuntimeRig.Camera("gate")));
+
+        rig.Pump("gate", 0, 1);
+
+        Assert.Equal([AnalysisRuntime.UnknownModelWidth], rig.OpenWidths("gate"));
+    }
+
+    [Fact]
+    public async Task After_a_switch_that_timed_out_the_decode_width_follows_the_model_the_worker_loaded()
+    {
+        var time = new ManualTimeProvider(RuntimeRig.Start);
+        await using var rig = new RuntimeRig(time);
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", RuntimeRig.Camera("gate")));
+        rig.Runtime.Trigger(Trigger("gate", 2));
+        rig.Pump("gate", 0, 1);
+        Assert.Equal(["blob-a"], rig.Factory.Loads);
+
+        // blob-b's load outlasts the switch wait: the push says it failed, and the cameras keep blob-a's width.
+        using var slow = new ManualResetEventSlim(false);
+        rig.Factory.LoadGates["blob-b"] = slow;
+        Task<ApplyAnalysisReply> apply = rig.Runtime.ApplyAsync(RuntimeRig.Configuration(2, "blob-b", RuntimeRig.Camera("gate")));
+        for (int step = 0; step < 1000 && !apply.IsCompleted; step++)
+        {
+            time.Advance(TimeSpan.FromSeconds(5));
+            await Task.Delay(5);
+        }
+
+        Assert.Equal("blob-b", (await apply).RefusedModel);
+        Assert.Equal([FakeDetectorFactory.EntryA.InputWidth], rig.OpenWidths("gate"));
+
+        // The load finishes after all: the cameras decode at the width of the model the worker has, not of the last push.
+        slow.Set();
+        RuntimeRig.Until(() => rig.Runtime.GetStatus() is { Model: "blob-b", ModelLoaded: true }, "blob-b to load");
+        rig.Pump("gate", 1, 2);
+        Assert.Equal([FakeDetectorFactory.EntryA.InputWidth, FakeDetectorFactory.EntryB.InputWidth], rig.OpenWidths("gate"));
+    }
+
+    [Fact]
     public async Task A_camera_whose_decoder_failed_decodes_again_after_a_hw_decode_push()
     {
         int made = 0;

@@ -31,7 +31,13 @@ internal sealed class FakeDetectorFactory : IDetectorFactory
 
     public List<string> Loads { get; } = [];
 
-    public string? DefaultModel => EntryA.Name;
+    public string? DefaultModel { get; set; } = EntryA.Name;
+
+    /// <summary>Loads of these names wait until their gate is set, as a slow first load does.</summary>
+    public Dictionary<string, ManualResetEventSlim> LoadGates { get; } = [];
+
+    /// <summary>When set, every detection waits until it is set again: the worker stays on one frame.</summary>
+    public ManualResetEventSlim? DetectGate { get; set; }
 
     public List<FakeDetector> Built { get; } = [];
 
@@ -41,6 +47,13 @@ internal sealed class FakeDetectorFactory : IDetectorFactory
 
     public IDetector Load(string modelName, CancellationToken cancellation)
     {
+        ManualResetEventSlim? held;
+        lock (_gate)
+        {
+            held = LoadGates.GetValueOrDefault(modelName);
+        }
+
+        held?.Wait(cancellation);
         lock (_gate)
         {
             Loads.Add(modelName);
@@ -55,7 +68,7 @@ internal sealed class FakeDetectorFactory : IDetectorFactory
                 throw new DetectorLoadException($"No device could load {modelName}.");
             }
 
-            var detector = new FakeDetector(entry);
+            var detector = new FakeDetector(entry) { Gate = DetectGate };
             Built.Add(detector);
             return detector;
         }
@@ -95,12 +108,24 @@ internal sealed class FakeDetector(ModelEntry entry) : IDetector
 
     public bool Disposed { get; private set; }
 
+    /// <summary>When set, each call waits for it.</summary>
+    public ManualResetEventSlim? Gate { get; init; }
+
+    /// <summary>The time of each frame the detector was called with.</summary>
+    public List<DateTimeOffset> Seen { get; } = [];
+
     /// <summary>Set to make every call fail.</summary>
     public bool Broken { get; set; }
 
     public IReadOnlyList<Detection> Detect(DecodedFrame frame, float floor)
     {
         ObjectDisposedException.ThrowIf(Disposed, this);
+        Gate?.Wait();
+        lock (Seen)
+        {
+            Seen.Add(frame.At);
+        }
+
         Interlocked.Increment(ref _calls);
         return Broken ? throw new InvalidOperationException("broken") : _inner.Detect(frame, floor);
     }

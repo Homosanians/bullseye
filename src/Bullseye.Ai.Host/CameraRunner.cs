@@ -46,16 +46,23 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     private readonly ILogger _logger;
     private long _frames;
     private long _lastRateWarning = long.MinValue;
+    private readonly HourlyCount _shedHour;
+    private bool _paused;
+
+    // The camera's thread: the latest camera trigger, its end and when it came.
+    private DateTimeOffset _triggerUntil = DateTimeOffset.MinValue;
+    private DateTimeOffset _triggerAt;
 
     /// <param name="decoder">The camera's decoder; the runner owns it.</param>
     /// <param name="encoder">The camera's JPEG encoder, owned by the runner; null when FFmpeg is not available (no best-frame picture).</param>
     /// <param name="trackPrefix">D30's <c>&lt;site id&gt;:&lt;start id&gt;</c>, read for each change.</param>
     /// <param name="order">A number rising across every camera, for the worker's oldest-first choice.</param>
     /// <param name="analysisWidth">The model's input width: frames are decoded and scaled to it, never past the stream's own width.</param>
+    /// <param name="buffer">The camera's packet buffer, for the seek back on a camera trigger (Q5); null to start at the next keyframe instead.</param>
     public CameraRunner(
         CameraSettings settings, IAnalysisFeed feed, IDecoder decoder, InferenceWorker worker, ResultQueue results, BestFrameEncoder? encoder,
         Func<long> nextTrackNumber, Func<string> trackPrefix, Func<long> order, int analysisWidth, DecoderMetrics metrics, TimeProvider time, ILogger logger,
-        StreamFormat? initialFormat = null)
+        StreamFormat? initialFormat = null, PacketBuffer? buffer = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(worker);
@@ -71,7 +78,8 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         _logger = logger;
         _pipeline = new CameraPipeline(settings, nextTrackNumber, this);
         _slot = new LatestFrameSlot(settings.CameraId);
-        _decoding = new CameraDecoding(feed, decoder, analysisWidth, metrics, time, logger, OnFrame, OnEnded, initialFormat);
+        _shedHour = new HourlyCount(time);
+        _decoding = new CameraDecoding(feed, decoder, analysisWidth, metrics, time, logger, OnFrame, OnEnded, initialFormat, DecodeFrom, buffer);
     }
 
     public string CameraId => _pipeline.CameraId;
@@ -104,7 +112,15 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         _decoding.Start();
     }
 
-    public void Trigger(DateTimeOffset until) => _inbox.Enqueue(new TriggerCommand(until));
+    /// <summary>Units read from the camera's feed so far, decoded or not.</summary>
+    internal long UnitsRead => _decoding.UnitsRead;
+
+    /// <summary>
+    /// A camera event wakes tier 1 until <paramref name="until"/> (Q5). A camera whose own motion is its gate decodes again from
+    /// the newest keyframe at or before the event's arrival, which is when it is taken to have happened: the request has no
+    /// time of its own.
+    /// </summary>
+    public void Trigger(DateTimeOffset until) => _inbox.Enqueue(new TriggerCommand(until, _time.GetUtcNow()));
 
     public void SetPtz(bool atHome, bool moving) => _inbox.Enqueue(new PtzCommand(atHome, moving));
 
@@ -124,6 +140,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
                 InferenceMs = _inferenceMs,
                 DecodedFps = _frameInterval > 0 ? 1 / _frameInterval : 0,
                 RateInForce = _pipeline.Settings.RateFps,
+                ShedFramesHour = _shedHour.Over(_slot.Shed),
                 Feed = _decoding.Failed ? "decoder failed" : _decoding.LastDecoderError is { } error ? _feedState + "; last decode error: " + error : _feedState,
                 Motion = _motion,
                 PtzAway = _ptzAway,
@@ -216,7 +233,12 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
         lock (_gate)
         {
-            if (_lastFrameAt is { } last && frame.At > last)
+            // After a pause the gap to the last frame is the pause, not the stream's rate.
+            if (_paused)
+            {
+                _paused = false;
+            }
+            else if (_lastFrameAt is { } last && frame.At > last)
             {
                 double interval = (frame.At - last).TotalSeconds;
                 _frameInterval = _frameInterval <= 0 ? interval : _frameInterval + ((interval - _frameInterval) / 16);
@@ -227,9 +249,39 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
             _motion = _pipeline.MotionActive;
             _ptzAway = _pipeline.Ptz.Away;
             _feedState = "open";
+            _shedHour.Over(_slot.Shed);
         }
 
         WarnOfLowRate();
+    }
+
+    // The camera's thread, before each unit: whether to decode it, and from when a decoder out of step seeks back. With the
+    // camera's own motion as its gate (motion_source camera), a unit is decoded only while something needs frames: a trigger not
+    // yet expired, a live track (the 1 fps floor) or a PTZ move. With server motion (server or both) every unit is.
+    private DateTimeOffset? DecodeFrom(EncodedUnit unit)
+    {
+        if (_stopped)
+        {
+            return null;
+        }
+
+        Drain();
+        if (_pipeline.Settings.MotionSource != MotionSource.Camera || _pipeline.LiveTracks > 0 || _pipeline.Ptz is { IsPtz: true, Moving: true })
+        {
+            return unit.At;
+        }
+
+        if (unit.At < _triggerUntil)
+        {
+            return _triggerAt;
+        }
+
+        lock (_gate)
+        {
+            _paused = true;
+        }
+
+        return null;
     }
 
     // Task 6's ruling: server motion needs 5 decoded frames a second; fewer (a keyframe-only or slow sub stream) leaves it blind
@@ -290,6 +342,12 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
                     _slot.Return(frame);
                     break;
                 case TriggerCommand trigger:
+                    if (trigger.Until > _triggerUntil)
+                    {
+                        _triggerUntil = trigger.Until;
+                        _triggerAt = trigger.At;
+                    }
+
                     _pipeline.Trigger(trigger.Until);
                     break;
                 case PtzCommand ptz:
@@ -305,7 +363,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         }
     }
 
-    private sealed record TriggerCommand(DateTimeOffset Until);
+    private sealed record TriggerCommand(DateTimeOffset Until, DateTimeOffset At);
 
     private sealed record PtzCommand(bool AtHome, bool Moving);
 
