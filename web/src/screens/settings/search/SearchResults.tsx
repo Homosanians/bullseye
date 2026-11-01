@@ -12,7 +12,7 @@ import { SectionForm, UnreadableWarning } from '../SectionForm';
 import { TimeBoxCard, TimeCamerasCard } from '../TimeSection';
 import { isAdminOnlyHref } from '../sectionList';
 import { MailServerCard } from '../MailServerCard';
-import { OfflineAfterCard, PushDevicesCard } from '../NotificationsSection';
+import { BreakTimeCard, OfflineAfterCard, PushDevicesCard } from '../NotificationsSection';
 import {
   CertificatesCard,
   PtzCard,
@@ -187,6 +187,8 @@ export function CardView({
       return <OfflineAfterCard scope={scope} />;
     case 'notifications.mail':
       return <MailServerCard />;
+    case 'notifications.pushes':
+      return <BreakTimeCard scope={scope} />;
     case 'time.box':
       return <TimeBoxCard scope={scope} />;
     case 'time.cameras':

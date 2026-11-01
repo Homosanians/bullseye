@@ -65,6 +65,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'ptz.view_tilt_share': null,
   'cameras.timestamps': 'auto',
   'events.offline_after': 60,
+  'notifications.break_time': 60,
   'network.public_url': null,
   'logs.audit_days': 365,
   'logs.event_days': 90,

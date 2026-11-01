@@ -566,11 +566,59 @@ test('the Notifications page is in the settings, with the offline time for an ad
   expect(screen.getByRole('heading', { name: 'What to notify' })).toBeVisible();
 });
 
+/** The settings save bar's Save: the button beside the unsaved count, not a card's own. */
+function barSave() {
+  const row = screen.getByText(/^\d+ unsaved changes?$/).parentElement!;
+  return within(row).getByRole('button', { name: 'Save' });
+}
+
+test('the break between pushes starts at a minute, saves seconds through the save bar and resets to the default', async () => {
+  const user = userEvent.setup();
+  const harness = setup();
+  show(<Routed />, harness);
+
+  const field = await screen.findByRole('spinbutton', { name: 'Break between pushes' });
+  expect(field).toHaveValue(1);
+  expect(screen.getByRole('combobox', { name: 'Break between pushes unit' })).toHaveTextContent(
+    'min',
+  );
+  expect(screen.getByRole('button', { name: 'More about Break between pushes' })).toBeVisible();
+
+  await user.clear(field);
+  await user.type(field, '2');
+  await user.click(barSave());
+
+  await waitFor(() => {
+    expect(harness.bodies).toContain(
+      'PATCH settings {"values":{"notifications.break_time":120},"revision":1}',
+    );
+  });
+  await user.click(
+    await screen.findByRole('button', { name: /^Reset Break between pushes to default/ }),
+  );
+  expect(screen.getByRole('spinbutton', { name: 'Break between pushes' })).toHaveValue(1);
+  await user.click(barSave());
+  await waitFor(() => {
+    expect(harness.bodies.at(-1)).toBe(
+      'PATCH settings {"inherit":["notifications.break_time"],"revision":2}',
+    );
+  });
+});
+
+test('the break between pushes is for admins only', async () => {
+  show(<Routed />, setup({ as: 'live', me: LIVE_ONLY }));
+
+  expect(await screen.findByRole('heading', { name: 'What to notify' })).toBeVisible();
+  expect(screen.queryByRole('spinbutton', { name: 'Break between pushes' })).toBeNull();
+});
+
 test.each([
   ['push', 'Notifications › This device'],
   ['e-mail', 'Notifications › Mail server'],
   ['offline', 'Notifications › Offline cameras'],
   ['mail server', 'Notifications › Mail server'],
+  ['break between pushes', 'Notifications › Camera pushes'],
+  ['too many pushes', 'Notifications › Camera pushes'],
 ])('the settings search finds "%s"', async (query, place) => {
   window.location.hash = `#/settings?q=${encodeURIComponent(query)}`;
   show(<Routed />, setup());

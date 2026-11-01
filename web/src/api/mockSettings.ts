@@ -571,6 +571,15 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     check: seconds(10, 3600),
   },
   {
+    path: 'notifications.break_time',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['notifications.break_time'] ?? null,
+    unit: 'seconds',
+    description:
+      "After a push about a camera, the next push about it waits this long; what comes in between is counted into it. Tamper and the box's own notices are never held. 0 to 3600; 0 is off.",
+    check: seconds(0, 3600),
+  },
+  {
     path: 'network.public_url',
     levels: GLOBAL,
     fallback: SETTING_DEFAULTS['network.public_url'] ?? null,

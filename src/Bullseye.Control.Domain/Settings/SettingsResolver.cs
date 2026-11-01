@@ -121,6 +121,7 @@ public static class SettingsResolver
             PtzAwayAlerts = pass.Value(SettingCatalog.PtzAwayAlerts, layer => layer.PtzAwayAlerts, defaults.PtzAwayAlerts),
             HardwareDecode = pass.Value(SettingCatalog.HardwareDecode, layer => layer.HardwareDecode, defaults.HardwareDecode),
             DetectionModel = pass.Reference(SettingCatalog.DetectionModel, layer => layer.DetectionModel, defaults.DetectionModel) ?? defaults.DetectionModel,
+            NotificationBreakTime = pass.Value(SettingCatalog.NotificationBreakTime, layer => layer.NotificationBreakTime, defaults.NotificationBreakTime),
             EventRecording = pass.Entries(SettingCatalog.EventRecord, layer => layer.EventRecording, defaults.EventRecording),
         };
 

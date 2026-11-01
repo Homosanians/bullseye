@@ -24,7 +24,8 @@ namespace Bullseye.Control.Host.Notifications;
 /// <item><b>Only what the user may see:</b> an event about a camera goes to users with Live on it in their view scope, narrowed by
 /// their own camera filter and never widened; a disabled or invited user gets nothing. The same checks run again before a retry.</item>
 /// <item><b>Coalesced and rate limited</b> by <see cref="NoticeCoalescer"/>: per user, trigger and camera one notice in five
-/// minutes, the rest counted into the next.</item>
+/// minutes, the rest counted into the next. Before that, the camera's break between pushes (<c>notifications.break_time</c>): after a
+/// push about a camera a user gets none about it, of any trigger but tamper, until the break ends, and the next says how many it held.</item>
 /// <item><b>Retried</b> when a channel says <see cref="DeliveryOutcome.Retry"/> or throws: after 1, 5 and 15 minutes, then given up.
 /// Retries are durable; a timer delivers those that are due.</item>
 /// </list>
@@ -148,6 +149,11 @@ public sealed class NotificationDispatcher : BackgroundService
 
         // Built before any row is taken in the delivery log: a failure here strands nothing in "sending".
         Notice baseNotice = await BuildNoticeAsync(trigger, e, change.Phase, cancellation).ConfigureAwait(false);
+
+        // The camera's break between pushes, the camera's own or the global one; read once for the event, not per user.
+        TimeSpan breakTime = e.CameraId is { } breakCamera && NotificationTriggers.IsHeldByTheBreak(trigger)
+            ? _settings.Resolve(breakCamera).Settings.NotificationBreakTime
+            : TimeSpan.Zero;
         foreach (UserRecord user in _accounts.ListUsers())
         {
             cancellation.ThrowIfCancellationRequested();
@@ -173,7 +179,7 @@ public sealed class NotificationDispatcher : BackgroundService
                 continue;
             }
 
-            CoalesceDecision decision = _coalescer.Offer(user.Id, trigger, e.CameraId, _time.GetUtcNow());
+            CoalesceDecision decision = _coalescer.Offer(user.Id, trigger, e.CameraId, _time.GetUtcNow(), breakTime);
             if (!decision.Send)
             {
                 foreach (INotificationChannel channel in taken)
@@ -200,7 +206,7 @@ public sealed class NotificationDispatcher : BackgroundService
                 ControlLog.NotificationsHeldOverCap(_logger, decision.HeldOverCap);
             }
 
-            Notice notice = NoticeTexts.WithFolded(baseNotice, decision.Folded);
+            Notice notice = NoticeTexts.WithHeld(baseNotice, decision.Folded, decision.HeldInBreak, CameraName(e.CameraId));
             foreach (INotificationChannel channel in taken)
             {
                 await DeliverAsync(user, channel, notice, previousAttempts: 0, cancellation).ConfigureAwait(false);
@@ -331,7 +337,7 @@ public sealed class NotificationDispatcher : BackgroundService
     /// </summary>
     private async Task<Notice> BuildNoticeAsync(string trigger, BoxEvent e, EventPhase phase, CancellationToken cancellation)
     {
-        string cameraName = e.CameraId is { } id ? _cameras.Find(id)?.Name ?? "A camera" : string.Empty;
+        string cameraName = CameraName(e.CameraId);
         EffectiveSettings settings = _settings.ResolveGlobal().Settings;
         Notice notice = NoticeTexts.For(trigger, e, phase, cameraName, settings.TimeZone, settings.TimeClockFormat, folded: 0);
         if (NotificationTriggers.IsDetectorAlert(trigger))
@@ -354,6 +360,9 @@ public sealed class NotificationDispatcher : BackgroundService
         bool ready = first == asked && asked.IsCompletedSuccessfully && asked.Result;
         return NoticeTexts.WithStill(notice, e, ready);
     }
+
+    /// <summary>The camera's display name for a notice; empty for the box's own.</summary>
+    private string CameraName(string? cameraId) => cameraId is { } id ? _cameras.Find(id)?.Name ?? "A camera" : string.Empty;
 
     /// <summary>One try, no delivery row: a summary is best effort and never retried.</summary>
     private async Task SendSummaryAsync(UserRecord user, INotificationChannel channel, CancellationToken cancellation)

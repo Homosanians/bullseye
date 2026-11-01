@@ -65,6 +65,15 @@ public static class NotificationTriggers
     /// <summary>True for a camera-event trigger, <c>&lt;source&gt;.&lt;kind&gt;</c>, our detector's alerts included.</summary>
     public static bool IsCameraEvent(string trigger) => CameraEventTriggers.Contains(trigger);
 
+    /// <summary>True for the camera's tamper (covered, moved or blurred), <c>onvif_profile_t.tamper</c>.</summary>
+    public static bool IsTamper(string trigger) => trigger == Join(CameraEventSources.ProfileT, CameraEventKinds.Tamper);
+
+    /// <summary>
+    /// True for a trigger the break between pushes about one camera holds (<c>notifications.break_time</c>): every camera event, our
+    /// detector's alerts included, except tamper. The box's own notices (a camera offline, storage, the recorder) are never held.
+    /// </summary>
+    public static bool IsHeldByTheBreak(string trigger) => IsCameraEvent(trigger) && !IsTamper(trigger);
+
     /// <summary>True for an alert of our detector, <c>server_analytics.&lt;label&gt;</c>: made by the alert rule, never by a camera.</summary>
     public static bool IsDetectorAlert(string trigger) =>
         CameraEventTriggers.Contains(trigger) && trigger.StartsWith(AnalysisSources.ServerAnalytics + ".", StringComparison.Ordinal);
@@ -132,7 +141,7 @@ public static class NotificationRules
     // D26 and Q21: tamper and every Profile M kind push by default; plain motion, loud sounds and wired inputs are off. Our detector's alerts
     // push too: each one comes from a zone, a label and a schedule the user chose.
     private static bool CameraEventPushByDefault(string trigger) =>
-        trigger == NotificationTriggers.ForCameraEvent(CameraEventSources.ProfileT, CameraEventKinds.Tamper)
+        NotificationTriggers.IsTamper(trigger)
         || NotificationTriggers.GroupOf(trigger) == CameraEventSources.ProfileM
         || NotificationTriggers.IsDetectorAlert(trigger);
 
@@ -216,7 +225,8 @@ public static class NotificationRules
 /// <param name="Folded">How many held notices this one stands for; 0 when none.</param>
 /// <param name="Summarise">True once an hour, when the user's hourly cap first holds a notice back: send one summary in its place.</param>
 /// <param name="HeldOverCap">On a send: how many notices the cap held back since the last one that went; for the log.</param>
-public readonly record struct CoalesceDecision(bool Send, int Folded, bool Summarise = false, int HeldOverCap = 0);
+/// <param name="HeldInBreak">On a send: how many notices about the same camera, of any trigger, the break held since the last push about it.</param>
+public readonly record struct CoalesceDecision(bool Send, int Folded, bool Summarise = false, int HeldOverCap = 0, int HeldInBreak = 0);
 
 /// <summary>
 /// Keeps a user's phone from buzzing for every flap. Per (user, trigger, camera) at most one notice in
@@ -224,9 +234,18 @@ public readonly record struct CoalesceDecision(bool Send, int Folded, bool Summa
 /// <see cref="MaxPerHour"/> in an hour, so that many cameras failing at once cannot bury one person.
 /// Held notices are not queued: they are only counted. In memory: a restart starts fresh, and the delivery log (not this)
 /// is what stops a change being sent twice. Safe from several threads.
+/// <para>
+/// Checked before both: the break between pushes about one camera (<c>notifications.break_time</c>). After a notice about a camera goes
+/// to a user, no notice of a trigger <see cref="NotificationTriggers.IsHeldByTheBreak"/> about that camera goes to them until the break
+/// ends, whatever its trigger; those held are counted into the next that goes (<see cref="CoalesceDecision.HeldInBreak"/>). A notice the
+/// break holds is not counted again by the window or the cap. Triggers the break never holds neither start it nor carry its count.
+/// </para>
 /// </summary>
 public sealed class NoticeCoalescer
 {
+    /// <summary>The longest break a camera may have; a break slot older than this with nothing held is forgotten.</summary>
+    public static readonly TimeSpan LongestBreak = TimeSpan.FromHours(1);
+
     public static readonly TimeSpan Window = TimeSpan.FromMinutes(5);
 
     /// <summary>The most notices one user is sent in an hour. Camera events count in a bucket of their own and every other trigger in another, so a busy scene cannot hold back a camera offline.</summary>
@@ -236,18 +255,42 @@ public sealed class NoticeCoalescer
 
     private readonly Lock _gate = new();
     private readonly Dictionary<(string User, string Trigger, string Camera), Slot> _slots = [];
+    private readonly Dictionary<(string User, string Camera), Slot> _breaks = [];
     private readonly Dictionary<string, Queue<DateTimeOffset>> _sentByUser = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CapState> _caps = new(StringComparer.Ordinal);
     private DateTimeOffset _lastSweep;
 
-    /// <returns>Send with the number folded into it, or Hold.</returns>
-    public CoalesceDecision Offer(string userId, string trigger, string? cameraId, DateTimeOffset now)
+    /// <param name="userId">The user the notice is for.</param>
+    /// <param name="trigger">One of <see cref="NotificationTriggers"/>.</param>
+    /// <param name="cameraId">The camera the notice is about; null for the box's own.</param>
+    /// <param name="now">The time of the offer.</param>
+    /// <param name="breakTime">The camera's break between pushes; zero (the default) is no break.</param>
+    /// <returns>Send with the numbers folded into it, or Hold.</returns>
+    public CoalesceDecision Offer(string userId, string trigger, string? cameraId, DateTimeOffset now, TimeSpan breakTime = default)
     {
         ArgumentNullException.ThrowIfNull(userId);
         ArgumentNullException.ThrowIfNull(trigger);
         lock (_gate)
         {
             Sweep(now);
+
+            // The break first: it holds across triggers, and what it holds is the window's and the cap's to count no more.
+            Slot? pause = null;
+            if (cameraId is not null && NotificationTriggers.IsHeldByTheBreak(trigger))
+            {
+                if (!_breaks.TryGetValue((userId, cameraId), out pause))
+                {
+                    pause = new Slot();
+                    _breaks[(userId, cameraId)] = pause;
+                }
+
+                if (breakTime > TimeSpan.Zero && pause.LastSent is { } started && now - started < breakTime && now >= started)
+                {
+                    pause.Held++;
+                    return new CoalesceDecision(false, 0);
+                }
+            }
+
             (string, string, string) key = (userId, trigger, cameraId ?? string.Empty);
             if (!_slots.TryGetValue(key, out Slot? slot))
             {
@@ -300,7 +343,16 @@ public sealed class NoticeCoalescer
                 state.Held = 0;
             }
 
-            return new CoalesceDecision(true, folded, false, overCap);
+            // Only a notice that goes starts the break, and it carries what the last break held.
+            int heldInBreak = 0;
+            if (pause is not null)
+            {
+                heldInBreak = pause.Held;
+                pause.Held = 0;
+                pause.LastSent = now;
+            }
+
+            return new CoalesceDecision(true, folded, false, overCap, heldInBreak);
         }
     }
 
@@ -327,6 +379,11 @@ public sealed class NoticeCoalescer
         foreach ((string, string, string) key in _slots.Where(pair => pair.Value.Held == 0 && pair.Value.LastSent is { } last && now - last >= Window).Select(pair => pair.Key).ToList())
         {
             _slots.Remove(key);
+        }
+
+        foreach ((string, string) key in _breaks.Where(pair => pair.Value.Held == 0 && (pair.Value.LastSent is not { } last || now - last >= LongestBreak)).Select(pair => pair.Key).ToList())
+        {
+            _breaks.Remove(key);
         }
 
         foreach (string user in _sentByUser.Where(pair => pair.Value.Count == 0 || now - pair.Value.Peek() >= Hour && now - pair.Value.Last() >= Hour).Select(pair => pair.Key).ToList())

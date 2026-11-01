@@ -62,6 +62,7 @@ export const CARD_IDS = [
   'notifications.device',
   'notifications.offline',
   'notifications.mail',
+  'notifications.pushes',
 ] as const;
 
 export type CardId = (typeof CARD_IDS)[number];
@@ -190,6 +191,13 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     id: 'notifications.mail',
     page: ['Notifications'],
     title: 'Mail server',
+    href: `${settings}/notifications`,
+    adminOnly: true,
+  },
+  'notifications.pushes': {
+    id: 'notifications.pushes',
+    page: ['Notifications'],
+    title: 'Camera pushes',
     href: `${settings}/notifications`,
     adminOnly: true,
   },
@@ -952,6 +960,23 @@ export const CATALOG: readonly CatalogEntry[] = [
       'timeout',
       'alert',
       'notify',
+    ],
+  },
+  {
+    key: 'notifications.break_time',
+    card: 'notifications.pushes',
+    label: 'Break between pushes',
+    help: 'After a push about a camera, the next push about the same camera waits this long. The next one says how many were held.',
+    keywords: [
+      'break',
+      'pause',
+      'cooldown',
+      'quiet',
+      'too many pushes',
+      'too many notifications',
+      'spam',
+      'repeat',
+      'push',
     ],
   },
   {

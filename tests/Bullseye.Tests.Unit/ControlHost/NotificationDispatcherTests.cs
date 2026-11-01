@@ -668,7 +668,13 @@ public sealed class NotificationDispatcherTests
         UserRecord vera = AddUser(host, "Vera", Role.Viewer, CameraScope.All);
         var store = host.Services.GetRequiredService<NotificationStore>();
         store.Save(vera.Id, [new RuleSetting("onvif_profile_t.motion", Push: true, Email: false)], CameraScope.All);
-        CountGlobally(host, new CountedEvent(EventSource.OnvifProfileT, "motion"));
+
+        // The five minutes alone: no break between pushes (NotificationBreakTests has the two together).
+        Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveGlobal(new SettingsLayer
+        {
+            CountedEvents = [new CountedEvent(EventSource.OnvifProfileT, "motion")],
+            NotificationBreakTime = TimeSpan.Zero,
+        }).IsSaved);
         NotificationDispatcher dispatcher = host.Services.GetRequiredService<NotificationDispatcher>();
 
         await HandleAsync(dispatcher, RaiseCameraEvent(host, "onvif_profile_t", "motion", "gate"));
