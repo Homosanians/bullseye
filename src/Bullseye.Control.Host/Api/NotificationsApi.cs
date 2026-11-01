@@ -55,6 +55,13 @@ public static class NotificationsApi
 {
     public const int MaxBodyBytes = 64 * 1024;
 
+    /// <summary>
+    /// Whether <c>GET notifications/rules</c> lists our detector's alert rows (<c>server_analytics.&lt;label&gt;</c>). Not yet: the web app's
+    /// matrix refuses an answer with a row or group it does not know, so the rows stay out until it lists them. Until then they follow their
+    /// defaults (push on), a save that names one is still kept, and the dispatcher sends through them as through any row.
+    /// </summary>
+    internal static bool ListsDetectorAlerts => false;
+
     public const string CamerasGroup = "cameras";
     public const string SystemGroup = "system";
 
@@ -242,7 +249,7 @@ public static class NotificationsApi
         return new NotificationRulesModel(
             [
                 .. store.Rules(user.Id, isAdmin)
-                    .Where(rule => NotificationRules.IsListedFor(isAdmin, rule.Trigger))
+                    .Where(rule => NotificationRules.IsListedFor(isAdmin, rule.Trigger) && (ListsDetectorAlerts || !NotificationTriggers.IsDetectorAlert(rule.Trigger)))
                     .Select(rule =>
                     {
                         Reach reach = ReachOf(rule.Trigger, seen, global);

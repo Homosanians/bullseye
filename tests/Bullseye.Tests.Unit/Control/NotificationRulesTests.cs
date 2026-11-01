@@ -50,6 +50,9 @@ public sealed class NotificationRulesTests
         "onvif_profile_m.plate",
         "onvif_profile_m.line_cross",
         "onvif_profile_m.intrusion",
+        "server_analytics.person",
+        "server_analytics.vehicle",
+        "server_analytics.animal",
     ];
 
     [Fact]
@@ -58,7 +61,7 @@ public sealed class NotificationRulesTests
         foreach (bool isAdmin in new[] { true, false })
         {
             RuleSetting[] events = [.. NotificationRules.Defaults(isAdmin).Where(rule => NotificationTriggers.IsCameraEvent(rule.Trigger))];
-            Assert.Equal(10, events.Length);
+            Assert.Equal(13, events.Length);
             Assert.Equal(CameraEventPushDefaults.Order(StringComparer.Ordinal), events.Where(rule => rule.Push).Select(rule => rule.Trigger).Order(StringComparer.Ordinal));
             Assert.All(events, rule => Assert.False(rule.Email));
         }
@@ -72,8 +75,10 @@ public sealed class NotificationRulesTests
                 "camera_offline", "camera_online", "recorder_unreachable", "bullseye_offline", "storage_problem",
                 "onvif_profile_t.motion", "onvif_profile_t.tamper", "onvif_profile_t.audio_alarm", "onvif_profile_t.io_input",
                 "onvif_profile_m.person", "onvif_profile_m.vehicle", "onvif_profile_m.face", "onvif_profile_m.plate", "onvif_profile_m.line_cross", "onvif_profile_m.intrusion",
+                "server_analytics.person", "server_analytics.vehicle", "server_analytics.animal",
             ],
             NotificationTriggers.All);
+        Assert.Equal("server_analytics", NotificationTriggers.GroupOf("server_analytics.person"));
         Assert.Equal("onvif_profile_t", NotificationTriggers.GroupOf("onvif_profile_t.motion"));
         Assert.Equal("onvif_profile_m", NotificationTriggers.GroupOf("onvif_profile_m.person"));
         Assert.Equal("cameras", NotificationTriggers.GroupOf("camera_offline"));
@@ -133,6 +138,32 @@ public sealed class NotificationRulesTests
         Assert.Null(NotificationRules.TriggerOf(new EventChange(person, EventPhase.Updated)));
         Assert.Null(NotificationRules.TriggerOf(new EventChange(person with { EndUtc = Start.AddSeconds(9) }, EventPhase.Ended)));
         Assert.Null(NotificationRules.TriggerOf(new EventChange(CameraEvent("onvif_profile_m", "person", camera: null), EventPhase.Started)));
+    }
+
+    [Fact]
+    public void A_server_analytics_event_is_a_trigger_only_on_the_update_that_carries_its_alert()
+    {
+        BoxEvent person = CameraEvent("server_analytics", "person");
+        BoxEvent alerted = person with { Data = new Dictionary<string, string> { ["alert"] = "z1", ["alertAt"] = Start.ToString("O") } };
+
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(person, EventPhase.Started)));
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(person, EventPhase.Updated)));
+        Assert.Equal("server_analytics.person", NotificationRules.TriggerOf(new EventChange(alerted, EventPhase.Updated)));
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(alerted with { EndUtc = Start.AddSeconds(9) }, EventPhase.Ended)));
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(alerted with { CameraId = null }, EventPhase.Updated)));
+        Assert.Null(NotificationRules.TriggerOf(new EventChange(alerted with { Kind = "made_up" }, EventPhase.Updated)));
+    }
+
+    [Fact]
+    public void Our_person_and_the_camera_person_are_two_rows_that_reach_only_users_who_may_watch_the_camera()
+    {
+        var gateOnly = User.Viewer("a", CameraScope.NoneExcept("gate"));
+
+        Assert.NotEqual(NotificationTriggers.ForCameraEvent("server_analytics", "person"), NotificationTriggers.ForCameraEvent("onvif_profile_m", "person"));
+        Assert.True(NotificationTriggers.IsAboutACamera("server_analytics.person"));
+        Assert.True(NotificationRules.MayReceive(gateOnly, "server_analytics.person", "gate"));
+        Assert.False(NotificationRules.MayReceive(gateOnly, "server_analytics.person", "yard"));
+        Assert.True(NotificationRules.IsListedFor(isAdmin: false, "server_analytics.animal"));
     }
 
     [Fact]

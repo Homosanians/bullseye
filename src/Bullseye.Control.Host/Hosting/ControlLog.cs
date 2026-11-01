@@ -848,4 +848,11 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The best frames of {Camera} could not be swept ({ErrorType}); the next sweep tries again")]
     public static partial void BestFramesNotSwept(ILogger logger, string camera, string errorType);
+
+    // The alert rule and the camera events that wake the detector.
+    [LoggerMessage(Level = LogLevel.Information, Message = "The detector's {Label} on {Camera} alerted in zone {Zone}")]
+    public static partial void DetectorAlerted(ILogger logger, string camera, string label, string zone);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A camera event of {Camera} could not wake its detector ({ErrorType}); the event's next renewal tries again, and this is logged once a minute at most for each camera")]
+    public static partial void DetectorWakeFailed(ILogger logger, string camera, string errorType);
 }

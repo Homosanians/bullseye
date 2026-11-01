@@ -1,6 +1,8 @@
 using System.Reflection;
+using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Onvif;
+using Bullseye.Tests.Unit.Media;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
@@ -47,6 +49,45 @@ public class PtzCommandKindsTests
 
         // The camera's own timeout is whole seconds, rounded up (PtzMessages.CameraTimeout).
         Assert.Equal([(PtzCommandKind.Stop, null), (PtzCommandKind.Move, TimeSpan.FromSeconds(5)), (PtzCommandKind.Move, null)], reported);
+    }
+
+    [Fact]
+    public async Task A_stop_is_reported_only_after_the_camera_took_it()
+    {
+        var reported = new List<PtzCommandKind>();
+        using var ptz = new ReportingPtz(DispatchProxy.Create<IPtz, RefusingPtz>(), (kind, _) => reported.Add(kind));
+
+        await Assert.ThrowsAsync<TimeoutException>(() => ptz.StopAsync(true, true, CancellationToken.None));
+        await Assert.ThrowsAsync<TimeoutException>(() => ptz.ContinuousMoveAsync(0, 0, 0, TimeSpan.FromSeconds(1), CancellationToken.None));
+        Assert.Empty(reported);
+
+        // A move that fails may still have moved the camera: away is the safe side, so it is reported before it goes.
+        await Assert.ThrowsAsync<TimeoutException>(() => ptz.RelativeMoveAsync(new PtzRelativeMove(0.1, 0, null, false), CancellationToken.None));
+        Assert.Equal([PtzCommandKind.Move], reported);
+    }
+
+    [Fact]
+    public void The_report_failure_warning_of_one_camera_does_not_hide_another_cameras()
+    {
+        var time = new ManualTimeProvider(new DateTimeOffset(2026, 11, 1, 8, 0, 0, TimeSpan.Zero));
+        var warnings = new PerCameraWarnings(time, TimeSpan.FromMinutes(1));
+
+        Assert.True(warnings.Due("gate"));
+        Assert.False(warnings.Due("gate"));
+        Assert.True(warnings.Due("yard"));
+        time.Advance(TimeSpan.FromSeconds(59));
+        Assert.False(warnings.Due("gate"));
+        Assert.False(warnings.Due("yard"));
+        time.Advance(TimeSpan.FromSeconds(1));
+        Assert.True(warnings.Due("gate"));
+        Assert.True(warnings.Due("yard"));
+    }
+
+    /// <summary>A camera that answers no command: every one times out.</summary>
+    public class RefusingPtz : DispatchProxy
+    {
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
+            targetMethod!.ReturnType == typeof(Task) ? Task.FromException(new TimeoutException("The camera did not answer.")) : null;
     }
 
     private static object? Default(Type type) => type.IsValueType ? Activator.CreateInstance(type) : null;

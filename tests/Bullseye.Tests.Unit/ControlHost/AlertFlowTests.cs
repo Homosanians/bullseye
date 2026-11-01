@@ -1,0 +1,357 @@
+using System.Security.Cryptography;
+using Bullseye.Contracts.Ai;
+using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Analysis;
+using Bullseye.Control.Host.Events;
+using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Notifications;
+using Bullseye.Control.Host.Store;
+using Google.Protobuf;
+using Microsoft.Extensions.DependencyInjection;
+using Zone = Bullseye.Control.Domain.Analysis.Zone;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>
+/// The alert flow on a real host (1d D10, D26, Q6): the AI host's track changes, as the fake AI host would replay a walk, go
+/// through the ingest, which asks the alert rule, onto the bus, and through the notification dispatcher and its matrix to a push channel.
+/// </summary>
+public sealed class AlertFlowTests
+{
+    [Fact]
+    public async Task Feet_entering_an_alert_zone_send_one_alert_and_make_the_item_an_alert()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync();
+
+        await walk.WalkAsync(
+            walk.Track("confirmed", 1),
+            walk.Track("updated", 1),
+            walk.Track("updated", 1, entered: [AlertWalk.GateZone]),
+            walk.Track("updated", 1),
+            walk.Track("ended", 1, ended: true));
+
+        FakeNotificationChannel.Call call = Assert.Single(walk.Push.Calls);
+        Assert.Equal(("server_analytics.person", "gate", "updated"), (call.Notice.Trigger, call.Notice.CameraId, call.Notice.Phase));
+        Assert.Equal("Person at the Gate", call.Notice.Title);
+        Assert.Equal(ObjectStore.Alert, walk.SeverityOf(1));
+        BoxEvent e = walk.EventOf(1);
+        Assert.Equal((AlertWalk.GateZone, "the Gate"), (e.Data[AlertData.Zone], e.Data[AlertData.ZoneName]));
+        Assert.Equal(walk.ObjectOf(1).Id, e.Data[AlertData.ObjectId]);
+    }
+
+    [Fact]
+    public async Task A_person_beside_the_zone_with_only_the_head_over_it_is_a_detection_that_alerts_nobody()
+    {
+        // The AI host tests the ground point (D10): a box that only overlaps the zone enters nothing, so no change names the zone.
+        await using AlertWalk walk = await AlertWalk.StartAsync();
+
+        await walk.WalkAsync(walk.Track("confirmed", 1), walk.Track("updated", 1), walk.Track("ended", 1, ended: true));
+
+        Assert.Empty(walk.Push.Calls);
+        Assert.Equal(ObjectStore.Detection, walk.SeverityOf(1));
+        Assert.False(walk.EventOf(1).Data.ContainsKey(AlertData.Zone));
+    }
+
+    [Fact]
+    public async Task Re_entering_the_same_zone_does_not_alert_again()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync();
+        await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone]));
+
+        // Long past the five minutes that fold notices: what holds the second entry back is the rule, not the coalescer.
+        walk.Host.Time.Advance(TimeSpan.FromMinutes(10));
+        await walk.WalkAsync(walk.Track("updated", 1), walk.Track("updated", 1, entered: [AlertWalk.GateZone]), walk.Track("ended", 1, ended: true));
+
+        Assert.Single(walk.Push.Calls);
+    }
+
+    [Fact]
+    public async Task A_detection_outside_every_alert_zone_alerts_nobody()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync();
+
+        // An exclusion zone, an alert zone for vehicles only, and a zone the camera does not have.
+        await walk.WalkAsync(
+            walk.Track("confirmed", 1, entered: [AlertWalk.ExcludeZone]),
+            walk.Track("updated", 1, entered: [AlertWalk.DriveZone]),
+            walk.Track("updated", 1, entered: ["gone"]),
+            walk.Track("ended", 1, ended: true));
+
+        Assert.Empty(walk.Push.Calls);
+        Assert.Equal(ObjectStore.Detection, walk.SeverityOf(1));
+    }
+
+    [Fact]
+    public async Task A_camera_motion_event_triggers_tier_one_when_the_source_is_camera()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync(motion: MotionSource.Camera);
+        AlertWalk.AddCamera(walk.Host, "yard", "Yard");
+        walk.Host.Services.GetRequiredService<SettingsStore>().SaveCamera("yard", new SettingsLayer { DetectionEnabled = true, MotionSource = MotionSource.Server });
+        var ai = (FakeAiHost)walk.Host.Services.GetRequiredService<IAiHost>();
+        CameraEventWake wake = walk.Host.Services.GetRequiredService<CameraEventWake>();
+        OpenEvents open = walk.Host.Services.GetRequiredService<OpenEvents>();
+        DateTimeOffset now = walk.Host.Time.GetUtcNow();
+
+        BoxEvent motion = open.Ensure(CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", "m1", EventSeverity.Info, "Motion");
+        BoxEvent tamper = open.Ensure(CameraEventSources.ProfileT, CameraEventKinds.Tamper, "gate", "t1", EventSeverity.Info, "Tamper");
+        BoxEvent yard = open.Ensure(CameraEventSources.ProfileT, CameraEventKinds.Motion, "yard", "m2", EventSeverity.Info, "Motion");
+        await wake.HandleAsync(new EventChange(motion, EventPhase.Started), CancellationToken.None);
+        await wake.HandleAsync(new EventChange(tamper, EventPhase.Started), CancellationToken.None);
+        await wake.HandleAsync(new EventChange(yard, EventPhase.Started), CancellationToken.None);
+
+        // Only the camera's motion on the camera that takes the camera's word wakes the detector, for ten seconds.
+        Assert.Equal([("gate", now + CameraEventWake.Window, CameraEventSources.ProfileT, CameraEventKinds.Motion)], ai.Triggers);
+
+        // Renewed while the event is open, and no longer once it ends.
+        walk.Host.Time.Advance(CameraEventWake.RenewEvery);
+        Assert.Equal(2, ai.Triggers.Count);
+        Assert.Equal(now + CameraEventWake.RenewEvery + CameraEventWake.Window, ai.Triggers[^1].Until);
+        BoxEvent ended = open.Close(CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", "m1")!;
+        await wake.HandleAsync(new EventChange(ended, EventPhase.Ended), CancellationToken.None);
+        walk.Host.Time.Advance(CameraEventWake.Window);
+        Assert.Equal(2, ai.Triggers.Count);
+
+        // An AI host that is not dialled is no error: the next event wakes it again.
+        ai.TriggerUnavailable = true;
+        BoxEvent again = open.Ensure(CameraEventSources.ProfileM, CameraEventKinds.Person, "gate", "p1", EventSeverity.Info, "Person");
+        await wake.HandleAsync(new EventChange(again, EventPhase.Started), CancellationToken.None);
+        Assert.DoesNotContain(walk.Host.Logs.Lines, line => line.Level >= Microsoft.Extensions.Logging.LogLevel.Warning && line.Category == ControlLog.AiCategory);
+    }
+
+    [Fact]
+    public async Task An_alert_item_never_goes_back_to_detection()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync();
+        await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone]));
+        Assert.Equal(ObjectStore.Alert, walk.SeverityOf(1));
+
+        // A second track of the same moment joins the item and alerts nobody; both end, and the item is settled again.
+        await walk.WalkAsync(walk.Track("confirmed", 2), walk.Track("ended", 2, ended: true), walk.Track("ended", 1, ended: true));
+
+        Assert.Equal(walk.ObjectOf(1).ReviewItemId, walk.ObjectOf(2).ReviewItemId);
+        Assert.Equal(ObjectStore.Alert, walk.SeverityOf(1));
+        ObjectStore objects = walk.Host.Services.GetRequiredService<ObjectStore>();
+        ReviewItemRow item = objects.ItemsAround("gate", walk.ObjectOf(1).Start).AtOrBefore!;
+        objects.Upsert(item with { Severity = ObjectStore.Detection });
+        Assert.Equal(ObjectStore.Alert, walk.SeverityOf(1));
+    }
+
+    [Fact]
+    public async Task Away_from_home_with_the_option_off_no_alert_fires()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync();
+
+        await walk.WalkAsync(walk.Track("confirmed", 1, ptzAway: true), walk.Track("updated", 1, ptzAway: true), walk.Track("ended", 1, ended: true, ptzAway: true));
+
+        Assert.Empty(walk.Push.Calls);
+        Assert.Equal(ObjectStore.Detection, walk.SeverityOf(1));
+    }
+
+    [Fact]
+    public async Task Away_from_home_with_the_option_on_a_confirmed_person_alerts_once_for_the_whole_frame()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync(ptzAwayAlerts: true);
+
+        // A person, whom the Gate zone lists, alerts once; an animal, whom no alert zone lists, does not.
+        await walk.WalkAsync(
+            walk.Track("confirmed", 1, ptzAway: true),
+            walk.Track("confirmed", 2, label: "animal", ptzAway: true),
+            walk.Track("updated", 1, ptzAway: true),
+            walk.Track("ended", 1, ended: true, ptzAway: true));
+
+        FakeNotificationChannel.Call call = Assert.Single(walk.Push.Calls);
+        Assert.Equal(("server_analytics.person", "Person seen"), (call.Notice.Trigger, call.Notice.Title));
+        Assert.EndsWith("while the camera was away from its home view.", call.Notice.Body, StringComparison.Ordinal);
+        Assert.Equal(AlertRule.WholeFrame, walk.EventOf(1).Data[AlertData.Zone]);
+        Assert.Equal(ObjectStore.Alert, walk.SeverityOf(1));
+    }
+
+    [Fact]
+    public async Task Back_at_home_zone_alerts_fire_again()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync(ptzAwayAlerts: true);
+        await walk.WalkAsync(walk.Track("confirmed", 1, ptzAway: true), walk.Track("ended", 1, ended: true, ptzAway: true));
+
+        // Home again: the next track's entry is a zone alert, its zone named.
+        walk.Host.Time.Advance(TimeSpan.FromMinutes(10));
+        await walk.WalkAsync(walk.Track("confirmed", 2, entered: [AlertWalk.GateZone]), walk.Track("ended", 2, ended: true));
+
+        Assert.Equal(2, walk.Push.Calls.Count);
+        Assert.Equal((AlertRule.WholeFrame, AlertWalk.GateZone), (walk.EventOf(1).Data[AlertData.Zone], walk.EventOf(2).Data[AlertData.Zone]));
+    }
+
+    [Fact]
+    public async Task On_a_camera_with_our_detector_the_camera_person_is_silent_and_its_tamper_still_pushes()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync();
+        AlertWalk.AddCamera(walk.Host, "yard", "Yard");
+
+        await walk.RaiseAsync(CameraEventSources.ProfileM, CameraEventKinds.Person, "gate");
+        await walk.RaiseAsync(CameraEventSources.ProfileT, CameraEventKinds.Tamper, "gate");
+        await walk.RaiseAsync(CameraEventSources.ProfileM, CameraEventKinds.Person, "yard");
+
+        // The yard has no detector of ours: its camera's person keeps the 1b row.
+        Assert.Equal(
+            [("onvif_profile_t.tamper", "gate"), ("onvif_profile_m.person", "yard")],
+            walk.Push.Calls.Select(call => (call.Notice.Trigger, call.Notice.CameraId!)));
+    }
+}
+
+/// <summary>
+/// A host with the camera "gate" (Gate) using our detector, its zones (an alert zone "the Gate" for persons, one for vehicles, an exclusion
+/// zone), a push channel, and the walk's results applied to the ingest; every change on the bus is then handed to the dispatcher in order.
+/// </summary>
+internal sealed class AlertWalk : IAsyncDisposable
+{
+    public const string GateZone = "z-gate", DriveZone = "z-drive", ExcludeZone = "z-exclude";
+
+    private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
+
+    private readonly List<EventChange> _changes = [];
+    private readonly IDisposable _subscription;
+    private readonly DateTimeOffset _start;
+    private readonly string _site;
+
+    private AlertWalk(ControlHostFixture host, FakeNotificationChannel push)
+    {
+        Host = host;
+        Push = push;
+        _start = host.Time.GetUtcNow().AddMinutes(-1);
+        _site = host.Services.GetRequiredService<ControlDatabase>().SiteId();
+        _subscription = host.Services.GetRequiredService<IEventBus>().Subscribe("alert-walk", (change, _) =>
+        {
+            lock (_changes)
+            {
+                _changes.Add(change);
+                Monitor.PulseAll(_changes);
+            }
+
+            return ValueTask.CompletedTask;
+        });
+    }
+
+    public ControlHostFixture Host { get; }
+
+    public FakeNotificationChannel Push { get; }
+
+    public static async Task<AlertWalk> StartAsync(bool ptzAwayAlerts = false, MotionSource motion = MotionSource.Server)
+    {
+        var push = new FakeNotificationChannel("push");
+        ControlHostFixture host = await ControlHostFixture.StartAsync(services => services.AddSingleton<INotificationChannel>(push));
+        AddCamera(host, "gate", "Gate");
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { DetectionEnabled = true, PtzAwayAlerts = ptzAwayAlerts, MotionSource = motion });
+        ZonePoint[] square = [new(0.2, 0.5), new(0.8, 0.5), new(0.8, 1), new(0.2, 1)];
+        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("gate",
+        [
+            new Zone(GateZone, "the Gate", ZoneKind.Alert, square, ["person"], null, null, "zone-1"),
+            new Zone(DriveZone, "Drive", ZoneKind.Alert, square, ["vehicle"], null, null, "zone-2"),
+            new Zone(ExcludeZone, "Hedge", ZoneKind.Exclude, square, [], null, null, "zone-3"),
+        ]));
+        return new AlertWalk(host, push);
+    }
+
+    public static void AddCamera(ControlHostFixture host, string id, string name) =>
+        host.Services.GetRequiredService<CameraStore>().Add(
+            new CameraRecord(id, name, "Vendor", "Model", "192.0.2.50", null, null, null, host.Time.GetUtcNow()),
+            new CameraSecret("u", "p", new Uri("rtsp://192.0.2.50/live"), null));
+
+    public string TrackId(int n) => $"{_site}:{AnalysisResultsIngestTests.S1}:{n}";
+
+    /// <summary>One change of track <paramref name="n"/>, as the AI host sends it; <paramref name="entered"/> are the zones its ground point entered since the last.</summary>
+    public TrackChange Track(string phase, int n, string label = "person", string[]? entered = null, bool ended = false, bool ptzAway = false)
+    {
+        DateTimeOffset now = Host.Time.GetUtcNow();
+        var change = new TrackChange
+        {
+            CameraId = "gate",
+            TrackId = TrackId(n),
+            Phase = phase,
+            Label = label,
+            MaxScore = 0.8,
+            StartUnixMs = _start.ToUnixTimeMilliseconds(),
+            EndUnixMs = ended ? now.ToUnixTimeMilliseconds() : 0,
+            BoxPath = ByteString.CopyFrom([(byte)n]),
+            GroundPointPath = ByteString.CopyFrom([9]),
+            BestFrameAtUnixMs = _start.AddSeconds(1).ToUnixTimeMilliseconds(),
+            BestFrameJpeg = phase == "confirmed" ? ByteString.CopyFrom([0xff, 0xd8, 0xff, 0xe0, (byte)n]) : ByteString.Empty,
+            Model = "yolo11n",
+            ModelVersion = "2026.10",
+            PtzAway = ptzAway,
+        };
+        foreach (string zone in entered ?? [])
+        {
+            change.EnteredNow.Add(zone);
+            change.Zones.Add(new ZoneVisit { ZoneId = zone, InUnixMs = now.ToUnixTimeMilliseconds() });
+        }
+
+        return change;
+    }
+
+    /// <summary>Applies the changes, then hands every change they put on the bus to the dispatcher, in order.</summary>
+    public async Task WalkAsync(params TrackChange[] changes)
+    {
+        AnalysisResultsIngest ingest = Host.Services.GetRequiredService<AnalysisResultsIngest>();
+        foreach (TrackChange change in changes)
+        {
+            ingest.Apply(new AnalysisResult { Track = change });
+        }
+
+        await DeliverAsync();
+    }
+
+    /// <summary>A camera event that starts now, handed to the dispatcher.</summary>
+    public async Task RaiseAsync(string source, string kind, string camera)
+    {
+        DateTimeOffset now = Host.Time.GetUtcNow();
+        var e = new BoxEvent(EventIds.New(now, Random), source, kind, camera, EventSeverity.Info, now, null, "The camera says so.", new Dictionary<string, string>());
+        Host.Events.Insert(e);
+        await Host.Services.GetRequiredService<NotificationDispatcher>().HandleAsync(new EventChange(e, EventPhase.Started), CancellationToken.None);
+    }
+
+    public ObjectRow ObjectOf(int n) => Host.Services.GetRequiredService<ObjectStore>().ByTrack("gate", TrackId(n), _start)!;
+
+    public BoxEvent EventOf(int n) => Host.Events.Find(ObjectOf(n).EventId!)!;
+
+    public string SeverityOf(int n)
+    {
+        ObjectRow row = ObjectOf(n);
+        ReviewItemRow item = Host.Services.GetRequiredService<ObjectStore>().ItemsAround("gate", row.Start).AtOrBefore!;
+        Assert.Equal(row.ReviewItemId, item.Id);
+        return item.Severity;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _subscription.Dispose();
+        await Host.DisposeAsync();
+    }
+
+    /// <summary>Waits for a marker published after the walk, so that every change before it has reached the list, then dispatches them.</summary>
+    private async Task DeliverAsync()
+    {
+        DateTimeOffset now = Host.Time.GetUtcNow();
+        var marker = new BoxEvent(EventIds.New(now, Random), "test_marker", "marker", null, EventSeverity.Info, now, null, "-", new Dictionary<string, string>());
+        Host.Services.GetRequiredService<IEventBus>().Publish(new EventChange(marker, EventPhase.Started));
+        EventChange[] taken;
+        lock (_changes)
+        {
+            DateTime limit = DateTime.UtcNow.AddSeconds(10);
+            while (!_changes.Any(change => change.Event.Id == marker.Id))
+            {
+                TimeSpan left = limit - DateTime.UtcNow;
+                Assert.True(left > TimeSpan.Zero && Monitor.Wait(_changes, left), "The bus did not deliver the walk's changes.");
+            }
+
+            taken = [.. _changes.TakeWhile(change => change.Event.Id != marker.Id)];
+            _changes.Clear();
+        }
+
+        NotificationDispatcher dispatcher = Host.Services.GetRequiredService<NotificationDispatcher>();
+        foreach (EventChange change in taken)
+        {
+            await dispatcher.HandleAsync(change, CancellationToken.None);
+        }
+    }
+}

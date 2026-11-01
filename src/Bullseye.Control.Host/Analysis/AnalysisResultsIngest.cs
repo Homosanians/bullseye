@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using Bullseye.Contracts.Ai;
 using Bullseye.Control.Domain.Analysis;
@@ -23,6 +24,8 @@ namespace Bullseye.Control.Host.Analysis;
 /// the object and its event, and links it (D16). An <c>ended</c> whose <c>confirmed</c> was lost makes the whole object; an
 /// <c>updated</c> before any <c>confirmed</c> waits for the <c>ended</c>, which carries everything (D6).</item>
 /// <item>Every change is applied by (camera, track id): one seen twice changes nothing, and none changes an ended object.</item>
+/// <item>A change that enters zones, or one seen while a PTZ camera is away, asks the alert rule (<see cref="Alert"/>): the first fire makes
+/// the review item an alert and writes <see cref="AlertData"/> into the event, which only then notifies.</item>
 /// <item>A newer start id of the AI host (start ids are global ids and sort by time; from a track's id or its status when the watch opens
 /// again) ends every open object of an older start at its last update, with its event, and our open motion events: the process that
 /// tracked them is gone. A late result of an older start is dropped: it makes nothing and ends nothing.</item>
@@ -60,8 +63,13 @@ public sealed class AnalysisResultsIngest : IDisposable
     private readonly ILogger _logger;
     private string? _startId;
 
-    public AnalysisResultsIngest(ObjectStore objects, OpenEvents events, BestFrameStore frames, IAiHost ai, string siteId, TimeProvider time, ILoggerFactory loggers)
+    private readonly Func<string, CameraAlerting?>? _alerting;
+
+    /// <param name="alerting">What the alert rule needs of a camera, read when a change could alert; null: nothing alerts.</param>
+    public AnalysisResultsIngest(ObjectStore objects, OpenEvents events, BestFrameStore frames, IAiHost ai, string siteId, TimeProvider time, ILoggerFactory loggers,
+        Func<string, CameraAlerting?>? alerting = null)
     {
+        _alerting = alerting;
         _objects = objects ?? throw new ArgumentNullException(nameof(objects));
         _events = events ?? throw new ArgumentNullException(nameof(events));
         _frames = frames ?? throw new ArgumentNullException(nameof(frames));
@@ -359,6 +367,12 @@ public sealed class AnalysisResultsIngest : IDisposable
         row = WithBestFrame(row, change);
         WriteBestFrame(row, change);
         ObjectRow? stored = _objects.UpsertDetector(row);
+        if (stored is not null)
+        {
+            // Before the end: the alert is an update of the open event.
+            Alert(stored, change);
+        }
+
         if (ended)
         {
             _events.Close(AnalysisSources.ServerAnalytics, change.Label, camera, change.TrackId, end);
@@ -389,7 +403,8 @@ public sealed class AnalysisResultsIngest : IDisposable
 
         if (Same(changed, existing))
         {
-            // Nothing new, the best frame included: no row and no file is written.
+            // Nothing new, the best frame included: no row and no file is written. A zone entered again, or a move away, can still alert.
+            Alert(existing, change);
             return;
         }
 
@@ -399,6 +414,12 @@ public sealed class AnalysisResultsIngest : IDisposable
         }
 
         ObjectRow? stored = _objects.UpsertDetector(changed with { LastUpdate = Latest(existing.LastUpdate, _time.GetUtcNow()) });
+        if (stored is not null)
+        {
+            // Before the end: the alert is an update of the open event.
+            Alert(stored, change);
+        }
+
         if (ended)
         {
             _events.Close(AnalysisSources.ServerAnalytics, existing.Label, existing.CameraId, change.TrackId, changed.End);
@@ -407,6 +428,59 @@ public sealed class AnalysisResultsIngest : IDisposable
                 _objects.LinkSameMoment(stored);
             }
         }
+    }
+
+    /// <summary>
+    /// Asks the alert rule about the change (D10, D26): the first alert zone entered whose label and schedule hold, or, on a PTZ
+    /// camera away from home with <c>detection.ptz_away_alerts</c> on, the whole frame when some alert zone lists the label. The first fire
+    /// makes the review item an alert and writes the alert into the track's open event, as an update the dispatcher sends through the
+    /// matrix. A track alerts once: its event keeps the alert, so a zone entered again, another zone, or a replay sends nothing more.
+    /// </summary>
+    private void Alert(ObjectRow row, TrackChange change)
+    {
+        if (_alerting is null || row.ReviewItemId is not { } item || (change.EnteredNow.Count == 0 && !change.PtzAway))
+        {
+            return;
+        }
+
+        if (_events.Find(AnalysisSources.ServerAnalytics, row.Label, row.CameraId, change.TrackId) is not { } e || e.Data.ContainsKey(AlertData.Zone)
+            || _alerting(row.CameraId) is not { } setup)
+        {
+            return;
+        }
+
+        (string Id, string Name, DateTimeOffset At)? fired = null;
+        foreach (string entered in change.EnteredNow)
+        {
+            DateTimeOffset at = change.Zones.LastOrDefault(visit => visit.ZoneId == entered) is { InUnixMs: > 0 } visit
+                ? DateTimeOffset.FromUnixTimeMilliseconds(visit.InUnixMs)
+                : _time.GetUtcNow();
+            if (setup.Zones.FirstOrDefault(zone => zone.Id == entered) is { } zone && AlertRule.Fires(row.Label, zone, at, setup.BoxZone))
+            {
+                fired = (zone.Id, zone.Name, at);
+                break;
+            }
+        }
+
+        if (fired is null && change.PtzAway && setup.PtzAwayAlerts && AlertRule.FiresForTheWholeFrame(row.Label, setup.Zones))
+        {
+            fired = (AlertRule.WholeFrame, string.Empty, _time.GetUtcNow());
+        }
+
+        if (fired is not { } alert)
+        {
+            return;
+        }
+
+        _objects.MakeAlert(item);
+        _events.Mark(AnalysisSources.ServerAnalytics, row.Label, row.CameraId, change.TrackId, new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [AlertData.Zone] = alert.Id,
+            [AlertData.ZoneName] = alert.Name,
+            [AlertData.At] = alert.At.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+            [AlertData.ObjectId] = row.Id,
+        });
+        ControlLog.DetectorAlerted(_logger, row.CameraId, row.Label, alert.Id);
     }
 
     /// <summary>Ends every open object of ours whose track is of an older start of the AI host, at its last update, and our motion events.</summary>

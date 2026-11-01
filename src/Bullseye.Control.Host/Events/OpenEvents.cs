@@ -152,6 +152,45 @@ public sealed class OpenEvents
     }
 
     /// <summary>
+    /// Adds facts to an open event, writes it, and publishes it as updated: a fact a listener acts on, such as the alert of a detector's event.
+    /// The key cannot be replaced. Nothing is written or published when every fact is held already. Null when none was open.
+    /// </summary>
+    public BoxEvent? Mark(string source, string kind, string? cameraId, string key, IReadOnlyDictionary<string, string> facts)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        if (facts.ContainsKey(KeyName))
+        {
+            throw new ArgumentException("An event's key cannot be replaced.", nameof(facts));
+        }
+
+        lock (_gate)
+        {
+            var identity = (source, kind, cameraId, key);
+            if (!_open.TryGetValue(identity, out BoxEvent? existing))
+            {
+                return null;
+            }
+
+            if (facts.All(fact => existing.Data.TryGetValue(fact.Key, out string? held) && held == fact.Value))
+            {
+                return existing;
+            }
+
+            var data = new Dictionary<string, string>(existing.Data);
+            foreach ((string name, string value) in facts)
+            {
+                data[name] = value;
+            }
+
+            BoxEvent marked = existing with { Data = data };
+            _open[identity] = marked;
+            Write(marked, insert: false);
+            _bus.Publish(new EventChange(marked, EventPhase.Updated));
+            return marked;
+        }
+    }
+
+    /// <summary>
     /// Keeps an event that is over by the time the box learns of it (an outage of the recorder), and publishes it as started. It is not held
     /// as open. An event of the same id already in the log is kept as it is and published to no one, so a fact reported twice is one event.
     /// </summary>

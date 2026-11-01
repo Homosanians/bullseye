@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
@@ -132,6 +133,25 @@ public sealed class NotificationsApiTests
         Assert.False(Row(admins, "onvif_profile_t.motion").GetProperty("push").GetBoolean());
         Assert.True(Row(admins, "onvif_profile_t.tamper").GetProperty("push").GetBoolean());
         Assert.True(Row(admins, "onvif_profile_m.intrusion").GetProperty("push").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Our_detectors_alert_rows_are_kept_and_sent_through_but_not_listed_until_the_app_shows_them()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        // The web app's matrix refuses a row it does not know: the rows stay out of the answer, and a save that names one is kept.
+        using HttpResponseMessage saved = await host.Client.PutAsJsonAsync("api/v1/notifications/rules", new
+        {
+            rules = new[] { new { trigger = "server_analytics.person", push = false, email = true } },
+            cameras = new { kind = "allExcept", cameras = Array.Empty<string>() },
+        });
+        (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
+
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        Assert.DoesNotContain(Triggers(admins), trigger => trigger.StartsWith("server_analytics.", StringComparison.Ordinal));
+        string admin = host.Services.GetRequiredService<AccountStore>().ListUsers().Single().Id;
+        Assert.Contains(new RuleSetting("server_analytics.person", false, true), host.Services.GetRequiredService<NotificationStore>().Rules(admin, isAdmin: true));
     }
 
     [Fact]

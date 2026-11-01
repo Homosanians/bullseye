@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
@@ -36,9 +37,11 @@ public sealed class PushChannel(PushSubscriptionStore subscriptions, IPushSender
         return subscriptions.ForUser(user.Id).Count == 0 ? "No device of this user is set up for push." : null;
     }
 
-    /// <summary><c>high</c> for a camera or the recorder, <c>normal</c> for the rest.</summary>
+    /// <summary><c>high</c> for a camera, the recorder, or an alert of our detector (someone in a zone now), <c>normal</c> for the rest.</summary>
     public static string UrgencyOf(string trigger) =>
-        trigger is NotificationTriggers.CameraOffline or NotificationTriggers.CameraOnline or NotificationTriggers.RecorderUnreachable ? "high" : "normal";
+        trigger is NotificationTriggers.CameraOffline or NotificationTriggers.CameraOnline or NotificationTriggers.RecorderUnreachable || NotificationTriggers.IsDetectorAlert(trigger)
+            ? "high"
+            : "normal";
 
     public async Task<DeliveryResult> DeliverAsync(UserRecord user, Notice notice, CancellationToken cancellation)
     {
@@ -86,7 +89,8 @@ public sealed class PushChannel(PushSubscriptionStore subscriptions, IPushSender
 
     /// <summary>
     /// The payload the service worker shows: <c>{"v":1,"title","body","path","eventId","at"}</c> as UTF-8 JSON, with
-    /// <c>"image"</c> (the notice's still, relative to the app) when it has one, fitted in <see cref="WebPushCrypto.MaxPlaintextBytes"/>:
+    /// <c>"image"</c> (the notice's still or best frame, relative to the app) when it has one, and for an alert of our detector
+    /// <c>"cameraId"</c>, <c>"camera"</c>, <c>"label"</c> and <c>"zone"</c>, fitted in <see cref="WebPushCrypto.MaxPlaintextBytes"/>:
     /// the picture goes first, then the body is cut (and ended with "…"), then the title.
     /// </summary>
     public static byte[] PayloadFor(Notice notice)
@@ -157,9 +161,22 @@ public sealed class PushChannel(PushSubscriptionStore subscriptions, IPushSender
     private static byte[]? Serialize(Notice notice, string title, string body)
     {
         string at = notice.AtUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
-        byte[] bytes = notice.Image is { } image
-            ? JsonSerializer.SerializeToUtf8Bytes(new { v = 1, title, body, path = notice.Path, eventId = notice.EventId, at, image }, PayloadJson)
-            : JsonSerializer.SerializeToUtf8Bytes(new { v = 1, title, body, path = notice.Path, eventId = notice.EventId, at }, PayloadJson);
+        var payload = new JsonObject { ["v"] = 1, ["title"] = title, ["body"] = body, ["path"] = notice.Path, ["eventId"] = notice.EventId, ["at"] = at };
+        if (notice.Image is { } image)
+        {
+            payload["image"] = image;
+        }
+
+        if (notice.Alert is { } alert)
+        {
+            // D28: an alert names its camera, label and zone besides its words; never a picture's bytes.
+            payload["cameraId"] = notice.CameraId;
+            payload["camera"] = alert.CameraName;
+            payload["label"] = alert.Label;
+            payload["zone"] = alert.Zone;
+        }
+
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(payload, PayloadJson);
         return bytes.Length <= WebPushCrypto.MaxPlaintextBytes ? bytes : null;
     }
 
