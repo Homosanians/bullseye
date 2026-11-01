@@ -53,6 +53,72 @@ public sealed class SampleBuilderTests
         return reply;
     }
 
+    private static AiWire.AiStatusReply Detection(string startId, params AiWire.CameraAnalysisStatus[] cameras)
+    {
+        AiWire.AiStatusReply reply = Detection(cameras);
+        reply.StartId = startId;
+        return reply;
+    }
+
+    private static AiWire.CameraAnalysisStatus Shed(string camera, long total, long hour = 1_800) =>
+        new() { CameraId = camera, DecodedFps = 6, RateInForce = 5, ShedFramesHour = hour, ShedFramesTotal = total };
+
+    [Fact]
+    public void Skipped_frames_come_from_the_cumulative_counter_when_the_AI_host_reports_it()
+    {
+        var builder = new SampleBuilder();
+        IReadOnlyDictionary<string, double?> first = builder.Build(Host(), media: null, Detection("run-1", Shed("gate", 100), Shed("yard", 40)), TimeSpan.Zero);
+
+        // 5 s at 5 fps asks for 25 frames: gate shed 5 of them, yard none. The hourly figure is not used.
+        IReadOnlyDictionary<string, double?> values = builder.Build(Host(), media: null, Detection("run-1", Shed("gate", 105), Shed("yard", 40)), FiveSeconds);
+
+        Assert.Null(first[SeriesKey.Camera("gate", "skipped")]);
+        Assert.Equal(20.0, values[SeriesKey.Camera("gate", "skipped")]);
+        Assert.Equal(0.0, values[SeriesKey.Camera("yard", "skipped")]);
+        Assert.Equal(60.0, values[SeriesKey.Skipped]);
+    }
+
+    [Fact]
+    public void A_skipped_counter_that_went_down_gives_no_figure_for_that_interval()
+    {
+        var builder = new SampleBuilder();
+        builder.Build(Host(), media: null, Detection("run-1", Shed("gate", 100)), TimeSpan.Zero);
+
+        IReadOnlyDictionary<string, double?> values = builder.Build(Host(), media: null, Detection("run-1", Shed("gate", 40)), FiveSeconds);
+        IReadOnlyDictionary<string, double?> next = builder.Build(Host(), media: null, Detection("run-1", Shed("gate", 45)), FiveSeconds);
+
+        Assert.Null(values[SeriesKey.Camera("gate", "skipped")]);
+        Assert.Null(values[SeriesKey.Skipped]);
+        Assert.Equal(20.0, next[SeriesKey.Camera("gate", "skipped")]);
+    }
+
+    [Fact]
+    public void An_AI_host_that_started_again_gives_no_skipped_figure_even_past_its_old_total()
+    {
+        var builder = new SampleBuilder();
+        builder.Build(Host(), media: null, Detection("run-1", Shed("gate", 100)), TimeSpan.Zero);
+
+        IReadOnlyDictionary<string, double?> values = builder.Build(Host(), media: null, Detection("run-2", Shed("gate", 150)), FiveSeconds);
+
+        Assert.Null(values[SeriesKey.Camera("gate", "skipped")]);
+    }
+
+    [Fact]
+    public void Detection_cpu_is_the_AI_host_s_own_and_other_cpu_leaves_it_out()
+    {
+        var builder = new SampleBuilder();
+
+        IReadOnlyDictionary<string, double?> values = builder.Build(Host(cpuMedia: 20, cpuSystem: 50), media: null, new AiWire.AiStatusReply { ProcessCpuPercent = 12 }, FiveSeconds);
+        IReadOnlyDictionary<string, double?> skewed = builder.Build(Host(cpuMedia: 20, cpuSystem: 25), media: null, new AiWire.AiStatusReply { ProcessCpuPercent = 12 }, FiveSeconds);
+        IReadOnlyDictionary<string, double?> unmeasured = builder.Build(Host(cpuMedia: 20, cpuSystem: 50), media: null, new AiWire.AiStatusReply(), FiveSeconds);
+
+        Assert.Equal(12.0, values[SeriesKey.CpuDetection]);
+        Assert.Equal(18.0, values[SeriesKey.CpuOther]);
+        Assert.Equal(0.0, skewed[SeriesKey.CpuOther]);
+        Assert.Null(unmeasured[SeriesKey.CpuDetection]);
+        Assert.Equal(30.0, unmeasured[SeriesKey.CpuOther]);
+    }
+
     [Fact]
     public void Rates_come_from_counters_between_two_samples()
     {
