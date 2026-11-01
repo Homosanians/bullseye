@@ -54,7 +54,7 @@ public sealed class AnalysisRuntime : IDisposable
     private readonly ILogger _logger;
     private readonly InferenceWorker _worker;
     private readonly GpuFigures? _gpu;
-    private readonly IReadOnlyList<CodecDecode> _hardwareDecode;
+    private readonly HardwareCodecs? _hardwareDecode;
     private readonly CpuMeter? _cpu;
     private readonly HashSet<string> _advised = new(StringComparer.Ordinal);
     private readonly Lock _gate = new();
@@ -79,12 +79,12 @@ public sealed class AnalysisRuntime : IDisposable
     /// <param name="encoders">Makes a camera's best-frame encoder; it may return null (no picture).</param>
     /// <param name="startId">D30: this run's global id, made at start.</param>
     /// <param name="gpu">The GPU's figures for the status; null to report them unavailable.</param>
-    /// <param name="hardwareDecode">What the codec probe found at start (<see cref="HardwareCodecProbe"/>); null when not measured.</param>
+    /// <param name="hardwareDecode">What the codec probe found (<see cref="HardwareCodecs"/>); null, or not found yet, reports no codecs.</param>
     /// <param name="cpu">Reads this process's CPU for the status; null to leave it out.</param>
     public AnalysisRuntime(
         IFeedSource feed, Func<string, HardwareDecode, IDecoder>? decoders, string? decoderProblem, Func<BestFrameEncoder?> encoders, IDetectorFactory factory,
         ResultQueue results, string startId, DecoderMetrics decoderMetrics, DetectorMetrics? detectorMetrics, TimeProvider time, ILogger logger, Meter? meter = null,
-        GpuFigures? gpu = null, IReadOnlyList<CodecDecode>? hardwareDecode = null, CpuMeter? cpu = null)
+        GpuFigures? gpu = null, HardwareCodecs? hardwareDecode = null, CpuMeter? cpu = null)
     {
         ArgumentNullException.ThrowIfNull(feed);
         ArgumentNullException.ThrowIfNull(encoders);
@@ -106,7 +106,7 @@ public sealed class AnalysisRuntime : IDisposable
         _logger = logger;
         _worker = new InferenceWorker(factory, detectorMetrics, time, logger);
         _gpu = gpu;
-        _hardwareDecode = hardwareDecode ?? [];
+        _hardwareDecode = hardwareDecode;
         _cpu = cpu;
         _analysisWidth = WidthOf(factory.DefaultModel);
         meter?.CreateObservableCounter("bullseye.ai.detect.too_small", ObserveTooSmall, unit: "{detection}", description: "Detections dropped under the minimum box height before the tracker (D27), per camera.");
@@ -199,7 +199,7 @@ public sealed class AnalysisRuntime : IDisposable
         GpuReading gpu = _gpu?.Read() ?? new GpuReading(GpuFigures.Unavailable, -1);
         reply.GpuBusy = gpu.Busy;
         reply.GpuMemoryBytes = gpu.MemoryBytes;
-        foreach (CodecDecode codec in _hardwareDecode)
+        foreach (CodecDecode codec in _hardwareDecode?.Found ?? [])
         {
             reply.HardwareDecode.Add(new CodecSupport { Codec = codec.Codec, Hardware = codec.Hardware });
         }

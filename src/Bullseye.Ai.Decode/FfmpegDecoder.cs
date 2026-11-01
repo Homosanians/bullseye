@@ -298,7 +298,7 @@ public sealed unsafe class FfmpegDecoder : IDecoder
 
     private static int Even(int value) => value & ~1;
 
-    private static string Describe(int error)
+    internal static string Describe(int error)
     {
         const int size = 256;
         byte* text = stackalloc byte[size];

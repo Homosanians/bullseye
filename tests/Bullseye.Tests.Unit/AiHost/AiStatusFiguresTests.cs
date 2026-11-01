@@ -11,6 +11,10 @@ namespace Bullseye.Tests.Unit.AiHost;
 /// <summary>Task 17: the AI host's status says how each camera decodes, what the box decodes in hardware, and its own CPU.</summary>
 public class AiStatusFiguresTests
 {
+    private static readonly string NoRenderNode = Path.Combine(Path.GetTempPath(), "no-such-dri", "renderD128");
+
+    private static readonly Microsoft.Extensions.Logging.ILogger NullLogger = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+
     [Fact]
     public async Task The_status_names_each_camera_s_decode_path()
     {
@@ -53,7 +57,7 @@ public class AiStatusFiguresTests
     [Fact]
     public async Task The_status_carries_what_the_codec_probe_found()
     {
-        await using var rig = new RuntimeRig(hardwareDecode: [new CodecDecode("h264", true), new CodecDecode("h265", true), new CodecDecode("av1", false)]);
+        await using var rig = new RuntimeRig(hardwareDecode: HardwareCodecs.Of([new CodecDecode("h264", true), new CodecDecode("h265", true), new CodecDecode("av1", false)]));
 
         AiStatusReply status = rig.Runtime.GetStatus();
 
@@ -73,11 +77,78 @@ public class AiStatusFiguresTests
     [Fact]
     public void The_codec_probe_reports_what_the_driver_decodes()
     {
-        // No render node here: the driver decodes nothing, and every codec is reported, as software.
-        IReadOnlyList<CodecDecode>? found = HardwareCodecProbe.Probe(Path.Combine(Path.GetTempPath(), "no-such-dri", "renderD128"));
+        // No render node: the driver decodes nothing, and every codec is reported, as software.
+        IReadOnlyList<CodecDecode>? found = HardwareCodecProbe.Probe(NoRenderNode, () => true, null);
 
         Assert.NotNull(found);
         Assert.Equal([new CodecDecode("h264", false), new CodecDecode("h265", false), new CodecDecode("av1", false)], found);
+    }
+
+    [Fact]
+    public void Without_FFmpeg_the_codec_probe_measures_nothing()
+    {
+        Assert.Null(HardwareCodecProbe.Probe(NoRenderNode, () => false, null));
+    }
+
+    [Fact]
+    public void The_probe_samples_are_in_the_assembly()
+    {
+        string[] names = typeof(HardwareCodecProbe).Assembly.GetManifestResourceNames();
+
+        Assert.All(HardwareCodecProbe.Codecs, codec => Assert.Contains(HardwareCodecProbe.SampleName(codec), names));
+    }
+
+    [Fact]
+    public async Task A_probe_that_finishes_reports_what_it_found()
+    {
+        var codecs = new HardwareCodecs();
+        Assert.Null(codecs.Found);
+
+        await codecs.Start(() => [new CodecDecode("h264", true)], TimeSpan.FromSeconds(10), TimeProvider.System, NullLogger);
+
+        Assert.Equal([new CodecDecode("h264", true)], codecs.Found);
+    }
+
+    [Fact]
+    public async Task A_probe_that_throws_leaves_the_codecs_not_reported_and_says_so()
+    {
+        var logs = new ControlHost.CapturedLogs();
+        var codecs = new HardwareCodecs();
+
+        await codecs.Start(() => throw new EntryPointNotFoundException("av_hwdevice_ctx_create"), TimeSpan.FromSeconds(10), TimeProvider.System, logs.CreateLogger("Bullseye.Ai.Host"));
+
+        Assert.Null(codecs.Found);
+        ControlHost.CapturedLogs.Line line = Assert.Single(logs.Lines);
+        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Warning, line.Level);
+        Assert.Contains("EntryPointNotFoundException", line.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_probe_past_its_bound_is_given_up_and_its_late_answer_not_used()
+    {
+        var time = new ManualTimeProvider(RuntimeRig.Start);
+        var logs = new ControlHost.CapturedLogs();
+        using var stuck = new ManualResetEventSlim(false);
+        using var finished = new ManualResetEventSlim(false);
+        var codecs = new HardwareCodecs();
+
+        Task settled = codecs.Start(
+            () =>
+            {
+                stuck.Wait();
+                finished.Set();
+                return [new CodecDecode("h264", true)];
+            },
+            TimeSpan.FromSeconds(10),
+            time,
+            logs.CreateLogger("Bullseye.Ai.Host"));
+        time.Advance(TimeSpan.FromSeconds(10));
+        await settled;
+        stuck.Set();
+        Assert.True(finished.Wait(TimeSpan.FromSeconds(30)));
+
+        Assert.Null(codecs.Found);
+        Assert.Contains("did not finish within 10 s", Assert.Single(logs.Lines).Message, StringComparison.Ordinal);
     }
 
     [Fact]

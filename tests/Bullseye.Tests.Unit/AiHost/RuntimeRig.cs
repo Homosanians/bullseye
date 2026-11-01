@@ -29,7 +29,7 @@ internal sealed class RuntimeRig : IAsyncDisposable
     private readonly Task _reader;
 
     public RuntimeRig(
-        TimeProvider? time = null, Func<string, IDecoder?>? decoders = null, FakeDetectorFactory? factory = null, IReadOnlyList<CodecDecode>? hardwareDecode = null,
+        TimeProvider? time = null, Func<string, IDecoder?>? decoders = null, FakeDetectorFactory? factory = null, HardwareCodecs? hardwareDecode = null,
         Bullseye.Diagnostics.CpuMeter? cpu = null)
     {
         Factory = factory ?? new FakeDetectorFactory();

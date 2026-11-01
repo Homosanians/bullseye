@@ -28,19 +28,24 @@ public static unsafe class HardwareCodecProbe
     private const string VaapiDevice = "/dev/dri/renderD128";
 
     /// <summary>
-    /// Every codec with whether a sample of it decoded on VA-API. Without the render node, or with no driver for it, every codec is
-    /// software; null (not measured) when FFmpeg's libraries are not available.
+    /// Every codec with whether a sample of it decoded on VA-API: null (not measured) when FFmpeg's libraries are not available;
+    /// without the render node, or with no driver for it, every codec is software.
     /// </summary>
-    public static IReadOnlyList<CodecDecode>? Probe(string device = VaapiDevice)
+    /// <param name="notHardware">Told, for a codec whose sample did not come out as a VA-API surface, which codec and why.</param>
+    public static IReadOnlyList<CodecDecode>? Probe(string device = VaapiDevice, Action<string, string>? notHardware = null) =>
+        Probe(device, static () => FfmpegLibraries.Load().Available, notHardware);
+
+    /// <summary><see cref="Probe(string, Action{string, string}?)"/> with the libraries' check given, for tests.</summary>
+    internal static IReadOnlyList<CodecDecode>? Probe(string device, Func<bool> librariesAvailable, Action<string, string>? notHardware)
     {
+        if (!librariesAvailable())
+        {
+            return null;
+        }
+
         if (!File.Exists(device))
         {
             return Software();
-        }
-
-        if (!FfmpegLibraries.Load().Available)
-        {
-            return null;
         }
 
         AVBufferRef* hardware = null;
@@ -54,7 +59,13 @@ public static unsafe class HardwareCodecProbe
             var found = new List<CodecDecode>(Codecs.Count);
             foreach (string codec in Codecs)
             {
-                found.Add(new CodecDecode(codec, DecodeSample(codec, hardware) == "vaapi"));
+                string? path = DecodeSample(codec, hardware, out string? why);
+                if (path != "vaapi")
+                {
+                    notHardware?.Invoke(codec, why ?? "the driver handed the sample to software");
+                }
+
+                found.Add(new CodecDecode(codec, path == "vaapi"));
             }
 
             return found;
@@ -67,15 +78,17 @@ public static unsafe class HardwareCodecProbe
 
     /// <summary>
     /// Decodes the codec's sample: "vaapi" when the frame came out as a VA-API surface, "software" when as a picture in memory, null
-    /// when no frame came out. Without <paramref name="hardware"/> it decodes in software with the build's first decoder of the
-    /// codec, which checks the sample itself.
+    /// when no frame came out (<paramref name="why"/> says why). Without <paramref name="hardware"/> it decodes in software with the
+    /// build's first decoder of the codec, which checks the sample itself.
     /// </summary>
-    internal static string? DecodeSample(string codec, AVBufferRef* hardware)
+    internal static string? DecodeSample(string codec, AVBufferRef* hardware, out string? why)
     {
+        why = null;
         byte[] sample = Sample(codec);
         AVCodec* decoder = hardware != null ? HardwareDecoder(codec) : ffmpeg.avcodec_find_decoder(Id(codec));
         if (decoder == null)
         {
+            why = hardware != null ? "this FFmpeg build has no VA-API decoder for it" : "this FFmpeg build has no decoder for it";
             return null;
         }
 
@@ -86,6 +99,7 @@ public static unsafe class HardwareCodecProbe
         {
             if (context == null || packet == null || frame == null)
             {
+                why = "the decoder could not be allocated";
                 return null;
             }
 
@@ -96,15 +110,25 @@ public static unsafe class HardwareCodecProbe
                 context->get_format = new AVCodecContext_get_format_func { Pointer = (nint)(delegate* unmanaged[Cdecl]<AVCodecContext*, AVPixelFormat*, AVPixelFormat>)&FfmpegDecoder.PickVaapi };
             }
 
-            if (ffmpeg.avcodec_open2(context, decoder, null) < 0 || ffmpeg.av_new_packet(packet, sample.Length) < 0)
+            int opened = ffmpeg.avcodec_open2(context, decoder, null);
+            if (opened < 0)
             {
+                why = "the decoder did not open: " + FfmpegDecoder.Describe(opened);
+                return null;
+            }
+
+            if (ffmpeg.av_new_packet(packet, sample.Length) < 0)
+            {
+                why = "the packet could not be allocated";
                 return null;
             }
 
             Marshal.Copy(sample, 0, (nint)packet->data, sample.Length);
             packet->flags = ffmpeg.AV_PKT_FLAG_KEY;
-            if (ffmpeg.avcodec_send_packet(context, packet) < 0)
+            int sent = ffmpeg.avcodec_send_packet(context, packet);
+            if (sent < 0)
             {
+                why = "the sample was refused: " + FfmpegDecoder.Describe(sent);
                 return null;
             }
 
@@ -115,6 +139,11 @@ public static unsafe class HardwareCodecProbe
             {
                 path ??= frame->format == (int)AVPixelFormat.AV_PIX_FMT_VAAPI ? "vaapi" : "software";
                 ffmpeg.av_frame_unref(frame);
+            }
+
+            if (path is null)
+            {
+                why = "no frame came out";
             }
 
             return path;
@@ -128,7 +157,10 @@ public static unsafe class HardwareCodecProbe
     }
 
     /// <summary>The codec's sample decoded in software; see <see cref="DecodeSample"/>.</summary>
-    internal static string? DecodeSampleInSoftware(string codec) => DecodeSample(codec, null);
+    internal static string? DecodeSampleInSoftware(string codec) => DecodeSample(codec, null, out _);
+
+    /// <summary>The name each codec's sample has in the assembly's manifest.</summary>
+    internal static string SampleName(string codec) => $"probe.{codec}.bin";
 
     private static List<CodecDecode> Software() => [.. Codecs.Select(codec => new CodecDecode(codec, false))];
 
@@ -170,7 +202,7 @@ public static unsafe class HardwareCodecProbe
     private static byte[] Sample(string codec)
     {
         _ = Id(codec);
-        using Stream stream = typeof(HardwareCodecProbe).Assembly.GetManifestResourceStream($"probe.{codec}.bin")
+        using Stream stream = typeof(HardwareCodecProbe).Assembly.GetManifestResourceStream(SampleName(codec))
             ?? throw new InvalidOperationException($"The {codec} sample is missing from the assembly.");
         byte[] bytes = new byte[stream.Length];
         stream.ReadExactly(bytes);

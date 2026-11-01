@@ -23,6 +23,9 @@ namespace Bullseye.Ai.Host;
 /// </summary>
 public static class AiComposition
 {
+    /// <summary>How long the VA-API codec probe may take before its result is given up for the run.</summary>
+    private static readonly TimeSpan CodecProbeBound = TimeSpan.FromSeconds(10);
+
     private const UnixFileMode OwnerOnlyDirectory = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 
     /// <param name="options">What the process was started with.</param>
@@ -193,13 +196,14 @@ public static class AiComposition
             Func<string, HardwareDecode, Bullseye.Ai.Domain.Decode.IDecoder>? decoders = ffmpeg.Available ? (_, hardware) => new FfmpegDecoder(hardware) : null;
             ILogger logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host");
 
-            // Once, at start: which codecs the driver decodes, for the System page. A few ms per codec; nothing per frame.
-            IReadOnlyList<CodecDecode>? codecs = HardwareCodecProbe.Probe();
-            if (codecs is not null)
-            {
-                string found = string.Join(", ", codecs.Select(codec => codec.Codec + (codec.Hardware ? " yes" : " no")));
-                AiLog.HardwareCodecs(logger, found);
-            }
+            // Once, in the background, bounded: which codecs the driver decodes, for the System page. A stuck or failing probe is logged
+            // and leaves them not reported; it never holds up or stops the start.
+            var codecs = new HardwareCodecs();
+            _ = codecs.Start(
+                () => HardwareCodecProbe.Probe(notHardware: (codec, why) => AiLog.CodecNotHardware(logger, codec, why)),
+                CodecProbeBound,
+                services.GetRequiredService<TimeProvider>(),
+                logger);
 
             return new AnalysisRuntime(
                 services.GetRequiredService<IFeedSource>(),
