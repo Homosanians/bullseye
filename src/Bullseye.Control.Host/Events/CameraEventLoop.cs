@@ -356,6 +356,7 @@ internal sealed class CameraEventLoop(
         try
         {
             // Some cameras send the state of every property when a subscription starts and some only when asked.
+            DateTimeOffset synchronizing = time.GetUtcNow();
             try
             {
                 await LimitedAsync(options.CallLimit, async token =>
@@ -367,6 +368,10 @@ internal sealed class CameraEventLoop(
             catch (Exception error) when (error is OnvifException || (error is OperationCanceledException && !stopping.IsCancellationRequested))
             {
                 // A camera that does not know the call, or is slow with it, is still pulled from.
+                if (error is OperationCanceledException)
+                {
+                    ControlLog.CameraEventsSynchronizeTimedOut(logger, camera.Id, Seconds(time.GetUtcNow() - synchronizing));
+                }
             }
 
             if (isBasic)
@@ -399,7 +404,7 @@ internal sealed class CameraEventLoop(
                     catch (OperationCanceledException) when (!stopping.IsCancellationRequested)
                     {
                         // Which call ran out of time, and when, is what tells a camera's own timing from a fault.
-                        ControlLog.CameraEventsRenewTimedOut(logger, camera.Id, Seconds(now - subscribedAt), Seconds(time.GetUtcNow() - now));
+                        ControlLog.CameraEventsRenewTimedOut(logger, camera.Id, Seconds(now - subscribedAt), Seconds(now - renewedAt), Seconds(options.Termination), Seconds(time.GetUtcNow() - now));
                         throw;
                     }
 
@@ -435,7 +440,7 @@ internal sealed class CameraEventLoop(
                 }
                 catch (OperationCanceledException) when (!stopping.IsCancellationRequested)
                 {
-                    ControlLog.CameraEventsPullTimedOut(logger, camera.Id, pullNumber, Seconds(asked - subscribedAt), Seconds(timeout), Seconds(time.GetUtcNow() - asked));
+                    ControlLog.CameraEventsPullTimedOut(logger, camera.Id, pullNumber, Seconds(asked - subscribedAt), Seconds(asked - renewedAt), Seconds(timeout), Seconds(time.GetUtcNow() - asked), Seconds(answerLimit));
                     throw;
                 }
 
