@@ -73,9 +73,19 @@ export function SettingResetButton({ reset }: { reset: SettingReset }) {
   );
 }
 
-/** The accent dot before a label: the value is set in this layer (a camera's override). */
-export function SettingMark() {
-  return <span className={styles.mark} aria-hidden="true" />;
+/**
+ * The accent dot before a label: the value is set in this layer (a camera's override). With
+ * `shown` false it holds its place undrawn, so whatever follows it never moves when the value
+ * changes (`SettingCell`: a table's column stays lined up).
+ */
+export function SettingMark({ shown = true }: { shown?: boolean }) {
+  return (
+    <span
+      className={cx(styles.mark, !shown && styles.markSpace)}
+      data-setting-mark={shown ? 'shown' : 'space'}
+      aria-hidden="true"
+    />
+  );
 }
 
 /**

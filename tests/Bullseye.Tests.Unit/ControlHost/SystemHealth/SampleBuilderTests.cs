@@ -163,6 +163,24 @@ public sealed class SampleBuilderTests
     }
 
     [Fact]
+    public void Io_accounting_counters_give_bytes_and_operations_a_second_and_no_busy_share()
+    {
+        var builder = new SampleBuilder();
+        builder.Build(Host(new DiskCounters(ReadOps: 0, ReadSectors: 0, WriteOps: 0, WriteSectors: 0, IoMilliseconds: null)), media: null, ai: null, TimeSpan.Zero);
+
+        IReadOnlyDictionary<string, double?> values = builder.Build(
+            Host(new DiskCounters(ReadOps: 10, ReadSectors: 1_024, WriteOps: 40, WriteSectors: 20_480, IoMilliseconds: null)),
+            media: null,
+            ai: null,
+            FiveSeconds);
+
+        Assert.Equal(1_024 * 512 / 5.0, values[SeriesKey.DiskRead]);
+        Assert.Equal(20_480 * 512 / 5.0, values[SeriesKey.DiskWrite]);
+        Assert.Equal(10.0, values[SeriesKey.DiskOps]);
+        Assert.Null(values[SeriesKey.DiskBusy]);
+    }
+
+    [Fact]
     public void A_missing_host_file_leaves_its_figure_empty()
     {
         var builder = new SampleBuilder();

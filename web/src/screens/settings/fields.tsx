@@ -435,6 +435,8 @@ export function Checklist({
  * One setting in a cell of a dense table, drawn as a settings row draws it on one line: the accent
  * mark for the layer's own value, the control, and the reset after it; where the value comes from
  * (and a refusal) is read out with the control through `describedBy`. `shown` is `caption()`'s.
+ * The mark's place is held when it is not shown, so a change never moves the control off the
+ * line of its column.
  * It only edits the layer's draft: the screen's Save bar saves it, as every other setting
  *.
  */
@@ -453,7 +455,7 @@ export function SettingCell({
 }) {
   return (
     <span className={styles.settingCell} data-setting-path={path}>
-      {shown.marked && <SettingMark />}
+      <SettingMark shown={shown.marked} />
       {children}
       {shown.reset && <SettingResetButton reset={shown.reset} />}
       <span id={describedBy} className="sr-only">

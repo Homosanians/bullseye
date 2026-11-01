@@ -1286,9 +1286,13 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         const action = query.get('action');
         const outcome = query.get('outcome');
         const camera = query.get('camera');
+        // As the server: a user's id, or a name exactly (case aside).
+        const actorName = (actor === null ? undefined : users.find((each) => each.id === actor))
+          ?.name;
         const rows = audit.filter(
           (row) =>
-            (actor === null || row.actorName === actor) &&
+            (actor === null ||
+              row.actorName?.toLowerCase() === (actorName ?? actor).toLowerCase()) &&
             (action === null || row.action === action) &&
             (outcome === null || row.outcome === outcome) &&
             (camera === null || row.cameraId === camera),

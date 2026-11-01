@@ -37,6 +37,11 @@ export interface TableColumn<Row> {
   width?: number;
   /** The least width, in px, of a column that has no width of its own (a text column wants more). */
   minWidth?: number;
+  /**
+   * The cell's words may take two lines (a state in words, in a column with little room); beyond
+   * two they give way to an ellipsis, so the screen puts the whole in a title. Rows grow to fit.
+   */
+  wrap?: boolean;
   sortable?: boolean;
   render: (row: Row) => ReactNode;
   /**
@@ -170,6 +175,8 @@ function BodyRowView<Row>({
       ) : (
         selectButton(column.render(row))
       )
+    ) : column.wrap ? (
+      <span className={styles.clamp}>{column.render(row)}</span>
     ) : (
       column.render(row)
     );
@@ -192,6 +199,7 @@ function BodyRowView<Row>({
             className={cx(
               column.kind === 'dot' && styles.dotCell,
               column.kind === 'type' && styles.typeCell,
+              column.wrap && styles.wrapCell,
               expandable && index === 0 && styles.expandTd,
             )}
           >

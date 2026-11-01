@@ -184,6 +184,39 @@ test('the rate cap writes the camera override', async () => {
   });
 });
 
+/** The cell around a control: its first child is the mark's slot, then the control. */
+function cellParts(control: HTMLElement) {
+  const cell = control.closest('[data-setting-path]');
+  if (!cell) throw new Error('no setting cell');
+  return { cell, mark: cell.firstElementChild };
+}
+
+test('a changed cell keeps its control in place: the mark has its slot before and after', async () => {
+  const user = userEvent.setup();
+  renderPage();
+  const row = await rowOf('Yard');
+  const rate = () => within(row).getByRole('spinbutton', { name: 'Frames a second on Yard' });
+  const toggle = () => within(row).getByRole('switch', { name: 'Detection on Yard' });
+  const source = () => within(row).getByRole('combobox', { name: /Woken by on Yard/ });
+  // Follows the global value: the slot is there, held empty, in front of every kind of control.
+  for (const control of [rate(), toggle(), source()]) {
+    const { mark } = cellParts(control);
+    expect(mark).toHaveAttribute('data-setting-mark', 'space');
+    expect(mark?.nextElementSibling?.contains(control)).toBe(true);
+  }
+  await user.clear(rate());
+  await user.type(rate(), '3');
+  await user.click(toggle());
+  await user.click(source());
+  await user.click(await screen.findByRole('option', { name: 'Camera' }));
+  // Changed: the same slot now shows the mark; nothing is put in front of the control.
+  for (const control of [rate(), toggle(), source()]) {
+    const { mark } = cellParts(control);
+    expect(mark).toHaveAttribute('data-setting-mark', 'shown');
+    expect(mark?.nextElementSibling?.contains(control)).toBe(true);
+  }
+});
+
 test('one save writes every changed camera and the detection card together', async () => {
   const user = userEvent.setup();
   const { writes } = renderPage();
@@ -439,6 +472,45 @@ test('the stream tuning link opens the camera panel on its Streams tab', async (
   const tab = await screen.findByRole('tab', { name: 'Streams' });
   expect(tab).toHaveAttribute('aria-selected', 'true');
 });
+
+test('the shed figure says its unit and its window: frames in the last hour', async () => {
+  renderPage((status) => ({
+    ...status,
+    cameras: status.cameras.map((camera) =>
+      camera.camera === 'gate'
+        ? { ...camera, shedFramesHour: 1 }
+        : camera.camera === 'yard'
+          ? { ...camera, shedFramesHour: null }
+          : camera,
+    ),
+  }));
+  const shedOf = await shedCells();
+  expect(await shedOf('Gantry')).toHaveTextContent(/^120 frames$/);
+  expect(await shedOf('Gate')).toHaveTextContent(/^1 frame$/);
+  // Not measured: a dash, read out as before.
+  expect(await shedOf('Yard')).toHaveTextContent(/^–Not measured yet$/);
+});
+
+test('a camera that shed nothing reads "0 frames"', async () => {
+  renderPage((status) => ({
+    ...status,
+    cameras: status.cameras.map((camera) =>
+      camera.camera === 'gate' ? { ...camera, shedFramesHour: 0 } : camera,
+    ),
+  }));
+  const shedOf = await shedCells();
+  expect(await shedOf('Gate')).toHaveTextContent(/^0 frames$/);
+});
+
+/** The Shed column, found by its header ("Shed/hour"): a camera's cell in it. */
+async function shedCells() {
+  const table = await camerasTable();
+  const headers = await within(table).findAllByRole('columnheader');
+  const column = headers.findIndex((header) => header.textContent.startsWith('Shed/hour'));
+  expect(column).toBeGreaterThan(-1);
+  return async (name: string) =>
+    within(await rowOf(name)).getAllByRole('cell')[column] as HTMLElement;
+}
 
 test('the feed is said in plain words', async () => {
   renderPage((status) => ({

@@ -205,6 +205,13 @@ const ms = (value: number | null) => (value === null ? null : `${value.toFixed(1
 
 const fps = (value: number | null) => (value === null ? null : `${String(value)} fps`);
 
+/**
+ * "120 frames", "1 frame": what the shed figure counts. A count, never a share: the AI host does
+ * not report the frames due, so a percent would only be a lower bound.
+ */
+const frames = (value: number | null) =>
+  value === null ? null : `${String(value)} ${value === 1 ? 'frame' : 'frames'}`;
+
 /** "4.2 ms at 5 fps": what a frame costs to decode, and how many are decoded a second. */
 function decodeText(camera: CameraStatus): string | null {
   const cost = ms(camera.decodeMsPerFrame);
@@ -371,24 +378,26 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
     key: 'inference',
     header: 'Inference',
     info: 'Milliseconds the detector takes on one frame.',
-    width: 104,
+    // Its header and (i) take 98 px; the figure ("12.4 ms") far less.
+    width: 100,
     render: (row) => <Figure text={ms(row.status.inferenceMs)} />,
   },
   {
     key: 'shed',
-    header: 'Shed',
-    info: 'Frames due for detection in the last hour that were dropped because the detector was still busy with an earlier one.',
-    width: 76,
-    render: (row) => (
-      <Figure
-        text={row.status.shedFramesHour === null ? null : String(row.status.shedFramesHour)}
-      />
-    ),
+    // The window in the header, the unit in the cell ("120 frames"). "Shed, last hour" (the phone's
+    // label) would not fit beside the other columns at 1280.
+    header: 'Shed/hour',
+    info: 'A count of frames, not a share: the frames due for detection in the last hour that were dropped because the detector was still busy with an earlier one.',
+    width: 106,
+    render: (row) => <Figure text={frames(row.status.shedFramesHour)} />,
   },
   {
     key: 'feed',
     header: 'Feed',
-    minWidth: 96,
+    // A state in words: it takes two lines where it needs them ("Away from home" at 1280), and a
+    // longer one gives way to an ellipsis, the whole in its title.
+    minWidth: 80,
+    wrap: true,
     // A PTZ camera away from home says that first: it is why its zones pause. The whole state is in the title.
     render: (row) => (
       <span title={feedText(row.status)}>
@@ -446,7 +455,7 @@ function CameraCard({ row }: { row: CellRow }) {
           {
             key: 'shed',
             label: 'Shed, last hour',
-            value: status.shedFramesHour === null ? NOT_MEASURED : String(status.shedFramesHour),
+            value: frames(status.shedFramesHour) ?? NOT_MEASURED,
           },
           { key: 'feed', label: 'Feed', value: feedText(status) },
         ]}
