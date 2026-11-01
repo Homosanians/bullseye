@@ -106,6 +106,14 @@ test('the audit tab lists who did what', async ({ page }) => {
   await expect(table.locator('tbody tr').first()).toContainText('Ann');
   await page.getByRole('button', { name: 'Select all actions' }).click();
   await expect(page.getByRole('button', { name: 'Clear actions' })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear actions' }).click();
+
+  // The User filter lists one user's actions, by id in the address.
+  await page.getByRole('combobox', { name: 'User' }).click();
+  await page.getByRole('option', { name: 'Ben' }).click();
+  await expect(page).toHaveURL(/#\/logs\/audit\?user=ben$/);
+  await expect(table.locator('tbody tr').first()).toContainText('Ben');
+  await expect(table.locator('tbody tr', { hasText: 'Ann' })).toHaveCount(0);
 });
 
 test('an event that arrives over the socket is put at the top', async ({ page }) => {

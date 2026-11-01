@@ -216,6 +216,60 @@ test('audit filters by action and outcome, and Select all chooses every action',
   });
 });
 
+test("audit filters by user: the user's id is sent, the filter is counted and kept in the address", async () => {
+  window.location.hash = '#/logs/audit';
+  const user = userEvent.setup();
+  const { sent } = renderLogs({ path: 'audit' });
+  await screen.findByRole('table', { name: 'Audit log' });
+  await waitFor(() => {
+    expect(sent.some((url) => /\/users$/.test(url))).toBe(true);
+  });
+
+  await chooseOption('User', 'Ann', user);
+  await waitFor(() => {
+    expect(sent.some((url) => url.includes('logs/audit') && url.includes('actor=ann'))).toBe(true);
+  });
+  await waitFor(() => {
+    const rows = bodyRows(screen.getByRole('table', { name: 'Audit log' }));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) expect(row).toHaveTextContent('Ann');
+  });
+  expect(window.location.hash).toBe('#/logs/audit?user=ann');
+  expect(screen.getByRole('button', { name: 'Clear filters' })).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Hide filters' }));
+  expect(screen.getByText('1 filter set')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Show filters' }));
+
+  // Anyone again asks for every actor, the server's own actions among them.
+  const asked = sent.length;
+  await chooseOption('User', 'Anyone', user);
+  await waitFor(() => {
+    expect(sent.slice(asked).some((url) => url.includes('logs/audit'))).toBe(true);
+  });
+  expect(sent.slice(asked).some((url) => url.includes('actor='))).toBe(false);
+  expect(window.location.hash).toBe('#/logs/audit');
+  expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+  window.location.hash = '';
+});
+
+test('a link to the audit tab with a user opens with that user chosen', async () => {
+  const { sent } = renderLogs({ path: 'audit?user=ben' });
+  await screen.findByRole('table', { name: 'Audit log' });
+  await waitFor(() => {
+    expect(screen.getByRole('combobox', { name: 'User' })).toHaveTextContent('Ben');
+  });
+  expect(sent.some((url) => url.includes('logs/audit') && url.includes('actor=ben'))).toBe(true);
+  expect(sent.some((url) => url.includes('logs/audit') && !url.includes('actor='))).toBe(false);
+});
+
+test('the events tab has no user filter and never sends one', async () => {
+  const { sent } = renderLogs({ path: '?user=ann' });
+  await eventsTable();
+  expect(screen.queryByRole('combobox', { name: 'User' })).not.toBeInTheDocument();
+  expect(sent.some((url) => url.includes('actor='))).toBe(false);
+  expect(sent.some((url) => url.includes('/users'))).toBe(false);
+});
+
 test('a new event over the stream appears at the top', async () => {
   const { sockets } = renderLogs();
   await eventsTable();

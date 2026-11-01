@@ -31,6 +31,8 @@ const API_ONLY: readonly string[] = [
   'GET health/ready',
   // Where a camera with no PullPoint posts its Basic Notifications (Task 36): the camera calls it, not this app.
   'POST camera-events/{subscriptionId}',
+  // The System page's one route (system metrics, PR 3): the page that calls it lands in PR 5, which moves it to ROUTES.
+  'GET system/metrics',
 ];
 
 /**

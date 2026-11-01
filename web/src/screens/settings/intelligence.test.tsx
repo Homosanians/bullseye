@@ -184,6 +184,39 @@ test('the rate cap writes the camera override', async () => {
   });
 });
 
+/** The cell around a control: its first child is the mark's slot, then the control. */
+function cellParts(control: HTMLElement) {
+  const cell = control.closest('[data-setting-path]');
+  if (!cell) throw new Error('no setting cell');
+  return { cell, mark: cell.firstElementChild };
+}
+
+test('a changed cell keeps its control in place: the mark has its slot before and after', async () => {
+  const user = userEvent.setup();
+  renderPage();
+  const row = await rowOf('Yard');
+  const rate = () => within(row).getByRole('spinbutton', { name: 'Frames a second on Yard' });
+  const toggle = () => within(row).getByRole('switch', { name: 'Detection on Yard' });
+  const source = () => within(row).getByRole('combobox', { name: /Woken by on Yard/ });
+  // Follows the global value: the slot is there, held empty, in front of every kind of control.
+  for (const control of [rate(), toggle(), source()]) {
+    const { mark } = cellParts(control);
+    expect(mark).toHaveAttribute('data-setting-mark', 'space');
+    expect(mark?.nextElementSibling?.contains(control)).toBe(true);
+  }
+  await user.clear(rate());
+  await user.type(rate(), '3');
+  await user.click(toggle());
+  await user.click(source());
+  await user.click(await screen.findByRole('option', { name: 'Camera' }));
+  // Changed: the same slot now shows the mark; nothing is put in front of the control.
+  for (const control of [rate(), toggle(), source()]) {
+    const { mark } = cellParts(control);
+    expect(mark).toHaveAttribute('data-setting-mark', 'shown');
+    expect(mark?.nextElementSibling?.contains(control)).toBe(true);
+  }
+});
+
 test('one save writes every changed camera and the detection card together', async () => {
   const user = userEvent.setup();
   const { writes } = renderPage();
