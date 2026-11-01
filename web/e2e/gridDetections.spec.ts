@@ -41,9 +41,13 @@ for (const { width, height, cameras } of [
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
-    await page.screenshot({
-      path: `../.superpowers/grid-detections-${String(width)}-${String(cameras)}.png`,
-    });
+    // SHOTS_DIR (a local run's choice) keeps a picture of the panel for a review.
+    const shots = process.env.SHOTS_DIR;
+    if (shots) {
+      await page.screenshot({
+        path: `${shots}/grid-detections-${String(width)}-${String(cameras)}.png`,
+      });
+    }
 
     const camera = names[0] ?? '';
     await rows.first().click();

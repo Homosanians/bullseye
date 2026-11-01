@@ -181,6 +181,28 @@ test("the grid's list shows Bullseye's detections as their own source and leaves
   expect(screen.queryByRole('button', { name: /^Motion/ })).toBeNull();
 });
 
+test("the grid's list follows the timeline's kind filter, there even with the timeline's marks off", async () => {
+  view([event('e1', 'gate', 30, 'onvif_profile_m', 'cell_motion'), event('e2', 'yard', 20)]);
+  await openDetections();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(2);
+  });
+  // No grid marks are drawn (`gridMarks` not given): the filter is still there, for the list, and
+  // holds a kind only the list has shown.
+  await userEvent.click(screen.getByRole('tab', { name: 'Timeline' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Event marks' }));
+  const camera = within(screen.getByRole('dialog', { name: 'Event marks' })).getByRole('group', {
+    name: 'Camera',
+  });
+  await userEvent.click(within(camera).getByRole('checkbox', { name: 'Cell motion' }));
+  await userEvent.keyboard('{Escape}');
+  await openDetections();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(1);
+  });
+  expect(rows()[0]).toHaveAccessibleName(/^Person, Yard, at /);
+});
+
 test("a row of the grid's list opens its camera at the event, less the lead-in", async () => {
   const { onOpen } = view([event('e1', 'gate', 30), event('e2', 'yard', 20)]);
   await openDetections();

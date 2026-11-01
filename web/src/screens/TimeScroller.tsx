@@ -1225,6 +1225,20 @@ export function TimeScroller({
   // The day is read a page at a time, newest first, as the list scrolls (a busy
   // day lists its detections and loads more, never "too many"); the grid's cameras in one query.
   const dayEvents = useDayDetections(listedCameras, listing && shownDay !== null, dayFrom, dayTo);
+  // The kinds the list has shown stay in the filter after the tab is left (one event of each), so
+  // that a kind the marks do not draw (the grid marks Alerts only) can still be hidden from it.
+  const [listKinds, setListKinds] = useState<readonly BoxEventModel[]>([]);
+  const unseenKinds = useMemo(() => {
+    const known = new Set(listKinds.map((one) => `${one.source}|${one.kind}`));
+    return dayEvents.events.filter((one) => {
+      const key = `${one.source}|${one.kind}`;
+      if (known.has(key)) return false;
+      known.add(key);
+      return true;
+    });
+  }, [listKinds, dayEvents.events]);
+  if (unseenKinds.length > 0) setListKinds([...listKinds, ...unseenKinds]);
+  const menuEvents = useMemo(() => [...cameraEvents, ...listKinds], [cameraEvents, listKinds]);
   /** Who the list's rows name: the one camera, or on the grid each event's own. */
   const listNaming: CameraNaming = gridTabs
     ? (cameraId) => (cameraId === null ? '' : gridDetections.nameOf(cameraId))
@@ -2125,11 +2139,14 @@ export function TimeScroller({
       </button>
     </div>
   );
-  const filterMenu = marksOn && (
+  // The filter is the list's too: with the tabs it is there whatever the marks show (the grid's
+  // timeline with its events off). It lists every kind this app knows, and the marks' and the
+  // list's others.
+  const filterMenu = (marksOn || tabsOn) && (
     <EventMarksMenu
       hidden={markFilter.hidden}
       onToggle={markFilter.toggle}
-      events={cameraEvents}
+      events={menuEvents}
       scale={scale}
     />
   );
