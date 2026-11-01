@@ -5,6 +5,7 @@ import {
   isEventSearchResponse,
   isFootageDays,
   isIntelligenceStatus,
+  isSystemMetrics,
   isMarkReviewedResponse,
   isReviewItemDetail,
   isReviewPage,
@@ -88,6 +89,8 @@ import type {
   EventSearchResponse,
   FootageDays,
   IntelligenceStatus,
+  MetricsRange,
+  SystemMetrics,
   ReviewItemDetail,
   ReviewPage,
   ReviewQuery,
@@ -508,6 +511,8 @@ export interface ApiClient {
   /** Clears the whole wrong-detection dataset (D29). */
   clearWrongDetections(): Promise<void>;
   getIntelligence(): Promise<IntelligenceStatus>;
+  /** The System page's figures for the range; with `since` (Unix ms) only the series points after it. Needs `ChangeSystemSettings`. */
+  getSystemMetrics(range: MetricsRange, since?: number): Promise<SystemMetrics>;
 }
 
 /**
@@ -621,6 +626,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'DELETE review/{id}/wrong': null,
   'DELETE intelligence/wrong-detections': null,
   'GET intelligence': isIntelligenceStatus,
+  'GET system/metrics': isSystemMetrics,
   'GET events/kinds': isListOf(isEventKind),
   'GET events/counted': isListOf(isCameraCounted),
   'GET logs/audit': isListOf(isAuditEntry),
@@ -1348,6 +1354,11 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     getIntelligence() {
       return call('GET intelligence', null, undefined);
+    },
+    getSystemMetrics(range, since) {
+      const query = new URLSearchParams({ range });
+      if (since !== undefined) query.set('since', String(Math.trunc(since)));
+      return call('GET system/metrics', null, undefined, query);
     },
   };
 }

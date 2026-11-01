@@ -2333,6 +2333,11 @@ export interface ApiRoutes {
   'DELETE intelligence/wrong-detections': Route<undefined, undefined>;
   /** Phase 1d. Needs `ManageSystem`. When the AI host is not running, `running` is false. */
   'GET intelligence': Route<undefined, IntelligenceStatus>;
+  /**
+   * The System page in one answer. Needs `ChangeSystemSettings`. Query: `range` (`MetricsRange`) and, optionally,
+   * `since` (Unix ms): only series points after it come back. 400 `PROBLEM_VALIDATION`; 403.
+   */
+  'GET system/metrics': Route<undefined, SystemMetrics>;
   /** Phase 1j. The caller's private views, every shared view, and the order of All cameras. */
   'GET live-views': Route<undefined, LiveViewsResponse>;
   /** 201; 403 for a shared view from a non-admin; 422 `PROBLEM_VALIDATION`. */
@@ -2464,6 +2469,96 @@ export interface IntelligenceStatus {
     /** The AI host's advice: this camera's decoding costs a large share of the box; lower its sub stream to 5-10 fps. */
     lowerSubFpsAdvised: boolean;
   }[];
+}
+
+// ---------- System metrics ----------
+
+/** How far back the System page looks: the server keeps 5-second points for 1h, minutes for 6h and 24h, five minutes for 7d. */
+export type MetricsRange = '1h' | '6h' | '24h' | '7d';
+
+export interface MetricsVerdict {
+  state: 'ok' | 'warning' | 'problem';
+  sentence: string;
+  evidence: string | null;
+  /** The cameras the verdict concerns. */
+  cameraIds: string[];
+}
+
+/** One figure over time: the point at index i is at startUnixMs + i * stepMs; null is a point not read. */
+export interface MetricsSeries {
+  /** `cpu.recording`, `mem.used`, `cam.<cameraId>.written` and so on (the server's SeriesKey). */
+  key: string;
+  startUnixMs: number;
+  stepMs: number;
+  values: (number | null)[];
+}
+
+export interface StreamFigures {
+  role: string;
+  inBitsPerSecond: number | null;
+  receivedFps: number | null;
+  writtenFps: number | null;
+  lostPercent: number | null;
+}
+
+/** One camera now; null is not measured yet. */
+export interface CameraFigures {
+  id: string;
+  name: string;
+  inBitsPerSecond: number | null;
+  receivedFps: number | null;
+  writtenFps: number | null;
+  /** Frames recording dropped, 0 to 100. */
+  lostPercent: number | null;
+  /** `disk too slow`, `write queue too small` or `writer stopped`. */
+  lostCause: string | null;
+  decodedFps: number | null;
+  analysedFps: number | null;
+  detectMs: number | null;
+  decodeMs: number | null;
+  decodePath: string | null;
+  /** The share of the last hour's asked-for frames the detector skipped, 0 to 100. */
+  skippedPercent: number | null;
+  detecting: boolean;
+  streams: StreamFigures[];
+}
+
+export interface CodecFigures {
+  /** `h264`, `h265` or `av1`. */
+  codec: string;
+  records: boolean;
+  /** `hardware`, `software` or null (not measured yet). */
+  boxDecodes: string | null;
+}
+
+export interface SystemHardware {
+  processor: string | null;
+  cores: number | null;
+  /** The CPUs the container may use; null is no limit. */
+  cpuLimit: number | null;
+  memoryBytes: number | null;
+  swapBytes: number | null;
+  diskBytes: number | null;
+  /** How far back the oldest footage goes. */
+  daysKept: number | null;
+  linkBitsPerSecond: number | null;
+  upSinceUnixMs: number | null;
+  detectionDevice: string | null;
+  gpuForDetectionUnused: boolean | null;
+  gpuName: string | null;
+  /** A share from 0 to 1. */
+  gpuBusy: number | null;
+  gpuMemoryBytes: number | null;
+  codecs: CodecFigures[];
+}
+
+export interface SystemMetrics {
+  nowUnixMs: number;
+  recording: MetricsVerdict;
+  detection: MetricsVerdict;
+  hardware: SystemHardware;
+  cameras: CameraFigures[];
+  series: MetricsSeries[];
 }
 
 // ---------- Phase 1c: search, footage days and the still ----------
@@ -2660,6 +2755,9 @@ export const PHASE_1D_ROUTES = [
   'GET intelligence',
 ] as const satisfies readonly RouteKey[];
 
+/** The System page's route. */
+export const SYSTEM_ROUTES = ['GET system/metrics'] as const satisfies readonly RouteKey[];
+
 /** The routes Phase 1j adds. */
 export const PHASE_1J_ROUTES = [
   'GET live-views',
@@ -2685,6 +2783,7 @@ export const ROUTES = [
   ...PHASE_1D_ROUTES,
   ...PHASE_1E_ROUTES,
   ...PHASE_1J_ROUTES,
+  ...SYSTEM_ROUTES,
 ] as const satisfies readonly RouteKey[];
 
 // Fails to compile when a route is in ApiRoutes and not in ROUTES.

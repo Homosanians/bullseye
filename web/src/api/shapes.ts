@@ -88,6 +88,7 @@ import {
   type FootageDayStream,
   type FootageDays,
   type IntelligenceStatus,
+  type SystemMetrics,
   type MarkReviewedResponse,
   type ObjectModel,
   type ReviewItemDetail,
@@ -1693,3 +1694,87 @@ export function isIntelligenceStatus(value: unknown): value is IntelligenceStatu
 
 export const isMarkReviewedResponse = (value: unknown): value is MarkReviewedResponse =>
   isRecord(value) && isNumber(value.marked);
+
+const VERDICT_STATES = ['ok', 'warning', 'problem'] as const;
+
+const isVerdict = (value: unknown) =>
+  isRecord(value) &&
+  isOneOf(VERDICT_STATES, value.state) &&
+  isString(value.sentence) &&
+  isNullable(isString)(value.evidence) &&
+  Array.isArray(value.cameraIds) &&
+  value.cameraIds.every(isString);
+
+const isStreamFigures = (value: unknown) =>
+  isRecord(value) &&
+  isString(value.role) &&
+  isNullable(isNumber)(value.inBitsPerSecond) &&
+  isNullable(isNumber)(value.receivedFps) &&
+  isNullable(isNumber)(value.writtenFps) &&
+  isNullable(isNumber)(value.lostPercent);
+
+const isCameraFigures = (value: unknown) =>
+  isRecord(value) &&
+  isString(value.id) &&
+  isString(value.name) &&
+  isNullable(isNumber)(value.inBitsPerSecond) &&
+  isNullable(isNumber)(value.receivedFps) &&
+  isNullable(isNumber)(value.writtenFps) &&
+  isNullable(isNumber)(value.lostPercent) &&
+  isNullable(isString)(value.lostCause) &&
+  isNullable(isNumber)(value.decodedFps) &&
+  isNullable(isNumber)(value.analysedFps) &&
+  isNullable(isNumber)(value.detectMs) &&
+  isNullable(isNumber)(value.decodeMs) &&
+  isNullable(isString)(value.decodePath) &&
+  isNullable(isNumber)(value.skippedPercent) &&
+  isBoolean(value.detecting) &&
+  Array.isArray(value.streams) &&
+  value.streams.every(isStreamFigures);
+
+const isSystemHardware = (value: unknown) =>
+  isRecord(value) &&
+  isNullable(isString)(value.processor) &&
+  isNullable(isNumber)(value.cores) &&
+  isNullable(isNumber)(value.cpuLimit) &&
+  isNullable(isNumber)(value.memoryBytes) &&
+  isNullable(isNumber)(value.swapBytes) &&
+  isNullable(isNumber)(value.diskBytes) &&
+  isNullable(isNumber)(value.daysKept) &&
+  isNullable(isNumber)(value.linkBitsPerSecond) &&
+  isNullable(isNumber)(value.upSinceUnixMs) &&
+  isNullable(isString)(value.detectionDevice) &&
+  isNullable(isBoolean)(value.gpuForDetectionUnused) &&
+  isNullable(isString)(value.gpuName) &&
+  isNullable(isNumber)(value.gpuBusy) &&
+  isNullable(isNumber)(value.gpuMemoryBytes) &&
+  Array.isArray(value.codecs) &&
+  value.codecs.every(
+    (codec: unknown) =>
+      isRecord(codec) &&
+      isString(codec.codec) &&
+      isBoolean(codec.records) &&
+      isNullable(isString)(codec.boxDecodes),
+  );
+
+const isMetricsSeries = (value: unknown) =>
+  isRecord(value) &&
+  isString(value.key) &&
+  isNumber(value.startUnixMs) &&
+  isNumber(value.stepMs) &&
+  Array.isArray(value.values) &&
+  value.values.every(isNullable(isNumber));
+
+export function isSystemMetrics(value: unknown): value is SystemMetrics {
+  return (
+    isRecord(value) &&
+    isNumber(value.nowUnixMs) &&
+    isVerdict(value.recording) &&
+    isVerdict(value.detection) &&
+    isSystemHardware(value.hardware) &&
+    Array.isArray(value.cameras) &&
+    value.cameras.every(isCameraFigures) &&
+    Array.isArray(value.series) &&
+    value.series.every(isMetricsSeries)
+  );
+}
