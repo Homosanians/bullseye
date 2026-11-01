@@ -13,6 +13,7 @@ Owner rulings for the Devices screen and the camera panel, verbatim. Read before
 - Type column: 60 px wide; a 20 px device glyph at 8 px padding (centre raw 41 from the table edge). The product pictures are replaced by grey boxes.
 - Text columns: the first one starts 92 px from the table edge (raw 86.4). In shot 2 the Name column is 180 px and the others 169 px each.
 - Checkbox column (shot 3): 24 px wide, 16 px box at 4 px padding, before the status column. A checked row box takes the colour of its chart series.
+- **A wide table scrolls inside its own box and never widens the page**; its scroll box is the containing block of anything a cell places absolutely (the words read out only), so those scroll with it.
 - **A column's explanation is an (i) after its header** (`TableColumn` `info`): what a figure means, or what a choice costs. The header's words give way (ellipsis) before the tip does.
 - **A setting in a cell** (the Intelligence page's cameras): one setting per cell, drawn as a settings row draws it, in one line: the accent mark (`SettingMark`) when the camera has its own value, the control at its own size (`Switch`, `NumberField`, `Select`), and the reset to the global value (`SettingResetButton`, "Use the global value: …") after it; where the value comes from is read out with the control (`caption()`). A cell writes at once, with no save bar: a choice when it is made, a typed number half a second after typing stops. On a phone the table becomes a card per row, with the same settings as compact rows and the figures as a list under them.
 
