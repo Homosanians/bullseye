@@ -568,7 +568,8 @@ test('the Notifications page is in the settings, with the offline time for an ad
 
 /** The settings save bar's Save: the button beside the unsaved count, not a card's own. */
 function barSave() {
-  const row = screen.getByText(/^\d+ unsaved changes?$/).parentElement!;
+  const row = screen.getByText(/^\d+ unsaved changes?$/).parentElement;
+  if (!row) throw new Error('The save bar has no row.');
   return within(row).getByRole('button', { name: 'Save' });
 }
 

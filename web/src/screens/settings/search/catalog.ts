@@ -1070,7 +1070,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'notifications.break_time',
     card: 'notifications.pushes',
     label: 'Break between pushes',
-    help: 'After a push about a camera, the next push about the same camera waits this long. The next one says how many were held.',
+    help: 'After a push about a camera, the next push about the same camera waits this long, whatever set it off. The next one says how many were held; every event stays on the timeline and in search. Tamper and offline cameras are never held. 0 turns the break off.',
     keywords: [
       'break',
       'pause',
