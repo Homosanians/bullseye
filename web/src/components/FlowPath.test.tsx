@@ -39,6 +39,20 @@ test('FlowPath is a named list of stages, and its picture is hidden from assisti
   expect(container.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
 });
 
+test('a stage says its state in words, not by colour alone', () => {
+  const failing: FlowStage[] = [
+    { label: 'Camera', value: '25 fps', detail: 'sent', rate: 25, state: 'ok' },
+    { label: 'Recorded', value: '0 fps', detail: 'disk full', rate: 0, state: 'problem' },
+    { label: 'Analysed', value: 'Off', detail: 'not asked', rate: 0, state: 'none' },
+  ];
+  render(<FlowPath title="Gantry" stages={failing} max={25} />);
+
+  const [camera, recorded, analysed] = screen.getAllByRole('listitem');
+  expect(within(recorded as HTMLElement).getByText('problem')).toHaveClass('sr-only');
+  expect(within(camera as HTMLElement).getByText('ok')).toHaveClass('sr-only');
+  expect(analysed?.querySelector('.sr-only')).toBeNull();
+});
+
 test('FlowPath draws a hairline, never NaN, when nothing can be scaled', () => {
   const empty: FlowStage[] = stages.map((stage) => ({ ...stage, rate: Number.NaN }));
   const { container } = render(<FlowPath title="Dune" stages={empty} max={0} />);

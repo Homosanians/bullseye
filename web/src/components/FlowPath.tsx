@@ -37,6 +37,19 @@ const BRANCH_Y = 83;
 const BRANCH_MIN = 3;
 /* A stage's share of its column used to ease the band from one height to the next. */
 const EASE = 0.12;
+/*
+ * Where a branch ends across its column, as a share of the column: the lost label starts there
+ * (the style sheet reads it as --flow-branch-end), so the two never drift apart.
+ */
+const BRANCH_END = 0.27;
+
+/** The word for a stage's edge colour, read instead of the colour; 'none' says nothing. */
+const STATE_WORD: Record<FlowStage['state'], string | null> = {
+  ok: 'ok',
+  warning: 'warning',
+  problem: 'problem',
+  none: null,
+};
 
 /** A share of the full band, 0 when it cannot be scaled: never NaN. */
 function share(rate: number, max: number): number {
@@ -88,7 +101,7 @@ function shape(stages: readonly FlowStage[], max: number): Shape {
     const from = MID + (heights[i] ?? 0) / 2;
     const xa = i * column + column * 0.08;
     const xb = xa + column * 0.04 + (t / BAND) * column * 0.08;
-    const xe = i * column + column * 0.27;
+    const xe = i * column + column * BRANCH_END;
     const low = BRANCH_Y + t / 2;
     const high = BRANCH_Y - t / 2;
     const d =
@@ -99,25 +112,31 @@ function shape(stages: readonly FlowStage[], max: number): Shape {
   return { band, branches };
 }
 
-/** How many columns a stage's lost label may take: up to the next stage that loses frames. */
+/**
+ * How many columns a stage's lost label may take, from the end of its branch up to the next
+ * stage that loses frames (or the box's end).
+ */
 function room(stages: readonly FlowStage[], i: number): number {
   const next = stages.findIndex((stage, j) => j > i && stage.lost);
-  return (next === -1 ? stages.length : next) - i - 0.3;
+  return (next === -1 ? stages.length : next) - i - BRANCH_END;
 }
 
 /**
  * One camera's frames from stage to stage (Camera, Received, then Recorded, or Decoded and
  * Analysed): a column per stage with its status edge, name, figure and detail, over a band whose
  * height is the rate passing through. Where frames are lost a branch peels off the band
- * downwards in the warning colour, its label beside it. Below 600 px the stages stack in two
- * columns, the band hides and a lost label is a line with a warning dot under its stage. The
- * stages are a list named by the title; the band is a picture of the words and is hidden from
- * assistive technology.
+ * downwards in the warning colour, its label beside it. When its own box is narrower than
+ * 600 px the stages stack in two columns, the band hides and a lost label is a line with a
+ * warning dot under its stage. The stages are a list named by the title, each with its state in
+ * words for assistive technology; the band is a picture of the words and is hidden from it.
  */
 export function FlowPath({ title, stages, max }: FlowPathProps): JSX.Element {
   const titleId = useId();
   const { band, branches } = shape(stages, max);
-  const columns = { '--flow-stages': Math.max(1, stages.length) } as CSSProperties;
+  const columns = {
+    '--flow-stages': Math.max(1, stages.length),
+    '--flow-branch-end': BRANCH_END,
+  } as CSSProperties;
   return (
     <div className={styles.flowPath} style={columns}>
       <div id={titleId} className={styles.title}>
@@ -148,6 +167,9 @@ export function FlowPath({ title, stages, max }: FlowPathProps): JSX.Element {
           {stages.map((stage, i) => (
             <div key={i} role="listitem" className={cx(styles.stage, styles[stage.state])}>
               <span className={styles.label}>{stage.label}</span>
+              {STATE_WORD[stage.state] !== null && (
+                <span className="sr-only">{STATE_WORD[stage.state]}</span>
+              )}
               <span className={styles.value}>{stage.value}</span>
               <span className={styles.detail}>{stage.detail}</span>
               {stage.lost && (
@@ -156,7 +178,7 @@ export function FlowPath({ title, stages, max }: FlowPathProps): JSX.Element {
                   style={{ '--flow-room': room(stages, i) } as CSSProperties}
                 >
                   <span className={styles.dot} aria-hidden="true" />
-                  <span className={styles.lostText}>{stage.lost.label}</span>
+                  {stage.lost.label}
                 </span>
               )}
             </div>

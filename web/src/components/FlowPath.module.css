@@ -22,9 +22,11 @@
   white-space: nowrap;
 }
 
+/* The stages answer to their own box, not the screen: a flow path sits in a table's open row. */
 .body {
   position: relative;
   min-width: 0;
+  container-type: inline-size;
 }
 
 /* The band under the words: as wide as the stages, --size-flow-band tall. */
@@ -111,12 +113,15 @@
   line-height: var(--line-height-md);
 }
 
-/* Beside its branch, on the band's last line; the branch is its colour, so no dot. */
+/*
+ * Beside its branch, on the band's last line; the branch is its colour, so no dot. It starts
+ * where the branch ends (--flow-branch-end, set by FlowPath.tsx, a share of the column).
+ */
 .lost {
   position: absolute;
   bottom: 0;
-  left: 30%;
-  max-width: calc(var(--flow-room) * 100%);
+  left: calc(var(--flow-branch-end) * 100% + var(--space-1));
+  max-width: calc(var(--flow-room) * 100% - var(--space-1));
   color: var(--color-text-secondary);
 }
 
@@ -129,8 +134,11 @@
   background: var(--color-status-warning);
 }
 
-/* A phone: two columns of stages, no band; a lost label is a line with a warning dot. */
-@media (max-width: 599px) {
+/*
+ * A box narrower than 600 px (a phone, or a narrow card on a wide screen): two columns of
+ * stages, no band; a lost label is a line with a warning dot.
+ */
+@container (width < 600px) {
   .band {
     display: none;
   }
@@ -148,7 +156,14 @@
     bottom: 0;
   }
 
-  /* Its column is narrow here: the words wrap under each other rather than lose their end. */
+  /* The columns are narrow here: the words wrap under each other rather than lose their end. */
+  .label,
+  .detail {
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .lost {
     position: static;
     display: flex;
