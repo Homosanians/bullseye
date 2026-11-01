@@ -1,11 +1,17 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { SettingData } from '../../api/types';
 import { Checkbox } from '../../components/Checkbox';
+import { InfoTip } from '../../components/InfoTip';
 import { NumberField } from '../../components/NumberField';
 import { RadioGroup } from '../../components/Radio';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
-import { SettingRow, type SettingReset } from '../../components/SettingRow';
+import {
+  SettingMark,
+  SettingResetButton,
+  SettingRow,
+  type SettingReset,
+} from '../../components/SettingRow';
 import { Switch } from '../../components/Switch';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
@@ -232,6 +238,8 @@ export interface Choice {
   value: string;
   label: string;
   disabled?: boolean;
+  /** An (i) about this choice alone, on its line (radios only): a model's licence and training data. */
+  info?: ReactNode;
 }
 
 /** One of a few: a segmented capsule (default) or a row of radios. */
@@ -292,7 +300,15 @@ export function ChoiceSetting({
             ) : (
               <RadioGroup
                 label={label}
-                options={choices}
+                options={choices.map((choice) => ({
+                  ...choice,
+                  after:
+                    choice.info === undefined ? undefined : (
+                      <InfoTip about={choice.label} placement="bottom" align="start">
+                        {choice.info}
+                      </InfoTip>
+                    ),
+                }))}
                 value={value}
                 onChange={set}
                 invalid={ids.invalid}
@@ -376,6 +392,110 @@ export function OnOffSetting({
   );
 }
 
+/** The control of some of a few: a checkbox per choice on one line (`ChecklistSetting`, and the design-system page). */
+export function Checklist({
+  labelledBy,
+  describedBy,
+  invalid = false,
+  choices,
+  ticked,
+  onTick,
+}: {
+  labelledBy: string;
+  describedBy?: string;
+  invalid?: boolean;
+  choices: readonly Choice[];
+  ticked: ReadonlySet<string>;
+  onTick: (choice: string, on: boolean) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
+      className={styles.checklist}
+    >
+      {choices.map((choice) => (
+        <Checkbox
+          key={choice.value}
+          label={choice.label}
+          checked={ticked.has(choice.value)}
+          disabled={choice.disabled}
+          invalid={invalid}
+          onChange={(event) => {
+            onTick(choice.value, event.target.checked);
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * One setting in a cell of a dense table, drawn as a settings row draws it on one line: the accent
+ * mark for the layer's own value, the control, and the reset after it; where the value comes from
+ * (and a refusal) is read out with the control through `describedBy`. `shown` is `caption()`'s.
+ */
+export function SettingCell({
+  shown,
+  describedBy,
+  error,
+  path,
+  children,
+}: {
+  shown: Caption;
+  describedBy: string;
+  error?: string;
+  path?: string;
+  children: ReactNode;
+}) {
+  return (
+    <span className={styles.settingCell} data-setting-path={path}>
+      {shown.marked && <SettingMark />}
+      {children}
+      {shown.reset && <SettingResetButton reset={shown.reset} />}
+      <span id={describedBy} className="sr-only">
+        {[shown.description, error].filter(Boolean).join(' ')}
+      </span>
+    </span>
+  );
+}
+
+/** How long a typed number waits before a cell writes it, so "10" is not written as "1" first. */
+export const TYPING_SAVE_MS = 500;
+
+/**
+ * Writes a layer's edits as they are made, for settings in table cells (no save bar): a choice at
+ * once, a typed number once typing stops. The same edits are sent once: a refused value stays
+ * marked at its cell until it is changed, and is never sent again on its own.
+ */
+export function useSaveAtOnce(scope: SettingsScope) {
+  const changed = scope.changed();
+  const edits = JSON.stringify(changed.map((path) => [path, scope.draft[path]]));
+  const typing = changed.some((path) => scope.draft[path]?.text !== undefined);
+  const latest = useRef(scope);
+  const sent = useRef<string | null>(null);
+  useEffect(() => {
+    latest.current = scope;
+  });
+  const pending = scope.pending;
+  const blocked = scope.notice !== null;
+  useEffect(() => {
+    if (edits === '[]' || pending || blocked || edits === sent.current) return;
+    const timer = setTimeout(
+      () => {
+        if (!latest.current.complete()) return;
+        sent.current = edits;
+        latest.current.save();
+      },
+      typing ? TYPING_SAVE_MS : 0,
+    );
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [edits, typing, pending, blocked]);
+}
+
 /**
  * Some of a few, as a list of words on the wire (`detection.labels`): a checkbox per choice on the
  * control's line, in the order of `choices`. Ticking none is a value of its own (an empty list).
@@ -421,25 +541,14 @@ export function ChecklistSetting({
         {...caption(scope, layer, path, label, format)}
       >
         {(ids) => (
-          <div
-            role="group"
-            aria-labelledby={ids.labelId}
-            aria-describedby={ids.describedBy}
-            className={styles.checklist}
-          >
-            {choices.map((choice) => (
-              <Checkbox
-                key={choice.value}
-                label={choice.label}
-                checked={ticked.has(choice.value)}
-                disabled={choice.disabled}
-                invalid={ids.invalid}
-                onChange={(event) => {
-                  set(choice.value, event.target.checked);
-                }}
-              />
-            ))}
-          </div>
+          <Checklist
+            labelledBy={ids.labelId}
+            describedBy={ids.describedBy}
+            invalid={ids.invalid}
+            choices={choices}
+            ticked={ticked}
+            onTick={set}
+          />
         )}
       </SettingRow>
       {children}

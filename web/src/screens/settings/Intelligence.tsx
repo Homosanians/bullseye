@@ -14,16 +14,9 @@ import type { IntelligenceStatus, SettingData } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { ConfirmAction, ConfirmDialog } from '../../components/ConfirmDialog';
-import { InfoTip } from '../../components/InfoTip';
 import { NumberField } from '../../components/NumberField';
 import { Select } from '../../components/Select';
-import {
-  CompactRows,
-  SettingGroup,
-  SettingMark,
-  SettingNote,
-  SettingResetButton,
-} from '../../components/SettingRow';
+import { CompactRows, SettingGroup, SettingNote } from '../../components/SettingRow';
 import { KeyValueList } from '../../components/SidePanel';
 import { Switch } from '../../components/Switch';
 import { Table, type TableColumn } from '../../components/Table';
@@ -50,8 +43,11 @@ import {
   NumberSetting,
   OnOffSetting,
   parseNumber,
+  SettingCell,
+  useSaveAtOnce,
 } from './fields';
 import styles from './intelligence.module.css';
+import settingStyles from './settings.module.css';
 import { SectionForm } from './SectionForm';
 import { useSettingsScope, type SettingsScope } from './useSettingsScope';
 
@@ -60,9 +56,6 @@ export const INTELLIGENCE_POLL_MS = 5000;
 
 /** A camera that sheds more than this share of the frames due for detection is advised to use its own motion events. */
 export const SHED_ADVICE_SHARE = 0.1;
-
-/** How long a typed number waits before it is written, so "10" is not written as "1" first. */
-const TYPING_SAVE_MS = 500;
 
 type CameraStatus = IntelligenceStatus['cameras'][number];
 
@@ -103,38 +96,6 @@ const CameraScopes = createContext<ReadonlyMap<string, SettingsScope>>(new Map()
 
 /** The settings layer of one camera on this page; undefined until its provider is drawn. */
 const useCameraScope = (camera: string) => useContext(CameraScopes).get(camera);
-
-/**
- * Writes a camera's edits as they are made: a choice at once, a typed number once typing stops.
- * The same edits are sent once: a refused value stays marked at its cell until it is changed, and
- * is never sent again on its own.
- */
-function useSaveAtOnce(scope: SettingsScope) {
-  const changed = scope.changed();
-  const edits = JSON.stringify(changed.map((path) => [path, scope.draft[path]]));
-  const typing = changed.some((path) => scope.draft[path]?.text !== undefined);
-  const latest = useRef(scope);
-  const sent = useRef<string | null>(null);
-  useEffect(() => {
-    latest.current = scope;
-  });
-  const pending = scope.pending;
-  const blocked = scope.notice !== null;
-  useEffect(() => {
-    if (edits === '[]' || pending || blocked || edits === sent.current) return;
-    const timer = setTimeout(
-      () => {
-        if (!latest.current.complete()) return;
-        sent.current = edits;
-        latest.current.save();
-      },
-      typing ? TYPING_SAVE_MS : 0,
-    );
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [edits, typing, pending, blocked]);
-}
 
 function CameraScope({
   camera,
@@ -191,11 +152,10 @@ interface CellRow {
 }
 
 /**
- * One setting in a cell of the camera table, with the same layer words as a settings row: the accent
- * mark for the camera's own value, the reset to the global value after the control, and where the
- * value comes from read out with it.
+ * One setting of a camera in the table: `SettingCell` with the camera's layer, its name in the
+ * control's label ("Detection on Gate") and in the reset ("Use the global value for …").
  */
-function SettingCell({
+function CameraSettingCell({
   camera,
   name,
   path,
@@ -223,17 +183,16 @@ function SettingCell({
     return <span className={styles.muted}>…</span>;
   }
   const named = `${label} on ${name}`;
-  const shown = caption(scope, 'camera', path, named, format);
   const describedBy = `intelligence-${camera}-${path}`.replace(/[^A-Za-z0-9_-]/g, '-');
   return (
-    <span className={styles.cell} data-setting-path={path}>
-      {shown.marked && <SettingMark />}
+    <SettingCell
+      shown={caption(scope, 'camera', path, named, format)}
+      describedBy={describedBy}
+      error={scope.errors[path]}
+      path={path}
+    >
       {children(scope, named, describedBy)}
-      {shown.reset && <SettingResetButton reset={shown.reset} />}
-      <span id={describedBy} className="sr-only">
-        {[shown.description, scope.errors[path]].filter(Boolean).join(' ')}
-      </span>
-    </span>
+    </SettingCell>
   );
 }
 
@@ -261,22 +220,49 @@ function Figure({ text }: { text: string | null }) {
   );
 }
 
+/** The AI host's words for a camera's feed, as a person reads them. */
+const FEED_WORDS: Readonly<Record<string, string>> = {
+  open: 'Receiving',
+  sub: 'Sub stream',
+  waiting: 'Waiting for the stream',
+  starting: 'Starting',
+  off: 'Detection off',
+  'decoder failed': 'Decoder failed',
+};
+
+/** "ended: <reason>", "refused: <reason>", "open; last decode error: <error>" in plain words. */
+export function feedWords(feed: string): string {
+  const [state = '', error] = feed.split('; last decode error: ');
+  const known = FEED_WORDS[state];
+  const reasoned = /^(ended|refused): (.*)$/s.exec(state);
+  const words = known
+    ? known
+    : reasoned
+      ? `${reasoned[1] === 'ended' ? 'Stream ended' : 'Refused'}: ${reasoned[2] ?? ''}`
+      : state.charAt(0).toUpperCase() + state.slice(1);
+  return error === undefined ? words : `${words}; last decode error: ${error}`;
+}
+
 const feedText = (camera: CameraStatus) =>
   [
-    camera.feed ?? (camera.enabled ? 'Not analysed now' : 'Detection off'),
+    camera.feed === null
+      ? camera.enabled
+        ? 'Not analysed now'
+        : 'Detection off'
+      : feedWords(camera.feed),
     camera.ptzAway ? 'away from home' : null,
   ]
     .filter(Boolean)
     .join(', ');
 
 const COLUMNS: readonly TableColumn<CellRow>[] = [
-  { key: 'name', header: 'Camera', minWidth: 96, render: (row) => row.name },
+  { key: 'name', header: 'Camera', minWidth: 88, render: (row) => row.name },
   {
     key: 'enabled',
     header: 'Detection',
-    width: 96,
+    width: 88,
     render: (row) => (
-      <SettingCell
+      <CameraSettingCell
         camera={row.status.camera}
         name={row.name}
         path="detection.enabled"
@@ -294,16 +280,16 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
             }}
           />
         )}
-      </SettingCell>
+      </CameraSettingCell>
     ),
   },
   {
     key: 'rate',
     header: 'Rate cap',
     info: RATE_INFO,
-    width: 156,
+    width: 140,
     render: (row) => (
-      <SettingCell
+      <CameraSettingCell
         camera={row.status.camera}
         name={row.name}
         path="detection.rate_fps"
@@ -334,16 +320,16 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
             />
           );
         }}
-      </SettingCell>
+      </CameraSettingCell>
     ),
   },
   {
     key: 'source',
     header: 'Woken by',
     info: MOTION_SOURCE_INFO,
-    width: 120,
+    width: 116,
     render: (row) => (
-      <SettingCell
+      <CameraSettingCell
         camera={row.status.camera}
         name={row.name}
         path="detection.motion_source"
@@ -366,28 +352,28 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
             }}
           />
         )}
-      </SettingCell>
+      </CameraSettingCell>
     ),
   },
   {
     key: 'decode',
     header: 'Decode',
     info: 'Milliseconds to decode one frame of the sub stream, and the frames a second decoded. Decoding costs in proportion to the frame rate.',
-    width: 124,
+    width: 116,
     render: (row) => <Figure text={decodeText(row.status)} />,
   },
   {
     key: 'inference',
     header: 'Inference',
     info: 'Milliseconds the detector takes on one frame.',
-    width: 108,
+    width: 104,
     render: (row) => <Figure text={ms(row.status.inferenceMs)} />,
   },
   {
     key: 'shed',
     header: 'Shed',
     info: 'Frames due for detection in the last hour that were dropped because the detector was still busy with an earlier one.',
-    width: 80,
+    width: 76,
     render: (row) => (
       <Figure
         text={row.status.shedFramesHour === null ? null : String(row.status.shedFramesHour)}
@@ -398,7 +384,12 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
     key: 'feed',
     header: 'Feed',
     minWidth: 96,
-    render: (row) => <span title={feedText(row.status)}>{feedText(row.status)}</span>,
+    // A PTZ camera away from home says that first: it is why its zones pause. The whole state is in the title.
+    render: (row) => (
+      <span title={feedText(row.status)}>
+        {row.status.ptzAway ? 'Away from home' : feedText(row.status)}
+      </span>
+    ),
   },
 ];
 
@@ -470,7 +461,7 @@ function CameraAdvice({ row }: { row: CellRow }) {
   if (row.status.note) lines.push(<span key="note">{row.status.note}</span>);
   if (row.status.lowerSubFpsAdvised) {
     lines.push(
-      <a key="fps" className={styles.link} href={cameraHref(row.status.camera, 'streams')}>
+      <a key="fps" className={settingStyles.link} href={cameraHref(row.status.camera, 'streams')}>
         Lower this camera's sub stream to 5–10 fps; decoding costs in proportion to the frame rate
       </a>,
     );
@@ -589,19 +580,11 @@ function modelLabel(model: IntelligenceStatus['models'][number]): string {
   return facts.length === 0 ? model.name : `${model.name} (${facts.join(', ')})`;
 }
 
-/** Each registry entry's licence and training data, as recorded. */
-function LicencesTip({ models }: { models: IntelligenceStatus['models'] }) {
-  if (models.length === 0) return null;
-  return (
-    <InfoTip about="Licences and training data" placement="bottom" align="start">
-      {models.map((model) => (
-        <span key={model.name} className={styles.tipLine}>
-          {model.name}: licence {model.licence === '' ? 'not recorded' : model.licence}; trained on{' '}
-          {model.trainingData === '' ? 'data not recorded' : model.trainingData}.
-        </span>
-      ))}
-    </InfoTip>
-  );
+/** A registry entry's licence and training data, as recorded. */
+function licenceWords(model: IntelligenceStatus['models'][number]): string {
+  return `${model.name}: licence ${model.licence === '' ? 'not recorded' : model.licence}; trained on ${
+    model.trainingData === '' ? 'data not recorded' : model.trainingData
+  }.`;
 }
 
 function ModelCard({ scope, status }: { scope: SettingsScope; status: IntelligenceStatus | null }) {
@@ -623,6 +606,7 @@ function ModelCard({ scope, status }: { scope: SettingsScope; status: Intelligen
       value: model.name,
       label: model.refused === null ? modelLabel(model) : `${modelLabel(model)}, refused`,
       disabled: model.refused !== null && model.name !== value,
+      info: licenceWords(model),
     })),
     ...(value !== '' && !models.some((model) => model.name === value)
       ? [{ value, label: `${value} (not in the AI host's list)` }]
@@ -638,7 +622,6 @@ function ModelCard({ scope, status }: { scope: SettingsScope; status: Intelligen
         label={MODEL_LABEL}
         look="radios"
         choices={choices}
-        after={<LicencesTip models={models} />}
         onChoose={(next) => {
           if (next !== value) setAsking(next);
           return false;

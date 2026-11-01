@@ -31,13 +31,8 @@ import { RadioGroup } from '../components/Radio';
 import { SearchField } from '../components/SearchField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
-import {
-  SettingGroup,
-  SettingMark,
-  SettingResetButton,
-  SettingRow,
-  SettingSubheading,
-} from '../components/SettingRow';
+import { SettingGroup, SettingRow, SettingSubheading } from '../components/SettingRow';
+import { Checklist, SettingCell } from '../screens/settings/fields';
 import { Severity } from '../components/Severity';
 import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import { Slider } from '../components/Slider';
@@ -835,33 +830,40 @@ function SettingsTablePattern() {
               info: 'Each camera follows the global setting until it has its own value.',
               render: (row: Camera) => {
                 const value = own[row.name];
+                const id = `ds-detection-${row.name}`;
                 return (
-                  <span className={styles.settingCell}>
-                    {value !== undefined && <SettingMark />}
+                  <SettingCell
+                    describedBy={id}
+                    shown={
+                      value === undefined
+                        ? { marked: false, description: 'Follows the global setting: off.' }
+                        : {
+                            marked: true,
+                            description: 'Set for this camera.',
+                            reset: {
+                              text: 'Use the global value: off',
+                              name: `Use the global value for Detection on ${row.name}: off`,
+                              onReset: () => {
+                                setOwn(
+                                  Object.fromEntries(
+                                    Object.entries(own).filter(([name]) => name !== row.name),
+                                  ),
+                                );
+                              },
+                            },
+                          }
+                    }
+                  >
                     <Switch
                       label={`Detection on ${row.name}`}
                       hideLabel
                       checked={value ?? inherited}
+                      describedBy={id}
                       onChange={(next) => {
                         setOwn({ ...own, [row.name]: next });
                       }}
                     />
-                    {value !== undefined && (
-                      <SettingResetButton
-                        reset={{
-                          text: 'Use the global value: off',
-                          name: `Use the global value for Detection on ${row.name}: off`,
-                          onReset: () => {
-                            setOwn(
-                              Object.fromEntries(
-                                Object.entries(own).filter(([name]) => name !== row.name),
-                              ),
-                            );
-                          },
-                        }}
-                      />
-                    )}
-                  </span>
+                  </SettingCell>
                 );
               },
             },
@@ -926,26 +928,18 @@ function SettingsPattern() {
           info="Some of a few: a checkbox per choice on the control's line."
         >
           {(ids) => (
-            <div role="group" aria-labelledby={ids.labelId} className={styles.checklist}>
-              {[
+            <Checklist
+              labelledBy={ids.labelId}
+              choices={[
                 { value: 'person', label: 'Person' },
                 { value: 'vehicle', label: 'Vehicle' },
                 { value: 'animal', label: 'Animal' },
-              ].map((choice) => (
-                <Checkbox
-                  key={choice.value}
-                  label={choice.label}
-                  checked={labels.includes(choice.value)}
-                  onChange={(event) => {
-                    setLabels(
-                      event.target.checked
-                        ? [...labels, choice.value]
-                        : labels.filter((label) => label !== choice.value),
-                    );
-                  }}
-                />
-              ))}
-            </div>
+              ]}
+              ticked={new Set(labels)}
+              onTick={(choice, on) => {
+                setLabels(on ? [...labels, choice] : labels.filter((label) => label !== choice));
+              }}
+            />
           )}
         </SettingRow>
         <SettingSubheading info="Rows most people never change.">Advanced</SettingSubheading>

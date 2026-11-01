@@ -57,6 +57,29 @@ export const CAMERA_PANEL_PATHS = [
 
 export type CameraPanelTab = 'overview' | 'settings' | 'streams';
 
+/** The camera's detection settings; the row about a PTZ camera away from home only for a PTZ camera. */
+function DetectionGroup({ deviceId, scope }: { deviceId: string; scope: SettingsScope }) {
+  const api = useApi();
+  const [ptz, setPtz] = useState(false);
+  useEffect(() => {
+    let current = true;
+    api.getPtzCapabilities(deviceId).then(
+      (caps) => {
+        if (current) setPtz(caps.hasPtz);
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [api, deviceId]);
+  return (
+    <SettingGroup title="Detection">
+      <DetectionRows scope={scope} layer="camera" ptz={ptz} />
+    </SettingGroup>
+  );
+}
+
 export interface CameraPanelProps {
   device: Device;
   /** Camera names by id, for refusals that name another camera. */
@@ -214,9 +237,7 @@ export function CameraPanel({
                   <LongestEventSetting scope={scope} layer="camera" />
                   <EventTypeSettings scope={scope} layer="camera" />
                 </SettingGroup>
-                <SettingGroup title="Detection">
-                  <DetectionRows scope={scope} layer="camera" />
-                </SettingGroup>
+                <DetectionGroup deviceId={device.id} scope={scope} />
                 <SettingGroup title="Live view">
                   <ChoiceSetting
                     scope={scope}

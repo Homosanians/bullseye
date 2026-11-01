@@ -228,6 +228,23 @@ export function Table<Row>({
     0,
   );
 
+  const sortButton = (
+    key: string,
+    header: string,
+    fullHeader: string | undefined,
+    direction: SortDirection | null,
+  ) => (
+    <button
+      type="button"
+      className={cx(styles.sortButton, direction && styles.sorted)}
+      aria-label={fullHeader}
+      onClick={() => onSort?.(key)}
+    >
+      {header}
+      <Icon icon={direction === 'ascending' ? ArrowUp : ArrowDown} size="sm" />
+    </button>
+  );
+
   return (
     <div className={styles.scroll}>
       <table
@@ -252,16 +269,15 @@ export function Table<Row>({
                   aria-label={column.fullHeader}
                   className={cx(column.kind === 'dot' && styles.dotCell)}
                 >
-                  {column.sortable ? (
-                    <button
-                      type="button"
-                      className={cx(styles.sortButton, direction && styles.sorted)}
-                      aria-label={column.fullHeader}
-                      onClick={() => onSort?.(column.key)}
-                    >
-                      {column.header}
-                      <Icon icon={direction === 'ascending' ? ArrowUp : ArrowDown} size="sm" />
-                    </button>
+                  {column.sortable && column.info === undefined ? (
+                    sortButton(column.key, column.header, column.fullHeader, direction)
+                  ) : column.sortable ? (
+                    <span className={styles.headWithInfo}>
+                      {sortButton(column.key, column.header, column.fullHeader, direction)}
+                      <InfoTip about={column.header} placement="bottom" align="start">
+                        {column.info}
+                      </InfoTip>
+                    </span>
                   ) : column.hideHeader ? (
                     <span className="sr-only">{column.header}</span>
                   ) : column.info !== undefined ? (

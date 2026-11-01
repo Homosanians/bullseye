@@ -186,11 +186,16 @@ test('the model select writes detection model after one confirmation and shows e
   }));
   const models = await screen.findByRole('region', { name: 'Model' });
   await within(models).findByRole('radio', { name: /dfine-n/ });
-  const tip = within(models)
-    .getAllByRole('tooltip', { hidden: true })
-    .find((candidate) => candidate.textContent.includes('licence'));
-  expect(tip).toHaveTextContent('yolo11n: licence Apache-2.0; trained on COCO 2017.');
-  expect(tip).toHaveTextContent('dfine-n: licence Apache-2.0; trained on Objects365 and COCO.');
+  // Each entry has its own (i), on its own line beside its radio.
+  const tipOf = (name: RegExp) => {
+    const radio = within(models).getByRole('radio', { name });
+    const option = radio.closest('label')?.parentElement;
+    return option ? within(option).getByRole('tooltip', { hidden: true }) : null;
+  };
+  expect(tipOf(/yolo11n/)).toHaveTextContent('yolo11n: licence Apache-2.0; trained on COCO 2017.');
+  expect(tipOf(/dfine-n/)).toHaveTextContent(
+    'dfine-n: licence Apache-2.0; trained on Objects365 and COCO.',
+  );
   // A refused entry is greyed, with its reason.
   expect(within(models).getByRole('radio', { name: /mock-large/ })).toBeDisabled();
   expect(
@@ -257,6 +262,28 @@ test('the stream tuning link opens the camera panel on its Streams tab', async (
   renderPage();
   const tab = await screen.findByRole('tab', { name: 'Streams' });
   expect(tab).toHaveAttribute('aria-selected', 'true');
+});
+
+test('the feed is said in plain words', async () => {
+  renderPage((status) => ({
+    ...status,
+    cameras: status.cameras.map((camera) =>
+      camera.camera === 'gate'
+        ? { ...camera, feed: 'open' }
+        : camera.camera === 'yard'
+          ? { ...camera, feed: 'ended: the stream closed', ptzAway: true }
+          : { ...camera, feed: 'waiting; last decode error: bad frame' },
+    ),
+  }));
+  const table = await camerasTable();
+  expect(await within(table).findByText('Receiving')).toBeInTheDocument();
+  // Away from home is said first; the whole state is the cell's title.
+  expect(
+    within(table).getByTitle('Stream ended: the stream closed, away from home'),
+  ).toHaveTextContent('Away from home');
+  expect(
+    within(table).getAllByText('Waiting for the stream; last decode error: bad frame').length,
+  ).toBeGreaterThan(0);
 });
 
 test('gpu figures show as not reported when unavailable', async () => {

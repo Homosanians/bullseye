@@ -584,6 +584,12 @@ public partial class HealthApiTests
         Assert.Contains("slow-model", message, StringComparison.Ordinal);
         Assert.Contains("gate", message, StringComparison.Ordinal);
         Assert.DoesNotContain("yard", message, StringComparison.Ordinal);
+
+        // The next push the AI host takes whole ends the alert.
+        ai.Reply = null;
+        settings.SaveGlobal(settings.Global() with { DetectionModel = "yolo11n" });
+        await host.Services.GetRequiredService<AnalysisConfigurationPusher>().SyncOnceAsync(CancellationToken.None);
+        Assert.DoesNotContain(Alerts(await HealthAsync(host)), alert => alert.Kind == AlertKinds.AiModelRefused);
     }
 
     [Fact]

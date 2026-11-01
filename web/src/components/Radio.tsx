@@ -18,7 +18,8 @@ export function Radio({ label, className, ...rest }: RadioProps) {
 export interface RadioGroupProps<Value extends string> {
   /** Names the group for assistive technology. */
   label: string;
-  options: readonly { value: Value; label: ReactNode; disabled?: boolean }[];
+  /** `after`: beside the option, outside its label (an (i) about that option), kept on the option's line. */
+  options: readonly { value: Value; label: ReactNode; disabled?: boolean; after?: ReactNode }[];
   value: Value;
   onChange: (value: Value) => void;
   name?: string;
@@ -48,19 +49,29 @@ export function RadioGroup<Value extends string>({
       aria-describedby={describedBy}
       className={styles.optionRow}
     >
-      {options.map((option) => (
-        <Radio
-          key={option.value}
-          name={name ?? generatedName}
-          value={option.value}
-          label={option.label}
-          disabled={option.disabled}
-          checked={option.value === value}
-          onChange={() => {
-            onChange(option.value);
-          }}
-        />
-      ))}
+      {options.map((option) => {
+        const radio = (
+          <Radio
+            key={option.value}
+            name={name ?? generatedName}
+            value={option.value}
+            label={option.label}
+            disabled={option.disabled}
+            checked={option.value === value}
+            onChange={() => {
+              onChange(option.value);
+            }}
+          />
+        );
+        return option.after === undefined ? (
+          radio
+        ) : (
+          <span key={option.value} className={styles.withAfter}>
+            {radio}
+            {option.after}
+          </span>
+        );
+      })}
     </div>
   );
 }

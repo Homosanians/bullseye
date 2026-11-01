@@ -67,7 +67,16 @@ export const DETECTION_LABELS: Readonly<Record<(typeof DETECTION_PATHS)[number],
  * The rows of the detection settings, one implementation for both layers: the global Detection
  * card and a camera's Detection group show the same rows with the same words.
  */
-export function DetectionRows({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
+export function DetectionRows({
+  scope,
+  layer,
+  ptz = true,
+}: {
+  scope: SettingsScope;
+  layer: Layer;
+  /** False for a camera without PTZ: the row about a PTZ camera away from home is left out. */
+  ptz?: boolean;
+}) {
   const label = DETECTION_LABELS;
   return (
     <>
@@ -132,12 +141,14 @@ export function DetectionRows({ scope, layer }: { scope: SettingsScope; layer: L
         max={30}
         step="any"
       />
-      <OnOffSetting
-        scope={scope}
-        layer={layer}
-        path="detection.ptz_away_alerts"
-        label={label['detection.ptz_away_alerts']}
-      />
+      {ptz && (
+        <OnOffSetting
+          scope={scope}
+          layer={layer}
+          path="detection.ptz_away_alerts"
+          label={label['detection.ptz_away_alerts']}
+        />
+      )}
     </>
   );
 }
