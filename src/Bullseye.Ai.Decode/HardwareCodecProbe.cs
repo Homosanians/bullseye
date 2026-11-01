@@ -13,7 +13,7 @@ public readonly record struct CodecDecode(string Codec, bool Hardware);
 /// the first parameter sets, and quietly takes software when the driver has none. No process, and nothing per frame.
 /// </summary>
 /// <remarks>
-/// The samples were made with FFmpeg 7 and kept as they came out:
+/// The samples were made with a 2026 FFmpeg build (libavcodec 62) and kept as they came out:
 /// <c>ffmpeg -f lavfi -i testsrc2=s=256x144:r=1 -frames:v 1</c> with
 /// <c>-c:v libx264 -profile:v high -pix_fmt yuv420p -bsf:v filter_units=remove_types=6 -f h264</c>,
 /// <c>-c:v libx265 -profile:v main -pix_fmt yuv420p -bsf:v "filter_units=remove_types=39|40" -f hevc</c> and

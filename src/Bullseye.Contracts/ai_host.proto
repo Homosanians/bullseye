@@ -112,6 +112,6 @@ message CameraAnalysisStatus {
   bool motion = 8;
   bool ptz_away = 9;
   bool lower_sub_fps_advised = 10;   // the camera's decoding takes a large share of the box: lower its sub stream to 5-10 fps
-  string decode_path = 11;           // vaapi | software as the decoder runs (a fallback included); empty before it opens
+  string decode_path = 11;           // vaapi | software, from the last decoded frame (a fallback included); empty before the first
   optional int64 shed_frames_total = 12;  // frames shed since the camera's analysis started (D11): a running total; lower after a restart
 }

@@ -96,7 +96,7 @@ public sealed class CameraDecoding : IDisposable
     /// <summary>The format in force on the feed, for a stage started again on it; null before the first.</summary>
     public StreamFormat? Format => Volatile.Read(ref _format);
 
-    /// <summary>The path the decoder says it decodes on ("vaapi", "software"), as of its last open or unit; null before it opens.</summary>
+    /// <summary>The path the decoder says it decoded its last frame on ("vaapi", "software"); null before the first frame of this decoder.</summary>
     public string? DecodePath => Volatile.Read(ref _path);
 
     /// <summary>
@@ -239,6 +239,7 @@ public sealed class CameraDecoding : IDisposable
             _decoder.Dispose();
             _decoder = next;
             _failures = next.Failures;
+            Volatile.Write(ref _path, null);
             _open = false;
             if (_format is { } current)
             {
@@ -371,9 +372,10 @@ public sealed class CameraDecoding : IDisposable
         }
 
         _failures = failures;
-        Volatile.Write(ref _path, _decoder.Path);
         if (frame is not null)
         {
+            // Said from a frame only: a VA-API device that opened can still hand the stream to software at its first picture.
+            Volatile.Write(ref _path, _decoder.Path);
             _onFrame(frame);
         }
     }
@@ -385,7 +387,6 @@ public sealed class CameraDecoding : IDisposable
             int width = WidthFor(format);
             _decoder.Open(format, width);
             _openedWidth = width;
-            Volatile.Write(ref _path, _decoder.Path);
             _open = true;
             Opens++;
         }
