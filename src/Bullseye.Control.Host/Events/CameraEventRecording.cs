@@ -23,6 +23,7 @@ internal sealed class CameraEventRecording(SettingsStore? settings, string camer
 {
     private IReadOnlyDictionary<string, bool>? _entries;
     private TimeSpan _maxDuration = BuiltInDefaults.Settings.MaxEventDuration;
+    private bool _detectionEnabled = BuiltInDefaults.Settings.DetectionEnabled;
     private long _generation;
     private bool _failing;
     private bool _seenFailing;
@@ -32,8 +33,8 @@ internal sealed class CameraEventRecording(SettingsStore? settings, string camer
 
     /// <summary>
     /// Whether the settings record this source and kind for the camera: its resolved entry, or the default when no layer sets it
-    /// (<see cref="EventRecordPaths.DefaultOf"/>). With no settings store, every type has its default. A type that is not recorded is
-    /// noted as seen.
+    /// (<see cref="EventRecordPaths.DefaultOf(string, bool)"/>, for the camera's <c>detection.enabled</c>). With no settings store, every
+    /// type has its default. A type that is not recorded is noted as seen.
     /// </summary>
     public bool Records(string source, string kind)
     {
@@ -60,10 +61,10 @@ internal sealed class CameraEventRecording(SettingsStore? settings, string camer
     {
         if (settings is null)
         {
-            return EventRecordPaths.DefaultOf(EventRecordPaths.Of(source, kind));
+            return EventRecordPaths.DefaultOf(EventRecordPaths.Of(source, kind), _detectionEnabled);
         }
 
-        return !Refresh() || _entries is null || EventRecordPaths.Records(_entries, source, kind);
+        return !Refresh() || _entries is null || EventRecordPaths.Records(_entries, source, kind, _detectionEnabled);
     }
 
     // Reads the camera's settings again when a save has moved the generation. False when they cannot be read: every type is then recorded.
@@ -84,6 +85,7 @@ internal sealed class CameraEventRecording(SettingsStore? settings, string camer
                 EffectiveSettings resolved = settings.Resolve(cameraId).Settings;
                 _entries = resolved.EventRecording;
                 _maxDuration = resolved.MaxEventDuration;
+                _detectionEnabled = resolved.DetectionEnabled;
                 _generation = generation;
                 _failing = false;
             }

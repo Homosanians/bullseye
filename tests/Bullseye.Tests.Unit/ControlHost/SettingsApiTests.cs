@@ -75,7 +75,7 @@ public class SettingsApiTests
 
         JsonElement settings = await GetAsync(host.Client, "settings");
 
-        Assert.Equal(SettingCatalog.All.Where(info => info.AllowedAt(SettingLayer.Global)).Select(info => info.Path), settings.GetProperty("values").EnumerateArray().Select(value => value.GetProperty("path").GetString()));
+        Assert.Equal(SettingCatalog.All.Where(info => info.AllowedAt(SettingLayer.Global)).Select(info => info.Path), settings.GetProperty("values").EnumerateArray().Select(value => value.GetProperty("path").GetString()).Where(path => !EventRecordPaths.IsFamily(path)));
         JsonElement days = Value(settings, SettingPaths.RetentionTotalDays);
         Assert.Equal((30, "default", "days"), (days.GetProperty("value").GetInt32(), days.GetProperty("source").GetString(), days.GetProperty("unit").GetString()));
         Assert.False(string.IsNullOrEmpty(days.GetProperty("description").GetString()));
@@ -460,7 +460,7 @@ public class SettingsApiTests
 
         Assert.DoesNotContain(SettingPaths.DisabledAlertRules, global);
         Assert.Contains(SettingPaths.SpaceLimitPercent, global);
-        Assert.Equal(SettingCatalog.All.Where(info => info.Levels.HasFlag(SettingLevels.Camera)).Select(info => info.Path), camera);
+        Assert.Equal(SettingCatalog.All.Where(info => info.Levels.HasFlag(SettingLevels.Camera)).Select(info => info.Path), camera.Where(path => !EventRecordPaths.IsFamily(path)));
         Assert.DoesNotContain(SettingPaths.SpaceLimitPercent, camera);
         Assert.Contains(SettingPaths.RetentionTotalDays, camera);
     }

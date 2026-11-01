@@ -24,7 +24,9 @@ test('a path names a camera source and a kind, and a vendor kind keeps its dots 
 
 test.each([
   'events.record.system.camera_offline',
-  'events.record.server_motion.motion',
+  'events.record.server_motion.person',
+  'events.record.server_analytics.motion',
+  'events.record.server_analytics.vendor.RuleEngine/FieldDetector',
   'events.record.onvif_profile_t',
   'events.record.onvif_profile_t.',
   'events.record.onvif_profile_t.mo tion',
@@ -64,4 +66,21 @@ test.each([
   ['system', 'io_input'],
 ])('%s %s starts with Detect on', (source, kind) => {
   expect(detectOffByDefault(source, kind)).toBe(false);
+});
+
+test("Bullseye's motion and each label of its detector are paths of their own, and only its motion starts off, where the detector is on", () => {
+  expect(parseEventRecordPath('events.record.server_motion.motion')).toEqual({
+    source: 'server_motion',
+    kind: 'motion',
+  });
+  for (const label of ['person', 'vehicle', 'animal']) {
+    expect(isEventRecordPath(`events.record.server_analytics.${label}`)).toBe(true);
+    expect(eventRecordDefault(`events.record.server_analytics.${label}`, true)).toBe(true);
+  }
+  expect(eventRecordDefault('events.record.server_motion.motion')).toBe(true);
+  expect(eventRecordDefault('events.record.server_motion.motion', true)).toBe(false);
+  expect(settingDefault('events.record.server_motion.motion')).toBe(true);
+  // The camera's own sources are unchanged: Bullseye's sources never start off by kind.
+  expect(detectOffByDefault('server_motion', 'motion')).toBe(false);
+  expect(eventRecordDefault('events.record.onvif_profile_t.motion', true)).toBe(true);
 });

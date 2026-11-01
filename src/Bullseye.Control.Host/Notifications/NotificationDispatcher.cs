@@ -282,9 +282,10 @@ public sealed class NotificationDispatcher : BackgroundService
 
     /// <summary>
     /// Whether the event may alert at all. A camera's own event first passes <see cref="CameraEventGate"/>: on a camera with our detector
-    /// on, its objects and motion are our detector's to alert on (Q6), and the rest keep the 1b rule. Then any event of a source
-    /// <c>events.counted</c> can name, our detector's alerts included, alerts only when it counts for its camera, the camera's own list or
-    /// the global one it follows. The matrix then chooses the channels. The box's own events (a camera offline, storage) are not counted
+    /// on, its objects and motion are our detector's to alert on (Q6), and the rest keep the 1b rule. Then a camera event alerts only when
+    /// it counts in <c>events.counted</c> for its camera, the camera's own list or the global one it follows; our detector's alerts come
+    /// from the zone rule and alert while their label is recorded, whatever the list (<see cref="CameraEventReach.MayAlert"/>). The matrix
+    /// then chooses the channels. The box's own events (a camera offline, storage) are not counted
     /// and always may. Asked for a first send and again before each retry.
     /// </summary>
     private bool MayAlert(BoxEvent e)

@@ -87,12 +87,16 @@ test('the Recording page has one table: a group per camera source, the kinds see
   const card = await eventsCard();
   const table = within(card).getByRole('group', { name: 'Event types' });
 
-  // A group per source, never merged, each folding under its chevron; Bullseye's own groups wait
-  // for its detector.
-  const folds = within(table)
+  // A group per source, never merged, each folding under its chevron; Bullseye's own come after the camera's.
+  const folds = within(card)
     .getAllByRole('button', { name: /^Fold / })
     .map((button) => button.getAttribute('aria-label'));
-  expect(folds).toEqual(['Fold Camera alarms', 'Fold Camera analytics']);
+  expect(folds).toEqual([
+    'Fold Camera alarms',
+    'Fold Camera analytics',
+    'Fold Bullseye detections',
+    'Fold Bullseye motion',
+  ]);
   // The column headers explain themselves.
   expect(within(table).getByRole('button', { name: 'More about Detect' })).toBeInTheDocument();
   expect(within(table).getByRole('button', { name: 'More about Alert' })).toBeInTheDocument();
@@ -320,4 +324,128 @@ test('a camera follows the global values until it overrides, and each reset goes
   });
   expect(patches(calls).at(-1)).toContain(MOTION);
   expect(patches(calls).at(-1)).toContain('events.counted');
+});
+
+const OUR_MOTION = 'events.record.server_motion.motion';
+const OUR_PERSON = 'events.record.server_analytics.person';
+
+/** The rows of one group of the tree, by their Detect boxes' names. */
+const rowsOfGroup = (table: HTMLElement, group: string) =>
+  within(table)
+    .getAllByRole('checkbox', { name: new RegExp(`^Detect .*, ${group}$`) })
+    .map((input) => input.getAttribute('aria-label'));
+
+test("Bullseye's motion and each label of its detector are groups of their own on the Recording page, and unticking one saves it off", async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSettings();
+  const card = await eventsCard();
+  const table = within(card).getByRole('group', { name: 'Bullseye event types' });
+
+  expect(rowsOfGroup(table, 'Bullseye motion')).toEqual(['Detect Motion, Bullseye motion']);
+  expect(rowsOfGroup(table, 'Bullseye detections')).toEqual([
+    'Detect Person, Bullseye detections',
+    'Detect Vehicle, Bullseye detections',
+    'Detect Animal, Bullseye detections',
+  ]);
+  // Globally the detector starts off, so its motion starts on; every label starts on.
+  expect(box(table, 'Detect Motion, Bullseye motion')).toBeChecked();
+  expect(box(table, 'Detect Person, Bullseye detections')).toBeChecked();
+  expect(
+    within(table).getByRole('button', { name: 'More about Motion, Bullseye motion' }),
+  ).toBeInTheDocument();
+
+  await user.click(box(table, 'Detect Person, Bullseye detections'));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(patches(calls)).toHaveLength(1);
+  });
+  expect(lastValues(calls)[OUR_PERSON]).toBe(false);
+  // The camera's own person is a setting of its own and stays as it was.
+  expect(lastValues(calls)['events.record.onvif_profile_m.person']).toBeUndefined();
+  expect(box(card, 'Detect Person')).toBeChecked();
+});
+
+test("on a camera whose detector is on, Bullseye's motion starts unticked, its labels follow the camera's, and switching it on is the camera's own", async () => {
+  const user = userEvent.setup();
+  const box0 = createMockControlPlane(Date.now());
+  await createApiClient({ fetch: box0.fetch }).updateCameraSettings('gate', {
+    values: { 'detection.enabled': true, 'detection.labels': ['person', 'vehicle'] },
+  });
+  window.location.hash = '#/settings/cameras';
+  const { calls } = renderSettings(box0);
+  const { card, panel } = await openCamera(user, 'Gate');
+  const table = within(card).getByRole('group', { name: 'Bullseye event types' });
+
+  expect(rowsOfGroup(table, 'Bullseye detections')).toEqual([
+    'Detect Person, Bullseye detections',
+    'Detect Vehicle, Bullseye detections',
+  ]);
+  expect(box(table, 'Detect Motion, Bullseye motion')).not.toBeChecked();
+
+  await user.click(box(table, 'Detect Motion, Bullseye motion'));
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(patches(calls).at(-1)).toContain('devices/gate/settings');
+  });
+  expect(lastValues(calls)[OUR_MOTION]).toBe(true);
+  // Its reset says what the camera returns to, which follows its own detector: off.
+  const reset = await within(table).findByRole('button', {
+    name: 'Use the global value for Motion, Bullseye motion: off',
+  });
+  await user.click(reset);
+  expect(box(table, 'Detect Motion, Bullseye motion')).not.toBeChecked();
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(patches(calls).at(-1)).toContain(`"inherit":["${OUR_MOTION}"]`);
+  });
+  const stored = await createApiClient({ fetch: box0.fetch }).getCameraSettings('gate');
+  expect(stored.values.find((value) => value.path === OUR_MOTION)?.value).toBe(false);
+  expect(box(table, 'Detect Motion, Bullseye motion')).not.toBeChecked();
+});
+
+test("Bullseye's rows keep footage rather than alert, and unticking and reticking a label's Detect leaves every label's footage kept, those added later too", async () => {
+  const user = userEvent.setup();
+  const box0 = createMockControlPlane(Date.now());
+  const api = createApiClient({ fetch: box0.fetch });
+  await api.updateSettings({ values: { 'detection.labels': ['person', 'vehicle'] } });
+  const { calls } = renderSettings(box0);
+  const card = await eventsCard();
+  const ours = within(card).getByRole('group', { name: 'Bullseye event types' });
+
+  expect(within(ours).getByRole('button', { name: 'More about Keep footage' })).toBeInTheDocument();
+  expect(within(ours).queryByRole('button', { name: 'More about Alert' })).toBeNull();
+  expect(box(ours, 'Keep footage Person, Bullseye detections')).toBeChecked();
+
+  await user.click(box(ours, 'Detect Vehicle, Bullseye detections'));
+  expect(box(ours, 'Keep footage Vehicle, Bullseye detections')).not.toBeChecked();
+  await user.click(box(ours, 'Detect Vehicle, Bullseye detections'));
+  await user.click(box(ours, 'Detect Person, Bullseye detections'));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(patches(calls)).toHaveLength(1);
+  });
+  expect(lastValues(calls)[OUR_PERSON]).toBe(false);
+  expect(lastValues(calls)['events.counted']).toBeUndefined();
+
+  // A label the detector looks for again still has its footage kept: the list still names the whole source.
+  await api.updateSettings({ values: { 'detection.labels': ['person', 'vehicle', 'animal'] } });
+  const counted = (await api.getSettings()).values.find((value) => value.path === 'events.counted');
+  expect(counted?.value).toContainEqual({ source: 'server_analytics' });
+});
+
+test("on the global page, Bullseye's motion resets to what the global detector gives it", async () => {
+  const user = userEvent.setup();
+  const box0 = createMockControlPlane(Date.now());
+  await createApiClient({ fetch: box0.fetch }).updateSettings({
+    values: { 'detection.enabled': true, [OUR_MOTION]: true },
+  });
+  renderSettings(box0);
+  const card = await eventsCard();
+  const ours = within(card).getByRole('group', { name: 'Bullseye event types' });
+
+  expect(box(ours, 'Detect Motion, Bullseye motion')).toBeChecked();
+  await user.click(
+    within(ours).getByRole('button', { name: 'Reset Motion, Bullseye motion to default: off' }),
+  );
+  expect(box(ours, 'Detect Motion, Bullseye motion')).not.toBeChecked();
 });
