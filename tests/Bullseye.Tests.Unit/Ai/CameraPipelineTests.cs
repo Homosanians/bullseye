@@ -1,7 +1,10 @@
+using Bullseye.Ai.Domain.Decode;
 using Bullseye.Ai.Domain.Detection;
+using Bullseye.Ai.Domain.Frames;
 using Bullseye.Ai.Domain.Paths;
 using Bullseye.Ai.Domain.Pipeline;
 using Bullseye.Ai.Domain.Zones;
+using Bullseye.Tests.Unit.AiDomain;
 
 namespace Bullseye.Tests.Unit.Ai;
 
@@ -24,6 +27,43 @@ public class CameraPipelineTests
         Assert.Empty(rig.Motions);
         Assert.Empty(rig.DetectorCalls);
         Assert.Empty(rig.Tracks);
+    }
+
+    /// <summary>
+    /// A faint, soft-edged blob drifting across a quiet grey plane for ten seconds at 25 fps: found at sensitivity 100, not at 50.
+    /// The colour picture stays dull, so the detector finds nothing and only motion is in play.
+    /// </summary>
+    private static PipelineRig FaintBlob(int wake, int motionEvent)
+    {
+        var rig = new PipelineRig(PipelineRig.Settings(wake: wake, motionEvent: motionEvent));
+        var planes = new SyntheticPlanes { Noise = 2 };
+        byte[] bgr = new byte[PipelineRig.Width * PipelineRig.Height * 3];
+        bgr.AsSpan().Fill(100);
+        for (int n = 0; n < 250; n++)
+        {
+            GreyPlane grey = n < 25 ? planes.Next() : planes.Next(softBlock: (20 + ((n - 25) / 2), 45, 8, 40));
+            rig.Step(new DecodedFrame(PipelineRig.At(n * 0.04), PipelineRig.Width, PipelineRig.Height, bgr, grey));
+        }
+
+        return rig;
+    }
+
+    [Fact]
+    public void Motion_over_the_wake_threshold_but_under_the_event_threshold_wakes_the_detector_and_makes_no_event()
+    {
+        PipelineRig rig = FaintBlob(wake: 100, motionEvent: 50);
+
+        Assert.NotEmpty(rig.DetectorCalls);
+        Assert.Empty(rig.Motions);
+    }
+
+    [Fact]
+    public void Motion_over_the_event_threshold_but_under_the_wake_threshold_makes_an_event_and_does_not_wake_the_detector()
+    {
+        PipelineRig rig = FaintBlob(wake: 50, motionEvent: 100);
+
+        Assert.Empty(rig.DetectorCalls);
+        Assert.True(Assert.Single(rig.Motions, m => m.Started).Started);
     }
 
     [Fact]

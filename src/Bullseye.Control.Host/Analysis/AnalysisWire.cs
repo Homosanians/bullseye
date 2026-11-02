@@ -24,6 +24,7 @@ public static class AnalysisWire
                 Detector = camera.Detector,
                 MotionSource = camera.MotionSource,
                 MotionSensitivity = camera.MotionSensitivity,
+                MotionEventSensitivity = camera.MotionEventSensitivity,
                 RateFps = camera.RateFps,
                 MinScore = camera.MinScore,
                 MinBoxHeight = camera.MinBoxHeight,

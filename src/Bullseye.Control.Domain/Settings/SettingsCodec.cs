@@ -104,6 +104,7 @@ public static class SettingsCodec
         new Plain<bool>(SettingPaths.DetectionEnabled, layer => layer.DetectionEnabled, (layer, value) => layer with { DetectionEnabled = value }, Kinds.Boolean, settings => settings.DetectionEnabled),
         new Plain<MotionSource>(SettingPaths.MotionSource, layer => layer.MotionSource, (layer, value) => layer with { MotionSource = value }, Kinds.MotionSource, settings => settings.MotionSource),
         new Plain<int>(SettingPaths.MotionSensitivity, layer => layer.MotionSensitivity, (layer, value) => layer with { MotionSensitivity = value }, Kinds.Int, settings => settings.MotionSensitivity),
+        new Plain<int>(SettingPaths.MotionEventSensitivity, layer => layer.MotionEventSensitivity, (layer, value) => layer with { MotionEventSensitivity = value }, Kinds.Int, settings => settings.MotionEventSensitivity),
         new Plain<int>(SettingPaths.DetectionRateFps, layer => layer.DetectionRateFps, (layer, value) => layer with { DetectionRateFps = value }, Kinds.Int, settings => settings.DetectionRateFps),
         new Reference<IReadOnlyList<string>>(SettingPaths.DetectionLabels, layer => layer.DetectionLabels, (layer, value) => layer with { DetectionLabels = value }, Kinds.Labels, settings => settings.DetectionLabels),
         new Plain<double>(SettingPaths.DetectionMinScore, layer => layer.DetectionMinScore, (layer, value) => layer with { DetectionMinScore = value }, Kinds.Number, settings => settings.DetectionMinScore),

@@ -281,11 +281,14 @@ public sealed class AnalysisRuntime : IDisposable
                 _ => throw new ArgumentException($"motion_source {camera.MotionSource} is not server, camera or both."),
             };
             int sensitivity = camera.MotionSensitivity == 0 ? 50 : camera.MotionSensitivity;
+
+            // A control host from before the event threshold sends no value: its motion events keep the wake threshold.
+            int eventSensitivity = camera.MotionEventSensitivity == 0 ? sensitivity : camera.MotionEventSensitivity;
             int rate = camera.RateFps == 0 ? 5 : camera.RateFps;
             float minScore = camera.MinScore == 0 ? 0.5f : (float)camera.MinScore;
-            if (sensitivity is < 1 or > 100 || rate is < 1 or > 10 || minScore is < 0.3f or > 0.85f || camera.MinBoxHeight is < 0 or > 30)
+            if (sensitivity is < 1 or > 100 || eventSensitivity is < 1 or > 100 || rate is < 1 or > 10 || minScore is < 0.3f or > 0.85f || camera.MinBoxHeight is < 0 or > 30)
             {
-                throw new ArgumentException("A number is out of its range (motion_sensitivity 1-100, rate_fps 1-10, min_score 0.3-0.85, min_box_height 0-30).");
+                throw new ArgumentException("A number is out of its range (motion_sensitivity 1-100, motion_event_sensitivity 1-100, rate_fps 1-10, min_score 0.3-0.85, min_box_height 0-30).");
             }
 
             var zones = new List<ZoneSpec>(camera.Zones.Count);
@@ -300,7 +303,7 @@ public sealed class AnalysisRuntime : IDisposable
                 zones.Add(new ZoneSpec(zone.Id, zone.Kind, shape, [.. zone.Labels], zone.MinBoxHeight == 0 ? null : (float)(zone.MinBoxHeight / 100)));
             }
 
-            return new CameraSettings(camera.CameraId, source, sensitivity, rate, [.. camera.Labels], minScore, (float)(camera.MinBoxHeight / 100), zones, camera.Ptz);
+            return new CameraSettings(camera.CameraId, source, sensitivity, eventSensitivity, rate, [.. camera.Labels], minScore, (float)(camera.MinBoxHeight / 100), zones, camera.Ptz);
         }
         catch (ArgumentException error)
         {

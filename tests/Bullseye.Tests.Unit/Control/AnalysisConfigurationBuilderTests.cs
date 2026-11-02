@@ -10,6 +10,7 @@ public sealed class AnalysisConfigurationBuilderTests
         DetectionEnabled = true,
         MotionSource = MotionSource.Server,
         MotionSensitivity = 40,
+        MotionEventSensitivity = 60,
         DetectionRateFps = 4,
         DetectionLabels = [DetectorLabels.Person, DetectorLabels.Vehicle],
         DetectionMinScore = 0.5,
@@ -38,6 +39,7 @@ public sealed class AnalysisConfigurationBuilderTests
         {
             MotionSource = MotionSource.Both,
             MotionSensitivity = 80,
+            MotionEventSensitivity = 30,
             DetectionRateFps = 9,
             DetectionLabels = [DetectorLabels.Animal],
             DetectionMinScore = 0.7,
@@ -54,6 +56,7 @@ public sealed class AnalysisConfigurationBuilderTests
         Assert.True(gate.Detector);
         Assert.Equal("both", gate.MotionSource);
         Assert.Equal(80, gate.MotionSensitivity);
+        Assert.Equal(30, gate.MotionEventSensitivity);
         Assert.Equal(9, gate.RateFps);
         Assert.Equal([DetectorLabels.Animal], gate.Labels);
         Assert.Equal(0.7, gate.MinScore);
@@ -64,6 +67,7 @@ public sealed class AnalysisConfigurationBuilderTests
         CameraAnalysisPlan yard = plan.Cameras.Single(camera => camera.CameraId == "yard");
         Assert.Equal("server", yard.MotionSource);
         Assert.Equal(40, yard.MotionSensitivity);
+        Assert.Equal(60, yard.MotionEventSensitivity);
         Assert.Equal(4, yard.RateFps);
         Assert.Equal([DetectorLabels.Person, DetectorLabels.Vehicle], yard.Labels);
         Assert.Equal(0.5, yard.MinScore);

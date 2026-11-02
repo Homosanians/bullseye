@@ -23,6 +23,35 @@ public class AnalysisRuntimeTests
     }
 
     [Fact]
+    public void A_motion_event_sensitivity_of_zero_from_an_older_control_host_takes_the_wake_sensitivity()
+    {
+        CameraAnalysis camera = RuntimeRig.Camera("gate");
+        camera.MotionSensitivity = 70;
+
+        Bullseye.Ai.Domain.Pipeline.CameraSettings? settings = AnalysisRuntime.Parse(camera, out string? problem);
+
+        Assert.Null(problem);
+        Assert.Equal((70, 70), (settings!.MotionSensitivity, settings.MotionEventSensitivity));
+
+        // Both unset: both take the default.
+        camera.MotionSensitivity = 0;
+        Assert.Equal((50, 50), (AnalysisRuntime.Parse(camera, out _)!.MotionSensitivity, AnalysisRuntime.Parse(camera, out _)!.MotionEventSensitivity));
+    }
+
+    [Fact]
+    public void A_motion_event_sensitivity_is_carried_on_its_own_and_one_out_of_range_is_refused()
+    {
+        CameraAnalysis camera = RuntimeRig.Camera("gate");
+        camera.MotionEventSensitivity = 20;
+
+        Assert.Equal((50, 20), (AnalysisRuntime.Parse(camera, out _)!.MotionSensitivity, AnalysisRuntime.Parse(camera, out _)!.MotionEventSensitivity));
+
+        camera.MotionEventSensitivity = 101;
+        Assert.Null(AnalysisRuntime.Parse(camera, out string? problem));
+        Assert.Contains("motion_event_sensitivity", problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Turning_a_camera_off_ends_its_tracks_and_removes_it_from_the_feed()
     {
         await using var rig = new RuntimeRig();

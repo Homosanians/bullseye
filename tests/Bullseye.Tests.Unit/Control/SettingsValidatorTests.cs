@@ -74,6 +74,7 @@ public class SettingsValidatorTests
             Jurisdiction = "eu-gdpr",
             UnknownFaceRetention = UnknownFaceRetention.OfDays(0),
             MotionSensitivity = SettingLimits.MaxMotionSensitivity,
+            MotionEventSensitivity = SettingLimits.MinMotionSensitivity,
             DetectionRateFps = SettingLimits.MinDetectionRateFps,
             DetectionLabels = [],
             DetectionMinScore = SettingLimits.MaxDetectionScore,
