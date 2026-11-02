@@ -7,7 +7,7 @@ import {
   STILL_URLS_KEPT,
   STILLS_AHEAD,
   StillLoader,
-  captionOf,
+  stillTimeOf,
   stillMomentOf,
   stillMomentOfMs,
   type StillAnswer,
@@ -176,13 +176,37 @@ test('the two hundred and first picture evicts the oldest and revokes its addres
   expect(loader.peek('/s/1')).toMatchObject({ kind: 'picture', url: 'blob:still-2' });
 });
 
-test('a picture from another second says when it is from', async () => {
+test('every picture says when it is from, and how far from the moment asked when it is off', async () => {
   const loader = new StillLoader({ fetch: () => Promise.resolve(jpegAnswer(10_000)) });
   const result = await loader.load('/s', new AbortController().signal);
   expect(result).toEqual({ kind: 'picture', url: 'blob:still-1', keyframeAt: 10_000 });
   const words = (ms: number) => `t${String(ms)}`;
-  expect(captionOf(result, 12_000, words)).toBe('Picture from t10000');
-  expect(captionOf(result, 10_900, words)).toBeNull();
+  // The keyframe is the moment asked, within a second: its time, no offset.
+  expect(stillTimeOf(result, 10_900, words)).toEqual({
+    atMs: 10_000,
+    offMs: null,
+    sentence: 'Picture from t10000',
+  });
+  // Before the moment asked, and after it.
+  expect(stillTimeOf(result, 12_000, words)).toEqual({
+    atMs: 10_000,
+    offMs: -2_000,
+    sentence: 'Picture from t10000, 2 sec before the event',
+  });
+  expect(stillTimeOf(result, 7_000, words)?.sentence).toBe(
+    'Picture from t10000, 3 sec after the event',
+  );
+});
+
+test('a picture that does not say its keyframe is of the moment asked', () => {
+  const words = (ms: number) => `t${String(ms)}`;
+  expect(stillTimeOf({ kind: 'picture', url: 'blob:x', keyframeAt: null }, 4_000, words)).toEqual({
+    atMs: 4_000,
+    offMs: null,
+    sentence: 'Picture from t4000',
+  });
+  expect(stillTimeOf({ kind: 'none', reason: 'failed' }, 4_000, words)).toBeNull();
+  expect(stillTimeOf(null, 4_000, words)).toBeNull();
 });
 
 test('two slots that ask for the same still at once share one request and one address', async () => {

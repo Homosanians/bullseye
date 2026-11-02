@@ -51,16 +51,17 @@
 }
 
 /*
- * "Picture from …": the keyframe is from another second than the moment asked. Its time sits in a
- * chip at the bottom right, drawn as the kind's chip of a result card. A parent with its own chip
- * in that corner lifts it with `--still-caption-bottom`; one with a chip on the same line keeps it
- * to its half with `--still-caption-max`.
+ * The picture's time, on every picture: a chip at the bottom right, drawn as
+ * the kind's chip of a result card. A picture of another moment than the one asked carries a mark
+ * before the time. A parent with its own chip in that corner lifts it with `--still-caption-bottom`;
+ * one with a chip on the same line keeps it to its half with `--still-caption-max`.
  */
 .stillCaption {
   position: absolute;
   right: var(--space-1-5);
   bottom: var(--still-caption-bottom, var(--space-1-5));
   box-sizing: border-box;
+  display: flex;
   max-width: var(--still-caption-max, calc(100% - 2 * var(--space-1-5)));
   overflow: hidden;
   padding: 0 var(--space-1);
@@ -69,8 +70,44 @@
   color: var(--color-text-primary);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/*
+ * The smallest pictures (96 px: the search rows, the Detections rows, the timeline strip) are
+ * narrower than an Alert's picture (`--size-alert-picture`): the chip sits closer to the corner and
+ * pads less, so that a marked twelve-hour time with its seconds stays whole.
+ */
+.stillPicture {
+  container-type: inline-size;
+}
+
+@container (width < 128px) {
+  .stillCaption {
+    right: var(--space-1);
+    bottom: var(--still-caption-bottom, var(--space-1));
+    max-width: var(--still-caption-max, calc(100% - 2 * var(--space-1)));
+    padding: 0 var(--space-0-5);
+  }
+}
+
+.stillTimeShown {
+  display: flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  min-width: 0;
+}
+
+/* The mark keeps its size; the time gives way first. */
+.stillTimeMark {
+  flex-shrink: 0;
+}
+
+.stillTimeWords {
+  min-width: 0;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
 }
 
 /* On its way: the skeleton fills the slot edge to edge. */

@@ -179,6 +179,7 @@ function AlertPicture({
           cameraName={cameraName}
           time={time}
           {...(still ? { still } : {})}
+          timeChip={false}
           className={screens.alertStill}
         />
         <time className={screens.alertTime} dateTime={event.start}>

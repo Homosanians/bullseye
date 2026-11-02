@@ -1,8 +1,10 @@
+import { ClockFading } from 'lucide-react';
 import { useRef } from 'react';
+import { Icon } from '../components/Icon';
 import { Skeleton } from '../components/Skeleton';
 import { cx } from '../components/cx';
 import { formatClock } from '../time/boxTime';
-import { captionOf } from './stills';
+import { stillTimeOf } from './stills';
 import { useStill } from './useStill';
 import styles from './StillImage.module.css';
 
@@ -16,8 +18,13 @@ export interface StillImageProps {
    * (`stillMomentOf`). Without it the slot keeps its empty state.
    */
   still?: { url: string; atMs: number };
-  /** How a keyframe's moment is said in "Picture from …"; the clock with seconds by default. */
+  /** How the picture's moment is said in its time chip; the clock with seconds by default. */
   words?: (ms: number) => string;
+  /**
+   * Every picture shows its time in a chip at its bottom right. Only a screen that writes the
+   * time right under the picture leaves it out (the Alert strip), with `false`.
+   */
+  timeChip?: boolean;
   className?: string;
 }
 
@@ -32,6 +39,8 @@ const clockWords = (ms: number) => formatClock(ms, { seconds: true });
  * The slot of a result's picture: the box's JPEG of the moment once it is there; a skeleton while
  * it is on its way; and whenever there is none, the camera's name and the time at the picture's size, so that a list
  * never jumps. It shows no glyph and no codec message; only a moment with no recording says so.
+ * Every picture shows its time in one chip at its bottom right, marked when the picture is of
+ * another moment than the one asked; only `timeChip={false}` leaves it out.
  * The picture names the camera and the time; the waiting slot is decorative (the row or the card
  * around it says the same in words).
  */
@@ -40,6 +49,7 @@ export function StillImage({
   time,
   still,
   words = clockWords,
+  timeChip = true,
   className,
 }: StillImageProps) {
   const slot = useRef<HTMLSpanElement>(null);
@@ -47,7 +57,7 @@ export function StillImage({
   const style = { aspectRatio: STILL_ASPECT_RATIO };
 
   if (result?.kind === 'picture' && still) {
-    const caption = captionOf(result, still.atMs, words);
+    const shown = timeChip ? stillTimeOf(result, still.atMs, words) : null;
     return (
       <span
         ref={slot}
@@ -62,11 +72,22 @@ export function StillImage({
           decoding="async"
           draggable={false}
         />
-        {caption !== null && result.keyframeAt !== null && (
-          // The time alone, in a chip at the bottom right; the whole sentence is said to a screen reader.
-          <span className={styles.stillCaption} title={caption} data-still-caption="">
-            <span className="sr-only">{caption}</span>
-            <span aria-hidden="true">{words(result.keyframeAt)}</span>
+        {shown !== null && (
+          // The time alone, in a chip at the bottom right, marked when it is of another moment; the
+          // whole sentence is its title and is said to a screen reader.
+          <span
+            className={styles.stillCaption}
+            title={shown.sentence}
+            data-still-caption=""
+            data-still-off={shown.offMs === null ? undefined : ''}
+          >
+            <span className="sr-only">{shown.sentence}</span>
+            <span className={styles.stillTimeShown} aria-hidden="true">
+              {shown.offMs !== null && (
+                <Icon icon={ClockFading} size="xs" className={styles.stillTimeMark} />
+              )}
+              <span className={styles.stillTimeWords}>{words(shown.atMs)}</span>
+            </span>
           </span>
         )}
       </span>

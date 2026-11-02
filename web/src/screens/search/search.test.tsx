@@ -9,6 +9,7 @@ import { chooseOption } from '../../test/chooseOption';
 import { LiveSocketContext } from '../../video/context';
 import { FakeSocket } from '../../video/fakes';
 import { RecordedPlayer } from '../../video/recordedPlayer';
+import { STILL_AT_HEADER, StillLoader, StillLoaderContext } from '../../search/stills';
 import { AREAS, type Area } from '../areas';
 import { Search } from '../Search';
 
@@ -46,9 +47,20 @@ interface Options {
   clip?: (url: URL, init?: RequestInit) => Promise<Response> | null;
   /** Holds an answer until the promise settles. */
   hold?: (url: URL) => Promise<void> | null;
+  /** The loader of the results' pictures; the app's own when left out. */
+  stills?: StillLoader;
 }
 
-function renderSearch({ path = '', as, answer, kinds, kindsLate, hold, clip }: Options = {}) {
+function renderSearch({
+  path = '',
+  as,
+  answer,
+  kinds,
+  kindsLate,
+  hold,
+  clip,
+  stills,
+}: Options = {}) {
   const box = createMockControlPlane(NOW, as ? { as } : {});
   const sent: URL[] = [];
   const fetch: Fetch = async (input, init) => {
@@ -77,15 +89,17 @@ function renderSearch({ path = '', as, answer, kinds, kindsLate, hold, clip }: O
   const sockets: FakeSocket[] = [];
   const view = render(
     <ApiContext value={api}>
-      <LiveSocketContext
-        value={(url) => {
-          const socket = new FakeSocket(url);
-          sockets.push(socket);
-          return socket;
-        }}
-      >
-        <Search area={area} path={path} />
-      </LiveSocketContext>
+      <StillLoaderContext value={stills ?? null}>
+        <LiveSocketContext
+          value={(url) => {
+            const socket = new FakeSocket(url);
+            sockets.push(socket);
+            return socket;
+          }}
+        >
+          <Search area={area} path={path} />
+        </LiveSocketContext>
+      </StillLoaderContext>
     </ApiContext>,
   );
   return { box, sent, sockets, user: userEvent.setup(), ...view };
@@ -942,6 +956,63 @@ test('on a wide screen the filters sit beside the cards and each card names its 
     expect((card as HTMLElement).querySelector('.sr-only')).toHaveTextContent(
       /^Gate at [^.]+\. Person\. \d+ s/,
     );
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('every card with a picture shows its time in the same chip, marked when it is of another moment', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('min-width: 1024px'),
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  vi.stubGlobal(
+    'URL',
+    Object.assign(URL, { createObjectURL: () => 'blob:still', revokeObjectURL: () => undefined }),
+  );
+  // Every other picture is of a keyframe far from the moment asked; the rest say none.
+  let asked = 0;
+  const stills = new StillLoader({
+    fetch: () => {
+      asked += 1;
+      const headers: Record<string, string> = asked % 2 === 0 ? { [STILL_AT_HEADER]: '0' } : {};
+      return Promise.resolve({
+        status: 200,
+        headers: { get: (name: string) => headers[name] ?? null },
+        blob: () => Promise.resolve(new Blob(['jpeg'])),
+      });
+    },
+  });
+  try {
+    renderSearch({ path: '?camera=gate', stills });
+    await loaded();
+    await waitFor(() => {
+      expect(document.querySelectorAll('[data-still="picture"]').length).toBeGreaterThan(1);
+    });
+    await waitFor(() => {
+      expect(document.querySelector('[data-still="loading"]')).toBeNull();
+    });
+    const pictures = [...document.querySelectorAll('[data-still="picture"]')];
+    for (const picture of pictures) {
+      const chip = picture.querySelector('[data-still-caption]');
+      expect(chip).not.toBeNull();
+      expect(chip).toHaveAttribute(
+        'title',
+        expect.stringMatching(/^Picture from \d{1,2}:\d{2}:\d{2}/),
+      );
+    }
+    // Both kinds of picture are here: the same chip, the off one with its mark and its words.
+    const off = pictures.filter((picture) => picture.querySelector('[data-still-off]'));
+    expect(off.length).toBeGreaterThan(0);
+    expect(off.length).toBeLessThan(pictures.length);
+    for (const picture of off) {
+      expect(picture.querySelector('[data-still-caption]')).toHaveAttribute(
+        'title',
+        expect.stringMatching(/ sec (before|after) the event$/),
+      );
+    }
   } finally {
     vi.unstubAllGlobals();
   }
