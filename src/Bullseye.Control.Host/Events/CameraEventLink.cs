@@ -87,6 +87,43 @@ public sealed class CameraClockOffsets(Time.CameraClockWatch clocks) : ICameraCl
 /// <summary>The real connection to a camera's events: the project's ONVIF client over the connector that judges certificates.</summary>
 public sealed class OnvifCameraEvents(OnvifConnector connect, TimeProvider time, ILoggerFactory loggers)
 {
+    /// <summary>
+    /// The most the read of the camera's profiles may take: it only feeds a panel's (i), so it leaves the connect most of its call
+    /// limit for the subscription.
+    /// </summary>
+    public static readonly TimeSpan ScopesLimit = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// The ONVIF profiles the camera claims, or null when it does not answer within <see cref="ScopesLimit"/> or the read fails in any
+    /// way but a refused login: only a panel's (i) needs them, so they never cost the camera its events. The connect's own
+    /// cancellation still cancels.
+    /// </summary>
+    private async Task<IReadOnlyList<string>?> ClaimedProfilesAsync(OnvifClient client, CancellationToken cancellation)
+    {
+        using var limit = new CancellationTokenSource(ScopesLimit, time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, limit.Token);
+        try
+        {
+            return await client.GetClaimedProfilesAsync(linked.Token).ConfigureAwait(false);
+        }
+        catch (OnvifException error) when (!error.IsLoginRefused)
+        {
+            return null;
+        }
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (HttpRequestException)
+        {
+            return null;
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+    }
+
     public async Task<ICameraEventSession?> OpenAsync(CameraEventTarget target, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(target);
@@ -106,15 +143,7 @@ public sealed class OnvifCameraEvents(OnvifConnector connect, TimeProvider time,
                 // A camera that will not say who it is still has events; the generic entry of the topic map serves it.
             }
 
-            IReadOnlyList<string>? profiles = null;
-            try
-            {
-                profiles = await client.GetClaimedProfilesAsync(cancellation).ConfigureAwait(false);
-            }
-            catch (OnvifException error) when (!error.IsLoginRefused)
-            {
-                // Only what a panel says: a camera that will not list its scopes, or not in time, still has its events read.
-            }
+            IReadOnlyList<string>? profiles = await ClaimedProfilesAsync(client, cancellation).ConfigureAwait(false);
 
             Uri? service = await client.GetEventServiceAsync(cancellation).ConfigureAwait(false);
             if (service is null)
