@@ -37,6 +37,8 @@ Lato, two weights, tracking `--font-tracking`. Figures that change in place use 
 
 One line, cut with an ellipsis (`Truncate`), for names in rows, tiles and chips. Body text never runs wider than about 70 characters.
 
+- **A caret only where one can type**. The page draws none (`caret-color: transparent` on `body`, `web/src/styles/base.css`); inputs, text areas and editable text draw their own. Even with the browser's caret browsing on, headings, labels and tiles show no blinking line.
+
 ## Spacing and grouping
 
 4 px base: `--space-0-5` (2) … `--space-6` (24), then `--space-8` (32) between page sections and `--space-10` (40) around a single centred block. Semantic: `--space-row` inside a group, `--space-group` between groups. Page padding `--space-4`; card padding `--space-4` top and bottom, `--space-5` at the sides. Grouping rules: [patterns/settings.md](patterns/settings.md#grouping-and-spacing).
