@@ -258,7 +258,7 @@ export function CheckboxTree({
           return (
             <li key={item.id}>
               <div
-                className={cx(styles.row, grid && styles.gridRow, table && styles.tableRow)}
+                className={cx(styles.row, grid && styles.gridRow, table && styles.treeTableRow)}
                 {...data}
               >
                 {table ? (
@@ -299,10 +299,10 @@ export function CheckboxTree({
     <div
       role="group"
       aria-label={label}
-      className={cx(styles.tree, grid && styles.grid, table && styles.table)}
+      className={cx(styles.tree, grid && styles.grid, table && styles.treeTable)}
     >
       {grid && (
-        <div className={cx(styles.head, table && styles.tableHead)}>
+        <div className={cx(styles.head, table && styles.treeTableHead)}>
           <span className={styles.headMain}>
             {table ? (
               <HeadLabel label={nameHeading} />

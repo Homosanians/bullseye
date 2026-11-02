@@ -192,25 +192,25 @@
  * column stacks, centred on the boxes: its words wrap, its (i) and the setting's mark and reset
  * go under them. The fold chevron follows the name and its (i), so no column is kept for it.
  */
-.tableRow,
-.tableHead {
+.treeTableRow,
+.treeTableHead {
   gap: var(--space-2);
 }
 
 /* 44 px: the touch target, and with a mouse the room for "By zone" on one line. */
-.table .cell,
-.table .cellBox {
+.treeTable .cell,
+.treeTable .cellBox {
   width: calc(var(--size-control) + var(--space-3));
 }
 
 @media (pointer: coarse) {
-  .table .cell,
-  .table .cellBox {
+  .treeTable .cell,
+  .treeTable .cellBox {
     width: var(--size-control);
   }
 }
 
-.tableHead .cell .headLabel {
+.treeTableHead .cell .headLabel {
   flex-direction: column;
   gap: var(--space-0-5);
   text-align: center;
@@ -218,7 +218,7 @@
 }
 
 /* The words wrap once at most, inside their own box; longer ends in an ellipsis (the title holds it). */
-.table .treeNameLabel {
+.treeTable .treeNameLabel {
   display: -webkit-box;
   overflow: hidden;
   overflow-wrap: anywhere;
@@ -227,7 +227,7 @@
 }
 
 /* "By zone" wraps under its column rather than reaching past it. */
-.table .treeCellText {
+.treeTable .treeCellText {
   text-align: center;
   white-space: normal;
 }
