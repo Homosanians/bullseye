@@ -213,6 +213,14 @@ export interface RecordedPlayerOptions {
   limits?: { bufferBytes?: number; inHandBytes?: number };
 }
 
+/** The fastest a video element is asked to play: Chromium refuses a playbackRate above it. */
+export const MAX_DECODED_RATE = 16;
+
+/** The rate the video plays at for a speed: the speed, at most MAX_DECODED_RATE. */
+export function decodedRate(speed: number): number {
+  return Math.min(speed, MAX_DECODED_RATE);
+}
+
 /** How much footage is listed at a time, from the moment asked for on. */
 export const WINDOW_MS = 10 * 60_000;
 export const AHEAD_SECONDS = 20;
@@ -683,10 +691,14 @@ export class RecordedPlayer {
     this.mime = null;
   }
 
-  /** How fast the picture plays, 1 for real time. Kept across seeks: a new source starts at 1. */
+  /**
+   * How fast the picture plays, 1 for real time. Kept across seeks: a new source starts at 1. The
+   * video plays at most at MAX_DECODED_RATE, which is all a browser takes (32× and above are a
+   * walk of keyframes, `keyframeWalk.ts`, not this player's).
+   */
   setRate(rate: number): void {
     this.rate = rate;
-    this.options.video.playbackRate = rate;
+    this.options.video.playbackRate = decodedRate(rate);
   }
 
   get speed(): number {
@@ -694,7 +706,8 @@ export class RecordedPlayer {
   }
 
   private play(): void {
-    if (this.options.video.playbackRate !== this.rate) this.options.video.playbackRate = this.rate;
+    const rate = decodedRate(this.rate);
+    if (this.options.video.playbackRate !== rate) this.options.video.playbackRate = rate;
     this.options.video.play().catch(() => undefined);
   }
 

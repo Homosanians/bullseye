@@ -1402,6 +1402,18 @@ export function LiveTile({
               aria-hidden="true"
             />
           )}
+          {stagedRecording && playback.view.keyframe != null && (
+            // 32× and above: the keyframe of the walk, over the video, which is not played
+            // (video/keyframeWalk.ts). Its picture is held on leaving, until the video has one.
+            <img
+              className={`${styles.stageHold} ${styles.tileScrubStill}`}
+              data-held=""
+              data-testid="keyframe-picture"
+              src={playback.view.keyframe}
+              alt=""
+              aria-hidden="true"
+            />
+          )}
           {(playback || gridShown) && (
             <canvas
               ref={leaving}

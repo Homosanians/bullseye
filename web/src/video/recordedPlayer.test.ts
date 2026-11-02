@@ -225,6 +225,20 @@ test('the speed set is the speed of every run: a new source starts at 1 and the 
   expect(box.video.playbackRate).toBe(4);
 });
 
+test('a speed above 16× plays the video at 16×, which is all a browser takes, and never throws', async () => {
+  const box = setup(HOUR_OF_FOOTAGE);
+  expect(() => {
+    box.video.playbackRate = 32;
+  }).toThrow();
+  box.player.setRate(64);
+  expect(box.player.speed).toBe(64);
+  expect(box.video.playbackRate).toBe(16);
+
+  void box.player.seek(T0 + 90 * SECOND);
+  await box.settle();
+  expect(box.video.playbackRate).toBe(16);
+});
+
 test('the next file is placed by its start and fetched before the playhead needs it, with no jump at the join', async () => {
   const box = setup(HOUR_OF_FOOTAGE);
   void box.player.seek(T0 + 90 * SECOND);

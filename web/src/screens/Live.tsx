@@ -36,7 +36,7 @@ import { useThumbFootage } from './thumbFootage';
 import { PlaybackControls } from './PlaybackControls';
 import { PictureHold, TimeCell, usePlayback, type PlaybackView } from './playback';
 import { recordedChoice, rememberRecordedChoice, wantedRecordedRole } from './recordedQuality';
-import { FALLBACK_FRAME_MS } from './stepping';
+import { FALLBACK_FRAME_MS, GRID_SPEEDS } from './stepping';
 import { useNeighbours } from './useNeighbours';
 import { useIdle } from './useIdle';
 import { useBoxSize, useWallFullscreen } from './useWallFullscreen';
@@ -458,6 +458,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     coverage: heldCoverage,
     clock,
     takePause,
+    // 32× and above walk keyframes in the one-camera view (the grid stops at 16×).
+    keyframes: true,
     onAddress: (atMs) => {
       if (stagedId === null) return;
       const here = atIn(parseRoute(window.location.hash).path);
@@ -1631,6 +1633,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
               fallbackAt={gridAt}
               onLive={goLive}
               liveButton={layout.gridScroller === 'hidden'}
+              speeds={GRID_SPEEDS}
             />
           </div>
         )}

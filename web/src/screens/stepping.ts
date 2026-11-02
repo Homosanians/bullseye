@@ -5,6 +5,7 @@
  */
 import type { Coverage } from '../api/types';
 import { around, toSpans, type Span } from '../video/playbackSchedule';
+import { decodedRate, MAX_DECODED_RATE } from '../video/recordedPlayer';
 import { mergeSpans } from './scrollerTrack';
 
 export const SECOND = 1000;
@@ -77,9 +78,27 @@ export function writeStep(direction: StepDirection, id: StepId): void {
 
 // ---------- Speed ----------
 
-/** The speeds of the menu. Browsers allow a playbackRate up to 16. */
-export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16] as const;
+/**
+ * The speeds of the menu on a computer. Browsers allow a playbackRate up to 16 (MAX_DECODED_RATE); from KEYFRAME_SPEED on, the
+ * one-camera view shows keyframes only (`video/keyframeWalk.ts`).
+ */
+export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 128] as const;
 export type PlaybackSpeed = (typeof SPEEDS)[number];
+
+export { decodedRate, MAX_DECODED_RATE };
+
+/** From this speed on the picture is a walk of keyframes, not the decoded video. */
+export const KEYFRAME_SPEED = 32;
+
+export function isKeyframeSpeed(speed: number): boolean {
+  return speed >= KEYFRAME_SPEED;
+}
+
+/**
+ * The speeds of the grid's bar: up to 16×. Every tile of the grid would walk its own keyframes,
+ * and the box makes a few stills at a time for a session.
+ */
+export const GRID_SPEEDS = SPEEDS.filter((speed) => !isKeyframeSpeed(speed));
 
 /** The speeds of the menu on a phone held upright. */
 export const PHONE_SPEEDS = [1, 2, 4, 8] as const;
@@ -102,14 +121,26 @@ export function speedText(speed: number): string {
   return `${String(speed)}×`;
 }
 
-/** The speed one place along the list, kept at its ends. */
-export function nextSpeed(speed: number, direction: 1 | -1): PlaybackSpeed {
-  const at = SPEEDS.findIndex((candidate) => candidate === speed);
-  const to = Math.min(
-    SPEEDS.length - 1,
-    Math.max(0, (at < 0 ? SPEEDS.indexOf(1) : at) + direction),
-  );
-  return SPEEDS[to] ?? 1;
+/**
+ * The speed one place along `speeds`, kept at its ends. A speed the list does not have goes to the
+ * list's speed nearest to it (64× in the grid's list is 16×).
+ */
+export function nextSpeed(
+  speed: number,
+  direction: 1 | -1,
+  speeds: readonly PlaybackSpeed[] = SPEEDS,
+): PlaybackSpeed {
+  const at = speeds.findIndex((candidate) => candidate === speed);
+  if (at < 0) {
+    const nearest = speeds.reduce<PlaybackSpeed>(
+      (best, each) =>
+        Math.abs(Math.log2(each / speed)) < Math.abs(Math.log2(best / speed)) ? each : best,
+      1,
+    );
+    return Number.isFinite(speed) && speed > 0 ? nearest : 1;
+  }
+  const to = Math.min(speeds.length - 1, Math.max(0, at + direction));
+  return speeds[to] ?? 1;
 }
 
 // ---------- One frame ----------
