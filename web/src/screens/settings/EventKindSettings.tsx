@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useId, useState } from 'react';
 import { useApi } from '../../api/context';
 import type { CameraEventPath } from '../../api/types';
 import { CheckboxTree, type CheckboxTreeItem } from '../../components/CheckboxTree';
@@ -219,6 +219,8 @@ export interface EventTypesTableProps {
   layer: Layer;
   /** Where "By zone" goes: the camera's zones in its panel, the cameras on the global page. */
   zonesHref: string;
+  /** In a camera's panel: opens its Zones tab in place, instead of following the address. */
+  onZones?: () => void;
   /** The camera of a panel: its (i) also say whether it offers each profile. */
   cameraId?: string;
 }
@@ -227,9 +229,16 @@ export interface EventTypesTableProps {
  * The table of a scope: one header row, Type, Detect, Keep footage and Alert, the
  * same columns for every group, so they line up.
  */
-export function EventTypesTable({ scope, layer, zonesHref, cameraId }: EventTypesTableProps) {
+export function EventTypesTable({
+  scope,
+  layer,
+  zonesHref,
+  onZones,
+  cameraId,
+}: EventTypesTableProps) {
   const { classes } = useEventKinds();
   const eventPath = useEventPath(cameraId);
+  const captionId = useId();
   // A search lights the rows it found, as a setting row does.
   const highlight = useContext(RowHighlightContext);
   const lit = (key: string): Record<string, string> =>
@@ -378,13 +387,18 @@ export function EventTypesTable({ scope, layer, zonesHref, cameraId }: EventType
     cameraGroups.flatMap((group) => [groupId(group.source), ...group.rows.map(leafId)]),
   );
   const isCameraItem = (item: CheckboxTreeItem) => cameraIds.has(item.id);
-  const ourGroupOf = new Map(ourGroups.map((group) => [groupId(group.source), group]));
   const shownGroups = groups.filter((group) => !isOurs(group) || group.rows.length > 0);
   const invalid = scope.errors[COUNTED] !== undefined;
 
   return (
     // The Alert list's row, for a search, is its column's header; a reset or a refusal focuses its boxes.
     <div className={styles.eventTypes} data-setting-path={COUNTED}>
+      {alertCaption?.description !== undefined && (
+        // Read out with the Alert boxes, as any default or inherited value is ("Follows the global setting").
+        <span id={captionId} className="sr-only">
+          {alertCaption.description}
+        </span>
+      )}
       <CheckboxTree
         label="Event types"
         items={shownGroups.map(itemOf)}
@@ -431,15 +445,24 @@ export function EventTypesTable({ scope, layer, zonesHref, cameraId }: EventType
                         {alertCaption.reset && <SettingResetButton reset={alertCaption.reset} />}
                       </>
                     ) : undefined,
-                  cell: (item) => {
-                    if (isCameraItem(item)) return undefined;
-                    const group = ourGroupOf.get(item.id);
-                    return group === undefined ? null : (
-                      <a href={zonesHref} aria-label={`By zone, ${group.label}`}>
+                  describedBy: alertCaption?.description !== undefined ? captionId : undefined,
+                  // Every Bullseye row, so none reads as one that does not alert.
+                  cell: (item) =>
+                    isCameraItem(item) ? undefined : (
+                      <a
+                        href={zonesHref}
+                        aria-label={`By zone, ${item.title ?? ''}`}
+                        onClick={
+                          onZones &&
+                          ((event) => {
+                            event.preventDefault();
+                            onZones();
+                          })
+                        }
+                      >
                         By zone
                       </a>
-                    );
-                  },
+                    ),
                 },
               ]
             : []

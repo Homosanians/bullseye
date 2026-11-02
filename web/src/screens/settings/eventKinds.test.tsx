@@ -315,6 +315,8 @@ test('a camera follows the global values until it overrides, and each reset goes
   expect(
     within(card).queryByRole('button', { name: /^Use the global value for Alert/ }),
   ).toBeNull();
+  // It is read out with the Alert boxes instead.
+  expect(box(card, 'Alert Motion')).toHaveAccessibleDescription(/^Follows the global setting/);
 
   // Alert Motion here: Detect follows, and both are this camera's own.
   await user.click(box(card, 'Alert Motion'));
@@ -443,7 +445,10 @@ test("Bullseye's rows keep footage rather than alert, and unticking and retickin
   const byZone = within(ours).getAllByRole('link', { name: /^By zone/ });
   expect(byZone.map((link) => link.getAttribute('aria-label'))).toEqual([
     'By zone, Bullseye detections',
+    'By zone, Person, Bullseye detections',
+    'By zone, Vehicle, Bullseye detections',
     'By zone, Bullseye motion',
+    'By zone, Motion, Bullseye motion',
   ]);
   // On the global page the zones are each camera's: the link goes to the cameras.
   for (const link of byZone) expect(link).toHaveAttribute('href', '#/settings/cameras');
@@ -508,7 +513,7 @@ test("in a camera's panel the (i) also says whether this camera offers the profi
   const user = userEvent.setup();
   window.location.hash = '#/settings/cameras';
   renderSettings();
-  const { card } = await openCamera(user, 'Gate');
+  const { card, panel } = await openCamera(user, 'Gate');
   const table = within(card).getByRole('group', { name: 'Event types' });
 
   // Gate says it offers Profiles S and T, and not M.
@@ -527,6 +532,9 @@ test("in a camera's panel the (i) also says whether this camera offers the profi
   for (const link of within(table).getAllByRole('link', { name: /^By zone/ })) {
     expect(link).toHaveAttribute('href', '#/settings/cameras/gate/zones');
   }
+  // In the panel it opens the camera's Zones tab in place.
+  await user.click(within(table).getByRole('link', { name: 'By zone, Bullseye motion' }));
+  expect(await within(panel).findByRole('tab', { name: 'Zones', selected: true })).toBeVisible();
 });
 
 test('a camera that sends no events says so in the (i), and one not read yet says that', async () => {

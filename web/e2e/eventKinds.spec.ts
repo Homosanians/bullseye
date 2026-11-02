@@ -165,3 +165,32 @@ for (const [name, size] of [
     ).toBe(true);
   });
 }
+
+test("a camera's Events group on a phone keeps its columns aligned inside the panel, with no sideways scroll", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('./#/settings/cameras/gate/settings');
+  const panel = page
+    .getByRole('dialog', { name: 'Gate' })
+    .or(page.getByRole('complementary', { name: 'Gate' }));
+  const table = panel
+    .getByRole('region', { name: 'Events' })
+    .getByRole('group', { name: 'Event types' });
+  await expect(table.getByRole('checkbox', { name: 'Detect Motion', exact: true })).toBeVisible();
+
+  const box = async (name: string) =>
+    (await table.getByRole('checkbox', { name, exact: true }).boundingBox()) ?? { x: 0, width: 0 };
+  const keep = await box('Keep footage Tamper');
+  const ours = await box('Keep footage Person, Bullseye detections');
+  expect(Math.round(ours.x)).toBe(Math.round(keep.x));
+  // The last column stays inside the panel and the screen.
+  const alert = await box('Alert Tamper');
+  expect(alert.x + alert.width).toBeLessThanOrEqual(375);
+  expect(await table.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(
+    true,
+  );
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+});

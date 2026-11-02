@@ -388,7 +388,9 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           <CamerasSection
             devices={devices}
             openId={sub === '' ? null : decodeURIComponent(sub)}
-            openTab={third === 'streams' || third === 'settings' ? third : undefined}
+            openTab={
+              third === 'streams' || third === 'settings' || third === 'zones' ? third : undefined
+            }
             names={names}
             global={global}
             onSaved={loadHealth}

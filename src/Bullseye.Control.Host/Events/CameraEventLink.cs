@@ -111,9 +111,9 @@ public sealed class OnvifCameraEvents(OnvifConnector connect, TimeProvider time,
             {
                 profiles = await client.GetClaimedProfilesAsync(cancellation).ConfigureAwait(false);
             }
-            catch (OnvifException error) when (error.Failure is OnvifFailure.Fault or OnvifFailure.HttpStatus or OnvifFailure.UnreadableReply && !error.IsLoginRefused)
+            catch (OnvifException error) when (!error.IsLoginRefused)
             {
-                // A camera that will not list its scopes still has events; its panel says the profiles were not read.
+                // Only what a panel says: a camera that will not list its scopes, or not in time, still has its events read.
             }
 
             Uri? service = await client.GetEventServiceAsync(cancellation).ConfigureAwait(false);

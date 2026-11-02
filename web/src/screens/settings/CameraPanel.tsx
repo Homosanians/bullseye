@@ -271,6 +271,14 @@ export function CameraPanel({
                     layer="camera"
                     cameraId={device.id}
                     zonesHref={`${areaHref('settings')}/cameras/${encodeURIComponent(device.id)}/zones`}
+                    // "By zone" opens this panel's Zones tab, for those who may edit the zones.
+                    {...(editsZones
+                      ? {
+                          onZones: () => {
+                            setTab('zones');
+                          },
+                        }
+                      : {})}
                   />
                 </SettingGroup>
                 <DetectionGroup deviceId={device.id} scope={scope} />

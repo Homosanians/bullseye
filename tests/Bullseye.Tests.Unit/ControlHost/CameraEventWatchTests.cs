@@ -540,6 +540,10 @@ public sealed class CameraEventWatchTests
 
         Assert.Equal(["S", "T"], rig.Paths.Find("gate")!.Profiles);
         Assert.Null(rig.Paths.Find("yard")!.Profiles);
+
+        // A later read that fails keeps what the camera said before.
+        rig.Paths.Profiles("gate", null);
+        Assert.Equal(["S", "T"], rig.Paths.Find("gate")!.Profiles);
     }
 
     [Fact]

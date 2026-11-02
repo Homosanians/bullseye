@@ -50,6 +50,8 @@ export interface CheckboxTreeColumn {
   wide?: boolean;
   /** After the header's label and (i): a setting's mark and reset (`SettingMark`, `SettingResetButton`). */
   headAfter?: ReactNode;
+  /** The id of a text that describes every box of the column: its setting's read-out caption. */
+  describedBy?: string;
   /**
    * The rows whose box is shown but not changed here: it follows another column (a camera's Keep
    * footage, which its Alert sets). A parent's box is disabled when it says so for the parent.
@@ -180,6 +182,7 @@ export function CheckboxTree({
           checked={all}
           indeterminate={ticked > 0 && !all}
           disabled={locked}
+          describedBy={column.describedBy}
           // A box not changed here is not marked: the refusal is for the boxes that change it.
           invalid={column.invalid === true && !locked}
           onChange={() => {

@@ -140,12 +140,20 @@ public sealed class CameraEventPaths(TimeProvider time)
         }
     }
 
-    /// <summary>The ONVIF profiles the camera claims, as read when its events were opened; null when it would not say.</summary>
+    /// <summary>
+    /// The ONVIF profiles the camera claims, as read when its events were opened. A read that failed (null) keeps what an earlier one
+    /// found: a camera's profiles do not change between reconnects.
+    /// </summary>
     public void Profiles(string cameraId, IReadOnlyList<string>? profiles)
     {
+        if (profiles is null)
+        {
+            return;
+        }
+
         lock (_gate)
         {
-            Of(cameraId).Profiles = profiles is null ? null : [.. profiles];
+            Of(cameraId).Profiles = [.. profiles];
         }
     }
 
