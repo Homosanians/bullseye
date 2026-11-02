@@ -1,4 +1,5 @@
 import {
+  Activity,
   Bell,
   Cctv,
   Clock,
@@ -31,6 +32,8 @@ export const GROUPS: readonly (readonly Section[])[] = [
     { id: 'storage', label: 'Storage & Retention', icon: HardDrive, adminOnly: true },
     { id: 'cameras', label: 'Cameras', icon: Cctv, adminOnly: true },
     { id: 'intelligence', label: 'Intelligence', icon: ScanEye, adminOnly: true },
+    // Every source's event types and their own options, after the detector that makes some of them.
+    { id: 'events', label: 'Events', icon: Activity, adminOnly: true },
     { id: 'time', label: 'Time', icon: Clock, adminOnly: true },
   ],
   [

@@ -68,7 +68,6 @@ export const CARD_IDS = [
   'general.liveview',
   'general.privacy',
   'recording.main',
-  'recording.events',
   'recording.advanced',
   'storage.space',
   'storage.advanced',
@@ -78,6 +77,7 @@ export const CARD_IDS = [
   'cameras.ptz',
   'intelligence.model',
   'intelligence.detection',
+  'events.types',
   'time.box',
   'time.cameras',
   'network.facts',
@@ -130,11 +130,12 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     title: null,
     href: `${settings}/recording`,
   },
-  'recording.events': {
-    id: 'recording.events',
-    page: ['Recording'],
-    title: 'Events',
-    href: `${settings}/recording`,
+
+  'events.types': {
+    id: 'events.types',
+    page: ['Events'],
+    title: 'Event types',
+    href: `${settings}/events`,
   },
   'recording.advanced': {
     id: 'recording.advanced',
@@ -400,7 +401,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   },
   {
     key: 'events.max_duration',
-    card: 'recording.events',
+    card: 'recording.main',
     label: 'Longest event',
     help: 'Some cameras never say an event has ended, or say it hours late. An event still open after this long is ended here; a new detection after that starts a new event. From 5 seconds to 2 hours.',
     keywords: [
@@ -410,55 +411,6 @@ export const CATALOG: readonly CatalogEntry[] = [
       'never ends',
       'ongoing',
       'time limit',
-    ],
-  },
-  {
-    // One row per kind of the Event types tree (`events.record.<source>.<kind>`), labelled by its kind:
-    // the tree's own box is Detect.
-    key: 'events.record.*',
-    card: 'recording.events',
-    label: 'Event types',
-    family: true,
-    options: ['Detect'],
-    keywords: [
-      'event types',
-      'record events',
-      'turn off motion',
-      'false alarms',
-      'spider web',
-      'cobweb',
-      'rain',
-      'leaves',
-      'ignore events',
-      'disable events',
-      'mute events',
-    ],
-  },
-  {
-    // The Alert column of the Event types tree; its header is the row a search finds.
-    key: 'events.counted',
-    card: 'recording.events',
-    label: 'Alert',
-    help: 'Keep the footage of this type for the event days and let it notify you; Notifications chooses how. It turns Detect on.',
-    options: ['Alert'],
-    keywords: [
-      'motion',
-      'detection',
-      'smart detection',
-      'person',
-      'vehicle',
-      'trigger',
-      'alerts',
-      'camera alarms',
-      'camera analytics',
-      'timeline marks',
-      'events that count',
-      'counted events',
-      'notify',
-      'keep footage',
-      'onvif',
-      'plain motion',
-      'tamper',
     ],
   },
   {
@@ -930,12 +882,6 @@ export const CATALOG: readonly CatalogEntry[] = [
     keywords: ['motion', 'sensitive', 'threshold', 'small changes', 'wake'],
   },
   {
-    key: 'detection.motion_event_sensitivity',
-    card: 'intelligence.detection',
-    label: DETECTION_LABELS['detection.motion_event_sensitivity'],
-    keywords: ['motion', 'motion event', 'sensitive', 'threshold', 'false motion', 'event'],
-  },
-  {
     key: 'detection.rate_fps',
     card: 'intelligence.detection',
     label: DETECTION_LABELS['detection.rate_fps'],
@@ -972,6 +918,66 @@ export const CATALOG: readonly CatalogEntry[] = [
         },
       ]
     : []),
+  // ---------- Events ----------
+  {
+    key: 'detection.motion_event_sensitivity',
+    card: 'events.types',
+    label: DETECTION_LABELS['detection.motion_event_sensitivity'],
+    keywords: ['motion', 'motion event', 'sensitive', 'threshold', 'false motion', 'event'],
+  },
+  {
+    // One row per kind of the Event types tree (`events.record.<source>.<kind>`), labelled by its kind:
+    // the tree's own box is Detect.
+    key: 'events.record.*',
+    card: 'events.types',
+    label: 'Event types',
+    family: true,
+    options: ['Detect'],
+    keywords: [
+      'event types',
+      'record events',
+      'turn off motion',
+      'false alarms',
+      'spider web',
+      'cobweb',
+      'rain',
+      'leaves',
+      'ignore events',
+      'disable events',
+      'mute events',
+    ],
+  },
+  {
+    // The Alert column of the Event types tree; its header is the row a search finds.
+    key: 'events.counted',
+    card: 'events.types',
+    label: 'Alert',
+    help: 'Keep the footage of this type for the event days and let it notify you; Notifications chooses how. It turns Detect on.',
+    options: ['Alert'],
+    keywords: [
+      'motion',
+      'detection',
+      'smart detection',
+      'person',
+      'vehicle',
+      'trigger',
+      'alerts',
+      'camera alarms',
+      'camera analytics',
+      'timeline marks',
+      'events that count',
+      'counted events',
+      'notify',
+      'keep footage',
+      'onvif',
+      'profile t',
+      'profile s',
+      'profile m',
+      'by zone',
+      'plain motion',
+      'tamper',
+    ],
+  },
   // ---------- Time ----------
   {
     key: 'time.zone',

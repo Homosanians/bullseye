@@ -1858,6 +1858,12 @@ export interface CameraEventPath {
   lastEventAt: string | null;
   /** Such as "This camera sends no events". */
   reason: string | null;
+  /**
+   * The ONVIF profiles the camera says it offers, by letter ("S", "T", "M", ...), as the box read
+   * them from its scopes when it opened the camera's events; null or absent until read, or when the
+   * camera would not say. Added in 1d; older servers leave it out.
+   */
+  profiles?: string[] | null;
 }
 
 // ---------- Endpoints ----------

@@ -298,7 +298,7 @@ function TimelineEventsRow({ cameras }: { cameras: readonly CameraFilterCamera[]
   return (
     <Row
       label="Timeline events"
-      info="Marks the Alerts of the cameras on the grid's timeline: the event types each camera counts as an Alert (Settings › Recording › Event types). The timeline of one camera always shows all its detections."
+      info="Marks the Alerts of the cameras on the grid's timeline: the event types each camera counts as an Alert (Settings › Events › Event types). The timeline of one camera always shows all its detections."
     >
       <SegmentedControl
         label="Timeline events"

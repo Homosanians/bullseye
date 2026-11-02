@@ -19,6 +19,7 @@ import { Button, useConfirmation } from '../components/Button';
 import { Callout } from '../components/Callout';
 import { Card } from '../components/Card';
 import { Checkbox } from '../components/Checkbox';
+import { CheckboxTree } from '../components/CheckboxTree';
 import { Chip } from '../components/Chip';
 import { Collapsible } from '../components/Collapsible';
 import { CameraFilterGroup } from '../components/FilterColumn';
@@ -500,6 +501,7 @@ export function DesignSystemPage() {
         <Organisms />
         <SettingsPattern />
         <SettingsTablePattern />
+        <EventTypesPattern />
         <OptionsPattern />
         <FeedbackPattern />
       </main>
@@ -1015,6 +1017,92 @@ function SettingsTablePattern() {
             : `${String(staged)} unsaved ${staged === 1 ? 'change' : 'changes'}: the page's Save bar writes them.`}
         </span>
       </div>
+    </Block>
+  );
+}
+
+/** The Event types table: one header row, the same four columns for every group. */
+function EventTypesPattern() {
+  const [detect, setDetect] = useState<ReadonlySet<string>>(
+    new Set(['cam', 'cam.motion', 'cam.tamper', 'ours', 'ours.person']),
+  );
+  const [counted, setCounted] = useState<ReadonlySet<string>>(
+    new Set(['cam.tamper', 'ours.person']),
+  );
+  const isCamera = (id: string) => id.startsWith('cam');
+  return (
+    <Block
+      id="event-types"
+      title="Event types table"
+      rule="One header row: Type, Detect, Keep footage, Alert, aligned for every group. A camera's Keep footage follows its Alert (disabled); Bullseye's alert by zone (a link). Each group's (i) says where its events come from."
+    >
+      <SettingGroup title="Event types">
+        <CheckboxTree
+          label="Event types"
+          tickParents
+          mixedTicksAll
+          nameHeading="Type"
+          heading={{ label: 'Detect', tip: 'Make an event of this type.' }}
+          checked={detect}
+          onChange={setDetect}
+          columns={[
+            {
+              key: 'keep',
+              label: 'Keep footage',
+              tip: "Keep this type's footage for the event days.",
+              wide: true,
+              checked: counted,
+              onChange: setCounted,
+              disabled: (item) => isCamera(item.id),
+            },
+            {
+              key: 'alert',
+              label: 'Alert',
+              tip: 'Keep the footage and let it notify you.',
+              wide: true,
+              checked: counted,
+              onChange: setCounted,
+              cell: (item) =>
+                isCamera(item.id) ? undefined : item.id === 'ours' ? (
+                  <a href="#event-types" aria-label="By zone, Bullseye detections">
+                    By zone
+                  </a>
+                ) : null,
+            },
+          ]}
+          items={[
+            {
+              id: 'cam',
+              label: 'Camera alarms',
+              title: 'Camera alarms',
+              after: (
+                <InfoTip about="Camera alarms">
+                  Sent by the camera over ONVIF (Profile T alarms, or Profile S events).
+                </InfoTip>
+              ),
+              fold: 'open',
+              children: [
+                { id: 'cam.motion', label: 'Motion' },
+                { id: 'cam.tamper', label: 'Tamper' },
+              ],
+            },
+            {
+              id: 'ours',
+              label: 'Bullseye detections',
+              title: 'Bullseye detections',
+              after: <InfoTip about="Bullseye detections">Found by Bullseye on the box.</InfoTip>,
+              fold: 'open',
+              children: [
+                {
+                  id: 'ours.person',
+                  label: 'Person',
+                  ariaLabel: 'Detect Person, Bullseye detections',
+                },
+              ],
+            },
+          ]}
+        />
+      </SettingGroup>
     </Block>
   );
 }

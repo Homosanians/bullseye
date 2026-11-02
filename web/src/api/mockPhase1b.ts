@@ -1021,14 +1021,28 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   const clockFor = (cameraId: string): CameraClock =>
     clocks.get(cameraId) ?? clockOf(cameraId, 'in-sync', 0);
   const eventPaths: Readonly<Record<string, CameraEventPath>> = {
+    // `profiles`: the ONVIF profiles each camera says it offers.
     gate: {
       path: 'pullpoint',
       state: 'receiving',
       lastEventAt: at(-10 * MINUTE_MS),
       reason: null,
+      profiles: ['S', 'T'],
     },
-    yard: { path: 'basic', state: 'receiving', lastEventAt: at(-4 * HOUR_MS), reason: null },
-    shed: { path: 'none', state: 'none', lastEventAt: null, reason: 'This camera sends no events' },
+    yard: {
+      path: 'basic',
+      state: 'receiving',
+      lastEventAt: at(-4 * HOUR_MS),
+      reason: null,
+      profiles: ['S', 'T', 'M'],
+    },
+    shed: {
+      path: 'none',
+      state: 'none',
+      lastEventAt: null,
+      reason: 'This camera sends no events',
+      profiles: null,
+    },
     hall: { path: 'none', state: 'none', lastEventAt: null, reason: 'This camera sends no events' },
     // Added a moment ago: the box has not looked at it yet.
     gantry: { path: null, state: 'checking', lastEventAt: null, reason: null },

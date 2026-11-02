@@ -113,6 +113,7 @@ test('the menu lists the sections in two groups and marks the current one', asyn
     'Storage & Retention',
     'Cameras',
     'Intelligence',
+    'Events',
     'Time',
     'Notifications',
     'Users & Access',
@@ -272,31 +273,39 @@ test('a camera override equal to the global value still offers to use the global
 
 // ---------- Structure: no loose text between cards (Task 75) ----------
 
-test.each(['general', 'recording', 'storage/storage', 'storage/retention', 'cameras', 'system'])(
-  'on settings/%s no bare text or paragraph sits among the cards',
-  async (place) => {
-    window.location.hash = `#/settings/${place}`;
-    renderSettings();
-    await screen.findAllByRole('region');
-    await waitFor(() => {
-      expect(screen.queryByText(/Loading/)).toBeNull();
-    });
+test.each([
+  'general',
+  'recording',
+  'events',
+  'storage/storage',
+  'storage/retention',
+  'cameras',
+  'system',
+])('on settings/%s no bare text or paragraph sits among the cards', async (place) => {
+  window.location.hash = `#/settings/${place}`;
+  renderSettings();
+  // Every page draws cards (sections); Recording's are untitled, so not all are regions.
+  await waitFor(() => {
+    expect(document.querySelector('section')).not.toBeNull();
+  });
+  await waitFor(() => {
+    expect(screen.queryByText(/Loading/)).toBeNull();
+  });
 
-    const cards = Array.from(document.querySelectorAll('section')).filter(
-      (card) => !card.parentElement?.closest('section'),
+  const cards = Array.from(document.querySelectorAll('section')).filter(
+    (card) => !card.parentElement?.closest('section'),
+  );
+  expect(cards.length).toBeGreaterThan(0);
+  const stacks = new Set(cards.map((card) => card.parentElement as HTMLElement));
+  for (const stack of Array.from(stacks)) {
+    const loose = Array.from(stack.childNodes).filter(
+      (node) =>
+        (node.nodeType === Node.TEXT_NODE && (node.textContent ?? '').trim() !== '') ||
+        (node instanceof HTMLParagraphElement && !node.hasAttribute('data-setting-note')),
     );
-    expect(cards.length).toBeGreaterThan(0);
-    const stacks = new Set(cards.map((card) => card.parentElement as HTMLElement));
-    for (const stack of Array.from(stacks)) {
-      const loose = Array.from(stack.childNodes).filter(
-        (node) =>
-          (node.nodeType === Node.TEXT_NODE && (node.textContent ?? '').trim() !== '') ||
-          (node instanceof HTMLParagraphElement && !node.hasAttribute('data-setting-note')),
-      );
-      expect(loose.map((node) => node.textContent)).toEqual([]);
-    }
-  },
-);
+    expect(loose.map((node) => node.textContent)).toEqual([]);
+  }
+});
 
 // ---------- Ported from Task 35: values, saving, refusals ----------
 
@@ -1514,14 +1523,14 @@ test('the panel summary says none when nothing is set for the camera', async () 
 
 test('a refused Alert list is said under the event types and marks the Alert boxes, the first taking the focus', async () => {
   const user = userEvent.setup();
-  window.location.hash = '#/settings/recording';
+  window.location.hash = '#/settings/events';
   renderSettings((method, path) =>
     method === 'PATCH' && path === 'settings'
       ? refusal('events.counted[1]', 'A kind is written in lower case.')
       : undefined,
   );
-  const form = await recording();
-  const events = within(form).getByRole('region', { name: 'Events' });
+  const form = await screen.findByRole('form', { name: 'Events' });
+  const events = await within(form).findByRole('region', { name: 'Event types' });
   await user.click(await within(events).findByRole('checkbox', { name: 'Alert Motion' }));
 
   await save(user);

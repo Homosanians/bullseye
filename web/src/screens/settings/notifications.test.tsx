@@ -248,8 +248,8 @@ test('Bullseye detections are rows of their own, which a user can switch off and
   expect(saved.rules.find((rule) => rule.trigger === 'server_analytics.person')?.push).toBe(false);
 });
 
-const NOT_DETECTED = 'Not detected: turn on in Recording › Event types';
-const NOT_AN_ALERT = 'Not an alert: turn on Alert in Recording › Event types';
+const NOT_DETECTED = 'Not detected: turn on in Events › Event types';
+const NOT_AN_ALERT = 'Not an alert: turn on Alert in Events › Event types';
 
 test('a type that is not detected says so under its row, and its channels stay usable but say why', async () => {
   const harness = setup();
@@ -330,7 +330,7 @@ test('a type off on some cameras says on how many, and its channels are not mute
 
   const motion = await screen.findByRole('button', { name: 'Push for Motion' });
   const some =
-    /^Not an alert on (\d+) of (\d+) cameras: turn on Alert in Recording › Event types$/.exec(
+    /^Not an alert on (\d+) of (\d+) cameras: turn on Alert in Events › Event types$/.exec(
       motion.getAttribute('aria-describedby') === null
         ? ''
         : (document.getElementById(motion.getAttribute('aria-describedby') ?? '')?.textContent ??
@@ -343,7 +343,7 @@ test('a type off on some cameras says on how many, and its channels are not mute
   // Input signal: not detected on the others, and the gate detects it but does not alert.
   const input = screen.getByRole('button', { name: 'Push for Input signal' });
   expect(input).toHaveAccessibleDescription(
-    /^Not detected on \d+ and not an alert on 1 of \d+ cameras: turn on in Recording › Event types$/,
+    /^Not detected on \d+ and not an alert on 1 of \d+ cameras: turn on in Events › Event types$/,
   );
   // No camera can notify of it, so its channels read as inactive.
   expect(input.className).toMatch(/toggleSilent/);
@@ -357,8 +357,8 @@ test('a silent row links an admin to the type in Recording, and a non-admin gets
   const input = await screen.findByRole('button', { name: 'Push for Input signal' });
   const row = input.closest('li');
   if (row === null) throw new Error('The Input signal row is not a list item.');
-  const link = within(row).getByRole('link', { name: 'Recording › Event types' });
-  expect(link).toHaveAttribute('href', '#/settings/recording');
+  const link = within(row).getByRole('link', { name: 'Events › Event types' });
+  expect(link).toHaveAttribute('href', '#/settings/events');
   await user.click(link);
 
   // The Input signal row of the Event types tree takes the focus.
@@ -370,7 +370,7 @@ test('a silent row links an admin to the type in Recording, and a non-admin gets
   window.location.hash = '#/settings/notifications';
   show(<NotificationMatrixCard />, { ...setup({ me: LIVE_ONLY, as: 'live' }) });
   expect(await screen.findAllByText(/^Not detected: turn on in/)).not.toHaveLength(0);
-  expect(screen.queryByRole('link', { name: 'Recording › Event types' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Events › Event types' })).toBeNull();
 });
 
 test('the mail password is never shown, only that it is set', async () => {

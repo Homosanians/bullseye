@@ -72,7 +72,13 @@ describe('realistic searches and typos', () => {
     ['stream silence', 'recording.advanced', 'streams.main.silence_timeout'],
     ['ram', 'storage.advanced', 'storage.write_queue_budget_bytes'],
     ['pre rol', 'recording.main', 'events.pre_roll'],
-    ['onvif motion', 'recording.events', 'events.counted'],
+    ['onvif motion', 'events.types', 'events.counted'],
+    // Settings › Events holds the event types and each source's own options.
+    ['profile m', 'events.types', 'events.counted'],
+    ['alert', 'events.types', 'events.counted'],
+    ['motion sensitivity', 'intelligence.detection', 'detection.motion_sensitivity'],
+    ['motion event sensitivity', 'events.types', 'detection.motion_event_sensitivity'],
+    ['longest event', 'recording.main', 'events.max_duration'],
   ])('"%s" finds %s first, at %s', (text, card, key) => {
     const [first] = find(text);
     expect(first?.card).toBe(card);

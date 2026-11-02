@@ -312,6 +312,65 @@ test('a checkbox tree that ticks parents lets a child go first and ticks everyth
   expect(playback).not.toBeChecked();
 });
 
+test('a checkbox tree as a table: one header row with the name first, its own box in a column, a box that follows another, and a cell of words', async () => {
+  const user = userEvent.setup();
+  function Harness() {
+    const [detect, setDetect] = useState(new Set(['cam', 'cam.motion']));
+    const [alert, setAlert] = useState(new Set<string>());
+    return (
+      <CheckboxTree
+        label="Types"
+        tickParents
+        nameHeading="Type"
+        heading={{ label: 'Detect' }}
+        checked={detect}
+        onChange={setDetect}
+        columns={[
+          {
+            key: 'keep',
+            label: 'Keep footage',
+            wide: true,
+            checked: alert,
+            onChange: setAlert,
+            disabled: (item) => item.id.startsWith('cam'),
+          },
+          {
+            key: 'alert',
+            label: 'Alert',
+            wide: true,
+            checked: alert,
+            onChange: setAlert,
+            headAfter: <span>mark</span>,
+            cell: (item) => (item.id === 'ours' ? <a href="#/zones">By zone</a> : undefined),
+          },
+        ]}
+        items={[
+          { id: 'cam', label: 'Camera', children: [{ id: 'cam.motion', label: 'Motion' }] },
+          { id: 'ours', label: 'Ours', children: [{ id: 'ours.person', label: 'Person' }] },
+        ]}
+      />
+    );
+  }
+  render(<Harness />);
+  const tree = screen.getByRole('group', { name: 'Types' });
+  // One header row, the name first and the columns in order; the header's extra after its label.
+  expect(tree.firstElementChild?.textContent).toBe('TypeDetectKeep footageAlertmark');
+
+  // The name is a label of the Detect box, which sits in its column.
+  await user.click(screen.getByText('Motion'));
+  expect(screen.getByRole('checkbox', { name: 'Detect Motion' })).not.toBeChecked();
+
+  // A box that follows another column: shown, not changed here.
+  await user.click(screen.getByRole('checkbox', { name: 'Alert Motion' }));
+  expect(screen.getByRole('checkbox', { name: 'Keep footage Motion' })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: 'Keep footage Motion' })).toBeDisabled();
+
+  // A cell of words in place of the box, on its row only.
+  expect(screen.getByRole('link', { name: 'By zone' })).toHaveAttribute('href', '#/zones');
+  expect(screen.queryByRole('checkbox', { name: 'Alert all Ours' })).toBeNull();
+  expect(screen.getByRole('checkbox', { name: 'Alert Person' })).toBeEnabled();
+});
+
 test('a checkbox with an info tip keeps the tip out of its name', () => {
   render(<Checkbox label="Heatmap" after={<InfoTip about="Heatmap">Shows where.</InfoTip>} />);
   expect(screen.getByRole('checkbox', { name: 'Heatmap' })).toBeInTheDocument();

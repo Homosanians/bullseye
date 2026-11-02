@@ -156,8 +156,9 @@ export function ZoneEditor({ device, draft, scope }: ZoneEditorProps) {
       <div className={settingsStyles.stack}>
         {ptz && (
           <Callout>
-            Zones are drawn on the home view. Away from home, zone alerts pause; detection
-            continues.
+            {/* The picture is the newest recorded frame, wherever the camera points: nothing moves it home first. */}
+            Zones belong to the home view: refresh the picture while the camera is at home before
+            drawing. Away from home, zone alerts pause; detection continues.
           </Callout>
         )}
         {detecting && noAlertZone && (

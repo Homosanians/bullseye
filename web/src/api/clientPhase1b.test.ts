@@ -509,6 +509,14 @@ const ROWS: Row[] = [
     EVENT_PATH,
   ],
   [
+    'getCameraEventPath reads the ONVIF profiles the camera says it offers, when read',
+    (c) => c.getCameraEventPath('gate'),
+    'GET devices/gate/events',
+    undefined,
+    { ...EVENT_PATH, profiles: ['S', 'T'] },
+    { ...EVENT_PATH, profiles: ['S', 'T'] },
+  ],
+  [
     'listEventKinds reads the pairs',
     (c) => c.listEventKinds(),
     'GET events/kinds',
@@ -539,6 +547,7 @@ test('an answer that is not the shape promised is refused for each new route', a
     [(c) => c.getBoxTime(), { ...BOX_TIME, dateFormat: 'dm' }],
     [(c) => c.getCameraClock('gate'), { ...CLOCK, state: 'fine' }],
     [(c) => c.getCameraEventPath('gate'), { ...EVENT_PATH, path: 'poll' }],
+    [(c) => c.getCameraEventPath('gate'), { ...EVENT_PATH, profiles: 'T' }],
     [(c) => c.listEventKinds(), { items: [{ source: 'system' }] }],
     [
       (c) => c.listEventKinds(),

@@ -62,6 +62,18 @@ function hasPhrase(row: IndexedRow, query: Query): boolean {
   });
 }
 
+/** A query that is a row's whole label ("Alert", "Motion sensitivity") adds this much. */
+const WHOLE_LABEL = 5;
+
+/** Whether the query's words are, exactly and in order, all the words of the row's label. */
+function isWholeLabel(row: IndexedRow, query: Query): boolean {
+  const label = row.fields.label.filter((word) => !isStopWord(word));
+  return (
+    label.length === query.words.length &&
+    query.words.every((word, at) => matchWord(word, label[at] ?? '') === QUALITY.exact)
+  );
+}
+
 /** A start of a word counts this much of itself where the whole word is found elsewhere. */
 const PREFIX_BESIDE_EXACT = 0.3;
 
@@ -92,7 +104,11 @@ export function scoreRow(row: IndexedRow, query: Query, found?: readonly number[
   if (matched === 0) return { key: row.key, score: 0, matched };
   return {
     key: row.key,
-    score: matched * PER_WORD + score + (hasPhrase(row, query) ? PHRASE : 0),
+    score:
+      matched * PER_WORD +
+      score +
+      (hasPhrase(row, query) ? PHRASE : 0) +
+      (isWholeLabel(row, query) ? WHOLE_LABEL : 0),
     matched,
   };
 }

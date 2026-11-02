@@ -21,8 +21,8 @@ import {
   LiveViewCard,
   GeneralPrivacyCard,
   LogsCard,
+  EventTypesCard,
   RecordingAdvancedCard,
-  RecordingEventsCard,
   RecordingMainCard,
   RetentionCard,
   SpaceCard,
@@ -166,8 +166,8 @@ export function CardView({
       return <GeneralPrivacyCard scope={scope} />;
     case 'recording.main':
       return <RecordingMainCard scope={scope} />;
-    case 'recording.events':
-      return <RecordingEventsCard scope={scope} />;
+    case 'events.types':
+      return <EventTypesCard scope={scope} />;
     case 'recording.advanced':
       return <RecordingAdvancedCard scope={scope} open />;
     case 'storage.space':
