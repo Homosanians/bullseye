@@ -78,7 +78,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'time.date_format': 'dmy',
   // Detection: off until switched on, woken by the box's own motion, every label, the registry's default model.
   'detection.enabled': false,
-  'detection.motion_source': 'server',
+  'detection.wake': ['motion'],
   'detection.motion_sensitivity': 50,
   'detection.motion_event_sensitivity': 50,
   'detection.rate_fps': 5,

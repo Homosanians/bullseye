@@ -95,6 +95,25 @@ const detectorLabels = (value: SettingData) =>
     ? null
     : 'Must be a list of person, vehicle and animal.';
 
+const WAKE_VALUES = ['always', 'motion', 'camera_events', 'sound'];
+
+/** `detection.wake`: always alone, or a set of motion, camera_events and sound, each once, with at least one (the server's rule). */
+const detectorWake = (value: SettingData) => {
+  if (
+    !Array.isArray(value) ||
+    !value.every((one) => typeof one === 'string' && WAKE_VALUES.includes(one)) ||
+    new Set(value).size !== value.length
+  ) {
+    return 'Must be a list of always, motion, camera_events or sound, each once.';
+  }
+  if (value.length === 0)
+    return 'Must have at least one of always, motion, camera_events and sound.';
+  if (value.includes('always') && value.length > 1) {
+    return 'Always wakes the detector by itself: it cannot be listed with motion, camera_events or sound.';
+  }
+  return null;
+};
+
 const modelName = (value: SettingData) =>
   typeof value === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(value)
     ? null
@@ -144,13 +163,13 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     check: onOff,
   },
   {
-    path: 'detection.motion_source',
+    path: 'detection.wake',
     levels: BOTH,
-    fallback: SETTING_DEFAULTS['detection.motion_source'] ?? null,
-    unit: 'source',
+    fallback: SETTING_DEFAULTS['detection.wake'] ?? null,
+    unit: 'wake',
     description:
-      "What wakes the detector: server (the box looks for motion in the sub stream), camera (the camera's own motion events) or both (either one).",
-    check: oneOf(['server', 'camera', 'both']),
+      "What wakes the detector: always (it runs at the frame-rate cap all the time, the full cost), or any of motion (the box looks for motion in the sub stream), camera_events (the camera's own motion and object events) and sound (the camera's audio alarm), at least one.",
+    check: detectorWake,
   },
   {
     path: 'detection.motion_sensitivity',

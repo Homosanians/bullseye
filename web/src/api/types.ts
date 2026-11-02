@@ -2459,7 +2459,8 @@ export interface IntelligenceStatus {
   cameras: {
     camera: string;
     enabled: boolean;
-    motionSource: 'server' | 'camera' | 'both';
+    /** detection.wake: ['always'], or a set of motion, camera_events and sound. */
+    wake: ('always' | 'motion' | 'camera_events' | 'sound')[];
     decodeMsPerFrame: number | null;
     inferenceMs: number | null;
     decodedFps: number | null;

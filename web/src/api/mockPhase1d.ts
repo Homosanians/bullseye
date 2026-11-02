@@ -392,7 +392,7 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
         {
           camera: 'gate',
           enabled: true,
-          motionSource: 'both',
+          wake: ['motion', 'camera_events'],
           decodeMsPerFrame: 4.2,
           inferenceMs: 11.5,
           decodedFps: 5,
@@ -406,7 +406,7 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
         {
           camera: PTZ_CAMERA,
           enabled: true,
-          motionSource: 'server',
+          wake: ['motion'],
           decodeMsPerFrame: 3.1,
           inferenceMs: 10.9,
           decodedFps: 5,
@@ -420,7 +420,7 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
         {
           camera: 'gantry',
           enabled: true,
-          motionSource: 'camera',
+          wake: ['camera_events'],
           decodeMsPerFrame: 7.8,
           inferenceMs: 12.4,
           decodedFps: 3,
@@ -434,7 +434,7 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
         {
           camera: 'shed',
           enabled: false,
-          motionSource: 'camera',
+          wake: ['camera_events'],
           decodeMsPerFrame: null,
           inferenceMs: null,
           decodedFps: null,
