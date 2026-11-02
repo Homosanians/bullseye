@@ -3366,11 +3366,6 @@ a.cardStorage:hover {
   overflow: hidden;
 }
 
-/* The time is under the picture: the picture's own chip would say it twice. */
-.alertStill [data-still-caption] {
-  display: none;
-}
-
 .alertTime {
   font-variant-numeric: tabular-nums;
   line-height: var(--line-height-sm);

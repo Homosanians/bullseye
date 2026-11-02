@@ -47,6 +47,10 @@ import { ChartCrosshair, TimeChart } from '../components/TimeChart';
 import { TextInput } from '../components/TextInput';
 import { Toast, ToastRow } from '../components/Toast';
 import { UsageBar } from '../components/UsageBar';
+import { StillImage } from '../search/StillImage';
+import { mockStillFetch } from '../search/mockStills';
+import { StillLoader, StillLoaderContext } from '../search/stills';
+import { formatClock } from '../time/boxTime';
 import styles from './designSystem.module.css';
 
 /*
@@ -963,8 +967,49 @@ function Organisms() {
         <Card title="Dune">
           <FlowPath title="Detection path" stages={FLOW} max={5} />
         </Card>
+        <StillSpecimen />
       </div>
     </Block>
+  );
+}
+
+/** A moment on a keyframe of the demo stills (every 2 s), so that its picture is of it. */
+const STILL_SPECIMEN_MS = Date.UTC(2026, 10, 3, 13, 41, 54);
+
+const stillOf = (atMs: number) => ({
+  url: `/api/devices/Gate/footage/still?at=${String(atMs)}`,
+  atMs,
+});
+
+/**
+ * `StillImage`: every picture shows its time in one chip at its bottom right; a picture of another
+ * moment than asked marks it; only a screen with the time written under it leaves it out.
+ */
+function StillSpecimen() {
+  const loader = useMemo(() => new StillLoader({ fetch: mockStillFetch }), []);
+  const time = formatClock(STILL_SPECIMEN_MS, { seconds: true });
+  return (
+    <StillLoaderContext value={loader}>
+      <div className={styles.grid}>
+        <div className={styles.stack}>
+          <StillImage cameraName="Gate" time={time} still={stillOf(STILL_SPECIMEN_MS)} />
+          <span className={styles.caption}>Its time, on every picture.</span>
+        </div>
+        <div className={styles.stack}>
+          <StillImage cameraName="Gate" time={time} still={stillOf(STILL_SPECIMEN_MS + 1_900)} />
+          <span className={styles.caption}>Of another moment: marked, and said in its title.</span>
+        </div>
+        <div className={styles.stack}>
+          <StillImage
+            cameraName="Gate"
+            time={time}
+            still={stillOf(STILL_SPECIMEN_MS)}
+            timeChip={false}
+          />
+          <span className={styles.caption}>{time}: written under it, so no chip.</span>
+        </div>
+      </div>
+    </StillLoaderContext>
   );
 }
 
