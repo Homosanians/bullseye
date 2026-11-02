@@ -8,6 +8,7 @@ import { createMockControlPlane } from '../../api/mock';
 import { PROBLEM_SETTINGS_CHANGED, type IntelligenceStatus, type Me } from '../../api/types';
 import { AsAdmin } from '../../test/asAdmin';
 import { Settings } from '../Settings';
+import { cameraEventsWake, wakeOf } from './Intelligence';
 
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
@@ -743,4 +744,16 @@ test('an admin sees the menu entry', async () => {
   renderPage();
   const menu = await screen.findByRole('navigation', { name: 'Settings' });
   expect(within(menu).getByRole('link', { name: 'Intelligence' })).toBeInTheDocument();
+});
+
+test('a wake value stored in any order is read in the choices order, so the table select finds it', () => {
+  expect(wakeOf(['sound', 'motion'])).toEqual(['motion', 'sound']);
+  expect(wakeOf(['camera_events', 'always'])).toEqual(['always', 'camera_events']);
+  expect(wakeOf(null)).toEqual([]);
+});
+
+test('the camera events suggestion keeps sound and drops motion or always', () => {
+  expect(cameraEventsWake(['motion'])).toEqual(['camera_events']);
+  expect(cameraEventsWake(['always'])).toEqual(['camera_events']);
+  expect(cameraEventsWake(['motion', 'sound'])).toEqual(['camera_events', 'sound']);
 });

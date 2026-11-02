@@ -65,8 +65,11 @@ type CameraStatus = IntelligenceStatus['cameras'][number];
 /** The settings a camera's row on this page edits; the page's Save bar saves them. */
 type RowPath = 'detection.enabled' | 'detection.rate_fps' | 'detection.wake';
 
-/** A wake value as a list of strings, whatever came. */
-const wakeOf = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
+/** A wake value as a list of strings in the choices' order, whatever order it was stored in. */
+export const wakeOf = (value: unknown): string[] => {
+  const values = Array.isArray(value) ? value.map(String) : [];
+  return WAKE_CHOICES.map((choice) => choice.value).filter((one) => values.includes(one));
+};
 
 /**
  * The wake settings a table cell offers, one line each: Always, then every set of the three
@@ -373,7 +376,7 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
     key: 'source',
     header: 'Woken by',
     info: WAKE_INFO,
-    width: 168,
+    width: 116,
     render: (row) => (
       <CameraSettingCell
         camera={row.status.camera}
