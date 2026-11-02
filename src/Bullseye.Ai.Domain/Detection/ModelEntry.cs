@@ -6,7 +6,7 @@ namespace Bullseye.Ai.Domain.Detection;
 /// </summary>
 /// <param name="Name">The name <c>detection.model</c> takes.</param>
 /// <param name="Version">Recorded with every derived value (the model-and-version rule).</param>
-/// <param name="Family">yolox | yolo | detr | detr-post | colorblob.</param>
+/// <param name="Family">yolox | yolo | yolo-e2e | detr | detr-post | colorblob.</param>
 /// <param name="File">The model file, relative to its models directory; null for a family that has none (colorblob).</param>
 /// <param name="Sha256">The file's SHA-256 in hex; the registry refuses a file that differs.</param>
 /// <param name="InputWidth">The model's input width in pixels.</param>

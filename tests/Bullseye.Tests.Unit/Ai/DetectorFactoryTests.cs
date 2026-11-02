@@ -25,7 +25,7 @@ public sealed class DetectorFactoryTests : IDisposable
     {
         // The ONNX family holds one decoder per family name, and hands each entry the decoder of its own family.
         var onnx = new OnnxDetectorFamily(new DetectorOptions(), NullLogger.Instance);
-        Assert.Equal(["yolox", "yolo", "detr", "detr-post"], onnx.Families);
+        Assert.Equal(["yolox", "yolo", "yolo-e2e", "detr", "detr-post"], onnx.Families);
         foreach (string family in onnx.Families)
         {
             Assert.Equal(family, onnx.DecoderFor(family).Family);

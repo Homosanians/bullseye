@@ -15,7 +15,7 @@ docker build -t bullseye-dev/modelexport -f tools/ModelExport/Dockerfile tools/M
 MODELS_OUT=<folder> docker compose -p bullseye-dev -f tools/ModelExport/compose.yaml run --rm export yolo11n
 ```
 
-Models: `yolo11n`, `yolo11s`, `rtdetr-r18`, `rfdetr-n`, `rfdetr-s`, `dfine-n`, `dfine-s`, or `all`. YOLOX's own ONNX file
+Models: `yolo11n`, `yolo11s`, `yolo26n`, `rtdetr-r18`, `rfdetr-n`, `rfdetr-s`, `dfine-n`, `dfine-s`, or `all`. YOLOX's own ONNX file
 needs no export; take `yolox_s.onnx` from the YOLOX `0.1.1rc0` release.
 
 The numbers and licences of each model are in the 1d spike notes.
