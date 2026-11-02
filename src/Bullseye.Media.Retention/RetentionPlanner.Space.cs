@@ -181,8 +181,8 @@ public static partial class RetentionPlanner
     }
 
     /// <summary>
-    /// One alert for every camera whose main-stream event footage under the minimum is deleted, with how far back its high-quality
-    /// event footage still reaches: the age of the newest such segment that goes. Ordered by camera id.
+    /// One alert for every camera whose main-stream alert footage under the alert days is deleted, with how far back its high-quality
+    /// alert footage still reaches: the age of the newest such segment that goes. Ordered by camera id.
     /// </summary>
     private static List<RetentionAlert> MinimumAlerts(SpaceInput input, List<(int Index, DeletionReason Reason)> taken, HashSet<int> underMinimum)
     {

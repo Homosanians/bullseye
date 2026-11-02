@@ -156,8 +156,8 @@ public static class AlertKinds
     public const string CameraClockRateCorrected = "camera-clock-rate-corrected";
 
     /// <summary>
-    /// Warning, for a camera: under the automatic (space) retention, its event footage keeps its high quality for fewer days than
-    /// <c>retention.alert_hq_days</c>, because the camera had nothing else left to give up for space or event footage was over
+    /// Warning, for a camera: under the automatic (space) retention, its alert footage keeps its high quality for fewer days than
+    /// <c>retention.alert_hq_days</c>, because its main stream had nothing else left to give up for space or event footage was over
     /// <c>retention.event_share</c>. The message says how far it reaches and by how much it is short.
     /// </summary>
     public const string RetentionAlertMinimumNotMet = "retention-alert-minimum-not-met";

@@ -1025,7 +1025,7 @@ public sealed class MediaControl
         return string.Create(CultureInfo.InvariantCulture, $"{value.ToString(format, CultureInfo.InvariantCulture)} {units[unit]}");
     }
 
-    /// <summary>How far short of the high-quality minimum a camera's event footage is: "about 4.5 days of the 7 asked, 2.5 days short".</summary>
+    /// <summary>How far short of the alert days a camera's alert footage is: "about 4.5 days of the 7 asked, 2.5 days short".</summary>
     internal static string AlertMinimumMessage(RetentionAlert alert)
     {
         double minimum = alert.MinimumDays ?? 0;
