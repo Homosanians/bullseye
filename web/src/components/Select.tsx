@@ -49,6 +49,14 @@ export interface SelectProps {
   id?: string;
   className?: string;
   /**
+   * Several may be chosen: each option has a checkbox, the list stays open while they are ticked,
+   * and the field shows the ticked ones' labels. `values` and `onToggle` replace `value` and
+   * `onChange`; a locked option (`disabled`) cannot be changed.
+   */
+  multiple?: boolean;
+  values?: readonly string[];
+  onToggle?: (value: string, on: boolean) => void;
+  /**
    * Starts with the list open; a click elsewhere closes it.
    * @internal For the gallery only.
    */
@@ -91,6 +99,9 @@ export function Select({
   id,
   className,
   defaultOpen = false,
+  multiple = false,
+  values = [],
+  onToggle,
 }: SelectProps) {
   const generatedId = useId();
   const triggerId = id ?? generatedId;
@@ -100,7 +111,11 @@ export function Select({
 
   const [inner, setInner] = useState(defaultValue ?? options[0]?.value ?? '');
   const current = value ?? inner;
-  const selectedIndex = options.findIndex((option) => option.value === current);
+  const selectedIndex = multiple
+    ? options.findIndex((option) => values.includes(option.value))
+    : options.findIndex((option) => option.value === current);
+  const isSelected = (index: number) =>
+    multiple ? values.includes(options[index]?.value ?? '') : index === selectedIndex;
 
   const [open, setOpen] = useState(defaultOpen);
   const [active, setActive] = useState(defaultOpen ? Math.max(selectedIndex, 0) : -1);
@@ -136,6 +151,11 @@ export function Select({
 
   const choose = (index: number) => {
     const option = options[index];
+    if (multiple) {
+      // A tick keeps the list open: several are chosen one after another.
+      if (option && !option.disabled) onToggle?.(option.value, !values.includes(option.value));
+      return;
+    }
     close();
     trigger.current?.focus();
     if (!option || option.disabled || option.value === current) return;
@@ -283,7 +303,7 @@ export function Select({
         close();
         break;
       case 'Tab':
-        if (active >= 0 && enabled(active)) choose(active);
+        if (!multiple && active >= 0 && enabled(active)) choose(active);
         else close();
         break;
       default:
@@ -294,7 +314,12 @@ export function Select({
     }
   };
 
-  const shown = options[selectedIndex]?.label ?? '';
+  const shown = multiple
+    ? options
+        .filter((option) => values.includes(option.value))
+        .map((option) => option.label)
+        .join(', ')
+    : (options[selectedIndex]?.label ?? '');
   const listStyle: CSSProperties | undefined = placement
     ? {
         left: placement.left,
@@ -356,7 +381,8 @@ export function Select({
             id={listId}
             role="listbox"
             aria-labelledby={labelId}
-            className={styles.list}
+            aria-multiselectable={multiple ? true : undefined}
+            className={cx(styles.list, multiple && styles.multiple)}
             style={listStyle}
             onMouseDown={(event) => {
               // Keep the focus on the combobox while the pointer works the list.
@@ -369,7 +395,7 @@ export function Select({
                 key={option.value}
                 id={optionId(index)}
                 role="option"
-                aria-selected={index === selectedIndex}
+                aria-selected={isSelected(index)}
                 aria-disabled={option.disabled ? true : undefined}
                 data-active={index === active ? '' : undefined}
                 className={styles.option}
@@ -380,8 +406,15 @@ export function Select({
                   if (!option.disabled) choose(index);
                 }}
               >
+                {multiple && (
+                  <span
+                    className={styles.tick}
+                    data-on={isSelected(index) ? '' : undefined}
+                    aria-hidden="true"
+                  />
+                )}
                 <span className={styles.optionText}>{option.label}</span>
-                {index === selectedIndex && <Icon icon={Check} size="sm" />}
+                {!multiple && isSelected(index) && <Icon icon={Check} size="sm" />}
               </li>
             ))}
           </ul>

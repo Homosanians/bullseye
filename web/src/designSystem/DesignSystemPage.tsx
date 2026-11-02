@@ -537,6 +537,7 @@ function MotionDemo({ values }: { values: Record<string, string> }) {
 function Atoms() {
   const [on, setOn] = useState(true);
   const [off, setOff] = useState(false);
+  const [wake, setWake] = useState<string[]>(['motion', 'camera_events']);
   const [checked, setChecked] = useState(true);
   const [radio, setRadio] = useState('days');
   const [slider, setSlider] = useState(60);
@@ -593,6 +594,20 @@ function Atoms() {
               { value: 'utc', label: 'UTC' },
               { value: 'berlin', label: 'Europe/Berlin' },
             ]}
+          />
+          <Select
+            label="Woken by"
+            multiple
+            options={[
+              { value: 'always', label: 'Always' },
+              { value: 'motion', label: 'Motion' },
+              { value: 'camera_events', label: 'Camera events' },
+              { value: 'sound', label: 'Sound' },
+            ]}
+            values={wake}
+            onToggle={(value, on) => {
+              setWake((was) => (on ? [...was, value] : was.filter((one) => one !== value)));
+            }}
           />
           <Slider
             label="Confidence"

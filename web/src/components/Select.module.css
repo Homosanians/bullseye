@@ -139,3 +139,32 @@
     margin: calc(-1 * var(--border-width));
   }
 }
+
+/* Several may be chosen: a checkbox before each option, drawn as the design system's checkbox. */
+.multiple .option {
+  justify-content: flex-start;
+}
+
+.multiple .option[aria-selected='true'] {
+  font-weight: inherit;
+}
+
+.tick {
+  flex: none;
+  width: var(--size-check);
+  height: var(--size-check);
+  border: var(--border-width) solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-page);
+}
+
+.tick[data-on] {
+  border-color: var(--color-accent);
+  background: var(--color-accent)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23fff' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 8.2l2.3 2.3 4.7-4.9'/%3E%3C/svg%3E")
+    center / 100% no-repeat;
+}
+
+.option[aria-disabled='true'] .tick {
+  opacity: 0.5;
+}

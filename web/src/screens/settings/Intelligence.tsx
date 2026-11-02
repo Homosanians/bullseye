@@ -13,6 +13,7 @@ import { settingDefault } from '../../api/settingDefaults';
 import type { IntelligenceStatus, SettingData } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
+import { choiceLocked, toggleChoice } from '../../components/checklistRules';
 import { ConfirmAction, ConfirmDialog } from '../../components/ConfirmDialog';
 import { NumberField } from '../../components/NumberField';
 import { Select } from '../../components/Select';
@@ -72,21 +73,44 @@ export const wakeOf = (value: unknown): string[] => {
 };
 
 /**
- * The wake settings a table cell offers, one line each: Always, then every set of the three
- * others. The panel's row has them as checkboxes; a dense cell holds one select (patterns/devices.md).
+ * "Woken by" in a table cell: a dropdown with a checkbox per choice, ticked by the same rules as the settings row.
  */
-const WAKE_SETS: readonly string[][] = [
-  ['always'],
-  ['motion'],
-  ['camera_events'],
-  ['sound'],
-  ['motion', 'camera_events'],
-  ['motion', 'sound'],
-  ['camera_events', 'sound'],
-  ['motion', 'camera_events', 'sound'],
-];
-
-const WAKE_SET_OPTIONS = WAKE_SETS.map((set) => ({ value: set.join(','), label: wakeWords(set) }));
+function WakeSelect({
+  scope,
+  named,
+  describedBy,
+}: {
+  scope: SettingsScope;
+  named: string;
+  describedBy: string | undefined;
+}) {
+  const ticked = new Set(wakeOf(current(scope, 'detection.wake')));
+  const rules = { exclusive: WAKE_ALWAYS, keepOne: true };
+  return (
+    <Select
+      label={named}
+      hideLabel
+      multiple
+      options={WAKE_CHOICES.map((choice) => ({
+        ...choice,
+        disabled: choiceLocked(choice.value, ticked, rules),
+      }))}
+      values={[...ticked]}
+      invalid={scope.errors['detection.wake'] !== undefined}
+      describedBy={describedBy}
+      onToggle={(choice, on) => {
+        const next = toggleChoice(
+          WAKE_CHOICES.map((one) => one.value),
+          ticked,
+          choice,
+          on,
+          rules,
+        );
+        if (next !== null) scope.setDraft('detection.wake', { wire: next, complete: true });
+      }}
+    />
+  );
+}
 
 /** What the "use the camera's own events" suggestion sets: camera events in place of motion or always, sound kept. */
 export function cameraEventsWake(wake: readonly string[]): string[] {
@@ -386,20 +410,7 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
         format={wakeWords}
       >
         {(scope, named, describedBy) => (
-          <Select
-            label={named}
-            hideLabel
-            options={WAKE_SET_OPTIONS}
-            value={wakeOf(current(scope, 'detection.wake')).join(',')}
-            invalid={scope.errors['detection.wake'] !== undefined}
-            describedBy={describedBy}
-            onChange={(event) => {
-              scope.setDraft('detection.wake', {
-                wire: event.target.value.split(','),
-                complete: true,
-              });
-            }}
-          />
+          <WakeSelect scope={scope} named={named} describedBy={describedBy} />
         )}
       </CameraSettingCell>
     ),
