@@ -4,20 +4,53 @@ import { kindLook } from '../../events/eventKinds';
 import { playFromMs } from '../../events/playFrom';
 import { StillImage } from '../../search/StillImage';
 import { useEventStill } from '../../search/useStill';
-import type { ScaleView } from '../timeScale';
+import { spanOf, type ScaleView } from '../timeScale';
 import type { ZoneClock } from '../zoneClock';
 import { nameOf, namesEach, type CameraNaming } from './cameraNaming';
 import styles from './eventPictures.module.css';
-import { placeThumbs, type PlacedThumb } from './placeThumbs';
+import { groupThumbs, placeGroups, type PlacedThumb } from './placeThumbs';
 
 /** The width of a picture in the strip; its height is 9/16 of it. */
 export const STRIP_THUMB_PX = 96;
-/** The room a connector's box keeps past each end of its line, for the stroke. */
+/** The room a connector's box keeps either side of its line, for the stroke. */
 const LINE_ROOM_PX = 1;
 
+/** A picture's length along the scale: its width under a scale on its side, 9/16 of it beside a standing one. */
+export function thumbAlongPx(thumbPx: number, horizontal: boolean): number {
+  return horizontal ? thumbPx : (thumbPx * 9) / 16;
+}
+
+/**
+ * The strip's pictures for a view: the groups (which events share a picture) made from the events
+ * and the zoom alone, so a pan never regroups them; then each group's picture at its mark, those
+ * that reach into the strip (the scale and its `inset` either end). The scroller reads them too,
+ * so a band's words keep out of them.
+ */
+export function useStripPictures(
+  events: readonly BoxEventModel[],
+  view: ScaleView,
+  height: number,
+  inset: number,
+  horizontal: boolean,
+  thumbPx: number,
+): PlacedThumb[] {
+  const along = thumbAlongPx(thumbPx, horizontal);
+  const span = spanOf(view);
+  const groups = useMemo(
+    () => groupThumbs(events, span, height, along),
+    [events, span, height, along],
+  );
+  return useMemo(
+    () => placeGroups(groups, view, height, along, inset),
+    // `view` is made of its top and zoom.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [groups, view.topMs, view.zoom, height, along, inset],
+  );
+}
+
 interface EventStripProps {
-  events: readonly BoxEventModel[];
-  view: ScaleView;
+  /** The pictures to draw (`useStripPictures`). */
+  placed: readonly PlacedThumb[];
   /** The length of the scale, and the room either end of it: the strip lies along the same span. */
   height: number;
   inset: number;
@@ -40,15 +73,15 @@ interface EventStripProps {
 
 /**
  * The strip of event pictures the scroller opens: right of a standing scale, under one on its
- * side. One picture per event at its start, as many as fit without overlapping (`placeThumbs`), a
- * "+N" on a picture for the events it hides; a press plays the event from its start less the
- * pre-roll, and hovering or focusing one grows it to look closer. A plain thin line joins each
- * picture to its event's mark on the scale. Only the pictures on screen are asked for, through
- * the app's one still loader.
+ * side. One picture per group of events, level with its earliest event's mark, never overlapping
+ * another (`useStripPictures`), a "+N" on a picture for the events it hides; a press plays the
+ * event from its start less the pre-roll, and hovering or focusing one grows it to look closer. A
+ * plain thin line straight across joins each picture to its mark. At the ends
+ * a picture scrolls out with the scale, cut by the strip's edge. Only the pictures on screen are
+ * asked for, through the app's one still loader.
  */
 export function EventStrip({
-  events,
-  view,
+  placed,
   height,
   inset,
   horizontal,
@@ -61,12 +94,6 @@ export function EventStrip({
   onClickCapture,
   thumbPx = STRIP_THUMB_PX,
 }: EventStripProps) {
-  const placed = useMemo(
-    () => placeThumbs(events, view, height, horizontal ? thumbPx : (thumbPx * 9) / 16),
-    // `view` is made of its top and zoom.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [events, view.topMs, view.zoom, height, horizontal, thumbPx],
-  );
   return (
     <div
       ref={stripRef}
@@ -99,10 +126,10 @@ export function EventStrip({
 }
 
 /**
- * The line from a mark (`markAlong`) to the middle of its picture (`along`), across the gutter
- * between the scale and the pictures: straight across, or slanted near an end of the scale where
- * the picture is kept whole. A plain line, drawn in a box spanning the two, from one corner to the
- * other.
+ * The line from a mark to the middle of its picture, straight across the gutter between the scale
+ * and the pictures (the picture is always level with its mark: "i dont like non
+ * perpendicular lines"). A plain line, drawn in a box a stroke's room either side of it: a box with
+ * no height draws nothing.
  */
 function Connector({
   thumb,
@@ -113,30 +140,15 @@ function Connector({
   inset: number;
   horizontal: boolean;
 }) {
-  const { markAlong, along } = thumb;
-  const from = Math.min(markAlong, along) + inset;
-  const span = Math.abs(markAlong - along);
-  const markFirst = markAlong <= along;
-  // A standing scale: down from its top (`top`), the mark at the left, on the scale's side. On
-  // its side: in from the right (`right`, now), the mark at the top. The box reaches a pixel past
-  // either end, so that a straight line (a picture level with its mark) has room to be drawn: a
-  // box with no height draws nothing.
+  const from = thumb.markAlong + inset - LINE_ROOM_PX;
+  // A standing scale: down from its top (`top`). On its side: in from the right (`right`, now).
   const box: CSSProperties = horizontal
-    ? { right: from - LINE_ROOM_PX, width: span + 2 * LINE_ROOM_PX }
-    : { top: from - LINE_ROOM_PX, height: span + 2 * LINE_ROOM_PX };
-  const near = String(LINE_ROOM_PX);
-  const far = String(span + LINE_ROOM_PX);
-  // Along the box (px, from its top or its left) where the mark and the picture are.
-  const [markAt, thumbAt] = horizontal
-    ? markFirst
-      ? [far, near]
-      : [near, far]
-    : markFirst
-      ? [near, far]
-      : [far, near];
+    ? { right: from, width: 2 * LINE_ROOM_PX }
+    : { top: from, height: 2 * LINE_ROOM_PX };
+  const at = String(LINE_ROOM_PX);
   const line = horizontal
-    ? { x1: markAt, y1: '0', x2: thumbAt, y2: '100%' }
-    : { x1: '0', y1: markAt, x2: '100%', y2: thumbAt };
+    ? { x1: at, y1: '0', x2: at, y2: '100%' }
+    : { x1: '0', y1: at, x2: '100%', y2: at };
   return (
     <svg
       className={styles.pictureConnector}

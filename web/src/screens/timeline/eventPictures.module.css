@@ -59,8 +59,10 @@
 /*
  * The strip: a column right of a standing scale, a row under a scale on its side. Its pictures
  * lie at the times of their events, along the scale, and never overlap. Between the scale and
- * the pictures is a gutter, crossed by a plain thin line from each mark to its picture. Nothing
- * is clipped: a picture grown on hover reaches out of the strip, over the page beside it.
+ * the pictures is a gutter, crossed by a plain thin line straight across from each mark to its
+ * picture. Along the scale the strip's edges cut a picture scrolling out at an end, as a list's
+ * edge does; across it nothing is clipped, so a picture grown on hover reaches
+ * out of the strip, over the page beside it. `clip` (not `hidden`) keeps the other axis visible.
  */
 .pictureStrip {
   --strip-gutter: calc(var(--space-6) + var(--space-4));
@@ -75,6 +77,11 @@
 
 .pictureStrip:not([data-horizontal]) {
   width: calc(var(--strip-gutter) + var(--strip-thumb-width));
+  overflow-y: clip;
+}
+
+.pictureStrip[data-horizontal] {
+  overflow-x: clip;
 }
 
 /*

@@ -46,40 +46,38 @@ test("on a phone a long outage fills the scale's width and its label stays in vi
   expect(centred || besidePill).toBe(true);
 });
 
-test("on a phone a short outage's label reads over the picture beside it and the picture stays tappable", async ({
+test("on a phone a short outage's label keeps out of the picture beside it and the picture stays tappable", async ({
   page,
 }) => {
+  // A picture is whole or not drawn: nothing lies over it, the words neither.
   await page.goto(`./#/live/gate?at=${String(Date.now() - 115 * MINUTE)}`);
   const stopped = labelsOf(page).filter({ hasText: 'Stopped' });
   await expect(stopped).toBeVisible();
   await expect(page.getByTestId('event-thumb').first()).toBeVisible();
   const spot = await stopped.evaluate((label) => {
     const words = label.getBoundingClientRect();
-    const x = words.left + words.width / 2;
-    const y = words.top + words.height / 2;
-    // The label's own box covers its centre once it can take a press for a moment.
-    (label as HTMLElement).style.pointerEvents = 'auto';
-    const top = document.elementFromPoint(x, y);
-    (label as HTMLElement).style.pointerEvents = '';
-    // Where the words lie over a picture: the middle of the shared part.
-    for (const thumb of document.querySelectorAll('[data-testid="event-thumb"]')) {
-      const rect = thumb.getBoundingClientRect();
-      const left = Math.max(rect.left, words.left);
-      const right = Math.min(rect.right, words.right);
-      const above = Math.max(rect.top, words.top);
-      const below = Math.min(rect.bottom, words.bottom);
-      if (left < right && above < below) {
-        return {
-          onTop: top === label || label.contains(top),
-          x: (left + right) / 2,
-          y: (above + below) / 2,
-        };
-      }
-    }
-    return { onTop: top === label || label.contains(top), x: Number.NaN, y: Number.NaN };
+    const rects = [...document.querySelectorAll('[data-testid="event-thumb"]')].map((thumb) =>
+      thumb.getBoundingClientRect(),
+    );
+    const overlaps = rects.some(
+      (rect) =>
+        rect.left < words.right &&
+        words.left < rect.right &&
+        rect.top < words.bottom &&
+        words.top < rect.bottom,
+    );
+    // The picture nearest the words, at the middle of its part in the strip (its edge cuts it).
+    const nearest = [...rects].sort(
+      (a, b) =>
+        Math.abs(a.top + a.height / 2 - words.top) - Math.abs(b.top + b.height / 2 - words.top),
+    )[0];
+    const strip = document.querySelector('[data-testid="event-strip"]')?.getBoundingClientRect();
+    if (!nearest || !strip) throw new Error('no picture');
+    const top = Math.max(nearest.top, strip.top);
+    const bottom = Math.min(nearest.bottom, strip.bottom);
+    return { overlaps, x: nearest.left + nearest.width / 2, y: (top + bottom) / 2 };
   });
-  expect(spot.onTop).toBe(true);
-  if (Number.isNaN(spot.x)) throw new Error('the words lie over no picture');
+  expect(spot.overlaps).toBe(false);
   const under = await page.evaluate(
     ({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-testid="event-thumb"]') !== null,
     { x: spot.x, y: spot.y },

@@ -144,18 +144,20 @@ test('the grid timeline shows the box-wide bands only', async ({ page }) => {
   await expect(labelsOf(grid).filter({ hasText: 'Camera disconnected' })).toHaveCount(0);
 });
 
-test('on a phone the words of a band lie over an event picture beside it, and the picture stays tappable', async ({
+test('on a phone the words of a band never lie over an event picture beside it, and the picture stays tappable', async ({
   page,
 }) => {
   // Gate's vehicle two hours ago has its picture beside the short "Stopped" band just after it.
+  // A picture is whole or not drawn: the words keep out of it.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`./#/live/gate?at=${String(Date.now() - 115 * MINUTE)}`);
   const stopped = labelsOf(page).filter({ hasText: 'Stopped' });
   await expect(stopped).toBeVisible();
   await expect(page.getByTestId('event-thumb').first()).toBeVisible();
-  const { overlaps, onTop, underIsThumb } = await stopped.evaluate((label) => {
+  const { overlaps, underIsThumb } = await stopped.evaluate((label) => {
     const words = label.getBoundingClientRect();
-    const overlaps = [...document.querySelectorAll('[data-testid="event-thumb"]')].some((thumb) => {
+    const thumbs = [...document.querySelectorAll('[data-testid="event-thumb"]')];
+    const overlaps = thumbs.some((thumb) => {
       const rect = thumb.getBoundingClientRect();
       return (
         rect.left < words.right &&
@@ -164,21 +166,26 @@ test('on a phone the words of a band lie over an event picture beside it, and th
         words.top < rect.bottom
       );
     });
-    const x = words.left + words.width - 4;
-    const y = words.top + words.height / 2;
-    // The words take no press: what a tap there reaches is what lies under them.
-    const under = document.elementFromPoint(x, y);
-    // Made pressable for a moment, the topmost thing there is the words themselves.
-    (label as HTMLElement).style.pointerEvents = 'auto';
-    const top = document.elementFromPoint(x, y);
-    (label as HTMLElement).style.pointerEvents = '';
+    // A tap in the middle of the part in the strip of the picture nearest the words reaches it.
+    const nearest = thumbs
+      .map((thumb) => thumb.getBoundingClientRect())
+      .sort(
+        (a, b) =>
+          Math.abs(a.top + a.height / 2 - words.top) - Math.abs(b.top + b.height / 2 - words.top),
+      )[0];
+    const strip = document.querySelector('[data-testid="event-strip"]')?.getBoundingClientRect();
+    const under =
+      nearest &&
+      strip &&
+      document.elementFromPoint(
+        nearest.left + nearest.width / 2,
+        (Math.max(nearest.top, strip.top) + Math.min(nearest.bottom, strip.bottom)) / 2,
+      );
     return {
       overlaps,
-      onTop: top === label || label.contains(top),
       underIsThumb: under?.closest('[data-testid="event-thumb"]') !== null,
     };
   });
-  expect(overlaps).toBe(true);
-  expect(onTop).toBe(true);
+  expect(overlaps).toBe(false);
   expect(underIsThumb).toBe(true);
 });

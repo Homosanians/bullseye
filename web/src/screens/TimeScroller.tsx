@@ -102,7 +102,7 @@ import type { ClipRange, RangeMove } from './timeline/rangeSelect';
 import { useDayDetections } from './timeline/useDayDetections';
 import { useEventMarks, useMarkFilter, type EventMarks as MarkSet } from './timeline/useEventMarks';
 import { DetectionList } from './timeline/DetectionList';
-import { EventStrip, STRIP_THUMB_PX } from './timeline/EventStrip';
+import { EventStrip, STRIP_THUMB_PX, thumbAlongPx, useStripPictures } from './timeline/EventStrip';
 import pictureStyles from './timeline/eventPictures.module.css';
 import { usePreRoll } from './timeline/usePreRoll';
 import { useGridEventMarks } from './timeline/useGridEventMarks';
@@ -1814,6 +1814,13 @@ export function TimeScroller({
   const bandLayout = known === null ? [] : layoutBands(offline, footageSpans, known, view, height);
   const bandSide = stripOpen ? 'pictures' : 'scale';
   const labelYs = labels.map((label) => label.y);
+  // The strip's pictures, read here too so that a band's words never lie over one.
+  const stripPictures = useStripPictures(shownEvents, view, height, inset, horizontal, thumbPx);
+  const pictureSpans = useMemo(() => {
+    if (!stripOpen || horizontal) return [];
+    const half = thumbAlongPx(thumbPx, horizontal) / 2;
+    return stripPictures.map((one) => ({ from: one.along - half, to: one.along + half }));
+  }, [stripOpen, horizontal, thumbPx, stripPictures]);
   const bandChip =
     onScale && !horizontal && !rangeOn
       ? {
@@ -2444,6 +2451,7 @@ export function TimeScroller({
               side={bandSide}
               chip={bandChip}
               timeLabels={labelYs}
+              pictures={pictureSpans}
             />
             <div
               ref={scale}
@@ -2571,8 +2579,7 @@ export function TimeScroller({
           {/* After the scale, so the pictures come after it on Tab as they do on screen. */}
           {stripOpen && (
             <EventStrip
-              events={shownEvents}
-              view={view}
+              placed={stripPictures}
               height={height}
               inset={inset}
               horizontal={horizontal}

@@ -351,3 +351,52 @@ test('on the scale side the label moves to the nearest gap between time labels',
     `${String(300 - TIME_LABEL_HALF_PX - BAND_LABEL_PX + INSET)}px`,
   );
 });
+
+/** A band's words beside the pictures, with the pictures (their spans down the view) open. */
+function drawBeside(bands: OfflineBand[], pictures: { from: number; to: number }[]) {
+  return render(
+    <OfflineBands
+      bands={bands}
+      footage={[]}
+      view={VIEW}
+      height={HEIGHT}
+      inset={INSET}
+      horizontal={false}
+      side="pictures"
+      pictures={pictures}
+    />,
+  );
+}
+
+test('beside the pictures the words keep out of every picture, moving the least way inside the band', () => {
+  // 13:05 (200 px) down to 12:55 (400 px): centred, the words start at 292, on a picture from 250
+  // to 330. Past it (330) is nearer than before it (234), and both are inside the band.
+  drawBeside([band(at('12:55'), at('13:05'), 'Stopped')], [{ from: 250, to: 330 }]);
+  const words = screen.getByTestId('offline-band-label');
+  expect(words).toHaveAttribute('data-side', 'pictures');
+  expect(words.style.top).toBe(`${String(330 + INSET)}px`);
+});
+
+test('words that cannot clear the pictures inside the band go to the scale’s side, never over a picture', () => {
+  // The band's whole part on screen lies beside two pictures with a gap's room between them only.
+  drawBeside(
+    [band(at('12:55'), at('13:05'), 'Stopped')],
+    [
+      { from: 150, to: 300 },
+      { from: 304, to: 450 },
+    ],
+  );
+  expect(screen.getByTestId('offline-band-label')).toHaveAttribute('data-side', 'scale');
+});
+
+test('a thin row beside a picture has its words on the scale’s side, and away from one on the pictures’ side', () => {
+  // Twelve seconds before 13:05 (200 px): a 4 px row beside a picture from 170 to 230.
+  const { unmount } = drawBeside(
+    [band(at('13:05') - 12_000, at('13:05'), 'Stopped')],
+    [{ from: 170, to: 230 }],
+  );
+  expect(screen.getByTestId('offline-band-label')).toHaveAttribute('data-side', 'scale');
+  unmount();
+  drawBeside([band(at('13:05') - 12_000, at('13:05'), 'Stopped')], [{ from: 300, to: 360 }]);
+  expect(screen.getByTestId('offline-band-label')).toHaveAttribute('data-side', 'pictures');
+});
