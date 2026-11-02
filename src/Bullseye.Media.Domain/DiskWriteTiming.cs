@@ -1,7 +1,7 @@
 namespace Bullseye.Media.Domain;
 
 /// <summary>Running totals of <see cref="DiskWriteTiming"/> at one instant.</summary>
-/// <param name="Writes">The writes of recorded footage handed to the file system: segment headers and fragments.</param>
+/// <param name="Writes">The writes of recorded footage handed to the file system: segment headers (a store may flush a new segment at once) and fragments.</param>
 /// <param name="Seconds">How long those writes took, with the flushes to disk that close each segment.</param>
 public readonly record struct DiskWriteTotals(long Writes, double Seconds);
 
