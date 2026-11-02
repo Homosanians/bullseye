@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { fontsReady, settledBox } from './boxes';
 
@@ -133,7 +134,10 @@ test('choosing Fixed days takes the split away and brings the days, and Save kee
     form.getByRole('button', { name: 'Show fixed-day settings (kept, not in use)' }),
   ).toBeVisible();
 
-  await form.getByText('Fixed days', { exact: true }).click();
+  await form
+    .getByRole('radiogroup', { name: 'Keep footage' })
+    .getByText('Fixed days', { exact: true })
+    .click();
 
   await expect(form.getByRole('slider')).toHaveCount(0);
   await expect(form.getByRole('spinbutton', { name: 'Total days' })).toBeEnabled();
@@ -156,6 +160,53 @@ for (const width of [375, 1280]) {
     });
 
     expect(scrollWidth, 'main scrolls sideways').toBeLessThanOrEqual(clientWidth);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+  });
+}
+
+/** Every option of a segmented control on one line: the options share one top. */
+async function onOneLine(group: Locator) {
+  const tops = await group
+    .getByRole('radio')
+    .evaluateAll((radios) =>
+      radios.map((radio) =>
+        Math.round((radio.closest('label') ?? radio).getBoundingClientRect().top),
+      ),
+    );
+  expect(new Set(tops).size, 'the options wrap').toBe(1);
+}
+
+for (const width of [360, 1280]) {
+  test(`the event footage mode and quality fit one line each at ${width} px, on the page and in a camera's panel`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('./#/settings/storage/retention');
+    const form = page.getByRole('form', { name: 'Retention' });
+    const mode = form.getByRole('radiogroup', { name: 'Event footage mode' });
+    await mode.getByText('Share of space', { exact: true }).click();
+    await onOneLine(mode);
+    await onOneLine(form.getByRole('radiogroup', { name: 'Event quality' }));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+    await page.getByRole('button', { name: 'Discard' }).click();
+
+    await page.goto('./#/settings/cameras');
+    await page
+      .getByRole(width < 768 ? 'list' : 'table', { name: 'Cameras' })
+      .getByRole('button', { name: 'Gate' })
+      .click();
+    const panel = page
+      .getByRole('complementary', { name: 'Gate' })
+      .or(page.getByRole('dialog', { name: 'Gate' }));
+    await panel.getByRole('tab', { name: 'Settings' }).click();
+    const own = panel.getByRole('radiogroup', { name: 'Event footage mode' });
+    await own.getByText('Fixed days', { exact: true }).click();
+    await onOneLine(own);
+    await onOneLine(panel.getByRole('radiogroup', { name: 'Event quality' }));
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     );
