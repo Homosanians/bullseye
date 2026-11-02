@@ -353,6 +353,7 @@ public sealed class RetentionExecutor : IDisposable
             Strategy = current.RetentionStrategy,
             CameraSharing = current.CameraSharing,
             RecordingCameras = spaceStrategy ? RecordingCameras(current) : null,
+            ConfiguredCameras = spaceStrategy ? current.Cameras.Select(camera => camera.Id).ToHashSet(StringComparer.Ordinal) : null,
         };
         RetentionPlan check = RetentionPlanner.Plan(new RetentionSnapshot { Segments = [], Events = [], Locked = [], FilesystemCapacityBytes = null }, policy, now);
         List<RetentionAlert> invalid = [.. check.Alerts.Where(alert => alert.Kind == RetentionAlertKind.PolicyInvalid)];
