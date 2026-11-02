@@ -36,6 +36,27 @@ public class OnvifMessagesTests
     }
 
     [Fact]
+    public void A_scopes_reply_gives_the_onvif_profiles_the_camera_claims_by_letter_streaming_being_s()
+    {
+        const string Reply = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema">
+              <env:Body><tds:GetScopesResponse>
+                <tds:Scopes><tt:ScopeDef>Fixed</tt:ScopeDef><tt:ScopeItem>onvif://www.onvif.org/type/video_encoder</tt:ScopeItem></tds:Scopes>
+                <tds:Scopes><tt:ScopeDef>Fixed</tt:ScopeDef><tt:ScopeItem>onvif://www.onvif.org/Profile/Streaming</tt:ScopeItem></tds:Scopes>
+                <tds:Scopes><tt:ScopeDef>Fixed</tt:ScopeDef><tt:ScopeItem>onvif://www.onvif.org/Profile/T</tt:ScopeItem></tds:Scopes>
+                <tds:Scopes><tt:ScopeDef>Fixed</tt:ScopeDef><tt:ScopeItem>onvif://www.onvif.org/profile/m</tt:ScopeItem></tds:Scopes>
+                <tds:Scopes><tt:ScopeDef>Fixed</tt:ScopeDef><tt:ScopeItem>onvif://www.onvif.org/Profile/T</tt:ScopeItem></tds:Scopes>
+                <tds:Scopes><tt:ScopeDef>Configurable</tt:ScopeDef><tt:ScopeItem>onvif://www.onvif.org/name/Gate</tt:ScopeItem></tds:Scopes>
+              </tds:GetScopesResponse></env:Body>
+            </env:Envelope>
+            """;
+
+        Assert.Equal(["S", "T", "M"], OnvifMessages.ParseProfileScopes(Reply));
+        Assert.Empty(OnvifMessages.ParseProfileScopes("""<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope"><env:Body/></env:Envelope>"""));
+    }
+
+    [Fact]
     public void Discovery_replies_give_the_service_address_name_and_hardware()
     {
         const string Reply = """

@@ -59,6 +59,11 @@ public sealed partial class OnvifClient
         OnvifMessages.ParseDeviceInformation(
             await PostAsync(_deviceService, OnvifMessages.GetDeviceInformation, signed: true, cancellationToken).ConfigureAwait(false));
 
+    /// <summary>The ONVIF profiles the camera claims in its scopes (<c>GetScopes</c>), by letter: "S", "T", "M".</summary>
+    public async Task<IReadOnlyList<string>> GetClaimedProfilesAsync(CancellationToken cancellationToken) =>
+        OnvifMessages.ParseProfileScopes(
+            await PostAsync(_deviceService, OnvifMessages.GetScopes, signed: true, cancellationToken).ConfigureAwait(false));
+
     /// <summary>The address of the camera's media service, or the device service when the camera names none.</summary>
     public async Task<Uri> GetMediaServiceAsync(CancellationToken cancellationToken)
     {

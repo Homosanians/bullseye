@@ -35,6 +35,12 @@ public interface ICameraEventSession : IDisposable
     /// <summary>The manufacturer string of <c>GetDeviceInformation</c>, which picks the topic map's vendor entry; empty when the camera did not say.</summary>
     string Manufacturer { get; }
 
+    /// <summary>
+    /// The ONVIF profiles the camera claims in its scopes, by letter ("S", "T", "M"); null when it would not say. What a camera's
+    /// panel tells about where its events come from.
+    /// </summary>
+    IReadOnlyList<string>? Profiles => null;
+
     /// <summary>Opens a PullPoint subscription lasting <paramref name="termination"/> unless renewed. Null when the camera refuses PullPoint.</summary>
     Task<IEventPullPoint?> SubscribeAsync(TimeSpan termination, CancellationToken cancellation);
 
@@ -100,6 +106,16 @@ public sealed class OnvifCameraEvents(OnvifConnector connect, TimeProvider time,
                 // A camera that will not say who it is still has events; the generic entry of the topic map serves it.
             }
 
+            IReadOnlyList<string>? profiles = null;
+            try
+            {
+                profiles = await client.GetClaimedProfilesAsync(cancellation).ConfigureAwait(false);
+            }
+            catch (OnvifException error) when (error.Failure is OnvifFailure.Fault or OnvifFailure.HttpStatus or OnvifFailure.UnreadableReply && !error.IsLoginRefused)
+            {
+                // A camera that will not list its scopes still has events; its panel says the profiles were not read.
+            }
+
             Uri? service = await client.GetEventServiceAsync(cancellation).ConfigureAwait(false);
             if (service is null)
             {
@@ -107,7 +123,7 @@ public sealed class OnvifCameraEvents(OnvifConnector connect, TimeProvider time,
                 return null;
             }
 
-            return new Session(client, service, http, manufacturer);
+            return new Session(client, service, http, manufacturer, profiles);
         }
         catch
         {
@@ -116,9 +132,11 @@ public sealed class OnvifCameraEvents(OnvifConnector connect, TimeProvider time,
         }
     }
 
-    private sealed class Session(OnvifClient client, Uri service, HttpClient http, string manufacturer) : ICameraEventSession
+    private sealed class Session(OnvifClient client, Uri service, HttpClient http, string manufacturer, IReadOnlyList<string>? profiles) : ICameraEventSession
     {
         public string Manufacturer { get; } = manufacturer;
+
+        public IReadOnlyList<string>? Profiles { get; } = profiles;
 
         public async Task<IEventPullPoint?> SubscribeAsync(TimeSpan termination, CancellationToken cancellation)
         {

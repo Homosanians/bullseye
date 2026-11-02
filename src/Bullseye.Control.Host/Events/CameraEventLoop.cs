@@ -193,6 +193,7 @@ internal sealed class CameraEventLoop(
                     continue;
                 }
 
+                paths.Profiles(camera.Id, session.Profiles);
                 using (session)
                 {
                     if (await RunSessionAsync(session, stopping).ConfigureAwait(false))

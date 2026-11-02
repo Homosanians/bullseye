@@ -5,9 +5,11 @@ namespace Bullseye.Control.Host.Events;
 /// <c>pullpoint</c>, <c>basic</c> or <c>none</c>, and null until the box has looked at the camera; <paramref name="State"/> is
 /// <c>checking</c> (not looked at yet, or never answered), <c>receiving</c> (the subscription is alive), <c>subscribing</c>, <c>failing</c>
 /// (both only after it worked), <c>blocked</c> (the box cannot check it, path null) or <c>none</c>. <c>none</c> is only said once the camera confirmed it, never for a camera not looked at yet.
-/// <paramref name="Reason"/> is fixed words, such as "This camera sends no events".
+/// <paramref name="Reason"/> is fixed words, such as "This camera sends no events". <paramref name="Profiles"/> is the ONVIF profiles the camera
+/// claims in its scopes, by letter ("S", "T", "M"), as read when the box last opened its events; null until read, or when the camera would not
+/// say (a camera's panel tells where each group of its events comes from).
 /// </summary>
-public sealed record CameraEventPathModel(string? Path, string State, DateTimeOffset? LastEventAt, string? Reason);
+public sealed record CameraEventPathModel(string? Path, string State, DateTimeOffset? LastEventAt, string? Reason, IReadOnlyList<string>? Profiles = null);
 
 /// <summary>
 /// What each camera's event loop is doing: the path, whether it receives, when it last had an event, and for how long it has been
@@ -47,7 +49,7 @@ public sealed class CameraEventPaths(TimeProvider time)
     {
         lock (_gate)
         {
-            return _entries.TryGetValue(cameraId, out Entry? entry) ? new CameraEventPathModel(entry.Path, entry.State, entry.LastEventAt, entry.Reason) : null;
+            return _entries.TryGetValue(cameraId, out Entry? entry) ? new CameraEventPathModel(entry.Path, entry.State, entry.LastEventAt, entry.Reason, entry.Profiles) : null;
         }
     }
 
@@ -135,6 +137,15 @@ public sealed class CameraEventPaths(TimeProvider time)
             entry.State = entry.EverWorked ? "failing" : "checking";
             entry.Reason = reason;
             entry.FailingSince ??= time.GetUtcNow();
+        }
+    }
+
+    /// <summary>The ONVIF profiles the camera claims, as read when its events were opened; null when it would not say.</summary>
+    public void Profiles(string cameraId, IReadOnlyList<string>? profiles)
+    {
+        lock (_gate)
+        {
+            Of(cameraId).Profiles = profiles is null ? null : [.. profiles];
         }
     }
 
@@ -229,5 +240,7 @@ public sealed class CameraEventPaths(TimeProvider time)
         public string? WorkedBy { get; set; }
 
         public DateTimeOffset? FailingSince { get; set; }
+
+        public IReadOnlyList<string>? Profiles { get; set; }
     }
 }
