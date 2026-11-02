@@ -173,7 +173,9 @@ test('An_event_that_began_before_the_view_and_ended_in_it_keeps_a_mark_at_the_ed
   expect(mark.previousElementSibling).toHaveStyle({ top: '112px', height: '500px' });
   // The words keep the real start.
   await userEvent.click(mark);
-  expect(within(screen.getByRole('dialog')).getByText(/9:00:00 AM/)).toBeInTheDocument();
+  expect(
+    within(screen.getByRole('dialog')).getByText(/9:00:00 AM/, { selector: 'time' }),
+  ).toBeInTheDocument();
   // And it was asked for: from a lookback before the view, so that a long event is found.
   const from = Date.parse(new URL(asked[0] ?? '', 'http://box/').searchParams.get('from') ?? '');
   expect(from).toBeLessThanOrEqual(NOW - 2 * HOUR - 6 * HOUR);
@@ -275,7 +277,7 @@ test('An_open_event_says_happening_now', async () => {
   const popover = screen.getByRole('dialog', { name: 'Camera event' });
   expect(within(popover).getByText('Ongoing')).toBeInTheDocument();
   expect(within(popover).getByText('Tamper')).toBeInTheDocument();
-  expect(within(popover).getByText('Gate')).toBeInTheDocument();
+  expect(within(popover).getByText('Gate', { selector: 'dd' })).toBeInTheDocument();
 });
 
 test('A_person_from_the_camera_and_a_motion_from_the_camera_are_two_marks_with_two_glyphs', async () => {
@@ -314,10 +316,41 @@ test('Marks_in_a_small_range_fold_into_one_with_a_count_and_the_popover_lists_ea
   );
   await userEvent.click(fold as HTMLElement);
   const popover = screen.getByRole('dialog', { name: '5 camera events' });
-  expect(within(popover).getAllByText('Gate')).toHaveLength(5);
+  expect(within(popover).getAllByText('Gate', { selector: 'dd' })).toHaveLength(5);
   for (const kind of ['Motion', 'Tamper', 'Person', 'Cell motion']) {
     expect(within(popover).getByText(kind)).toBeInTheDocument();
   }
+});
+
+test('Each_event_in_the_popover_shows_its_picture_named_for_it_and_a_press_on_the_picture_plays_it', async () => {
+  const { onPlayAt } = scroller({ props: { zoom: 7 } });
+  const fold = (await marks()).find((one) => one.hasAttribute('data-count'));
+  const open = async () => {
+    await userEvent.click(fold as HTMLElement);
+    return screen.getByRole('dialog', { name: '5 camera events' });
+  };
+  const rows = within(await open()).getAllByRole('listitem');
+  expect(rows).toHaveLength(5);
+  for (const row of rows) {
+    // The strip's still for the event: its picture, a skeleton on its way, or the strip's own
+    // placeholder (the camera and the time), never an empty box.
+    const picture = within(row).getByRole('button', {
+      name: /^.+ on Gate at .+\. Play from here$/,
+    });
+    expect(picture.querySelector('[data-still]')).not.toBeNull();
+    // Beside it, the facts and the button, kept for clarity.
+    expect(within(row).getByRole('button', { name: 'Play from here' })).toBeInTheDocument();
+  }
+  const first = rows[0];
+  if (!first) throw new Error('no row');
+  // A press on the picture plays the event as "Play from here" does.
+  await userEvent.click(within(first).getByRole('button', { name: /\. Play from here$/ }));
+  expect(screen.queryByRole('dialog', { name: '5 camera events' })).toBeNull();
+  const fromPicture = onPlayAt.mock.lastCall;
+  const again = within(await open()).getAllByRole('listitem')[0];
+  if (!again) throw new Error('no row');
+  await userEvent.click(within(again).getByRole('button', { name: 'Play from here' }));
+  expect(onPlayAt.mock.lastCall).toEqual(fromPicture);
 });
 
 test('The_filter_menu_hides_a_source_and_shows_it_again', async () => {
