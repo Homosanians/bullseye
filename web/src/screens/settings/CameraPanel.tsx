@@ -1,7 +1,10 @@
-import { Info, SlidersHorizontal, Video } from 'lucide-react';
+import { Info, Shapes, SlidersHorizontal, Video } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
+import { usePermissions } from '../../api/permissions';
 import type { Device } from '../../api/types';
+import { useZoneDraft } from '../zones/zoneDraft';
+import { ZoneEditor } from '../zones/ZoneEditor';
 import { Button } from '../../components/Button';
 import { Collapsible } from '../../components/Collapsible';
 import { InfoTip } from '../../components/InfoTip';
@@ -66,7 +69,7 @@ export const CAMERA_PANEL_PATHS = [
   'notifications.break_time',
 ] as const;
 
-export type CameraPanelTab = 'overview' | 'settings' | 'streams';
+export type CameraPanelTab = 'overview' | 'settings' | 'streams' | 'zones';
 
 /** The camera's detection settings; the row about a PTZ camera away from home only for a PTZ camera. */
 function DetectionGroup({ deviceId, scope }: { deviceId: string; scope: SettingsScope }) {
@@ -155,13 +158,17 @@ export function CameraPanel({
   // The strategy is the box's: a camera follows it, and shows the rows that apply under it.
   const strategy = global.stored('retention.strategy')?.value === 'days' ? 'days' : 'space';
   const count = scope.changed().length;
+  // The zones, held here so their edits outlive a change of tab; only an editor gets the tab.
+  const editsZones = usePermissions().has('editDeviceSettings');
+  const zones = useZoneDraft(device.id);
+  const unsaved = count + (zones.changed ? 1 : 0);
   const report = useRef(onDirty);
   useEffect(() => {
     report.current = onDirty;
   });
   useEffect(() => {
-    report.current(count);
-  }, [count]);
+    report.current(unsaved);
+  }, [unsaved]);
   useEffect(
     () => () => {
       report.current(0);
@@ -189,13 +196,14 @@ export function CameraPanel({
     <SidePanel
       title={device.name}
       mode={modal ? 'modal' : 'docked'}
-      dirty={count > 0}
+      dirty={unsaved > 0}
       onClose={onClose}
       scope="camera"
       tabs={[
         { value: 'overview', label: 'Overview', icon: Info },
         { value: 'settings', label: 'Settings', icon: SlidersHorizontal },
         { value: 'streams', label: 'Streams', icon: Video },
+        ...(editsZones ? [{ value: 'zones' as const, label: 'Zones', icon: Shapes }] : []),
       ]}
       tab={tab}
       onTabChange={setTab}
@@ -216,6 +224,8 @@ export function CameraPanel({
           roles={['main', 'sub']}
           measured={device.streams}
         />
+      ) : tab === 'zones' && editsZones ? (
+        <ZoneEditor device={device} draft={zones} scope={scope} />
       ) : scope.settings === null ? (
         <ScopeLoading scope={scope} />
       ) : (
