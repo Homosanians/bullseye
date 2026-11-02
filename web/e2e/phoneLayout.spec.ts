@@ -673,6 +673,10 @@ for (const size of SIZES) {
       await expect(tiles.first()).toBeVisible();
       const strip = page.getByRole('list', { name: 'Recent alerts' });
       await expect(strip.getByRole('button').first()).toBeVisible();
+      // Each picture's time is written under it, so the picture has no time chip of its own.
+      await expect(strip.locator('[data-still="picture"]').first()).toBeVisible();
+      await expect(strip.locator('time').first()).toBeVisible();
+      await expect(strip.locator('[data-still-caption]')).toHaveCount(0);
       const label = page.getByRole('heading', { level: 2, name: /^Cameras \d+$/ });
       await expect(label).toHaveText(`Cameras ${String(await tiles.count())}`);
 

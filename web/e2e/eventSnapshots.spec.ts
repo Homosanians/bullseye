@@ -338,6 +338,49 @@ for (const width of [768, 1024]) {
   });
 }
 
+/** How many pictures on the page show no time chip: every picture has one. */
+async function picturesWithoutChip(page: Page) {
+  return page.evaluate(
+    () =>
+      [...document.querySelectorAll('[data-still="picture"]')].filter(
+        (picture) => picture.querySelector('[data-still-caption]') === null,
+      ).length,
+  );
+}
+
+for (const { width, height, what } of [
+  { width: 1280, height: 800, what: 'card of the grid' },
+  { width: 375, height: 812, what: 'row of the phone' },
+]) {
+  test(`at ${String(width)} px every ${what} with a picture shows its time, clear of the rest`, async ({
+    page,
+  }) => {
+    const region = await openSearch(page, width, height);
+    // Every picture that loaded so far, scrolled to the end of what is shown.
+    await expect.poll(() => picturesWithoutChip(page)).toBe(0);
+    const pictures = await region.locator('[data-still="picture"]').count();
+    expect(pictures).toBeGreaterThan(1);
+    const { chips, clashes } = await chipClashes(page);
+    expect(chips).toBe(pictures);
+    expect(clashes).toEqual([]);
+    // Every time is whole, never cut short to fit.
+    const cut = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('[data-still-caption] [class*="stillTimeWords"]')]
+        .filter((words) => words.scrollWidth > words.clientWidth)
+        .map((words) => words.textContent),
+    );
+    expect(cut).toEqual([]);
+    // A picture of its own moment shows its time, unmarked.
+    const plain = region.locator('[data-still-caption]:not([data-still-off])').first();
+    await expect(plain).toHaveAttribute('title', /^Picture from \d{1,2}:\d{2}:\d{2}[^,]*$/);
+    // One of another moment: the same chip, with its mark and how far it is in words.
+    const off = region.locator('[data-still-caption][data-still-off]').first();
+    await expect(off).toHaveAttribute('title', / \d+ sec (before|after) the event$/);
+    await expect(off.locator('svg')).toBeVisible();
+    await expectNoSidewaysScroll(page, `search results at ${String(width)} px`);
+  });
+}
+
 test('at 360 px the time chip of a row stays on its picture', async ({ page }) => {
   await openSearch(page, 360, 780);
   const { chips, clashes } = await chipClashes(page);

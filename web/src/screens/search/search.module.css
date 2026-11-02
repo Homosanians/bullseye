@@ -675,6 +675,41 @@ button.cardBody:focus-visible .cardPicture:has([data-still='picture']) {
   background: var(--color-surface-control);
 }
 
+/*
+ * The last frame, held over the video while the player changes source (a drag of the handle, a
+ * seek outside the buffer, a quality): the video's own background never shows (owner,
+ * 2026-11-03). Let go of, it fades out over the new picture, as the Playback tile's does
+ * (`.stageHoldFade`); laid out even when hidden, so the copy is sized to the box it is shown in.
+ */
+.playerHold {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-inverse);
+  object-fit: contain;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity var(--motion-switch-fade) linear,
+    visibility 0s linear var(--motion-switch-fade);
+}
+
+.playerHold[data-held] {
+  visibility: visible;
+  opacity: 1;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .playerHold {
+    transition: none;
+  }
+}
+
 .playerTime {
   margin: 0;
   color: var(--color-text-secondary);

@@ -22,7 +22,10 @@ export const STILL_URLS_KEPT = 200;
 export const STILLS_AHEAD = 100;
 /** No answer in this long is a failure: above the box's encoder limit and its queue. */
 export const STILL_TIMEOUT_MS = 8_000;
-/** A picture whose keyframe is further than this from the moment asked says when it is from. */
+/**
+ * A picture whose keyframe is further than this from the moment asked is of another moment: its
+ * time chip carries a mark and says how far.
+ */
 export const STILL_CAPTION_AFTER_MS = 1_000;
 /** The header that says which keyframe a still is of (Unix milliseconds). */
 export const STILL_AT_HEADER = 'X-Bullseye-Still-At';
@@ -429,16 +432,34 @@ export class StillLoader {
   }
 }
 
-/** The caption of a picture from another moment than the one asked: "Picture from 3:05:10 PM", or null. */
-export function captionOf(
+/** When a picture shown is from, as its time chip says it. */
+export interface StillTime {
+  /** The picture's moment: its keyframe, or the moment asked when the box did not say. */
+  atMs: number;
+  /** How far the keyframe is from the moment asked, signed; null within `STILL_CAPTION_AFTER_MS`. */
+  offMs: number | null;
+  /** "Picture from 3:05:10 PM", and ", 2 sec after the event" when it is of another moment. */
+  sentence: string;
+}
+
+/** The time chip of a picture, or null when there is no picture. */
+export function stillTimeOf(
   result: StillResult | null,
   askedMs: number,
   words: (ms: number) => string,
-): string | null {
-  if (result?.kind !== 'picture' || result.keyframeAt === null) return null;
-  return Math.abs(result.keyframeAt - askedMs) > STILL_CAPTION_AFTER_MS
-    ? `Picture from ${words(result.keyframeAt)}`
-    : null;
+): StillTime | null {
+  if (result?.kind !== 'picture') return null;
+  const atMs = result.keyframeAt ?? askedMs;
+  const off = atMs - askedMs;
+  const offMs = Math.abs(off) > STILL_CAPTION_AFTER_MS ? off : null;
+  const from = `Picture from ${words(atMs)}`;
+  if (offMs === null) return { atMs, offMs, sentence: from };
+  const seconds = Math.round(Math.abs(offMs) / 1000);
+  return {
+    atMs,
+    offMs,
+    sentence: `${from}, ${String(seconds)} sec ${offMs > 0 ? 'after' : 'before'} the event`,
+  };
 }
 
 let shared: StillLoader | null = null;

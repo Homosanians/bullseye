@@ -67,7 +67,44 @@ test('the picture names the camera and the time and keeps the slot size', async 
   const picture = await screen.findByRole('img', { name: 'Gate at 3:05:12 PM' });
   expect(picture).toHaveAttribute('src', 'blob:still');
   expect(container.querySelector('[data-still]')).toHaveStyle({ aspectRatio: '16 / 9' });
-  // The keyframe is the moment asked: no caption.
+  // The keyframe is the moment asked: its time in the chip, with no mark of another moment.
+  const chip = container.querySelector('[data-still-caption]');
+  expect(chip).not.toBeNull();
+  expect(chip).toHaveAttribute('title', 'Picture from 5000');
+  expect(chip).not.toHaveAttribute('data-still-off');
+  expect(chip?.querySelector('svg')).toBeNull();
+  expect(chip?.querySelector('[aria-hidden="true"]')).toHaveTextContent(/^5000$/);
+  expect(screen.getByText('Picture from 5000')).toHaveClass('sr-only');
+});
+
+test('a picture that does not say its keyframe shows the time it was asked at', async () => {
+  const { container } = withLoader(
+    () => answer(200),
+    <StillImage
+      cameraName="Gate"
+      time="3:05:12 PM"
+      still={{ url: '/s', atMs: 7000 }}
+      words={(ms) => `t${String(ms)}`}
+    />,
+  );
+  await screen.findByRole('img', { name: 'Gate at 3:05:12 PM' });
+  const chip = container.querySelector('[data-still-caption]');
+  expect(chip).toHaveAttribute('title', 'Picture from t7000');
+  expect(chip).not.toHaveAttribute('data-still-off');
+});
+
+test('a screen that writes the time under the picture leaves the chip out, and only when it says so', async () => {
+  const { container } = withLoader(
+    () => answer(200, { [STILL_AT_HEADER]: '3000' }),
+    <StillImage
+      cameraName="Gate"
+      time="3:05:12 PM"
+      still={{ url: '/s', atMs: 5000 }}
+      timeChip={false}
+    />,
+  );
+  await screen.findByRole('img', { name: 'Gate at 3:05:12 PM' });
+  expect(container.querySelector('[data-still-caption]')).toBeNull();
   expect(screen.queryByText(/Picture from/)).toBeNull();
 });
 
@@ -141,12 +178,17 @@ test('a picture from another second than the one asked says when it is from', as
       words={(ms) => `t${String(ms)}`}
     />,
   );
-  const words = await screen.findByText('Picture from t3000');
+  const sentence = 'Picture from t3000, 2 sec before the event';
+  const words = await screen.findByText(sentence);
   expect(words).toHaveClass('sr-only');
-  // On the picture, the time alone, in a chip at the bottom right that names it in full.
+  // On the picture, the time in the same chip, with a mark (never colour alone) and the whole
+  // sentence as its name.
   const chip = words.closest('[data-still-caption]');
-  expect(chip).toHaveAttribute('title', 'Picture from t3000');
-  expect(chip?.querySelector('[aria-hidden="true"]')).toHaveTextContent(/^t3000$/);
+  expect(chip).toHaveAttribute('title', sentence);
+  expect(chip).toHaveAttribute('data-still-off', '');
+  const shown = chip?.querySelector(':scope > [aria-hidden="true"]');
+  expect(shown).toHaveTextContent(/^t3000$/);
+  expect(shown?.querySelector('svg')).not.toBeNull();
 });
 
 test('a slot with no still to ask shows the camera and the time, not a skeleton', () => {
