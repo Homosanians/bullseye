@@ -163,6 +163,23 @@
   color: var(--color-text-danger);
 }
 
+/* The go-home lines of a PTZ camera (its progress, why it has no home, why it did not go): lines of the editor's column, none while empty. */
+.zoneHome,
+.zoneHome > div {
+  display: contents;
+}
+
+.zoneHome p {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-secondary);
+}
+
+.zoneHome p:empty {
+  display: none;
+}
+
 .zoneChooser {
   display: flex;
   flex-wrap: wrap;

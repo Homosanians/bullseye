@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode, type SubmitEvent } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { cx } from '../../components/cx';
@@ -176,6 +176,25 @@ export interface SaveBarProps {
    * bar); each one's failure, conflict or refusal is said in the bar under its name.
    */
   alsoSaves?: readonly { scope: SettingsScope; name: string }[];
+  /**
+   * Edits of the same screen that are not settings (a camera's zone list), saved and discarded
+   * with the layers: each is one unsaved change of the count. Save sends them first; one that is
+   * refused keeps the layers' edits unsent, says itself at its own fields, and its first refused
+   * control takes the focus (one Save bar per screen).
+   */
+  edits?: readonly StagedEdit[];
+}
+
+/** An edit the bar saves with its layers that is not a setting: see `SaveBarProps.edits`. */
+export interface StagedEdit {
+  /** True while it differs from what is kept. */
+  changed: boolean;
+  /** True while its save runs. */
+  pending: boolean;
+  /** Sends it; true when it was kept. A refusal is shown at its own fields. */
+  save: () => Promise<boolean>;
+  /** Goes back to what is kept, and drops its refusals. */
+  discard: () => void;
 }
 
 const changesText = (count: number) => `${count} unsaved ${count === 1 ? 'change' : 'changes'}`;
@@ -194,6 +213,7 @@ export function SaveBar({
   variant = 'page',
   status,
   alsoSaves = [],
+  edits = [],
 }: SaveBarProps) {
   const bar = useRef<HTMLDivElement>(null);
   const alert = useRef<HTMLDivElement>(null);
@@ -201,9 +221,17 @@ export function SaveBar({
   // about, or to the heading, not to the page's body.
   const refocus = useRef<string | null>(null);
   const layers = [scope, ...alsoSaves.map((layer) => layer.scope)];
-  const count = layers.reduce((sum, layer) => sum + layer.changed().length, 0);
+  // The layers are saved after the staged edits are kept: by then they are this render's no more.
+  const latestLayers = useRef(layers);
+  useEffect(() => {
+    latestLayers.current = layers;
+  });
+  // Counts the refusals of staged edits: each moves the focus to the first refused control.
+  const [editRefusals, setEditRefusals] = useState(0);
+  const edited = edits.filter((edit) => edit.changed);
+  const count = layers.reduce((sum, layer) => sum + layer.changed().length, 0) + edited.length;
   const dirty = count > 0;
-  const pending = layers.some((layer) => layer.pending);
+  const pending = layers.some((layer) => layer.pending) || edits.some((edit) => edit.pending);
   const complete = layers.every((layer) => layer.complete());
   // A layer that could not be read is said where its rows are (its cells), not here: the bar
   // speaks of what Save did.
@@ -262,6 +290,14 @@ export function SaveBar({
     else alert.current?.querySelector<HTMLElement>('a')?.focus();
   }, [scope.errors]);
 
+  // A staged edit was refused: its first refused control takes the focus, once it is in the page.
+  useEffect(() => {
+    if (editRefusals === 0) return;
+    const layer = root();
+    const refused = layer ? inLayer(layer, '[aria-invalid="true"]')[0] : undefined;
+    if (refused) focusControl(refused);
+  }, [editRefusals]);
+
   // A row asked for by a link takes the focus once it is in the page.
   useEffect(() => {
     if (!scope.focusRequest) return;
@@ -318,6 +354,7 @@ export function SaveBar({
               if (pending) return;
               refocus.current = firstChanged();
               for (const layer of layers) layer.discard();
+              for (const edit of edits) edit.discard();
             }}
           >
             Discard
@@ -326,10 +363,28 @@ export function SaveBar({
             variant="primary"
             disabled={!pending && !complete}
             aria-disabled={pending || undefined}
+            data-save-bar=""
             onClick={() => {
               if (pending) return;
               refocus.current = firstChanged();
-              for (const layer of layers) if (layer.changed().length > 0) layer.save();
+              const saveLayers = () => {
+                for (const layer of latestLayers.current) {
+                  if (layer.changed().length > 0) layer.save();
+                }
+              };
+              if (edited.length === 0) {
+                saveLayers();
+                return;
+              }
+              // The staged edits first: a refused one keeps the layers' edits staged with it.
+              void Promise.all(edited.map((edit) => edit.save())).then((kept) => {
+                if (kept.every(Boolean)) {
+                  saveLayers();
+                } else {
+                  refocus.current = null;
+                  setEditRefusals((was) => was + 1);
+                }
+              });
             }}
           >
             Save
@@ -371,6 +426,11 @@ export interface SectionFormProps {
   children: ReactNode;
   /** False where the page says it once for several forms (the search results). */
   warnUnreadable?: boolean;
+  /**
+   * Enter presses the layer's save bar's Save, which also saves the bar's staged edits (a camera
+   * panel's zones), instead of saving the layer alone.
+   */
+  savesWithBar?: boolean;
 }
 
 /** Says that the layer's stored settings could not all be read; nothing when they could. */
@@ -388,10 +448,19 @@ export function UnreadableWarning({ scope }: { scope: SettingsScope }) {
  * One section's rows, as a named form. Enter in a field saves the layer, as the bar's Save does.
  * The layer's notice and Save are in its `SaveBar`.
  */
-export function SectionForm({ scope, name, children, warnUnreadable = true }: SectionFormProps) {
+export function SectionForm({
+  scope,
+  name,
+  children,
+  warnUnreadable = true,
+  savesWithBar = false,
+}: SectionFormProps) {
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    scope.save();
+    const layer = event.currentTarget.closest('[data-scope]');
+    const bar = savesWithBar ? layer?.querySelector<HTMLElement>('[data-save-bar]') : null;
+    if (bar) bar.click();
+    else scope.save();
   }
 
   return (

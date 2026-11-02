@@ -32,7 +32,7 @@ test('the zone editor fits a desktop panel and every handle is at least forty fo
   await expectNoSidewaysScroll(page, '#/devices/gate zones');
 });
 
-test('a corner can be dragged with the mouse, and cancel puts it back', async ({ page }) => {
+test('a corner can be dragged with the mouse, and discard puts it back', async ({ page }) => {
   const { panel, picture } = await openGateZones(page, 'complementary');
   const corner = picture.getByRole('button', { name: 'Corner 1 of Gate' });
   const before = await corner.boundingBox();
@@ -44,8 +44,10 @@ test('a corner can be dragged with the mouse, and cancel puts it back', async ({
   await page.mouse.move(x + 30, y + 20, { steps: 5 });
   await page.mouse.up();
   await expect.poll(async () => (await corner.boundingBox())?.x).toBeGreaterThan(before.x + 10);
+  // The zones have no save of their own: the panel's one save bar holds the change.
   const zones = panel.getByRole('region', { name: 'Zones' });
-  await expect(zones.getByRole('button', { name: 'Save' })).toBeEnabled();
-  await zones.getByRole('button', { name: 'Cancel' }).click();
+  await expect(zones.getByRole('button', { name: 'Save' })).toHaveCount(0);
+  await expect(panel.getByText('1 unsaved change')).toBeVisible();
+  await panel.getByRole('button', { name: 'Discard' }).click();
   await expect.poll(async () => (await corner.boundingBox())?.x).toBeCloseTo(before.x, 0);
 });
