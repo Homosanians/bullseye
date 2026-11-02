@@ -367,15 +367,6 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     check: days,
   },
   {
-    path: 'retention.event_days',
-    levels: BOTH,
-    fallback: SETTING_DEFAULTS['retention.event_days'] ?? null,
-    optional: true,
-    unit: 'days',
-    description: 'How long event footage is kept; unset means the total days.',
-    check: days,
-  },
-  {
     path: 'storage.space_limit_percent',
     levels: GLOBAL,
     fallback: SETTING_DEFAULTS['storage.space_limit_percent'] ?? null,
@@ -544,24 +535,60 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
         : `Must be between 1 and ${MAX_CAP_DAYS} days.`,
   },
   {
-    path: 'retention.alert_hq_days',
+    path: 'retention.event_mode',
     levels: BOTH,
-    fallback: SETTING_DEFAULTS['retention.alert_hq_days'] ?? null,
+    fallback: SETTING_DEFAULTS['retention.event_mode'] ?? null,
+    unit: 'mode',
+    description:
+      'How event footage is kept, under either strategy: off (it ages like any other footage), days (each stream for its own number of days) or share (at most a share of the space for recordings).',
+    check: oneOf(['off', 'days', 'share']),
+  },
+  ...(['retention.event_hq_days', 'retention.event_lq_days'] as const).map((path) => ({
+    path,
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS[path] ?? null,
     unit: 'days',
     description:
-      "Keeps alert footage in high quality for this many days, paid for from the camera's high-quality space: under fixed days it outlasts the high-quality days, under automatic retention it goes for space after the camera's other high-quality footage; 0 to 3650, 0 is off.",
-    check: (value) =>
-      isInteger(value) && value >= 0 && value <= MAX_CAP_DAYS
+      'Event footage in days mode: how long the stream keeps its event footage, 1 to 3650.',
+    check: (value: SettingData) =>
+      isInteger(value) && value >= 1 && value <= MAX_CAP_DAYS
         ? null
-        : `Must be between 0 and ${MAX_CAP_DAYS} days.`,
-  },
+        : `Must be between 1 and ${MAX_CAP_DAYS} days.`,
+  })),
   {
-    path: 'retention.event_share',
+    path: 'retention.event_space_percent',
     levels: BOTH,
-    fallback: SETTING_DEFAULTS['retention.event_share'] ?? null,
+    fallback: SETTING_DEFAULTS['retention.event_space_percent'] ?? null,
     unit: 'percent',
     description:
-      "Automatic retention: the most of a stream's space event footage may hold, 10 to 90; the oldest event footage beyond it goes like regular footage.",
+      'Event footage in share mode: the most of the space for recordings event footage may take, 1 to 90.',
+    check: (value) =>
+      isInteger(value) && value >= 1 && value <= 90 ? null : 'Must be between 1 and 90 percent.',
+  },
+  {
+    path: 'retention.event_quality',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['retention.event_quality'] ?? null,
+    unit: 'quality',
+    description: 'Which event footage the mode keeps: split (both streams), hq or lq.',
+    check: oneOf(['split', 'hq', 'lq']),
+  },
+  {
+    path: 'retention.event_quality_own',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['retention.event_quality_own'] ?? null,
+    unit: 'on/off',
+    description:
+      'Event footage in share mode, both streams: on splits the share by the event high quality share.',
+    check: onOff,
+  },
+  {
+    path: 'retention.event_hq_share',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['retention.event_hq_share'] ?? null,
+    unit: 'percent',
+    description:
+      'Event footage in share mode with its own split: the part of the share for the main stream, 10 to 90.',
     check: (value) =>
       isInteger(value) && value >= 10 && value <= 90 ? null : 'Must be between 10 and 90 percent.',
   },

@@ -497,23 +497,23 @@ test('a null is a value of an optional setting and a refusal for any other', asy
   const refused = await problemOf(
     client.updateSettings({ values: { 'retention.total_days': null } }),
   );
-  const unset = await client.updateSettings({ values: { 'retention.event_days': null } });
+  const unset = await client.updateSettings({ values: { 'retention.max_days': null } });
 
   expect(refused.type).toBe(PROBLEM_VALIDATION);
   expect(refused.errors?.map((error) => error.path)).toEqual(['retention.total_days']);
-  expect(entry(unset, 'retention.event_days')).toMatchObject({ value: null, source: 'global' });
+  expect(entry(unset, 'retention.max_days')).toMatchObject({ value: null, source: 'global' });
 });
 
 test('an optional setting has three states which stay apart', async () => {
   const { client } = box();
-  const state = async () => entry(await client.getSettings(), 'retention.event_days');
+  const state = async () => entry(await client.getSettings(), 'retention.max_days');
 
   expect(await state()).toMatchObject({ value: null, source: 'default' });
-  await client.updateSettings({ values: { 'retention.event_days': 7 } });
+  await client.updateSettings({ values: { 'retention.max_days': 7 } });
   expect(await state()).toMatchObject({ value: 7, source: 'global' });
-  await client.updateSettings({ values: { 'retention.event_days': null } });
+  await client.updateSettings({ values: { 'retention.max_days': null } });
   expect(await state()).toMatchObject({ value: null, source: 'global' });
-  await client.updateSettings({ inherit: ['retention.event_days'] });
+  await client.updateSettings({ inherit: ['retention.max_days'] });
   expect(await state()).toMatchObject({ value: null, source: 'default' });
 });
 
@@ -620,8 +620,8 @@ test('each scope lists only what may be set there, and a camera inherits until i
   const camera = await client.getCameraSettings('gate');
   const paths = (settings: Settings) => settings.values.map((value) => value.path);
 
-  // The catalog's 71 box-wide settings (with the detection group, less the decoder the mock does not list), then a row per camera event type the server's cameras have sent (`events.record.<source>.<kind>`).
-  expect(paths(global).filter((path) => !path.startsWith('events.record.'))).toHaveLength(71);
+  // The catalog's 75 box-wide settings (with the detection group, less the decoder the mock does not list), then a row per camera event type the server's cameras have sent (`events.record.<source>.<kind>`).
+  expect(paths(global).filter((path) => !path.startsWith('events.record.'))).toHaveLength(75);
   // The move mode depends on the camera, so it is a camera's setting only.
   expect(paths(global)).not.toContain('ptz.move_mode');
   expect(paths(camera)).toContain('ptz.move_mode');
@@ -711,16 +711,16 @@ test('a camera refuses a global-only setting, and an unknown camera is not found
 
 test('unset for a camera and inherit for a camera are different states', async () => {
   const { client } = box();
-  await client.updateSettings({ values: { 'retention.event_days': 60 } });
+  await client.updateSettings({ values: { 'retention.max_days': 60 } });
 
   const unset = await client.updateCameraSettings('gate', {
-    values: { 'retention.event_days': null },
+    values: { 'retention.max_days': null },
   });
-  expect(entry(unset, 'retention.event_days')).toMatchObject({ value: null, source: 'camera' });
+  expect(entry(unset, 'retention.max_days')).toMatchObject({ value: null, source: 'camera' });
   const inherited = await client.updateCameraSettings('gate', {
-    inherit: ['retention.event_days'],
+    inherit: ['retention.max_days'],
   });
-  expect(entry(inherited, 'retention.event_days')).toMatchObject({ value: 60, source: 'global' });
+  expect(entry(inherited, 'retention.max_days')).toMatchObject({ value: 60, source: 'global' });
 });
 
 test('a global change that breaks a camera override names the camera; a camera problem has none', async () => {

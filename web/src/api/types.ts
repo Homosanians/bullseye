@@ -1160,7 +1160,7 @@ export type SettingData = SettingScalar | SettingItem[];
  * - a value: `source` is the layer it is set in (`camera`, `global`) or `default` (built in);
  *   in a camera's answer, `global` or `default` means the camera inherits it;
  * - unset here: `value` is null and `source` is `global`. Only an optional setting such as
- *   `retention.event_days` has it, and it is a real choice ("no value"), not a missing one;
+ *   `retention.max_days` has it, and it is a real choice ("no value"), not a missing one;
  * - inheriting: the layer holds nothing for the setting, so `source` is `default` and `value`
  *   is what is inherited, which is null for an optional setting that nothing sets.
  */
@@ -1266,7 +1266,7 @@ export const ALERT_KINDS = [
   'analysis-feed-unavailable',
   'retention-short-history',
   'camera-clock-rate-corrected',
-  'retention-alert-minimum-not-met',
+  'retention-event-target-not-met',
   'mail-failing',
   'ai-model-refused',
 ] as const;
@@ -1335,8 +1335,8 @@ export interface StreamEstimate {
   estimatedDays: number | null;
   oldest: string | null;
   settled: boolean;
-  /** Main stream only: the part of `bytesPerDay` that is alert footage; absent or null when not measured. */
-  alertBytesPerDay?: number | null;
+  /** The part of `bytesPerDay` that is event footage, whatever the event mode; absent or null when not measured. */
+  eventBytesPerDay?: number | null;
 }
 
 export interface Health {

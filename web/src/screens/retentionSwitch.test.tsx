@@ -49,7 +49,11 @@ test('choosing Fixed days asks first when it would delete older footage, and say
   renderSettings(box);
   const form = await retention();
 
-  await user.click(within(form).getByText('Fixed days', { exact: true }));
+  await user.click(
+    within(within(form).getByRole('radiogroup', { name: 'Keep footage' })).getByText('Fixed days', {
+      exact: true,
+    }),
+  );
 
   const dialog = await screen.findByRole('dialog', { name: 'Delete older footage?' });
   expect(dialog).toHaveTextContent(
@@ -60,14 +64,22 @@ test('choosing Fixed days asks first when it would delete older footage, and say
   expect(within(form).getByRole('radio', { name: 'Automatic (by space)' })).toBeChecked();
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
 
-  await user.click(within(form).getByText('Fixed days', { exact: true }));
+  await user.click(
+    within(within(form).getByRole('radiogroup', { name: 'Keep footage' })).getByText('Fixed days', {
+      exact: true,
+    }),
+  );
   await user.click(
     within(await screen.findByRole('dialog', { name: 'Delete older footage?' })).getByRole(
       'button',
       { name: 'Use fixed days' },
     ),
   );
-  expect(within(form).getByRole('radio', { name: 'Fixed days' })).toBeChecked();
+  expect(
+    within(within(form).getByRole('radiogroup', { name: 'Keep footage' })).getByRole('radio', {
+      name: 'Fixed days',
+    }),
+  ).toBeChecked();
   expect(screen.getByRole('button', { name: 'Save' })).toBeVisible();
 });
 
@@ -76,10 +88,18 @@ test('choosing Fixed days asks nothing when no footage is older than the days', 
   renderSettings(createMockControlPlane());
   const form = await retention();
 
-  await user.click(within(form).getByText('Fixed days', { exact: true }));
+  await user.click(
+    within(within(form).getByRole('radiogroup', { name: 'Keep footage' })).getByText('Fixed days', {
+      exact: true,
+    }),
+  );
 
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(within(form).getByRole('radio', { name: 'Fixed days' })).toBeChecked();
+  expect(
+    within(within(form).getByRole('radiogroup', { name: 'Keep footage' })).getByRole('radio', {
+      name: 'Fixed days',
+    }),
+  ).toBeChecked();
 });
 
 test('a camera that has its own share keeps it in the estimate the slider gives', async () => {

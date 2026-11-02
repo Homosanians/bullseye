@@ -105,14 +105,23 @@ function protectedDays(choice: EventChoice, role: Role, figures: Figures, cap: n
 }
 
 /** Automatic retention: each class has its budget; protected event footage takes its bytes from the class's own regular footage. */
-function spaceCost(choice: EventChoice, role: Role, figures: Figures, cap: number, maxDays: number | null): StreamCost {
+function spaceCost(
+  choice: EventChoice,
+  role: Role,
+  figures: Figures,
+  cap: number,
+  maxDays: number | null,
+): StreamCost {
   const limit = (days: number) => (maxDays === null ? days : Math.min(days, maxDays));
   const off = figures.budget / figures.rate;
   if (!covers(choice, role) || figures.events <= 0) {
     return { regular: limit(off), regularOff: limit(off), events: limit(off) };
   }
   // Event footage within its protection, but no further than the budget holds of it alone.
-  const reach = Math.min(protectedDays(choice, role, figures, cap), figures.budget / figures.events);
+  const reach = Math.min(
+    protectedDays(choice, role, figures, cap),
+    figures.budget / figures.events,
+  );
   if (reach <= off) return { regular: limit(off), regularOff: limit(off), events: limit(off) };
   const regular =
     figures.rate > figures.events
@@ -201,7 +210,9 @@ export function eventCost(
     };
   }
   const classes = [
-    ...(main ? [{ role: 'main' as const, figures: main, days: context.mainDays, cap: caps.main }] : []),
+    ...(main
+      ? [{ role: 'main' as const, figures: main, days: context.mainDays, cap: caps.main }]
+      : []),
     ...(sub ? [{ role: 'sub' as const, figures: sub, days: context.subDays, cap: caps.sub }] : []),
   ];
   const costs = daysCost(choice, classes, context.limitBytes);
@@ -216,12 +227,9 @@ const oneDecimal = (days: number) => days.toFixed(1);
  * low quality 30.0 days".
  */
 export function eventCostText(cost: EventCost): string {
-  const named = (
-    [
-      ['high quality', cost.main],
-      ['low quality', cost.sub],
-    ] as const
-  ).filter((entry): entry is readonly [string, StreamCost] => entry[1] !== null);
+  const named: [string, StreamCost][] = [];
+  if (cost.main) named.push(['high quality', cost.main]);
+  if (cost.sub) named.push(['low quality', cost.sub]);
   if (cost.mode === 'off') {
     return `Event footage ages with the rest: ${named.map(([name, stream]) => `${name} ${oneDecimal(stream.regularOff)} days`).join(', ')}`;
   }
@@ -231,6 +239,8 @@ export function eventCostText(cost: EventCost): string {
       return `${name} ${oneDecimal(stream.regular)} days${changed ? ` (${oneDecimal(stream.regularOff)} with the mode off)` : ''}`;
     })
     .join(', ');
-  const events = named.map(([name, stream]) => `${name} ${oneDecimal(stream.events)} days`).join(', ');
+  const events = named
+    .map(([name, stream]) => `${name} ${oneDecimal(stream.events)} days`)
+    .join(', ');
   return `Regular footage: ${regular} · Event footage: ${events}`;
 }
