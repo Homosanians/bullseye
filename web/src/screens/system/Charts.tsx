@@ -114,8 +114,9 @@ const DISK: ChartSpec = {
     { key: 'disk.write', label: 'Write', color: 1, scale: 1e6 },
     { key: 'disk.read', label: 'Read', color: 2, scale: 1e6 },
   ],
-  line: { key: 'disk.ops', label: 'IOPS', color: 5 },
+  line: { key: 'disk.write_ms', label: 'Time a write', color: 5 },
   leftUnit: 'MB/s',
+  rightUnit: 'ms',
 };
 const NETWORK: ChartSpec = {
   title: 'Network',
@@ -194,6 +195,7 @@ function figuresOf(
           value: write === null ? null : write / 1e6,
           format: unit('MB/s'),
         },
+        { key: 'write', label: 'a write', value: now('disk.write_ms'), format: unit('ms') },
         { key: 'iops', label: 'IOPS', value: now('disk.ops'), format: figure },
         { key: 'busy', label: 'busy', value: now('disk.busy'), format: pct },
       ];

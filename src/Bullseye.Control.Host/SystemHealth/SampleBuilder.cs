@@ -39,6 +39,9 @@ internal sealed class SampleBuilder
     private NetworkCounters? _network;
     private long? _mediaStarted;
 
+    // The media core's running totals of disk writes and their seconds, of the media core run in _mediaStarted.
+    private (long Writes, double Seconds)? _diskWrites;
+
     // Per camera, the AI host's running total of frames shed, of the AI host run in _aiStarted.
     private Dictionary<string, long> _shedTotals = new(StringComparer.Ordinal);
     private string? _aiStarted;
@@ -98,6 +101,8 @@ internal sealed class SampleBuilder
             _streams.Clear();
             _mediaStarted = null;
             values[SeriesKey.Dropped] = null;
+            _diskWrites = null;
+            values[SeriesKey.DiskWriteTime] = null;
             return [];
         }
 
@@ -106,6 +111,7 @@ internal sealed class SampleBuilder
             // Started again: its totals began from zero, even where they have already passed the old ones.
             _streams.Clear();
             _mediaStarted = media.StartedUnixMs;
+            _diskWrites = null;
         }
 
         var seen = new Dictionary<(string Camera, Wire.StreamRole Role), StreamCounters>();
@@ -146,7 +152,27 @@ internal sealed class SampleBuilder
         }
 
         values[SeriesKey.Dropped] = anyDropped || cameras.Count == 0 ? dropped : null;
+        values[SeriesKey.DiskWriteTime] = WriteMilliseconds(media);
         return [.. cameras.Keys];
+    }
+
+    /// <summary>
+    /// The milliseconds a write to the recordings disk took over the interval, on average, its share of the segment flushes included.
+    /// Null with no write in it (nothing recorded, or a media core older than the totals) or totals that went down.
+    /// </summary>
+    private double? WriteMilliseconds(Wire.StatusReply media)
+    {
+        (long Writes, double Seconds) now = (media.DiskWrites, media.DiskWriteSeconds);
+        (long Writes, double Seconds)? before = _diskWrites;
+        _diskWrites = now;
+        if (before is not { } b)
+        {
+            return null;
+        }
+
+        long writes = now.Writes - b.Writes;
+        double seconds = now.Seconds - b.Seconds;
+        return writes > 0 && seconds >= 0 && double.IsFinite(seconds) ? seconds / writes * 1000 : null;
     }
 
     private void AddDetection(Dictionary<string, double?> values, AiStatusReply? ai, string[] recorded, TimeSpan elapsed)

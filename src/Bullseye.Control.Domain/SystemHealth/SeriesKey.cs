@@ -15,6 +15,9 @@ public static class SeriesKey
     public const string DiskRead = "disk.read";
     public const string DiskOps = "disk.ops";
     public const string DiskBusy = "disk.busy";
+
+    /// <summary>The milliseconds one write of recorded footage took, on average, as the media core timed it.</summary>
+    public const string DiskWriteTime = "disk.write_ms";
     public const string NetIn = "net.in";
     public const string NetOut = "net.out";
     public const string NetPackets = "net.packets";
@@ -31,9 +34,10 @@ public static class SeriesKey
     /// <summary>One camera's figure: <c>in</c>, <c>received</c>, <c>written</c>, <c>dropped</c>, <c>decoded</c>, <c>analysed</c> or <c>skipped</c>.</summary>
     public static string Camera(string cameraId, string figure) => $"cam.{cameraId}.{figure}";
 
-    /// <summary>Losses and pressure fold to their worst point; every other figure to its mean.</summary>
+    /// <summary>Losses, pressure and the time a write takes fold to their worst point; every other figure to its mean.</summary>
     public static bool FoldsToMax(string key) =>
-        key.StartsWith("lost.", StringComparison.Ordinal)
+        key == DiskWriteTime
+        || key.StartsWith("lost.", StringComparison.Ordinal)
         || key.StartsWith("psi.", StringComparison.Ordinal)
         || key.EndsWith(".dropped", StringComparison.Ordinal)
         || key.EndsWith(".skipped", StringComparison.Ordinal);

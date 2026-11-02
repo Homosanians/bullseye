@@ -170,6 +170,7 @@ const BOX_SHAPES: Readonly<Record<string, Shape>> = {
   'disk.read': { base: 3e6, swing: 2e6, period: 29, min: 0 },
   'disk.ops': { base: 210, swing: 60, period: 41, min: 0 },
   'disk.busy': { base: 62, swing: 22, period: 43, min: 0, max: 100 },
+  'disk.write_ms': { base: 6, swing: 4, period: 37, min: 0 },
   'net.in': { base: 26e6, swing: 3e6, period: 67, min: 0 },
   'net.out': { base: 1.5e6, swing: 8e5, period: 19, min: 0 },
   'net.packets': { base: 3400, swing: 400, period: 59, min: 0 },
