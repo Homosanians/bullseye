@@ -200,12 +200,12 @@ message RetentionSettings {
   optional int32 event_space_percent = 14;
   // Which streams' event footage the mode keeps. Unspecified: both.
   EventFootageQuality event_quality = 15;
-  // In SHARE with both streams: true splits the share by event_hq_share; false (absent) splits it
+  // In SHARE with both streams: true splits the share by event_hq_percent; false (absent) splits it
   // as the camera's own footage is split.
   bool event_quality_own = 16;
   // With event_quality_own: the part of the share, in percent, that is the main stream's, 10 to 90.
   // Absent: 30. Outside the range is then an invalid policy.
-  optional int32 event_hq_share = 17;
+  optional int32 event_hq_percent = 17;
 }
 
 // How event footage is kept (retention.event_mode).
@@ -574,7 +574,6 @@ message Alert {
   // retention-short-history, which is an info alert and is raised under the space strategy only,
   // camera-clock-rate-corrected, an info alert for a camera whose media clock runs at the wrong
   // rate so that its timestamps are corrected, or taken from the arrival of the frames,
-  // retention-alert-minimum-not-met, which a media core of this revision no longer raises,
   // retention-event-target-not-met, a warning under either strategy that event footage its mode
   // protects went for space, stream by stream and by how much. The set grows: a reader shows a kind it does not know by its
   // message and never fails on it.

@@ -160,13 +160,15 @@ public sealed class EventFootageTests
     }
 
     [Fact]
-    public void Under_the_days_strategy_the_window_is_the_larger_of_the_total_and_event_days_plus_a_day()
+    public void Under_the_days_strategy_the_window_is_the_larger_of_the_total_and_the_event_days_plus_a_day()
     {
         EffectiveSettings days = Plain with
         {
             RetentionStrategy = RetentionStrategy.Days,
             RetentionTotalDays = 10,
-            RetentionEventDays = 20,
+            RetentionEventMode = RetentionEventMode.Days,
+            RetentionEventHqDays = 20,
+            RetentionEventLqDays = 20,
             PostRoll = TimeSpan.FromMinutes(1),
         };
         DateTimeOffset edge = Now.AddDays(-21);
@@ -188,7 +190,7 @@ public sealed class EventFootageTests
     [Fact]
     public void Under_the_days_strategy_an_ended_event_on_the_window_edge_is_kept_and_an_older_one_is_not()
     {
-        EffectiveSettings days = Plain with { RetentionStrategy = RetentionStrategy.Days, RetentionTotalDays = 30, RetentionEventDays = null };
+        EffectiveSettings days = Plain with { RetentionStrategy = RetentionStrategy.Days, RetentionTotalDays = 30 };
         DateTimeOffset edge = Now.AddDays(-31);
 
         EventFootageSet set = Protect(
@@ -341,11 +343,36 @@ public sealed class EventFootageTests
     }
 
     [Fact]
-    public void Under_the_days_strategy_the_alert_days_reach_further_back_when_they_are_the_longest()
+    public void Under_the_days_strategy_only_the_days_mode_reaches_past_the_total_days_and_only_by_the_streams_it_keeps()
     {
-        EffectiveSettings days = Plain with { RetentionStrategy = RetentionStrategy.Days, RetentionTotalDays = 30, RetentionEventDays = 20, RetentionAlertHqDays = 90 };
+        EffectiveSettings days = Plain with
+        {
+            RetentionStrategy = RetentionStrategy.Days,
+            RetentionTotalDays = 30,
+            RetentionEventMode = RetentionEventMode.Days,
+            RetentionEventHqDays = 20,
+            RetentionEventLqDays = 90,
+        };
 
         Assert.Equal(TimeSpan.FromDays(90), EventFootage.Horizon(days));
-        Assert.Equal(TimeSpan.FromDays(30), EventFootage.Horizon(days with { RetentionAlertHqDays = 0 }));
+        Assert.Equal(TimeSpan.FromDays(30), EventFootage.Horizon(days with { RetentionEventQuality = RetentionEventQuality.High }));
+        Assert.Equal(TimeSpan.FromDays(30), EventFootage.Horizon(days with { RetentionEventMode = RetentionEventMode.Share }));
+        Assert.Equal(TimeSpan.FromDays(30), EventFootage.Horizon(days with { RetentionEventMode = RetentionEventMode.Off }));
+    }
+
+    [Fact]
+    public void The_event_log_keeps_a_counted_events_row_as_long_as_its_mode_can_still_protect_its_footage()
+    {
+        EffectiveSettings settings = Plain with { RetentionTotalDays = 30, RetentionEventHqDays = 20, RetentionEventLqDays = 90, RetentionMaxDays = 400 };
+
+        Assert.Equal(TimeSpan.Zero, EventFootage.Protection(settings with { RetentionEventMode = RetentionEventMode.Off }));
+        Assert.Equal(TimeSpan.FromDays(90), EventFootage.Protection(settings with { RetentionEventMode = RetentionEventMode.Days }));
+        Assert.Equal(TimeSpan.FromDays(20), EventFootage.Protection(settings with { RetentionEventMode = RetentionEventMode.Days, RetentionEventQuality = RetentionEventQuality.High }));
+
+        // A share keeps no age of its own: the days under fixed days, the age limit (or for good without one) under automatic retention.
+        EffectiveSettings share = settings with { RetentionEventMode = RetentionEventMode.Share };
+        Assert.Equal(TimeSpan.FromDays(30), EventFootage.Protection(share with { RetentionStrategy = RetentionStrategy.Days }));
+        Assert.Equal(TimeSpan.FromDays(400), EventFootage.Protection(share with { RetentionStrategy = RetentionStrategy.Space }));
+        Assert.Null(EventFootage.Protection(share with { RetentionStrategy = RetentionStrategy.Space, RetentionMaxDays = null }));
     }
 }

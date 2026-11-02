@@ -303,15 +303,24 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
     }
 
     [Fact]
-    public async Task The_fixed_days_strategy_reports_no_budgets_and_no_short_history()
+    public async Task The_fixed_days_strategy_reports_the_streams_rates_but_no_budgets_and_no_short_history()
     {
-        Record("gate", StreamRole.Main, 2, 50);
+        // Changed on purpose: fixed days reported no figures at all; the settings page now needs the rates to show
+        // what event footage costs under either strategy.
+        SegmentId[] main = Record("gate", StreamRole.Main, 2, 50);
+        _marks = new RetentionMarks([new RecordedEvent("gate", main[^36].StartUtc, main[^1].StartUtc + Ten, Counted: true, TimeSpan.Zero, TimeSpan.Zero)], []);
         _configuration = _configuration with { RetentionStrategy = RetentionStrategy.Days, SpaceLimitBytes = 100_000 * U, Cameras = [Camera("gate")] };
 
         RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
 
         Assert.Equal(RetentionStrategy.Days, report.Strategy);
-        Assert.Empty(report.Streams);
+        StreamBudget stream = Assert.Single(report.Streams);
+        Assert.Equal(("gate", StreamRole.Main, 0L, main.Length * 50 * U), (stream.CameraId, stream.Stream, stream.BudgetBytes, stream.UsedBytes));
+        Assert.Null(stream.EstimatedDays);
+        Assert.Equal(144 * 50 * U, stream.BytesPerDay!.Value, 50.0 * U);
+
+        // The newest quarter of the day is event footage.
+        Assert.Equal(stream.BytesPerDay.Value / 4, stream.EventBytesPerDay!.Value, stream.BytesPerDay.Value / 100);
         Assert.Empty(report.ShortHistoryCameras);
     }
 
@@ -329,20 +338,21 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(7)]
-    public async Task Young_main_alerts_go_last_of_their_stream_and_no_sub_footage_goes_for_them(double alertDays)
+    [InlineData(EventFootageMode.Off)]
+    [InlineData(EventFootageMode.Days)]
+    [InlineData(EventFootageMode.Share)]
+    public async Task Protected_main_event_footage_goes_last_of_its_stream_and_no_sub_footage_goes_for_it(EventFootageMode mode)
     {
-        // Each camera gets half the limit, 10 000 units, nine tenths of it for main. The gate: a day of main alerts (7 200 units), then
-        // half a day of regular main (3 600), and four days of sub (576). The yard: a locked sub segment over its budget. The alerts
-        // are more than twice as old as the regular footage, so off they go first; kept, the regular main footage goes instead.
-        CameraRetention retention = SpaceSplit with { HighQualityShare = 90, AlertHqDays = alertDays, EventShare = 90 };
-        SegmentId[] alerts = Record("gate", StreamRole.Main, 1, 50, startDaysAgo: 0.5);
+        // Each camera gets half the limit, 10 000 units, nine tenths of it for main. The gate: a day of main event footage (7 200 units),
+        // then half a day of regular main (3 600), and four days of sub (576). The yard: a locked sub segment over its budget. Off, the
+        // event footage is the oldest and goes first; kept for seven days, or within 90 % of the main budget, the regular main goes instead.
+        CameraRetention retention = SpaceSplit with { HighQualityShare = 90, EventMode = mode, EventHighQualityDays = 7, EventLowQualityDays = 7, EventSpacePercent = 90 };
+        SegmentId[] events = Record("gate", StreamRole.Main, 1, 50, startDaysAgo: 0.5);
         SegmentId[] regular = Record("gate", StreamRole.Main, 0.5, 50);
         SegmentId[] gateSub = Record("gate", StreamRole.Sub, 4, 1);
         SegmentId[] yardLocked = Record("yard", StreamRole.Sub, 10.0 / (24 * 60), 11_000);
         _marks = new RetentionMarks(
-            [new RecordedEvent("gate", alerts[0].StartUtc, alerts[^1].StartUtc + Ten, Counted: true, TimeSpan.Zero, TimeSpan.Zero) { Alert = true }],
+            [new RecordedEvent("gate", events[0].StartUtc, events[^1].StartUtc + Ten, Counted: true, TimeSpan.Zero, TimeSpan.Zero)],
             [new LockedRange("yard", yardLocked[0].StartUtc, yardLocked[0].StartUtc.AddSeconds(1))]);
         _configuration = _configuration with
         {
@@ -358,31 +368,41 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
         Assert.Equal(gateSub, Remaining("gate", StreamRole.Sub));
         Assert.Equal(yardLocked, Remaining("yard", StreamRole.Sub));
         SegmentId[] main = [.. Remaining("gate", StreamRole.Main)];
-        if (alertDays > 0)
+        if (mode == EventFootageMode.Days)
         {
-            Assert.Equal(alerts, main.Where(alerts.Contains));
+            Assert.Equal(events, main.Where(events.Contains));
             Assert.True(main.Count(regular.Contains) < regular.Length);
-            Assert.DoesNotContain(report.Alerts, alert => alert.Kind == RetentionAlertKind.AlertMinimumNotMet);
+            Assert.DoesNotContain(report.Alerts, alert => alert.Kind == RetentionAlertKind.EventTargetNotMet);
+        }
+        else if (mode == EventFootageMode.Share)
+        {
+            // The share is 90 % of the main budget, which the reserve keeps under the limit: the newest event footage within it stays,
+            // the oldest beyond it went first as regular footage, and regular footage went too.
+            SegmentId[] left = [.. main.Where(events.Contains)];
+            Assert.NotEmpty(left);
+            Assert.Equal(events[^left.Length..], left);
+            Assert.True(main.Count(regular.Contains) < regular.Length);
+            Assert.DoesNotContain(report.Alerts, alert => alert.Kind == RetentionAlertKind.EventTargetNotMet);
         }
         else
         {
-            Assert.True(main.Count(alerts.Contains) < alerts.Length);
+            Assert.True(main.Count(events.Contains) < events.Length);
+            Assert.Equal(regular, main.Where(regular.Contains));
         }
     }
 
     [Fact]
-    public async Task The_report_says_how_much_of_a_main_streams_rate_is_alert_footage()
+    public async Task The_report_says_how_much_of_each_streams_rate_is_event_footage_whatever_the_mode()
     {
         SegmentId[] main = Record("gate", StreamRole.Main, 1, 50);
         Record("gate", StreamRole.Sub, 1, 5);
-        _marks = new RetentionMarks([new RecordedEvent("gate", main[0].StartUtc, main[35].StartUtc + Ten, Counted: true, TimeSpan.Zero, TimeSpan.Zero) { Alert = true }], []);
+        _marks = new RetentionMarks([new RecordedEvent("gate", main[0].StartUtc, main[35].StartUtc + Ten, Counted: true, TimeSpan.Zero, TimeSpan.Zero)], []);
         _configuration = _configuration with { SpaceLimitBytes = 100_000 * U, Cameras = [Camera("gate")] };
 
         RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
 
-        // A quarter of the day's main footage is an alert's.
-        StreamBudget budget = report.Streams.Single(stream => stream.Stream == StreamRole.Main);
-        Assert.Equal(budget.BytesPerDay!.Value / 4, budget.AlertBytesPerDay!.Value, budget.BytesPerDay.Value / 100);
-        Assert.Null(report.Streams.Single(stream => stream.Stream == StreamRole.Sub).AlertBytesPerDay);
+        // A quarter of the day's footage, in both streams, is an event's, with the mode off.
+        Assert.All(report.Streams, budget => Assert.Equal(budget.BytesPerDay!.Value / 4, budget.EventBytesPerDay!.Value, budget.BytesPerDay.Value / 100));
+        Assert.Equal(2, report.Streams.Count);
     }
 }

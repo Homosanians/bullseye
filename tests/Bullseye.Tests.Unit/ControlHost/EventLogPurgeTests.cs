@@ -29,7 +29,9 @@ public sealed class EventLogPurgeTests
         var values = new Dictionary<string, object>
         {
             [SettingPaths.LogsEventDays] = 30,
-            [SettingPaths.RetentionEventDays] = 120,
+            [SettingPaths.RetentionEventMode] = "days",
+            [SettingPaths.RetentionEventHqDays] = 120,
+            [SettingPaths.RetentionEventLqDays] = 120,
             [SettingPaths.CountedEvents] = new object[] { new { source = CameraEventSources.ProfileM, kind = "person" } },
         };
         using (HttpResponseMessage saved = await host.Client.PatchAsJsonAsync("api/v1/settings", new { values }))
@@ -56,7 +58,9 @@ public sealed class EventLogPurgeTests
         var values = new Dictionary<string, object>
         {
             [SettingPaths.LogsEventDays] = 30,
-            [SettingPaths.RetentionEventDays] = 120,
+            [SettingPaths.RetentionEventMode] = "days",
+            [SettingPaths.RetentionEventHqDays] = 120,
+            [SettingPaths.RetentionEventLqDays] = 120,
             [SettingPaths.CountedEvents] = Array.Empty<object>(),
         };
         using (HttpResponseMessage saved = await host.Client.PatchAsJsonAsync("api/v1/settings", new { values }))

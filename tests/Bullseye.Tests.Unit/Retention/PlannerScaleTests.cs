@@ -43,7 +43,7 @@ public class PlannerScaleTests
 
         RetentionSnapshot snapshot = Footage.Snapshot(segments, events, locked);
         long total = segments.Sum(s => s.SizeBytes);
-        RetentionPolicy policy = Footage.Policy(Footage.TieredCamera with { TotalDays = 8, HighQualityDays = 4 }, total / 10);
+        RetentionPolicy policy = Footage.Policy(Footage.KeepingEvents(Footage.TieredCamera with { TotalDays = 8, HighQualityDays = 4 }), total / 10);
         Assert.True(segments.Count > 400_000);
 
         var watch = Stopwatch.StartNew();
@@ -51,7 +51,7 @@ public class PlannerScaleTests
         watch.Stop();
 
         // The plan did the whole job: expiry, pressure through all regular footage and into event footage.
-        Assert.Empty(plan.Alerts);
+        Assert.All(plan.Alerts, alert => Assert.Equal(RetentionAlertKind.EventTargetNotMet, alert.Kind));
         Assert.Contains(plan.Deletions, d => d.Reason == DeletionReason.Expired);
         Assert.Contains(plan.Deletions, d => d is { Reason: DeletionReason.SpacePressure, Class: FootageClass.Regular });
         Assert.Contains(plan.Deletions, d => d is { Reason: DeletionReason.SpacePressure, Class: FootageClass.Event });

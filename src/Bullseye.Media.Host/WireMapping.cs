@@ -320,7 +320,7 @@ public static class WireMapping
                 _ => EventFootageQuality.Split,
             },
             EventQualityOwn = retention.EventQualityOwn,
-            EventHighQualityShare = retention.HasEventHqShare ? retention.EventHqShare : RetentionLimits.DefaultHighQualityShare,
+            EventHighQualityShare = retention.HasEventHqPercent ? retention.EventHqPercent : RetentionLimits.DefaultHighQualityShare,
 
             // Unspecified, or one this build does not know: by space, as a sender that predates the field meant.
             QualitySplit = retention.QualitySplit == Wire.QualitySplit.Time ? QualitySplit.Time : QualitySplit.Space,
@@ -339,5 +339,7 @@ public static class WireMapping
     };
 
     private static double OldEventDays(Wire.RetentionSettings retention) =>
-        retention.EventMode == Wire.EventFootageMode.Unspecified && retention.HasEventDays ? retention.EventDays : RetentionLimits.DefaultEventDays;
+        retention.EventMode is not (Wire.EventFootageMode.Off or Wire.EventFootageMode.Days or Wire.EventFootageMode.Share) && retention.HasEventDays
+            ? retention.EventDays
+            : RetentionLimits.DefaultEventDays;
 }

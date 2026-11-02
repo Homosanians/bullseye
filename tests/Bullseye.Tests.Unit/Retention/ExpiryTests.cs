@@ -214,7 +214,7 @@ public class ExpiryTests
         RecordedSegment afterNow = Footage.AgedDays("gate", StreamRole.Main, 15);
         var running = new RecordedEvent("gate", Footage.Now.AddDays(-20), null, true, Footage.PreRoll, Footage.PostRoll);
         RetentionSnapshot snapshot = Footage.Snapshot([afterNow], [running]);
-        RetentionPolicy tight = Footage.Policy(Footage.TieredCamera, limit: 1);
+        RetentionPolicy tight = Footage.Policy(Footage.KeepingEvents(Footage.TieredCamera), limit: 1);
 
         RetentionPlan plan = Footage.Plan(snapshot, tight, now);
 

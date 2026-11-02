@@ -2,78 +2,114 @@ using Bullseye.Control.Domain.Settings;
 
 namespace Bullseye.Tests.Unit.Control;
 
-/// <summary>The event footage settings: the days alert footage keeps its high quality, and the share of a stream's space event footage may hold.</summary>
+/// <summary>
+/// The event footage settings of the mode (off, days, share), each stream's days, the share of the space, and the
+/// quality with its own split.
+/// </summary>
 public class EventFootageSettingsTests
 {
     [Fact]
-    public void Alerts_are_not_kept_longer_by_default_and_event_footage_holds_at_most_half()
+    public void Event_footage_is_off_by_default_with_thirty_days_a_fifth_of_the_space_and_both_streams_as_the_camera_splits_them()
     {
-        Assert.Equal(0, BuiltInDefaults.Settings.RetentionAlertHqDays);
-        Assert.Equal(50, BuiltInDefaults.Settings.RetentionEventShare);
+        EffectiveSettings defaults = BuiltInDefaults.Settings;
+
+        Assert.Equal(RetentionEventMode.Off, defaults.RetentionEventMode);
+        Assert.Equal((30, 30, 20), (defaults.RetentionEventHqDays, defaults.RetentionEventLqDays, defaults.RetentionEventSpacePercent));
+        Assert.Equal((RetentionEventQuality.Split, false, 30), (defaults.RetentionEventQuality, defaults.RetentionEventQualityOwn, defaults.RetentionEventHqShare));
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(7)]
-    [InlineData(3650)]
-    public void Alert_days_from_zero_to_3650_are_valid_globally_and_on_a_camera(int days)
+    public static TheoryData<SettingsLayer> ValidLayers() => new()
     {
-        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { RetentionAlertHqDays = days }, SettingLayer.Global));
-        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { RetentionAlertHqDays = days }, SettingLayer.Camera));
+        new SettingsLayer { RetentionEventMode = RetentionEventMode.Off },
+        new SettingsLayer { RetentionEventMode = RetentionEventMode.Days, RetentionEventHqDays = 1, RetentionEventLqDays = 3650 },
+        new SettingsLayer { RetentionEventMode = RetentionEventMode.Share, RetentionEventSpacePercent = 1 },
+        new SettingsLayer { RetentionEventSpacePercent = 90 },
+        new SettingsLayer { RetentionEventQuality = RetentionEventQuality.High, RetentionEventQualityOwn = true, RetentionEventHqShare = 10 },
+        new SettingsLayer { RetentionEventQuality = RetentionEventQuality.Low, RetentionEventHqShare = 90 },
+    };
+
+    [Theory]
+    [MemberData(nameof(ValidLayers))]
+    public void Values_in_range_are_valid_globally_and_on_a_camera(SettingsLayer layer)
+    {
+        Assert.Empty(SettingsValidator.Validate(layer, SettingLayer.Global));
+        Assert.Empty(SettingsValidator.Validate(layer, SettingLayer.Camera));
     }
 
-    [Theory]
-    [InlineData(-1)]
-    [InlineData(3651)]
-    public void Alert_days_outside_zero_to_3650_are_refused_at_the_setting(int days)
+    public static TheoryData<SettingsLayer, string> InvalidLayers() => new()
     {
-        SettingProblem problem = Assert.Single(SettingsValidator.Validate(new SettingsLayer { RetentionAlertHqDays = days }, SettingLayer.Global));
-
-        Assert.Equal(SettingPaths.RetentionAlertHqDays, problem.Path);
-    }
-
-    [Theory]
-    [InlineData(10)]
-    [InlineData(50)]
-    [InlineData(90)]
-    public void A_share_from_ten_to_ninety_is_valid_globally_and_on_a_camera(int share)
-    {
-        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { RetentionEventShare = share }, SettingLayer.Global));
-        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { RetentionEventShare = share }, SettingLayer.Camera));
-    }
+        { new SettingsLayer { RetentionEventMode = (RetentionEventMode)7 }, SettingPaths.RetentionEventMode },
+        { new SettingsLayer { RetentionEventHqDays = 0 }, SettingPaths.RetentionEventHqDays },
+        { new SettingsLayer { RetentionEventHqDays = 3651 }, SettingPaths.RetentionEventHqDays },
+        { new SettingsLayer { RetentionEventLqDays = 0 }, SettingPaths.RetentionEventLqDays },
+        { new SettingsLayer { RetentionEventLqDays = 3651 }, SettingPaths.RetentionEventLqDays },
+        { new SettingsLayer { RetentionEventSpacePercent = 0 }, SettingPaths.RetentionEventSpacePercent },
+        { new SettingsLayer { RetentionEventSpacePercent = 91 }, SettingPaths.RetentionEventSpacePercent },
+        { new SettingsLayer { RetentionEventQuality = (RetentionEventQuality)7 }, SettingPaths.RetentionEventQuality },
+        { new SettingsLayer { RetentionEventHqShare = 9 }, SettingPaths.RetentionEventHqShare },
+        { new SettingsLayer { RetentionEventHqShare = 91 }, SettingPaths.RetentionEventHqShare },
+    };
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(9)]
-    [InlineData(91)]
-    public void A_share_outside_ten_to_ninety_is_refused_at_the_setting(int share)
+    [MemberData(nameof(InvalidLayers))]
+    public void A_value_out_of_range_is_refused_at_its_setting(SettingsLayer layer, string path)
     {
-        SettingProblem problem = Assert.Single(SettingsValidator.Validate(new SettingsLayer { RetentionEventShare = share }, SettingLayer.Global));
+        SettingProblem problem = Assert.Single(SettingsValidator.Validate(layer, SettingLayer.Global));
 
-        Assert.Equal(SettingPaths.RetentionEventShare, problem.Path);
+        Assert.Equal(path, problem.Path);
     }
 
     [Fact]
-    public void A_cameras_own_alert_days_and_share_beat_the_global_ones()
+    public void A_mode_never_sets_event_footage_retention()
     {
-        var global = new SettingsLayer { RetentionAlertHqDays = 14, RetentionEventShare = 30 };
-        var camera = new SettingsLayer { RetentionAlertHqDays = 3 };
+        var layer = new SettingsLayer { RetentionEventMode = RetentionEventMode.Days, RetentionEventHqDays = 7 };
+
+        Assert.Equal(
+            [SettingPaths.RetentionEventHqDays, SettingPaths.RetentionEventMode],
+            SettingsValidator.Validate(layer, SettingLayer.Mode).Select(problem => problem.Path).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void A_cameras_own_values_beat_the_global_ones_one_by_one()
+    {
+        var global = new SettingsLayer { RetentionEventMode = RetentionEventMode.Share, RetentionEventSpacePercent = 30, RetentionEventQuality = RetentionEventQuality.High };
+        var camera = new SettingsLayer { RetentionEventSpacePercent = 10 };
 
         EffectiveSettings resolved = SettingsResolver.Resolve(BuiltInDefaults.Settings, global, camera).Settings;
 
-        Assert.Equal((3, 30), (resolved.RetentionAlertHqDays, resolved.RetentionEventShare));
+        Assert.Equal((RetentionEventMode.Share, 10, RetentionEventQuality.High), (resolved.RetentionEventMode, resolved.RetentionEventSpacePercent, resolved.RetentionEventQuality));
     }
 
     [Fact]
-    public void The_alert_days_and_the_share_are_written_and_read_by_the_names_of_the_catalog()
+    public void The_values_are_written_and_read_by_the_names_of_the_catalog()
     {
-        var layer = new SettingsLayer { RetentionAlertHqDays = 10, RetentionEventShare = 60 };
+        var layer = new SettingsLayer
+        {
+            RetentionEventMode = RetentionEventMode.Days,
+            RetentionEventHqDays = 60,
+            RetentionEventLqDays = 14,
+            RetentionEventSpacePercent = 25,
+            RetentionEventQuality = RetentionEventQuality.Low,
+            RetentionEventQualityOwn = true,
+            RetentionEventHqShare = 70,
+        };
 
         string json = SettingsCodec.ToJson(layer);
         SettingsLayer back = SettingsCodec.Parse(json, new List<SettingProblem>());
 
-        Assert.Contains("\"retention.alert_hq_days\":10", json, StringComparison.Ordinal);
-        Assert.Contains("\"retention.event_share\":60", json, StringComparison.Ordinal);
-        Assert.Equal((10, 60), (back.RetentionAlertHqDays, back.RetentionEventShare));
+        Assert.Equal(
+            """{"retention.event_mode":"days","retention.event_hq_days":60,"retention.event_lq_days":14,"retention.event_space_percent":25,"retention.event_quality":"lq","retention.event_quality_own":true,"retention.event_hq_share":70}""",
+            json);
+        Assert.Equal(layer, back);
+    }
+
+    [Theory]
+    [InlineData("share", RetentionEventMode.Share)]
+    [InlineData("off", RetentionEventMode.Off)]
+    public void The_mode_and_the_quality_are_words_on_the_wire(string word, RetentionEventMode mode)
+    {
+        SettingsLayer read = SettingsCodec.Parse($$"""{"retention.event_mode":"{{word}}","retention.event_quality":"hq"}""", new List<SettingProblem>());
+
+        Assert.Equal((mode, RetentionEventQuality.High), (read.RetentionEventMode, read.RetentionEventQuality));
     }
 }

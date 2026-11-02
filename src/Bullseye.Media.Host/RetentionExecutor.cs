@@ -837,6 +837,11 @@ public sealed class RetentionExecutor : IDisposable
             IndexTotals totals = owner._index.Totals();
             bool complete = owner._index.IsComplete;
             IReadOnlyList<(string CameraId, StreamRole Stream)> streams = owner._index.ClosedStreams();
+
+            // A share of the space: which event footage of each stream is beyond it, and so regular footage, by every
+            // segment of the stream, so that the walk and the plan of a window judge it as a plan of everything would.
+            List<StreamFigure>? shareFigures = AnyShare() ? [] : null;
+            _shareHorizons = shareFigures is null ? null : ShareHorizons(streams, shareFigures);
             var window = new Dictionary<SegmentId, IndexedSegment>();
 
             // Per stream, what is old enough to have aged out, with a second to spare: the planner decides which really has.
@@ -908,7 +913,7 @@ public sealed class RetentionExecutor : IDisposable
                 FilesystemCapacityBytes = space && _capacityLimit is { } capacity ? Math.Max(1, capacity - outside) : null,
 
                 // A share of the space is a share of what each stream holds, which the window does not show.
-                Streams = AnyShare() ? (_figures ??= Measure()) : null,
+                Streams = shareFigures,
             };
             RetentionPolicy shifted = policy with { SpaceLimitBytes = space && _configuredLimit is { } configured ? Math.Max(1, configured - outside) : NoLimit };
             RetentionPlan plan = RetentionPlanner.Plan(snapshot, shifted, now);
@@ -1325,14 +1330,88 @@ public sealed class RetentionExecutor : IDisposable
 
         /// <summary>
         /// Whether a segment the walk of the days strategy meets may only go after every regular segment: locked or held footage, and event
-        /// footage its camera's mode protects. Event footage the mode does not protect is regular footage there.
+        /// footage its camera's mode protects. Event footage the mode does not protect, or a share's beyond its cap, is
+        /// regular footage there.
         /// </summary>
         private bool IsProtectedForDays(IndexedSegment segment, Mark mark) => mark switch
         {
             Mark.None => false,
-            Mark.Event => EventFootageRules.Protects(RetentionOf(segment.Id.CameraId), segment.Id.Stream, _now - EndTicks(segment)),
+            Mark.Event => EventFootageRules.Protects(RetentionOf(segment.Id.CameraId), segment.Id.Stream, _now - EndTicks(segment))
+                && !(_shareHorizons is { } horizons && horizons.TryGetValue((segment.Id.CameraId, segment.Id.Stream), out long horizon) && EndTicks(segment) <= horizon),
             _ => true,
         };
+
+        /// <summary>
+        /// Under the days strategy, per stream of a camera that keeps a share of the space: the end of the newest event segment beyond the
+        /// stream's cap (event footage ending at or before it is regular footage), absent when the share holds all of it.
+        /// </summary>
+        private Dictionary<(string Camera, StreamRole Stream), long>? _shareHorizons;
+
+        /// <summary>
+        /// Reads every stream of every camera that keeps a share of the space, oldest first, as the planner given everything would see it:
+        /// what the stream keeps (not locked, held or aged out) and the event footage the share covers. The cap is the planner's
+        /// (<see cref="EventFootageRules.ShareCaps"/> of what the streams keep), and the oldest event footage beyond it is regular. Adds the
+        /// streams' figures to <paramref name="figures"/>, the event bytes measured, so that the plan of a window caps by the same figures.
+        /// </summary>
+        private Dictionary<(string Camera, StreamRole Stream), long> ShareHorizons(
+            IReadOnlyList<(string CameraId, StreamRole Stream)> streams,
+            List<StreamFigure> figures)
+        {
+            var horizons = new Dictionary<(string Camera, StreamRole Stream), long>();
+            foreach (string camera in streams.Select(stream => stream.CameraId).Distinct(StringComparer.Ordinal))
+            {
+                CameraRetention retention = RetentionOf(camera);
+                if (retention.EventMode != EventFootageMode.Share)
+                {
+                    continue;
+                }
+
+                var kept = new Dictionary<StreamRole, long>();
+                var events = new Dictionary<StreamRole, List<(long End, long Size)>>();
+                foreach ((_, StreamRole role) in streams.Where(stream => string.Equals(stream.CameraId, camera, StringComparison.Ordinal)))
+                {
+                    long used = 0;
+                    var covered = new List<(long End, long Size)>();
+                    foreach (IndexedSegment segment in owner._index.ClosedBefore(camera, role, DateTimeOffset.MaxValue))
+                    {
+                        Mark mark = _marks.Classify(segment);
+                        if (mark is Mark.Locked or Mark.Held || AgedOut(segment, mark))
+                        {
+                            continue;
+                        }
+
+                        used += segment.SizeBytes;
+                        if (mark == Mark.Event && EventFootageRules.Covers(retention, role))
+                        {
+                            covered.Add((EndTicks(segment), segment.SizeBytes));
+                        }
+                    }
+
+                    kept[role] = used;
+                    events[role] = covered;
+                    figures.Add(new StreamFigure(camera, role) { UsedBytes = used, EventBytes = covered.Sum(item => item.Size) });
+                }
+
+                (long mainCap, long subCap) = EventFootageRules.ShareCaps(retention, kept.GetValueOrDefault(StreamRole.Main), kept.GetValueOrDefault(StreamRole.Sub));
+                foreach ((StreamRole role, List<(long End, long Size)> covered) in events)
+                {
+                    long cap = role == StreamRole.Main ? mainCap : subCap;
+                    long held = covered.Sum(item => item.Size);
+                    foreach ((long end, long size) in covered)
+                    {
+                        if (held <= cap)
+                        {
+                            break;
+                        }
+
+                        held -= size;
+                        horizons[(camera, role)] = end;
+                    }
+                }
+            }
+
+            return horizons;
+        }
 
         /// <summary>
         /// Reads one stream, oldest first, into the window until the footage that may go holds <paramref name="needed"/> bytes (the

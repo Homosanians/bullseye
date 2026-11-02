@@ -31,6 +31,9 @@ public sealed class RetentionExecutorTests : IDisposable
     private readonly Meter _meter = new("Bullseye.Media");
     private SegmentIndex _index;
     private CoreConfiguration _configuration = CoreConfiguration.Empty with { Version = 1, SpaceLimitBytes = 1_000 * U };
+
+    /// <summary>Event footage kept in both streams for the total days: what every camera did before the event mode.</summary>
+    private static readonly CameraRetention KeepingEvents = CoreConfiguration.DefaultRetention with { EventMode = EventFootageMode.Days, EventHighQualityDays = 30, EventLowQualityDays = 30 };
     private VolumeFigures? _volume = new VolumeFigures(100_000 * U, 50_000 * U);
     private double _bitsPerSecond;
     private RetentionMarks _marks = RetentionMarks.None;
@@ -589,7 +592,7 @@ public sealed class RetentionExecutorTests : IDisposable
     [Fact]
     public async Task Under_space_pressure_regular_footage_goes_before_older_event_footage()
     {
-        _configuration = _configuration with { SpaceLimitBytes = 35 * U };
+        _configuration = _configuration with { SpaceLimitBytes = 35 * U, GlobalRetention = KeepingEvents };
         SegmentId evented = Recorded(5);
         SegmentId[] regular = [Recorded(4), Recorded(3), Recorded(2)];
         SegmentId newest = Recorded(1);
@@ -606,7 +609,7 @@ public sealed class RetentionExecutorTests : IDisposable
     {
         // Twenty-one segments, a window of five: each round sees the event footage and four regular segments, and cannot
         // meet the limit with them. The planner would then take the event footage too; it must wait until no regular footage is left.
-        _configuration = _configuration with { SpaceLimitBytes = 5 * U };
+        _configuration = _configuration with { SpaceLimitBytes = 5 * U, GlobalRetention = KeepingEvents };
         SegmentId evented = Recorded(10, units: 1);
         SegmentId[] regular = [.. Enumerable.Range(0, 20).Select(i => Recorded(9.5 - (i * 0.45), units: 1))];
         _marks = new RetentionMarks([new RecordedEvent("gate", evented.StartUtc, evented.StartUtc.AddSeconds(1), Counted: true, TimeSpan.Zero, TimeSpan.Zero)], []);
@@ -966,8 +969,10 @@ public sealed class RetentionExecutorTests : IDisposable
             double total = 3 + random.Next(30);
             bool tiered = random.Next(2) == 0;
             double? high = tiered ? Math.Max(1, Math.Round(total * (0.1 + (random.NextDouble() * 0.8)), 2)) : null;
-            double? eventDays = random.Next(3) == 0 ? total + random.Next(10) : null;
-            cameras.Add(new CoreCamera($"c{c}", null, null, [], CoreConfiguration.DefaultRetention with { TotalDays = total, Tiered = tiered, HighQualityDays = high, EventDays = eventDays }));
+            var mode = (EventFootageMode)random.Next(3);
+            var quality = (EventFootageQuality)random.Next(3);
+            double eventDays = Math.Max(1, total + random.Next(-5, 10));
+            cameras.Add(new CoreCamera($"c{c}", null, null, [], CoreConfiguration.DefaultRetention with { TotalDays = total, Tiered = tiered, HighQualityDays = high, EventMode = mode, EventQuality = quality, EventHighQualityDays = eventDays, EventLowQualityDays = Math.Max(1, eventDays - 3), EventSpacePercent = 5 + random.Next(50) }));
         }
 
         var events = new List<RecordedEvent>();
@@ -1045,7 +1050,7 @@ public sealed class RetentionExecutorTests : IDisposable
     {
         // Twenty old segments carry an event that keeps them ninety days; the window is ten. The limit is exceeded,
         // and the regular footage behind the event footage must still go, as the planner given everything would have it.
-        var gate = new CoreCamera("gate", null, null, [], CoreConfiguration.DefaultRetention with { TotalDays = 30, EventDays = 90 });
+        var gate = new CoreCamera("gate", null, null, [], CoreConfiguration.DefaultRetention with { TotalDays = 30, EventMode = EventFootageMode.Days, EventHighQualityDays = 90, EventLowQualityDays = 90 });
         _configuration = _configuration with { Cameras = [gate], SpaceLimitBytes = 30 * U };
         SegmentId[] evented = [.. Enumerable.Range(0, 20).Select(i => Recorded(60 - i, units: 1))];
         SegmentId[] regular = [.. Enumerable.Range(0, 20).Select(i => Recorded(20 - (i * 0.5), units: 1))];

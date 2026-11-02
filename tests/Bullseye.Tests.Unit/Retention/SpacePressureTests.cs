@@ -207,7 +207,7 @@ public class SpacePressureTests
         RecordedSegment younger = Footage.AgedDays("gate", StreamRole.Sub, 2);
         RetentionSnapshot snapshot = Footage.Snapshot([older, younger], [Footage.EventInside(older), Footage.EventInside(younger)]);
 
-        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(limit: 100));
+        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(Footage.KeepingEvents(Footage.Camera), 100));
 
         Assert.Equal([Forced(older, FootageClass.Event)], plan.Deletions);
         Assert.Equal(0.0, plan.Summary.CutoffAgeDays);
@@ -222,7 +222,7 @@ public class SpacePressureTests
         RecordedSegment[] eventFootage = [Footage.Segment("yard", StreamRole.Sub, Footage.Now.AddDays(1)), Footage.Segment("yard", StreamRole.Sub, Footage.Now.AddDays(2))];
 
         RetentionPlan onlyRegular = Footage.Plan(Footage.Snapshot(regular), Footage.Policy(limit: 100));
-        RetentionPlan onlyEvents = Footage.Plan(Footage.Snapshot(eventFootage, eventFootage.Select(s => Footage.EventInside(s))), Footage.Policy(limit: 100));
+        RetentionPlan onlyEvents = Footage.Plan(Footage.Snapshot(eventFootage, eventFootage.Select(s => Footage.EventInside(s))), Footage.Policy(Footage.KeepingEvents(Footage.Camera), 100));
 
         Assert.Equal([Forced(regular[0])], onlyRegular.Deletions);
         Assert.Equal(0.0, onlyRegular.Summary.CutoffAgeDays);
@@ -350,7 +350,7 @@ public class SpacePressureTests
         var yardLong = new RecordedSegment(new SegmentId("yard", StreamRole.Main, yardSub.Id.StartUtc - Footage.Minute), 2 * Footage.Minute, 100);
         RecordedEvent[] events = [Footage.EventInside(yardSub), Footage.EventInside(gateSub)];
 
-        RetentionPlan plan = Footage.Plan(Footage.Snapshot([yardSub, gateSub, yardLong, gateMain], events), Footage.Policy(limit: 100));
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([yardSub, gateSub, yardLong, gateMain], events), Footage.Policy(Footage.KeepingEvents(Footage.Camera), 100));
 
         Assert.Equal(
             [Forced(yardLong, FootageClass.Event), Forced(gateMain, FootageClass.Event), Forced(gateSub, FootageClass.Event)],
@@ -365,7 +365,7 @@ public class SpacePressureTests
         RecordedSegment regularSub = Footage.AgedDays("yard", StreamRole.Sub, 1);
         RetentionSnapshot snapshot = Footage.Snapshot([oldEvent, regularMain, regularSub], [Footage.EventInside(oldEvent)]);
 
-        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(limit: 100));
+        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(Footage.KeepingEvents(Footage.Camera), 100));
 
         Assert.Equal([Forced(regularMain), Forced(regularSub)], plan.Deletions);
         Assert.Null(plan.Summary.EventCutoffAgeDays);
@@ -384,7 +384,7 @@ public class SpacePressureTests
         ];
         RetentionSnapshot snapshot = Footage.Snapshot([regular, .. eventFootage], eventFootage.Select(s => Footage.EventInside(s)));
 
-        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(Footage.TieredCamera, 250));
+        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(Footage.KeepingEvents(Footage.TieredCamera), 250));
 
         Assert.Equal(
             [Forced(regular), Forced(eventFootage[3], FootageClass.Event), Forced(eventFootage[1], FootageClass.Event)],
@@ -402,10 +402,10 @@ public class SpacePressureTests
         RecordedSegment eventSegment = Footage.AgedDays("gate", StreamRole.Sub, 1);
         RetentionSnapshot snapshot = Footage.Snapshot([locked, regular, eventSegment], [Footage.EventInside(eventSegment)], [Footage.LockOn(locked)]);
 
-        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(limit: 300));
+        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(Footage.KeepingEvents(Footage.Camera), 300));
 
         Assert.Equal([Forced(regular), Forced(eventSegment, FootageClass.Event)], plan.Deletions);
-        Assert.Empty(plan.Alerts);
+        Assert.Equal(RetentionAlertKind.EventTargetNotMet, Assert.Single(plan.Alerts).Kind);
         Assert.Equal(300, plan.Summary.BytesAfter);
     }
 
@@ -423,7 +423,7 @@ public class SpacePressureTests
             [Footage.EventInside(oldEvent), Footage.EventInside(youngEvent)],
             [Footage.LockOn(locked)]);
 
-        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(limit: 300));
+        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(Footage.KeepingEvents(Footage.Camera), 300));
 
         Assert.Equal(
             [
@@ -439,7 +439,8 @@ public class SpacePressureTests
                 new RetentionAlert(RetentionAlertKind.LockedExceedsLimit, "storage.space_limit_bytes") { LockedBytes = 301, LimitBytes = 300 },
                 new RetentionAlert(RetentionAlertKind.LimitNotMet, "storage.space_limit_bytes") { LimitBytes = 300, OverLimitBytes = 1, UnplannableBytes = 301 },
             ],
-            plan.Alerts);
+            plan.Alerts.Where(alert => alert.Kind != RetentionAlertKind.EventTargetNotMet));
+        Assert.Contains(plan.Alerts, alert => alert.Kind == RetentionAlertKind.EventTargetNotMet);
         Assert.Equal(301, plan.Summary.BytesAfter);
     }
 
@@ -450,7 +451,7 @@ public class SpacePressureTests
         RecordedSegment lockedSub = Footage.AgedDays("gate", StreamRole.Sub, 400, 150);
         RetentionSnapshot snapshot = Footage.Snapshot([lockedMain, lockedSub], locked: [Footage.LockOn(lockedMain)], filesystem: 349);
 
-        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(limit: 349));
+        RetentionPlan plan = Footage.Plan(snapshot, Footage.Policy(Footage.KeepingEvents(Footage.Camera), 349));
 
         Assert.Empty(plan.Deletions);
         Assert.Equal(

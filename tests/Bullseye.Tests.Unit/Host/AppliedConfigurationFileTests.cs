@@ -1,6 +1,7 @@
 using System.Text;
 using Bullseye.Media.Domain;
 using Bullseye.Media.Host;
+using Bullseye.Media.Retention;
 using Bullseye.Security;
 using Bullseye.Tests.Unit.Storage;
 
@@ -39,7 +40,7 @@ public sealed class AppliedConfigurationFileTests : IDisposable
                     new CoreStream(StreamRole.Main, new Uri("rtsp://192.0.2.10:554/main?channel=1"), TimeSpan.FromSeconds(40), Recorded: true) { Timestamps = TimestampPolicy.Camera },
                     new CoreStream(StreamRole.Sub, new Uri("rtsp://192.0.2.10:554/sub"), TimeSpan.FromMilliseconds(20_500), Recorded: false) { Timestamps = TimestampPolicy.Arrival },
                 ],
-                CoreConfiguration.DefaultRetention with { TotalDays = 30, Tiered = true, HighQualityDays = 7, EventDays = 90 }),
+                CoreConfiguration.DefaultRetention with { TotalDays = 30, Tiered = true, HighQualityDays = 7, EventMode = EventFootageMode.Days, EventHighQualityDays = 90, EventLowQualityDays = 60 }),
             new CoreCamera("yard", null, null, [new CoreStream(StreamRole.Main, new Uri("rtsps://192.0.2.11/live"), TimeSpan.FromSeconds(20), Recorded: true)], CoreConfiguration.DefaultRetention),
         ],
     };
@@ -155,23 +156,59 @@ public sealed class AppliedConfigurationFileTests : IDisposable
     }
 
     [Fact]
-    public void The_event_minimum_and_share_survive_a_restart_and_a_file_without_them_has_no_minimum_and_half()
+    public void The_event_footage_mode_survives_a_restart()
     {
-        AppliedConfigurationFile file = File();
-        file.Save(Sample() with { GlobalRetention = CoreConfiguration.DefaultRetention with { AlertHqDays = 7, EventShare = 30 } });
-        CoreConfiguration loaded = file.Load(out _)!;
-        Assert.Equal((7d, 30), (loaded.GlobalRetention.AlertHqDays, loaded.GlobalRetention.EventShare));
+        CameraRetention share = CoreConfiguration.DefaultRetention with
+        {
+            EventMode = EventFootageMode.Share,
+            EventHighQualityDays = 45,
+            EventLowQualityDays = 12,
+            EventSpacePercent = 35,
+            EventQuality = EventFootageQuality.Low,
+            EventQualityOwn = true,
+            EventHighQualityShare = 70,
+        };
+        File().Save(Sample() with { GlobalRetention = share });
 
+        Assert.Equal(share, File().Load(out _)!.GlobalRetention);
+    }
+
+    /// <summary>A file of the format before its event days, and the alert days and share that are no longer settings.</summary>
+    private void SaveOldFormat(string eventDays)
+    {
+        File().Save(Sample());
         var box = new SecretBox(Key, SecretPurposes.AppliedConfiguration);
         string json = Encoding.UTF8.GetString(box.Open(System.IO.File.ReadAllBytes(FilePath), []));
-        string old = System.Text.RegularExpressions.Regex.Replace(json, ",\"(AlertHqDays|EventShare)\":[^,}\\]]*", string.Empty);
-        Assert.DoesNotContain("EventShare", old, StringComparison.Ordinal);
+        string old = System.Text.RegularExpressions.Regex.Replace(json, ",\"Event(Mode|HqDays|LqDays|SpacePercent|Quality|QualityOwn|HqShare)\":[^,}\\]]*", string.Empty);
+        old = old.Replace("\"EventDays\":null", $"\"EventDays\":{eventDays},\"AlertHqDays\":7,\"EventShare\":30", StringComparison.Ordinal);
+        Assert.DoesNotContain("EventMode", old, StringComparison.Ordinal);
+        Assert.Contains("AlertHqDays", old, StringComparison.Ordinal);
         System.IO.File.WriteAllBytes(FilePath, box.Seal(Encoding.UTF8.GetBytes(old), []));
+    }
+
+    [Fact]
+    public void A_file_saved_with_event_days_before_the_mode_loads_as_the_days_mode_with_both_streams_at_those_days()
+    {
+        SaveOldFormat("90");
 
         CoreConfiguration older = File().Load(out bool unreadable)!;
 
         Assert.False(unreadable);
-        Assert.Equal((0d, 50), (older.GlobalRetention.AlertHqDays, older.GlobalRetention.EventShare));
+        CameraRetention global = older.GlobalRetention;
+        Assert.Equal((EventFootageMode.Days, 90d, 90d), (global.EventMode, global.EventHighQualityDays, global.EventLowQualityDays));
+        Assert.Equal((EventFootageQuality.Split, 20), (global.EventQuality, global.EventSpacePercent));
+    }
+
+    [Fact]
+    public void A_file_saved_without_event_days_before_the_mode_loads_with_event_footage_off()
+    {
+        SaveOldFormat("null");
+
+        CoreConfiguration older = File().Load(out bool unreadable)!;
+
+        Assert.False(unreadable);
+        Assert.Equal(EventFootageMode.Off, older.GlobalRetention.EventMode);
+        Assert.All(older.Cameras, camera => Assert.Equal(EventFootageMode.Off, camera.Retention.EventMode));
     }
 
     [Fact]

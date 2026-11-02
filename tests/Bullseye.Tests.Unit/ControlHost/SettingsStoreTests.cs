@@ -311,7 +311,7 @@ public sealed class SettingsStoreTests : IDisposable
     {
         AddCamera("gate");
         _store.SaveGlobal(new SettingsLayer { RetentionTotalDays = 14, SpaceLimitBytes = 5_000_000_000 });
-        _store.SaveCamera("gate", new SettingsLayer { RetentionTotalDays = 90, RetentionEventDays = OptionalValue.Unset<int>() });
+        _store.SaveCamera("gate", new SettingsLayer { RetentionTotalDays = 90, RetentionMaxDays = OptionalValue.Unset<int>() });
 
         ResolvedSettings gate = _store.Resolve("gate");
         ResolvedSettings global = _store.ResolveGlobal();
@@ -319,7 +319,7 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Equal(90, gate.Settings.RetentionTotalDays);
         Assert.Equal(SettingLayer.Camera, gate.Sources[SettingPaths.RetentionTotalDays].Layer);
         Assert.Equal(SettingLayer.Global, gate.Sources[SettingPaths.SpaceLimitBytes].Layer);
-        Assert.Equal(SettingLayer.Camera, gate.Sources[SettingPaths.RetentionEventDays].Layer);
+        Assert.Equal(SettingLayer.Camera, gate.Sources[SettingPaths.RetentionMaxDays].Layer);
         Assert.Equal(SettingLayer.Default, gate.Sources[SettingPaths.SlowDiskPriority].Layer);
         Assert.Equal(14, global.Settings.RetentionTotalDays);
     }
@@ -342,15 +342,15 @@ public sealed class SettingsStoreTests : IDisposable
     public void An_update_can_send_a_setting_back_to_inherit()
     {
         AddCamera("gate");
-        _store.SaveGlobal(new SettingsLayer { RetentionEventDays = 90 });
-        _store.UpdateCamera("gate", Changes("""{ "retention.event_days": null }"""));
-        Assert.Equal(OptionalValue.Unset<int>(), _store.Camera("gate").RetentionEventDays);
+        _store.SaveGlobal(new SettingsLayer { RetentionMaxDays = 90 });
+        _store.UpdateCamera("gate", Changes("""{ "retention.max_days": null }"""));
+        Assert.Equal(OptionalValue.Unset<int>(), _store.Camera("gate").RetentionMaxDays);
 
-        SettingsSaveResult result = _store.UpdateCamera("gate", new Dictionary<string, JsonElement>(), [SettingPaths.RetentionEventDays]);
+        SettingsSaveResult result = _store.UpdateCamera("gate", new Dictionary<string, JsonElement>(), [SettingPaths.RetentionMaxDays]);
 
         Assert.True(result.IsSaved);
         Assert.Empty(_store.Cameras());
-        Assert.Equal(90, _store.Resolve("gate").Settings.RetentionEventDays);
+        Assert.Equal(90, _store.Resolve("gate").Settings.RetentionMaxDays);
     }
 
     [Fact]
@@ -458,7 +458,7 @@ public sealed class SettingsStoreTests : IDisposable
 
         _store.SaveGlobal(new SettingsLayer { RetentionTotalDays = 14 });
         _store.SaveGlobal(new SettingsLayer { RetentionTotalDays = 14 });
-        _store.SaveGlobal(new SettingsLayer { RetentionTotalDays = 14, RetentionEventDays = OptionalValue.Unset<int>() });
+        _store.SaveGlobal(new SettingsLayer { RetentionTotalDays = 14, RetentionMaxDays = OptionalValue.Unset<int>() });
         _store.SaveCamera("gate", new SettingsLayer { RetentionTotalDays = 0 });
 
         Assert.Equal(["pushed", "unchanged", "stored", "refused"], counted.Select(entry => entry.Outcome));
@@ -623,15 +623,15 @@ public sealed class SettingsStoreTests : IDisposable
     public void A_null_unsets_an_optional_setting_here_and_inherit_takes_it_back_to_inheriting()
     {
         AddCamera("gate");
-        _store.UpdateGlobal(Changes("""{ "retention.event_days": 60 }"""));
+        _store.UpdateGlobal(Changes("""{ "retention.max_days": 60 }"""));
 
-        _store.UpdateCamera("gate", Changes("""{ "retention.event_days": null }"""));
+        _store.UpdateCamera("gate", Changes("""{ "retention.max_days": null }"""));
         ResolvedSettings unset = _store.Resolve("gate");
-        _store.UpdateCamera("gate", Changes("{}"), [SettingPaths.RetentionEventDays]);
+        _store.UpdateCamera("gate", Changes("{}"), [SettingPaths.RetentionMaxDays]);
         ResolvedSettings inherited = _store.Resolve("gate");
 
-        Assert.Equal((null, SettingLayer.Camera), (unset.Settings.RetentionEventDays, unset.Sources[SettingPaths.RetentionEventDays].Layer));
-        Assert.Equal((60, SettingLayer.Global), (inherited.Settings.RetentionEventDays, inherited.Sources[SettingPaths.RetentionEventDays].Layer));
+        Assert.Equal((null, SettingLayer.Camera), (unset.Settings.RetentionMaxDays, unset.Sources[SettingPaths.RetentionMaxDays].Layer));
+        Assert.Equal((60, SettingLayer.Global), (inherited.Settings.RetentionMaxDays, inherited.Sources[SettingPaths.RetentionMaxDays].Layer));
     }
 
     [Fact]

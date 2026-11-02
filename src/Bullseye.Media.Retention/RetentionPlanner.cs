@@ -234,17 +234,18 @@ public static partial class RetentionPlanner
             long age = nowTicks - segmentEnd;
 
             // Event footage the mode covers: protected while its days or its share hold; otherwise regular footage.
-            bool isEvent = EventFootageRules.Covers(retentions[camera], role) && eventRanges.Overlap(camera, segment.Start, end);
-            if (isEvent)
+            bool covered = EventFootageRules.Covers(retentions[camera], role) && eventRanges.Overlap(camera, segment.Start, end);
+            bool isEvent = false;
+            if (covered)
             {
                 target = EventFootageRules.Target(retentions[camera], role, target, policy.Strategy);
                 isEvent = EventFootageRules.Protects(retentions[camera], role, age);
-                segment.Meta |= isEvent ? EventBit : 0;
             }
 
             if (age >= target)
             {
-                segment.Meta |= Expired;
+                // It aged out by the event target: it goes as event footage, which the bit says only for the deletion's class.
+                segment.Meta |= Expired | (covered ? EventBit : 0);
                 expiredCount++;
                 kept -= recorded.SizeBytes;
                 if (spaceStrategy)
@@ -256,6 +257,7 @@ public static partial class RetentionPlanner
             {
                 if (isEvent)
                 {
+                    segment.Meta |= EventBit;
                     eventCount++;
                 }
                 else

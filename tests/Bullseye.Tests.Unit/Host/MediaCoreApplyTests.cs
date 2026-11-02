@@ -583,7 +583,7 @@ public sealed class MediaCoreApplyTests : IDisposable
     public async Task A_changed_retention_touches_no_stream()
     {
         await using MediaCore core = StartedCore(Camera("gate"));
-        var week = new CameraRetention { TotalDays = 7, Tiered = false, HighQualityDays = null, EventDays = null };
+        var week = new CameraRetention { TotalDays = 7, Tiered = false, HighQualityDays = null };
 
         ApplyResult result = await core.ApplyAsync(Config(2, Camera("gate", retention: week)) with { SpaceLimitPercent = 80 });
 

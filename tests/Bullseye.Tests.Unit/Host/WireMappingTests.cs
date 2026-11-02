@@ -1,5 +1,6 @@
 using Bullseye.Media.Domain;
 using Bullseye.Media.Host;
+using Bullseye.Media.Retention;
 using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Tests.Unit.Host;
@@ -92,20 +93,55 @@ public class WireMappingTests
     }
 
     [Fact]
-    public void The_event_minimum_and_share_come_from_the_message_and_are_none_and_half_when_it_says_nothing()
+    public void The_event_footage_mode_comes_from_the_message_and_is_off_with_the_starting_values_when_it_says_nothing()
     {
         CoreConfiguration plain = Map(Desired(), out _, out _);
         CoreConfiguration set = Map(
             Desired(desired =>
             {
+                desired.GlobalRetention.EventMode = Wire.EventFootageMode.Share;
+                desired.GlobalRetention.EventHqDays = 45;
+                desired.GlobalRetention.EventLqDays = 12;
+                desired.GlobalRetention.EventSpacePercent = 35;
+                desired.GlobalRetention.EventQuality = Wire.EventFootageQuality.High;
+                desired.GlobalRetention.EventQualityOwn = true;
+                desired.GlobalRetention.EventHqPercent = 70;
+
+                // No longer read: alert footage is event footage like any other.
                 desired.GlobalRetention.AlertHqDays = 7;
                 desired.GlobalRetention.EventPercent = 30;
             }),
             out _,
             out _);
 
-        Assert.Equal((0d, 50), (plain.GlobalRetention.AlertHqDays, plain.GlobalRetention.EventShare));
-        Assert.Equal((7d, 30), (set.GlobalRetention.AlertHqDays, set.GlobalRetention.EventShare));
+        CameraRetention none = plain.GlobalRetention;
+        Assert.Equal((EventFootageMode.Off, 30d, 30d, 20), (none.EventMode, none.EventHighQualityDays, none.EventLowQualityDays, none.EventSpacePercent));
+        Assert.Equal((EventFootageQuality.Split, false, 30), (none.EventQuality, none.EventQualityOwn, none.EventHighQualityShare));
+        CameraRetention share = set.GlobalRetention;
+        Assert.Equal((EventFootageMode.Share, 45d, 12d, 35), (share.EventMode, share.EventHighQualityDays, share.EventLowQualityDays, share.EventSpacePercent));
+        Assert.Equal((EventFootageQuality.High, true, 70), (share.EventQuality, share.EventQualityOwn, share.EventHighQualityShare));
+    }
+
+    [Theory]
+    [InlineData(Wire.EventFootageMode.Unspecified, 90, EventFootageMode.Days, 90)]
+    [InlineData(Wire.EventFootageMode.Unspecified, null, EventFootageMode.Off, 30)]
+    [InlineData((Wire.EventFootageMode)99, 90, EventFootageMode.Days, 90)]
+    [InlineData(Wire.EventFootageMode.Off, 90, EventFootageMode.Off, 30)]
+    public void A_sender_that_predates_the_mode_has_its_event_days_read_as_the_days_mode(Wire.EventFootageMode sent, int? eventDays, EventFootageMode mode, double days)
+    {
+        CoreConfiguration core = Map(
+            Desired(desired =>
+            {
+                desired.GlobalRetention.EventMode = sent;
+                if (eventDays is { } value)
+                {
+                    desired.GlobalRetention.EventDays = value;
+                }
+            }),
+            out _,
+            out _);
+
+        Assert.Equal((mode, days, days), (core.GlobalRetention.EventMode, core.GlobalRetention.EventHighQualityDays, core.GlobalRetention.EventLowQualityDays));
     }
 
     [Fact]
@@ -123,7 +159,7 @@ public class WireMappingTests
         CoreCamera gate = Assert.Single(core.Cameras);
         Assert.Equal(("viewer", Password), (gate.UserName, gate.Password));
         Assert.Equal((14d, true, 7d), (gate.Retention.TotalDays, gate.Retention.Tiered, gate.Retention.HighQualityDays));
-        Assert.Null(gate.Retention.EventDays);
+        Assert.Equal(EventFootageMode.Off, gate.Retention.EventMode);
         Assert.Equal(new CoreStream(StreamRole.Sub, new Uri("rtsp://192.0.2.10/sub"), TimeSpan.FromSeconds(40), true), gate.Streams[1]);
         Assert.Null(CoreRules.ProblemOf(core));
         Assert.Null(CoreRules.ProblemOf(gate));

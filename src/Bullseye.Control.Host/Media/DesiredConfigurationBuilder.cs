@@ -291,7 +291,7 @@ public static class DesiredConfigurationBuilder
             _ => Wire.EventFootageQuality.Split,
         };
         retention.EventQualityOwn = settings.RetentionEventQualityOwn;
-        retention.EventHqShare = settings.RetentionEventHqShare;
+        retention.EventHqPercent = settings.RetentionEventHqShare;
 
         // D18: unset is the video's retention, which the media core is told by leaving the field out.
         if (settings.AudioRetentionDays is { } audio)

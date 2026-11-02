@@ -32,7 +32,7 @@ public static class RecorderBoundSettings
         new(SettingPaths.RetentionEventSpacePercent, "RetentionSettings.event_space_percent"),
         new(SettingPaths.RetentionEventQuality, "RetentionSettings.event_quality"),
         new(SettingPaths.RetentionEventQualityOwn, "RetentionSettings.event_quality_own"),
-        new(SettingPaths.RetentionEventHqShare, "RetentionSettings.event_hq_share"),
+        new(SettingPaths.RetentionEventHqShare, "RetentionSettings.event_hq_percent"),
         new(SettingPaths.AudioRetentionDays, "RetentionSettings.audio_retention_days"),
         new(SettingPaths.RetentionCameraSharing, "DesiredConfiguration.camera_sharing"),
         new(SettingPaths.RetentionQualitySplit, "RetentionSettings.quality_split"),

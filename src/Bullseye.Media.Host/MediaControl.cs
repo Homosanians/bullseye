@@ -1039,17 +1039,17 @@ public sealed class MediaControl
         bool share = false;
         foreach (RetentionAlert alert in alerts.OrderBy(alert => alert.Stream ?? StreamRole.Main))
         {
-            string stream = alert.Stream == StreamRole.Sub ? "low quality" : "high quality";
+            string quality = alert.Stream == StreamRole.Sub ? "low quality" : "high quality";
             double reach = Math.Max(0, alert.EventReachDays ?? 0);
             if (alert.MinimumDays is { } minimum)
             {
                 reach = Math.Min(reach, minimum);
-                parts.Add(string.Create(CultureInfo.InvariantCulture, $"{stream} about {reach:0.#} days of the {minimum:0.#} asked, {minimum - reach:0.#} days short"));
+                parts.Add(string.Create(CultureInfo.InvariantCulture, $"{quality} about {reach:0.#} days of the {minimum:0.#} asked, {minimum - reach:0.#} days short"));
             }
             else
             {
                 share = true;
-                parts.Add(string.Create(CultureInfo.InvariantCulture, $"{stream} reaches about {reach:0.#} days"));
+                parts.Add(string.Create(CultureInfo.InvariantCulture, $"{quality} reaches about {reach:0.#} days"));
             }
         }
 

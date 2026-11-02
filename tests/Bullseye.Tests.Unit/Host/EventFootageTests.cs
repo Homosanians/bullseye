@@ -71,10 +71,12 @@ public sealed class EventFootageTests : IAsyncDisposable
     /// </summary>
     private static Wire.DesiredConfiguration Desired(int totalDays = 2, int? eventDays = 10, long? spaceLimitBytes = null, Wire.RetentionStrategy strategy = Wire.RetentionStrategy.Days)
     {
-        var retention = new Wire.RetentionSettings { TotalDays = totalDays };
+        // Event days are the days mode for both streams; none is off.
+        var retention = new Wire.RetentionSettings { TotalDays = totalDays, EventMode = eventDays is null ? Wire.EventFootageMode.Off : Wire.EventFootageMode.Days };
         if (eventDays is { } days)
         {
-            retention.EventDays = days;
+            retention.EventHqDays = days;
+            retention.EventLqDays = days;
         }
 
         var desired = new Wire.DesiredConfiguration
@@ -200,11 +202,10 @@ public sealed class EventFootageTests : IAsyncDisposable
     [InlineData(Wire.CameraSharing.EqualSpace)]
     public async Task Under_the_space_strategy_regular_footage_goes_before_event_footage(Wire.CameraSharing sharing)
     {
-        // Within twice the age of the oldest regular segment, so the planner's rule for very old event footage stays out of it.
         SegmentId eventFootage = Recorded(4);
         SegmentId[] regular = [Recorded(3), Recorded(2.5)];
         SegmentId newest = Recorded(1);
-        Wire.DesiredConfiguration desired = Desired(totalDays: 30, eventDays: null, spaceLimitBytes: 25 * U, strategy: Wire.RetentionStrategy.Space);
+        Wire.DesiredConfiguration desired = Desired(totalDays: 30, eventDays: 30, spaceLimitBytes: 25 * U, strategy: Wire.RetentionStrategy.Space);
         desired.CameraSharing = sharing;
         await _control.ApplyAsync(desired);
 
@@ -432,7 +433,7 @@ public sealed class EventFootageTests : IAsyncDisposable
     }
 
     [Fact]
-    public void Alert_ranges_are_read_as_counted_events_that_are_alerts_and_a_set_whose_alert_ends_do_not_pair_is_refused()
+    public void Alert_ranges_are_read_as_counted_events_and_a_set_whose_alert_ends_do_not_pair_is_refused()
     {
         var camera = new Wire.CameraEventFootage { CameraId = "gate", StartUnixMs = { 1_000 }, EndUnixMs = { 9_000 }, AlertStartUnixMs = { 2_000 }, AlertEndUnixMs = { 3_000 }, AlertOpenFromUnixMs = 8_000 };
         var footage = new Wire.EventFootage { Cameras = { camera } };
@@ -441,8 +442,8 @@ public sealed class EventFootageTests : IAsyncDisposable
 
         Assert.Null(problem);
         Assert.Equal(
-            [(1_000L, (long?)9_000L, false), (2_000L, 3_000L, true), (8_000L, null, true)],
-            set.Events.Select(e => (e.StartUtc.ToUnixTimeMilliseconds(), e.EndUtc?.ToUnixTimeMilliseconds(), e.Alert)));
+            [(1_000L, (long?)9_000L), (2_000L, 3_000L), (8_000L, null)],
+            set.Events.Select(e => (e.StartUtc.ToUnixTimeMilliseconds(), e.EndUtc?.ToUnixTimeMilliseconds())));
         Assert.All(set.Events, e => Assert.True(e.Counted));
 
         camera.AlertEndUnixMs.Clear();

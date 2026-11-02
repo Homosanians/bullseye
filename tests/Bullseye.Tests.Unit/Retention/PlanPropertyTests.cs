@@ -375,7 +375,8 @@ public class PlanPropertyTests
         {
             RecordedSegment segment = stored[deletion.Segment];
             Assert.Equal(segment.SizeBytes, deletion.Bytes);
-            Assert.Equal(oracle.IsProtectedEvent(segment) ? FootageClass.Event : FootageClass.Regular, deletion.Class);
+            bool eventClass = deletion.Reason == DeletionReason.Expired ? oracle.IsCoveredEvent(segment) : oracle.IsProtectedEvent(segment);
+            Assert.Equal(eventClass ? FootageClass.Event : FootageClass.Regular, deletion.Class);
         }
 
         Assert.Equal(oracle.StoredBytes, plan.Summary.BytesBefore);

@@ -43,6 +43,16 @@ public partial class MediaCoreContractShapeTests
           1 SLOW_DISK_PRIORITY_PROTECT_LOW_QUALITY
           2 SLOW_DISK_PRIORITY_PROTECT_HIGH_QUALITY
           3 SLOW_DISK_PRIORITY_EQUAL
+        enum EventFootageMode
+          0 EVENT_FOOTAGE_MODE_UNSPECIFIED
+          1 EVENT_FOOTAGE_MODE_OFF
+          2 EVENT_FOOTAGE_MODE_DAYS
+          3 EVENT_FOOTAGE_MODE_SHARE
+        enum EventFootageQuality
+          0 EVENT_FOOTAGE_QUALITY_UNSPECIFIED
+          1 EVENT_FOOTAGE_QUALITY_SPLIT
+          2 EVENT_FOOTAGE_QUALITY_HIGH
+          3 EVENT_FOOTAGE_QUALITY_LOW
         enum QualitySplit
           0 QUALITY_SPLIT_UNSPECIFIED
           1 QUALITY_SPLIT_TIME
@@ -104,6 +114,13 @@ public partial class MediaCoreContractShapeTests
           8 audio_retention_days optional int32
           9 alert_hq_days optional int32
           10 event_percent optional int32
+          11 event_mode EventFootageMode
+          12 event_hq_days optional int32
+          13 event_lq_days optional int32
+          14 event_space_percent optional int32
+          15 event_quality EventFootageQuality
+          16 event_quality_own bool
+          17 event_hq_percent optional int32
         message StreamSettings
           1 role StreamRole
           2 address string
@@ -221,6 +238,7 @@ public partial class MediaCoreContractShapeTests
           7 oldest_unix_ms optional int64
           8 settled bool
           9 alert_daily_bytes optional double
+          10 event_daily_bytes optional double
         message CameraState
           1 camera_id string
           2 runs_version optional int64
