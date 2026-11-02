@@ -13689,7 +13689,7 @@
         "required": [
           "camera",
           "enabled",
-          "motionSource",
+          "wake",
           "decodeMsPerFrame",
           "inferenceMs",
           "decodedFps",
@@ -13708,8 +13708,11 @@
           "enabled": {
             "type": "boolean"
           },
-          "motionSource": {
-            "type": "string"
+          "wake": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "decodeMsPerFrame": {
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",

@@ -8,6 +8,7 @@ import { createMockControlPlane } from '../../api/mock';
 import { PROBLEM_SETTINGS_CHANGED, type IntelligenceStatus, type Me } from '../../api/types';
 import { AsAdmin } from '../../test/asAdmin';
 import { Settings } from '../Settings';
+import { cameraEventsWake, wakeOf } from './Intelligence';
 
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
@@ -82,7 +83,7 @@ async function cameraDetection(user: ReturnType<typeof userEvent.setup>) {
     .catch(() => screen.findByRole('complementary', { name: 'Gate' }));
   await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
   const group = await within(panel).findByRole('region', { name: 'Detection' });
-  await within(group).findByRole('radiogroup', { name: 'Woken by' });
+  await within(group).findByRole('group', { name: 'Woken by' });
   return { panel, group };
 }
 
@@ -208,7 +209,7 @@ test('a changed cell keeps its control in place: the mark has its slot before an
   await user.type(rate(), '3');
   await user.click(toggle());
   await user.click(source());
-  await user.click(await screen.findByRole('option', { name: 'Camera' }));
+  await user.click(await screen.findByRole('option', { name: 'Camera events' }));
   // Changed: the same slot now shows the mark; nothing is put in front of the control.
   for (const control of [rate(), toggle(), source()]) {
     const { mark } = cellParts(control);
@@ -358,7 +359,7 @@ test('the camera table and the camera panel write the same override', async () =
   const row = await rowOf('Gate');
   const source = within(row).getByRole('combobox', { name: 'Woken by on Gate' });
   await user.click(source);
-  await user.click(await screen.findByRole('option', { name: 'Camera' }));
+  await user.click(await screen.findByRole('option', { name: 'Camera events' }));
   await user.click(await saveBar());
   await waitFor(() => {
     expect(screen.queryByText(/unsaved change/)).toBeNull();
@@ -371,8 +372,8 @@ test('the camera table and the camera panel write the same override', async () =
     .catch(() => screen.findByRole('complementary', { name: 'Gate' }));
   await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
   const group = await within(panel).findByRole('region', { name: 'Detection' });
-  const woken = within(group).getByRole('radiogroup', { name: 'Woken by' });
-  expect(within(woken).getByRole('radio', { name: 'Camera' })).toBeChecked();
+  const woken = within(group).getByRole('group', { name: 'Woken by' });
+  expect(within(woken).getByRole('checkbox', { name: 'Camera events' })).toBeChecked();
 });
 
 test('the model select writes detection model after one confirmation and shows each licence as recorded', async () => {
@@ -428,7 +429,7 @@ test('a camera shedding more than a tenth of its frames gets the camera motion s
     ...status,
     cameras: status.cameras.map((camera) =>
       camera.camera === 'gate'
-        ? { ...camera, motionSource: 'server', rateInForce: 5, shedFramesHour: 5 * 3600 * 0.2 }
+        ? { ...camera, wake: ['motion'], rateInForce: 5, shedFramesHour: 5 * 3600 * 0.2 }
         : { ...camera, shedFramesHour: 0 },
     ),
   }));
@@ -438,13 +439,13 @@ test('a camera shedding more than a tenth of its frames gets the camera motion s
   });
   expect(within(advice).getAllByRole('button', { name: /own motion events/ })).toHaveLength(1);
   // A suggestion, never done on its own: the link stages the change, and Save writes it.
-  expect(writes.some((write) => write.includes('detection.motion_source'))).toBe(false);
+  expect(writes.some((write) => write.includes('detection.wake'))).toBe(false);
   await user.click(link);
-  expect(writes.some((write) => write.includes('detection.motion_source'))).toBe(false);
+  expect(writes.some((write) => write.includes('detection.wake'))).toBe(false);
   await user.click(await saveBar());
   await waitFor(() => {
     expect(lastWrite(writes, 'PATCH devices/gate/settings')).toContain(
-      '"detection.motion_source":"camera"',
+      '"detection.wake":["camera_events"]',
     );
   });
 });
@@ -648,6 +649,64 @@ test('a camera panel sets its own motion event sensitivity and resets it to the 
   });
 });
 
+test('woken by: always clears and disables the others, and unticking it goes back to motion', async () => {
+  const user = userEvent.setup();
+  const { writes } = renderPage();
+  const card = await screen.findByRole('region', { name: 'Detection' });
+  const woken = await within(card).findByRole('group', { name: 'Woken by' });
+  const box = (name: string) => within(woken).getByRole('checkbox', { name });
+
+  // The starting value: motion, the last one ticked, which cannot be unticked.
+  expect(box('Motion')).toBeChecked();
+  expect(box('Motion')).toBeDisabled();
+  expect(box('Sound')).not.toBeChecked();
+
+  await user.click(box('Always'));
+  expect(box('Always')).toBeChecked();
+  for (const name of ['Motion', 'Camera events', 'Sound']) {
+    expect(box(name)).not.toBeChecked();
+    expect(box(name)).toBeDisabled();
+  }
+
+  await user.click(box('Always'));
+  expect(box('Always')).not.toBeChecked();
+  expect(box('Motion')).toBeChecked();
+
+  // A set of the three others: with two ticked, either can go.
+  await user.click(box('Sound'));
+  expect(box('Motion')).toBeEnabled();
+  await user.click(box('Motion'));
+  expect(box('Sound')).toBeChecked();
+  expect(box('Sound')).toBeDisabled();
+  await user.click(await saveBar());
+  await waitFor(() => {
+    expect(lastWrite(writes, 'PATCH settings')).toContain('"detection.wake":["sound"]');
+  });
+});
+
+test('a camera panel sets what wakes its own detector and resets it to the global value', async () => {
+  const user = userEvent.setup();
+  const { writes } = renderPage();
+  const { group } = await cameraDetection(user);
+  const woken = within(group).getByRole('group', { name: 'Woken by' });
+  await user.click(within(woken).getByRole('checkbox', { name: 'Always' }));
+  await user.click(await saveBar());
+  await waitFor(() => {
+    expect(lastWrite(writes, 'PATCH devices/gate/settings')).toContain(
+      '"detection.wake":["always"]',
+    );
+  });
+  await user.click(
+    await within(group).findByRole('button', { name: /^Use the global value for Woken by/ }),
+  );
+  await user.click(await saveBar());
+  await waitFor(() => {
+    expect(lastWrite(writes, 'PATCH devices/gate/settings')).toContain(
+      '"inherit":["detection.wake"]',
+    );
+  });
+});
+
 test('the detection card has no face switch while face recognition does not work yet', async () => {
   renderPage();
   const card = await screen.findByRole('region', { name: 'Detection' });
@@ -685,4 +744,16 @@ test('an admin sees the menu entry', async () => {
   renderPage();
   const menu = await screen.findByRole('navigation', { name: 'Settings' });
   expect(within(menu).getByRole('link', { name: 'Intelligence' })).toBeInTheDocument();
+});
+
+test('a wake value stored in any order is read in the choices order, so the table select finds it', () => {
+  expect(wakeOf(['sound', 'motion'])).toEqual(['motion', 'sound']);
+  expect(wakeOf(['camera_events', 'always'])).toEqual(['always', 'camera_events']);
+  expect(wakeOf(null)).toEqual([]);
+});
+
+test('the camera events suggestion keeps sound and drops motion or always', () => {
+  expect(cameraEventsWake(['motion'])).toEqual(['camera_events']);
+  expect(cameraEventsWake(['always'])).toEqual(['camera_events']);
+  expect(cameraEventsWake(['motion', 'sound'])).toEqual(['camera_events', 'sound']);
 });

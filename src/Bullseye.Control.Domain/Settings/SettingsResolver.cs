@@ -115,7 +115,7 @@ public static class SettingsResolver
             TimeClockFormat = pass.Value(SettingCatalog.TimeClockFormat, layer => layer.TimeClockFormat, defaults.TimeClockFormat),
             TimeDateFormat = pass.Value(SettingCatalog.TimeDateFormat, layer => layer.TimeDateFormat, defaults.TimeDateFormat),
             DetectionEnabled = pass.Value(SettingCatalog.DetectionEnabled, layer => layer.DetectionEnabled, defaults.DetectionEnabled),
-            MotionSource = pass.Value(SettingCatalog.MotionSource, layer => layer.MotionSource, defaults.MotionSource),
+            DetectionWake = pass.Reference(SettingCatalog.DetectionWake, layer => layer.DetectionWake, defaults.DetectionWake) ?? defaults.DetectionWake,
             MotionSensitivity = pass.Value(SettingCatalog.MotionSensitivity, layer => layer.MotionSensitivity, defaults.MotionSensitivity),
             MotionEventSensitivity = pass.Value(SettingCatalog.MotionEventSensitivity, layer => layer.MotionEventSensitivity, defaults.MotionEventSensitivity),
             DetectionRateFps = pass.Value(SettingCatalog.DetectionRateFps, layer => layer.DetectionRateFps, defaults.DetectionRateFps),

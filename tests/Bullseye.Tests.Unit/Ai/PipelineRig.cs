@@ -46,8 +46,8 @@ internal sealed class PipelineRig : IPipelineSink
 
     public int Encodes { get; private set; }
 
-    public static CameraSettings Settings(IReadOnlyList<ZoneSpec>? zones = null, int rateFps = 5, bool ptz = false, MotionSource source = MotionSource.Server, int wake = 50, int motionEvent = 50) =>
-        new("cam", source, MotionSensitivity: wake, MotionEventSensitivity: motionEvent, RateFps: rateFps, Labels: [], MinScore: 0.5f, MinBoxHeight: 0.03f, zones ?? [], ptz);
+    public static CameraSettings Settings(IReadOnlyList<ZoneSpec>? zones = null, int rateFps = 5, bool ptz = false, MotionSource source = MotionSource.Server, int wake = 50, int motionEvent = 50, bool always = false) =>
+        new("cam", source, MotionSensitivity: wake, MotionEventSensitivity: motionEvent, RateFps: rateFps, Labels: [], MinScore: 0.5f, MinBoxHeight: 0.03f, zones ?? [], ptz, always);
 
     /// <summary>A rectangle zone over the given fractions of the picture.</summary>
     public static ZoneSpec Zone(string id, string kind, float x1, float y1, float x2, float y2) =>

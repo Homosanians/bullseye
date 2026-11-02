@@ -101,7 +101,7 @@ public sealed class AlertFlowTests
     [Fact]
     public async Task A_removed_camera_stops_waking_its_detector()
     {
-        await using AlertWalk walk = await AlertWalk.StartAsync(motion: MotionSource.Camera);
+        await using AlertWalk walk = await AlertWalk.StartAsync(wake: [DetectorWake.CameraEvents]);
         var ai = (FakeAiHost)walk.Host.Services.GetRequiredService<IAiHost>();
         CameraEventWake wake = walk.Host.Services.GetRequiredService<CameraEventWake>();
         BoxEvent motion = walk.Host.Services.GetRequiredService<OpenEvents>().Ensure(CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", "m1", EventSeverity.Info, "Motion");
@@ -118,13 +118,13 @@ public sealed class AlertFlowTests
     [Fact]
     public async Task Switching_detection_off_stops_the_renewals()
     {
-        await using AlertWalk walk = await AlertWalk.StartAsync(motion: MotionSource.Camera);
+        await using AlertWalk walk = await AlertWalk.StartAsync(wake: [DetectorWake.CameraEvents]);
         var ai = (FakeAiHost)walk.Host.Services.GetRequiredService<IAiHost>();
         CameraEventWake wake = walk.Host.Services.GetRequiredService<CameraEventWake>();
         BoxEvent motion = walk.Host.Services.GetRequiredService<OpenEvents>().Ensure(CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", "m1", EventSeverity.Info, "Motion");
         await wake.HandleAsync(new EventChange(motion, EventPhase.Started), CancellationToken.None);
 
-        walk.Host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { DetectionEnabled = false, MotionSource = MotionSource.Camera });
+        walk.Host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { DetectionEnabled = false, DetectionWake = [DetectorWake.CameraEvents] });
         walk.Host.Time.Advance(CameraEventWake.RenewEvery);
         walk.Host.Time.Advance(CameraEventWake.RenewEvery);
 
@@ -148,11 +148,11 @@ public sealed class AlertFlowTests
     }
 
     [Fact]
-    public async Task A_camera_motion_event_triggers_tier_one_when_the_source_is_camera()
+    public async Task A_camera_motion_event_triggers_tier_one_when_the_camera_wakes_on_camera_events()
     {
-        await using AlertWalk walk = await AlertWalk.StartAsync(motion: MotionSource.Camera);
+        await using AlertWalk walk = await AlertWalk.StartAsync(wake: [DetectorWake.CameraEvents]);
         AlertWalk.AddCamera(walk.Host, "yard", "Yard");
-        walk.Host.Services.GetRequiredService<SettingsStore>().SaveCamera("yard", new SettingsLayer { DetectionEnabled = true, MotionSource = MotionSource.Server });
+        walk.Host.Services.GetRequiredService<SettingsStore>().SaveCamera("yard", new SettingsLayer { DetectionEnabled = true, DetectionWake = [DetectorWake.Motion] });
         var ai = (FakeAiHost)walk.Host.Services.GetRequiredService<IAiHost>();
         CameraEventWake wake = walk.Host.Services.GetRequiredService<CameraEventWake>();
         OpenEvents open = walk.Host.Services.GetRequiredService<OpenEvents>();
@@ -184,10 +184,61 @@ public sealed class AlertFlowTests
         Assert.DoesNotContain(walk.Host.Logs.Lines, line => line.Level >= Microsoft.Extensions.Logging.LogLevel.Warning && line.Category == ControlLog.AiCategory);
     }
 
+    /// <summary>The triggers each wake setting sends for the gate camera's motion, person and audio alarm starting at once.</summary>
+    private static async Task<List<string>> WokenBy(params string[] wakeBy)
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync(wake: wakeBy);
+        var ai = (FakeAiHost)walk.Host.Services.GetRequiredService<IAiHost>();
+        CameraEventWake wake = walk.Host.Services.GetRequiredService<CameraEventWake>();
+        OpenEvents open = walk.Host.Services.GetRequiredService<OpenEvents>();
+        BoxEvent[] started =
+        [
+            open.Ensure(CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", "m1", EventSeverity.Info, "Motion"),
+            open.Ensure(CameraEventSources.ProfileM, CameraEventKinds.Person, "gate", "p1", EventSeverity.Info, "Person"),
+            open.Ensure(CameraEventSources.ProfileT, CameraEventKinds.AudioAlarm, "gate", "a1", EventSeverity.Info, "Audio alarm"),
+        ];
+        foreach (BoxEvent e in started)
+        {
+            await wake.HandleAsync(new EventChange(e, EventPhase.Started), CancellationToken.None);
+        }
+
+        return [.. ai.Triggers.Select(trigger => trigger.Kind)];
+    }
+
+    [Fact]
+    public async Task Each_wake_setting_wakes_the_detector_on_the_camera_events_it_names_and_on_no_other()
+    {
+        Assert.Equal([CameraEventKinds.Motion, CameraEventKinds.Person], await WokenBy(DetectorWake.CameraEvents));
+        Assert.Equal([CameraEventKinds.AudioAlarm], await WokenBy(DetectorWake.Sound));
+        Assert.Equal([CameraEventKinds.Motion, CameraEventKinds.Person, CameraEventKinds.AudioAlarm], await WokenBy(DetectorWake.Motion, DetectorWake.CameraEvents, DetectorWake.Sound));
+
+        // The box's own motion and always need no trigger: the AI host wakes itself, or never sleeps.
+        Assert.Empty(await WokenBy(DetectorWake.Motion));
+        Assert.Empty(await WokenBy(DetectorWake.Always));
+    }
+
+    [Fact]
+    public async Task A_sound_wake_is_renewed_while_the_audio_alarm_is_open_and_stops_at_its_end()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync(wake: [DetectorWake.Sound]);
+        var ai = (FakeAiHost)walk.Host.Services.GetRequiredService<IAiHost>();
+        CameraEventWake wake = walk.Host.Services.GetRequiredService<CameraEventWake>();
+        OpenEvents open = walk.Host.Services.GetRequiredService<OpenEvents>();
+        BoxEvent sound = open.Ensure(CameraEventSources.ProfileT, CameraEventKinds.AudioAlarm, "gate", "a1", EventSeverity.Info, "Audio alarm");
+        await wake.HandleAsync(new EventChange(sound, EventPhase.Started), CancellationToken.None);
+        walk.Host.Time.Advance(CameraEventWake.RenewEvery);
+        Assert.Equal(2, ai.Triggers.Count);
+
+        BoxEvent ended = open.Close(CameraEventSources.ProfileT, CameraEventKinds.AudioAlarm, "gate", "a1")!;
+        await wake.HandleAsync(new EventChange(ended, EventPhase.Ended), CancellationToken.None);
+        walk.Host.Time.Advance(CameraEventWake.Window);
+        Assert.Equal(2, ai.Triggers.Count);
+    }
+
     [Fact]
     public async Task A_camera_event_whose_end_never_arrives_stops_waking_the_detector_at_the_longest_event()
     {
-        await using AlertWalk walk = await AlertWalk.StartAsync(motion: MotionSource.Both);
+        await using AlertWalk walk = await AlertWalk.StartAsync(wake: [DetectorWake.Motion, DetectorWake.CameraEvents]);
         var ai = (FakeAiHost)walk.Host.Services.GetRequiredService<IAiHost>();
         CameraEventWake wake = walk.Host.Services.GetRequiredService<CameraEventWake>();
         BoxEvent motion = walk.Host.Services.GetRequiredService<OpenEvents>().Ensure(CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", "m1", EventSeverity.Info, "Motion");
@@ -501,12 +552,12 @@ internal sealed class AlertWalk : IAsyncDisposable
     public FakeNotificationChannel Push { get; }
 
     /// <param name="alertZones">False: the camera has the exclusion zone only, no alert zone.</param>
-    public static async Task<AlertWalk> StartAsync(bool ptzAwayAlerts = false, MotionSource motion = MotionSource.Server, bool alertZones = true)
+    public static async Task<AlertWalk> StartAsync(bool ptzAwayAlerts = false, IReadOnlyList<string>? wake = null, bool alertZones = true)
     {
         var push = new FakeNotificationChannel("push");
         ControlHostFixture host = await ControlHostFixture.StartAsync(services => services.AddSingleton<INotificationChannel>(push));
         AddCamera(host, "gate", "Gate");
-        var layer = new SettingsLayer { DetectionEnabled = true, PtzAwayAlerts = ptzAwayAlerts, MotionSource = motion };
+        var layer = new SettingsLayer { DetectionEnabled = true, PtzAwayAlerts = ptzAwayAlerts, DetectionWake = wake ?? DetectorWake.Default };
         host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", layer);
         ZonePoint[] square = [new(0.2, 0.5), new(0.8, 0.5), new(0.8, 1), new(0.2, 1)];
         var exclude = new Zone(ExcludeZone, "Hedge", ZoneKind.Exclude, square, [], null, null, "zone-3");

@@ -10,7 +10,7 @@ public class DetectionSettingsTests
     private static readonly string[] Detection =
     [
         SettingPaths.DetectionEnabled,
-        SettingPaths.MotionSource,
+        SettingPaths.DetectionWake,
         SettingPaths.MotionSensitivity,
         SettingPaths.MotionEventSensitivity,
         SettingPaths.DetectionRateFps,
@@ -44,7 +44,7 @@ public class DetectionSettingsTests
         var camera = new SettingsLayer
         {
             DetectionEnabled = true,
-            MotionSource = MotionSource.Camera,
+            DetectionWake = [Bullseye.Control.Domain.Analysis.DetectorWake.CameraEvents],
             MotionSensitivity = 20,
             MotionEventSensitivity = 70,
             DetectionRateFps = 2,
@@ -85,6 +85,32 @@ public class DetectionSettingsTests
 
         Assert.Equal(SettingPaths.MotionSensitivity, problem.Path);
         Assert.Equal("Must be a whole number from 1 to 100.", problem.Message);
+    }
+
+    [Theory]
+    [InlineData("always")]
+    [InlineData("motion")]
+    [InlineData("camera_events")]
+    [InlineData("sound")]
+    [InlineData("motion,camera_events,sound")]
+    public void Always_alone_or_any_set_of_motion_camera_events_and_sound_is_taken_at_either_level(string values)
+    {
+        string[] wake = values.Length == 0 ? [] : values.Split(',');
+        Assert.Empty(Global(new SettingsLayer { DetectionWake = wake }));
+        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { DetectionWake = wake }, SettingLayer.Camera));
+    }
+
+    [Theory]
+    [InlineData("", "detection.wake")]
+    [InlineData("always,motion", "detection.wake")]
+    [InlineData("motion,server", "detection.wake[1]")]
+    [InlineData("sound,sound", "detection.wake[1]")]
+    public void An_empty_wake_always_with_another_an_unknown_value_or_one_twice_is_refused(string values, string path)
+    {
+        string[] wake = values.Length == 0 ? [] : values.Split(',');
+        SettingProblem problem = Assert.Single(Global(new SettingsLayer { DetectionWake = wake }));
+
+        Assert.Equal(path, problem.Path);
     }
 
     [Theory]

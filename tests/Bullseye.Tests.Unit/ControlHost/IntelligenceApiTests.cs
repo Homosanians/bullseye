@@ -37,7 +37,7 @@ public sealed class IntelligenceApiTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         MediaLinkTests.AddCamera(host, "gate");
-        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { DetectionEnabled = true, MotionSource = MotionSource.Both });
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { DetectionEnabled = true, DetectionWake = ["motion", "sound"] });
         await host.SignInAsync();
 
         JsonElement status = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/intelligence");
@@ -50,7 +50,7 @@ public sealed class IntelligenceApiTests
         JsonElement gate = Assert.Single(status.GetProperty("cameras").EnumerateArray());
         Assert.Equal("gate", gate.GetProperty("camera").GetString());
         Assert.True(gate.GetProperty("enabled").GetBoolean());
-        Assert.Equal("both", gate.GetProperty("motionSource").GetString());
+        Assert.Equal(["motion", "sound"], gate.GetProperty("wake").EnumerateArray().Select(value => value.GetString()));
         Assert.Equal(JsonValueKind.Null, gate.GetProperty("feed").ValueKind);
     }
 

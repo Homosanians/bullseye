@@ -263,7 +263,7 @@ public sealed class CameraPipeline
     private void Gate(in AnalysisFrame frame)
     {
         DateTimeOffset at = frame.At;
-        bool tierZero = MotionActive || at < _triggerUntil || _ptz is { IsPtz: true, Moving: true };
+        bool tierZero = _settings.Always || MotionActive || at < _triggerUntil || _ptz is { IsPtz: true, Moving: true };
         TimeSpan interval;
         if (tierZero)
         {

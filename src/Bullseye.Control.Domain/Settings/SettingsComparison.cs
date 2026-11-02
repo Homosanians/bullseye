@@ -116,7 +116,7 @@ public static class SettingsComparison
 
         // Detection is the AI host's: no media session reads it.
         Live(SettingPaths.DetectionEnabled, before.DetectionEnabled == after.DetectionEnabled);
-        Live(SettingPaths.MotionSource, before.MotionSource == after.MotionSource);
+        Live(SettingPaths.DetectionWake, SameSet(before.DetectionWake, after.DetectionWake));
         Live(SettingPaths.MotionSensitivity, before.MotionSensitivity == after.MotionSensitivity);
         Live(SettingPaths.MotionEventSensitivity, before.MotionEventSensitivity == after.MotionEventSensitivity);
         Live(SettingPaths.DetectionRateFps, before.DetectionRateFps == after.DetectionRateFps);

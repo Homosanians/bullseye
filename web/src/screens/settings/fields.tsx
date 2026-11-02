@@ -481,12 +481,31 @@ export function ChecklistSetting({
   info,
   badge,
   choices,
+  exclusive,
+  keepOne = false,
   children,
-}: FieldProps & { choices: readonly Choice[] }) {
+}: FieldProps & {
+  choices: readonly Choice[];
+  /**
+   * A choice that stands alone ("Always"): ticking it clears and disables the others, and
+   * unticking it goes back to `otherwise`.
+   */
+  exclusive?: { readonly value: string; readonly otherwise: readonly string[] };
+  /** At least one choice stays ticked: the last one ticked cannot be unticked. */
+  keepOne?: boolean;
+}) {
   const stored = scope.stored(path);
   if (!stored) return null;
   const value = current(scope, path);
   const ticked = new Set(Array.isArray(value) ? value.map(String) : []);
+  const alone = exclusive !== undefined && ticked.has(exclusive.value);
+  const shown = choices.map((choice) => ({
+    ...choice,
+    disabled:
+      choice.disabled ||
+      (alone && choice.value !== exclusive.value) ||
+      (keepOne && !alone && ticked.size === 1 && ticked.has(choice.value)),
+  }));
   const format = (shown: SettingData | null) =>
     Array.isArray(shown)
       ? shown.length === 0
@@ -497,9 +516,14 @@ export function ChecklistSetting({
             .join(', ')
       : describeValue(shown, stored.unit);
   const set = (choice: string, on: boolean) => {
+    if (exclusive !== undefined && choice === exclusive.value) {
+      scope.setDraft(path, { wire: on ? [choice] : [...exclusive.otherwise], complete: true });
+      return;
+    }
     const next = choices
       .map((one) => one.value)
       .filter((one) => (one === choice ? on : ticked.has(one)));
+    if (keepOne && next.length === 0) return;
     scope.setDraft(path, { wire: next, complete: true });
   };
   return (
@@ -518,7 +542,7 @@ export function ChecklistSetting({
             labelledBy={ids.labelId}
             describedBy={ids.describedBy}
             invalid={ids.invalid}
-            choices={choices}
+            choices={shown}
             ticked={ticked}
             onTick={set}
           />

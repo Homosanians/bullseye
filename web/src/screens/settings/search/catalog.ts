@@ -37,9 +37,9 @@ import {
   LABELS_INFO as DETECTOR_LABELS_INFO,
   MODEL_LABEL,
   MODEL_PATH,
-  MOTION_SOURCE_CHOICES,
-  MOTION_SOURCE_INFO,
   RATE_INFO,
+  WAKE_CHOICES,
+  WAKE_INFO,
 } from '../DetectionSettings';
 import { FACE_RECOGNITION_AVAILABLE } from '../features';
 import type { SettingsScope } from '../useSettingsScope';
@@ -864,12 +864,24 @@ export const CATALOG: readonly CatalogEntry[] = [
     keywords: ['labels', 'classes', 'objects', 'people', 'cars', 'pets'],
   },
   {
-    key: 'detection.motion_source',
+    key: 'detection.wake',
     card: 'intelligence.detection',
-    label: DETECTION_LABELS['detection.motion_source'],
-    help: MOTION_SOURCE_INFO,
-    options: MOTION_SOURCE_CHOICES.map((choice) => choice.label),
-    keywords: ['motion source', 'trigger', 'wake', 'camera motion', 'cpu', 'cost', 'decode'],
+    label: DETECTION_LABELS['detection.wake'],
+    help: WAKE_INFO,
+    options: WAKE_CHOICES.map((choice) => choice.label),
+    keywords: [
+      'motion source',
+      'trigger',
+      'wake',
+      'camera motion',
+      'camera events',
+      'sound',
+      'audio',
+      'always',
+      'cpu',
+      'cost',
+      'decode',
+    ],
   },
   {
     key: 'detection.motion_sensitivity',

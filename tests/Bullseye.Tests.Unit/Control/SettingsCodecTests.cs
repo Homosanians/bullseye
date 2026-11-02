@@ -78,7 +78,7 @@ public class SettingsCodecTests
         [SettingPaths.TimeClockFormat] = "\"12h\"",
         [SettingPaths.TimeDateFormat] = "\"mdy\"",
         [SettingPaths.DetectionEnabled] = "true",
-        [SettingPaths.MotionSource] = "\"both\"",
+        [SettingPaths.DetectionWake] = """["motion","sound"]""",
         [SettingPaths.MotionSensitivity] = "70",
         [SettingPaths.MotionEventSensitivity] = "30",
         [SettingPaths.DetectionRateFps] = "3",

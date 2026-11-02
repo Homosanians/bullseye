@@ -296,19 +296,6 @@ public enum PtzPad
     Buttons,
 }
 
-/// <summary>What wakes a camera's detector (<c>detection.motion_source</c>, 1d Q5).</summary>
-public enum MotionSource
-{
-    /// <summary>The box looks for motion in the sub stream.</summary>
-    Server,
-
-    /// <summary>The camera's own motion events.</summary>
-    Camera,
-
-    /// <summary>Either of the two.</summary>
-    Both,
-}
-
 /// <summary>How the AI host decodes video (<c>analysis.hw_decode</c>, 1d D4).</summary>
 public enum HardwareDecodeMode
 {
