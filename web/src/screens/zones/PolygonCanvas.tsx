@@ -240,7 +240,7 @@ export function PolygonCanvas({
       role="group"
       aria-label="Zones on the picture"
       aria-describedby={describedBy}
-      className={cx(styles.canvas, invalid && styles.canvasInvalid)}
+      className={cx(styles.zoneCanvas, invalid && styles.zoneCanvasInvalid)}
       style={aspect === null ? undefined : { aspectRatio: String(aspect) }}
       onContextMenu={(event) => {
         // A finger held on a corner removes it; the browser's menu would take the press.
@@ -248,10 +248,10 @@ export function PolygonCanvas({
       }}
     >
       {picture === null ? (
-        <span className={styles.empty}>{empty}</span>
+        <span className={styles.zoneEmpty}>{empty}</span>
       ) : (
         <img
-          className={styles.picture}
+          className={styles.zonePicture}
           src={picture}
           alt={alt}
           draggable={false}
@@ -263,7 +263,7 @@ export function PolygonCanvas({
           }}
         />
       )}
-      <svg className={styles.shapes} aria-hidden="true">
+      <svg className={styles.zoneShapes} aria-hidden="true">
         {ordered.map((zone) => {
           const points = zone.points
             .map((point) => `${String(px(point).x)},${String(px(point).y)}`)
@@ -273,14 +273,14 @@ export function PolygonCanvas({
               key={zone.key}
               style={{ '--zone-color': zoneColour(zone.color) } as CSSProperties}
               className={cx(
-                styles.zone,
+                styles.zoneGroup,
                 zone.kind !== 'alert' && styles.zoneMasked,
                 zone.key === selected && styles.zoneChosen,
               )}
             >
-              <polygon className={styles.shape} points={points} />
+              <polygon className={styles.zoneShape} points={points} />
               <polygon
-                className={styles.hit}
+                className={styles.zoneHit}
                 data-zone={zone.key}
                 points={points}
                 onPointerDown={(event) => {
@@ -301,7 +301,7 @@ export function PolygonCanvas({
         return (
           <span
             key={zone.key}
-            className={styles.label}
+            className={styles.zoneLabel}
             style={{ left: at.x, top: at.y }}
             data-chosen={zone.key === selected ? '' : undefined}
           >
@@ -318,7 +318,7 @@ export function PolygonCanvas({
             // The corners of one zone, by place: a removed corner renumbers the rest.
             key={`${chosen.key}-${String(index)}`}
             type="button"
-            className={styles.handle}
+            className={styles.zoneHandle}
             style={
               {
                 left,

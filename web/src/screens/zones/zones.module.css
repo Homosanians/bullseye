@@ -1,6 +1,6 @@
 /* The zone editor in a camera's panel: the picture with its zones, the chosen zone's fields. */
 
-.editor {
+.zoneEditor {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -8,7 +8,7 @@
 }
 
 /* The picture: 16:9 until the snapshot says its own shape; the zones lie over it in pixels. */
-.canvas {
+.zoneCanvas {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
@@ -22,16 +22,16 @@
   -webkit-touch-callout: none;
 }
 
-.canvasInvalid {
+.zoneCanvasInvalid {
   box-shadow: 0 0 0 var(--border-width) var(--color-status-danger);
 }
 
-.pictureSkeleton {
+.zonePictureSkeleton {
   width: 100%;
   aspect-ratio: 16 / 9;
 }
 
-.picture {
+.zonePicture {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -40,7 +40,7 @@
   pointer-events: none;
 }
 
-.empty {
+.zoneEmpty {
   position: absolute;
   inset: 0;
   display: flex;
@@ -51,7 +51,7 @@
   color: var(--color-text-on-overlay);
 }
 
-.shapes {
+.zoneShapes {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -60,11 +60,11 @@
   pointer-events: none;
 }
 
-.zone {
+.zoneGroup {
   --zone-color: var(--color-series-1);
 }
 
-.shape {
+.zoneShape {
   fill: var(--zone-color);
   fill-opacity: 0.3;
   stroke: var(--zone-color);
@@ -73,17 +73,17 @@
 }
 
 /* An exclusion zone and a motion mask: a dashed edge, so their kind shows without colour. */
-.zoneMasked .shape {
+.zoneMasked .zoneShape {
   stroke-dasharray: var(--space-1) var(--space-1);
 }
 
-.zoneChosen .shape {
+.zoneChosen .zoneShape {
   fill-opacity: 0.45;
   stroke-width: calc(var(--border-width) * 3);
 }
 
 /* The inside and a wide band along the edges take the pointer: drag it, or tap an edge. */
-.hit {
+.zoneHit {
   fill: transparent;
   stroke: transparent;
   stroke-width: var(--size-control);
@@ -92,7 +92,7 @@
   cursor: move;
 }
 
-.label {
+.zoneLabel {
   position: absolute;
   max-width: 100%;
   padding: 0 var(--space-1);
@@ -108,13 +108,13 @@
   pointer-events: none;
 }
 
-.label[data-chosen] {
+.zoneLabel[data-chosen] {
   font-weight: var(--font-weight-bold);
 }
 
 /* A corner: a touch target of --size-touch at every pointer, kept inside the picture, with
    its dot on the corner itself. */
-.handle {
+.zoneHandle {
   --dot-x: 50%;
   --dot-y: 50%;
   --zone-color: var(--color-series-1);
@@ -128,7 +128,7 @@
   touch-action: none;
 }
 
-.handle::after {
+.zoneHandle::after {
   content: '';
   position: absolute;
   left: var(--dot-x);
@@ -142,28 +142,28 @@
   box-sizing: border-box;
 }
 
-.handle[aria-pressed='true']::after {
+.zoneHandle[aria-pressed='true']::after {
   width: var(--space-4);
   height: var(--space-4);
 }
 
-.handle:focus-visible {
+.zoneHandle:focus-visible {
   outline: none;
 }
 
-.handle:focus-visible::after {
+.zoneHandle:focus-visible::after {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }
 
-.error {
+.zoneError {
   margin: 0;
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
   color: var(--color-text-danger);
 }
 
-.chooser {
+.zoneChooser {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -187,14 +187,14 @@
 }
 
 /* The wake sensitivity: the slider with its value, and its two ends in words under it. */
-.sensitivity {
+.wakeSensitivity {
   display: flex;
   flex-direction: column;
   gap: var(--space-row);
   min-width: 0;
 }
 
-.ends {
+.wakeEnds {
   display: flex;
   justify-content: space-between;
   font-size: var(--font-size-sm);
@@ -203,7 +203,7 @@
 }
 
 /* The week: a column of day names, then 24 hours that share what is left of the width. */
-.week {
+.weekGrid {
   display: flex;
   flex-direction: column;
   gap: var(--border-width);
@@ -232,7 +232,7 @@
   color: var(--color-text-secondary);
 }
 
-.hour {
+.weekHour {
   height: var(--space-6);
   box-sizing: border-box;
   border: var(--border-width) solid var(--color-border-control);
@@ -241,12 +241,12 @@
   cursor: pointer;
 }
 
-.hourOn {
+.weekHourOn {
   border-color: var(--color-accent);
   background: var(--color-accent);
 }
 
-.hour:focus-visible {
+.weekHour:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 1px;
 }

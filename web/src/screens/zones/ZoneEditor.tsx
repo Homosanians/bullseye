@@ -51,7 +51,7 @@ function CameraValues({ scope, ptz }: { scope: SettingsScope; ptz: boolean }) {
           {...caption(scope, 'camera', WAKE_PATH, WAKE_LABEL)}
         >
           {(ids) => (
-            <div className={styles.sensitivity}>
+            <div className={styles.wakeSensitivity}>
               <Slider
                 id={ids.controlId}
                 label={WAKE_LABEL}
@@ -66,7 +66,7 @@ function CameraValues({ scope, ptz }: { scope: SettingsScope; ptz: boolean }) {
                   scope.setDraft(WAKE_PATH, { text: String(value), wire: value, complete: true });
                 }}
               />
-              <div className={styles.ends} aria-hidden="true">
+              <div className={styles.wakeEnds} aria-hidden="true">
                 <span>Low</span>
                 <span>High</span>
               </div>
@@ -209,13 +209,13 @@ export function ZoneEditor({ device, draft, scope }: ZoneEditorProps) {
               ) : undefined
             }
           >
-            <div ref={slot} className={styles.editor}>
+            <div ref={slot} className={styles.zoneEditor}>
               {draft.status === 'failed' ? (
                 <Callout tone="danger">
                   {draft.failure?.title ?? 'The zones could not be read'}
                 </Callout>
               ) : draft.status !== 'ready' ? (
-                <Skeleton className={styles.pictureSkeleton} />
+                <Skeleton className={styles.zonePictureSkeleton} />
               ) : (
                 <>
                   <PolygonCanvas
@@ -234,11 +234,11 @@ export function ZoneEditor({ device, draft, scope }: ZoneEditorProps) {
                     describedBy={pointsError ? pointsId : undefined}
                   />
                   {pointsError && (
-                    <p id={pointsId} className={styles.error}>
+                    <p id={pointsId} className={styles.zoneError}>
                       {pointsError}
                     </p>
                   )}
-                  <div className={styles.chooser}>
+                  <div className={styles.zoneChooser}>
                     {draft.zones.length > 0 && (
                       <div role="group" aria-label="Choose a zone" className={styles.zoneList}>
                         {draft.zones.map((one) => (

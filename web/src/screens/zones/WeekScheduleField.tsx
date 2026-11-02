@@ -113,7 +113,7 @@ export function WeekScheduleField({ value, onChange, describedBy }: WeekSchedule
       aria-describedby={describedBy}
       // One stop for the keyboard is the focused hour's own; the grid takes a focus only by script.
       tabIndex={-1}
-      className={styles.week}
+      className={styles.weekGrid}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={end}
@@ -142,7 +142,7 @@ export function WeekScheduleField({ value, onChange, describedBy }: WeekSchedule
                 tabIndex={focus.day === day && focus.hour === hour ? 0 : -1}
                 data-day={day}
                 data-hour={hour}
-                className={cx(styles.hour, on && styles.hourOn)}
+                className={cx(styles.weekHour, on && styles.weekHourOn)}
               />
             );
           })}
