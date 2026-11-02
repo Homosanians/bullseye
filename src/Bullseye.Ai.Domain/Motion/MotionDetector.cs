@@ -24,6 +24,11 @@ namespace Bullseye.Ai.Domain.Motion;
 /// <item>A step back in time, or a gap over <see cref="MaxGap"/>, ends active motion at the last hit plus
 /// <see cref="EndAfter"/> (at the latest when the frames resume) and starts the background again.</item>
 /// </list>
+/// One measure, two cutoffs: a pixel is marked once against the wake sensitivity (what wakes the detector,
+/// <see cref="Active"/>) and once against the event sensitivity (what is kept as a motion event, <see cref="EventActive"/>
+/// and the changes <see cref="Offer"/> returns), in the same pass over the one background. Each cutoff has its own hits,
+/// start and end. What the background learns (the global brightness test, a whole-frame change and the settling window)
+/// is decided once for both, at the more sensitive of the two, so a lighting change cannot slip into either.
 /// Integer arithmetic on bytes into arrays allocated when the plane size is first seen: a sample allocates nothing.
 /// Not thread-safe; one per camera.
 /// </summary>
@@ -60,7 +65,13 @@ public sealed class MotionDetector
     private const int FractionBits = 8;
     private const int AlphaDivisor = 20;
 
-    private int _threshold;
+    // A pixel's mark: bit 0 past the wake threshold, bit 1 past the event threshold. The erosion keeps the bits apart.
+    private const byte WakeMark = 1, EventMark = 2;
+
+    private readonly Cutoff _wake = new();
+    private readonly Cutoff _event = new();
+    private int _wakeThreshold;
+    private int _eventThreshold;
     private MotionMask _mask;
     private MotionMask _sizedMask;
     private int _width, _height;
@@ -70,28 +81,38 @@ public sealed class MotionDetector
     private bool _seeded;
     private DateTimeOffset _lastSampleAt;
     private DateTimeOffset _nextSampleAt;
-    private DateTimeOffset _lastHitAt;
     private DateTimeOffset? _settleUntil;
 
-    // The last three samples: bit 0 is the newest; the times go with the bits.
-    private uint _history;
-    private DateTimeOffset _sample0, _sample1, _sample2;
-
+    /// <summary>One sensitivity for both what wakes the detector and what is kept as a motion event.</summary>
     public MotionDetector(int sensitivity, MotionMask mask)
+        : this(sensitivity, sensitivity, mask)
+    {
+    }
+
+    /// <param name="wakeSensitivity">What wakes the detector (<see cref="Active"/>), 1 to 100.</param>
+    /// <param name="eventSensitivity">What is kept as a motion event (<see cref="EventActive"/>), 1 to 100.</param>
+    public MotionDetector(int wakeSensitivity, int eventSensitivity, MotionMask mask)
     {
         ArgumentNullException.ThrowIfNull(mask);
         _mask = mask;
         _sizedMask = mask;
-        Configure(sensitivity, mask);
+        Configure(wakeSensitivity, eventSensitivity, mask);
     }
 
-    public bool Active { get; private set; }
+    /// <summary>Motion over the wake cutoff: the detector is woken.</summary>
+    public bool Active => _wake.Active;
 
-    /// <summary>The changed share of the last sample (of the unmasked pixels): after erosion, or before it for a whole-frame change.</summary>
+    /// <summary>Motion over the event cutoff: a motion event is open.</summary>
+    public bool EventActive => _event.Active;
+
+    /// <summary>
+    /// The changed share of the last sample (of the unmasked pixels) at the wake cutoff: after erosion, or before it, at the
+    /// more sensitive cutoff, for a whole-frame change.
+    /// </summary>
     public float LastChangedShare { get; private set; }
 
-    /// <summary>Whether the last sample was a hit.</summary>
-    public bool LastSampleHit { get; private set; }
+    /// <summary>Whether the last sample was a hit at the wake cutoff.</summary>
+    public bool LastSampleHit => _wake.LastSampleHit;
 
     /// <summary>The samples examined so far (for the meter); frames between samples are not.</summary>
     public long SamplesExamined { get; private set; }
@@ -104,16 +125,24 @@ public sealed class MotionDetector
         return 40 - ((((sensitivity - 1) * 34) + 49) / 99);
     }
 
-    /// <summary>Changes the sensitivity and the mask; the background and the motion state are kept.</summary>
-    public void Configure(int sensitivity, MotionMask mask)
+    /// <summary>Changes the one sensitivity of both cutoffs and the mask; the background and the motion state are kept.</summary>
+    public void Configure(int sensitivity, MotionMask mask) => Configure(sensitivity, sensitivity, mask);
+
+    /// <summary>Changes the two sensitivities and the mask; the background and the motion state are kept.</summary>
+    public void Configure(int wakeSensitivity, int eventSensitivity, MotionMask mask)
     {
         ArgumentNullException.ThrowIfNull(mask);
-        _threshold = ThresholdFor(sensitivity);
+        int wake = ThresholdFor(wakeSensitivity), motionEvent = ThresholdFor(eventSensitivity);
+        _wakeThreshold = wake;
+        _eventThreshold = motionEvent;
         _mask = mask;
         _sizedMask = _seeded ? mask.ForSize(_width, _height) : mask;
     }
 
-    /// <summary>Feeds a decoded frame; samples only every SampleEvery; returns a change when motion starts or ends.</summary>
+    /// <summary>
+    /// Feeds a decoded frame; samples only every SampleEvery; returns a change when the motion event starts or ends.
+    /// Whether the detector is woken is <see cref="Active"/>.
+    /// </summary>
     public MotionChange? Offer(DateTimeOffset at, GreyPlane plane)
     {
         if (plane.Width < 3 || plane.Height < 3 || plane.Pixels.Length < plane.Width * plane.Height)
@@ -139,19 +168,11 @@ public sealed class MotionDetector
         {
             // The first sample, a new size, or a break in the timeline: the background is stale, so start it again
             // from this frame, and end motion in the timeline it belongs to.
-            MotionChange? ended = null;
-            if (Active)
-            {
-                DateTimeOffset end = _lastHitAt + EndAfter;
-                Active = false;
-                ended = new MotionChange(false, gap && at < end ? at : end);
-            }
-
+            _wake.Break(at, gap);
+            MotionChange? ended = _event.Break(at, gap);
             Seed(plane);
-            _history = 0;
             _settleUntil = null;
             LastChangedShare = 0;
-            LastSampleHit = false;
             return ended;
         }
 
@@ -160,7 +181,8 @@ public sealed class MotionDetector
         {
             LoadBackground(plane.Pixels.Span);
             LastChangedShare = 0;
-            return Record(at, hit: false);
+            _wake.Record(at, hit: false);
+            return _event.Record(at, hit: false);
         }
 
         int raw = MarkAndLearn(plane.Pixels.Span);
@@ -169,83 +191,52 @@ public sealed class MotionDetector
             // A light switch, IR switching or a PTZ move: no motion, the new picture is the background, and the
             // samples that follow may still be the picture settling.
             LoadBackground(plane.Pixels.Span);
-            _history = 0;
             _settleUntil = at + SettleFor;
             LastChangedShare = (float)raw / unmasked;
-            LastSampleHit = false;
-            return EndIfQuiet(at);
+            return Relearn(at);
         }
 
-        int eroded = Erode();
-        LastChangedShare = (float)eroded / unmasked;
-        bool hit = eroded >= Math.Max(MinChangedShare * unmasked, MinChangedFrameShare * _width * _height);
+        (int wakeLeft, int eventLeft) = Erode();
+        LastChangedShare = (float)wakeLeft / unmasked;
+        float floor = Math.Max(MinChangedShare * unmasked, MinChangedFrameShare * _width * _height);
+        bool wakeHit = wakeLeft >= floor, eventHit = eventLeft >= floor;
 
         if (_settleUntil is { } settleUntil)
         {
-            if (at < settleUntil && hit)
+            if (at < settleUntil && (wakeHit || eventHit))
             {
                 LoadBackground(plane.Pixels.Span);
-                _history = 0;
-                LastSampleHit = false;
-                return EndIfQuiet(at);
+                return Relearn(at);
             }
 
             _settleUntil = null;
         }
 
-        return Record(at, hit);
+        _wake.Record(at, wakeHit);
+        return _event.Record(at, eventHit);
     }
 
-    private MotionChange? Record(DateTimeOffset at, bool hit)
+    /// <summary>The background was loaded from this sample: no hit at either cutoff, and their histories start again.</summary>
+    private MotionChange? Relearn(DateTimeOffset at)
     {
-        LastSampleHit = hit;
-        _history = ((_history << 1) | (hit ? 1u : 0u)) & 0b111;
-        _sample2 = _sample1;
-        _sample1 = _sample0;
-        _sample0 = at;
-        if (!Active)
-        {
-            if (BitOperations.PopCount(_history) >= 2)
-            {
-                Active = true;
-                _lastHitAt = at;
-                DateTimeOffset firstHit = (_history & 0b100) != 0 ? _sample2 : _sample1;
-                return new MotionChange(true, firstHit);
-            }
-
-            return null;
-        }
-
-        if (hit)
-        {
-            _lastHitAt = at;
-            return null;
-        }
-
-        return EndIfQuiet(at);
-    }
-
-    private MotionChange? EndIfQuiet(DateTimeOffset at)
-    {
-        if (Active && at - _lastHitAt >= EndAfter)
-        {
-            Active = false;
-            return new MotionChange(false, at);
-        }
-
-        return null;
+        _wake.Forget();
+        _event.Forget();
+        _wake.EndIfQuiet(at);
+        return _event.EndIfQuiet(at);
     }
 
     /// <summary>
-    /// Marks the changed, unmasked pixels (after matching the frame's mean brightness to the background's) and moves the
-    /// background towards the frame. Returns the unmasked pixels that differ before the match, for the whole-frame rule.
+    /// Marks the changed, unmasked pixels at both cutoffs (after matching the frame's mean brightness to the background's)
+    /// and moves the background towards the frame. Returns the unmasked pixels that differ before the match at the more
+    /// sensitive cutoff, for the whole-frame rule.
     /// </summary>
     private int MarkAndLearn(ReadOnlySpan<byte> pixels)
     {
         Span<int> background = _background;
         Span<byte> changed = _changed;
         ReadOnlySpan<bool> masked = _sizedMask.Masked;
-        int threshold = _threshold;
+        int wakeThreshold = _wakeThreshold, eventThreshold = _eventThreshold;
+        int threshold = Math.Min(wakeThreshold, eventThreshold);
 
         const int Half = 1 << (FractionBits - 1);
         int deadBand = Math.Max(2, threshold / 4);
@@ -281,8 +272,8 @@ public sealed class MotionDetector
             int expected = (learned + Half) >> FractionBits;
             int matched = Math.Min(255, ((pixel * gain) + Half) >> FractionBits);
             bool counts = !masked[i];
-            byte mark = counts && Math.Abs(matched - expected) > threshold ? (byte)1 : (byte)0;
-            changed[i] = mark;
+            int difference = counts ? Math.Abs(matched - expected) : 0;
+            changed[i] = (byte)((difference > wakeThreshold ? WakeMark : 0) | (difference > eventThreshold ? EventMark : 0));
             raw += counts && Math.Abs(pixel - expected) > threshold ? 1 : 0;
             background[i] = learned + (((pixel << FractionBits) - learned) / AlphaDivisor);
         }
@@ -290,8 +281,8 @@ public sealed class MotionDetector
         return raw;
     }
 
-    /// <summary>One 3 × 3 erosion (outside the picture counts as unchanged); returns the pixels left.</summary>
-    private int Erode()
+    /// <summary>One 3 × 3 erosion of both marks at once (outside the picture counts as unchanged); returns the pixels left at each cutoff.</summary>
+    private (int Wake, int Event) Erode()
     {
         int width = _width, height = _height;
         ReadOnlySpan<byte> changed = _changed;
@@ -306,17 +297,19 @@ public sealed class MotionDetector
             }
         }
 
-        int count = 0;
+        int wake = 0, motionEvent = 0;
         for (int y = 1; y < height - 1; y++)
         {
             int row = y * width;
             for (int i = row + 1; i < row + width - 1; i++)
             {
-                count += horizontal[i - width] & horizontal[i] & horizontal[i + width];
+                int left = horizontal[i - width] & horizontal[i] & horizontal[i + width];
+                wake += left & WakeMark;
+                motionEvent += left >> 1;
             }
         }
 
-        return count;
+        return (wake, motionEvent);
     }
 
     private void Seed(GreyPlane plane)
@@ -346,6 +339,80 @@ public sealed class MotionDetector
         for (int i = 0; i < background.Length; i++)
         {
             background[i] = pixels[i] << FractionBits;
+        }
+    }
+
+    /// <summary>One cutoff's motion: its last three samples, whether it is active and its last hit.</summary>
+    private sealed class Cutoff
+    {
+        // The last three samples: bit 0 is the newest; the times go with the bits.
+        private uint _history;
+        private DateTimeOffset _sample0, _sample1, _sample2;
+        private DateTimeOffset _lastHitAt;
+
+        public bool Active { get; private set; }
+
+        public bool LastSampleHit { get; private set; }
+
+        public MotionChange? Record(DateTimeOffset at, bool hit)
+        {
+            LastSampleHit = hit;
+            _history = ((_history << 1) | (hit ? 1u : 0u)) & 0b111;
+            _sample2 = _sample1;
+            _sample1 = _sample0;
+            _sample0 = at;
+            if (!Active)
+            {
+                if (BitOperations.PopCount(_history) >= 2)
+                {
+                    Active = true;
+                    _lastHitAt = at;
+                    DateTimeOffset firstHit = (_history & 0b100) != 0 ? _sample2 : _sample1;
+                    return new MotionChange(true, firstHit);
+                }
+
+                return null;
+            }
+
+            if (hit)
+            {
+                _lastHitAt = at;
+                return null;
+            }
+
+            return EndIfQuiet(at);
+        }
+
+        public MotionChange? EndIfQuiet(DateTimeOffset at)
+        {
+            if (Active && at - _lastHitAt >= EndAfter)
+            {
+                Active = false;
+                return new MotionChange(false, at);
+            }
+
+            return null;
+        }
+
+        /// <summary>The sample was not a hit and the history starts again; active motion goes on.</summary>
+        public void Forget()
+        {
+            _history = 0;
+            LastSampleHit = false;
+        }
+
+        /// <summary>A break in the timeline: active motion ends at the last hit plus EndAfter (at the latest at <paramref name="at"/> after a gap).</summary>
+        public MotionChange? Break(DateTimeOffset at, bool gap)
+        {
+            Forget();
+            if (!Active)
+            {
+                return null;
+            }
+
+            DateTimeOffset end = _lastHitAt + EndAfter;
+            Active = false;
+            return new MotionChange(false, gap && at < end ? at : end);
         }
     }
 }

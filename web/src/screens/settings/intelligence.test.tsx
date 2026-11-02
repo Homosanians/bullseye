@@ -591,6 +591,63 @@ test('the global detection card writes the global layer', async () => {
   });
 });
 
+test('the motion event sensitivity sits under the wake sensitivity and saves to the global layer', async () => {
+  const user = userEvent.setup();
+  const { writes } = renderPage();
+  const card = await screen.findByRole('region', { name: 'Detection' });
+  const wake = await within(card).findByRole('spinbutton', { name: 'Motion sensitivity' });
+  const event = within(card).getByRole('spinbutton', { name: 'Motion event sensitivity' });
+  const fields = within(card).getAllByRole('spinbutton');
+  expect(fields.indexOf(event)).toBe(fields.indexOf(wake) + 1);
+  expect(event).toHaveValue(50);
+
+  await user.clear(event);
+  await user.type(event, '30');
+  expect(patches(writes, 'PATCH settings')).toEqual([]);
+  await user.click(await saveBar());
+  await waitFor(() => {
+    expect(lastWrite(writes, 'PATCH settings')).toContain(
+      '"detection.motion_event_sensitivity":30',
+    );
+  });
+  await within(card).findByRole('button', {
+    name: 'Reset Motion event sensitivity to default: 50',
+  });
+});
+
+test('a camera panel sets its own motion event sensitivity and resets it to the global value', async () => {
+  const user = userEvent.setup();
+  const { writes } = renderPage();
+  const { group } = await cameraDetection(user);
+  const event = within(group).getByRole('spinbutton', { name: 'Motion event sensitivity' });
+  expect(event).toHaveValue(50);
+  expect(
+    within(group).queryByRole('button', {
+      name: /Use the global value for Motion event sensitivity/,
+    }),
+  ).toBeNull();
+
+  await user.clear(event);
+  await user.type(event, '20');
+  await user.click(await saveBar());
+  await waitFor(() => {
+    expect(lastWrite(writes, 'PATCH devices/gate/settings')).toContain(
+      '"detection.motion_event_sensitivity":20',
+    );
+  });
+  await user.click(
+    await within(group).findByRole('button', {
+      name: 'Use the global value for Motion event sensitivity: 50',
+    }),
+  );
+  await user.click(await saveBar());
+  await waitFor(() => {
+    expect(lastWrite(writes, 'PATCH devices/gate/settings')).toContain(
+      '"inherit":["detection.motion_event_sensitivity"]',
+    );
+  });
+});
+
 test('the detection card has no face switch while face recognition does not work yet', async () => {
   renderPage();
   const card = await screen.findByRole('region', { name: 'Detection' });

@@ -162,6 +162,15 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     check: between(1, 100, true),
   },
   {
+    path: 'detection.motion_event_sensitivity',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['detection.motion_event_sensitivity'] ?? null,
+    unit: 'sensitivity',
+    description:
+      'How little change in the picture the box keeps as a Bullseye motion event, 1 to 100; higher finds smaller changes. Motion sensitivity decides what wakes the detector; this decides what is kept as a motion event.',
+    check: between(1, 100, true),
+  },
+  {
     path: 'detection.rate_fps',
     levels: BOTH,
     fallback: SETTING_DEFAULTS['detection.rate_fps'] ?? null,

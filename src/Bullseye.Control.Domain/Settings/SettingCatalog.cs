@@ -82,6 +82,7 @@ public static class SettingPaths
     public const string DetectionEnabled = "detection.enabled";
     public const string MotionSource = "detection.motion_source";
     public const string MotionSensitivity = "detection.motion_sensitivity";
+    public const string MotionEventSensitivity = "detection.motion_event_sensitivity";
     public const string DetectionRateFps = "detection.rate_fps";
     public const string DetectionLabels = "detection.labels";
     public const string DetectionMinScore = "detection.min_score";
@@ -321,6 +322,9 @@ public static class SettingCatalog
     public static SettingInfo MotionSensitivity { get; } = new(
         SettingPaths.MotionSensitivity, GlobalAndCamera, "sensitivity", "How little change in the picture counts as motion for the box, 1 to 100; higher finds smaller changes.");
 
+    public static SettingInfo MotionEventSensitivity { get; } = new(
+        SettingPaths.MotionEventSensitivity, GlobalAndCamera, "sensitivity", "How little change in the picture the box keeps as a Bullseye motion event, 1 to 100; higher finds smaller changes. Motion sensitivity decides what wakes the detector; this decides what is kept as a motion event.");
+
     public static SettingInfo DetectionRateFps { get; } = new(
         SettingPaths.DetectionRateFps, GlobalAndCamera, "frames per second", "The most frames a second the detector looks at on this camera, 1 to 10.");
 
@@ -419,6 +423,7 @@ public static class SettingCatalog
         DetectionEnabled,
         MotionSource,
         MotionSensitivity,
+        MotionEventSensitivity,
         DetectionRateFps,
         DetectionLabels,
         DetectionMinScore,

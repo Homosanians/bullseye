@@ -78,6 +78,7 @@ public class SettingsCodecTests
         [SettingPaths.DetectionEnabled] = "true",
         [SettingPaths.MotionSource] = "\"both\"",
         [SettingPaths.MotionSensitivity] = "70",
+        [SettingPaths.MotionEventSensitivity] = "30",
         [SettingPaths.DetectionRateFps] = "3",
         [SettingPaths.DetectionLabels] = """["person","animal"]""",
         [SettingPaths.DetectionMinScore] = "0.6",
