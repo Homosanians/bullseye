@@ -363,6 +363,13 @@ for (const { width, height, what } of [
     const { chips, clashes } = await chipClashes(page);
     expect(chips).toBe(pictures);
     expect(clashes).toEqual([]);
+    // Every time is whole, never cut short to fit.
+    const cut = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('[data-still-caption] [class*="stillTimeWords"]')]
+        .filter((words) => words.scrollWidth > words.clientWidth)
+        .map((words) => words.textContent),
+    );
+    expect(cut).toEqual([]);
     // A picture of its own moment shows its time, unmarked.
     const plain = region.locator('[data-still-caption]:not([data-still-off])').first();
     await expect(plain).toHaveAttribute('title', /^Picture from \d{1,2}:\d{2}:\d{2}[^,]*$/);

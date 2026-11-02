@@ -73,6 +73,24 @@
   white-space: nowrap;
 }
 
+/*
+ * The smallest pictures (96 px: the search rows, the Detections rows, the timeline strip) are
+ * narrower than an Alert's picture (`--size-alert-picture`): the chip sits closer to the corner and
+ * pads less, so that a marked twelve-hour time with its seconds stays whole.
+ */
+.stillPicture {
+  container-type: inline-size;
+}
+
+@container (width < 128px) {
+  .stillCaption {
+    right: var(--space-1);
+    bottom: var(--still-caption-bottom, var(--space-1));
+    max-width: var(--still-caption-max, calc(100% - 2 * var(--space-1)));
+    padding: 0 var(--space-0-5);
+  }
+}
+
 .stillTimeShown {
   display: flex;
   align-items: center;
