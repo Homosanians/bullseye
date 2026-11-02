@@ -1,0 +1,252 @@
+/* The zone editor in a camera's panel: the picture with its zones, the chosen zone's fields. */
+
+.zoneEditor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* The picture: 16:9 until the snapshot says its own shape; the zones lie over it in pixels. */
+.zoneCanvas {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-inverse);
+  /* Every press on the picture is the editor's: a drag never scrolls the page instead. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.zoneCanvasInvalid {
+  box-shadow: 0 0 0 var(--border-width) var(--color-status-danger);
+}
+
+.zonePictureSkeleton {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+
+.zonePicture {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+}
+
+.zoneEmpty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-on-overlay);
+}
+
+.zoneShapes {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.zoneGroup {
+  --zone-color: var(--color-series-1);
+}
+
+.zoneShape {
+  fill: var(--zone-color);
+  fill-opacity: 0.3;
+  stroke: var(--zone-color);
+  stroke-width: calc(var(--border-width) * 2);
+  stroke-linejoin: round;
+}
+
+/* An exclusion zone and a motion mask: a dashed edge, so their kind shows without colour. */
+.zoneMasked .zoneShape {
+  stroke-dasharray: var(--space-1) var(--space-1);
+}
+
+.zoneChosen .zoneShape {
+  fill-opacity: 0.45;
+  stroke-width: calc(var(--border-width) * 3);
+}
+
+/* The inside and a wide band along the edges take the pointer: drag it, or tap an edge. */
+.zoneHit {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: var(--size-control);
+  stroke-linejoin: round;
+  pointer-events: all;
+  cursor: move;
+}
+
+.zoneLabel {
+  position: absolute;
+  max-width: 100%;
+  padding: 0 var(--space-1);
+  overflow: hidden;
+  transform: translate(-50%, -50%);
+  border-radius: var(--radius-control);
+  background: var(--color-thumb-overlay);
+  color: var(--color-text-on-overlay);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.zoneLabel[data-chosen] {
+  font-weight: var(--font-weight-bold);
+}
+
+/* A corner: a touch target of --size-touch at every pointer, kept inside the picture, with
+   its dot on the corner itself. */
+.zoneHandle {
+  --dot-x: 50%;
+  --dot-y: 50%;
+  --zone-color: var(--color-series-1);
+  position: absolute;
+  width: var(--size-touch);
+  height: var(--size-touch);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+}
+
+.zoneHandle::after {
+  content: '';
+  position: absolute;
+  left: var(--dot-x);
+  top: var(--dot-y);
+  width: var(--space-3);
+  height: var(--space-3);
+  transform: translate(-50%, -50%);
+  border: calc(var(--border-width) * 2) solid var(--color-text-on-overlay);
+  border-radius: 50%;
+  background: var(--zone-color);
+  box-sizing: border-box;
+}
+
+.zoneHandle[aria-pressed='true']::after {
+  width: var(--space-4);
+  height: var(--space-4);
+}
+
+.zoneHandle:focus-visible {
+  outline: none;
+}
+
+.zoneHandle:focus-visible::after {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.zoneError {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-danger);
+}
+
+.zoneChooser {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.zoneList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.zoneButton {
+  max-width: 100%;
+}
+
+.zoneButton[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  color: var(--color-text-accent);
+}
+
+/* The wake sensitivity: the slider with its value, and its two ends in words under it. */
+.wakeSensitivity {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+  min-width: 0;
+}
+
+.wakeEnds {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-tertiary-small);
+}
+
+/* The week: a column of day names, then 24 hours that share what is left of the width. */
+.weekGrid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--border-width);
+  width: 100%;
+  min-width: 0;
+  touch-action: none;
+  user-select: none;
+}
+
+.weekHours,
+.weekDay {
+  display: grid;
+  grid-template-columns: var(--space-8) repeat(24, minmax(0, 1fr));
+  gap: var(--border-width);
+}
+
+.weekHours {
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-tertiary-small);
+}
+
+.weekDayName {
+  font-size: var(--font-size-sm);
+  line-height: var(--space-6);
+  color: var(--color-text-secondary);
+}
+
+.weekHour {
+  height: var(--space-6);
+  box-sizing: border-box;
+  border: var(--border-width) solid var(--color-border-control);
+  border-radius: var(--border-width);
+  background: transparent;
+  cursor: pointer;
+}
+
+.weekHourOn {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+}
+
+.weekHour:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}

@@ -18,9 +18,18 @@ function escape(text: string): string {
   return text.replace(/[<>&"']/g, (char) => `&#${String(char.charCodeAt(0))};`);
 }
 
+/** A camera's snapshot (`snapshotUrl`, for the zone editor): its scene, 640 by 360, with no time. */
+function snapshot(camera: string): Response {
+  const hue = hueOf(camera);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360"><rect width="640" height="360" fill="hsl(${String(hue)},40%,58%)"/><rect x="0" y="200" width="640" height="160" fill="hsl(${String(hue)},20%,26%)"/><rect x="440" y="60" width="140" height="150" fill="hsl(${String((hue + 40) % 360)},25%,40%)"/><text x="16" y="340" font-family="sans-serif" font-size="20" fill="#fff">${escape(camera)}</text></svg>`;
+  return new Response(svg, { status: 200, headers: { 'Content-Type': 'image/svg+xml' } });
+}
+
 export const mockStillFetch: StillFetch = (url, signal) => {
   if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
   const parsed = new URL(url, 'http://mock.invalid/');
+  const snapshotOf = /devices\/([^/]+)\/snapshot$/.exec(parsed.pathname)?.[1];
+  if (snapshotOf !== undefined) return Promise.resolve(snapshot(decodeURIComponent(snapshotOf)));
   const camera = decodeURIComponent(
     /devices\/([^/]+)\/footage\/still/.exec(parsed.pathname)?.[1] ?? '',
   );
