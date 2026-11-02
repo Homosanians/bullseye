@@ -233,8 +233,8 @@ public static class SettingsValidator
         check.Level(SettingCatalog.RetentionMaxDays, layer.RetentionMaxDays is not null);
         check.MaxDays(layer.RetentionMaxDays?.Value);
 
-        check.Level(SettingCatalog.RetentionEventHqMinDays, layer.RetentionEventHqMinDays is not null);
-        check.EventMinimum(layer.RetentionEventHqMinDays);
+        check.Level(SettingCatalog.RetentionAlertHqDays, layer.RetentionAlertHqDays is not null);
+        check.AlertDays(layer.RetentionAlertHqDays);
 
         check.Level(SettingCatalog.RetentionEventShare, layer.RetentionEventShare is not null);
         check.EventShare(layer.RetentionEventShare);
@@ -627,14 +627,14 @@ public static class SettingsValidator
             }
         }
 
-        /// <summary><c>retention.event_hq_min_days</c>: from 0 (no minimum) to 3650 days, as the planner takes it.</summary>
-        public void EventMinimum(int? value)
+        /// <summary><c>retention.alert_hq_days</c>: from 0 (off) to 3650 days, as the planner takes it.</summary>
+        public void AlertDays(int? value)
         {
-            if (value is int given && (given < 0 || given > RetentionLimits.MaxEventHqMinDays))
+            if (value is int given && (given < 0 || given > RetentionLimits.MaxAlertHqDays))
             {
-                Add(SettingPaths.RetentionEventHqMinDays, string.Create(
+                Add(SettingPaths.RetentionAlertHqDays, string.Create(
                     CultureInfo.InvariantCulture,
-                    $"Must be between 0 and {RetentionLimits.MaxEventHqMinDays} days."));
+                    $"Must be between 0 and {RetentionLimits.MaxAlertHqDays} days."));
             }
         }
 

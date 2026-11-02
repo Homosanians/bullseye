@@ -27,7 +27,7 @@ public static class RecorderBoundSettings
         new(SettingPaths.RetentionStrategy, "DesiredConfiguration.retention_strategy"),
         new(SettingPaths.RetentionHighQualityShare, "RetentionSettings.high_quality_percent"),
         new(SettingPaths.RetentionMaxDays, "RetentionSettings.max_days"),
-        new(SettingPaths.RetentionEventHqMinDays, "RetentionSettings.event_hq_min_days"),
+        new(SettingPaths.RetentionAlertHqDays, "RetentionSettings.alert_hq_days"),
         new(SettingPaths.RetentionEventShare, "RetentionSettings.event_percent"),
         new(SettingPaths.AudioRetentionDays, "RetentionSettings.audio_retention_days"),
         new(SettingPaths.RetentionCameraSharing, "DesiredConfiguration.camera_sharing"),

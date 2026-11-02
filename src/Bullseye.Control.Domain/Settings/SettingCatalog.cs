@@ -52,7 +52,7 @@ public static class SettingPaths
     public const string RetentionStrategy = "retention.strategy";
     public const string RetentionHighQualityShare = "retention.high_quality_share";
     public const string RetentionMaxDays = "retention.max_days";
-    public const string RetentionEventHqMinDays = "retention.event_hq_min_days";
+    public const string RetentionAlertHqDays = "retention.alert_hq_days";
     public const string RetentionEventShare = "retention.event_share";
     public const string RetentionCameraSharing = "retention.camera_sharing";
     public const string RetentionQualitySplit = "retention.quality_split";
@@ -277,8 +277,8 @@ public static class SettingCatalog
     public static SettingInfo RetentionMaxDays { get; } = new(
         SettingPaths.RetentionMaxDays, GlobalAndCamera, "days", "Automatic retention: never keep footage longer than this, whatever the space; 1 to 3650, unset means no cap.");
 
-    public static SettingInfo RetentionEventHqMinDays { get; } = new(
-        SettingPaths.RetentionEventHqMinDays, GlobalAndCamera, "days", "Automatic retention: event footage keeps its high quality for at least this many days while the camera has other footage to give up instead; 0 to 3650, 0 means no minimum.");
+    public static SettingInfo RetentionAlertHqDays { get; } = new(
+        SettingPaths.RetentionAlertHqDays, GlobalAndCamera, "days", "Keeps alert footage in high quality for this many days, paid for from the camera's high-quality space: under fixed days it outlasts the high-quality days, under automatic retention it goes for space after the camera's other high-quality footage; 0 to 3650, 0 is off.");
 
     public static SettingInfo RetentionEventShare { get; } = new(
         SettingPaths.RetentionEventShare, GlobalAndCamera, "percent", "Automatic retention: the most of a stream's space event footage may hold, 10 to 90; the oldest event footage beyond it goes like regular footage.");
@@ -397,7 +397,7 @@ public static class SettingCatalog
         RetentionStrategy,
         RetentionHighQualityShare,
         RetentionMaxDays,
-        RetentionEventHqMinDays,
+        RetentionAlertHqDays,
         RetentionEventShare,
         RetentionCameraSharing,
         RetentionQualitySplit,

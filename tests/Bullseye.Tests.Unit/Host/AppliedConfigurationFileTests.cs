@@ -158,20 +158,20 @@ public sealed class AppliedConfigurationFileTests : IDisposable
     public void The_event_minimum_and_share_survive_a_restart_and_a_file_without_them_has_no_minimum_and_half()
     {
         AppliedConfigurationFile file = File();
-        file.Save(Sample() with { GlobalRetention = CoreConfiguration.DefaultRetention with { EventHqMinDays = 7, EventShare = 30 } });
+        file.Save(Sample() with { GlobalRetention = CoreConfiguration.DefaultRetention with { AlertHqDays = 7, EventShare = 30 } });
         CoreConfiguration loaded = file.Load(out _)!;
-        Assert.Equal((7d, 30), (loaded.GlobalRetention.EventHqMinDays, loaded.GlobalRetention.EventShare));
+        Assert.Equal((7d, 30), (loaded.GlobalRetention.AlertHqDays, loaded.GlobalRetention.EventShare));
 
         var box = new SecretBox(Key, SecretPurposes.AppliedConfiguration);
         string json = Encoding.UTF8.GetString(box.Open(System.IO.File.ReadAllBytes(FilePath), []));
-        string old = System.Text.RegularExpressions.Regex.Replace(json, ",\"(EventHqMinDays|EventShare)\":[^,}\\]]*", string.Empty);
+        string old = System.Text.RegularExpressions.Regex.Replace(json, ",\"(AlertHqDays|EventShare)\":[^,}\\]]*", string.Empty);
         Assert.DoesNotContain("EventShare", old, StringComparison.Ordinal);
         System.IO.File.WriteAllBytes(FilePath, box.Seal(Encoding.UTF8.GetBytes(old), []));
 
         CoreConfiguration older = File().Load(out bool unreadable)!;
 
         Assert.False(unreadable);
-        Assert.Equal((0d, 50), (older.GlobalRetention.EventHqMinDays, older.GlobalRetention.EventShare));
+        Assert.Equal((0d, 50), (older.GlobalRetention.AlertHqDays, older.GlobalRetention.EventShare));
     }
 
     [Fact]

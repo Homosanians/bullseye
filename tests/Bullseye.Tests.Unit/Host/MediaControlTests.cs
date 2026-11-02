@@ -743,9 +743,9 @@ public sealed class MediaControlTests : IAsyncDisposable
     [Fact]
     public void The_event_minimum_alert_says_how_far_event_footage_reaches_and_by_how_much_it_is_short()
     {
-        var alert = new RetentionAlert(RetentionAlertKind.EventMinimumNotMet, "retention.event_hq_min_days") { CameraId = "gate", MinimumDays = 7, EventReachDays = 4.46 };
+        var alert = new RetentionAlert(RetentionAlertKind.AlertMinimumNotMet, "retention.alert_hq_days") { CameraId = "gate", MinimumDays = 7, EventReachDays = 4.46 };
 
-        string message = MediaControl.EventMinimumMessage(alert);
+        string message = MediaControl.AlertMinimumMessage(alert);
 
         Assert.Contains("about 4.5 days of the 7 asked, 2.5 days short", message, StringComparison.Ordinal);
     }

@@ -430,4 +430,23 @@ public sealed class EventFootageTests : IAsyncDisposable
         Assert.Single(_core.EventFootage.Events);
         Assert.Contains(_log.At(LogLevel.Error), line => line.Message.Contains(EventFootageFile.FileName, StringComparison.Ordinal) && line.Error is not null);
     }
+
+    [Fact]
+    public void Alert_ranges_are_read_as_counted_events_that_are_alerts_and_a_set_whose_alert_ends_do_not_pair_is_refused()
+    {
+        var camera = new Wire.CameraEventFootage { CameraId = "gate", StartUnixMs = { 1_000 }, EndUnixMs = { 9_000 }, AlertStartUnixMs = { 2_000 }, AlertEndUnixMs = { 3_000 }, AlertOpenFromUnixMs = 8_000 };
+        var footage = new Wire.EventFootage { Cameras = { camera } };
+
+        EventFootageSet set = WireMapping.ToCore(footage, out string? problem)!;
+
+        Assert.Null(problem);
+        Assert.Equal(
+            [(1_000L, (long?)9_000L, false), (2_000L, 3_000L, true), (8_000L, null, true)],
+            set.Events.Select(e => (e.StartUtc.ToUnixTimeMilliseconds(), e.EndUtc?.ToUnixTimeMilliseconds(), e.Alert)));
+        Assert.All(set.Events, e => Assert.True(e.Counted));
+
+        camera.AlertEndUnixMs.Clear();
+        Assert.Null(WireMapping.ToCore(footage, out problem));
+        Assert.NotNull(problem);
+    }
 }

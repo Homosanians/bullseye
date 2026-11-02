@@ -969,6 +969,11 @@ public sealed class MediaControl
                 estimate.EstimatedDays = days;
             }
 
+            if (budget.AlertBytesPerDay is { } alertPerDay && double.IsFinite(alertPerDay))
+            {
+                estimate.AlertDailyBytes = alertPerDay;
+            }
+
             if (budget.OldestUtc is { } oldest)
             {
                 estimate.OldestUnixMs = oldest.ToUnixTimeMilliseconds();
@@ -1021,13 +1026,13 @@ public sealed class MediaControl
     }
 
     /// <summary>How far short of the high-quality minimum a camera's event footage is: "about 4.5 days of the 7 asked, 2.5 days short".</summary>
-    internal static string EventMinimumMessage(RetentionAlert alert)
+    internal static string AlertMinimumMessage(RetentionAlert alert)
     {
         double minimum = alert.MinimumDays ?? 0;
         double reach = Math.Clamp(alert.EventReachDays ?? 0, 0, minimum);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"Event footage of this camera keeps its high quality for about {reach:0.#} days of the {minimum:0.#} asked, {minimum - reach:0.#} days short: the camera had no other footage left to give up for space, or event footage was over its share of the space. Add disk space, lower the minimum or raise the event share.");
+            $"Alert footage minimum not met: alert footage of this camera keeps its high quality for about {reach:0.#} days of the {minimum:0.#} asked, {minimum - reach:0.#} days short, because its high-quality space had nothing else left to give up, or event footage was over its share of it. Add disk space, keep alerts fewer days or raise the event share.");
     }
 
     private static IEnumerable<(Wire.Alert Alert, DateTimeOffset? Since)> RetentionAlerts(RetentionReport report)
@@ -1059,7 +1064,7 @@ public sealed class MediaControl
 
                 // A row of the index that makes no sense holds back deletion, and the index is in doubt.
                 RetentionAlertKind.SnapshotRowInvalid => ("index-row-invalid", Wire.AlertSeverity.Warning, "A row of the index of the recordings makes no sense, so footage it concerns is not deleted."),
-                RetentionAlertKind.EventMinimumNotMet => ("retention-event-minimum-not-met", Wire.AlertSeverity.Warning, EventMinimumMessage(alert)),
+                RetentionAlertKind.AlertMinimumNotMet => ("retention-alert-minimum-not-met", Wire.AlertSeverity.Warning, AlertMinimumMessage(alert)),
                 _ => null,
             };
             if (said is { } known)

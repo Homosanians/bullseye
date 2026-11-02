@@ -51,11 +51,12 @@ public sealed record CameraRetention
     public double? MaxDays { get; init; }
 
     /// <summary>
-    /// <c>retention.event_hq_min_days</c>, used under <see cref="RetentionStrategy.Space"/> only: main-stream event footage younger
-    /// than this is not deleted for space while the camera has regular footage, main or sub, that could go instead. From 0 to 3650;
-    /// zero is no minimum. Not required: a sender that predates the setting meant none, so none it is.
+    /// <c>retention.alert_hq_days</c>, under both strategies: how long the main-stream copy of alert footage (counted events that
+    /// are alerts, <see cref="RecordedEvent.Alert"/>) is kept. Under the days strategy it outlasts <see cref="HighQualityDays"/> up to
+    /// this; under the space strategy, younger alert footage goes for space last of its main stream, never at the sub stream's
+    /// cost. From 0 to 3650; zero is off. Not required: a sender that predates the setting meant off, so off it is.
     /// </summary>
-    public double EventHqMinDays { get; init; }
+    public double AlertHqDays { get; init; }
 
     /// <summary>
     /// <c>retention.event_share</c>, used under <see cref="RetentionStrategy.Space"/> only: the most of a stream's budget, in percent,

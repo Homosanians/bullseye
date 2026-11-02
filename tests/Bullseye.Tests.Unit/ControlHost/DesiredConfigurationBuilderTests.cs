@@ -83,17 +83,17 @@ public class DesiredConfigurationBuilderTests
     }
 
     [Fact]
-    public void The_event_minimum_and_share_are_always_sent_with_a_cameras_own_beating_the_global_ones()
+    public void The_alert_days_and_the_share_are_always_sent_with_a_cameras_own_beating_the_global_ones()
     {
-        var global = new SettingsLayer { RetentionEventHqMinDays = 14, RetentionEventShare = 40 };
-        var layers = new Dictionary<string, SettingsLayer> { ["gate"] = new() { RetentionEventHqMinDays = 0 } };
+        var global = new SettingsLayer { RetentionAlertHqDays = 14, RetentionEventShare = 40 };
+        var layers = new Dictionary<string, SettingsLayer> { ["gate"] = new() { RetentionAlertHqDays = 0 } };
 
         Wire.DesiredConfiguration plain = Build(cameras: "gate");
         Wire.DesiredConfiguration set = Build(global, layers, cameras: ["gate", "yard"]);
 
-        Assert.Equal((true, 7, true, 50), (plain.GlobalRetention.HasEventHqMinDays, plain.GlobalRetention.EventHqMinDays, plain.GlobalRetention.HasEventPercent, plain.GlobalRetention.EventPercent));
-        Assert.Equal((0, 40), (set.Cameras[0].Retention.EventHqMinDays, set.Cameras[0].Retention.EventPercent));
-        Assert.Equal((14, 40), (set.Cameras[1].Retention.EventHqMinDays, set.Cameras[1].Retention.EventPercent));
+        Assert.Equal((true, 0, true, 50), (plain.GlobalRetention.HasAlertHqDays, plain.GlobalRetention.AlertHqDays, plain.GlobalRetention.HasEventPercent, plain.GlobalRetention.EventPercent));
+        Assert.Equal((0, 40), (set.Cameras[0].Retention.AlertHqDays, set.Cameras[0].Retention.EventPercent));
+        Assert.Equal((14, 40), (set.Cameras[1].Retention.AlertHqDays, set.Cameras[1].Retention.EventPercent));
     }
 
     [Fact]

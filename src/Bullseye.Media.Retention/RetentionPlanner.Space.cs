@@ -21,10 +21,11 @@ namespace Bullseye.Media.Retention;
 /// Within a stream, footage that overlaps a counted event goes after footage that does not, unless the oldest event
 /// segment is more than twice as old as the oldest other segment. Event footage older than <c>retention.event_days</c>
 /// (when set) is treated as ordinary footage, and so is the oldest event footage beyond <c>retention.event_share</c> of
-/// the stream's budget. Main-stream event footage younger than <c>retention.event_hq_min_days</c> goes only once its
-/// camera has no ordinary footage left, main or sub, that could go instead; the "twice as old" exception never takes it,
-/// and deleting it raises <see cref="RetentionAlertKind.EventMinimumNotMet"/>. The newest hour of a sub stream is never
-/// deleted for space. Locked and held footage, and the segment being written (never in a snapshot), are never taken.
+/// the stream's budget. Main-stream alert footage younger than <c>retention.alert_hq_days</c> goes last of its stream, after
+/// all of the stream's other footage; it is paid for from the main stream alone, so no sub footage goes to keep it. The
+/// "twice as old" exception never takes it, and deleting it raises <see cref="RetentionAlertKind.AlertMinimumNotMet"/>. The
+/// newest hour of a sub stream is never deleted for space. Locked and held footage, and the segment being written (never in
+/// a snapshot), are never taken.
 /// </para>
 /// </summary>
 public static partial class RetentionPlanner
@@ -44,7 +45,7 @@ public static partial class RetentionPlanner
         RetentionPolicy Policy,
         long Limit,
         long Now,
-        IReadOnlySet<string>? PartlyShown);
+        bool[]? Alert);
 
     private sealed record SpaceOutcome(List<(int Index, DeletionReason Reason)> Taken, IReadOnlyList<StreamBudget> Streams, IReadOnlyList<RetentionAlert> Alerts);
 
@@ -204,10 +205,10 @@ public static partial class RetentionPlanner
 
         foreach ((string camera, long age) in reach)
         {
-            alerts.Add(new RetentionAlert(RetentionAlertKind.EventMinimumNotMet, "retention.event_hq_min_days")
+            alerts.Add(new RetentionAlert(RetentionAlertKind.AlertMinimumNotMet, "retention.alert_hq_days")
             {
                 CameraId = camera,
-                MinimumDays = SettingsOf(input.Policy, camera).EventHqMinDays,
+                MinimumDays = SettingsOf(input.Policy, camera).AlertHqDays,
                 EventReachDays = Math.Max(0, (double)age / TimeSpan.TicksPerDay),
             });
         }
@@ -241,19 +242,13 @@ public static partial class RetentionPlanner
         while (kept > input.Limit && queue.TryDequeue(out Victims? stream, out Rank rank))
         {
             stream.Queued = false;
-            int index = stream.Take(out bool freed);
+            int index = stream.Take();
             long size = input.Segments[input.Sorted[index].Input].SizeBytes;
             kept -= size;
             taken.Add((index, reason));
             (string, StreamRole) id = (stream.CameraId, stream.Stream);
             takenBytes[id] = takenBytes.GetValueOrDefault(id) + size;
             stream.Offer(queue, rank.Pass);
-
-            // The camera's last regular footage went: its young main events may go now, as main footage, ahead of the sub streams.
-            if (freed && stream.Camera.Main is { } main && main != stream)
-            {
-                main.Offer(queue, 0);
-            }
         }
     }
 
@@ -263,13 +258,6 @@ public static partial class RetentionPlanner
     /// </summary>
     private static Victims?[] Candidates(SpaceInput input, SpaceBudgetResult budgets, List<StreamFigure> figures, HashSet<int> underMinimum)
     {
-        var cameras = new CameraLeft[input.CameraIds.Length];
-        for (int i = 0; i < cameras.Length; i++)
-        {
-            // A camera the window does not show whole may have regular footage outside it, which never runs out here.
-            cameras[i] = new CameraLeft { Regular = input.PartlyShown?.Contains(input.CameraIds[i]) == true ? 1 : 0 };
-        }
-
         Segment[] sorted = input.Sorted;
         var victims = new Victims?[input.CameraIds.Length * 2];
         var byStream = new Dictionary<(string, StreamRole), StreamFigure>();
@@ -291,7 +279,7 @@ public static partial class RetentionPlanner
             var role = (StreamRole)(key % 2);
             if (budgets.Find(camera, role) is { } budget && byStream.TryGetValue((camera, role), out StreamFigure? figure))
             {
-                victims[key] = StreamVictims(input, key, camera, role, from, to, budget, figure, cameras[key / 2], underMinimum);
+                victims[key] = StreamVictims(input, key, camera, role, from, to, budget, figure, underMinimum);
             }
 
             from = to;
@@ -309,7 +297,6 @@ public static partial class RetentionPlanner
         int to,
         StreamBudget budget,
         StreamFigure figure,
-        CameraLeft left,
         HashSet<int> underMinimum)
     {
         Segment[] sorted = input.Sorted;
@@ -348,12 +335,14 @@ public static partial class RetentionPlanner
 
         CameraRetention settings = SettingsOf(input.Policy, camera);
         // No minimum, or a sub stream: nothing is young, not even footage stamped after now by a clock that runs ahead.
-        long minimum = role == StreamRole.Main && settings.EventHqMinDays > 0 ? (long)Math.Round(settings.EventHqMinDays * TimeSpan.TicksPerDay) : 0;
+        long minimum = role == StreamRole.Main && settings.AlertHqDays > 0 && input.Alert is not null
+            ? (long)Math.Round(settings.AlertHqDays * TimeSpan.TicksPerDay)
+            : 0;
         if (minimum > 0)
         {
             foreach (int index in events)
             {
-                if (input.Now - End(index) < minimum)
+                if (IsYoungAlert(index))
                 {
                     underMinimum.Add(index);
                 }
@@ -386,26 +375,22 @@ public static partial class RetentionPlanner
             events.RemoveRange(0, demoted);
         }
 
-        // The events left that are younger than the minimum go only once the camera has no regular footage that could go instead.
-        int young = events.Count;
-        while (minimum > 0 && young > 0 && input.Now - End(events[young - 1]) < minimum)
+        // The alert footage left that is younger than the minimum goes last of the stream, after all its other footage.
+        var young = new List<int>();
+        if (minimum > 0)
         {
-            young--;
+            young.AddRange(events.Where(IsYoungAlert));
+            events.RemoveAll(IsYoungAlert);
         }
 
-        left.Regular += regular.Count;
-        var victims = new Victims(key, camera, role, [.. regular], [.. events.GetRange(0, young)], [.. events.GetRange(young, events.Count - young)], left, segments, sorted, input.Now)
+        return new Victims(key, camera, role, [.. regular], [.. events], [.. young], segments, sorted, input.Now)
         {
             Remaining = Math.Max(0, budget.UsedBytes - budget.BudgetBytes),
         };
-        if (role == StreamRole.Main)
-        {
-            left.Main = victims;
-        }
-
-        return victims;
 
         long End(int index) => AddCapped(sorted[index].Start, segments[sorted[index].Input].Duration.Ticks);
+
+        bool IsYoungAlert(int index) => input.Alert![index] && input.Now - End(index) < minimum;
 
         long Demote(int index)
         {
@@ -414,17 +399,9 @@ public static partial class RetentionPlanner
         }
     }
 
-    /// <summary>What one camera still has that may go: its regular footage in both streams, and its main stream.</summary>
-    private sealed class CameraLeft
-    {
-        public int Regular { get; set; }
-
-        public Victims? Main { get; set; }
-    }
-
     /// <summary>
     /// The footage of one stream that may go, in the order it goes: oldest first, event footage deferred, and a main stream's young
-    /// event footage (<paramref name="young"/>) last, held back while its camera has regular footage left.
+    /// alert footage (<paramref name="young"/>) last, once the stream has nothing else to give.
     /// </summary>
     private sealed class Victims(
         int key,
@@ -433,7 +410,6 @@ public static partial class RetentionPlanner
         int[] regular,
         int[] events,
         int[] young,
-        CameraLeft left,
         IReadOnlyList<RecordedSegment> segments,
         Segment[] sorted,
         long now)
@@ -450,9 +426,6 @@ public static partial class RetentionPlanner
 
         /// <summary>How many more bytes the stream may give up.</summary>
         public long Remaining { get; set; }
-
-        /// <summary>What the stream's camera still has that may go.</summary>
-        public CameraLeft Camera { get; } = left;
 
         /// <summary>Whether the stream is in the queue now, so that it is never in it twice.</summary>
         public bool Queued { get; set; }
@@ -489,8 +462,8 @@ public static partial class RetentionPlanner
             bool hasEvents = _events < events.Length;
             if (!hasRegular && !hasEvents)
             {
-                // Young event footage, last, once the camera has nothing regular left that could go instead.
-                if (_young < young.Length && Camera.Regular == 0)
+                // Young alert footage, last, once the stream has nothing else to give.
+                if (_young < young.Length)
                 {
                     index = young[_young];
                     end = End(index);
@@ -507,10 +480,8 @@ public static partial class RetentionPlanner
             return true;
         }
 
-        /// <summary>Takes the next segment. <paramref name="freed"/>: it was the last regular footage of the camera that may go.</summary>
-        public int Take(out bool freed)
+        public int Take()
         {
-            freed = false;
             if (!TryPeek(out _, out int index))
             {
                 throw new InvalidOperationException("The stream has nothing more to give.");
@@ -523,7 +494,6 @@ public static partial class RetentionPlanner
             else if (_regular < regular.Length && regular[_regular] == index)
             {
                 _regular++;
-                freed = --Camera.Regular == 0;
             }
             else
             {

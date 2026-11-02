@@ -697,6 +697,17 @@ public sealed class MediaLink : BackgroundService
                 wire.OpenFromUnixMs = FloorMs(openFrom);
             }
 
+            foreach (EventFootageRange range in camera.AlertRanges)
+            {
+                wire.AlertStartUnixMs.Add(FloorMs(range.Start));
+                wire.AlertEndUnixMs.Add(CeilMs(range.End));
+            }
+
+            if (camera.AlertOpenFrom is { } alertOpenFrom)
+            {
+                wire.AlertOpenFromUnixMs = FloorMs(alertOpenFrom);
+            }
+
             footage.Cameras.Add(wire);
         }
 

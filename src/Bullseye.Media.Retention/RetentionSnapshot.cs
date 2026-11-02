@@ -20,7 +20,14 @@ public readonly record struct RecordedEvent(
     DateTimeOffset? EndUtc,
     bool Counted,
     TimeSpan PreRoll,
-    TimeSpan PostRoll);
+    TimeSpan PostRoll)
+{
+    /// <summary>
+    /// The event is an alert (its review item is one): with <see cref="Counted"/>, its range is alert footage, whose main-stream
+    /// copy <c>retention.alert_hq_days</c> keeps. Not required: an event that does not say is not an alert.
+    /// </summary>
+    public bool Alert { get; init; }
+}
 
 /// <summary>
 /// A clip locked by hand: the closed range [start, end] on one camera, in both streams. It protects every
@@ -60,11 +67,4 @@ public sealed record RetentionSnapshot
     /// count against the limit. Zero when the segments are all of it.
     /// </summary>
     public long OutsideBytes { get; init; }
-
-    /// <summary>
-    /// Under the space strategy, with <see cref="Streams"/> given: the cameras that may have regular footage outside
-    /// <see cref="Segments"/>, because one of their streams was not read to the end. Their main-stream event footage under
-    /// <c>retention.event_hq_min_days</c> is not deleted by this plan. Null: none. Not read when <see cref="Streams"/> is null.
-    /// </summary>
-    public IReadOnlySet<string>? PartlyShownCameras { get; init; }
 }

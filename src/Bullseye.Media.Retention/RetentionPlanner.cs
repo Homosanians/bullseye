@@ -156,6 +156,12 @@ public static partial class RetentionPlanner
         Ranges lockedRanges = Ranges.Of(LockedRanges(locked, cameraIndex), cameraIds.Length);
         Ranges eventRanges = Ranges.Of(EventRanges(events, cameraIndex), cameraIds.Length);
 
+        // Alert footage, a part of the event footage, matters only to a camera that keeps alerts in high quality.
+        bool anyAlertDays = policy.Global.AlertHqDays > 0 || policy.Cameras.Values.Any(camera => camera.AlertHqDays > 0);
+        List<Range>? alertList = anyAlertDays ? EventRanges(events, cameraIndex, alertsOnly: true) : null;
+        Ranges? alertRanges = alertList is { Count: > 0 } ? Ranges.Of(alertList, cameraIds.Length) : null;
+        bool[]? alertFlags = alertRanges is null ? null : new bool[count];
+
         // The rows left out of the array are kept and cannot be planned, so they are in these sums already.
         Int128 kept = total;
         Int128 unplannable = total;
@@ -223,6 +229,14 @@ public static partial class RetentionPlanner
             {
                 segment.Meta |= EventBit;
                 target = Math.Max(target, targets.EventTicks);
+
+                // Main-stream alert footage keeps its high quality for the alert days, beyond high_quality_days if need be.
+                if (alertFlags is not null && recorded.Id.Stream == StreamRole.Main && alertRanges!.Overlap(camera, segment.Start, end))
+                {
+                    // i is already past this run of one row.
+                    alertFlags[i - 1] = true;
+                    target = Math.Max(target, targets.AlertTicks);
+                }
             }
 
             // Both instants are ticks since year 1, so the difference cannot overflow.
@@ -280,7 +294,7 @@ public static partial class RetentionPlanner
         SpaceOutcome? spaceOutcome = null;
         if (spaceStrategy)
         {
-            spaceOutcome = PlanSpace(new SpaceInput(segments, sorted, count, cameraIds, stats, snapshot.Streams, policy, limit, nowTicks, snapshot.Streams is null ? null : snapshot.PartlyShownCameras), ref kept);
+            spaceOutcome = PlanSpace(new SpaceInput(segments, sorted, count, cameraIds, stats, snapshot.Streams, policy, limit, nowTicks, alertFlags), ref kept);
         }
         else if (kept > limit)
         {
@@ -507,16 +521,16 @@ public static partial class RetentionPlanner
                 return "retention.max_days";
             }
 
-            // False for NaN too. Zero is no minimum.
-            if (!(camera.EventHqMinDays >= 0 && camera.EventHqMinDays <= RetentionLimits.MaxEventHqMinDays))
-            {
-                return "retention.event_hq_min_days";
-            }
-
             if (camera.EventShare is < RetentionLimits.MinEventShare or > RetentionLimits.MaxEventShare)
             {
                 return "retention.event_share";
             }
+        }
+
+        // Read under both strategies. False for NaN too; zero is off.
+        if (!(camera.AlertHqDays >= 0 && camera.AlertHqDays <= RetentionLimits.MaxAlertHqDays))
+        {
+            return "retention.alert_hq_days";
         }
 
         return null;
@@ -687,13 +701,13 @@ public static partial class RetentionPlanner
         return ranges;
     }
 
-    private static List<Range> EventRanges(IReadOnlyList<RecordedEvent> events, Dictionary<string, int> cameraIndex)
+    private static List<Range> EventRanges(IReadOnlyList<RecordedEvent> events, Dictionary<string, int> cameraIndex, bool alertsOnly = false)
     {
         var ranges = new List<Range>();
         for (int i = 0; i < events.Count; i++)
         {
             RecordedEvent e = events[i];
-            if (!e.Counted || InvalidField(e) is not null || !cameraIndex.TryGetValue(e.CameraId, out int camera))
+            if (!e.Counted || (alertsOnly && !e.Alert) || InvalidField(e) is not null || !cameraIndex.TryGetValue(e.CameraId, out int camera))
             {
                 continue;
             }
@@ -752,6 +766,9 @@ public static partial class RetentionPlanner
     /// </summary>
     private readonly record struct Targets(long SubTicks, long MainTicks, long EventTicks, long MainNumerator, long MainDenominator)
     {
+        /// <summary>Under the days strategy: how long main-stream alert footage is kept, zero when alerts are not kept longer.</summary>
+        public long AlertTicks { get; init; }
+
         public static Targets Of(CameraRetention camera, RetentionStrategy strategy)
         {
             if (strategy == RetentionStrategy.Space)
@@ -769,7 +786,10 @@ public static partial class RetentionPlanner
                 high ?? total,
                 camera.EventDays is { } eventDays ? Ticks(eventDays) : total,
                 high is null ? 1 : total / divisor,
-                high is null ? 1 : high.Value / divisor);
+                high is null ? 1 : high.Value / divisor)
+            {
+                AlertTicks = camera.AlertHqDays > 0 ? Ticks(camera.AlertHqDays) : 0,
+            };
         }
 
         private static long Gcd(long a, long b)

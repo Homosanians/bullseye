@@ -6,9 +6,17 @@ namespace Bullseye.Media.Host;
 /// <summary>
 /// The ranges of one camera's footage that its counted events protect, as the control plane sent them: closed ranges
 /// [<see cref="StartsMs"/>[i], <see cref="EndsMs"/>[i]] in milliseconds since the Unix epoch, both ends inclusive, and,
-/// while an event is in progress, everything from <see cref="OpenFromMs"/> on.
+/// while an event is in progress, everything from <see cref="OpenFromMs"/> on. The alert ranges are the part of it that alerts
+/// protect, in the same form; none when they are null.
 /// </summary>
-public sealed record EventFootageCamera(string CameraId, IReadOnlyList<long> StartsMs, IReadOnlyList<long> EndsMs, long? OpenFromMs);
+public sealed record EventFootageCamera(
+    string CameraId,
+    IReadOnlyList<long> StartsMs,
+    IReadOnlyList<long> EndsMs,
+    long? OpenFromMs,
+    IReadOnlyList<long>? AlertStartsMs = null,
+    IReadOnlyList<long>? AlertEndsMs = null,
+    long? AlertOpenFromMs = null);
 
 /// <summary>
 /// The footage of counted events the media core holds, whole, with the digest the control plane gave it. Immutable: a new
@@ -70,6 +78,17 @@ public sealed class EventFootageSet
             {
                 events.Add(new RecordedEvent(camera.CameraId, At(open), EndUtc: null, Counted: true, TimeSpan.Zero, TimeSpan.Zero));
             }
+
+            // An alert range is event footage too: it is read as a counted event that is an alert.
+            for (int i = 0; i < (camera.AlertStartsMs?.Count ?? 0); i++)
+            {
+                events.Add(new RecordedEvent(camera.CameraId, At(camera.AlertStartsMs![i]), At(camera.AlertEndsMs![i]), Counted: true, TimeSpan.Zero, TimeSpan.Zero) { Alert = true });
+            }
+
+            if (camera.AlertOpenFromMs is { } alertOpen)
+            {
+                events.Add(new RecordedEvent(camera.CameraId, At(alertOpen), EndUtc: null, Counted: true, TimeSpan.Zero, TimeSpan.Zero) { Alert = true });
+            }
         }
 
         return new EventFootageSet(digest.ToArray(), [.. cameras], events);
@@ -103,30 +122,45 @@ public sealed class EventFootageSet
                 return "The event footage of a camera has not as many ends as starts.";
             }
 
-            ranges += camera.StartsMs.Count + (camera.OpenFromMs is null ? 0 : 1);
+            if ((camera.AlertStartsMs?.Count ?? 0) != (camera.AlertEndsMs?.Count ?? 0))
+            {
+                return "The alert footage of a camera has not as many ends as starts.";
+            }
+
+            ranges += camera.StartsMs.Count + (camera.OpenFromMs is null ? 0 : 1) + (camera.AlertStartsMs?.Count ?? 0) + (camera.AlertOpenFromMs is null ? 0 : 1);
             if (ranges > MaxRanges)
             {
                 return $"At most {MaxRanges} event footage ranges may be sent.";
             }
 
-            if (camera.OpenFromMs is { } open && !IsTime(open))
+            if ((camera.OpenFromMs is { } open && !IsTime(open)) || (camera.AlertOpenFromMs is { } alertOpen && !IsTime(alertOpen)))
             {
                 return "An event footage range has a time that is not a time.";
             }
 
-            for (int i = 0; i < camera.StartsMs.Count; i++)
+            if ((RangeProblem(camera.StartsMs, camera.EndsMs) ?? RangeProblem(camera.AlertStartsMs ?? [], camera.AlertEndsMs ?? [])) is { } problem)
             {
-                long start = camera.StartsMs[i];
-                long end = camera.EndsMs[i];
-                if (!IsTime(start) || !IsTime(end))
-                {
-                    return "An event footage range has a time that is not a time.";
-                }
+                return problem;
+            }
+        }
 
-                if (end < start)
-                {
-                    return "An event footage range must not end before it starts.";
-                }
+        return null;
+    }
+
+    private static string? RangeProblem(IReadOnlyList<long> starts, IReadOnlyList<long> ends)
+    {
+        for (int i = 0; i < starts.Count; i++)
+        {
+            long start = starts[i];
+            long end = ends[i];
+            if (!IsTime(start) || !IsTime(end))
+            {
+                return "An event footage range has a time that is not a time.";
+            }
+
+            if (end < start)
+            {
+                return "An event footage range must not end before it starts.";
             }
         }
 

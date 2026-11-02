@@ -102,7 +102,7 @@ public partial class MediaCoreContractShapeTests
           6 max_days optional int32
           7 quality_split QualitySplit
           8 audio_retention_days optional int32
-          9 event_hq_min_days optional int32
+          9 alert_hq_days optional int32
           10 event_percent optional int32
         message StreamSettings
           1 role StreamRole
@@ -220,6 +220,7 @@ public partial class MediaCoreContractShapeTests
           6 estimated_days optional double
           7 oldest_unix_ms optional int64
           8 settled bool
+          9 alert_daily_bytes optional double
         message CameraState
           1 camera_id string
           2 runs_version optional int64
@@ -366,6 +367,9 @@ public partial class MediaCoreContractShapeTests
           2 start_unix_ms repeated int64
           3 end_unix_ms repeated int64
           4 open_from_unix_ms optional int64
+          5 alert_start_unix_ms repeated int64
+          6 alert_end_unix_ms repeated int64
+          7 alert_open_from_unix_ms optional int64
         message EventFootageReply
         message BackchannelProbeRequest
           1 address string

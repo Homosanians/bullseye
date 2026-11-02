@@ -139,7 +139,12 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
             command.Parameters.AddWithValue("$since", since.ToUnixTimeMilliseconds());
         }
 
-        command.CommandText = $"SELECT camera_id, source, kind, start_ms, end_ms FROM events WHERE ({string.Join(" OR ", pairs)}) AND camera_id IS NOT NULL AND ({ended});";
+        // An event is an alert's when one of its objects is in a review item that alerted (objects_by_event, then the item's key).
+        command.CommandText = $"""
+            SELECT camera_id, source, kind, start_ms, end_ms,
+                EXISTS (SELECT 1 FROM objects o JOIN review_items r ON r.id = o.review_item_id WHERE o.event_id = events.id AND r.severity = '{ObjectStore.Alert}')
+            FROM events WHERE ({string.Join(" OR ", pairs)}) AND camera_id IS NOT NULL AND ({ended});
+            """;
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
         string Shared(string name) => names.TryGetValue(name, out string? kept) ? kept : names[name] = name;
 
@@ -152,7 +157,8 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
                 Shared(reader.GetString(1)),
                 Shared(reader.GetString(2)),
                 DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)),
-                reader.IsDBNull(4) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4))));
+                reader.IsDBNull(4) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4)),
+                reader.GetInt64(5) != 0));
         }
 
         return rows;

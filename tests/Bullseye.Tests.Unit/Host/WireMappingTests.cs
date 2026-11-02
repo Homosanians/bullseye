@@ -98,14 +98,14 @@ public class WireMappingTests
         CoreConfiguration set = Map(
             Desired(desired =>
             {
-                desired.GlobalRetention.EventHqMinDays = 7;
+                desired.GlobalRetention.AlertHqDays = 7;
                 desired.GlobalRetention.EventPercent = 30;
             }),
             out _,
             out _);
 
-        Assert.Equal((0d, 50), (plain.GlobalRetention.EventHqMinDays, plain.GlobalRetention.EventShare));
-        Assert.Equal((7d, 30), (set.GlobalRetention.EventHqMinDays, set.GlobalRetention.EventShare));
+        Assert.Equal((0d, 50), (plain.GlobalRetention.AlertHqDays, plain.GlobalRetention.EventShare));
+        Assert.Equal((7d, 30), (set.GlobalRetention.AlertHqDays, set.GlobalRetention.EventShare));
     }
 
     [Fact]

@@ -33,6 +33,6 @@ public static class RetentionLimits
     /// <summary>The event share when nothing says otherwise: half, as it was before it was a setting.</summary>
     public const int DefaultEventShare = 50;
 
-    /// <summary>The most days <c>retention.event_hq_min_days</c> takes, as <see cref="MaxCapDays"/>; zero is no minimum.</summary>
-    public const int MaxEventHqMinDays = MaxCapDays;
+    /// <summary>The most days <c>retention.alert_hq_days</c> takes, as <see cref="MaxCapDays"/>; zero is off.</summary>
+    public const int MaxAlertHqDays = MaxCapDays;
 }

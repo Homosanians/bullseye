@@ -119,7 +119,10 @@ public static class WireMapping
                 camera.CameraId,
                 [.. camera.StartUnixMs],
                 [.. camera.EndUnixMs],
-                camera.HasOpenFromUnixMs ? camera.OpenFromUnixMs : null)),
+                camera.HasOpenFromUnixMs ? camera.OpenFromUnixMs : null,
+                [.. camera.AlertStartUnixMs],
+                [.. camera.AlertEndUnixMs],
+                camera.HasAlertOpenFromUnixMs ? camera.AlertOpenFromUnixMs : null)),
         ];
         return EventFootageSet.Create(footage.Digest.Span, cameras, out problem);
     }
@@ -309,7 +312,7 @@ public static class WireMapping
             AudioRetentionDays = retention.HasAudioRetentionDays ? retention.AudioRetentionDays : null,
 
             // Absent: no minimum and half, as a sender that predates the fields meant.
-            EventHqMinDays = retention.HasEventHqMinDays ? retention.EventHqMinDays : 0,
+            AlertHqDays = retention.HasAlertHqDays ? retention.AlertHqDays : 0,
             EventShare = retention.HasEventPercent ? retention.EventPercent : RetentionLimits.DefaultEventShare,
 
             // Unspecified, or one this build does not know: by space, as a sender that predates the field meant.

@@ -73,7 +73,7 @@ public class SettingsResolverTests
         new(SettingCatalog.RetentionStrategy, (l, n) => l with { RetentionStrategy = Strategies[n - 1] }, s => s.RetentionStrategy, n => Strategies[n - 1]),
         new(SettingCatalog.RetentionHighQualityShare, (l, n) => l with { RetentionHighQualityShare = 20 + n }, s => s.RetentionHighQualityShare, n => 20 + n),
         new(SettingCatalog.RetentionMaxDays, (l, n) => l with { RetentionMaxDays = 400 + n }, s => s.RetentionMaxDays, n => 400 + n),
-        new(SettingCatalog.RetentionEventHqMinDays, (l, n) => l with { RetentionEventHqMinDays = 20 + n }, s => s.RetentionEventHqMinDays, n => 20 + n),
+        new(SettingCatalog.RetentionAlertHqDays, (l, n) => l with { RetentionAlertHqDays = 20 + n }, s => s.RetentionAlertHqDays, n => 20 + n),
         new(SettingCatalog.RetentionEventShare, (l, n) => l with { RetentionEventShare = 20 + n }, s => s.RetentionEventShare, n => 20 + n),
         new(SettingCatalog.RetentionCameraSharing, (l, n) => l with { RetentionCameraSharing = Sharings[n - 1] }, s => s.RetentionCameraSharing, n => Sharings[n - 1]),
         new(SettingCatalog.RetentionQualitySplit, (l, n) => l with { RetentionQualitySplit = Splits[n - 1] }, s => s.RetentionQualitySplit, n => Splits[n - 1]),

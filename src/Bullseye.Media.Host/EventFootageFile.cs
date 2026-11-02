@@ -50,7 +50,7 @@ public sealed class EventFootageFile
         var model = new Model(
             Format,
             set.Digest.ToArray(),
-            [.. set.Cameras.Select(camera => new CameraModel(camera.CameraId, [.. camera.StartsMs], [.. camera.EndsMs], camera.OpenFromMs))]);
+            [.. set.Cameras.Select(camera => new CameraModel(camera.CameraId, [.. camera.StartsMs], [.. camera.EndsMs], camera.OpenFromMs, camera.AlertStartsMs is null ? null : [.. camera.AlertStartsMs], camera.AlertEndsMs is null ? null : [.. camera.AlertEndsMs], camera.AlertOpenFromMs))]);
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(model, Json);
 
         string directory = Path.GetDirectoryName(_path)!;
@@ -93,7 +93,7 @@ public sealed class EventFootageFile
 
             if (JsonSerializer.Deserialize<Model>(File.ReadAllBytes(_path), Json) is { Format: Format, Cameras: { } cameras } model
                 && !cameras.Exists(camera => camera is null)
-                && EventFootageSet.Create(model.Digest ?? [], [.. cameras.Select(camera => new EventFootageCamera(camera.CameraId, camera.StartsMs, camera.EndsMs, camera.OpenFromMs))], out _) is { } set)
+                && EventFootageSet.Create(model.Digest ?? [], [.. cameras.Select(camera => new EventFootageCamera(camera.CameraId, camera.StartsMs, camera.EndsMs, camera.OpenFromMs, camera.AlertStartsMs, camera.AlertEndsMs, camera.AlertOpenFromMs))], out _) is { } set)
             {
                 return set;
             }
@@ -110,5 +110,12 @@ public sealed class EventFootageFile
     private sealed record Model(int Format, byte[]? Digest, List<CameraModel> Cameras);
 
     // Absent and null both mean no open range.
-    private sealed record CameraModel(string CameraId, List<long> StartsMs, List<long> EndsMs, long? OpenFromMs = null);
+    private sealed record CameraModel(
+        string CameraId,
+        List<long> StartsMs,
+        List<long> EndsMs,
+        long? OpenFromMs = null,
+        List<long>? AlertStartsMs = null,
+        List<long>? AlertEndsMs = null,
+        long? AlertOpenFromMs = null);
 }

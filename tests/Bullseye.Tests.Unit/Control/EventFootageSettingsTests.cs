@@ -2,13 +2,13 @@ using Bullseye.Control.Domain.Settings;
 
 namespace Bullseye.Tests.Unit.Control;
 
-/// <summary>The event footage settings of automatic retention: the high-quality minimum and the share of a stream's space.</summary>
+/// <summary>The event footage settings: the days alert footage keeps its high quality, and the share of a stream's space event footage may hold.</summary>
 public class EventFootageSettingsTests
 {
     [Fact]
-    public void Event_footage_keeps_its_high_quality_for_a_week_and_holds_at_most_half_by_default()
+    public void Alerts_are_not_kept_longer_by_default_and_event_footage_holds_at_most_half()
     {
-        Assert.Equal(7, BuiltInDefaults.Settings.RetentionEventHqMinDays);
+        Assert.Equal(0, BuiltInDefaults.Settings.RetentionAlertHqDays);
         Assert.Equal(50, BuiltInDefaults.Settings.RetentionEventShare);
     }
 
@@ -16,20 +16,20 @@ public class EventFootageSettingsTests
     [InlineData(0)]
     [InlineData(7)]
     [InlineData(3650)]
-    public void A_minimum_from_zero_to_3650_days_is_valid_globally_and_on_a_camera(int days)
+    public void Alert_days_from_zero_to_3650_are_valid_globally_and_on_a_camera(int days)
     {
-        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { RetentionEventHqMinDays = days }, SettingLayer.Global));
-        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { RetentionEventHqMinDays = days }, SettingLayer.Camera));
+        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { RetentionAlertHqDays = days }, SettingLayer.Global));
+        Assert.Empty(SettingsValidator.Validate(new SettingsLayer { RetentionAlertHqDays = days }, SettingLayer.Camera));
     }
 
     [Theory]
     [InlineData(-1)]
     [InlineData(3651)]
-    public void A_minimum_outside_zero_to_3650_days_is_refused_at_the_setting(int days)
+    public void Alert_days_outside_zero_to_3650_are_refused_at_the_setting(int days)
     {
-        SettingProblem problem = Assert.Single(SettingsValidator.Validate(new SettingsLayer { RetentionEventHqMinDays = days }, SettingLayer.Global));
+        SettingProblem problem = Assert.Single(SettingsValidator.Validate(new SettingsLayer { RetentionAlertHqDays = days }, SettingLayer.Global));
 
-        Assert.Equal(SettingPaths.RetentionEventHqMinDays, problem.Path);
+        Assert.Equal(SettingPaths.RetentionAlertHqDays, problem.Path);
     }
 
     [Theory]
@@ -54,26 +54,26 @@ public class EventFootageSettingsTests
     }
 
     [Fact]
-    public void A_cameras_own_minimum_and_share_beat_the_global_ones()
+    public void A_cameras_own_alert_days_and_share_beat_the_global_ones()
     {
-        var global = new SettingsLayer { RetentionEventHqMinDays = 14, RetentionEventShare = 30 };
-        var camera = new SettingsLayer { RetentionEventHqMinDays = 3 };
+        var global = new SettingsLayer { RetentionAlertHqDays = 14, RetentionEventShare = 30 };
+        var camera = new SettingsLayer { RetentionAlertHqDays = 3 };
 
         EffectiveSettings resolved = SettingsResolver.Resolve(BuiltInDefaults.Settings, global, camera).Settings;
 
-        Assert.Equal((3, 30), (resolved.RetentionEventHqMinDays, resolved.RetentionEventShare));
+        Assert.Equal((3, 30), (resolved.RetentionAlertHqDays, resolved.RetentionEventShare));
     }
 
     [Fact]
-    public void The_minimum_and_the_share_are_written_and_read_by_the_names_of_the_catalog()
+    public void The_alert_days_and_the_share_are_written_and_read_by_the_names_of_the_catalog()
     {
-        var layer = new SettingsLayer { RetentionEventHqMinDays = 10, RetentionEventShare = 60 };
+        var layer = new SettingsLayer { RetentionAlertHqDays = 10, RetentionEventShare = 60 };
 
         string json = SettingsCodec.ToJson(layer);
         SettingsLayer back = SettingsCodec.Parse(json, new List<SettingProblem>());
 
-        Assert.Contains("\"retention.event_hq_min_days\":10", json, StringComparison.Ordinal);
+        Assert.Contains("\"retention.alert_hq_days\":10", json, StringComparison.Ordinal);
         Assert.Contains("\"retention.event_share\":60", json, StringComparison.Ordinal);
-        Assert.Equal((10, 60), (back.RetentionEventHqMinDays, back.RetentionEventShare));
+        Assert.Equal((10, 60), (back.RetentionAlertHqDays, back.RetentionEventShare));
     }
 }

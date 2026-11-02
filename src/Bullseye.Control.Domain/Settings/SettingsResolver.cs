@@ -84,7 +84,7 @@ public static class SettingsResolver
             RetentionStrategy = pass.Value(SettingCatalog.RetentionStrategy, layer => layer.RetentionStrategy, defaults.RetentionStrategy),
             RetentionHighQualityShare = pass.Value(SettingCatalog.RetentionHighQualityShare, layer => layer.RetentionHighQualityShare, defaults.RetentionHighQualityShare),
             RetentionMaxDays = pass.Optional(SettingCatalog.RetentionMaxDays, layer => layer.RetentionMaxDays, defaults.RetentionMaxDays),
-            RetentionEventHqMinDays = pass.Value(SettingCatalog.RetentionEventHqMinDays, layer => layer.RetentionEventHqMinDays, defaults.RetentionEventHqMinDays),
+            RetentionAlertHqDays = pass.Value(SettingCatalog.RetentionAlertHqDays, layer => layer.RetentionAlertHqDays, defaults.RetentionAlertHqDays),
             RetentionEventShare = pass.Value(SettingCatalog.RetentionEventShare, layer => layer.RetentionEventShare, defaults.RetentionEventShare),
             RetentionCameraSharing = pass.Value(SettingCatalog.RetentionCameraSharing, layer => layer.RetentionCameraSharing, defaults.RetentionCameraSharing),
             RetentionQualitySplit = pass.Value(SettingCatalog.RetentionQualitySplit, layer => layer.RetentionQualitySplit, defaults.RetentionQualitySplit),

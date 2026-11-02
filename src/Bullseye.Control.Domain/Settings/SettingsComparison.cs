@@ -80,7 +80,7 @@ public static class SettingsComparison
         Live(SettingPaths.RetentionStrategy, before.RetentionStrategy == after.RetentionStrategy);
         Live(SettingPaths.RetentionHighQualityShare, before.RetentionHighQualityShare == after.RetentionHighQualityShare);
         Live(SettingPaths.RetentionMaxDays, before.RetentionMaxDays == after.RetentionMaxDays);
-        Live(SettingPaths.RetentionEventHqMinDays, before.RetentionEventHqMinDays == after.RetentionEventHqMinDays);
+        Live(SettingPaths.RetentionAlertHqDays, before.RetentionAlertHqDays == after.RetentionAlertHqDays);
         Live(SettingPaths.RetentionEventShare, before.RetentionEventShare == after.RetentionEventShare);
         Live(SettingPaths.RetentionCameraSharing, before.RetentionCameraSharing == after.RetentionCameraSharing);
         Live(SettingPaths.RetentionQualitySplit, before.RetentionQualitySplit == after.RetentionQualitySplit);
