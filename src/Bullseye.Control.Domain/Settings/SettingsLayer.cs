@@ -670,7 +670,7 @@ public static class BuiltInDefaults
         TimeDateFormat = DateFormat.Dmy,
         // 1d D20: detection off until switched on; the box's own motion wakes it; every label; the ByteTrack thresholds of D13
         // derive from 0.5; objects under 3 % of the picture's height dropped (D27). D4: the decoder picks itself. The model is the
-        // registry's default (Task 9's ruling: yolo11n, src/Bullseye.Ai.Inference/models.json).
+        // registry's default (yolo26n since 2026-11-02, src/Bullseye.Ai.Inference/models.json; a test keeps them equal).
         DetectionEnabled = false,
         DetectionWake = Analysis.DetectorWake.Default,
         MotionSensitivity = 50,
@@ -681,7 +681,7 @@ public static class BuiltInDefaults
         DetectionMinBoxHeight = 3,
         PtzAwayAlerts = false,
         HardwareDecode = HardwareDecodeMode.Auto,
-        DetectionModel = "yolo11n",
+        DetectionModel = "yolo26n",
 
         // A minute between pushes about one camera, across its triggers.
         NotificationBreakTime = TimeSpan.FromSeconds(60),

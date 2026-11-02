@@ -88,7 +88,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'detection.min_score': 0.5,
   'detection.min_box_height': 3,
   'detection.ptz_away_alerts': false,
-  'detection.model': 'yolo11n',
+  'detection.model': 'yolo26n',
 };
 
 /** The default of a setting, or undefined for a setting this copy does not know. */

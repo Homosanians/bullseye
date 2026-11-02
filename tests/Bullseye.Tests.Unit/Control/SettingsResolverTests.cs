@@ -1,9 +1,15 @@
+using System.Text.RegularExpressions;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Tests.Unit.Contracts;
 
 namespace Bullseye.Tests.Unit.Control;
 
 public class SettingsResolverTests
 {
+    /// <summary>The "default" of the shipped model registry: the control's own default must name the model the image ships.</summary>
+    private static string RegistryDefault() =>
+        Regex.Match(File.ReadAllText(SolutionFiles.File("src", "Bullseye.Ai.Inference", "models.json")), @"^\s*""default""\s*:\s*""([^""]+)""", RegexOptions.Multiline).Groups[1].Value;
+
     private static readonly EffectiveSettings Defaults = BuiltInDefaults.Settings;
 
     /// <summary>
@@ -264,7 +270,7 @@ public class SettingsResolverTests
         Assert.Equal((0.5, 3.0), (d.DetectionMinScore, d.DetectionMinBoxHeight));
         Assert.False(d.PtzAwayAlerts);
         Assert.Equal(HardwareDecodeMode.Auto, d.HardwareDecode);
-        Assert.Equal("yolo11n", d.DetectionModel);
+        Assert.Equal(RegistryDefault(), d.DetectionModel);
         Assert.Equal(TimeSpan.FromSeconds(60), d.NotificationBreakTime);
 
         // Nothing is switched off or added until someone does so.
