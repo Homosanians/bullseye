@@ -329,7 +329,7 @@ test('a checkbox tree as a table: one header row with the name first, its own bo
           {
             key: 'keep',
             label: 'Keep footage',
-            wide: true,
+            short: 'Keep',
             checked: alert,
             onChange: setAlert,
             disabled: (item) => item.id.startsWith('cam'),
@@ -337,7 +337,6 @@ test('a checkbox tree as a table: one header row with the name first, its own bo
           {
             key: 'alert',
             label: 'Alert',
-            wide: true,
             checked: alert,
             onChange: setAlert,
             headAfter: <span>mark</span>,
@@ -345,7 +344,12 @@ test('a checkbox tree as a table: one header row with the name first, its own bo
           },
         ]}
         items={[
-          { id: 'cam', label: 'Camera', children: [{ id: 'cam.motion', label: 'Motion' }] },
+          {
+            id: 'cam',
+            label: 'Camera',
+            fold: 'open',
+            children: [{ id: 'cam.motion', label: 'Motion' }],
+          },
           { id: 'ours', label: 'Ours', children: [{ id: 'ours.person', label: 'Person' }] },
         ]}
       />
@@ -353,8 +357,15 @@ test('a checkbox tree as a table: one header row with the name first, its own bo
   }
   render(<Harness />);
   const tree = screen.getByRole('group', { name: 'Types' });
-  // One header row, the name first and the columns in order; the header's extra after its label.
-  expect(tree.firstElementChild?.textContent).toBe('TypeDetectKeep footageAlertmark');
+  // One header row, the name first and the columns in order, in their short words (the whole
+  // header in a title); the header's extra after its label.
+  expect(tree.firstElementChild?.textContent).toBe('TypeDetectKeepAlertmark');
+  expect(screen.getByText('Keep')).toHaveAttribute('title', 'Keep footage');
+  // The fold chevron follows the name, in its cell, rather than keeping a column of its own.
+  expect(screen.getByText('Camera').parentElement).toContainElement(
+    screen.getByRole('button', { name: 'Fold Camera' }),
+  );
+  expect(screen.getByText('Camera')).toHaveAttribute('title', 'Camera');
 
   // The name is a label of the Detect box, which sits in its column.
   await user.click(screen.getByText('Motion'));

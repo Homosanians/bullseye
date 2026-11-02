@@ -36,6 +36,7 @@ export default defineConfig({
         '**/offlineBandsPhone.spec.ts',
         '**/intelligencePhone.spec.ts',
         '**/zonesPhone.spec.ts',
+        '**/eventTypesPhone.spec.ts',
       ],
     },
     // A phone: 390 x 844, a touch screen and a phone's user agent, over the screens of the app.
@@ -54,6 +55,7 @@ export default defineConfig({
         '**/offlineBandsPhone.spec.ts',
         '**/intelligencePhone.spec.ts',
         '**/zonesPhone.spec.ts',
+        '**/eventTypesPhone.spec.ts',
       ],
       use: {
         viewport: { width: 390, height: 844 },
