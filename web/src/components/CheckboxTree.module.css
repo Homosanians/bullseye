@@ -185,6 +185,53 @@
   min-height: var(--size-list-row);
 }
 
+/*
+ * A table (`nameHeading`), at every width (on a phone: "there should be more
+ * space for text and narrower spacings between checkboxes"). Every box column is one target wide
+ * and they stand a fixed gap apart at the right; the name takes the rest. A header longer than its
+ * column stacks, centred on the boxes: its words wrap, its (i) and the setting's mark and reset
+ * go under them. The fold chevron follows the name and its (i), so no column is kept for it.
+ */
+.treeTableRow,
+.treeTableHead {
+  gap: var(--space-2);
+}
+
+/* 44 px: the touch target, and with a mouse the room for "By zone" on one line. */
+.treeTable .cell,
+.treeTable .cellBox {
+  width: calc(var(--size-control) + var(--space-3));
+}
+
+@media (pointer: coarse) {
+  .treeTable .cell,
+  .treeTable .cellBox {
+    width: var(--size-control);
+  }
+}
+
+.treeTableHead .cell .headLabel {
+  flex-direction: column;
+  gap: var(--space-0-5);
+  text-align: center;
+  white-space: normal;
+}
+
+/* The words wrap once at most, inside their own box; longer ends in an ellipsis (the title holds it). */
+.treeTable .treeNameLabel {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* "By zone" wraps under its column rather than reaching past it. */
+.treeTable .treeCellText {
+  text-align: center;
+  white-space: normal;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .chevron {
     transition: none;

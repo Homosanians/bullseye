@@ -88,8 +88,8 @@ test('the Events page has one table: a group per camera source, the kinds seen a
   const card = await eventsCard();
   const table = within(card).getByRole('group', { name: 'Event types' });
 
-  // One header row for every group: Type, Detect, Keep footage, Alert; each header once.
-  expect(table.firstElementChild?.textContent).toMatch(/^Type.*Detect.*Keep footage.*Alert/);
+  // One header row for every group: Type, Detect, Keep (footage), Alert; each header once.
+  expect(table.firstElementChild?.textContent).toMatch(/^Type.*Detect.*Keep.*Alert/);
   for (const header of ['Detect', 'Keep footage', 'Alert']) {
     expect(within(table).getAllByRole('button', { name: `More about ${header}` })).toHaveLength(1);
   }
