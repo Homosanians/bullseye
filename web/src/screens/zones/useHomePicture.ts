@@ -1,41 +1,64 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
+import { PROBLEM_CAMERA_UNREACHABLE } from '../../api/types';
 import type { StillResult } from '../../search/stills';
+import { formatClock } from '../../time/boxTime';
 import { describeError } from '../errors';
 import { busyNotice, busyOf } from '../ptz/usePtz';
 
 /** How often the picture is asked again while a picture recorded at home is awaited. */
 export const HOME_POLL_MS = 3_000;
 
-/** Past the two segments the wait can take: the time for the box to close and index one. */
-const HOME_MARGIN_MS = 15_000;
+/**
+ * Past one segment length, how long the wait can take: the segment open at the move may close with
+ * its last keyframe from just before it, and the box then closes and indexes the next one.
+ */
+const HOME_MARGIN_S = 30;
 
-export const HOME_TAKING = 'Taking the picture at home…';
 export const HOME_NOT_YET = 'No picture recorded at home yet. Refresh in a minute.';
 export const HOME_NONE = 'This camera has no home position, so the picture cannot be taken there.';
 const HOME_REFUSED = 'The camera did not go home.';
+const HOME_UNANSWERED = 'The camera did not answer the move.';
+
+/** The waiting line: the picture comes with the next closed segment, so it says how long. */
+export function homeTaking(seconds: number): string {
+  return `Taking the picture at home… It can take up to ${String(seconds)} s.`;
+}
+
+/** The line that ends a wait that worked: the picture's own time, on the box's clock. */
+export function homeTaken(keyframeAt: number): string {
+  return `Picture taken at home at ${formatClock(keyframeAt, { seconds: true })}.`;
+}
+
+/**
+ * Newer than the move: on the box's clock, a keyframe at or after the box's time once the camera
+ * was home; when the box's time could not be read, a keyframe newer than the picture shown then.
+ */
+type After = { boxAt: number } | { newerThan: number | null };
 
 type State =
   | { phase: 'idle'; message: string | null }
   | { phase: 'moving' }
-  /** At home since `since` (this browser's clock); asked again until `until`. */
-  | { phase: 'waiting'; since: number; until: number; note: string | null };
+  /** Asked again until `until` (this browser's clock: only a duration is measured with it). */
+  | { phase: 'waiting'; after: After; until: number; note: string | null };
 
 export interface HomePicture {
   /** True from the press until a picture recorded at home is shown, or the wait ends. */
   busy: boolean;
-  /** "Taking the picture at home…" while it waits, else null. */
+  /** "Taking the picture at home… It can take up to 90 s." while it works, else null. */
   progress: string | null;
-  /** Why there is no picture from home: the move was refused, or none came in time. */
+  /** How it ended: the picture's time, or why there is none. */
   message: string | null;
   go: () => void;
 }
 
 /**
  * "Go home and take the picture" on a PTZ camera: sends the camera home through its PTZ lease,
- * as any move of a person does (the box answers once the camera is still), then asks for the
- * picture again until it is newer than the move. The picture is the last keyframe of the newest
- * closed segment, so one recorded at home can take up to two segment lengths to come.
+ * as any move of a person does (the box answers once the camera is still), reads the box's time,
+ * then asks for the picture again until its keyframe is from then or later. The picture is the
+ * last keyframe of the newest closed segment (the open one is never read), so the wait can take
+ * a segment length and a little more; it always ends with words.
  */
 export function useHomePicture({
   deviceId,
@@ -61,59 +84,88 @@ export function useHomePicture({
     };
   }, []);
 
+  // The answer is read as plain values: the picture object is new on every render, and a render
+  // of the panel must not put the next ask off.
+  const answered = still !== null;
+  const keyframeAt = still?.kind === 'picture' ? still.keyframeAt : null;
+  const shownAt = useRef<number | null>(null);
+  useEffect(() => {
+    shownAt.current = keyframeAt;
+  }, [keyframeAt]);
+
   // True from the press until the wait ends: a second press does nothing.
   const going = useRef(false);
   useEffect(() => {
     going.current = state.phase !== 'idle';
   }, [state.phase]);
 
+  const waitSeconds = segmentSeconds + HOME_MARGIN_S;
+
   const go = useCallback(() => {
     if (going.current) return;
     going.current = true;
     setState({ phase: 'moving' });
-    api.goPtzHome(deviceId).then(
-      (result) => {
+    const fail = (error: unknown) => {
+      if (!mounted.current) return;
+      const busy = busyOf(error);
+      if (busy !== null) {
+        setState({ phase: 'idle', message: busyNotice(busy.heldBy, busy.sameUser) });
+        return;
+      }
+      if (error instanceof ApiError && error.problem.type === PROBLEM_CAMERA_UNREACHABLE) {
+        setState({ phase: 'idle', message: HOME_UNANSWERED });
+        return;
+      }
+      const said = describeError(error);
+      setState({
+        phase: 'idle',
+        message: said.detail ? `${said.title}. ${said.detail}` : said.title,
+      });
+    };
+    api.goPtzHome(deviceId).then((result) => {
+      if (!mounted.current) return;
+      if (!result.ok) {
+        setState({ phase: 'idle', message: result.note || HOME_REFUSED });
+        return;
+      }
+      // The camera is home and still: the box's time now is the moment the picture must be from.
+      const shown = shownAt.current;
+      const wait = (after: After) => {
         if (!mounted.current) return;
-        if (!result.ok) {
-          setState({ phase: 'idle', message: result.note || HOME_REFUSED });
-          return;
-        }
-        const since = Date.now();
         setState({
           phase: 'waiting',
-          since,
-          until: since + 2 * segmentSeconds * 1000 + HOME_MARGIN_MS,
-          // Went, but the camera does not say it is at home: said once the picture is in.
+          after,
+          until: Date.now() + waitSeconds * 1000,
+          // Went, but the camera does not say it is at home: said with the picture.
           note: result.verified ? null : result.note || null,
         });
         refresh();
-      },
-      (error: unknown) => {
-        if (!mounted.current) return;
-        const busy = busyOf(error);
-        if (busy !== null) {
-          setState({ phase: 'idle', message: busyNotice(busy.heldBy, busy.sameUser) });
-          return;
-        }
-        const said = describeError(error);
-        setState({
-          phase: 'idle',
-          message: said.detail ? `${said.title}. ${said.detail}` : said.title,
-        });
-      },
-    );
-  }, [api, deviceId, segmentSeconds, refresh]);
+      };
+      api.getBoxTime().then(
+        (time) => {
+          const boxAt = Date.parse(time.now);
+          wait(Number.isNaN(boxAt) ? { newerThan: shown } : { boxAt });
+        },
+        () => {
+          wait({ newerThan: shown });
+        },
+      );
+    }, fail);
+  }, [api, deviceId, waitSeconds, refresh]);
 
-  // While waiting: each answer that is older than the move asks again a little later. The answer
-  // is read as plain values: the picture object is new on every render, and a render of the panel
-  // must not put the next ask off.
-  const answered = still !== null;
-  const keyframeAt = still?.kind === 'picture' ? still.keyframeAt : null;
+  // While waiting: each answer that is older than the move asks again a little later.
   useEffect(() => {
     if (state.phase !== 'waiting' || !answered) return;
-    const atHome = keyframeAt !== null && keyframeAt >= state.since;
+    const { after } = state;
+    const atHome =
+      keyframeAt !== null &&
+      ('boxAt' in after
+        ? keyframeAt >= after.boxAt
+        : after.newerThan === null || keyframeAt > after.newerThan);
     if (atHome || Date.now() >= state.until) {
-      const message = atHome ? state.note : HOME_NOT_YET;
+      const message = atHome
+        ? [homeTaken(keyframeAt), state.note].filter(Boolean).join(' ')
+        : HOME_NOT_YET;
       const timer = setTimeout(() => {
         setState({ phase: 'idle', message });
       }, 0);
@@ -129,7 +181,7 @@ export function useHomePicture({
 
   return {
     busy: state.phase !== 'idle',
-    progress: state.phase === 'idle' ? null : HOME_TAKING,
+    progress: state.phase === 'idle' ? null : homeTaking(waitSeconds),
     message: state.phase === 'idle' ? state.message : null,
     go,
   };
