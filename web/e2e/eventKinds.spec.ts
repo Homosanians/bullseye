@@ -59,7 +59,12 @@ test('turning Motion off for Gate stops its new motion marks and leaves its othe
   const panel = page.getByRole('complementary', { name: 'Gate' });
   await panel.getByRole('tab', { name: 'Settings' }).click();
   const kinds = panel.getByRole('region', { name: 'Events' });
-  await expect(kinds.getByText('Alert follows the global setting.')).toBeVisible();
+  // Following the global list shows no line of words and no reset on the Alert header.
+  await expect(kinds.getByRole('checkbox', { name: 'Detect Motion', exact: true })).toBeVisible();
+  await expect(kinds.getByText(/^Alert follows/)).toHaveCount(0);
+  await expect(kinds.getByRole('button', { name: /^Use the global value for Alert/ })).toHaveCount(
+    0,
+  );
   await expect(
     kinds.getByRole('button', { name: 'Use the global value for Motion: on' }),
   ).toHaveCount(0);
@@ -104,3 +109,59 @@ test('an input signal makes no event until its Detect is ticked on for Gate', as
 
   expect(await gateSays(page, 'e2e-input-2', 'onvif_profile_t', 'io_input', 3)).toBe(true);
 });
+
+/*
+ * Settings › Events: one table whose header row is Type, Detect, Keep footage and
+ * Alert, every group's boxes centred under the same headers, at a desk and on a phone, with no
+ * sideways scroll.
+ */
+for (const [name, size] of [
+  ['at a desk', { width: 1280, height: 800 }],
+  ['on a phone', { width: 375, height: 812 }],
+] as const) {
+  test(`the event types table keeps its four columns aligned for every group ${name}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await page.goto('./#/settings/events');
+    const table = page.getByRole('group', { name: 'Event types' });
+    await expect(table.getByRole('checkbox', { name: 'Detect Motion', exact: true })).toBeVisible();
+
+    const centre = async (name: string) => {
+      const box = await table.getByRole('checkbox', { name, exact: true }).boundingBox();
+      return Math.round((box?.x ?? 0) + (box?.width ?? 0) / 2);
+    };
+    const header = async (label: string) => {
+      // The header's cell (its column), not its words, which may spill evenly over both sides.
+      return table.getByRole('button', { name: `More about ${label}` }).evaluate((tip) => {
+        const box = (tip.closest('[class*="cell"]') ?? tip).getBoundingClientRect();
+        return Math.round(box.x + box.width / 2);
+      });
+    };
+
+    // Detect: a camera's row and Bullseye's line up, under the header.
+    const detect = await centre('Detect Motion');
+    expect(await centre('Detect Person, Bullseye detections')).toBe(detect);
+    expect(Math.abs((await header('Detect')) - detect)).toBeLessThanOrEqual(1);
+    // Keep footage: a camera's (shown, set by Alert) and Bullseye's (set here) line up.
+    const keep = await centre('Keep footage Tamper');
+    expect(await centre('Keep footage Person, Bullseye detections')).toBe(keep);
+    expect(Math.abs((await header('Keep footage')) - keep)).toBeLessThanOrEqual(1);
+    // Alert: a camera's box, and Bullseye's "By zone" centred in the same column.
+    const alert = await centre('Alert Tamper');
+    const zone = await table
+      .getByRole('link', { name: 'By zone, Bullseye detections' })
+      .boundingBox();
+    expect(
+      Math.abs(Math.round((zone?.x ?? 0) + (zone?.width ?? 0) / 2) - alert),
+    ).toBeLessThanOrEqual(1);
+    expect(Math.abs((await header('Alert')) - alert)).toBeLessThanOrEqual(1);
+    expect(detect).toBeLessThan(keep);
+    expect(keep).toBeLessThan(alert);
+
+    // Nothing scrolls sideways.
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+  });
+}

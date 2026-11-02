@@ -1386,7 +1386,10 @@ export function isCameraEventPath(value: unknown): value is CameraEventPath {
       value.state === 'failing' ||
       value.state === 'none') &&
     isNullableIso(value.lastEventAt) &&
-    isNullable(isString)(value.reason)
+    isNullable(isString)(value.reason) &&
+    (value.profiles === undefined ||
+      value.profiles === null ||
+      (Array.isArray(value.profiles) && value.profiles.every(isString)))
   );
 }
 

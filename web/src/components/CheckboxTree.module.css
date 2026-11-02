@@ -143,6 +143,31 @@
   display: none;
 }
 
+/* A table (`nameHeading`): the name first, as a checkbox's words are, its (i) right after it. */
+.treeName {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+  min-height: var(--size-list-row);
+  color: var(--color-text-secondary);
+}
+
+.treeNameLabel {
+  min-width: 0;
+  cursor: pointer;
+}
+
+/* Words or a link in place of a box ("By zone"), centred under the header, on one line. */
+.treeCellText {
+  align-items: center;
+  min-height: var(--size-list-row);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  white-space: nowrap;
+}
+
 /* Grouping and spacing: kinds of one group 4 px apart, the groups 20 px apart. */
 .grid > .list {
   gap: var(--space-group);

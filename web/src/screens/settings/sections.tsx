@@ -27,7 +27,11 @@ import { TabPanel } from '../../components/Tabs';
 import { FlaskConical } from 'lucide-react';
 import { applyThemeChoice, useTheme, type ThemeChoice } from '../../theme';
 import { formatLastEvent } from '../format';
-import { EventTypeSettings } from './EventKindSettings';
+import {
+  EVENT_KINDS_DESCRIPTION,
+  EventTypeSettings,
+  MOTION_EVENT_SENSITIVITY_LABEL,
+} from './EventKindSettings';
 import { AutomaticRetentionRows } from './RetentionAutomatic';
 import { EventFootageRows } from './RetentionEvents';
 import { StorageOverview } from './StorageOverview';
@@ -134,13 +138,20 @@ export const RECORDING_PATHS = [
   'events.pre_roll',
   'events.post_roll',
   'recording.segment_length',
-  'events.counted',
   'events.max_duration',
-  // Every kind's own setting, `events.record.<source>.<kind>` (see `ownsPath`).
-  'events.record.*',
   'streams.main.silence_timeout',
   'streams.sub.silence_timeout',
   'cameras.timestamps',
+] as const;
+
+// ---------- Events ----------
+
+/** Settings › Events: every source's event types and each source's own options. */
+export const EVENTS_PATHS = [
+  'events.counted',
+  // Every kind's own setting, `events.record.<source>.<kind>` (see `ownsPath`).
+  'events.record.*',
+  'detection.motion_event_sensitivity',
 ] as const;
 
 const AUDIO_RETENTION_PATH = 'recording.audio_retention_days';
@@ -324,6 +335,7 @@ export function RecordingRows({
         min={0}
         max={600}
       />
+      <LongestEventSetting scope={scope} layer={layer} />
     </>
   );
 }
@@ -380,21 +392,36 @@ export function LongestEventSetting({ scope, layer }: { scope: SettingsScope; la
   );
 }
 
-export function RecordingEventsCard({ scope }: SectionProps) {
-  return (
-    <SettingGroup title="Events">
-      <LongestEventSetting scope={scope} layer="global" />
-      <EventTypeSettings scope={scope} layer="global" />
-    </SettingGroup>
-  );
-}
-
 export function RecordingSection({ scope }: SectionProps) {
   return (
     <SectionForm scope={scope} name="Recording">
       <RecordingMainCard scope={scope} />
-      <RecordingEventsCard scope={scope} />
       <RecordingAdvancedCard scope={scope} />
+    </SectionForm>
+  );
+}
+
+/**
+ * Settings › Events' card: the event types of every source in one table, and each
+ * source's own options under its group. The zones that Bullseye's alerts come from are each
+ * camera's, so "By zone" goes to the cameras.
+ */
+export function EventTypesCard({ scope }: SectionProps) {
+  return (
+    <SettingGroup title="Event types" info={EVENT_KINDS_DESCRIPTION}>
+      <EventTypeSettings
+        scope={scope}
+        layer="global"
+        zonesHref={`${areaHref('settings')}/cameras`}
+      />
+    </SettingGroup>
+  );
+}
+
+export function EventsSection({ scope }: SectionProps) {
+  return (
+    <SectionForm scope={scope} name="Events">
+      <EventTypesCard scope={scope} />
     </SectionForm>
   );
 }
@@ -1677,6 +1704,7 @@ export function LaterSection({ what }: { what: string }) {
 }
 
 const RECORDING_WHERE = { where: 'Recording', href: `${areaHref('settings')}/recording` };
+const EVENTS_WHERE = { where: 'Events', href: `${areaHref('settings')}/events` };
 const STORAGE_WHERE = { where: 'Storage', href: `${areaHref('settings')}/storage/storage` };
 const RETENTION_WHERE = { where: 'Retention', href: `${areaHref('settings')}/storage/retention` };
 const GENERAL_WHERE = { where: 'General', href: `${areaHref('settings')}/general` };
@@ -1699,7 +1727,7 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'events.post_roll': { label: 'Post-roll', ...RECORDING_WHERE },
   'events.max_duration': { label: 'Longest event', ...RECORDING_WHERE },
   'recording.segment_length': { label: 'Segment length', ...RECORDING_WHERE },
-  'events.counted': { label: 'Event types: Alert', ...RECORDING_WHERE },
+  'events.counted': { label: 'Event types: Alert', ...EVENTS_WHERE },
   'streams.main.silence_timeout': { label: 'Main stream silence', ...RECORDING_WHERE },
   'streams.sub.silence_timeout': { label: 'Sub stream silence', ...RECORDING_WHERE },
   'cameras.timestamps': { label: 'Camera clock', ...RECORDING_WHERE },
@@ -1764,6 +1792,7 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   ...Object.fromEntries(
     DETECTION_PATHS.map((path) => [path, { label: DETECTION_LABELS[path], ...INTELLIGENCE_WHERE }]),
   ),
+  'detection.motion_event_sensitivity': { label: MOTION_EVENT_SENSITIVITY_LABEL, ...EVENTS_WHERE },
   [MODEL_PATH]: { label: MODEL_LABEL, ...INTELLIGENCE_WHERE },
   [FACE_PATH]: { label: FACE_LABEL, ...INTELLIGENCE_WHERE },
 };
@@ -1775,6 +1804,7 @@ export const NOTIFICATIONS_PATHS = ['notifications.break_time', 'events.offline_
 export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
   general: GENERAL_PATHS,
   recording: RECORDING_PATHS,
+  events: EVENTS_PATHS,
   storage: STORAGE_PATHS,
   retention: RETENTION_PATHS,
   cameras: CAMERAS_PATHS,
@@ -1782,5 +1812,10 @@ export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
   time: TIME_PATHS,
   network: ['network.public_url'],
   system: SYSTEM_PATHS,
-  intelligence: [...DETECTION_PATHS, MODEL_PATH, ...FACE_PATHS],
+  // The motion event sensitivity is listed with detection but drawn on Events.
+  intelligence: [
+    ...DETECTION_PATHS.filter((path) => !(EVENTS_PATHS as readonly string[]).includes(path)),
+    MODEL_PATH,
+    ...FACE_PATHS,
+  ],
 };

@@ -19,7 +19,8 @@ import {
   FACE_PATHS,
   FaceRecognitionRow,
 } from './DetectionSettings';
-import { EventTypeSettings, eventRecordPaths } from './EventKindSettings';
+import { areaHref } from '../areas';
+import { EVENT_KINDS_DESCRIPTION, EventTypeSettings, eventRecordPaths } from './EventKindSettings';
 import { BreakTimeSetting } from './NotificationsSection';
 import { PtzSettings } from './PtzSettings';
 import { ChoiceSetting } from './fields';
@@ -30,7 +31,6 @@ import {
   LIVE_QUALITY_CHOICES,
   LIVE_QUALITY_INFO,
   RECORDING_PATHS,
-  LongestEventSetting,
   RecordingRows,
   RetentionRows,
   TIMESTAMPS_CHOICES,
@@ -44,6 +44,9 @@ import { useSettingsScope, type SettingsScope } from './useSettingsScope';
 /** Every setting a camera's Settings tab edits. */
 export const CAMERA_PANEL_PATHS = [
   ...RECORDING_PATHS,
+  // The Events group; the motion event sensitivity comes with DETECTION_PATHS.
+  'events.counted',
+  'events.record.*',
   ...CAMERA_RETENTION_PATHS,
   'cameras.tls_trust',
   'liveview.quality',
@@ -252,9 +255,13 @@ export function CameraPanel({
                 <SettingGroup title="Recording">
                   <RecordingRows scope={scope} layer="camera" strategy={strategy} />
                 </SettingGroup>
-                <SettingGroup title="Events">
-                  <LongestEventSetting scope={scope} layer="camera" />
-                  <EventTypeSettings scope={scope} layer="camera" />
+                <SettingGroup title="Events" info={EVENT_KINDS_DESCRIPTION}>
+                  <EventTypeSettings
+                    scope={scope}
+                    layer="camera"
+                    cameraId={device.id}
+                    zonesHref={`${areaHref('settings')}/cameras/${encodeURIComponent(device.id)}/zones`}
+                  />
                 </SettingGroup>
                 <DetectionGroup deviceId={device.id} scope={scope} />
                 <SettingGroup title="Notifications">

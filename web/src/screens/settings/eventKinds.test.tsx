@@ -58,9 +58,10 @@ function lastValues(calls: string[]): Record<string, unknown> {
   return (JSON.parse(body) as { values?: Record<string, unknown> }).values ?? {};
 }
 
+/** The Event types card of Settings › Events. */
 async function eventsCard() {
-  const form = await screen.findByRole('form', { name: 'Recording' });
-  const card = await within(form).findByRole('region', { name: 'Events' });
+  const form = await screen.findByRole('form', { name: 'Events' });
+  const card = await within(form).findByRole('region', { name: 'Event types' });
   await within(card).findByRole('checkbox', { name: 'Detect Motion' });
   return card;
 }
@@ -79,13 +80,22 @@ async function openCamera(user: ReturnType<typeof userEvent.setup>, name: string
 const box = (card: HTMLElement, name: string) => within(card).getByRole('checkbox', { name });
 
 beforeEach(() => {
-  window.location.hash = '#/settings/recording';
+  window.location.hash = '#/settings/events';
 });
 
-test('the Recording page has one table: a group per camera source, the kinds seen and known, Detect and Alert, and no status report', async () => {
+test('the Events page has one table: a group per camera source, the kinds seen and known, Detect and Alert, and no status report', async () => {
   renderSettings();
   const card = await eventsCard();
   const table = within(card).getByRole('group', { name: 'Event types' });
+
+  // One header row for every group: Type, Detect, Keep footage, Alert; each header once.
+  expect(table.firstElementChild?.textContent).toMatch(/^Type.*Detect.*Keep footage.*Alert/);
+  for (const header of ['Detect', 'Keep footage', 'Alert']) {
+    expect(within(table).getAllByRole('button', { name: `More about ${header}` })).toHaveLength(1);
+  }
+  // No line of words under the table.
+  expect(within(card).queryByText(/^Alert is set/)).toBeNull();
+  expect(within(card).queryByText(/^Alert follows/)).toBeNull();
 
   // A group per source, never merged, each folding under its chevron; Bullseye's own come after the camera's.
   const folds = within(card)
@@ -115,6 +125,12 @@ test('the Recording page has one table: a group per camera source, the kinds see
   expect(box(table, 'Alert all Camera analytics')).toBeChecked();
   expect(box(table, 'Alert all Camera alarms')).toHaveProperty('indeterminate', true);
   expect(box(table, 'Detect all Camera alarms')).toBeChecked();
+
+  // A camera row's footage is kept exactly when it alerts (one stored fact): shown, set by Alert.
+  expect(box(table, 'Keep footage Person')).toBeChecked();
+  expect(box(table, 'Keep footage Person')).toBeDisabled();
+  expect(box(table, 'Keep footage Motion')).not.toBeChecked();
+  expect(box(table, 'Keep footage all Camera alarms')).toBeDisabled();
 
   // Motion's long note is in its (i).
   expect(
@@ -294,7 +310,11 @@ test('a camera follows the global values until it overrides, and each reset goes
   expect(box(card, 'Detect Motion')).not.toBeChecked();
   expect(box(card, 'Detect Tamper')).toBeChecked();
   expect(resetButton(card, 'Motion')).toBeNull();
-  expect(within(card).getByText('Alert follows the global setting.')).toBeInTheDocument();
+  // Following the global list shows nothing: no mark and no reset on the Alert header.
+  expect(within(card).queryByText(/^Alert follows/)).toBeNull();
+  expect(
+    within(card).queryByRole('button', { name: /^Use the global value for Alert/ }),
+  ).toBeNull();
 
   // Alert Motion here: Detect follows, and both are this camera's own.
   await user.click(box(card, 'Alert Motion'));
@@ -311,7 +331,11 @@ test('a camera follows the global values until it overrides, and each reset goes
       getResetButton(card, 'Motion', 'Use the global value for Motion: off'),
     ).toBeInTheDocument();
   });
-  expect(within(card).getByText('Alert is set for this camera.')).toBeInTheDocument();
+  // The camera's own list: its reset sits on the Alert header, with no line of words.
+  expect(
+    within(card).getByRole('button', { name: /^Use the global value for Alert/ }),
+  ).toBeInTheDocument();
+  expect(within(card).queryByText(/^Alert is set/)).toBeNull();
 
   // Back to the global values.
   await user.click(getResetButton(card, 'Motion'));
@@ -335,11 +359,11 @@ const rowsOfGroup = (table: HTMLElement, group: string) =>
     .getAllByRole('checkbox', { name: new RegExp(`^Detect .*, ${group}$`) })
     .map((input) => input.getAttribute('aria-label'));
 
-test("Bullseye's motion and each label of its detector are groups of their own on the Recording page, and unticking one saves it off", async () => {
+test("Bullseye's motion and each label of its detector are groups of their own on the Events page, and unticking one saves it off", async () => {
   const user = userEvent.setup();
   const { calls } = renderSettings();
   const card = await eventsCard();
-  const table = within(card).getByRole('group', { name: 'Bullseye event types' });
+  const table = within(card).getByRole('group', { name: 'Event types' });
 
   expect(rowsOfGroup(table, 'Bullseye motion')).toEqual(['Detect Motion, Bullseye motion']);
   expect(rowsOfGroup(table, 'Bullseye detections')).toEqual([
@@ -374,7 +398,7 @@ test("on a camera whose detector is on, Bullseye's motion starts unticked, its l
   window.location.hash = '#/settings/cameras';
   const { calls } = renderSettings(box0);
   const { card, panel } = await openCamera(user, 'Gate');
-  const table = within(card).getByRole('group', { name: 'Bullseye event types' });
+  const table = within(card).getByRole('group', { name: 'Event types' });
 
   expect(rowsOfGroup(table, 'Bullseye detections')).toEqual([
     'Detect Person, Bullseye detections',
@@ -410,11 +434,19 @@ test("Bullseye's rows keep footage rather than alert, and unticking and retickin
   await api.updateSettings({ values: { 'detection.labels': ['person', 'vehicle'] } });
   const { calls } = renderSettings(box0);
   const card = await eventsCard();
-  const ours = within(card).getByRole('group', { name: 'Bullseye event types' });
+  const ours = within(card).getByRole('group', { name: 'Event types' });
 
-  expect(within(ours).getByRole('button', { name: 'More about Keep footage' })).toBeInTheDocument();
-  expect(within(ours).queryByRole('button', { name: 'More about Alert' })).toBeNull();
+  // Their Keep footage is a box; their Alert is no box but "By zone", a link to the zones.
   expect(box(ours, 'Keep footage Person, Bullseye detections')).toBeChecked();
+  expect(box(ours, 'Keep footage Person, Bullseye detections')).toBeEnabled();
+  expect(within(ours).queryByRole('checkbox', { name: /^Alert .*Bullseye/ })).toBeNull();
+  const byZone = within(ours).getAllByRole('link', { name: /^By zone/ });
+  expect(byZone.map((link) => link.getAttribute('aria-label'))).toEqual([
+    'By zone, Bullseye detections',
+    'By zone, Bullseye motion',
+  ]);
+  // On the global page the zones are each camera's: the link goes to the cameras.
+  for (const link of byZone) expect(link).toHaveAttribute('href', '#/settings/cameras');
 
   await user.click(box(ours, 'Detect Vehicle, Bullseye detections'));
   expect(box(ours, 'Keep footage Vehicle, Bullseye detections')).not.toBeChecked();
@@ -441,11 +473,90 @@ test("on the global page, Bullseye's motion resets to what the global detector g
   });
   renderSettings(box0);
   const card = await eventsCard();
-  const ours = within(card).getByRole('group', { name: 'Bullseye event types' });
+  const ours = within(card).getByRole('group', { name: 'Event types' });
 
   expect(box(ours, 'Detect Motion, Bullseye motion')).toBeChecked();
   await user.click(
     within(ours).getByRole('button', { name: 'Reset Motion, Bullseye motion to default: off' }),
   );
   expect(box(ours, 'Detect Motion, Bullseye motion')).not.toBeChecked();
+});
+
+const tipOf = (table: HTMLElement, group: string) =>
+  within(table).getByRole('button', { name: `More about ${group}` });
+
+test('each group says in its (i) where its events come from', async () => {
+  renderSettings();
+  const card = await eventsCard();
+  const table = within(card).getByRole('group', { name: 'Event types' });
+
+  expect(tipOf(table, 'Camera alarms')).toHaveAccessibleDescription(
+    'Sent by the camera over ONVIF (Profile T alarms, or Profile S events).',
+  );
+  expect(tipOf(table, 'Camera analytics')).toHaveAccessibleDescription(
+    "The camera's own analytics, over ONVIF Profile M.",
+  );
+  expect(tipOf(table, 'Bullseye detections')).toHaveAccessibleDescription(
+    'Found by Bullseye on the box.',
+  );
+  expect(tipOf(table, 'Bullseye motion')).toHaveAccessibleDescription(
+    'Found by Bullseye on the box.',
+  );
+});
+
+test("in a camera's panel the (i) also says whether this camera offers the profile, as read from it, and By zone opens its zones", async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/cameras';
+  renderSettings();
+  const { card } = await openCamera(user, 'Gate');
+  const table = within(card).getByRole('group', { name: 'Event types' });
+
+  // Gate says it offers Profiles S and T, and not M.
+  await waitFor(() => {
+    expect(tipOf(table, 'Camera alarms')).toHaveAccessibleDescription(
+      /^Sent by the camera over ONVIF .* This camera offers Profile T\.$/,
+    );
+  });
+  expect(tipOf(table, 'Camera analytics')).toHaveAccessibleDescription(
+    /^The camera's own analytics, over ONVIF Profile M\. This camera does not offer Profile M\.$/,
+  );
+  expect(tipOf(table, 'Bullseye motion')).toHaveAccessibleDescription(
+    'Found by Bullseye on the box.',
+  );
+
+  for (const link of within(table).getAllByRole('link', { name: /^By zone/ })) {
+    expect(link).toHaveAttribute('href', '#/settings/cameras/gate/zones');
+  }
+});
+
+test('a camera that sends no events says so in the (i), and one not read yet says that', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/cameras';
+  renderSettings();
+  const { card } = await openCamera(user, 'Hall');
+  const table = within(card).getByRole('group', { name: 'Event types' });
+  await waitFor(() => {
+    expect(tipOf(table, 'Camera analytics')).toHaveAccessibleDescription(
+      / This camera sends no events\.$/,
+    );
+  });
+  // Gantry was added a moment ago: the box has not read it, which is not "does not offer".
+  await user.click(screen.getByRole('button', { name: 'Close' }));
+  const gantry = await openCamera(user, 'Gantry');
+  const gantryTable = within(gantry.card).getByRole('group', { name: 'Event types' });
+  await waitFor(() => {
+    expect(tipOf(gantryTable, 'Camera alarms')).toHaveAccessibleDescription(
+      / Not read from this camera yet\.$/,
+    );
+  });
+});
+
+test('Recording keeps pre-roll, post-roll and the longest event, and no event types', async () => {
+  window.location.hash = '#/settings/recording';
+  renderSettings();
+  const form = await screen.findByRole('form', { name: 'Recording' });
+  await within(form).findByRole('spinbutton', { name: 'Longest event' });
+  expect(within(form).getByRole('spinbutton', { name: 'Pre-roll' })).toBeInTheDocument();
+  expect(within(form).getByRole('spinbutton', { name: 'Post-roll' })).toBeInTheDocument();
+  expect(within(form).queryByRole('group', { name: 'Event types' })).toBeNull();
 });

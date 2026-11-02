@@ -603,6 +603,8 @@ test('the cameras event paths: pull point, basic, and none with its reason', asy
     ['none', 'none'],
   ]);
   expect(paths[2]?.reason).toBe('This camera sends no events');
+  // The ONVIF profiles each camera says it offers, as the box read them.
+  expect(paths.map((path) => path.profiles)).toEqual([['S', 'T'], ['S', 'T', 'M'], null]);
 });
 
 test('a camera whose clock is off cannot be synced: 409 clock-sync-off', async () => {
