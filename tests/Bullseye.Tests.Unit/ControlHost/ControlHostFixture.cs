@@ -239,6 +239,13 @@ internal sealed class ControlHostFixture : IAsyncDisposable
             builder.Services.Remove(sampler);
         }
 
+        // Likewise the sweep of old best frames (every ten minutes): its timer on the test clock would be the first delay that the
+        // media link's tests read. Its tests build one of their own.
+        foreach (ServiceDescriptor bestFrames in builder.Services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationFactory is Func<IServiceProvider, Bullseye.Control.Host.Analysis.BestFrameSweep>).ToList())
+        {
+            builder.Services.Remove(bestFrames);
+        }
+
         // The fake media core, before the caller's services, so a test can swap in another.
         builder.Services.RemoveAll<IMediaCore>();
         builder.Services.AddSingleton<IMediaCore>(new FakeMediaCore());
