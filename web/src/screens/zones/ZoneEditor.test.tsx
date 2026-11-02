@@ -217,7 +217,7 @@ test('a ptz camera shows the home view note and the away alerts switch off by de
   const { zones, panel } = await openZones('yard');
   expect(
     await within(panel).findByText(
-      'Zones are drawn on the home view. Away from home, zone alerts pause; detection continues.',
+      'Zones belong to the home view: refresh the picture while the camera is at home before drawing. Away from home, zone alerts pause; detection continues.',
     ),
   ).toBeInTheDocument();
   const away = await within(panel).findByRole('switch', {
