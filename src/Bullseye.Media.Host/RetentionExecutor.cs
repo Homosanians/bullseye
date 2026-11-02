@@ -1540,10 +1540,15 @@ public sealed class RetentionExecutor : IDisposable
             }
 
             RefreshOldest(_figures);
-            StreamBudget[] streams = [.. SpaceBudgets.Compute(_figures, policy with { SpaceLimitBytes = _configuredLimit ?? NoLimit }, limit).Streams];
+            SpaceBudgetResult budgets = SpaceBudgets.Compute(_figures, policy with { SpaceLimitBytes = _configuredLimit ?? NoLimit }, limit);
+            StreamBudget[] streams = [.. budgets.Streams];
             for (int i = 0; i < streams.Length; i++)
             {
-                streams[i] = WithEventRate(streams[i]);
+                // A share is of the space the camera's streams are given: their budgets.
+                streams[i] = WithEventFootage(
+                    WithEventRate(streams[i]),
+                    budgets.Find(streams[i].CameraId, StreamRole.Main)?.BudgetBytes ?? 0,
+                    budgets.Find(streams[i].CameraId, StreamRole.Sub)?.BudgetBytes ?? 0);
             }
 
             var subs = streams.Where(budget => budget.Stream == StreamRole.Sub).ToDictionary(budget => budget.CameraId, StringComparer.Ordinal);
@@ -1577,20 +1582,28 @@ public sealed class RetentionExecutor : IDisposable
         {
             List<StreamFigure> figures = _figures ??= Measure();
             RefreshOldest(figures);
+
+            // A share is of what the camera's streams hold: the space recordings take once the disk is full.
+            long Holds(string camera, StreamRole stream) =>
+                Math.Max(0, figures.Find(figure => figure.Stream == stream && string.Equals(figure.CameraId, camera, StringComparison.Ordinal))?.UsedBytes ?? 0);
+
             return
             [
                 .. figures
                     .OrderBy(figure => figure.CameraId, StringComparer.Ordinal)
                     .ThenBy(figure => figure.Stream)
-                    .Select(figure => WithEventRate(new StreamBudget(figure.CameraId, figure.Stream)
-                    {
-                        BudgetBytes = 0,
-                        UsedBytes = Math.Max(0, figure.UsedBytes),
-                        Settled = figure.Bytes24h <= 0,
-                        BytesPerDay = figure.Bytes24h > 0 && figure.Span24h >= SpaceBudgets.MinimumData ? figure.Bytes24h / figure.Span24h.TotalDays : null,
-                        OldestUtc = figure.OldestUtc,
-                        NewestEndUtc = figure.NewestEndUtc,
-                    })),
+                    .Select(figure => WithEventFootage(
+                        WithEventRate(new StreamBudget(figure.CameraId, figure.Stream)
+                        {
+                            BudgetBytes = 0,
+                            UsedBytes = Math.Max(0, figure.UsedBytes),
+                            Settled = figure.Bytes24h <= 0,
+                            BytesPerDay = figure.Bytes24h > 0 && figure.Span24h >= SpaceBudgets.MinimumData ? figure.Bytes24h / figure.Span24h.TotalDays : null,
+                            OldestUtc = figure.OldestUtc,
+                            NewestEndUtc = figure.NewestEndUtc,
+                        }),
+                        Holds(figure.CameraId, StreamRole.Main),
+                        Holds(figure.CameraId, StreamRole.Sub))),
             ];
         }
 
@@ -1629,6 +1642,64 @@ public sealed class RetentionExecutor : IDisposable
             }
 
             return all > 0 ? budget with { EventBytesPerDay = perDay * events / all } : budget;
+        }
+
+        /// <summary>
+        /// A stream's figures with the event footage it keeps now as its camera's mode counts it, which the storage view
+        /// shows: in fixed days the covered event footage younger than the stream's days (one read of those days); in a share the newest
+        /// covered event footage within the stream's cap of <paramref name="mainSpace"/> and <paramref name="subSpace"/>, the oldest beyond
+        /// it counted as regular as the planner counts it (one read of each event range). Locked and held footage is not event footage
+        /// here, nor is footage aged out. Untouched, so null, when the mode keeps none of the stream's or the camera was removed, whose
+        /// event footage nothing protects.
+        /// </summary>
+        private StreamBudget WithEventFootage(StreamBudget budget, long mainSpace, long subSpace)
+        {
+            string camera = budget.CameraId;
+            StreamRole stream = budget.Stream;
+            CameraRetention retention = RetentionOf(camera);
+            if ((policy.ConfiguredCameras is { } configured && !configured.Contains(camera)) || !EventFootageRules.Covers(retention, stream))
+            {
+                return budget;
+            }
+
+            var kept = new List<IndexedSegment>();
+            if (_marks.HasEvents)
+            {
+                IEnumerable<IndexedSegment> read = retention.EventMode == EventFootageMode.Days
+                    ? owner._index.Segments(camera, stream, new DateTimeOffset(Math.Max(0, _now - EventFootageRules.DaysTicks(retention, stream)), TimeSpan.Zero), now)
+                    : _marks.EventRanges(camera).SelectMany(range => owner._index.Segments(
+                        camera,
+                        stream,
+                        new DateTimeOffset(range.From, TimeSpan.Zero),
+                        new DateTimeOffset(Math.Min(range.To, _now) + 1, TimeSpan.Zero)));
+                var seen = new HashSet<SegmentId>();
+                foreach (IndexedSegment segment in read)
+                {
+                    if (!segment.Open
+                        && seen.Add(segment.Id)
+                        && _marks.Classify(segment) == Mark.Event
+                        && EventFootageRules.Protects(retention, stream, _now - EndTicks(segment))
+                        && !AgedOut(segment, Mark.Event))
+                    {
+                        kept.Add(segment);
+                    }
+                }
+            }
+
+            kept.Sort(static (x, y) => x.Id.StartUtc.CompareTo(y.Id.StartUtc));
+            long held = kept.Sum(segment => segment.SizeBytes);
+            int first = 0;
+            if (retention.EventMode == EventFootageMode.Share)
+            {
+                (long mainCap, long subCap) = EventFootageRules.ShareCaps(retention, mainSpace, subSpace);
+                long cap = stream == StreamRole.Main ? mainCap : subCap;
+                while (held > cap && first < kept.Count)
+                {
+                    held -= kept[first++].SizeBytes;
+                }
+            }
+
+            return budget with { EventUsedBytes = held, EventOldestUtc = first < kept.Count ? kept[first].Id.StartUtc : null };
         }
 
         private static double Frontier(PriorityQueue<Source, double> heads) => heads.TryPeek(out Source? head, out _) ? head.Head : double.NegativeInfinity;
@@ -2132,6 +2203,10 @@ public sealed class RetentionExecutor : IDisposable
         /// <summary>Whether any camera has event footage.</summary>
         public bool HasEvents => _events.Count > 0;
 
+        /// <summary>A camera's counted event ranges, merged and oldest first; an open one ends at <see cref="long.MaxValue"/>.</summary>
+        public IEnumerable<(long From, long To)> EventRanges(string camera) =>
+            _events.TryGetValue(camera, out Merged? merged) ? merged.Ranges() : [];
+
         /// <summary>Whether a segment shares an instant with the range of a counted event (locked or not).</summary>
         public bool IsEvent(IndexedSegment segment) => IsEvent(segment.Id.CameraId, segment.Id.StartUtc.UtcTicks, EndTicks(segment));
 
@@ -2207,6 +2282,15 @@ public sealed class RetentionExecutor : IDisposable
                 }
 
                 return low < _to.Length && _from[low] < end;
+            }
+
+            /// <summary>The disjoint ranges, oldest first.</summary>
+            public IEnumerable<(long From, long To)> Ranges()
+            {
+                for (int i = 0; i < _from.Length; i++)
+                {
+                    yield return (_from[i], _to[i]);
+                }
             }
         }
 

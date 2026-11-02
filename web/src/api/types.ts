@@ -1337,6 +1337,15 @@ export interface StreamEstimate {
   settled: boolean;
   /** The part of `bytesPerDay` that is event footage, whatever the event mode; absent or null when not measured. */
   eventBytesPerDay?: number | null;
+  /**
+   * The event footage the stream keeps now as its event mode counts it: in fixed
+   * days what is younger than its days, in a share the newest within it. Absent or null when the
+   * mode keeps none of this stream's (off, a quality without it, a deleted camera); 0 when it
+   * would but there is none.
+   */
+  eventUsedBytes?: number | null;
+  /** The start of the oldest of that event footage; absent or null when there is none. */
+  eventOldest?: string | null;
 }
 
 export interface Health {

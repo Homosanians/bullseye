@@ -30,9 +30,38 @@
 
 /* The widths add up to the whole bar, and the gaps come on top: the segments give way to them. */
 .segment {
+  display: flex;
   flex: 0 1 auto;
   height: 100%;
+  overflow: hidden;
   background: var(--segment);
+}
+
+/* A part of a segment (a camera's regular and event footage): no gap, the segment's colour. */
+.usagePart {
+  flex: 0 0 auto;
+  height: 100%;
+  background: var(--segment);
+}
+
+/*
+ * Event footage: stripes of the segment's colour and a lighter mix of it, leaning
+ * one way for high quality and the other for low, so two event parts side by side read apart.
+ */
+.usageEventsHigh {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--segment) 0 3px,
+    color-mix(in srgb, var(--segment) var(--usage-event-tint), var(--color-usage-free)) 3px 6px
+  );
+}
+
+.usageEventsLow {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--segment) 0 3px,
+    color-mix(in srgb, var(--segment) var(--usage-event-tint), var(--color-usage-free)) 3px 6px
+  );
 }
 
 .segment:first-child {

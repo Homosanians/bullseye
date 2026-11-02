@@ -72,6 +72,16 @@ public sealed record StreamBudget(string CameraId, StreamRole Stream)
     /// works out for any mode before it is saved.
     /// </summary>
     public double? EventBytesPerDay { get; init; }
+
+    /// <summary>
+    /// The event footage the stream keeps now as its camera's event mode counts it: in fixed days the covered footage younger
+    /// than its days, in a share the newest covered footage within the stream's share. Null when the mode keeps none of the stream's (off,
+    /// a quality without it, a removed camera); zero when it would but there is none.
+    /// </summary>
+    public long? EventUsedBytes { get; init; }
+
+    /// <summary>The start of the oldest of the event footage in <see cref="EventUsedBytes"/>; null when there is none.</summary>
+    public DateTimeOffset? EventOldestUtc { get; init; }
 }
 
 /// <summary>The budgets of every stream, ordered by camera id and then main before sub.</summary>

@@ -1,5 +1,5 @@
 import type { DeletedCamera, StorageHealth, StreamEstimate } from '../../api/types';
-import type { UsageSegment } from '../../components/UsageBar';
+import type { UsagePart, UsageSegment } from '../../components/UsageBar';
 
 export type StorageView = 'quality' | 'camera';
 
@@ -10,6 +10,8 @@ export const CAMERA_COLORS = 8;
 
 const HIGH = 'var(--color-quality-high)';
 const LOW = 'var(--color-quality-low)';
+const HIGH_EVENT = 'var(--color-quality-high-event)';
+const LOW_EVENT = 'var(--color-quality-low-event)';
 const OTHER = 'var(--color-usage-other)';
 const OTHERS = 'var(--color-usage-others)';
 
@@ -29,6 +31,62 @@ function sum(streams: readonly StreamEstimate[], stream: 'main' | 'sub'): number
   return streams
     .filter((entry) => entry.stream === stream)
     .reduce((total, entry) => total + entry.usedBytes, 0);
+}
+
+/**
+ * The event footage the streams of one quality keep, or null when the mode of none
+ * of them keeps any of it: then the views are drawn as without events.
+ */
+function eventSum(streams: readonly StreamEstimate[], stream: 'main' | 'sub'): number | null {
+  const kept = streams.filter(
+    (entry) => entry.stream === stream && typeof entry.eventUsedBytes === 'number',
+  );
+  return kept.length === 0
+    ? null
+    : kept.reduce((total, entry) => total + Math.max(0, entry.eventUsedBytes ?? 0), 0);
+}
+
+interface CameraFootage {
+  main: number;
+  sub: number;
+  /** The event footage of each quality, null when the camera's mode keeps none of it. */
+  eventsHigh: number | null;
+  eventsLow: number | null;
+}
+
+/** A camera's (or the Others') bar: the plain segment, or its regular part and its event parts. */
+function cameraSegment(
+  base: Omit<UsageSegment, 'value' | 'detail'>,
+  footage: CameraFootage,
+  format: (bytes: number) => string,
+  prefix = '',
+): UsageSegment {
+  const { main, sub, eventsHigh, eventsLow } = footage;
+  const value = main + sub;
+  const split = `High quality ${format(main)}, low quality ${format(sub)}`;
+  if (eventsHigh === null && eventsLow === null) {
+    return { ...base, value, detail: `${prefix}${split}` };
+  }
+  const events = (eventsHigh ?? 0) + (eventsLow ?? 0);
+  const qualities = [
+    eventsHigh !== null && ['HQ', eventsHigh],
+    eventsLow !== null && ['LQ', eventsLow],
+  ].filter((entry): entry is [string, number] => entry !== false);
+  const sizes = qualities.map(([name, bytes]) => `${name} ${format(bytes)}`).join(', ');
+  const parts: UsagePart[] = [{ key: 'regular', value: Math.max(0, value - events) }];
+  if (eventsHigh !== null) parts.push({ key: 'events-high', value: eventsHigh, events: 'high' });
+  if (eventsLow !== null) parts.push({ key: 'events-low', value: eventsLow, events: 'low' });
+  return {
+    ...base,
+    value,
+    parts,
+    // One quality kept says which; both give each size.
+    note:
+      qualities.length === 1
+        ? `events ${format(events)} (${qualities[0]?.[0] ?? ''})`
+        : `events ${format(events)} (${sizes})`,
+    detail: `${prefix}${split}. Events: ${sizes}`,
+  };
 }
 
 /**
@@ -57,8 +115,9 @@ export function cameraColor(index: number): string {
 
 /**
  * The segments of the storage overview from what the media core reports. Footage is split by
- * quality (main stream is high, sub stream low) or by camera. The report does not separate event
- * footage from continuous footage, so no event segments are drawn.
+ * quality (main stream is high, sub stream low) or by camera. The event footage an event mode
+ * keeps is its own group after its quality's, or a camera's event parts inside its
+ * segment, striped in the same colour; with the mode off everywhere nothing of it is drawn.
  */
 export function storageSegments(storage: StorageHealth, options: SegmentOptions): UsageSegment[] {
   const { streams } = storage;
@@ -81,35 +140,81 @@ export function storageSegments(storage: StorageHealth, options: SegmentOptions)
         const own = streams.filter((stream) => stream.cameraId === id);
         const main = sum(own, 'main');
         const sub = sum(own, 'sub');
-        return { id, index, main, sub, bytes: main + sub };
+        return {
+          id,
+          index,
+          main,
+          sub,
+          eventsHigh: eventSum(own, 'main'),
+          eventsLow: eventSum(own, 'sub'),
+          bytes: main + sub,
+        };
       })
       .sort((a, b) => b.bytes - a.bytes || a.id.localeCompare(b.id));
     for (const camera of cameras.slice(0, MAX_NAMED_CAMERAS)) {
-      footage.push({
-        key: `camera-${camera.id}`,
-        label: cameraLabel(camera.id, options.names, storage.deletedCameras),
-        value: camera.bytes,
-        color: cameraColor(camera.index),
-        detail: `High quality ${options.format(camera.main)}, low quality ${options.format(camera.sub)}`,
-      });
+      footage.push(
+        cameraSegment(
+          {
+            key: `camera-${camera.id}`,
+            label: cameraLabel(camera.id, options.names, storage.deletedCameras),
+            color: cameraColor(camera.index),
+          },
+          camera,
+          options.format,
+        ),
+      );
     }
     const rest = cameras.slice(MAX_NAMED_CAMERAS);
     if (rest.length > 0) {
-      const main = rest.reduce((n, camera) => n + camera.main, 0);
-      const sub = rest.reduce((n, camera) => n + camera.sub, 0);
-      footage.push({
-        key: 'cameras-others',
-        label: 'Others',
-        value: main + sub,
-        color: OTHERS,
-        detail: `${rest.length} cameras. High quality ${options.format(main)}, low quality ${options.format(sub)}`,
-      });
+      const add = (a: number | null, b: number | null) =>
+        a === null && b === null ? null : (a ?? 0) + (b ?? 0);
+      footage.push(
+        cameraSegment(
+          { key: 'cameras-others', label: 'Others', color: OTHERS },
+          {
+            main: rest.reduce((n, camera) => n + camera.main, 0),
+            sub: rest.reduce((n, camera) => n + camera.sub, 0),
+            eventsHigh: rest.reduce<number | null>((n, camera) => add(n, camera.eventsHigh), null),
+            eventsLow: rest.reduce<number | null>((n, camera) => add(n, camera.eventsLow), null),
+          },
+          options.format,
+          `${rest.length} cameras. `,
+        ),
+      );
     }
   } else {
-    footage.push(
-      { key: 'high', label: 'High quality', value: high, color: HIGH },
-      { key: 'low', label: 'Low quality', value: low, color: LOW },
-    );
+    const eventsHigh = eventSum(streams, 'main');
+    const eventsLow = eventSum(streams, 'sub');
+    footage.push({
+      key: 'high',
+      label: 'High quality',
+      value: Math.max(0, high - (eventsHigh ?? 0)),
+      color: HIGH,
+    });
+    if (eventsHigh !== null) {
+      footage.push({
+        key: 'high-events',
+        label: 'High quality events',
+        value: eventsHigh,
+        color: HIGH_EVENT,
+        events: 'high',
+      });
+    }
+    footage.push({
+      key: 'low',
+      label: 'Low quality',
+      value: Math.max(0, low - (eventsLow ?? 0)),
+      color: LOW,
+    });
+    if (eventsLow !== null) {
+      footage.push({
+        key: 'low-events',
+        label: 'Low quality events',
+        value: eventsLow,
+        color: LOW_EVENT,
+        events: 'low',
+      });
+    }
   }
 
   // What the cameras' streams do not account for (the index, a stream no longer listed).

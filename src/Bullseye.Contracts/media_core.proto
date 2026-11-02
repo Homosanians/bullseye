@@ -655,6 +655,13 @@ message StreamEstimate {
   // the event mode), measured over the same 24 hours. Both streams. Absent when daily_bytes is, or
   // when it was not measured.
   optional double event_daily_bytes = 10;
+  // The event footage the stream keeps now as its event mode counts it: in fixed
+  // days what is younger than its days, in a share the newest within its share. Absent when the
+  // mode keeps none of this stream (off, a quality without it, a deleted camera); 0 when it keeps
+  // this stream's but there is none.
+  optional int64 event_used_bytes = 11;
+  // The start of the oldest of that footage. Absent when there is none.
+  optional int64 event_oldest_unix_ms = 12;
 }
 
 // What the media core runs for one camera of the configuration it applied last.

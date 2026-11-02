@@ -751,6 +751,58 @@ function Molecules() {
             format={(v) => `${v.toFixed(1)} TB`}
           />
         </div>
+        <div className={styles.panel}>
+          <UsageBar
+            label="Storage by quality, with event footage"
+            segments={[
+              {
+                key: 'high',
+                label: 'High quality',
+                value: 0.9,
+                color: 'var(--color-quality-high)',
+              },
+              {
+                key: 'high-events',
+                label: 'High quality events',
+                value: 0.2,
+                color: 'var(--color-quality-high-event)',
+                events: 'high',
+              },
+              { key: 'low', label: 'Low quality', value: 0.3, color: 'var(--color-quality-low)' },
+              {
+                key: 'low-events',
+                label: 'Low quality events',
+                value: 0.1,
+                color: 'var(--color-quality-low-event)',
+                events: 'low',
+              },
+              { key: 'free', label: 'Free', value: 2, color: 'var(--color-usage-free)' },
+            ]}
+            format={(v) => `${v.toFixed(1)} TB`}
+          />
+        </div>
+        <div className={styles.panel}>
+          <UsageBar
+            label="Storage by camera, with event footage"
+            segments={[
+              {
+                key: 'dune',
+                label: 'Dune',
+                value: 1.15,
+                color: 'var(--color-camera-1)',
+                parts: [
+                  { key: 'regular', value: 1.03 },
+                  { key: 'events-high', value: 0.08, events: 'high' },
+                  { key: 'events-low', value: 0.04, events: 'low' },
+                ],
+                note: 'events 0.1 TB (HQ 0.1 TB, LQ 0.0 TB)',
+              },
+              { key: 'yard', label: 'Yard', value: 0.5, color: 'var(--color-camera-2)' },
+              { key: 'free', label: 'Free', value: 2, color: 'var(--color-usage-free)' },
+            ]}
+            format={(v) => `${v.toFixed(1)} TB`}
+          />
+        </div>
         <Collapsible title="Advanced">
           <p className={styles.empty}>Rows that most people never change.</p>
         </Collapsible>

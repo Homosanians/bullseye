@@ -405,4 +405,98 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
         Assert.All(report.Streams, budget => Assert.Equal(budget.BytesPerDay!.Value / 4, budget.EventBytesPerDay!.Value, budget.BytesPerDay.Value / 100));
         Assert.Equal(2, report.Streams.Count);
     }
+
+    /// <summary>
+    /// Two days of the gate, main at 50 units and sub at 5 a segment, the newest <paramref name="eventSegments"/> of it (a day by
+    /// default) an event's; the limit leaves room for all. Returns the report of one pass with the gate's retention.
+    /// </summary>
+    private async Task<RetentionReport> EventFootagePassAsync(CameraRetention retention, RetentionStrategy strategy = RetentionStrategy.Space, int eventSegments = 144)
+    {
+        SegmentId[] main = Record("gate", StreamRole.Main, 2, 50);
+        Record("gate", StreamRole.Sub, 2, 5);
+        _marks = new RetentionMarks([new RecordedEvent("gate", main[^eventSegments].StartUtc, main[^1].StartUtc + Ten, Counted: true, TimeSpan.Zero, TimeSpan.Zero)], []);
+        _configuration = _configuration with { RetentionStrategy = strategy, SpaceLimitBytes = 100_000 * U, GlobalRetention = retention, Cameras = [Camera("gate", retention: retention)] };
+        return await Executor().RunOnceAsync(CancellationToken.None);
+    }
+
+    private static StreamBudget Of(RetentionReport report, StreamRole stream) => Assert.Single(report.Streams, budget => budget.Stream == stream);
+
+    [Theory]
+    [InlineData(RetentionStrategy.Space)]
+    [InlineData(RetentionStrategy.Days)]
+    public async Task With_the_event_mode_off_the_report_says_no_stream_keeps_event_footage(RetentionStrategy strategy)
+    {
+        RetentionReport report = await EventFootagePassAsync(SpaceSplit, strategy);
+
+        Assert.All(report.Streams, budget => Assert.Null(budget.EventUsedBytes));
+        Assert.All(report.Streams, budget => Assert.Null(budget.EventOldestUtc));
+    }
+
+    [Theory]
+    [InlineData(RetentionStrategy.Space)]
+    [InlineData(RetentionStrategy.Days)]
+    public async Task In_fixed_days_the_report_says_how_much_event_footage_each_stream_keeps_within_its_days_and_from_when(RetentionStrategy strategy)
+    {
+        // The newest day and a half is an event's. Main keeps its event footage a day, sub two: the newest 144 main segments, and all
+        // 216 sub ones.
+        RetentionReport report = await EventFootagePassAsync(SpaceSplit with { EventMode = EventFootageMode.Days, EventHighQualityDays = 1, EventLowQualityDays = 2 }, strategy, eventSegments: 216);
+
+        Assert.Equal(144 * 50 * U, Of(report, StreamRole.Main).EventUsedBytes);
+        Assert.Equal(Now - (Ten * 144), Of(report, StreamRole.Main).EventOldestUtc);
+        Assert.Equal(216 * 5 * U, Of(report, StreamRole.Sub).EventUsedBytes);
+        Assert.Equal(Now - (Ten * 216), Of(report, StreamRole.Sub).EventOldestUtc);
+    }
+
+    [Theory]
+    [InlineData(EventFootageQuality.High, StreamRole.Main, StreamRole.Sub)]
+    [InlineData(EventFootageQuality.Low, StreamRole.Sub, StreamRole.Main)]
+    public async Task A_stream_the_event_quality_leaves_out_keeps_no_event_footage(EventFootageQuality quality, StreamRole kept, StreamRole left)
+    {
+        RetentionReport report = await EventFootagePassAsync(SpaceSplit with { EventMode = EventFootageMode.Days, EventQuality = quality, EventHighQualityDays = 3, EventLowQualityDays = 3 });
+
+        Assert.Equal(144 * (kept == StreamRole.Main ? 50 : 5) * U, Of(report, kept).EventUsedBytes);
+        Assert.Null(Of(report, left).EventUsedBytes);
+    }
+
+    [Fact]
+    public async Task In_fixed_days_with_no_event_yet_a_covered_stream_keeps_none()
+    {
+        Record("gate", StreamRole.Main, 1, 50);
+        CameraRetention retention = SpaceSplit with { EventMode = EventFootageMode.Days, EventHighQualityDays = 3, EventLowQualityDays = 3 };
+        _configuration = _configuration with { SpaceLimitBytes = 100_000 * U, GlobalRetention = retention, Cameras = [Camera("gate", retention: retention)] };
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(0, Of(report, StreamRole.Main).EventUsedBytes);
+        Assert.Null(Of(report, StreamRole.Main).EventOldestUtc);
+    }
+
+    [Fact]
+    public async Task In_a_share_under_fixed_days_each_stream_keeps_the_newest_event_footage_within_its_part_of_what_it_holds()
+    {
+        // A tenth of what each stream holds: 1 440 of main's 14 400 units, the newest 28 segments (29 would be 1 450); 144 of sub's 1 440.
+        RetentionReport report = await EventFootagePassAsync(SpaceSplit with { EventMode = EventFootageMode.Share, EventSpacePercent = 10 }, RetentionStrategy.Days);
+
+        Assert.Equal(28 * 50 * U, Of(report, StreamRole.Main).EventUsedBytes);
+        Assert.Equal(Now - (Ten * 28), Of(report, StreamRole.Main).EventOldestUtc);
+        Assert.Equal(28 * 5 * U, Of(report, StreamRole.Sub).EventUsedBytes);
+    }
+
+    [Fact]
+    public async Task In_a_share_under_the_space_strategy_each_stream_keeps_the_newest_event_footage_within_its_part_of_its_budget()
+    {
+        CameraRetention retention = SpaceSplit with { EventMode = EventFootageMode.Share, EventSpacePercent = 10 };
+        RetentionReport report = await EventFootagePassAsync(retention);
+
+        StreamBudget main = Of(report, StreamRole.Main);
+        StreamBudget sub = Of(report, StreamRole.Sub);
+        (long mainCap, long subCap) = EventFootageRules.ShareCaps(retention, main.BudgetBytes, sub.BudgetBytes);
+        foreach ((StreamBudget budget, long cap, long segment) in new[] { (main, mainCap, 50 * U), (sub, subCap, 5 * U) })
+        {
+            // Whole segments, the newest first, as many as the cap holds; or the whole day of them when it holds more.
+            long expected = Math.Min(144 * segment, cap / segment * segment);
+            Assert.Equal(expected, budget.EventUsedBytes);
+            Assert.Equal(Now - (Ten * (expected / segment)), budget.EventOldestUtc);
+        }
+    }
 }

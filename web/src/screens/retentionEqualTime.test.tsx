@@ -165,3 +165,58 @@ test('the camera panel can override the split, and the sharing is not offered th
     'PATCH api/v1/devices/gate/settings {"values":{"retention.quality_split":"space"},"revision":1}',
   );
 });
+
+/** The history table's header words and each row's cells, once Gate's row is there. */
+async function historyTable(form: HTMLElement) {
+  const table = await within(form).findByRole('table', {
+    name: 'Recording history of each camera',
+  });
+  await within(table).findByRole('cell', { name: /^Gate/ });
+  // A header's words, without its (i) tip's.
+  const headers = within(table)
+    .getAllByRole('columnheader')
+    .map((header) => header.textContent.replace(/The event footage.*$/, ''));
+  const row = (name: RegExp) =>
+    within(within(table).getByRole('cell', { name }).closest('tr') as HTMLElement)
+      .getAllByRole('cell')
+      .map((cell) => cell.textContent);
+  return { headers, row };
+}
+
+test('with the event mode off everywhere the history table has no event columns', async () => {
+  renderSettings();
+
+  const { headers } = await historyTable(await retention());
+
+  expect(headers).toEqual(['Camera', 'High quality', 'Low quality', 'Oldest footage']);
+});
+
+test('the history table gives the event footage each camera keeps of each quality and how far back it reaches, and a dash for none kept', async () => {
+  const box = createMockControlPlane();
+  await box.fetch('api/v1/settings', {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      values: { 'retention.event_mode': 'days', 'retention.event_quality': 'hq' },
+      revision: 1,
+    }),
+  });
+  renderSettings(box);
+
+  const { headers, row } = await historyTable(await retention());
+
+  expect(headers).toEqual([
+    'Camera',
+    'High quality',
+    'Low quality',
+    'Events HQ',
+    'Events LQ',
+    'Oldest footage',
+  ]);
+  const gate = row(/^Gate/);
+  expect(gate[3]).toMatch(/^\d[\d.]* [KMGT]?B, ≈ \d[\d.]* (days?|hours?)$/);
+  // High quality only: the low quality events are not kept.
+  expect(gate[4]).toBe('–');
+  // A deleted camera's event footage is kept by no mode.
+  expect(row(/^Bakery/).slice(3, 5)).toEqual(['–', '–']);
+});

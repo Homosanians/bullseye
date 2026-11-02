@@ -205,3 +205,113 @@ test('with every total zero the bar still has its segments, all empty but free',
     expect(segments.every((s) => Number.isFinite(s.value))).toBe(true);
   }
 });
+
+/** A stream that keeps event footage: `eventGb` of it, or none of its mode's (null). */
+function withEvents(estimate: StreamEstimate, eventGb: number | null): StreamEstimate {
+  return { ...estimate, eventUsedBytes: eventGb === null ? null : eventGb * GB };
+}
+
+const keeping = storage(
+  [
+    withEvents(stream('a', 'main', 30), 8),
+    withEvents(stream('a', 'sub', 10), 4),
+    withEvents(stream('b', 'main', 20), 2),
+    withEvents(stream('b', 'sub', 5), null),
+  ],
+  65,
+);
+
+test('with the event mode off everywhere both views are as they were', () => {
+  const off = storage(
+    two.streams.map((s) => ({ ...s, eventUsedBytes: null, eventBytesPerDay: GB / 10 })),
+    65,
+  );
+
+  for (const view of ['quality', 'camera'] as const) {
+    expect(storageSegments(off, { view, names, format })).toEqual(
+      storageSegments(two, { view, names, format }),
+    );
+  }
+});
+
+test('by quality: each quality is split into its regular footage and the event footage its mode keeps', () => {
+  const segments = storageSegments(keeping, { view: 'quality', names, format });
+
+  expect(segments.map((s) => [s.key, s.label, s.value / GB, s.events])).toEqual([
+    ['high', 'High quality', 40, undefined],
+    ['high-events', 'High quality events', 10, 'high'],
+    ['low', 'Low quality', 11, undefined],
+    ['low-events', 'Low quality events', 4, 'low'],
+    ['free', 'Free', 935, undefined],
+  ]);
+  expect(segments[1]?.color).toBe('var(--color-quality-high-event)');
+  expect(segments[3]?.color).toBe('var(--color-quality-low-event)');
+});
+
+test('by quality: a quality whose mode keeps none of it has no event group', () => {
+  const highOnly = storage(
+    [withEvents(stream('a', 'main', 30), 8), withEvents(stream('a', 'sub', 10), null)],
+    40,
+  );
+
+  const segments = storageSegments(highOnly, { view: 'quality', names, format });
+
+  expect(segments.map((s) => s.key)).toEqual(['high', 'high-events', 'low', 'free']);
+});
+
+test('by camera: a camera keeping event footage is its regular part and its event parts, under one legend entry', () => {
+  const segments = storageSegments(keeping, { view: 'camera', names, format });
+
+  const gate = segments.find((s) => s.label === 'Gate');
+  expect(gate?.value).toBe(40 * GB);
+  expect(gate?.parts?.map((p) => [p.key, p.value / GB, p.events])).toEqual([
+    ['regular', 28, undefined],
+    ['events-high', 8, 'high'],
+    ['events-low', 4, 'low'],
+  ]);
+  expect(gate?.note).toBe('events 12 GB (HQ 8 GB, LQ 4 GB)');
+  expect(gate?.detail).toBe('High quality 30 GB, low quality 10 GB. Events: HQ 8 GB, LQ 4 GB');
+
+  // The yard keeps only high quality event footage.
+  const yard = segments.find((s) => s.label === 'Yard');
+  expect(yard?.parts?.map((p) => p.key)).toEqual(['regular', 'events-high']);
+  expect(yard?.note).toBe('events 2 GB (HQ)');
+});
+
+test('by camera: a camera whose mode keeps no event footage stays one plain segment', () => {
+  const mixed = storage(
+    [
+      withEvents(stream('a', 'main', 30), 8),
+      withEvents(stream('a', 'sub', 10), 4),
+      stream('b', 'main', 20),
+      stream('b', 'sub', 5),
+    ],
+    65,
+  );
+
+  const yard = storageSegments(mixed, { view: 'camera', names, format }).find(
+    (s) => s.label === 'Yard',
+  );
+
+  expect(yard?.parts).toBeUndefined();
+  expect(yard?.note).toBeUndefined();
+  expect(yard?.detail).toBe('High quality 20 GB, low quality 5 GB');
+});
+
+test('by camera: the cameras grouped as Others add up their event footage', () => {
+  const streams = Array.from({ length: 8 }, (_, i) => {
+    const id = `cam${String(i + 1)}`;
+    return [withEvents(stream(id, 'main', 90 - i * 10), 3), withEvents(stream(id, 'sub', 1), 1)];
+  }).flat();
+
+  const segments = storageSegments(storage(streams, 400), {
+    view: 'camera',
+    names: new Map(),
+    format,
+  });
+
+  // cam7 and cam8: main 30 and 20, sub 1 and 1; 3 + 3 high and 1 + 1 low quality event footage.
+  const others = segments.find((s) => s.key === 'cameras-others');
+  expect(others?.parts?.map((p) => p.value / GB)).toEqual([44, 6, 2]);
+  expect(others?.note).toBe('events 8 GB (HQ 6 GB, LQ 2 GB)');
+});

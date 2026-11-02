@@ -266,6 +266,25 @@ public partial class HealthApiTests
     }
 
     [Fact]
+    public async Task The_event_footage_each_stream_keeps_is_given_with_the_storage_figures_and_none_when_its_mode_keeps_none()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 900, UsedBytes = 300, Strategy = Wire.RetentionStrategy.Days };
+        host.Media.Status.Storage.Estimates.Add(new Wire.StreamEstimate { CameraId = "gate", Role = Wire.StreamRole.Main, UsedBytes = 250, EventUsedBytes = 120, EventOldestUnixMs = 1_791_878_400_000 });
+        host.Media.Status.Storage.Estimates.Add(new Wire.StreamEstimate { CameraId = "gate", Role = Wire.StreamRole.Sub, UsedBytes = 50 });
+        await host.SyncAsync();
+
+        JsonElement streams = (await HealthAsync(host)).GetProperty("storage").GetProperty("streams");
+
+        Assert.Equal(120, streams[0].GetProperty("eventUsedBytes").GetInt64());
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(1_791_878_400_000), streams[0].GetProperty("eventOldest").GetDateTimeOffset());
+
+        // The sub stream's mode keeps no event footage: null, not zero.
+        Assert.Equal(JsonValueKind.Null, streams[1].GetProperty("eventUsedBytes").ValueKind);
+        Assert.Equal(JsonValueKind.Null, streams[1].GetProperty("eventOldest").ValueKind);
+    }
+
+    [Fact]
     public async Task A_deleted_camera_whose_footage_is_still_there_is_named_with_the_storage_figures_and_one_with_no_footage_is_not()
     {
         await using ControlHostFixture host = await SignedInAsync();

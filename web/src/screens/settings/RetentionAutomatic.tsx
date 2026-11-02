@@ -6,6 +6,7 @@ import { SettingRow } from '../../components/SettingRow';
 import { SplitControl } from '../../components/SplitControl';
 import { Switch } from '../../components/Switch';
 import { Table, type TableColumn } from '../../components/Table';
+import { formatBytes } from '../dashboardFacts';
 import { formatLastEvent } from '../format';
 import type { CameraSharing, QualitySplit } from '../../api/retentionShare';
 import { caption, ChoiceSetting, current, parseNumber, type Layer } from './fields';
@@ -260,6 +261,25 @@ function estimateText(stream: StreamEstimate | undefined, deleted = false): stri
   return stream.estimatedDays === null ? 'Estimating…' : `≈ ${formatHistory(stream.estimatedDays)}`;
 }
 
+const DAY_MS = 86_400_000;
+
+const EVENTS_COLUMN_INFO =
+  'The event footage the event mode keeps of this quality, and how far back it reaches. A dash: the mode keeps none of it.';
+
+/**
+ * The event footage a stream keeps under its mode and how far back it reaches:
+ * "8.20 GB, ≈ 3.4 days"; a dash when the mode keeps none of the stream's.
+ */
+function eventText(stream: StreamEstimate | undefined, now: number): string {
+  const kept = stream?.eventUsedBytes;
+  if (typeof kept !== 'number') return '–';
+  const oldest = stream?.eventOldest;
+  const size = formatBytes(kept);
+  return typeof oldest === 'string'
+    ? `${size}, ≈ ${formatHistory(Math.max(0, now - Date.parse(oldest)) / DAY_MS)}`
+    : size;
+}
+
 interface CameraOverrides {
   shares: ReadonlyMap<string, number>;
   splits: ReadonlyMap<string, QualitySplit>;
@@ -341,6 +361,8 @@ function HistoryTable({
       sub: streams.find((s) => s.cameraId === cameraId && s.stream === 'sub'),
     }));
   }, [streams]);
+  // With the event mode off everywhere the table is as without events: no columns of dashes.
+  const keepsEvents = streams.some((stream) => typeof stream.eventUsedBytes === 'number');
   const columns = useMemo<TableColumn<CameraHistory>[]>(
     () => [
       {
@@ -369,10 +391,29 @@ function HistoryTable({
         width: 130,
         render: (row) => estimateText(row.sub, deletedName(row.cameraId, deleted) !== undefined),
       },
+      ...(keepsEvents
+        ? [
+            {
+              key: 'events-high',
+              header: 'Events HQ',
+              info: EVENTS_COLUMN_INFO,
+              width: 140,
+              render: (row: CameraHistory) => eventText(row.main, now),
+            },
+            {
+              key: 'events-low',
+              header: 'Events LQ',
+              info: EVENTS_COLUMN_INFO,
+              width: 140,
+              render: (row: CameraHistory) => eventText(row.sub, now),
+            },
+          ]
+        : []),
       {
         key: 'oldest',
         header: 'Oldest footage',
-        width: 170,
+        // Room for the event columns at a laptop's width.
+        width: keepsEvents ? 160 : 170,
         render: (row) => {
           const oldest = [row.main?.oldest, row.sub?.oldest]
             .filter((at): at is string => typeof at === 'string')
@@ -381,7 +422,7 @@ function HistoryTable({
         },
       },
     ],
-    [deleted, names, now, own],
+    [deleted, keepsEvents, names, now, own],
   );
   return (
     <div className={styles.historyTable}>
