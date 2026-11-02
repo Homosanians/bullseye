@@ -126,9 +126,29 @@ test('the table gives each camera its high and low quality history and its oldes
     const cells = within(row)
       .getAllByRole('cell')
       .map((cell) => cell.textContent);
-    expect(cells[1]).toMatch(/^(≈ [\d.]+ days?|≈ \d+ hours?|Estimating…|–|Not recording)$/);
-    expect(cells[2]).toMatch(/^(≈ [\d.]+ days?|≈ \d+ hours?|Estimating…|–|Not recording)$/);
+    expect(cells[1]).toMatch(
+      /^(≈ [\d.]+ days?|≈ \d+ hours?|Estimating…|–|Not recording|Goes first for space)$/,
+    );
+    expect(cells[2]).toMatch(
+      /^(≈ [\d.]+ days?|≈ \d+ hours?|Estimating…|–|Not recording|Goes first for space)$/,
+    );
   }
+});
+
+test("a deleted camera's footage says it goes first for space, not that it is estimating", async () => {
+  renderSettings();
+  const form = await retention();
+  const table = await within(form).findByRole('table', {
+    name: 'Recording history of each camera',
+  });
+
+  const row = (await within(table).findByRole('cell', { name: /^Bakery/ })).closest('tr');
+  if (row === null) throw new Error('no row');
+  const cells = within(row)
+    .getAllByRole('cell')
+    .map((cell) => cell.textContent);
+  expect(cells[1]).toBe('Goes first for space');
+  expect(cells[2]).toBe('Goes first for space');
 });
 
 test('choosing Fixed days shows the days as they were, working, and saves the strategy', async () => {
