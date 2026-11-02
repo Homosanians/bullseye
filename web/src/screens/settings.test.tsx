@@ -1193,7 +1193,7 @@ test('faces of unknown people go back to the stored number of days', async () =>
 
 // ---------- System ----------
 
-test('System lists the alerts with their severity and says log rules are set at start', async () => {
+test('System lists the alerts with their severity and has no log level row, which is set at start', async () => {
   window.location.hash = '#/settings/system';
   renderSettings((method, path) =>
     method === 'GET' && path === 'health'
@@ -1220,7 +1220,7 @@ test('System lists the alerts with their severity and says log rules are set at 
   expect(within(table).getByText('5 minutes ago')).toBeInTheDocument();
   expect(await within(table).findByText('Gate')).toBeInTheDocument();
   expect(screen.getByText('Something needs attention')).toBeInTheDocument();
-  expect(screen.getByText('Set at start (BULLSEYE_LOG_LEVEL)')).toBeInTheDocument();
+  expect(screen.queryByText(/BULLSEYE_LOG_LEVEL/)).toBeNull();
 });
 
 // ---------- Leaving with unsaved changes ----------

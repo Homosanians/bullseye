@@ -1641,19 +1641,10 @@ export function SystemSection({
 export const SYSTEM_PATHS = ['logs.event_days', 'logs.audit_days'] as const;
 
 export function LogsCard({ scope }: SectionProps) {
-  const level = scope.stored('system.log_rules') !== undefined;
-  if (!level && SYSTEM_PATHS.every((path) => !scope.stored(path))) return null;
+  // No log level row: it is set at start (BULLSEYE_LOG_LEVEL), not a setting of this page.
+  if (SYSTEM_PATHS.every((path) => !scope.stored(path))) return null;
   return (
     <SettingGroup title="Logs">
-      {level && (
-        <SettingRow
-          label="Log level"
-          labelFor="group"
-          info="Bullseye reads the log level when it starts, from BULLSEYE_LOG_LEVEL. Changing it here comes in a later version."
-        >
-          <span className={styles.fixedValue}>Set at start (BULLSEYE_LOG_LEVEL)</span>
-        </SettingRow>
-      )}
       <NumberSetting
         scope={scope}
         layer="global"
