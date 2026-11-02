@@ -122,7 +122,7 @@ public sealed class ModelRegistryTests : IDisposable
         Assert.NotEmpty(shipped);
         Assert.All(shipped, entry =>
         {
-            Assert.Contains(entry.Family, (string[])["yolox", "yolo", "detr", "detr-post"]);
+            Assert.Contains(entry.Family, (string[])["yolox", "yolo", "yolo-e2e", "detr", "detr-post"]);
             Assert.True(entry.InputWidth > 0 && entry.InputHeight > 0);
             Assert.Contains(entry.Resize, (string[])[ModelEntry.LetterboxResize, ModelEntry.StretchResize]);
             Assert.Contains(entry.ChannelOrder, (string[])[ModelEntry.Rgb, ModelEntry.Bgr]);
@@ -141,7 +141,7 @@ public sealed class ModelRegistryTests : IDisposable
     {
         ModelRegistry registry = ModelRegistry.Load(Path.Combine(AppContext.BaseDirectory, "models"), null, Families, NullLogger.Instance);
 
-        Assert.Equal("yolo11n", registry.Default);
+        Assert.Equal("yolo26n", registry.Default);
         Assert.Contains(registry.Known, e => e.Name == registry.Default);
     }
 

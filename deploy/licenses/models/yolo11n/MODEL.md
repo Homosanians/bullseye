@@ -1,4 +1,4 @@
-# YOLO11n (the built-in default detector)
+# YOLO11n (the built-in detector until 2026-11-02)
 
 As recorded by Phase 1d Task 1 (the 1d spike notes, "Candidates, exports, licences") and the entry
 `yolo11n` of `src/Bullseye.Ai.Inference/models.json`.

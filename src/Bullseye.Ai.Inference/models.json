@@ -9,14 +9,46 @@
 // (about 10.8 per second single-call, 18.3 with two calls; AP 42.8). Both are selectable with detection.model.
 // The real per-box choice comes from Task 10b's capacity estimate and the owner's later GPU measurement; changing it
 // is a change of "default" below.
+// YOLO26n is the default since 2026-11-02 (owner: "it seems more promising"): end to end (no NMS), COCO AP 40.1, about a
+// fifth faster than YOLO11n on one CPU thread (deploy/licenses/models/yolo26n/MODEL.md). YOLO11n stays selectable.
 //
 // Licences and training data are recorded and never refuse an entry.
 // Files and hashes: Task 1's exports (the 1d spike notes, "Candidates, exports, licences"); the image brings
 // the files in at build time and checks these hashes (Task 11). Nothing is downloaded at run time.
 // Preprocessing and output conventions: the same document, "Each family's convention".
 {
-  "default": "yolo11n",
+  "default": "yolo26n",
   "models": [
+    {
+      "name": "yolo26n",
+      "version": "2026-11-02-88690e11",
+      "family": "yolo-e2e",
+      "file": "yolo26n.onnx",
+      "sha256": "88690e11fc4a9018a2b3ddad571099e84312ac36484399cce09d26d2c46c2ed0",
+      "inputWidth": 640,
+      "inputHeight": 640,
+      "resize": "letterbox",
+      "channelOrder": "rgb",
+      "scale": 0.003921569,
+      "mean": null,
+      "std": null,
+      "outputNames": [ "output0" ],
+      "classes": [
+        { "index": 0, "source": "person", "label": "person", "subLabel": null },
+        { "index": 1, "source": "bicycle", "label": "vehicle", "subLabel": "bicycle" },
+        { "index": 2, "source": "car", "label": "vehicle", "subLabel": "car" },
+        { "index": 3, "source": "motorcycle", "label": "vehicle", "subLabel": "motorcycle" },
+        { "index": 5, "source": "bus", "label": "vehicle", "subLabel": "bus" },
+        { "index": 7, "source": "truck", "label": "vehicle", "subLabel": "truck" },
+        { "index": 14, "source": "bird", "label": "animal", "subLabel": "bird" },
+        { "index": 15, "source": "cat", "label": "animal", "subLabel": "cat" },
+        { "index": 16, "source": "dog", "label": "animal", "subLabel": "dog" }
+      ],
+      "licence": "Ultralytics licence (licenceUrl), or the Ultralytics Enterprise licence",
+      "licenceUrl": "https://github.com/ultralytics/ultralytics/blob/main/LICENSE",
+      "trainingData": "COCO train2017 (80 classes); weights yolo26n.pt by Ultralytics, assets v8.4.0; exported end to end (end2end=True) with ultralytics 8.4.188 at opset 17",
+      "runtimes": [ "onnx" ]
+    },
     {
       "name": "yolo11n",
       "version": "2026-10-25-0174f479",

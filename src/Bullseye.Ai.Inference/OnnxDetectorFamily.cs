@@ -24,7 +24,7 @@ public sealed class OnnxDetectorFamily : IDetectorFamily
     private readonly Lock _saying = new();
 
     public OnnxDetectorFamily(DetectorOptions options, ILogger logger)
-        : this(options, logger, [new YoloxDecoder(), new YoloDecoder(), new DetrDecoder(), new DetrPostDecoder()])
+        : this(options, logger, [new YoloxDecoder(), new YoloDecoder(), new YoloE2eDecoder(), new DetrDecoder(), new DetrPostDecoder()])
     {
     }
 

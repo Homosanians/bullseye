@@ -20,7 +20,7 @@
 set -euo pipefail
 
 # The release the files are attached to, and its repository. A new export is a new release and new hashes in models.json.
-release=models-2026-10-25
+release=models-2026-11-02
 repository="${GITHUB_REPOSITORY:-Homosanians/bullseye}"
 models_json=src/Bullseye.Ai.Inference/models.json
 
