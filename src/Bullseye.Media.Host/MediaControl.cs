@@ -977,6 +977,16 @@ public sealed class MediaControl
                 estimate.EventDailyBytes = eventPerDay;
             }
 
+            if (budget.EventUsedBytes is { } eventUsed)
+            {
+                estimate.EventUsedBytes = eventUsed;
+            }
+
+            if (budget.EventOldestUtc is { } eventOldest)
+            {
+                estimate.EventOldestUnixMs = eventOldest.ToUnixTimeMilliseconds();
+            }
+
             if (budget.OldestUtc is { } oldest)
             {
                 estimate.OldestUnixMs = oldest.ToUnixTimeMilliseconds();

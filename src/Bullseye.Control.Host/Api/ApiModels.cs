@@ -247,6 +247,15 @@ public sealed record StreamEstimateModel(string CameraId, string Stream, long Bu
 {
     /// <summary>The part of <see cref="BytesPerDay"/> that is event footage, whatever the event mode; null when not measured.</summary>
     public double? EventBytesPerDay { get; init; }
+
+    /// <summary>
+    /// The event footage the stream keeps now as its event mode counts it; null when the mode keeps none of this stream's
+    /// (off, a quality without it, a deleted camera), zero when it would but there is none.
+    /// </summary>
+    public long? EventUsedBytes { get; init; }
+
+    /// <summary>The start of the oldest of that event footage; null when there is none.</summary>
+    public DateTimeOffset? EventOldest { get; init; }
 }
 
 /// <summary>
