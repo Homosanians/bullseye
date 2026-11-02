@@ -588,19 +588,6 @@ describe('moving through the results', () => {
     );
   });
 
-  test('a jump to a row with nothing to focus focuses its card’s heading', async () => {
-    const user = userEvent.setup();
-    window.location.hash = '#/settings/recording?q=log%20level';
-    renderSettings();
-    await results();
-    field().focus();
-    await user.keyboard('{Enter}');
-    expect(window.location.hash).toBe('#/settings/system');
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { level: 3, name: 'Logs' })).toHaveFocus();
-    });
-  });
-
   test('a jump to the space limit set as a size focuses its row as it is drawn', async () => {
     const user = userEvent.setup();
     window.location.hash = '#/settings?q=space%20limit';

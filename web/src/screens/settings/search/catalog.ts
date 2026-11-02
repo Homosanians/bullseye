@@ -1076,14 +1076,6 @@ export const CATALOG: readonly CatalogEntry[] = [
   },
   // ---------- System ----------
   {
-    key: 'label:Log level',
-    card: 'system.logs',
-    label: 'Log level',
-    help: 'Bullseye reads the log level when it starts, from BULLSEYE_LOG_LEVEL. Changing it here comes in a later version.',
-    needs: 'system.log_rules',
-    keywords: ['logging', 'debug', 'verbose', 'trace', 'BULLSEYE_LOG_LEVEL'],
-  },
-  {
     key: 'logs.event_days',
     card: 'system.logs',
     label: 'Keep events for',
