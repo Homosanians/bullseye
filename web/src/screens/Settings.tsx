@@ -3,7 +3,6 @@ import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
 import { SERVER_MOTION_PATH, eventRecordDefault } from '../api/eventRecordPaths';
 import { settingDefault } from '../api/settingDefaults';
-import { current } from './settings/fields';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PHONE_QUERY, useMediaQuery } from '../components/useMediaQuery';
 import { navigate, replaceAddress, setNavigationGuard, type NavigationGuard } from '../navigation';
@@ -189,9 +188,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
     ownPaths: GLOBAL_PATHS,
     // Bullseye's motion returns to what the global detector gives it: off where it is on.
     inheritedValue: (path) =>
-      path === SERVER_MOTION_PATH
-        ? eventRecordDefault(path, current(global, 'detection.enabled') === true)
-        : settingDefault(path),
+      path === SERVER_MOTION_PATH ? eventRecordDefault(path) : settingDefault(path),
   });
   const globalDirty = global.changed().length;
 

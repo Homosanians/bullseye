@@ -22,7 +22,7 @@ import {
 import { EventTypeSettings, eventRecordPaths } from './EventKindSettings';
 import { BreakTimeSetting } from './NotificationsSection';
 import { PtzSettings } from './PtzSettings';
-import { ChoiceSetting, current } from './fields';
+import { ChoiceSetting } from './fields';
 import { SaveBar, ScopeLoading, SectionForm } from './SectionForm';
 import {
   CAMERA_RETENTION_PATHS,
@@ -139,7 +139,7 @@ export function CameraPanel({
       const value = global.stored(path);
       // Bullseye's motion that the global layer does not set follows this camera's own detector.
       if (path === SERVER_MOTION_PATH && value?.source !== 'global') {
-        return eventRecordDefault(path, current(scope, 'detection.enabled') === true);
+        return eventRecordDefault(path);
       }
       // A kind the global layer does not list yet is recorded there: the built-in default.
       return value === undefined ? settingDefault(path) : value.value;

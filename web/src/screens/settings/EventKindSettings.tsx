@@ -87,25 +87,24 @@ export const KEEP_FOOTAGE_TIP =
 
 const onOff = (value: unknown) => (value === false ? 'off' : 'on');
 
-/** The default of a path in this scope: Bullseye's motion follows the scope's `detection.enabled`. */
-const defaultOf = (scope: SettingsScope, path: string) =>
-  eventRecordDefault(path, current(scope, 'detection.enabled') === true);
+/** The default of a path no layer sets (`eventRecordDefault`). */
+const defaultOf = (path: string) => eventRecordDefault(path);
 
 /**
  * Detect of a row: the edit, the listed value, or the default of a kind no layer sets (on, except
  * the few that start off: `eventRecordDefault`).
  */
-function detectOf(scope: SettingsScope, path: string): boolean {
+export function detectOf(scope: SettingsScope, path: string): boolean {
   if (scope.stored(path) === undefined) {
     const wire = scope.draft[path]?.wire;
-    return typeof wire === 'boolean' ? wire : defaultOf(scope, path);
+    return typeof wire === 'boolean' ? wire : defaultOf(path);
   }
   return current(scope, path) !== false;
 }
 
 function setDetect(scope: SettingsScope, path: string, on: boolean) {
   // A kind the server does not list has its default everywhere: setting it back to that is no change.
-  if (scope.stored(path) === undefined && on === defaultOf(scope, path)) {
+  if (scope.stored(path) === undefined && on === defaultOf(path)) {
     if (scope.draft[path] !== undefined) scope.discard([path]);
     return;
   }

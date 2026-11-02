@@ -96,12 +96,12 @@ export function detectOffByDefault(source: string, kind: string): boolean {
 }
 
 /**
- * Detect of a path when no layer sets it: on, except the types above, and Bullseye's motion where
- * the detector is on (`detection.enabled` of the scope): it still wakes the detector there, whose
- * detections are the events.
+ * Detect of a path when no layer sets it: on, except the types above, and Bullseye's motion, which
+ * starts off everywhere and still wakes the detector.
  */
-export function eventRecordDefault(path: string, detectionEnabled = false): boolean {
-  if (path === SERVER_MOTION_PATH) return !detectionEnabled;
+export function eventRecordDefault(path: string): boolean {
+  // Bullseye's motion events start off everywhere; its motion still wakes the detector.
+  if (path === SERVER_MOTION_PATH) return false;
   const pair = parseEventRecordPath(path);
   return pair === null || !detectOffByDefault(pair.source, pair.kind);
 }

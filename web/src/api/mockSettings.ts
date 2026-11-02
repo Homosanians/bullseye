@@ -983,10 +983,9 @@ export function createMockSettings(
     if (globalLayer.has(path)) {
       return { value: globalLayer.get(path) ?? null, source: 'global' as const };
     }
-    // Bullseye's motion starts off where the detector is on (`EventRecordPaths.DefaultOf`).
+    // Bullseye's motion starts off (`EventRecordPaths.DefaultOf`).
     if (path === SERVER_MOTION_PATH) {
-      const detecting = resolve('detection.enabled', globalLayer, cameraLayer).value === true;
-      return { value: eventRecordDefault(path, detecting), source: 'default' as const };
+      return { value: eventRecordDefault(path), source: 'default' as const };
     }
     return {
       value: Object.hasOwn(defaults, path)

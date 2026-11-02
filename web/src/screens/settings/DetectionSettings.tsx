@@ -3,6 +3,8 @@ import { Badge } from '../../components/Badge';
 import { FACE_RECOGNITION_AVAILABLE } from './features';
 import { ChecklistSetting, NumberSetting, OnOffSetting, type Layer } from './fields';
 import type { SettingsScope } from './useSettingsScope';
+import { SERVER_MOTION_PATH } from '../../api/eventRecordPaths';
+import { detectOf } from './EventKindSettings';
 
 /**
  * The detection settings with a global value and a camera's override (D20): the Intelligence
@@ -135,15 +137,18 @@ export function DetectionRows({
         min={1}
         max={100}
       />
-      <NumberSetting
-        scope={scope}
-        layer={layer}
-        path="detection.motion_event_sensitivity"
-        label={label['detection.motion_event_sensitivity']}
-        unit=""
-        min={1}
-        max={100}
-      />
+      {/* Only while Bullseye's motion events are on: off, nothing uses it. */}
+      {detectOf(scope, SERVER_MOTION_PATH) && (
+        <NumberSetting
+          scope={scope}
+          layer={layer}
+          path="detection.motion_event_sensitivity"
+          label={label['detection.motion_event_sensitivity']}
+          unit=""
+          min={1}
+          max={100}
+        />
+      )}
       <NumberSetting
         scope={scope}
         layer={layer}

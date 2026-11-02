@@ -56,6 +56,8 @@ const REVEALING: Readonly<Record<string, SettingData>> = {
   'analysis.unknown_face_days': 30,
   'events.counted': [{ source: 'onvif_profile_m' }],
   'clock.sync': 'ntp',
+  // Bullseye's motion events, which reveal the motion event sensitivity.
+  'events.record.server_motion.motion': true,
 };
 
 function renderSettings(
