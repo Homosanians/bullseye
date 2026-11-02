@@ -39,7 +39,7 @@ All in `web/src/components` unless a path is given. The props are documented in 
 | `Readings`, `SoftLink` | Reading chips; a full-width soft action |
 | `UsageBar` | A segmented share with its legend |
 | `Collapsible` | "Advanced" sections and cards |
-| `CheckboxTree` | A multi-select with a parent ("All cameras"), optional extra columns |
+| `CheckboxTree` | A multi-select with a parent ("All cameras"), optional extra columns; with `nameHeading` a table of one header row (name first, every box in a column), a column's `disabled` boxes that follow another, a `cell` of words instead of a box, and `headAfter` for a setting's mark and reset |
 | `SettingRow`, `SettingGroup`, `SettingSubheading`, `SettingResetButton` | Every setting: label left, control right, reset on the label line; `SettingGroup footer` for a card's own actions |
 | `KeyValueList` | Facts in a panel |
 | `ConfirmDialog`, `ConfirmAction` | A destructive action that asks first, Cancel focused |

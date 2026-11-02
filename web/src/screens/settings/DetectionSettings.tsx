@@ -3,13 +3,13 @@ import { Badge } from '../../components/Badge';
 import { FACE_RECOGNITION_AVAILABLE } from './features';
 import { ChecklistSetting, NumberSetting, OnOffSetting, type Layer } from './fields';
 import type { SettingsScope } from './useSettingsScope';
-import { SERVER_MOTION_PATH } from '../../api/eventRecordPaths';
-import { detectOf } from './EventKindSettings';
 
 /**
  * The detection settings with a global value and a camera's override (D20): the Intelligence
  * page's Detection card writes the global layer, a camera panel's Detection group the camera's.
- * The model is the box's alone (`detection.model`, the Intelligence page's model choice).
+ * The model is the box's alone (`detection.model`, the Intelligence page's model choice). The
+ * motion event sensitivity is listed here for the camera scopes, but drawn in Settings › Events
+ * under Bullseye motion.
  */
 export const DETECTION_PATHS = [
   'detection.enabled',
@@ -137,18 +137,7 @@ export function DetectionRows({
         min={1}
         max={100}
       />
-      {/* Only while Bullseye's motion events are on: off, nothing uses it. */}
-      {detectOf(scope, SERVER_MOTION_PATH) && (
-        <NumberSetting
-          scope={scope}
-          layer={layer}
-          path="detection.motion_event_sensitivity"
-          label={label['detection.motion_event_sensitivity']}
-          unit=""
-          min={1}
-          max={100}
-        />
-      )}
+      {/* Bullseye motion's event sensitivity is an option of its events: Settings › Events. */}
       <NumberSetting
         scope={scope}
         layer={layer}

@@ -528,6 +528,25 @@ public sealed class CameraEventWatchTests
     }
 
     [Fact]
+    public async Task The_onvif_profiles_a_camera_claims_are_kept_with_its_path_and_unread_ones_stay_null()
+    {
+        using var rig = new Rig();
+        FakeCamera gate = rig.AddCamera("gate", "Gate");
+        gate.Profiles = ["S", "T"];
+        FakeCamera yard = rig.AddCamera("yard", "Yard");
+        rig.Watch.Pass();
+
+        await Rig.UntilAsync(() => gate.Subscribes == 1 && yard.Subscribes == 1);
+
+        Assert.Equal(["S", "T"], rig.Paths.Find("gate")!.Profiles);
+        Assert.Null(rig.Paths.Find("yard")!.Profiles);
+
+        // A later read that fails keeps what the camera said before.
+        rig.Paths.Profiles("gate", null);
+        Assert.Equal(["S", "T"], rig.Paths.Find("gate")!.Profiles);
+    }
+
+    [Fact]
     public async Task A_camera_that_holds_every_empty_pull_longer_than_asked_is_not_given_up_and_not_subscribed_again()
     {
         using var rig = new Rig();
@@ -1378,6 +1397,9 @@ public sealed class CameraEventWatchTests
 
         public bool HasService { get; set; } = true;
 
+        /// <summary>The ONVIF profiles the camera claims in its scopes; null when it would not say.</summary>
+        public IReadOnlyList<string>? Profiles { get; set; }
+
         public bool RefusesPullPoint { get; set; }
 
         public bool ConnectFails { get; set; }
@@ -1510,6 +1532,8 @@ public sealed class CameraEventWatchTests
         private sealed class Session(FakeCamera camera) : ICameraEventSession
         {
             public string Manufacturer => camera.Manufacturer;
+
+            public IReadOnlyList<string>? Profiles => camera.Profiles;
 
             public Task<IEventPullPoint?> SubscribeAsync(TimeSpan termination, CancellationToken cancellation)
             {

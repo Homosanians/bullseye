@@ -347,9 +347,9 @@ const RULE_NOTE: Readonly<Partial<Record<NotificationTrigger, string>>> = {
 /**
  * Said under a camera-event row that cannot notify, and how to change it: a type that is not
  * detected makes no event, and only an Alert notifies (`events.counted`). The place is a link to
- * the type's row in Recording's Event types for those who may open Recording.
+ * the type's row in Settings › Events for those who may open it.
  */
-export const SILENT_ROW_PLACE = 'Recording › Event types';
+export const SILENT_ROW_PLACE = 'Events › Event types';
 
 /**
  * The words before the place, or null when every camera the user may see can notify of the row's
@@ -425,7 +425,7 @@ function SilentNote({ rule, onOpen }: { rule: NotificationRule; onOpen?: () => v
     <span id={noteId(rule.trigger)} className={styles.ruleNote}>
       {lead}{' '}
       {onOpen ? (
-        <a href={`${areaHref('settings')}/recording`} className={styles.ruleLink} onClick={onOpen}>
+        <a href={`${areaHref('settings')}/events`} className={styles.ruleLink} onClick={onOpen}>
           {SILENT_ROW_PLACE}
         </a>
       ) : (

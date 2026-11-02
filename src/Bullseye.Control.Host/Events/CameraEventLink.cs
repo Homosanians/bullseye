@@ -35,6 +35,12 @@ public interface ICameraEventSession : IDisposable
     /// <summary>The manufacturer string of <c>GetDeviceInformation</c>, which picks the topic map's vendor entry; empty when the camera did not say.</summary>
     string Manufacturer { get; }
 
+    /// <summary>
+    /// The ONVIF profiles the camera claims in its scopes, by letter ("S", "T", "M"); null when it would not say. What a camera's
+    /// panel tells about where its events come from.
+    /// </summary>
+    IReadOnlyList<string>? Profiles => null;
+
     /// <summary>Opens a PullPoint subscription lasting <paramref name="termination"/> unless renewed. Null when the camera refuses PullPoint.</summary>
     Task<IEventPullPoint?> SubscribeAsync(TimeSpan termination, CancellationToken cancellation);
 
@@ -81,6 +87,43 @@ public sealed class CameraClockOffsets(Time.CameraClockWatch clocks) : ICameraCl
 /// <summary>The real connection to a camera's events: the project's ONVIF client over the connector that judges certificates.</summary>
 public sealed class OnvifCameraEvents(OnvifConnector connect, TimeProvider time, ILoggerFactory loggers)
 {
+    /// <summary>
+    /// The most the read of the camera's profiles may take: it only feeds a panel's (i), so it leaves the connect most of its call
+    /// limit for the subscription.
+    /// </summary>
+    public static readonly TimeSpan ScopesLimit = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// The ONVIF profiles the camera claims, or null when it does not answer within <see cref="ScopesLimit"/> or the read fails in any
+    /// way but a refused login: only a panel's (i) needs them, so they never cost the camera its events. The connect's own
+    /// cancellation still cancels.
+    /// </summary>
+    private async Task<IReadOnlyList<string>?> ClaimedProfilesAsync(OnvifClient client, CancellationToken cancellation)
+    {
+        using var limit = new CancellationTokenSource(ScopesLimit, time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, limit.Token);
+        try
+        {
+            return await client.GetClaimedProfilesAsync(linked.Token).ConfigureAwait(false);
+        }
+        catch (OnvifException error) when (!error.IsLoginRefused)
+        {
+            return null;
+        }
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (HttpRequestException)
+        {
+            return null;
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+    }
+
     public async Task<ICameraEventSession?> OpenAsync(CameraEventTarget target, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(target);
@@ -100,6 +143,8 @@ public sealed class OnvifCameraEvents(OnvifConnector connect, TimeProvider time,
                 // A camera that will not say who it is still has events; the generic entry of the topic map serves it.
             }
 
+            IReadOnlyList<string>? profiles = await ClaimedProfilesAsync(client, cancellation).ConfigureAwait(false);
+
             Uri? service = await client.GetEventServiceAsync(cancellation).ConfigureAwait(false);
             if (service is null)
             {
@@ -107,7 +152,7 @@ public sealed class OnvifCameraEvents(OnvifConnector connect, TimeProvider time,
                 return null;
             }
 
-            return new Session(client, service, http, manufacturer);
+            return new Session(client, service, http, manufacturer, profiles);
         }
         catch
         {
@@ -116,9 +161,11 @@ public sealed class OnvifCameraEvents(OnvifConnector connect, TimeProvider time,
         }
     }
 
-    private sealed class Session(OnvifClient client, Uri service, HttpClient http, string manufacturer) : ICameraEventSession
+    private sealed class Session(OnvifClient client, Uri service, HttpClient http, string manufacturer, IReadOnlyList<string>? profiles) : ICameraEventSession
     {
         public string Manufacturer { get; } = manufacturer;
+
+        public IReadOnlyList<string>? Profiles { get; } = profiles;
 
         public async Task<IEventPullPoint?> SubscribeAsync(TimeSpan termination, CancellationToken cancellation)
         {

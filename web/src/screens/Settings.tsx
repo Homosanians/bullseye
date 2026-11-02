@@ -18,6 +18,7 @@ import { TimeSection } from './settings/TimeSection';
 import { IntelligenceSection } from './settings/Intelligence';
 import { focusRow, SaveBar, ScopeLoading } from './settings/SectionForm';
 import {
+  EventsSection,
   GeneralSection,
   RecordingSection,
   RetentionTab,
@@ -374,6 +375,8 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
     switch (section?.id) {
       case 'recording':
         return <RecordingSection scope={global} />;
+      case 'events':
+        return <EventsSection scope={global} />;
       case 'storage':
         return storageTab === 'retention' ? (
           <RetentionTab scope={global} health={health} idBase={tabsId} />
@@ -385,7 +388,9 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
           <CamerasSection
             devices={devices}
             openId={sub === '' ? null : decodeURIComponent(sub)}
-            openTab={third === 'streams' || third === 'settings' ? third : undefined}
+            openTab={
+              third === 'streams' || third === 'settings' || third === 'zones' ? third : undefined
+            }
             names={names}
             global={global}
             onSaved={loadHealth}

@@ -170,6 +170,37 @@ public static partial class OnvifMessages
 
     public static string GetDeviceInformation => $"<GetDeviceInformation xmlns=\"{DeviceWsdl}\"/>";
 
+    public static string GetScopes => $"<GetScopes xmlns=\"{DeviceWsdl}\"/>";
+
+    /// <summary>
+    /// The ONVIF profiles a <c>GetScopesResponse</c> claims, by letter, in the camera's order and each once: a scope
+    /// <c>onvif://www.onvif.org/Profile/&lt;name&gt;</c> is the profile's own claim of conformance, and Profile S's name is
+    /// <c>Streaming</c>. Empty when it claims none.
+    /// </summary>
+    public static IReadOnlyList<string> ParseProfileScopes(string xml)
+    {
+        const string Prefix = "onvif://www.onvif.org/profile/";
+        List<string> profiles = [];
+        foreach (XElement item in ParseOrThrow(xml).Descendants().Where(element => element.Name.LocalName == "ScopeItem"))
+        {
+            string scope = item.Value.Trim();
+            if (!scope.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            // "Q/Operational" names Profile Q in one of its states: the profile is its first part.
+            string name = scope[Prefix.Length..].Split('/')[0];
+            string letter = name.Equals("Streaming", StringComparison.OrdinalIgnoreCase) ? "S" : name.ToUpperInvariant();
+            if (letter.Length == 1 && char.IsAsciiLetter(letter[0]) && !profiles.Contains(letter))
+            {
+                profiles.Add(letter);
+            }
+        }
+
+        return profiles;
+    }
+
     public static string GetMediaCapabilities =>
         $"<GetCapabilities xmlns=\"{DeviceWsdl}\"><Category>Media</Category></GetCapabilities>";
 

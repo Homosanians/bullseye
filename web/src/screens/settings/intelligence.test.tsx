@@ -638,21 +638,22 @@ async function motionEventsOn() {
   return box;
 }
 
-test('the motion event sensitivity is not shown while Bullseye motion events are off, as they start', async () => {
-  renderPage();
+test('the detector keeps the wake sensitivity; the motion event sensitivity moved to Settings › Events', async () => {
+  renderPage(undefined, undefined, undefined, await motionEventsOn());
   const card = await screen.findByRole('region', { name: 'Detection' });
   await within(card).findByRole('spinbutton', { name: 'Motion sensitivity' });
   expect(within(card).queryByRole('spinbutton', { name: 'Motion event sensitivity' })).toBeNull();
 });
 
-test('the motion event sensitivity sits under the wake sensitivity and saves to the global layer', async () => {
+test('the motion event sensitivity sits under Bullseye motion on the Events page and saves to the global layer', async () => {
   const user = userEvent.setup();
+  window.location.hash = '#/settings/events';
   const { writes } = renderPage(undefined, undefined, undefined, await motionEventsOn());
-  const card = await screen.findByRole('region', { name: 'Detection' });
-  const wake = await within(card).findByRole('spinbutton', { name: 'Motion sensitivity' });
-  const event = within(card).getByRole('spinbutton', { name: 'Motion event sensitivity' });
-  const fields = within(card).getAllByRole('spinbutton');
-  expect(fields.indexOf(event)).toBe(fields.indexOf(wake) + 1);
+  const card = await screen.findByRole('region', { name: 'Event types' });
+  const event = await within(card).findByRole('spinbutton', { name: 'Motion event sensitivity' });
+  // Right after the table, whose last group is Bullseye motion.
+  const table = within(card).getByRole('group', { name: 'Event types' });
+  expect(table.compareDocumentPosition(event) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(event).toHaveValue(50);
 
   await user.clear(event);
@@ -667,12 +668,20 @@ test('the motion event sensitivity sits under the wake sensitivity and saves to 
   await within(card).findByRole('button', {
     name: 'Reset Motion event sensitivity to default: 50',
   });
+
+  // Bullseye motion's Detect off: nothing uses it, so it goes.
+  await user.click(within(table).getByRole('checkbox', { name: 'Detect Motion, Bullseye motion' }));
+  expect(within(card).queryByRole('spinbutton', { name: 'Motion event sensitivity' })).toBeNull();
 });
 
-test('a camera panel sets its own motion event sensitivity and resets it to the global value', async () => {
+test('a camera panel sets its own motion event sensitivity, in its Events group, and resets it to the global value', async () => {
   const user = userEvent.setup();
   const { writes } = renderPage(undefined, undefined, undefined, await motionEventsOn());
-  const { group } = await cameraDetection(user);
+  const { panel, group: detection } = await cameraDetection(user);
+  expect(
+    within(detection).queryByRole('spinbutton', { name: 'Motion event sensitivity' }),
+  ).toBeNull();
+  const group = within(panel).getByRole('region', { name: 'Events' });
   const event = within(group).getByRole('spinbutton', { name: 'Motion event sensitivity' });
   expect(event).toHaveValue(50);
   expect(

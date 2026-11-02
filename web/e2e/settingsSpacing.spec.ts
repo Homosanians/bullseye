@@ -9,6 +9,7 @@ import { expect, test } from './fixtures';
 const PLACES = [
   'general',
   'recording',
+  'events',
   'storage/storage',
   'storage/retention',
   'cameras',
@@ -82,35 +83,5 @@ for (const place of PLACES) {
     // Everything on the page has rendered when its form (or the page's last card) is there.
     await page.waitForTimeout(300);
     expect(await audit(page)).toEqual([]);
-  });
-}
-
-/*
- * Grouping and spacing: the Events card opens with its "Longest event" row (7eda00c4), and the
- * sub-heading "Event types" after it names a section: --space-6 (24 px, SettingRow.module.css)
- * under the row's box (rows of the 48 px rhythm touch), so it reads as a new section and not as
- * one more row; at a desk and on a phone alike.
- */
-for (const [name, size] of [
-  ['at a desk', { width: 1280, height: 800 }],
-  ['on a phone', { width: 375, height: 812 }],
-] as const) {
-  test(`the Event types sub-heading opens a section under the Longest event row ${name}`, async ({
-    page,
-  }) => {
-    await page.setViewportSize(size);
-    await page.goto('./#/settings/recording');
-    const card = page.getByRole('region', { name: 'Events' });
-    const heading = card.getByRole('heading', { name: 'Event types', exact: true });
-    await expect(heading).toBeVisible();
-    const above = await heading.evaluate((element) => {
-      // The heading sits in its sub-heading box, beside its (i).
-      const row = (element.closest('[data-subheading]') ?? element).previousElementSibling;
-      const box = row?.getBoundingClientRect();
-      return { text: row?.textContent ?? '', bottom: box?.bottom ?? 0 };
-    });
-    expect(above.text).toContain('Longest event');
-    const below = await heading.boundingBox();
-    expect(Math.round((below?.y ?? 0) - above.bottom)).toBe(24);
   });
 }

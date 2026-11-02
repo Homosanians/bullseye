@@ -12272,6 +12272,15 @@
               "null",
               "string"
             ]
+          },
+          "profiles": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
