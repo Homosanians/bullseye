@@ -22,6 +22,8 @@ interface ScrollerPopoverProps {
   fallback?: RefObject<HTMLElement | null>;
   onClose: () => void;
   children: ReactNode;
+  /** A side panel's width (`--size-side-panel`) beside the control: the events dialog, with its pictures. */
+  wide?: boolean;
 }
 
 /**
@@ -35,6 +37,7 @@ export function ScrollerPopover({
   fallback,
   onClose,
   children,
+  wide = false,
 }: ScrollerPopoverProps) {
   const phone = useMediaQuery(PHONE_QUERY);
   if (phone) {
@@ -45,13 +48,13 @@ export function ScrollerPopover({
     );
   }
   return (
-    <Panel title={title} anchor={anchor} fallback={fallback} onClose={onClose}>
+    <Panel title={title} anchor={anchor} fallback={fallback} onClose={onClose} wide={wide}>
       {children}
     </Panel>
   );
 }
 
-function Panel({ title, anchor, fallback, onClose, children }: ScrollerPopoverProps) {
+function Panel({ title, anchor, fallback, onClose, children, wide }: ScrollerPopoverProps) {
   const panel = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
 
@@ -111,6 +114,7 @@ function Panel({ title, anchor, fallback, onClose, children }: ScrollerPopoverPr
       aria-label={title}
       tabIndex={-1}
       className={styles.popover}
+      data-wide={wide === true ? '' : undefined}
       style={place ?? { top: 0, left: 0, opacity: 0 }}
       // Tab does not wander off into the page behind: past either end of the panel it closes
       // it, and the focus goes back to where it came from.

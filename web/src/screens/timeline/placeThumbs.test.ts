@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest';
 import type { BoxEventModel } from '../../api/types';
-import { DEFAULT_ZOOM } from '../timeScale';
-import { THUMB_GAP_PX, placeThumbs } from './placeThumbs';
+import { DEFAULT_ZOOM, spanAt } from '../timeScale';
+import { foldMarks } from './foldMarks';
+import { THUMB_GAP_PX, groupThumbs, placeGroups, placeThumbs } from './placeThumbs';
 
 const NOW = Date.parse('2026-10-13T12:00:00Z');
 const MINUTE = 60_000;
@@ -19,6 +20,9 @@ const event = (id: string, minutesAgo: number): BoxEventModel => ({
   message: 'Gate: person',
 });
 
+/** An event every three minutes for three hours: far more than fit at a phone's sizes. */
+const busy = Array.from({ length: 60 }, (_, index) => event(`e${String(index)}`, 2 + 3 * index));
+
 test('pictures far apart each lie at their event start', () => {
   const placed = placeThumbs([event('a', 10), event('b', 30)], VIEW, 600, 54);
   expect(placed.map((one) => [one.event.id, one.along, one.hidden])).toEqual([
@@ -27,10 +31,13 @@ test('pictures far apart each lie at their event start', () => {
   ]);
 });
 
-test('a picture kept whole at an end of the scale still points at its event start', () => {
-  // A minute ago is 10 px from the top: the 54 px picture is kept 27 px down, its mark is not.
-  const [near] = placeThumbs([event('a', 1)], VIEW, 600, 54);
-  expect(near && [near.along, near.markAlong]).toEqual([27, 10]);
+test('every picture lies level with its mark, at the ends of the scale too', () => {
+  // A minute ago is 10 px from the top: the picture is not pushed down to keep it whole.
+  const [near] = placeThumbs([event('a', 1)], VIEW, 600, 54, THUMB_GAP_PX, 12);
+  expect(near && [near.along, near.markAlong]).toEqual([10, 10]);
+  for (const one of placeThumbs(busy, VIEW, 600, 54)) expect(one.along).toBe(one.markAlong);
+  for (const one of placeThumbs(busy, { topMs: NOW - 7 * MINUTE, zoom: 2.4 }, 437, 191))
+    expect(one.along).toBe(one.markAlong);
 });
 
 test('a picture that would overlap the one before it is hidden and counted in its plus badge', () => {
@@ -53,48 +60,96 @@ test('two pictures exactly a picture and a gap apart both show', () => {
   expect(placed.map((one) => one.hidden)).toEqual([0, 0]);
 });
 
-test('a short scale shows only what fits, and none when not even one fits', () => {
-  const events = Array.from({ length: 60 }, (_, i) => event(`e${String(i)}`, i));
-  const placed = placeThumbs(events, VIEW, 240, 96);
-  expect(placed.length).toBeLessThanOrEqual(Math.floor(240 / 96) + 1);
-  expect(placed.reduce((sum, one) => sum + 1 + one.hidden, 0)).toBe(
-    events.filter((one) => Date.parse(one.start) >= NOW - 60 * MINUTE).length,
-  );
-  for (const [i, one] of placed.entries()) {
-    const next = placed[i + 1];
-    if (next) expect(Math.abs(one.along - next.along)).toBeGreaterThanOrEqual(96 + THUMB_GAP_PX);
-    expect(one.along).toBeGreaterThanOrEqual(48);
-    expect(one.along).toBeLessThanOrEqual(240 - 48);
+test('which events share a picture depends on the zoom only, never on where the view is scrolled', () => {
+  for (const [lengthPx, tall] of [
+    [600, 54],
+    [437, (340 * 9) / 16],
+  ] as const) {
+    const groups = (topMs: number) =>
+      new Map(
+        placeThumbs(busy, { topMs, zoom: DEFAULT_ZOOM }, lengthPx, tall, THUMB_GAP_PX, 12).map(
+          (one) => [one.event.id, { hidden: one.hidden, along: one.along }],
+        ),
+      );
+    const before = groups(NOW);
+    // Scrolled back by small steps: every picture still in sight keeps its "+N", and moves with the
+    // content by exactly the step.
+    for (const minutes of [0.1, 0.7, 1.3, 4, 11]) {
+      const after = groups(NOW - minutes * MINUTE);
+      const pxPerMinute = lengthPx / 60;
+      let shared = 0;
+      for (const [id, one] of after) {
+        const was = before.get(id);
+        if (!was) continue;
+        shared += 1;
+        expect(one.hidden).toBe(was.hidden);
+        expect(one.along).toBeCloseTo(was.along - minutes * pxPerMinute, 6);
+      }
+      expect(shared).toBeGreaterThan(0);
+    }
   }
-  expect(placeThumbs(events, VIEW, 50, 96)).toEqual([]);
 });
 
-test('an event outside what the scale shows has no picture', () => {
+test('the groups are made from the zoom and the events alone', () => {
+  // The same events, in any order, make the same groups; the view's top is not an input.
+  const a = groupThumbs(busy, spanAt(DEFAULT_ZOOM), 600, 54);
+  const b = groupThumbs([...busy].reverse(), spanAt(DEFAULT_ZOOM), 600, 54);
+  expect(b).toEqual(a);
+  expect(a.reduce((sum, one) => sum + 1 + one.hidden, 0)).toBe(busy.length);
+});
+
+test('every picture lies level with a mark’s pill, so its straight line ends on one', () => {
+  // Marks fold 44 px apart, pictures need a picture and a gap: a picture takes in whole marks.
+  const crowded = [...busy, event('x', 2.5), event('y', 3.5), event('z', 20.2)];
+  for (const [topMs, zoom, lengthPx, tall] of [
+    [NOW, DEFAULT_ZOOM, 600, 54],
+    [NOW - 13 * MINUTE, 2, 437, (340 * 9) / 16],
+    [NOW - 40 * MINUTE, 3.5, 700, 54],
+  ] as const) {
+    const view = { topMs, zoom };
+    const pills = foldMarks(crowded, view, lengthPx, NOW).map((mark) => mark.startY);
+    const placed = placeThumbs(crowded, view, lengthPx, tall);
+    expect(placed.length).toBeGreaterThan(0);
+    for (const one of placed.filter((item) => item.along >= 0 && item.along <= lengthPx))
+      expect(pills.some((pill) => Math.abs(pill - one.along) < 1e-6)).toBe(true);
+    // Every event is in one picture: its own, or counted in a "+N".
+    const all = groupThumbs(crowded, spanAt(zoom), lengthPx, tall);
+    expect(all.reduce((sum, one) => sum + 1 + one.hidden, 0)).toBe(crowded.length);
+  }
+});
+
+test('pictures never overlap, and every event is shown or counted', () => {
+  for (const widthPx of [96, 255, 340]) {
+    const tall = (widthPx * 9) / 16;
+    const groups = groupThumbs(busy, spanAt(DEFAULT_ZOOM), 600, tall);
+    expect(groups.reduce((sum, one) => sum + 1 + one.hidden, 0)).toBe(busy.length);
+    for (const topMs of [NOW, NOW - 17 * MINUTE, NOW - 61 * MINUTE]) {
+      const placed = placeGroups(groups, { topMs, zoom: DEFAULT_ZOOM }, 600, tall, 0);
+      expect(placed.length).toBeGreaterThanOrEqual(2);
+      const sorted = [...placed].sort((a, b) => a.along - b.along);
+      for (let index = 1; index < sorted.length; index += 1) {
+        const above = sorted[index - 1];
+        const below = sorted[index];
+        if (!above || !below) continue;
+        // Middles at least a picture and the gap apart: their boxes never meet.
+        expect(below.along - above.along).toBeGreaterThanOrEqual(tall + THUMB_GAP_PX - 1e-6);
+      }
+    }
+  }
+});
+
+test('a picture partly past an end is still drawn, to be cut by the scroller’s edge; one wholly past it is not', () => {
+  // 2 minutes ago is 20 px down: a 54 px picture reaches 7 px above the top, within the 12 px inset.
+  const placed = placeThumbs([event('a', 2), event('gone', 70)], VIEW, 600, 54, THUMB_GAP_PX, 12);
+  expect(placed.map((one) => [one.event.id, one.along])).toEqual([['a', 20]]);
+  // 62 minutes ago is 20 px past the foot: the top of its picture is still in the strip.
+  const below = placeThumbs([event('b', 62)], VIEW, 600, 54, THUMB_GAP_PX, 12);
+  expect(below).toHaveLength(1);
+  expect(below[0]?.along).toBeCloseTo(620, 6);
+  // An event in the future (a clock ahead) or long past draws nothing.
   expect(placeThumbs([event('old', 90), event('future', -5)], VIEW, 600, 54)).toEqual([]);
 });
 
-test('a phone’s big pictures (255 and 340 px wide) never overlap, and every event is shown or counted', () => {
-  // An event every three minutes for the hour: far more than fit at these sizes.
-  const events = Array.from({ length: 20 }, (_, index) =>
-    event(`e${String(index)}`, 2 + 3 * index),
-  );
-  for (const widthPx of [255, 340]) {
-    const tall = (widthPx * 9) / 16;
-    const placed = placeThumbs(events, VIEW, 600, tall);
-    expect(placed.length).toBeGreaterThanOrEqual(2);
-    const sorted = [...placed].sort((a, b) => a.along - b.along);
-    for (let index = 1; index < sorted.length; index += 1) {
-      const above = sorted[index - 1];
-      const below = sorted[index];
-      if (!above || !below) continue;
-      // Middles at least a picture and the gap apart: their boxes never meet.
-      expect(below.along - above.along).toBeGreaterThanOrEqual(tall + THUMB_GAP_PX);
-    }
-    // Each picture whole on the scale.
-    for (const one of placed) {
-      expect(one.along - tall / 2).toBeGreaterThanOrEqual(0);
-      expect(one.along + tall / 2).toBeLessThanOrEqual(600);
-    }
-    expect(placed.reduce((sum, one) => sum + 1 + one.hidden, 0)).toBe(events.length);
-  }
+test('a scale shorter than one picture shows none', () => {
+  expect(placeThumbs(busy, VIEW, 50, 96)).toEqual([]);
 });

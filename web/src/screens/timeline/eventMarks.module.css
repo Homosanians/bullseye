@@ -202,6 +202,11 @@
   line-height: var(--line-height-md);
 }
 
+/* The events dialog: room for a picture beside each event's facts. */
+.popover[data-wide] {
+  width: min(var(--size-side-panel), calc(100vw - 2 * var(--space-2)));
+}
+
 .popover:focus-visible {
   outline: 0;
 }
@@ -215,10 +220,57 @@
   list-style: none;
 }
 
+/*
+ * One event of the dialog: its picture, then its facts and "Play from here" beside it, or under it
+ * where the dialog is too narrow for both (a phone's sheet): the facts wrap under the picture when
+ * they would be narrower than `--size-event-facts`. The picture is whole at 16:9; nothing scrolls
+ * sideways.
+ */
 .event {
   display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2) var(--space-3);
+}
+
+.eventsDialogPicture {
+  flex: 0 0 var(--size-alert-picture);
+  box-sizing: border-box;
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  cursor: pointer;
+}
+
+.eventsDialogPicture:hover {
+  outline: 2px solid var(--color-text-secondary);
+  outline-offset: -2px;
+}
+
+.eventsDialogPicture:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.eventsDialogStill {
+  width: 100%;
+  pointer-events: none;
+}
+
+.eventsDialogBody {
+  display: flex;
+  flex: 1 1 var(--size-event-facts);
   flex-direction: column;
+  align-items: flex-start;
   gap: var(--space-2);
+  min-width: 0;
+}
+
+.eventsDialogBody > dl {
+  align-self: stretch;
 }
 
 .event + .event {

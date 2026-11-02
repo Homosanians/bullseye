@@ -94,6 +94,36 @@ export function clearOf(
   );
 }
 
+/** A stretch down a standing scale (pixels from the view's top) that a band's words keep out of. */
+export interface Span {
+  from: number;
+  to: number;
+}
+
+/**
+ * Where words `labelPx` long go in the visible part of a band when they must keep out of every
+ * span of `avoid` (the pictures beside the band, the playhead's pill): at `at` when clear of them
+ * all, else the nearest place just past or just before one of them that is clear of them all and
+ * inside the visible part; null when there is none.
+ */
+export function clearOfEvery(
+  at: number,
+  labelPx: number,
+  visibleTop: number,
+  visibleBottom: number,
+  avoid: readonly Span[],
+): number | null {
+  const usable = (place: number) =>
+    place >= visibleTop &&
+    place + labelPx <= visibleBottom &&
+    avoid.every((span) => place + labelPx <= span.from || place >= span.to);
+  const options = [at, ...avoid.flatMap((span) => [span.to, span.from - labelPx])].filter(usable);
+  if (options.length === 0) return null;
+  return options.reduce((best, place) =>
+    Math.abs(place - at) < Math.abs(best - at) ? place : best,
+  );
+}
+
 /** Half a time label's height down a standing scale (`--line-height-sm`, centred on its moment). */
 export const TIME_LABEL_HALF_PX = 8;
 
@@ -179,7 +209,8 @@ export function OfflineBandFills({
  * The bands' words, once each, beside the coverage line: on the pictures' side while there are
  * pictures there (`side`), on the scale's side otherwise. They stay in the band's part on screen
  * as the view moves (`labelTop`), and keep out of a gap's chip (`chip`, the playhead's place and
- * the side the chip takes) where they share its column.
+ * the side the chip takes) where they share its column. Beside the pictures they never lie over
+ * one (`pictures`): they move along the band clear of them, or to the scale's side.
  */
 export function OfflineBandLabels({
   layout,
@@ -189,6 +220,7 @@ export function OfflineBandLabels({
   side,
   chip,
   timeLabels = [],
+  pictures = [],
 }: {
   layout: readonly BandLayout[];
   height: number;
@@ -197,6 +229,8 @@ export function OfflineBandLabels({
   side: 'pictures' | 'scale';
   /** Where the time labels are (their moments, in pixels down the view): kept clear on the scale's side. */
   timeLabels?: readonly number[];
+  /** The pictures beside a standing scale (their spans, in pixels down the view): never under the words. */
+  pictures?: readonly Span[];
   /** The playhead on a standing scale, and whether a gap's chip beside it shares the words' column. */
   chip: { atPx: number; flip: boolean; chip?: boolean } | null;
 }) {
@@ -232,14 +266,33 @@ export function OfflineBandLabels({
           );
         }
         let along = piece.top + piece.size / 2;
-        if (!row) {
+        let wordsSide = side;
+        if (row) {
+          // A thin row's words, level with its middle, never over a picture:
+          // beside one, they go to the scale's side.
+          const from = along - labelPx / 2;
+          if (
+            side === 'pictures' &&
+            pictures.some((span) => from + labelPx > span.from && from < span.to)
+          )
+            wordsSide = 'scale';
+        } else {
           const centre = labelTop(piece.wholeTop, piece.wholeBottom, 0, height, labelPx);
           const top = piece.top;
           const bottom = piece.top + piece.size;
+          // Beside the pictures the words keep out of every one of them, in the band (owner,
+          // 2026-11-03: a picture is whole or not drawn); where they cannot, on the scale's side.
+          const besidePictures =
+            side === 'pictures' && pictures.length > 0
+              ? clearOfEvery(centre, labelPx, top, bottom, avoid ? [...pictures, avoid] : pictures)
+              : undefined;
+          if (besidePictures === null) wordsSide = 'scale';
           // On the scale's side the words lie among the time labels: in the nearest gap between them.
           const between =
-            side === 'scale' ? gapBetween(centre, labelPx, top, bottom, timeLabels, avoid) : null;
-          const clear = between ?? clearOf(centre, labelPx, top, bottom, avoid);
+            wordsSide === 'scale'
+              ? gapBetween(centre, labelPx, top, bottom, timeLabels, avoid)
+              : null;
+          const clear = besidePictures ?? between ?? clearOf(centre, labelPx, top, bottom, avoid);
           // No room in the band beside the chip or the pill: just past them, still once and in view.
           along =
             clear ??
@@ -252,7 +305,7 @@ export function OfflineBandLabels({
             key={piece.band.id}
             className={styles.offlineBandLabel}
             data-testid="offline-band-label"
-            data-side={side}
+            data-side={wordsSide}
             data-row={row ? '' : undefined}
             style={{ top: along + inset }}
           >
@@ -276,6 +329,7 @@ export function OfflineBands({
   side = 'pictures',
   chip = null,
   timeLabels = [],
+  pictures = [],
 }: {
   bands: readonly OfflineBand[];
   footage: { startMs: number; endMs: number }[];
@@ -287,6 +341,7 @@ export function OfflineBands({
   side?: 'pictures' | 'scale';
   chip?: { atPx: number; flip: boolean } | null;
   timeLabels?: readonly number[];
+  pictures?: readonly Span[];
 }) {
   const layout = layoutBands(bands, footage, known, view, height);
   return (
@@ -300,6 +355,7 @@ export function OfflineBands({
         side={side}
         chip={chip}
         timeLabels={timeLabels}
+        pictures={pictures}
       />
     </>
   );
