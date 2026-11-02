@@ -104,11 +104,14 @@ export function useHomePicture({
     );
   }, [api, deviceId, segmentSeconds, refresh]);
 
-  // While waiting: each answer that is older than the move asks again a little later.
+  // While waiting: each answer that is older than the move asks again a little later. The answer
+  // is read as plain values: the picture object is new on every render, and a render of the panel
+  // must not put the next ask off.
+  const answered = still !== null;
+  const keyframeAt = still?.kind === 'picture' ? still.keyframeAt : null;
   useEffect(() => {
-    if (state.phase !== 'waiting' || still === null) return;
-    const atHome =
-      still.kind === 'picture' && still.keyframeAt !== null && still.keyframeAt >= state.since;
+    if (state.phase !== 'waiting' || !answered) return;
+    const atHome = keyframeAt !== null && keyframeAt >= state.since;
     if (atHome || Date.now() >= state.until) {
       const message = atHome ? state.note : HOME_NOT_YET;
       const timer = setTimeout(() => {
@@ -122,7 +125,7 @@ export function useHomePicture({
     return () => {
       clearTimeout(timer);
     };
-  }, [state, still, refresh]);
+  }, [state, answered, keyframeAt, refresh]);
 
   return {
     busy: state.phase !== 'idle',

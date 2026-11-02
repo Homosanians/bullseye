@@ -245,7 +245,9 @@ export function SaveBar({
     Object.keys(scope.errors).length === 0 &&
     !refusedElsewhere &&
     !status;
-  const firstChanged = () => layers.flatMap((layer) => layer.changed())[0] ?? null;
+  // The first edited setting; only staged edits: no row, so the focus goes to the heading.
+  const firstChanged = () =>
+    layers.flatMap((layer) => layer.changed())[0] ?? (edited.length > 0 ? '' : null);
 
   const root = () => bar.current?.closest('[data-scope]') ?? null;
   const focusFirstField = () => {

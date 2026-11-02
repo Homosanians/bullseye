@@ -260,6 +260,10 @@ test('discard restores the saved zones', async () => {
   expect(within(picture).queryByText('Porch')).toBeNull();
   expect(within(picture).queryByText('Zone 3')).toBeNull();
   expect(within(panel).queryByRole('button', { name: 'Save' })).toBeNull();
+  // Discard went with the edits: the focus is not left on the page's body.
+  await waitFor(() => {
+    expect(document.body).not.toHaveFocus();
+  });
   await choose(user, zones, 'Gate');
   expect(within(zones).getByRole('textbox', { name: 'Name' })).toHaveValue('Gate');
 });
@@ -334,7 +338,7 @@ test('go home sends the camera home and waits for a picture recorded there', asy
   const frame = { at: Date.now() - 120_000 };
   const { loader, asked } = picturesAt(frame);
   let goHome: ReturnType<typeof vi.fn> | null = null;
-  const { zones, user } = await openZones('yard', {
+  const { zones, panel, user } = await openZones('yard', {
     stills: loader,
     before: (client) => {
       offerHome(client, true);
@@ -342,6 +346,7 @@ test('go home sends the camera home and waits for a picture recorded there', asy
       return Promise.resolve();
     },
   });
+  const smallest = await within(panel).findByRole('spinbutton', { name: 'Smallest object' });
   await user.click(
     await within(zones).findByRole('button', { name: 'Go home and take the picture' }),
   );
@@ -351,10 +356,15 @@ test('go home sends the camera home and waits for a picture recorded there', asy
     within(zones).getByRole('button', { name: 'Go home and take the picture' }),
   ).toHaveAttribute('aria-disabled', 'true');
 
-  // The newest closed segment is from before the move: the picture is asked again later.
+  // The newest closed segment is from before the move: the picture is asked again later, and a
+  // render of the panel in the meantime does not put that off.
   const before = asked.length;
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(3_000);
+    await vi.advanceTimersByTimeAsync(2_000);
+  });
+  await user.type(smallest, '1');
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1_200);
   });
   await waitFor(() => {
     expect(asked.length).toBeGreaterThan(before);
@@ -472,6 +482,10 @@ test('a detecting camera without an alert zone says the whole picture alerts', a
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
   await waitFor(() => {
     expect(within(panel).queryByText(line)).toBeNull();
+  });
+  // The Save that went with the zones leaves the focus in the panel, not on the page's body.
+  await waitFor(() => {
+    expect(document.body).not.toHaveFocus();
   });
 });
 
