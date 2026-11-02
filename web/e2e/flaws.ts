@@ -248,7 +248,12 @@ export async function findFlaws(page: Page): Promise<Flaw[]> {
           const r = hb.right - parseFloat(hs.borderRightWidth);
           const t = hb.top + parseFloat(hs.borderTopWidth);
           const b = hb.bottom - parseFloat(hs.borderBottomWidth);
-          const out = Math.max(l - box.left, box.right - r, t - box.top, box.bottom - b);
+          // A holder that clips (or scrolls) an axis cuts what is past its edge there on purpose:
+          // the event strip's pictures scroll out at its ends.
+          const out = Math.max(
+            holds(holder, 'x') ? 0 : Math.max(l - box.left, box.right - r),
+            holds(holder, 'y') ? 0 : Math.max(t - box.top, box.bottom - b),
+          );
           if (out > 1) {
             flaws.push({
               check: 'escape',

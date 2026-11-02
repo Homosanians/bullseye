@@ -378,7 +378,7 @@ function EventsDialogPicture({
       type="button"
       className={styles.eventsDialogPicture}
       tabIndex={-1}
-      aria-label={`${label} on ${cameraName} at ${time}. Play from here`}
+      aria-label={`${label} on ${cameraName} at ${time}. Play`}
       onClick={onPlay}
     >
       <StillImage

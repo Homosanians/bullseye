@@ -53,7 +53,7 @@ for (const [label, size, beside] of [
       for (let index = 0; index < count; index += 1) {
         const row = rows.nth(index);
         await row.scrollIntoViewIfNeeded();
-        const picture = row.getByRole('button', { name: /^.+ at .+\. Play from here$/ });
+        const picture = row.getByRole('button', { name: /^.+ at .+\. Play$/ });
         await expect(picture).toBeVisible();
         // The strip's still or its placeholder: never an empty box.
         await expect(picture.locator('[data-still]')).toHaveCount(1);
@@ -95,7 +95,7 @@ for (const [label, size, beside] of [
       await dialog
         .getByRole('listitem')
         .first()
-        .getByRole('button', { name: /\. Play from here$/ })
+        .getByRole('button', { name: /\. Play$/ })
         .click();
       await expect(dialog).toBeHidden();
       await expect.poll(() => page.url()).not.toBe(before);

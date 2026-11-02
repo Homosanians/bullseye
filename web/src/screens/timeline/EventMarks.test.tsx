@@ -335,16 +335,17 @@ test('Each_event_in_the_popover_shows_its_picture_named_for_it_and_a_press_on_th
     // The strip's still for the event: its picture, a skeleton on its way, or the strip's own
     // placeholder (the camera and the time), never an empty box.
     const picture = within(row).getByRole('button', {
-      name: /^.+ on Gate at .+\. Play from here$/,
+      name: /^.+ on Gate at .+\. Play$/,
     });
     expect(picture.querySelector('[data-still]')).not.toBeNull();
-    // Beside it, the facts and the button, kept for clarity.
-    expect(within(row).getByRole('button', { name: 'Play from here' })).toBeInTheDocument();
+    // Beside it, the facts and the button, kept for clarity: the one "Play from here" of the row
+    // (the picture's name never contains it, so a search by that name finds the button alone).
+    expect(within(row).getAllByRole('button', { name: /Play from here/ })).toHaveLength(1);
   }
   const first = rows[0];
   if (!first) throw new Error('no row');
   // A press on the picture plays the event as "Play from here" does.
-  await userEvent.click(within(first).getByRole('button', { name: /\. Play from here$/ }));
+  await userEvent.click(within(first).getByRole('button', { name: /\. Play$/ }));
   expect(screen.queryByRole('dialog', { name: '5 camera events' })).toBeNull();
   const fromPicture = onPlayAt.mock.lastCall;
   const again = within(await open()).getAllByRole('listitem')[0];
