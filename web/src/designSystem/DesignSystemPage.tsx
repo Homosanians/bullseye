@@ -1006,6 +1006,7 @@ function SettingsTablePattern() {
 
 function SettingsPattern() {
   const [labels, setLabels] = useState<readonly string[]>(['person', 'vehicle']);
+  const [wake, setWake] = useState<readonly string[]>(['motion']);
   const [mode, setMode] = useState('always');
   const [audio, setAudio] = useState(true);
   const [days, setDays] = useState('30');
@@ -1065,6 +1066,33 @@ function SettingsPattern() {
               ticked={new Set(labels)}
               onTick={(choice, on) => {
                 setLabels(on ? [...labels, choice] : labels.filter((label) => label !== choice));
+              }}
+            />
+          )}
+        </SettingRow>
+        <SettingRow
+          label="Woken by"
+          labelFor="group"
+          info="A choice that stands alone: Always clears and disables the others; at least one stays ticked (ChecklistSetting exclusive, keepOne)."
+        >
+          {(ids) => (
+            <Checklist
+              labelledBy={ids.labelId}
+              choices={[
+                { value: 'always', label: 'Always' },
+                { value: 'motion', label: 'Motion' },
+                { value: 'camera_events', label: 'Camera events' },
+                { value: 'sound', label: 'Sound' },
+              ].map((choice) => ({
+                ...choice,
+                disabled: wake.includes('always')
+                  ? choice.value !== 'always'
+                  : wake.length === 1 && wake.includes(choice.value),
+              }))}
+              ticked={new Set(wake)}
+              onTick={(choice, on) => {
+                if (choice === 'always') setWake(on ? ['always'] : ['motion']);
+                else setWake(on ? [...wake, choice] : wake.filter((one) => one !== choice));
               }}
             />
           )}

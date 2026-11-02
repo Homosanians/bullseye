@@ -72,7 +72,7 @@ public class SettingsComparisonTests
         [SettingPaths.TimeClockFormat] = s => s with { TimeClockFormat = ClockFormat.H12 },
         [SettingPaths.TimeDateFormat] = s => s with { TimeDateFormat = DateFormat.Ymd },
         [SettingPaths.DetectionEnabled] = s => s with { DetectionEnabled = true },
-        [SettingPaths.MotionSource] = s => s with { MotionSource = MotionSource.Both },
+        [SettingPaths.DetectionWake] = s => s with { DetectionWake = ["always"] },
         [SettingPaths.MotionSensitivity] = s => s with { MotionSensitivity = 80 },
         [SettingPaths.MotionEventSensitivity] = s => s with { MotionEventSensitivity = 20 },
         [SettingPaths.DetectionRateFps] = s => s with { DetectionRateFps = 2 },

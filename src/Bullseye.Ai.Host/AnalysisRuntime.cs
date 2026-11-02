@@ -273,13 +273,7 @@ public sealed class AnalysisRuntime : IDisposable
         problem = null;
         try
         {
-            MotionSource source = camera.MotionSource switch
-            {
-                "" or "server" => MotionSource.Server,
-                "camera" => MotionSource.Camera,
-                "both" => MotionSource.Both,
-                _ => throw new ArgumentException($"motion_source {camera.MotionSource} is not server, camera or both."),
-            };
+            (MotionSource source, bool always) = Wake(camera);
             int sensitivity = camera.MotionSensitivity == 0 ? 50 : camera.MotionSensitivity;
 
             // A control host from before the event threshold sends no value: its motion events keep the wake threshold.
@@ -303,13 +297,46 @@ public sealed class AnalysisRuntime : IDisposable
                 zones.Add(new ZoneSpec(zone.Id, zone.Kind, shape, [.. zone.Labels], zone.MinBoxHeight == 0 ? null : (float)(zone.MinBoxHeight / 100)));
             }
 
-            return new CameraSettings(camera.CameraId, source, sensitivity, eventSensitivity, rate, [.. camera.Labels], minScore, (float)(camera.MinBoxHeight / 100), zones, camera.Ptz);
+            return new CameraSettings(camera.CameraId, source, sensitivity, eventSensitivity, rate, [.. camera.Labels], minScore, (float)(camera.MinBoxHeight / 100), zones, camera.Ptz, always);
         }
         catch (ArgumentException error)
         {
             problem = error.Message;
             return null;
         }
+    }
+
+    /// <summary>
+    /// What wakes the camera's detector. A control host that sends <c>detection.wake</c> sets at least one of the wake fields: always (alone)
+    /// runs the detector all the time, and the box measures its motion then only when <c>measure_motion</c> says so; otherwise the box's
+    /// motion and the triggers (camera events, sound) make server, camera or both. One from before it sets none, and its
+    /// <c>motion_source</c> decides.
+    /// </summary>
+    private static (MotionSource Source, bool Always) Wake(CameraAnalysis camera)
+    {
+        bool triggers = camera.WakeCameraEvents || camera.WakeSound;
+        if (camera.WakeAlways)
+        {
+            if (camera.WakeMotion || triggers)
+            {
+                throw new ArgumentException("wake_always comes alone: it cannot be set with wake_motion, wake_camera_events or wake_sound.");
+            }
+
+            return (camera.MeasureMotion ? MotionSource.Server : MotionSource.Camera, true);
+        }
+
+        if (camera.WakeMotion || triggers)
+        {
+            return (camera.WakeMotion && triggers ? MotionSource.Both : camera.WakeMotion ? MotionSource.Server : MotionSource.Camera, false);
+        }
+
+        return (camera.MotionSource switch
+        {
+            "" or "server" => MotionSource.Server,
+            "camera" => MotionSource.Camera,
+            "both" => MotionSource.Both,
+            _ => throw new ArgumentException($"motion_source {camera.MotionSource} is not server, camera or both."),
+        }, false);
     }
 
     private static HardwareDecode Hardware(string value) => value switch

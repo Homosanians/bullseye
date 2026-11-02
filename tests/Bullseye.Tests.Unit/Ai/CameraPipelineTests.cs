@@ -66,6 +66,20 @@ public class CameraPipelineTests
         Assert.True(Assert.Single(rig.Motions, m => m.Started).Started);
     }
 
+    [Theory]
+    [InlineData(MotionSource.Camera)]
+    [InlineData(MotionSource.Server)]
+    public void Always_calls_the_detector_at_the_camera_cap_with_nothing_moving(MotionSource source)
+    {
+        var rig = new PipelineRig(PipelineRig.Settings(rateFps: 2, source: source, always: true));
+
+        rig.Run(0, 10, _ => [PipelineRig.Walker(0.4)]);
+
+        // A still scene at 10 frames a second: no motion and no trigger, and the detector runs 2 a second all the same.
+        Assert.Empty(rig.Motions);
+        Assert.InRange(rig.DetectorCallsBetween(0, 10), 19, 21);
+    }
+
     [Fact]
     public void Motion_calls_the_detector_at_the_camera_cap()
     {

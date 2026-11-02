@@ -51,6 +51,47 @@ public class AnalysisRuntimeTests
         Assert.Contains("motion_event_sensitivity", problem, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false, true, false, false, false, "Server", false)]
+    [InlineData(false, false, true, false, false, "Camera", false)]
+    [InlineData(false, false, false, true, false, "Camera", false)]
+    [InlineData(false, true, false, true, false, "Both", false)]
+    [InlineData(false, true, true, true, false, "Both", false)]
+    [InlineData(true, false, false, false, false, "Camera", true)]
+    [InlineData(true, false, false, false, true, "Server", true)]
+    public void The_wake_fields_decide_what_wakes_the_detector_over_the_motion_source(bool always, bool motion, bool cameraEvents, bool sound, bool measure, string source, bool runsAlways)
+    {
+        // motion_source says "both" for an older AI host; the wake fields are what this one reads.
+        CameraAnalysis camera = RuntimeRig.Camera("gate", motionSource: "both");
+        (camera.WakeAlways, camera.WakeMotion, camera.WakeCameraEvents, camera.WakeSound, camera.MeasureMotion) = (always, motion, cameraEvents, sound, measure);
+
+        Bullseye.Ai.Domain.Pipeline.CameraSettings settings = AnalysisRuntime.Parse(camera, out string? problem)!;
+
+        Assert.Null(problem);
+        Assert.Equal((source, runsAlways), (settings.MotionSource.ToString(), settings.Always));
+    }
+
+    [Theory]
+    [InlineData("server", "Server")]
+    [InlineData("camera", "Camera")]
+    [InlineData("both", "Both")]
+    public void A_control_host_from_before_the_wake_fields_is_read_by_its_motion_source(string motionSource, string source)
+    {
+        Bullseye.Ai.Domain.Pipeline.CameraSettings settings = AnalysisRuntime.Parse(RuntimeRig.Camera("gate", motionSource: motionSource), out _)!;
+
+        Assert.Equal((source, false), (settings.MotionSource.ToString(), settings.Always));
+    }
+
+    [Fact]
+    public void Always_with_another_wake_is_refused()
+    {
+        CameraAnalysis camera = RuntimeRig.Camera("gate");
+        (camera.WakeAlways, camera.WakeSound) = (true, true);
+
+        Assert.Null(AnalysisRuntime.Parse(camera, out string? problem));
+        Assert.Contains("wake_always", problem, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Turning_a_camera_off_ends_its_tracks_and_removes_it_from_the_feed()
     {

@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 10;
+    public const int SchemaVersion = 11;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -352,6 +352,20 @@ public sealed class ControlDatabase : IDisposable
             UNIQUE (camera_id, name)
         );
         CREATE INDEX zones_by_camera ON zones (camera_id);
+        """,
+
+        // 11: Phase 1d. detection.wake replaces detection.motion_source at every layer that stored it: server is motion, camera is the
+        // camera's events, both is the two. A value no release wrote is dropped, so the layer inherits. A touched layer takes a new revision.
+        """
+        UPDATE settings
+        SET json = CASE json_extract(json, '$."detection.motion_source"')
+                WHEN 'server' THEN json_set(json_remove(json, '$."detection.motion_source"'), '$."detection.wake"', json('["motion"]'))
+                WHEN 'camera' THEN json_set(json_remove(json, '$."detection.motion_source"'), '$."detection.wake"', json('["camera_events"]'))
+                WHEN 'both' THEN json_set(json_remove(json, '$."detection.motion_source"'), '$."detection.wake"', json('["motion","camera_events"]'))
+                ELSE json_remove(json, '$."detection.motion_source"')
+            END,
+            revision = revision + 1
+        WHERE json_valid(json) AND json_type(json, '$."detection.motion_source"') IS NOT NULL;
         """,
     ];
 

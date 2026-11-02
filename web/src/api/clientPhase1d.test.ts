@@ -75,7 +75,7 @@ const STATUS: IntelligenceStatus = {
     {
       camera: 'gate',
       enabled: true,
-      motionSource: 'both',
+      wake: ['motion', 'camera_events'],
       decodeMsPerFrame: null,
       inferenceMs: null,
       decodedFps: null,

@@ -9,9 +9,9 @@ namespace Bullseye.Control.Host.Analysis;
 
 /// <summary>
 /// Tier 0 from the camera's own events (1d Q5): on a camera with our detector on (<c>detection.enabled</c>) whose
-/// <c>detection.motion_source</c> is <c>camera</c> or <c>both</c>, the start of the camera's motion (<c>onvif_profile_t.motion</c>) or of one of
-/// its Profile M objects wakes the detector until <see cref="Window"/> from now, renewed every <see cref="RenewEvery"/> while the event is
-/// open. The kinds are those <see cref="CameraEventGate.IsCoveredByTheDetector"/> names. An AI host that is not dialled is no error: nothing
+/// <c>detection.wake</c> holds <c>camera_events</c>, the start of the camera's motion (<c>onvif_profile_t.motion</c>) or of one of its Profile
+/// M objects wakes the detector until <see cref="Window"/> from now, renewed every <see cref="RenewEvery"/> while the event is open; with
+/// <c>sound</c>, the start of its audio alarm does the same (<see cref="WakeFor"/>). An AI host that is not dialled is no error: nothing
 /// is sent and nothing is retried but the next renewal. The settings are read again at each renewal, so turning either off stops it, and
 /// renewals stop at <c>events.max_duration</c> even if the event's end never arrives.
 /// </summary>
@@ -79,7 +79,7 @@ public sealed class CameraEventWake : IHostedService, IDisposable
     {
         ArgumentNullException.ThrowIfNull(change);
         BoxEvent e = change.Event;
-        if (e.CameraId is not { } camera || !CameraEventGate.IsCoveredByTheDetector(e.Source, e.Kind))
+        if (e.CameraId is not { } camera || WakeFor(e.Source, e.Kind) is null)
         {
             return;
         }
@@ -116,6 +116,16 @@ public sealed class CameraEventWake : IHostedService, IDisposable
     }
 
     /// <summary>
+    /// The <c>detection.wake</c> value under which a camera event wakes the detector: <c>camera_events</c> for the kinds
+    /// <see cref="CameraEventGate.IsCoveredByTheDetector"/> names, <c>sound</c> for the camera's audio alarm, none for any other. Under
+    /// <c>always</c> none wakes it: the detector is running already.
+    /// </summary>
+    internal static string? WakeFor(string source, string kind) =>
+        CameraEventGate.IsCoveredByTheDetector(source, kind) ? DetectorWake.CameraEvents
+        : (source, kind) == (CameraEventSources.ProfileT, CameraEventKinds.AudioAlarm) ? DetectorWake.Sound
+        : null;
+
+    /// <summary>
     /// Whether the event's camera is still there, its detector on, taking the camera's word on motion, and the event open for less than
     /// <c>events.max_duration</c>, the cap at which the box ends an event itself. Never throws: a read that fails is a no, logged.
     /// </summary>
@@ -130,7 +140,7 @@ public sealed class CameraEventWake : IHostedService, IDisposable
             }
 
             EffectiveSettings settings = _settings.Resolve(camera).Settings;
-            return settings.DetectionEnabled && settings.MotionSource is MotionSource.Camera or MotionSource.Both
+            return settings.DetectionEnabled && WakeFor(e.Source, e.Kind) is { } wake && DetectorWake.Has(settings.DetectionWake, wake)
                 && _time.GetUtcNow() - e.StartUtc < settings.MaxEventDuration;
         }
 #pragma warning disable CA1031 // The bus and the timer await nothing of this: a read that fails is a no, logged here.

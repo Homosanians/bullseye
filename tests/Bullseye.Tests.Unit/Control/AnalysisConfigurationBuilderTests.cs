@@ -8,7 +8,7 @@ public sealed class AnalysisConfigurationBuilderTests
     private static readonly SettingsLayer Global = new()
     {
         DetectionEnabled = true,
-        MotionSource = MotionSource.Server,
+        DetectionWake = [DetectorWake.Motion],
         MotionSensitivity = 40,
         MotionEventSensitivity = 60,
         DetectionRateFps = 4,
@@ -37,7 +37,7 @@ public sealed class AnalysisConfigurationBuilderTests
     {
         var overrides = new SettingsLayer
         {
-            MotionSource = MotionSource.Both,
+            DetectionWake = [DetectorWake.Motion, DetectorWake.CameraEvents],
             MotionSensitivity = 80,
             MotionEventSensitivity = 30,
             DetectionRateFps = 9,
@@ -54,6 +54,7 @@ public sealed class AnalysisConfigurationBuilderTests
 
         CameraAnalysisPlan gate = plan.Cameras.Single(camera => camera.CameraId == "gate");
         Assert.True(gate.Detector);
+        Assert.Equal([DetectorWake.Motion, DetectorWake.CameraEvents], gate.Wake);
         Assert.Equal("both", gate.MotionSource);
         Assert.Equal(80, gate.MotionSensitivity);
         Assert.Equal(30, gate.MotionEventSensitivity);
@@ -148,5 +149,39 @@ public sealed class AnalysisConfigurationBuilderTests
         Assert.Equal(before.Labels, after.Labels);
         Assert.True(after.Detector);
         Assert.Equal("server", after.MotionSource);
+    }
+
+    [Theory]
+    [InlineData(new[] { "motion" }, "server")]
+    [InlineData(new[] { "camera_events" }, "camera")]
+    [InlineData(new[] { "sound" }, "camera")]
+    [InlineData(new[] { "camera_events", "sound" }, "camera")]
+    [InlineData(new[] { "motion", "camera_events" }, "both")]
+    [InlineData(new[] { "motion", "sound" }, "both")]
+    [InlineData(new[] { "always" }, "server")]
+    public void An_older_ai_host_is_told_the_nearest_motion_source_of_each_wake_setting(string[] wake, string source)
+    {
+        CameraAnalysisPlan plan = AnalysisConfigurationBuilder.Build("site-1", Resolve(), [new AnalysisCameraInput("gate", Resolve(new SettingsLayer { DetectionWake = wake }), Ptz: false, [])]).Cameras.Single();
+
+        Assert.Equal(wake, plan.Wake);
+        Assert.Equal(source, plan.MotionSource);
+    }
+
+    [Fact]
+    public void The_box_measures_its_motion_when_motion_wakes_the_detector_or_under_always_while_its_motion_events_are_recorded()
+    {
+        bool Measures(string[] wake, bool? recordMotion = null) =>
+            AnalysisConfigurationBuilder.Build("site-1", Resolve(), [new AnalysisCameraInput("gate", Resolve(new SettingsLayer
+            {
+                DetectionWake = wake,
+                EventRecording = recordMotion is { } on ? new Dictionary<string, bool>(StringComparer.Ordinal) { [EventRecordPaths.ServerMotion] = on } : null,
+            }), Ptz: false, [])]).Cameras.Single().MeasureMotion;
+
+        Assert.True(Measures([DetectorWake.Motion]));
+        Assert.True(Measures([DetectorWake.Motion], recordMotion: false));
+        // With the detector on, the box's motion events are off unless switched on: under always nothing then uses the measure.
+        Assert.False(Measures([DetectorWake.Always]));
+        Assert.True(Measures([DetectorWake.Always], recordMotion: true));
+        Assert.False(Measures([DetectorWake.CameraEvents, DetectorWake.Sound]));
     }
 }

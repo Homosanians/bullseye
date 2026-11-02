@@ -5,7 +5,7 @@ using Bullseye.Ai.Domain.Zones;
 
 namespace Bullseye.Ai.Domain.Pipeline;
 
-/// <summary>What wakes tier 1 (D20's <c>detection.motion_source</c>): server motion, the camera's own events (a trigger), or both.</summary>
+/// <summary>What wakes tier 1 besides <see cref="CameraSettings.Always"/>: server motion, the camera's own events or sound (a trigger), or both.</summary>
 public enum MotionSource
 {
     Server,
@@ -25,6 +25,8 @@ public enum MotionSource
 /// <param name="MinBoxHeight">D27's minimum box height, a fraction of the frame height.</param>
 /// <param name="Zones">Alert, exclude and motion-mask zones, drawn on the home view of a PTZ camera.</param>
 /// <param name="Ptz">The camera has PTZ: its zones apply only at home and still (D26).</param>
+/// <param name="Always">The detector runs at <paramref name="RateFps"/> all the time, with no motion gate (<c>detection.wake</c> always).
+/// <paramref name="MotionSource"/> then says only whether the box measures its motion, for its events: server if it does, camera if not.</param>
 public sealed record CameraSettings(
     string CameraId,
     MotionSource MotionSource,
@@ -35,7 +37,8 @@ public sealed record CameraSettings(
     float MinScore,
     float MinBoxHeight,
     IReadOnlyList<ZoneSpec> Zones,
-    bool Ptz);
+    bool Ptz,
+    bool Always = false);
 
 /// <summary>The model that found a frame's detections, recorded on every track it made (the model-and-version rule).</summary>
 public readonly record struct DetectorIdentity(string Model, string Version);

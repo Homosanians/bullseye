@@ -31,15 +31,17 @@ import {
   DetectionRows,
   MODEL_LABEL,
   MODEL_PATH,
-  MOTION_SOURCE_CHOICES,
-  MOTION_SOURCE_INFO,
-  MOTION_SOURCE_WORDS,
   RATE_INFO,
+  WAKE_ALWAYS,
+  WAKE_CHOICES,
+  WAKE_INFO,
+  wakeWords,
 } from './DetectionSettings';
 import {
   caption,
-  choiceText,
+  ChecklistSetting,
   ChoiceSetting,
+  choiceText,
   current,
   NumberSetting,
   OnOffSetting,
@@ -61,7 +63,35 @@ export const SHED_ADVICE_SHARE = 0.1;
 type CameraStatus = IntelligenceStatus['cameras'][number];
 
 /** The settings a camera's row on this page edits; the page's Save bar saves them. */
-type RowPath = 'detection.enabled' | 'detection.rate_fps' | 'detection.motion_source';
+type RowPath = 'detection.enabled' | 'detection.rate_fps' | 'detection.wake';
+
+/** A wake value as a list of strings in the choices' order, whatever order it was stored in. */
+export const wakeOf = (value: unknown): string[] => {
+  const values = Array.isArray(value) ? value.map(String) : [];
+  return WAKE_CHOICES.map((choice) => choice.value).filter((one) => values.includes(one));
+};
+
+/**
+ * The wake settings a table cell offers, one line each: Always, then every set of the three
+ * others. The panel's row has them as checkboxes; a dense cell holds one select (patterns/devices.md).
+ */
+const WAKE_SETS: readonly string[][] = [
+  ['always'],
+  ['motion'],
+  ['camera_events'],
+  ['sound'],
+  ['motion', 'camera_events'],
+  ['motion', 'sound'],
+  ['camera_events', 'sound'],
+  ['motion', 'camera_events', 'sound'],
+];
+
+const WAKE_SET_OPTIONS = WAKE_SETS.map((set) => ({ value: set.join(','), label: wakeWords(set) }));
+
+/** What the "use the camera's own events" suggestion sets: camera events in place of motion or always, sound kept. */
+export function cameraEventsWake(wake: readonly string[]): string[] {
+  return wake.includes('sound') ? ['camera_events', 'sound'] : ['camera_events'];
+}
 
 const DEVICE_WORDS: Readonly<Record<NonNullable<IntelligenceStatus['device']>, string>> = {
   'openvino-gpu': 'Intel GPU (OpenVINO)',
@@ -85,10 +115,17 @@ export function shedShare(camera: CameraStatus): number | null {
   return camera.shedFramesHour / (camera.rateInForce * 3600);
 }
 
-/** Whether the page suggests the camera's own motion events: it sheds over a tenth, and the box's own motion still wakes it. */
-export function suggestsCameraMotion(camera: CameraStatus, source: string): boolean {
+/**
+ * Whether the page suggests the camera's own motion events: it sheds over a tenth, and the box
+ * decodes it all the time (its own motion or Always wakes the detector).
+ */
+export function suggestsCameraMotion(camera: CameraStatus, wake: readonly string[]): boolean {
   const share = shedShare(camera);
-  return share !== null && share > SHED_ADVICE_SHARE && source !== 'camera';
+  return (
+    share !== null &&
+    share > SHED_ADVICE_SHARE &&
+    (wake.includes('motion') || wake.includes('always'))
+  );
 }
 
 // ---------- Each camera's own layer, saved with the page's Save bar ----------
@@ -338,27 +375,27 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
   {
     key: 'source',
     header: 'Woken by',
-    info: MOTION_SOURCE_INFO,
+    info: WAKE_INFO,
     width: 116,
     render: (row) => (
       <CameraSettingCell
         camera={row.status.camera}
         name={row.name}
-        path="detection.motion_source"
-        label={DETECTION_LABELS['detection.motion_source']}
-        format={(value) => MOTION_SOURCE_WORDS[choiceText(value)] ?? choiceText(value)}
+        path="detection.wake"
+        label={DETECTION_LABELS['detection.wake']}
+        format={wakeWords}
       >
         {(scope, named, describedBy) => (
           <Select
             label={named}
             hideLabel
-            options={MOTION_SOURCE_CHOICES}
-            value={choiceText(current(scope, 'detection.motion_source'))}
-            invalid={scope.errors['detection.motion_source'] !== undefined}
+            options={WAKE_SET_OPTIONS}
+            value={wakeOf(current(scope, 'detection.wake')).join(',')}
+            invalid={scope.errors['detection.wake'] !== undefined}
             describedBy={describedBy}
             onChange={(event) => {
-              scope.setDraft('detection.motion_source', {
-                wire: event.target.value,
+              scope.setDraft('detection.wake', {
+                wire: event.target.value.split(','),
                 complete: true,
               });
             }}
@@ -431,13 +468,15 @@ function CameraCard({ row }: { row: CellRow }) {
             min={1}
             max={10}
           />
-          <ChoiceSetting
+          <ChecklistSetting
             scope={scope}
             layer="camera"
-            path="detection.motion_source"
-            label={DETECTION_LABELS['detection.motion_source']}
-            info={MOTION_SOURCE_INFO}
-            choices={MOTION_SOURCE_CHOICES}
+            path="detection.wake"
+            label={DETECTION_LABELS['detection.wake']}
+            info={WAKE_INFO}
+            choices={WAKE_CHOICES}
+            exclusive={WAKE_ALWAYS}
+            keepOne
           />
         </CompactRows>
       ) : (
@@ -468,9 +507,7 @@ function CameraCard({ row }: { row: CellRow }) {
 
 function CameraAdvice({ row }: { row: CellRow }) {
   const scope = useCameraScope(row.status.camera);
-  const source = scope?.settings
-    ? choiceText(current(scope, 'detection.motion_source'))
-    : row.status.motionSource;
+  const wake = scope?.settings ? wakeOf(current(scope, 'detection.wake')) : row.status.wake;
   const lines: ReactNode[] = [];
   if (row.status.note) lines.push(<span key="note">{row.status.note}</span>);
   if (row.status.lowerSubFpsAdvised) {
@@ -480,7 +517,7 @@ function CameraAdvice({ row }: { row: CellRow }) {
       </a>,
     );
   }
-  if (suggestsCameraMotion(row.status, source)) {
+  if (suggestsCameraMotion(row.status, wake)) {
     lines.push(
       <Button
         key="motion"
@@ -488,7 +525,7 @@ function CameraAdvice({ row }: { row: CellRow }) {
         aria-label={`Use the camera's own motion events on ${row.name}`}
         disabled={!scope?.settings || scope.pending}
         onClick={() => {
-          scope?.setDraft('detection.motion_source', { wire: 'camera', complete: true });
+          scope?.setDraft('detection.wake', { wire: cameraEventsWake(wake), complete: true });
         }}
       >
         Use the camera's own motion events
@@ -511,9 +548,7 @@ function CameraAdvice({ row }: { row: CellRow }) {
 /** Whether a camera has anything to say in the advice: a note, or a suggestion. */
 function hasAdvice(camera: CameraStatus): boolean {
   return (
-    camera.note !== null ||
-    camera.lowerSubFpsAdvised ||
-    suggestsCameraMotion(camera, camera.motionSource)
+    camera.note !== null || camera.lowerSubFpsAdvised || suggestsCameraMotion(camera, camera.wake)
   );
 }
 

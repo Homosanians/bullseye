@@ -1644,7 +1644,7 @@ export function isReviewItemDetail(value: unknown): value is ReviewItemDetail {
 }
 
 const INTELLIGENCE_DEVICES = ['openvino-gpu', 'openvino-cpu', 'cpu', 'fake'] as const;
-const MOTION_SOURCES = ['server', 'camera', 'both'] as const;
+const WAKE_VALUES = ['always', 'motion', 'camera_events', 'sound'] as const;
 
 export function isIntelligenceStatus(value: unknown): value is IntelligenceStatus {
   return (
@@ -1678,7 +1678,8 @@ export function isIntelligenceStatus(value: unknown): value is IntelligenceStatu
         isRecord(entry) &&
         isString(entry.camera) &&
         isBoolean(entry.enabled) &&
-        isOneOf(MOTION_SOURCES, entry.motionSource) &&
+        Array.isArray(entry.wake) &&
+        entry.wake.every((value: unknown) => isOneOf(WAKE_VALUES, value)) &&
         isNullable(isNumber)(entry.decodeMsPerFrame) &&
         isNullable(isNumber)(entry.inferenceMs) &&
         isNullable(isNumber)(entry.decodedFps) &&

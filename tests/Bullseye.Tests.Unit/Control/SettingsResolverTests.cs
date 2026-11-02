@@ -33,7 +33,7 @@ public class SettingsResolverTests
     private static readonly RetentionCameraSharing[] Sharings = [RetentionCameraSharing.EqualSpace, RetentionCameraSharing.EqualTime, RetentionCameraSharing.EqualSpace];
     private static readonly RetentionQualitySplit[] Splits = [RetentionQualitySplit.Space, RetentionQualitySplit.Time, RetentionQualitySplit.Space];
     private static readonly RetentionStrategy[] Strategies = [RetentionStrategy.Days, RetentionStrategy.Space, RetentionStrategy.Days];
-    private static readonly MotionSource[] Sources = [MotionSource.Camera, MotionSource.Both, MotionSource.Camera];
+    private static readonly IReadOnlyList<string>[] WakeLists = [["camera_events"], ["motion", "sound"], ["always"]];
     private static readonly IReadOnlyList<string>[] LabelLists = [["person"], [], ["vehicle", "animal"]];
 
     private static readonly Dictionary<string, Probe> Probes = new Probe[]
@@ -101,7 +101,7 @@ public class SettingsResolverTests
         new(SettingCatalog.TimeClockFormat, (l, n) => l with { TimeClockFormat = n == 2 ? ClockFormat.H24 : ClockFormat.H12 }, s => s.TimeClockFormat, n => n == 2 ? ClockFormat.H24 : ClockFormat.H12),
         new(SettingCatalog.TimeDateFormat, (l, n) => l with { TimeDateFormat = n == 2 ? DateFormat.Dmy : DateFormat.Mdy }, s => s.TimeDateFormat, n => n == 2 ? DateFormat.Dmy : DateFormat.Mdy),
         new(SettingCatalog.DetectionEnabled, (l, n) => l with { DetectionEnabled = n != 2 }, s => s.DetectionEnabled, n => n != 2),
-        new(SettingCatalog.MotionSource, (l, n) => l with { MotionSource = Sources[n - 1] }, s => s.MotionSource, n => Sources[n - 1]),
+        new(SettingCatalog.DetectionWake, (l, n) => l with { DetectionWake = WakeLists[n - 1] }, s => s.DetectionWake, n => WakeLists[n - 1]),
         new(SettingCatalog.MotionSensitivity, (l, n) => l with { MotionSensitivity = 60 + n }, s => s.MotionSensitivity, n => 60 + n),
         new(SettingCatalog.MotionEventSensitivity, (l, n) => l with { MotionEventSensitivity = 30 + n }, s => s.MotionEventSensitivity, n => 30 + n),
         new(SettingCatalog.DetectionRateFps, (l, n) => l with { DetectionRateFps = n + 5 }, s => s.DetectionRateFps, n => n + 5),
@@ -256,7 +256,7 @@ public class SettingsResolverTests
         // 1d D20: detection off, the box's own motion, 50, 5 fps, every label, 0.5, 3 %, no whole-frame alerts away from home;
         // the decoder picks itself and the model is the registry's default (Task 9).
         Assert.False(d.DetectionEnabled);
-        Assert.Equal(MotionSource.Server, d.MotionSource);
+        Assert.Equal(["motion"], d.DetectionWake);
         Assert.Equal((50, 50, 5), (d.MotionSensitivity, d.MotionEventSensitivity, d.DetectionRateFps));
         Assert.Equal(["person", "vehicle", "animal"], d.DetectionLabels);
         Assert.Equal((0.5, 3.0), (d.DetectionMinScore, d.DetectionMinBoxHeight));
