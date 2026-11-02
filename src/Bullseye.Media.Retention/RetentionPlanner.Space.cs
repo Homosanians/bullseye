@@ -335,7 +335,9 @@ public static partial class RetentionPlanner
 
         CameraRetention settings = SettingsOf(input.Policy, camera);
         // No minimum, or a sub stream: nothing is young, not even footage stamped after now by a clock that runs ahead.
-        long minimum = role == StreamRole.Main && settings.AlertHqDays > 0 && input.Alert is not null
+        // A removed camera has no settings left, so none of its alerts are kept longer: its footage goes first for space.
+        bool removed = input.Policy.ConfiguredCameras is { } configured && !configured.Contains(camera);
+        long minimum = role == StreamRole.Main && settings.AlertHqDays > 0 && input.Alert is not null && !removed
             ? (long)Math.Round(settings.AlertHqDays * TimeSpan.TicksPerDay)
             : 0;
         if (minimum > 0)

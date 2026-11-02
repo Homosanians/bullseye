@@ -28,7 +28,7 @@ public class PtzClipTests(ITestOutputHelper output)
         using IDetector detector = DetectorRig.Load(model, [InferenceRuntimes.Cpu]);
         var sink = new Sink();
         long numbers = 0;
-        var settings = new CameraSettings("ptz", MotionSource.Camera, 50, 5, [], 0.5f, 0.03f, [], Ptz: true);
+        var settings = new CameraSettings("ptz", MotionSource.Camera, 50, 50, 5, [], 0.5f, 0.03f, [], Ptz: true);
         var pipeline = new CameraPipeline(settings, () => ++numbers, sink);
         pipeline.Trigger(DateTimeOffset.UnixEpoch.AddHours(1));
         int duringMoves = 0, afterMoves = 0, framesInMoves = 0;

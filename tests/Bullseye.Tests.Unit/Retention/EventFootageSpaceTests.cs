@@ -108,6 +108,22 @@ public class EventFootageSpaceTests
     }
 
     [Fact]
+    public void A_removed_cameras_alert_footage_is_not_kept_longer_and_goes_first_for_space()
+    {
+        // The yard was removed: a day of young main alerts, with no settings left to keep them. The gate records regular footage.
+        RecordedSegment[] yard = [.. Footage.Recording("yard", StreamRole.Main, 1, Ten, 1000)];
+        RecordedSegment[] gate = [.. Footage.Recording("gate", StreamRole.Main, 2, Ten, 1000)];
+        RetentionSnapshot snapshot = Footage.Snapshot([.. yard, .. gate], AlertsOn(yard));
+        long limit = Total(snapshot) - 50_000;
+
+        RetentionPlan plan = Footage.Plan(snapshot, Space(limit, alertDays: 7, share: 90) with { ConfiguredCameras = new HashSet<string> { "gate" } });
+
+        Assert.True(plan.Summary.BytesAfter <= limit);
+        Assert.Equal(yard.OrderBy(s => s.Id.StartUtc).Take(50).Select(s => s.Id), plan.Deletions.Select(d => d.Segment));
+        Assert.DoesNotContain(plan.Alerts, alert => alert.Kind == RetentionAlertKind.AlertMinimumNotMet);
+    }
+
+    [Fact]
     public void Locked_footage_is_never_taken_even_when_the_minimum_cannot_be_met()
     {
         RecordedSegment[] main = [.. Footage.Recording("gate", StreamRole.Main, 1, Ten, 1000)];

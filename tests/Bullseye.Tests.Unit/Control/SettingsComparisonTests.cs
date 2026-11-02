@@ -76,6 +76,7 @@ public class SettingsComparisonTests
         [SettingPaths.DetectionEnabled] = s => s with { DetectionEnabled = true },
         [SettingPaths.MotionSource] = s => s with { MotionSource = MotionSource.Both },
         [SettingPaths.MotionSensitivity] = s => s with { MotionSensitivity = 80 },
+        [SettingPaths.MotionEventSensitivity] = s => s with { MotionEventSensitivity = 20 },
         [SettingPaths.DetectionRateFps] = s => s with { DetectionRateFps = 2 },
         [SettingPaths.DetectionLabels] = s => s with { DetectionLabels = ["person"] },
         [SettingPaths.DetectionMinScore] = s => s with { DetectionMinScore = 0.7 },

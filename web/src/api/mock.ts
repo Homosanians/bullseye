@@ -852,7 +852,8 @@ export function createMockControlPlane(
     bytesPerDay: null,
     estimatedDays: null,
     oldest: new Date(now - 12 * 24 * HOUR_MS).toISOString(),
-    settled: true,
+    // A deleted camera's footage has no budget and goes first for space, as the recorder plans it.
+    settled: false,
   }));
 
   /**

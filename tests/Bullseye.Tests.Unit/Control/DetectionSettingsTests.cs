@@ -2,7 +2,7 @@ using Bullseye.Control.Domain.Settings;
 
 namespace Bullseye.Tests.Unit.Control;
 
-/// <summary>The ten settings of the Detection group (1d D20): where each may be set, and the ranges the validator holds them to.</summary>
+/// <summary>The eleven settings of the Detection group (1d D20): where each may be set, and the ranges the validator holds them to.</summary>
 public class DetectionSettingsTests
 {
     private static readonly string[] GlobalOnly = [SettingPaths.HardwareDecode, SettingPaths.DetectionModel];
@@ -12,6 +12,7 @@ public class DetectionSettingsTests
         SettingPaths.DetectionEnabled,
         SettingPaths.MotionSource,
         SettingPaths.MotionSensitivity,
+        SettingPaths.MotionEventSensitivity,
         SettingPaths.DetectionRateFps,
         SettingPaths.DetectionLabels,
         SettingPaths.DetectionMinScore,
@@ -45,6 +46,7 @@ public class DetectionSettingsTests
             DetectionEnabled = true,
             MotionSource = MotionSource.Camera,
             MotionSensitivity = 20,
+            MotionEventSensitivity = 70,
             DetectionRateFps = 2,
             DetectionLabels = ["person"],
             DetectionMinScore = 0.6,
@@ -83,6 +85,30 @@ public class DetectionSettingsTests
 
         Assert.Equal(SettingPaths.MotionSensitivity, problem.Path);
         Assert.Equal("Must be a whole number from 1 to 100.", problem.Message);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(101)]
+    public void A_motion_event_sensitivity_outside_one_to_a_hundred_is_refused_at_either_level(int sensitivity)
+    {
+        SettingProblem problem = Assert.Single(Global(new SettingsLayer { MotionEventSensitivity = sensitivity }));
+
+        Assert.Equal(SettingPaths.MotionEventSensitivity, problem.Path);
+        Assert.Equal("Must be a whole number from 1 to 100.", problem.Message);
+        Assert.Single(SettingsValidator.Validate(new SettingsLayer { MotionEventSensitivity = sensitivity }, SettingLayer.Camera));
+        Assert.Empty(Global(new SettingsLayer { MotionEventSensitivity = 1 }));
+        Assert.Empty(Global(new SettingsLayer { MotionEventSensitivity = 100 }));
+    }
+
+    [Fact]
+    public void The_motion_event_sensitivity_starts_at_the_wake_value_and_a_camera_can_set_its_own()
+    {
+        ResolvedSettings resolved = SettingsResolver.Resolve(BuiltInDefaults.Settings, new SettingsLayer { MotionSensitivity = 70 }, new SettingsLayer { MotionEventSensitivity = 30 });
+
+        Assert.Equal(BuiltInDefaults.Settings.MotionSensitivity, BuiltInDefaults.Settings.MotionEventSensitivity);
+        Assert.Equal((70, 30), (resolved.Settings.MotionSensitivity, resolved.Settings.MotionEventSensitivity));
+        Assert.Equal(new SettingSource(SettingLayer.Camera, SettingPaths.MotionEventSensitivity), resolved.Sources[SettingPaths.MotionEventSensitivity]);
     }
 
     [Theory]

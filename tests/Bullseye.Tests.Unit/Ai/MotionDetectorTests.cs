@@ -406,6 +406,70 @@ public sealed class MotionDetectorTests
         Assert.True(StartsAt(100));
     }
 
+    /// <summary>The faint blob of the test above, through one detector with a wake and an event cutoff.</summary>
+    private static (bool Woke, bool Event, long Samples) FaintBlob(int wake, int eventSensitivity)
+    {
+        var planes = new SyntheticPlanes { Noise = 2 };
+        var detector = new MotionDetector(wake, eventSensitivity, MotionMask.From([], SyntheticPlanes.Width, SyntheticPlanes.Height));
+        bool woke = false, started = false;
+        for (int n = 0; n < 250; n++)
+        {
+            GreyPlane plane = n < 25 ? planes.Next() : planes.Next(softBlock: (20 + ((n - 25) / 2), 45, 8, 40));
+            if (detector.Offer(Frame(n), plane) is { } change)
+            {
+                // The returned change is the event's: it agrees with EventActive.
+                Assert.Equal(change.Started, detector.EventActive);
+                started |= change.Started;
+            }
+
+            woke |= detector.Active;
+        }
+
+        return (woke, started, detector.SamplesExamined);
+    }
+
+    [Fact]
+    public void A_faint_blob_over_the_wake_cutoff_but_under_the_event_cutoff_wakes_and_makes_no_event()
+    {
+        (bool woke, bool started, long samples) = FaintBlob(wake: 100, eventSensitivity: 50);
+
+        Assert.True(woke);
+        Assert.False(started);
+
+        // One measure: the two cutoffs share the samples, so the frames are examined once.
+        Assert.Equal(50, samples);
+    }
+
+    [Fact]
+    public void A_faint_blob_over_the_event_cutoff_but_under_the_wake_cutoff_makes_an_event_and_does_not_wake()
+    {
+        (bool woke, bool started, _) = FaintBlob(wake: 50, eventSensitivity: 100);
+
+        Assert.False(woke);
+        Assert.True(started);
+    }
+
+    [Fact]
+    public void Configure_moves_the_event_cutoff_and_keeps_the_background()
+    {
+        var planes = new SyntheticPlanes { Noise = 2 };
+        var detector = new MotionDetector(100, 50, MotionMask.From([], SyntheticPlanes.Width, SyntheticPlanes.Height));
+        for (int n = 0; n < 25; n++)
+        {
+            Assert.Null(detector.Offer(Frame(n), planes.Next()));
+        }
+
+        detector.Configure(100, 100, MotionMask.From([], SyntheticPlanes.Width, SyntheticPlanes.Height));
+        bool started = false;
+        for (int n = 25; n < 250; n++)
+        {
+            started |= detector.Offer(Frame(n), planes.Next(softBlock: (20 + ((n - 25) / 2), 45, 8, 40))) is { Started: true };
+        }
+
+        Assert.True(started);
+        Assert.True(detector.Active);
+    }
+
     [Fact]
     public void Frames_between_samples_are_not_examined()
     {

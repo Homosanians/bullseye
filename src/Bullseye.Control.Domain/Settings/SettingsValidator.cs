@@ -88,7 +88,7 @@ public static class SettingLimits
 
     public const double MaxPtzViewShare = 1;
 
-    /// <summary><c>detection.motion_sensitivity</c>: 1 to 100 (1d D20).</summary>
+    /// <summary><c>detection.motion_sensitivity</c> and <c>detection.motion_event_sensitivity</c>: 1 to 100 (1d D20).</summary>
     public const int MinMotionSensitivity = 1;
 
     public const int MaxMotionSensitivity = 100;
@@ -305,6 +305,8 @@ public static class SettingsValidator
         check.Defined(SettingPaths.MotionSource, layer.MotionSource);
         check.Level(SettingCatalog.MotionSensitivity, layer.MotionSensitivity is not null);
         check.Whole(SettingPaths.MotionSensitivity, layer.MotionSensitivity, SettingLimits.MinMotionSensitivity, SettingLimits.MaxMotionSensitivity, string.Empty);
+        check.Level(SettingCatalog.MotionEventSensitivity, layer.MotionEventSensitivity is not null);
+        check.Whole(SettingPaths.MotionEventSensitivity, layer.MotionEventSensitivity, SettingLimits.MinMotionSensitivity, SettingLimits.MaxMotionSensitivity, string.Empty);
         check.Level(SettingCatalog.DetectionRateFps, layer.DetectionRateFps is not null);
         check.Whole(SettingPaths.DetectionRateFps, layer.DetectionRateFps, SettingLimits.MinDetectionRateFps, SettingLimits.MaxDetectionRateFps, " frames a second");
         check.Level(SettingCatalog.DetectionLabels, layer.DetectionLabels is not null);

@@ -117,6 +117,7 @@ public static class SettingsResolver
             DetectionEnabled = pass.Value(SettingCatalog.DetectionEnabled, layer => layer.DetectionEnabled, defaults.DetectionEnabled),
             MotionSource = pass.Value(SettingCatalog.MotionSource, layer => layer.MotionSource, defaults.MotionSource),
             MotionSensitivity = pass.Value(SettingCatalog.MotionSensitivity, layer => layer.MotionSensitivity, defaults.MotionSensitivity),
+            MotionEventSensitivity = pass.Value(SettingCatalog.MotionEventSensitivity, layer => layer.MotionEventSensitivity, defaults.MotionEventSensitivity),
             DetectionRateFps = pass.Value(SettingCatalog.DetectionRateFps, layer => layer.DetectionRateFps, defaults.DetectionRateFps),
             DetectionLabels = pass.Reference(SettingCatalog.DetectionLabels, layer => layer.DetectionLabels, defaults.DetectionLabels) ?? defaults.DetectionLabels,
             DetectionMinScore = pass.Value(SettingCatalog.DetectionMinScore, layer => layer.DetectionMinScore, defaults.DetectionMinScore),

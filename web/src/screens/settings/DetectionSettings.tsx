@@ -14,6 +14,7 @@ export const DETECTION_PATHS = [
   'detection.labels',
   'detection.motion_source',
   'detection.motion_sensitivity',
+  'detection.motion_event_sensitivity',
   'detection.rate_fps',
   'detection.min_score',
   'detection.min_box_height',
@@ -71,6 +72,7 @@ export const DETECTION_LABELS: Readonly<Record<(typeof DETECTION_PATHS)[number],
   'detection.labels': 'Look for',
   'detection.motion_source': 'Woken by',
   'detection.motion_sensitivity': 'Motion sensitivity',
+  'detection.motion_event_sensitivity': 'Motion event sensitivity',
   'detection.rate_fps': 'Frames a second, at most',
   'detection.min_score': 'Least score',
   'detection.min_box_height': 'Smallest object',
@@ -121,6 +123,15 @@ export function DetectionRows({
         layer={layer}
         path="detection.motion_sensitivity"
         label={label['detection.motion_sensitivity']}
+        unit=""
+        min={1}
+        max={100}
+      />
+      <NumberSetting
+        scope={scope}
+        layer={layer}
+        path="detection.motion_event_sensitivity"
+        label={label['detection.motion_event_sensitivity']}
         unit=""
         min={1}
         max={100}

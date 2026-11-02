@@ -82,6 +82,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'detection.enabled': false,
   'detection.motion_source': 'server',
   'detection.motion_sensitivity': 50,
+  'detection.motion_event_sensitivity': 50,
   'detection.rate_fps': 5,
   'detection.labels': ['person', 'vehicle', 'animal'],
   'detection.min_score': 0.5,

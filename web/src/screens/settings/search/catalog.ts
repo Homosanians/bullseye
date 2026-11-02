@@ -875,7 +875,13 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'detection.motion_sensitivity',
     card: 'intelligence.detection',
     label: DETECTION_LABELS['detection.motion_sensitivity'],
-    keywords: ['motion', 'sensitive', 'threshold', 'small changes'],
+    keywords: ['motion', 'sensitive', 'threshold', 'small changes', 'wake'],
+  },
+  {
+    key: 'detection.motion_event_sensitivity',
+    card: 'intelligence.detection',
+    label: DETECTION_LABELS['detection.motion_event_sensitivity'],
+    keywords: ['motion', 'motion event', 'sensitive', 'threshold', 'false motion', 'event'],
   },
   {
     key: 'detection.rate_fps',

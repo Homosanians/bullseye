@@ -13,7 +13,8 @@ namespace Bullseye.Ai.Domain.Pipeline;
 /// One camera's tiers 0 and 1, pure: no thread, no clock but the frames' own times, no I/O. Its stages
 /// (<see cref="IFrameProcessor"/>, D14) run in a fixed order, each once per frame of its kind:
 /// <list type="number">
-/// <item><b>Motion</b> on the grey plane (D12), when the camera's motion source includes the server.</item>
+/// <item><b>Motion</b> on the grey plane (D12), when the camera's motion source includes the server: one measure with two
+/// cutoffs, the wake sensitivity for the gate and the event sensitivity for the motion changes sent to the sink.</item>
 /// <item><b>The gate:</b> a frame is due for the detector at the camera's cap while tier 0 is active (server motion, a trigger
 /// not yet expired, or a PTZ camera that is moving, D26), and at 1 fps while a reported track is alive (D11's floor).</item>
 /// <item><b>Tracking</b>, when the detections come back: the labels and D27's minimum size, then D23's stationary memory for a
@@ -102,7 +103,7 @@ public sealed class CameraPipeline
 
     public PtzState Ptz => _ptz;
 
-    /// <summary>Server motion is active now.</summary>
+    /// <summary>Server motion over the wake sensitivity is active now: it wakes the detector.</summary>
     public bool MotionActive => _motion?.Active ?? false;
 
     /// <summary>Confirmed tracks alive now, reported or not.</summary>
@@ -210,7 +211,7 @@ public sealed class CameraPipeline
         _size = new SizeFilter(settings.MinBoxHeight, settings.Zones);
         _zones = new ZoneTracker(settings.Zones);
         _tracker = new ByteTracker(ByteTracker.Options.FromMinScore(settings.MinScore), _nextTrackNumber);
-        _motion?.Configure(settings.MotionSensitivity, MotionMask.From(_masks, 160, 90));
+        _motion?.Configure(settings.MotionSensitivity, settings.MotionEventSensitivity, MotionMask.From(_masks, 160, 90));
         _lastDueAt = null;
     }
 
@@ -252,7 +253,7 @@ public sealed class CameraPipeline
             return;
         }
 
-        _motion ??= new MotionDetector(_settings.MotionSensitivity, MotionMask.From(_masks, grey.Width, grey.Height));
+        _motion ??= new MotionDetector(_settings.MotionSensitivity, _settings.MotionEventSensitivity, MotionMask.From(_masks, grey.Width, grey.Height));
         if (_motion.Offer(frame.At, grey) is { } change)
         {
             _sink.Motion(CameraId, change);

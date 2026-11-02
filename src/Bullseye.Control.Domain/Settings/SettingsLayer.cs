@@ -228,6 +228,9 @@ public sealed record SettingsLayer
     /// <summary><c>detection.motion_sensitivity</c>: 1 to 100.</summary>
     public int? MotionSensitivity { get; init; }
 
+    /// <summary><c>detection.motion_event_sensitivity</c>: 1 to 100; what is kept as a motion event, while <see cref="MotionSensitivity"/> wakes the detector.</summary>
+    public int? MotionEventSensitivity { get; init; }
+
     /// <summary><c>detection.rate_fps</c>: the detector's frame-rate cap, 1 to 10.</summary>
     public int? DetectionRateFps { get; init; }
 
@@ -417,6 +420,8 @@ public sealed record EffectiveSettings
 
     public required int MotionSensitivity { get; init; }
 
+    public required int MotionEventSensitivity { get; init; }
+
     public required int DetectionRateFps { get; init; }
 
     /// <summary>The labels the detector reports, each once; empty reports none.</summary>
@@ -549,6 +554,7 @@ public sealed record EffectiveSettings
         DetectionEnabled = DetectionEnabled,
         MotionSource = MotionSource,
         MotionSensitivity = MotionSensitivity,
+        MotionEventSensitivity = MotionEventSensitivity,
         DetectionRateFps = DetectionRateFps,
 
         // An empty list is a value here (no label reported), unlike the alert rules a mode switches off.
@@ -667,6 +673,7 @@ public static class BuiltInDefaults
         DetectionEnabled = false,
         MotionSource = Bullseye.Control.Domain.Settings.MotionSource.Server,
         MotionSensitivity = 50,
+        MotionEventSensitivity = 50,
         DetectionRateFps = 5,
         DetectionLabels = Analysis.DetectorLabels.All,
         DetectionMinScore = 0.5,

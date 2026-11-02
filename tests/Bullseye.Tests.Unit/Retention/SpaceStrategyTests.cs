@@ -17,12 +17,47 @@ public class SpaceStrategyTests
         int share = 30,
         double? maxDays = null,
         IReadOnlySet<string>? recording = null,
+        IReadOnlySet<string>? configured = null,
         params (string Camera, CameraRetention Settings)[] cameras) =>
         Footage.Policy(Footage.Camera with { HighQualityShare = share, MaxDays = maxDays, QualitySplit = QualitySplit.Space }, limit, cameras) with
         {
             Strategy = RetentionStrategy.Space,
             RecordingCameras = recording,
+            ConfiguredCameras = configured,
         };
+
+    [Fact]
+    public void A_removed_camera_gives_up_its_footage_first_and_only_as_much_as_the_limit_needs()
+    {
+        // The yard was removed; its footage is older than the gate's, and the disk is a little short.
+        RecordedSegment[] yard = [.. Camera("yard", 5, 500, 50)];
+        RecordedSegment[] gate = [.. Camera("gate", 3, 1000, 100)];
+        RetentionSnapshot snapshot = Footage.Snapshot([.. yard, .. gate]);
+        long limit = Total(snapshot) - 100_000;
+
+        RetentionPlan plan = Footage.Plan(snapshot, Space(limit, recording: new HashSet<string> { "gate" }, configured: new HashSet<string> { "gate" }));
+
+        Assert.NotEmpty(plan.Deletions);
+        Assert.All(plan.Deletions, deletion => Assert.Equal("yard", deletion.Segment.CameraId));
+        Assert.True(plan.Summary.BytesAfter <= limit);
+        Assert.True(plan.Deletions.Sum(deletion => deletion.Bytes) < Total(Footage.Snapshot(yard)));
+        Assert.False(Budget(plan, "yard", StreamRole.Main).Settled);
+        Assert.Equal(0, Budget(plan, "yard", StreamRole.Main).BudgetBytes);
+    }
+
+    [Fact]
+    public void A_camera_that_is_switched_off_but_still_there_keeps_its_footage_while_the_others_fit()
+    {
+        RecordedSegment[] yard = [.. Camera("yard", 5, 500, 50)];
+        RecordedSegment[] gate = [.. Camera("gate", 10, 1000, 100)];
+        RetentionSnapshot snapshot = Footage.Snapshot([.. yard, .. gate]);
+        long limit = Total(snapshot) - 200_000;
+
+        RetentionPlan plan = Footage.Plan(snapshot, Space(limit, recording: new HashSet<string> { "gate" }, configured: new HashSet<string> { "gate", "yard" }));
+
+        Assert.DoesNotContain(plan.Deletions, deletion => deletion.Segment.CameraId == "yard");
+        Assert.True(Budget(plan, "yard", StreamRole.Main).Settled);
+    }
 
     private static StreamBudget Budget(RetentionPlan plan, string camera, StreamRole stream) =>
         plan.Summary.Streams.Single(budget => budget.CameraId == camera && budget.Stream == stream);
@@ -521,7 +556,7 @@ public class SpaceStrategyTests
     {
         RetentionSnapshot snapshot = Footage.Snapshot([.. Camera("gate", 10, 1000, 100), .. Camera("yard", 10, 1000, 100)]);
 
-        RetentionPlan plan = Footage.Plan(snapshot, Space(1_000_000, 30, null, null, ("yard", Footage.Camera with { HighQualityShare = 80, QualitySplit = QualitySplit.Space })) with { CameraSharing = CameraSharing.EqualSpace });
+        RetentionPlan plan = Footage.Plan(snapshot, Space(1_000_000, 30, null, null, null, ("yard", Footage.Camera with { HighQualityShare = 80, QualitySplit = QualitySplit.Space })) with { CameraSharing = CameraSharing.EqualSpace });
 
         Assert.Equal(Budget(plan, "gate", StreamRole.Main).BudgetBytes * 80.0 / 30, Budget(plan, "yard", StreamRole.Main).BudgetBytes, 4.0);
     }

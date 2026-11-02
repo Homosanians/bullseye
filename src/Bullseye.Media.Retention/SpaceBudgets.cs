@@ -54,6 +54,9 @@ public sealed record StreamBudget(string CameraId, StreamRole Stream)
 
     public bool Settled { get; init; }
 
+    /// <summary>The stream's camera was removed: its footage has no budget and goes first when space is needed.</summary>
+    public bool Removed { get; init; }
+
     public double? BytesPerDay { get; init; }
 
     /// <summary>The budget divided by the measured daily rate: how many days of footage the budget holds.</summary>
@@ -85,6 +88,8 @@ public sealed record SpaceBudgetResult(IReadOnlyList<StreamBudget> Streams)
 /// <summary>
 /// The space strategy's sharing of the limit, a pure function of the figures.
 /// <para>
+/// A camera that was <b>removed</b> (not in <see cref="RetentionPolicy.ConfiguredCameras"/>) has no budget: its footage goes first
+/// when space is needed, oldest first, and only as much as the limit needs.
 /// A stream is <b>settled</b> when its camera is not recording or it wrote nothing in the last 24 hours: its
 /// budget is what it holds, so it is never over budget and only shrinks by the cap on age or by the last-resort
 /// order. What the settled streams hold is taken off the limit. The rest, the pool, is shared between the cameras
@@ -122,7 +127,8 @@ public static class SpaceBudgets
         foreach (IGrouping<string, StreamFigure> group in ordered.GroupBy(figure => figure.CameraId, StringComparer.Ordinal))
         {
             bool recording = policy.RecordingCameras is null || policy.RecordingCameras.Contains(group.Key);
-            cameras.Add(new Camera(group.Key, [.. group], recording));
+            bool removed = policy.ConfiguredCameras is not null && !policy.ConfiguredCameras.Contains(group.Key);
+            cameras.Add(new Camera(group.Key, [.. group], recording && !removed, removed));
         }
 
         // What the settled streams hold is theirs; the pool is the rest.
@@ -244,7 +250,7 @@ public static class SpaceBudgets
         return result;
     }
 
-    private sealed class Camera(string id, StreamFigure[] streams, bool recording)
+    private sealed class Camera(string id, StreamFigure[] streams, bool recording, bool removed)
     {
         private StreamFigure? _main;
         private StreamFigure? _sub;
@@ -289,7 +295,7 @@ public static class SpaceBudgets
                         _sub = stream;
                     }
                 }
-                else
+                else if (!removed)
                 {
                     settled += Math.Max(0, stream.UsedBytes);
                 }
@@ -307,6 +313,20 @@ public static class SpaceBudgets
         {
             foreach (StreamFigure stream in streams)
             {
+                if (removed)
+                {
+                    // A removed camera's footage has no budget: it goes first when space is needed, oldest first.
+                    into.Add(new StreamBudget(Id, stream.Stream)
+                    {
+                        BudgetBytes = 0,
+                        UsedBytes = Math.Max(0, stream.UsedBytes),
+                        Removed = true,
+                        OldestUtc = stream.OldestUtc,
+                        NewestEndUtc = stream.NewestEndUtc,
+                    });
+                    continue;
+                }
+
                 if (!IsActive(stream))
                 {
                     into.Add(new StreamBudget(Id, stream.Stream)

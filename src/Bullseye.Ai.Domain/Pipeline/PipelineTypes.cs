@@ -17,7 +17,8 @@ public enum MotionSource
 /// One camera's analysis settings, checked where they enter (the AI host's <c>Apply</c>): fractions, not percents, and every
 /// value in its range.
 /// </summary>
-/// <param name="MotionSensitivity">1 to 100.</param>
+/// <param name="MotionSensitivity">What wakes the detector, 1 to 100.</param>
+/// <param name="MotionEventSensitivity">What is kept as a motion event, 1 to 100, on the same motion measure.</param>
 /// <param name="RateFps">D11's cap, 1 to 10 detections a second.</param>
 /// <param name="Labels">The labels kept; empty keeps every label.</param>
 /// <param name="MinScore">0.3 to 0.85; the tracker's thresholds derive from it (D13).</param>
@@ -28,6 +29,7 @@ public sealed record CameraSettings(
     string CameraId,
     MotionSource MotionSource,
     int MotionSensitivity,
+    int MotionEventSensitivity,
     int RateFps,
     IReadOnlyList<string> Labels,
     float MinScore,

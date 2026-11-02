@@ -105,6 +105,7 @@ public class SettingsResolverTests
         new(SettingCatalog.DetectionEnabled, (l, n) => l with { DetectionEnabled = n != 2 }, s => s.DetectionEnabled, n => n != 2),
         new(SettingCatalog.MotionSource, (l, n) => l with { MotionSource = Sources[n - 1] }, s => s.MotionSource, n => Sources[n - 1]),
         new(SettingCatalog.MotionSensitivity, (l, n) => l with { MotionSensitivity = 60 + n }, s => s.MotionSensitivity, n => 60 + n),
+        new(SettingCatalog.MotionEventSensitivity, (l, n) => l with { MotionEventSensitivity = 30 + n }, s => s.MotionEventSensitivity, n => 30 + n),
         new(SettingCatalog.DetectionRateFps, (l, n) => l with { DetectionRateFps = n + 5 }, s => s.DetectionRateFps, n => n + 5),
         new(SettingCatalog.DetectionLabels, (l, n) => l with { DetectionLabels = LabelLists[n - 1] }, s => s.DetectionLabels, n => LabelLists[n - 1]),
         new(SettingCatalog.DetectionMinScore, (l, n) => l with { DetectionMinScore = 0.5 + (n / 10.0) }, s => s.DetectionMinScore, n => 0.5 + (n / 10.0)),
@@ -258,7 +259,7 @@ public class SettingsResolverTests
         // the decoder picks itself and the model is the registry's default (Task 9).
         Assert.False(d.DetectionEnabled);
         Assert.Equal(MotionSource.Server, d.MotionSource);
-        Assert.Equal((50, 5), (d.MotionSensitivity, d.DetectionRateFps));
+        Assert.Equal((50, 50, 5), (d.MotionSensitivity, d.MotionEventSensitivity, d.DetectionRateFps));
         Assert.Equal(["person", "vehicle", "animal"], d.DetectionLabels);
         Assert.Equal((0.5, 3.0), (d.DetectionMinScore, d.DetectionMinBoxHeight));
         Assert.False(d.PtzAwayAlerts);

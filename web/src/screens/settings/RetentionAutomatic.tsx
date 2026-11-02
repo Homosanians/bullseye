@@ -250,8 +250,12 @@ interface CameraHistory {
   sub: StreamEstimate | undefined;
 }
 
-function estimateText(stream: StreamEstimate | undefined): string {
+/** What a deleted camera's footage does: it has no space of its own and goes first, only as much as space needs. */
+export const DELETED_ESTIMATE = 'Goes first for space';
+
+function estimateText(stream: StreamEstimate | undefined, deleted = false): string {
   if (stream === undefined) return '–';
+  if (deleted) return DELETED_ESTIMATE;
   if (stream.settled) return 'Not recording';
   return stream.estimatedDays === null ? 'Estimating…' : `≈ ${formatHistory(stream.estimatedDays)}`;
 }
@@ -357,9 +361,14 @@ function HistoryTable({
         key: 'high',
         header: 'High quality',
         width: 130,
-        render: (row) => estimateText(row.main),
+        render: (row) => estimateText(row.main, deletedName(row.cameraId, deleted) !== undefined),
       },
-      { key: 'low', header: 'Low quality', width: 130, render: (row) => estimateText(row.sub) },
+      {
+        key: 'low',
+        header: 'Low quality',
+        width: 130,
+        render: (row) => estimateText(row.sub, deletedName(row.cameraId, deleted) !== undefined),
+      },
       {
         key: 'oldest',
         header: 'Oldest footage',

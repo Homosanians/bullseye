@@ -101,4 +101,11 @@ public sealed record RetentionPolicy
     /// the set is switched off (or removed): its budget is what it holds. Null means every camera with footage records.
     /// </summary>
     public IReadOnlySet<string>? RecordingCameras { get; init; }
+
+    /// <summary>
+    /// Under <see cref="RetentionStrategy.Space"/>: the cameras the box has, recording or not. A camera with footage that is not in the set
+    /// was removed: its footage has no budget, so it goes first when space is needed, oldest first, and only as much as the limit needs.
+    /// Null means every camera with footage is still there.
+    /// </summary>
+    public IReadOnlySet<string>? ConfiguredCameras { get; init; }
 }

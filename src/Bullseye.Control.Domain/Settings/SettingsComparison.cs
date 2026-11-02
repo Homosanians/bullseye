@@ -118,6 +118,7 @@ public static class SettingsComparison
         Live(SettingPaths.DetectionEnabled, before.DetectionEnabled == after.DetectionEnabled);
         Live(SettingPaths.MotionSource, before.MotionSource == after.MotionSource);
         Live(SettingPaths.MotionSensitivity, before.MotionSensitivity == after.MotionSensitivity);
+        Live(SettingPaths.MotionEventSensitivity, before.MotionEventSensitivity == after.MotionEventSensitivity);
         Live(SettingPaths.DetectionRateFps, before.DetectionRateFps == after.DetectionRateFps);
         Live(SettingPaths.DetectionLabels, SameSet(before.DetectionLabels, after.DetectionLabels));
         Live(SettingPaths.DetectionMinScore, before.DetectionMinScore == after.DetectionMinScore);

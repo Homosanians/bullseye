@@ -165,6 +165,23 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_removed_camera_gives_up_its_oldest_footage_first_and_the_camera_that_records_keeps_its_own()
+    {
+        // The yard was deleted from the box; its footage is older than the gate's.
+        SegmentId[] yard = [.. Record("yard", StreamRole.Main, 2, 20, startDaysAgo: 3), .. Record("yard", StreamRole.Sub, 2, 2, startDaysAgo: 3)];
+        SegmentId[] gate = [.. Record("gate", StreamRole.Main, 3, 50), .. Record("gate", StreamRole.Sub, 3, 5)];
+        long limit = _index.Totals().ClosedBytes - 5_000 * U;
+        _configuration = _configuration with { SpaceLimitBytes = limit, Cameras = [Camera("gate")] };
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.True(report.Deleted > 0);
+        Assert.Equal(gate.Length, _index.AllClosed().Count(segment => segment.Id.CameraId == "gate"));
+        Assert.InRange(_index.AllClosed().Count(segment => segment.Id.CameraId == "yard"), 1, yard.Length - 1);
+        Assert.True(_index.Totals().ClosedBytes <= limit);
+    }
+
+    [Fact]
     public async Task A_camera_that_is_switched_off_keeps_its_footage_while_the_camera_that_records_gives_up_its_own()
     {
         SegmentId[] off = [.. Record("yard", StreamRole.Main, 2, 20), .. Record("yard", StreamRole.Sub, 2, 2)];
