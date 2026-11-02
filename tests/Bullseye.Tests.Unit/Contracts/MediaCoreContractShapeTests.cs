@@ -242,6 +242,8 @@ public partial class MediaCoreContractShapeTests
           14 outages repeated Outage
           15 write_queue_used_bytes int64
           16 write_queue_budget_bytes int64
+          17 disk_writes int64
+          18 disk_write_seconds double
         message TimeRange
           1 start_unix_ms int64
           2 end_unix_ms int64
@@ -445,7 +447,7 @@ public partial class MediaCoreContractShapeTests
         string[] counts =
         [
             "version", "applied_version", "runs_version", "streams_started", "streams_stopped", "streams_restarted", "contract_revision",
-            "reconnects", "frames_dropped", "frames_dropped_slow_disk", "frames_dropped_too_large", "frames_dropped_writer_stopped", "frames_received", "frames_written", "live_viewers", "live_viewers_too_slow", "storage_failures", "segments", "width", "height", "delete_failures", "count", "holes",
+            "reconnects", "frames_dropped", "frames_dropped_slow_disk", "frames_dropped_too_large", "frames_dropped_writer_stopped", "frames_received", "frames_written", "disk_writes", "live_viewers", "live_viewers_too_slow", "storage_failures", "segments", "width", "height", "delete_failures", "count", "holes",
             "audio_channels", "audio_frames_dropped", "audio_frames_received", "audio_frames_filled", "audio_listeners", "listeners",
         ];
         // The analysis feed's packet times are microseconds (the file's UNITS rule): "unix_us" and "*_unix_us".

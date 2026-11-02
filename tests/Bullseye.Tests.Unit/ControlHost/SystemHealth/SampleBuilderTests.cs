@@ -307,4 +307,49 @@ public sealed class SampleBuilderTests
 
         Assert.Null(values[SeriesKey.Camera("gate", "in")]);
     }
+
+    private static Wire.StatusReply Writes(long startedUnixMs, long writes, double seconds)
+    {
+        Wire.StatusReply reply = Media(startedUnixMs);
+        reply.DiskWrites = writes;
+        reply.DiskWriteSeconds = seconds;
+        return reply;
+    }
+
+    [Fact]
+    public void The_time_a_write_takes_is_the_growth_of_its_seconds_over_the_growth_of_the_writes()
+    {
+        var builder = new SampleBuilder();
+        IReadOnlyDictionary<string, double?> first = builder.Build(Host(), Writes(1, 1_000, 2.0), ai: null, TimeSpan.Zero);
+
+        // 50 writes took 0.6 s between the two samples: 12 ms each.
+        IReadOnlyDictionary<string, double?> values = builder.Build(Host(), Writes(1, 1_050, 2.6), ai: null, FiveSeconds);
+
+        Assert.Null(first[SeriesKey.DiskWriteTime]);
+        Assert.Equal(12.0, values[SeriesKey.DiskWriteTime]!.Value, precision: 9);
+    }
+
+    [Fact]
+    public void No_write_time_without_a_write_after_a_restart_or_while_the_media_core_is_away()
+    {
+        var builder = new SampleBuilder();
+        builder.Build(Host(), Writes(1, 1_000, 2.0), ai: null, TimeSpan.Zero);
+
+        // Nothing written: not a time of zero. A media core older than the totals reads the same.
+        Assert.Null(builder.Build(Host(), Writes(1, 1_000, 2.0), ai: null, FiveSeconds)[SeriesKey.DiskWriteTime]);
+
+        // Started again with totals below the old ones: nothing to compare with, never a negative time.
+        Assert.Null(builder.Build(Host(), Writes(2, 10, 0.1), ai: null, FiveSeconds)[SeriesKey.DiskWriteTime]);
+        Assert.Equal(10.0, builder.Build(Host(), Writes(2, 20, 0.2), ai: null, FiveSeconds)[SeriesKey.DiskWriteTime]!.Value, precision: 9);
+
+        // Away, then back: the first reply after is compared with nothing.
+        Assert.Null(builder.Build(Host(), media: null, ai: null, FiveSeconds)[SeriesKey.DiskWriteTime]);
+        Assert.Null(builder.Build(Host(), Writes(2, 30, 0.3), ai: null, FiveSeconds)[SeriesKey.DiskWriteTime]);
+    }
+
+    [Fact]
+    public void The_time_a_write_takes_keeps_its_worst_point_when_folded()
+    {
+        Assert.True(SeriesKey.FoldsToMax(SeriesKey.DiskWriteTime));
+    }
 }

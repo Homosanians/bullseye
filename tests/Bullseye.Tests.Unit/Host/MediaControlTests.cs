@@ -221,6 +221,18 @@ public sealed class MediaControlTests : IAsyncDisposable
     }
 
     [Fact]
+    public void The_status_carries_the_disk_write_totals()
+    {
+        _core.DiskWrites.Wrote(_core.DiskWrites.Start());
+        DiskWriteTotals totals = _core.DiskWrites.Snapshot();
+
+        Wire.StatusReply status = _control.Status();
+
+        Assert.Equal((totals.Writes, totals.Seconds), (status.DiskWrites, status.DiskWriteSeconds));
+        Assert.True(status.DiskWrites >= 1);
+    }
+
+    [Fact]
     public async Task The_status_reports_the_audio_a_stream_carries()
     {
         Start();

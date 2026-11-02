@@ -301,6 +301,9 @@ public sealed class MediaControl
         WriteQueueUsage queue = _core.Budget.Snapshot();
         reply.WriteQueueUsedBytes = queue.UsedBytes;
         reply.WriteQueueBudgetBytes = queue.TotalBytes;
+        DiskWriteTotals writes = _core.DiskWrites.Snapshot();
+        reply.DiskWrites = writes.Writes;
+        reply.DiskWriteSeconds = writes.Seconds;
 
         (double? processCpu, double? systemCpu) = _cpu.Read();
         if (processCpu is { } process)

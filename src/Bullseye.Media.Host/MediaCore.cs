@@ -34,6 +34,7 @@ public sealed class MediaCore : IAsyncDisposable
     private readonly ILogger _logger;
     private readonly ILoggerFactory _loggers;
     private readonly ISegmentStore _store;
+    private readonly ISegmentStore _recordedStore;
     private readonly VolumeWriter _writer;
     private readonly Func<long> _workingSet;
     private readonly MediaCoreOptions _options;
@@ -163,6 +164,8 @@ public sealed class MediaCore : IAsyncDisposable
 
         _time = time;
         StartedAt = time.GetUtcNow();
+        DiskWrites = new DiskWriteTiming(time);
+        _recordedStore = new TimedSegmentStore(store, DiskWrites);
         _eventFootage = _options.StartEventFootage ?? EventFootageSet.None;
         _stopToken = _stopSignal.Token;
         Clock = new UnifiedClock(time);
@@ -223,6 +226,9 @@ public sealed class MediaCore : IAsyncDisposable
     /// Follows every configuration applied.
     /// </summary>
     public WriteQueueBudget Budget { get; }
+
+    /// <summary>How long the recorders' writes to the recordings disk take, all streams together (<see cref="TimedSegmentStore"/>).</summary>
+    public DiskWriteTiming DiskWrites { get; }
 
     /// <summary>The memory the live viewers of every stream of this core share, the previews' included (<see cref="MediaCoreOptions.LiveMemoryBytes"/>).</summary>
     public LiveMemoryBudget LiveBudget { get; }
@@ -1680,7 +1686,7 @@ public sealed class MediaCore : IAsyncDisposable
 
     private StreamPipelineServices NewServices(CoreConfiguration configuration, SegmentEvents? events) => new()
     {
-        Store = _store,
+        Store = _recordedStore,
         Writer = _writer,
         Clock = Clock,
         Time = _time,

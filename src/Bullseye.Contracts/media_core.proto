@@ -670,6 +670,12 @@ message StatusReply {
   // The memory every stream's write queue shares (storage.write_queue_budget_bytes, or its default).
   // Absent or 0: a media core older than the field.
   int64 write_queue_budget_bytes = 16;
+  // The writes of recorded footage to the recordings disk since this media core started, all streams
+  // together: segment headers and fragments. Absent or 0: none yet, or a media core older than the field.
+  int64 disk_writes = 17;
+  // How long those writes took since this media core started, in seconds, with the flush to disk that
+  // closes each segment. Over an interval, its growth over the growth of disk_writes is the time a write takes.
+  double disk_write_seconds = 18;
 }
 
 // A stretch of time: from start, up to and not including end.
