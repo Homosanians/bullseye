@@ -1034,7 +1034,7 @@ function EventTypesPattern() {
     <Block
       id="event-types"
       title="Event types table"
-      rule="One header row: Type, Detect, Keep footage, Alert, aligned for every group. A camera's Keep footage follows its Alert (disabled); Bullseye's alert by zone (a link). Each group's (i) says where its events come from."
+      rule="One header row: Type, Detect, Keep, Alert, aligned for every group; every box column one target wide, a fixed gap apart at the right, the name taking the rest (wrapping once at most), its (i) and fold chevron after its words. A camera's Keep footage follows its Alert (disabled); Bullseye's alert by zone (a link). Each group's (i) says where its events come from."
     >
       <SettingGroup title="Event types">
         <CheckboxTree
@@ -1050,7 +1050,7 @@ function EventTypesPattern() {
               key: 'keep',
               label: 'Keep footage',
               tip: "Keep this type's footage for the event days.",
-              wide: true,
+              short: 'Keep',
               checked: counted,
               onChange: setCounted,
               disabled: (item) => isCamera(item.id),
@@ -1059,7 +1059,6 @@ function EventTypesPattern() {
               key: 'alert',
               label: 'Alert',
               tip: 'Keep the footage and let it notify you.',
-              wide: true,
               checked: counted,
               onChange: setCounted,
               cell: (item) =>

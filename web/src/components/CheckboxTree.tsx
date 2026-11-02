@@ -38,6 +38,11 @@ export interface CheckboxTreeColumn {
   key: string;
   /** The column's header, and the first word of each box's name: "Alert Motion", "Alert all Camera alarms". */
   label: string;
+  /**
+   * The header's words in a table (`nameHeading`), where a column is one box wide: one short word
+   * ("Keep" for "Keep footage"). The boxes and the (i) keep `label` as their name.
+   */
+  short?: string;
   /** A one-line (i) on the header. */
   tip?: string;
   checked: ReadonlySet<string>;
@@ -46,7 +51,10 @@ export interface CheckboxTreeColumn {
   invalid?: boolean;
   /** Data attributes of the column's header, as an item's `data`. */
   data?: Readonly<Record<string, string>>;
-  /** A header of two words ("Keep footage"): the column is wide enough to hold it and its (i). */
+  /**
+   * A header of two words ("Keep footage"): the column is wide enough to hold it and its (i). Not
+   * in a table (`nameHeading`), whose columns are one box wide and take `short` instead.
+   */
   wide?: boolean;
   /** After the header's label and (i): a setting's mark and reset (`SettingMark`, `SettingResetButton`). */
   headAfter?: ReactNode;
@@ -229,43 +237,53 @@ export function CheckboxTree({
               }}
             />
           );
+          const foldButton = foldable && (
+            <button
+              type="button"
+              className={styles.fold}
+              aria-expanded={open}
+              aria-label={open ? `Fold ${name}` : `Unfold ${name}`}
+              title={open ? `Fold ${name}` : `Unfold ${name}`}
+              onClick={() => {
+                setFolded((was) => new Map([...was, [item.id, open]]));
+              }}
+            >
+              <Icon
+                icon={ChevronDown}
+                size="sm"
+                className={cx(styles.chevron, open && styles.chevronOpen)}
+              />
+            </button>
+          );
           return (
             <li key={item.id}>
-              <div className={cx(styles.row, grid && styles.gridRow)} {...data}>
+              <div
+                className={cx(styles.row, grid && styles.gridRow, table && styles.tableRow)}
+                {...data}
+              >
                 {table ? (
-                  // The name labels the row's box, which sits in the Detect column.
+                  // The name labels the row's box, which sits in the Detect column; its (i) and
+                  // fold chevron follow the words, never drawn over them.
                   <span className={styles.treeName}>
                     <label
                       htmlFor={boxIdOf(item)}
                       className={styles.treeNameLabel}
-                      title={item.title}
+                      title={name || undefined}
                     >
                       {item.label}
                     </label>
                     {item.after}
+                    {foldButton}
                   </span>
                 ) : (
-                  ownBox
+                  <>
+                    {ownBox}
+                    {foldButton}
+                  </>
                 )}
-                {foldable && (
-                  <button
-                    type="button"
-                    className={styles.fold}
-                    aria-expanded={open}
-                    aria-label={open ? `Fold ${name}` : `Unfold ${name}`}
-                    title={open ? `Fold ${name}` : `Unfold ${name}`}
-                    onClick={() => {
-                      setFolded((was) => new Map([...was, [item.id, open]]));
-                    }}
-                  >
-                    <Icon
-                      icon={ChevronDown}
-                      size="sm"
-                      className={cx(styles.chevron, open && styles.chevronOpen)}
-                    />
-                  </button>
+                {grid && !table && !foldable && (
+                  <span className={styles.foldSpace} aria-hidden="true" />
                 )}
-                {grid && !foldable && <span className={styles.foldSpace} aria-hidden="true" />}
                 {table && <span className={styles.cell}>{ownBox}</span>}
                 {columns.map((column) => columnBox(column, item, name))}
               </div>
@@ -278,9 +296,13 @@ export function CheckboxTree({
   }
 
   return (
-    <div role="group" aria-label={label} className={cx(styles.tree, grid && styles.grid)}>
+    <div
+      role="group"
+      aria-label={label}
+      className={cx(styles.tree, grid && styles.grid, table && styles.table)}
+    >
       {grid && (
-        <div className={styles.head}>
+        <div className={cx(styles.head, table && styles.tableHead)}>
           <span className={styles.headMain}>
             {table ? (
               <HeadLabel label={nameHeading} />
@@ -288,7 +310,7 @@ export function CheckboxTree({
               heading && <HeadLabel label={heading.label} tip={heading.tip} />
             )}
           </span>
-          <span className={styles.foldSpace} aria-hidden="true" />
+          {!table && <span className={styles.foldSpace} aria-hidden="true" />}
           {table && (
             <span className={styles.cell}>
               {heading && <HeadLabel label={heading.label} tip={heading.tip} />}
@@ -300,7 +322,12 @@ export function CheckboxTree({
               className={cx(styles.cell, column.wide && styles.cellWide)}
               {...dataOf(column.data)}
             >
-              <HeadLabel label={column.label} tip={column.tip} after={column.headAfter} />
+              <HeadLabel
+                label={column.label}
+                short={table ? column.short : undefined}
+                tip={column.tip}
+                after={column.headAfter}
+              />
             </span>
           ))}
         </div>
@@ -313,11 +340,23 @@ export function CheckboxTree({
 const dataOf = (data: Readonly<Record<string, string>> | undefined) =>
   Object.fromEntries(Object.entries(data ?? {}).map(([key, value]) => [`data-${key}`, value]));
 
-function HeadLabel({ label, tip, after }: { label: string; tip?: string; after?: ReactNode }) {
+function HeadLabel({
+  label,
+  short,
+  tip,
+  after,
+}: {
+  label: string;
+  short?: string;
+  tip?: string;
+  after?: ReactNode;
+}) {
   const id = useId();
   return (
     <span className={styles.headLabel}>
-      <span id={`${id}-label`}>{label}</span>
+      <span id={`${id}-label`} title={short === undefined ? undefined : label}>
+        {short ?? label}
+      </span>
       {tip !== undefined && (
         <InfoTip about={label} placement="bottom">
           {tip}

@@ -416,7 +416,7 @@ export function EventTypesTable({
                 {
                   // Bullseye's rows set it; a camera's row shows it, as its Alert sets it (one stored fact).
                   key: 'keep',
-                  wide: true,
+                  short: 'Keep',
                   label: 'Keep footage',
                   tip: KEEP_FOOTAGE_TIP,
                   checked: alerting,
@@ -429,7 +429,6 @@ export function EventTypesTable({
                 {
                   // Bullseye's alerts come from the detector's zones: "By zone", a link to them.
                   key: 'alert',
-                  wide: true,
                   label: 'Alert',
                   tip: ALERT_TIP,
                   checked: alerting,
