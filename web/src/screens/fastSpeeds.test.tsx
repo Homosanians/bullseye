@@ -6,6 +6,7 @@ import { parseRoute } from '../App';
 import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
+import type { Coverage } from '../api/types';
 import { StillLoaderContext, type StillLoader, type StillResult } from '../search/stills';
 import { FetchBytesContext, LiveSocketContext } from '../video/context';
 import { fakeSockets, fakeSourceClass } from '../video/fakes';
@@ -71,13 +72,51 @@ function fakeStills() {
   return { asked, loader };
 }
 
-function renderAt(stills: StillLoader, at = AT) {
+/** The coverage with no low quality footage from `fromMs` to `toMs`: only high quality was kept there. */
+const subHole =
+  (fromMs: number, toMs: number) =>
+  (path: string, body: unknown): unknown => {
+    if (!path.includes('/coverage')) return body;
+    const coverage = body as Coverage;
+    return {
+      ...coverage,
+      streams: coverage.streams.map((stream) =>
+        stream.role !== 'sub'
+          ? stream
+          : {
+              ...stream,
+              ranges: stream.ranges.flatMap((range) => {
+                const start = Date.parse(range.start);
+                const end = Date.parse(range.end);
+                if (end <= fromMs || start >= toMs) return [range];
+                return [
+                  ...(start < fromMs
+                    ? [{ start: range.start, end: new Date(fromMs).toISOString() }]
+                    : []),
+                  ...(end > toMs ? [{ start: new Date(toMs).toISOString(), end: range.end }] : []),
+                ];
+              }),
+            },
+      ),
+    };
+  };
+
+function renderAt(stills: StillLoader, at = AT, change?: (path: string, body: unknown) => unknown) {
   window.location.hash = `#/live/gate?at=${String(at)}`;
   const sockets = fakeSockets();
   vi.stubGlobal('MediaSource', fakeSourceClass().Source);
   const box = createMockControlPlane(NOW);
+  const fetch: typeof box.fetch = async (input, init) => {
+    const response = await withoutFollow(box.fetch)(input, init);
+    if (!change || !response.ok) return response;
+    const body: unknown = await response.json();
+    return new Response(JSON.stringify(change(input, body)), {
+      status: response.status,
+      headers: response.headers,
+    });
+  };
   const wrap = (children: ReactNode) => (
-    <ApiContext value={createApiClient({ fetch: withoutFollow(box.fetch) })}>
+    <ApiContext value={createApiClient({ fetch })}>
       <LiveSocketContext value={sockets.create}>
         <FetchBytesContext value={pending}>
           <StillLoaderContext value={stills}>{children}</StillLoaderContext>
@@ -88,8 +127,8 @@ function renderAt(stills: StillLoader, at = AT) {
   return render(wrap(<LiveRoute />));
 }
 
-async function openBar(stills: StillLoader) {
-  renderAt(stills);
+async function openBar(stills: StillLoader, change?: (path: string, body: unknown) => unknown) {
+  renderAt(stills, AT, change);
   const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
   await within(screen.getByRole('figure', { name: 'Gate' })).findByText(/^Playback · /);
   return bar;
@@ -217,4 +256,38 @@ test('paused at 64× the clock stands; a frame step hands over to the video, pau
   await waitFor(() => {
     expect(keyframePicture()).toBeInTheDocument();
   });
+});
+
+test('where only high quality was kept the walk takes its stills from it, and does not jump the stretch', async () => {
+  const stills = fakeStills();
+  const holeFrom = AT + 5_000;
+  const holeTo = AT + 10 * 60_000;
+  const bar = await openBar(stills.loader, subHole(holeFrom, holeTo));
+  // The coverage is held before the speed is picked.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+
+  await pickSpeed(bar, '1×', '64×');
+  await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+
+  const inStretch = stills.asked.filter((each) => each.at >= holeFrom && each.at < holeTo);
+  expect(inStretch.length).toBeGreaterThan(0);
+  expect(inStretch.every((each) => each.stream === 'main')).toBe(true);
+  expect(
+    stills.asked.filter((each) => each.at < holeFrom).every((each) => each.stream === 'sub'),
+  ).toBe(true);
+});
+
+test('back in the grid from a camera at 64×, the grid stays at 16× or below, and its click goes to 16×', async () => {
+  const bar = await openBar(fakeStills().loader);
+  await pickSpeed(bar, '1×', '64×');
+
+  act(() => {
+    window.location.hash = `#/live?at=${String(AT)}`;
+  });
+
+  const grid = await screen.findByRole('toolbar', { name: 'Controls of all cameras' });
+  const speed = await within(grid).findByRole('button', { name: /^Playback speed, / });
+  expect(speed.getAttribute('aria-label')).toMatch(/, (0\.25|0\.5|1|2|4|8|16)× /);
+  // The 64× remembered by the one-camera view is the grid's 16×.
+  expect(speed.getAttribute('title')).toMatch(/click for (1|16)×/);
 });

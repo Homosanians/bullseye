@@ -36,7 +36,7 @@ import { useThumbFootage } from './thumbFootage';
 import { PlaybackControls } from './PlaybackControls';
 import { PictureHold, TimeCell, usePlayback, type PlaybackView } from './playback';
 import { recordedChoice, rememberRecordedChoice, wantedRecordedRole } from './recordedQuality';
-import { FALLBACK_FRAME_MS, GRID_SPEEDS } from './stepping';
+import { FALLBACK_FRAME_MS, GRID_SPEEDS, nextSpeed } from './stepping';
 import { useNeighbours } from './useNeighbours';
 import { useIdle } from './useIdle';
 import { useBoxSize, useWallFullscreen } from './useWallFullscreen';
@@ -542,6 +542,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   }, [addressAt]);
   useEffect(() => {
     if (stagedId !== null) rememberCamera(stagedId);
+  }, [stagedId, gridClock]);
+  // Back in the grid from a camera walked at 32× or more: the grid plays at most at 16×.
+  useEffect(() => {
+    if (stagedId === null && !GRID_SPEEDS.includes(gridClock.rate)) {
+      gridClock.setRate(nextSpeed(gridClock.rate, 1, GRID_SPEEDS));
+    }
   }, [stagedId, gridClock]);
 
   // The thumbnails beside the large view in Playback (Task 84): each plays its own camera's

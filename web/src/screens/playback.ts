@@ -23,7 +23,7 @@ import { PreviewSeeker } from '../video/previewSeeker';
 import { RecordedPlayer, type PlaybackNote, type PlaybackState } from '../video/recordedPlayer';
 import { nextFootageOf, type LoadedCoverage } from './nextFootage';
 import { FILLER, inBriefHole, inStall, skipFill, worthFilling } from './holeFill';
-import { hasFootageAt, qualitiesOf } from './scrollerTrack';
+import { hasFootageAt, qualitiesOf, type Qualities } from './scrollerTrack';
 import {
   footageOf,
   frameDurationMs,
@@ -34,7 +34,6 @@ import {
 } from './stepping';
 import { useStillLoader } from '../search/stills';
 import { KeyframeWalk, type WalkFootage } from '../video/keyframeWalk';
-import { toSpans } from '../video/playbackSchedule';
 import { causesIn, QUALITY_WORDS } from './timelineWords';
 import type { ZoneClock } from './zoneClock';
 
@@ -240,16 +239,20 @@ export interface UsePlaybackOptions {
   keyframes?: boolean;
 }
 
-/** The footage of a stream in a coverage, worked out once per coverage the scroller holds. */
-const streamSpans = new WeakMap<Coverage, Map<StreamRole, WalkFootage['spans']>>();
-function spansOfStream(coverage: Coverage, role: StreamRole): WalkFootage['spans'] {
-  const known = streamSpans.get(coverage) ?? new Map<StreamRole, WalkFootage['spans']>();
-  streamSpans.set(coverage, known);
-  const had = known.get(role);
+interface WalkCoverage {
+  /** The footage of either quality, merged: what the walk goes over. */
+  spans: WalkFootage['spans'];
+  qualities: Qualities;
+}
+
+/** What the walk needs of a coverage, worked out once per coverage the scroller holds. */
+const walkCoverages = new WeakMap<Coverage, WalkCoverage>();
+function walkCoverageOf(coverage: Coverage, roles: readonly StreamRole[]): WalkCoverage {
+  const had = walkCoverages.get(coverage);
   if (had) return had;
-  const spans = toSpans(coverage.streams.find((stream) => stream.role === role)?.ranges ?? []);
-  known.set(role, spans);
-  return spans;
+  const made = { spans: footageOf(coverage) ?? [], qualities: qualitiesOf(coverage, roles) };
+  walkCoverages.set(coverage, made);
+  return made;
 }
 
 const OTHER: Record<StreamRole, StreamRole> = { sub: 'main', main: 'sub' };
@@ -431,7 +434,26 @@ export function usePlayback({
     (fromMs: number, paused: boolean) => {
       if (deviceId === null) return;
       const have = latest.current.roles;
-      const role: StreamRole = have.includes('sub') ? 'sub' : (have[0] ?? 'main');
+      const lowFirst: StreamRole = have.includes('sub') ? 'sub' : (have[0] ?? 'main');
+      /** The coverage held for this camera, if it holds the moment. */
+      const held = (atMs?: number) => {
+        const loaded = latest.current.coverage();
+        if (!loaded || loaded.deviceId !== deviceId) return null;
+        if (atMs !== undefined && (atMs < loaded.fromMs || atMs >= loaded.toMs)) return null;
+        return { loaded, walked: walkCoverageOf(loaded.value, have) };
+      };
+      /**
+       * The stream of a step's still, as a preview picks it: low quality where it has footage, the
+       * other where only that one does; low quality where the coverage does not say.
+       */
+      const roleAt = (atMs: number): StreamRole => {
+        const known = held(atMs);
+        if (!known || hasFootageAt(known.walked.qualities, lowFirst, atMs)) return lowFirst;
+        const other = OTHER[lowFirst];
+        return have.includes(other) && hasFootageAt(known.walked.qualities, other, atMs)
+          ? other
+          : lowFirst;
+      };
       if (player.current !== null) pictureHold.set(true);
       stopPlayer();
       walk.current?.stop();
@@ -447,14 +469,15 @@ export function usePlayback({
           now: () => performance.now(),
           nowMs: () => Date.now(),
           footage: () => {
-            const loaded = latest.current.coverage();
-            if (!loaded || loaded.deviceId !== deviceId) return null;
+            const known = held();
+            if (!known) return null;
             return {
-              spans: spansOfStream(loaded.value, role),
-              loaded: { fromMs: loaded.fromMs, toMs: loaded.toMs },
+              spans: known.walked.spans,
+              loaded: { fromMs: known.loaded.fromMs, toMs: known.loaded.toMs },
             };
           },
-          load: (atMs, signal) => stills.load(api.footageStillUrl(deviceId, atMs, role), signal),
+          load: (atMs, signal) =>
+            stills.load(api.footageStillUrl(deviceId, atMs, roleAt(atMs)), signal),
           onTime: (timeMs) => {
             if (walk.current === made) time.set(timeMs);
           },
