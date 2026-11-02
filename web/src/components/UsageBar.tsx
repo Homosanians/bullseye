@@ -12,6 +12,26 @@ export interface UsageSegment {
   hatched?: boolean;
   /** More about the segment, read out and shown in the popover under its figure: a camera's high and low split. */
   detail?: string;
+  /**
+   * Drawn striped in its colour: event footage an event mode keeps, of high or low
+   * quality (the stripes lean one way or the other). The label names it too: never colour alone.
+   */
+  events?: 'high' | 'low';
+  /**
+   * Parts drawn side by side inside the segment, with no gap, under its one legend entry: a
+   * camera's regular footage and its event footage. Their values add up to the segment's.
+   */
+  parts?: readonly UsagePart[];
+  /** Words after the figure in the legend and the bar's name: "events 12 GB (HQ 8 GB, LQ 4 GB)". */
+  note?: string;
+}
+
+/** One part of a segment, in the segment's colour. */
+export interface UsagePart {
+  key: string;
+  value: number;
+  /** Striped, as a segment's `events`. */
+  events?: 'high' | 'low';
 }
 
 export interface UsageBarProps {
@@ -25,6 +45,14 @@ export interface UsageBarProps {
   /** Shown at the right end of the legend line: "Oldest recording: 7 hours ago". */
   legendEnd?: ReactNode;
   className?: string;
+}
+
+function eventsClass(events: 'high' | 'low' | undefined): string | undefined {
+  return events === 'high'
+    ? styles.usageEventsHigh
+    : events === 'low'
+      ? styles.usageEventsLow
+      : undefined;
 }
 
 /**
@@ -41,7 +69,7 @@ export function UsageBar({ label, segments, marker, format, legendEnd, className
   const entries = [
     ...segments.map(
       (segment) =>
-        `${segment.label} ${format(segment.value)}${segment.detail ? ` (${segment.detail})` : ''}`,
+        `${segment.label} ${format(segment.value)}${segment.note ? `, ${segment.note}` : ''}${segment.detail ? ` (${segment.detail})` : ''}`,
     ),
     ...(marker ? [`${marker.label} ${format(marker.value)}`] : []),
   ];
@@ -85,11 +113,25 @@ export function UsageBar({ label, segments, marker, format, legendEnd, className
           {segments.map((segment) => (
             <span
               key={segment.key}
-              className={cx(styles.segment, segment.hatched && styles.hatched)}
+              className={cx(
+                styles.segment,
+                segment.hatched && styles.hatched,
+                eventsClass(segment.events),
+              )}
               style={
                 { width: `${share(segment.value)}%`, '--segment': segment.color } as CSSProperties
               }
-            />
+            >
+              {segment.parts?.map((part) => (
+                <span
+                  key={part.key}
+                  className={cx(styles.usagePart, eventsClass(part.events))}
+                  style={{
+                    width: `${segment.value > 0 ? (Math.max(0, part.value) / segment.value) * 100 : 0}%`,
+                  }}
+                />
+              ))}
+            </span>
           ))}
           {marker && total > 0 && (
             <span
@@ -109,7 +151,11 @@ export function UsageBar({ label, segments, marker, format, legendEnd, className
           {segments.map((segment) => (
             <div key={segment.key} className={styles.popoverRow}>
               <span
-                className={cx(styles.dot, segment.hatched && styles.hatched)}
+                className={cx(
+                  styles.dot,
+                  segment.hatched && styles.hatched,
+                  eventsClass(segment.events),
+                )}
                 style={{ '--segment': segment.color } as CSSProperties}
               />
               <span>{segment.label}</span>
@@ -130,10 +176,15 @@ export function UsageBar({ label, segments, marker, format, legendEnd, className
         {segments.map((segment) => (
           <li key={segment.key}>
             <span
-              className={cx(styles.dot, segment.hatched && styles.hatched)}
+              className={cx(
+                styles.dot,
+                segment.hatched && styles.hatched,
+                eventsClass(segment.events),
+              )}
               style={{ '--segment': segment.color } as CSSProperties}
             />
             {segment.label}: {format(segment.value)}
+            {segment.note && `, ${segment.note}`}
           </li>
         ))}
         {marker && (

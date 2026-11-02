@@ -166,6 +166,46 @@ for (const width of [375, 1280]) {
   });
 }
 
+for (const width of [375, 1280]) {
+  test(`event footage shows in the storage bar and the history table, and nothing scrolls sideways at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('./#/settings/storage/retention');
+    const form = page.getByRole('form', { name: 'Retention' });
+    await form
+      .getByRole('radiogroup', { name: 'Event footage mode' })
+      .getByText('Fixed days', { exact: true })
+      .click();
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByText('Settings saved')).toBeVisible();
+
+    const bar = form.getByRole('button', { name: /^Recordings volume:/ });
+    await expect(bar).toHaveAccessibleName(/High quality events .*Low quality events /);
+    await form.getByText('By camera', { exact: true }).click();
+    await expect(bar).toHaveAccessibleName(/Gate .*, events .* \(HQ .*, LQ .*\)/);
+    const table = form.getByRole('table', { name: 'Recording history of each camera' });
+    await expect(table.getByRole('columnheader', { name: /^Events HQ/ })).toBeVisible();
+
+    const { scrollWidth, clientWidth } = await page.evaluate(() => {
+      const main = document.querySelector('main');
+      return { scrollWidth: main?.scrollWidth ?? 0, clientWidth: main?.clientWidth ?? 0 };
+    });
+    expect(scrollWidth, 'main scrolls sideways').toBeLessThanOrEqual(clientWidth);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+    if (width >= 1280) {
+      // At a laptop's width the table fits whole: it does not even scroll inside itself.
+      const inner = await table.evaluate((element) => {
+        const box = element.closest('[class*="scroll"]') ?? element.parentElement;
+        return box ? box.scrollWidth - box.clientWidth : 0;
+      });
+      expect(inner, 'the history table scrolls inside itself').toBeLessThanOrEqual(1);
+    }
+  });
+}
+
 /** Every option of a segmented control on one line: the options share one top. */
 async function onOneLine(group: Locator) {
   const tops = await group

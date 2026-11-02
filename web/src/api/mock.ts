@@ -857,6 +857,39 @@ export function createMockControlPlane(
   }));
 
   /**
+   * The event footage a stream keeps under its camera's event mode, as the recorder
+   * counts it: null when the mode keeps none of the stream's; in fixed days the stream's days of
+   * it, in a share its part of what the stream holds; never more than the tenth of the footage
+   * that is an event's.
+   */
+  const eventFootageKept = (
+    cameraId: string,
+    role: 'main' | 'sub',
+    used: number,
+    eventsPerDay: number,
+  ): number | null => {
+    const mode = settingsStore.cameraValue(cameraId, 'retention.event_mode');
+    const quality = settingsStore.cameraValue(cameraId, 'retention.event_quality');
+    const covered =
+      (mode === 'days' || mode === 'share') &&
+      (quality === 'hq' ? role === 'main' : quality === 'lq' ? role === 'sub' : true);
+    if (!covered) return null;
+    const cap =
+      mode === 'days'
+        ? eventsPerDay *
+          Number(
+            settingsStore.cameraValue(
+              cameraId,
+              role === 'main' ? 'retention.event_hq_days' : 'retention.event_lq_days',
+            ) ?? 30,
+          )
+        : (used *
+            Number(settingsStore.cameraValue(cameraId, 'retention.event_space_percent') ?? 20)) /
+          100;
+    return Math.min(used / 10, cap);
+  };
+
+  /**
    * The automatic retention's figures for each stream, as the recorder works them
    * out: the limit shared between the cameras (the same history, or the same space), each camera's part
    * split between its streams by its high quality share (of the history, or of the space), and the days
@@ -904,17 +937,24 @@ export function createMockControlPlane(
           const given = budgets.get(camera.id);
           const own = (stream.role === 'main' ? given?.main : given?.sub) ?? 0;
           const days = own / rate;
+          const used = Math.round(own * 0.92);
+          const kept = eventFootageKept(camera.id, stream.role, used, rate / 10);
           return {
             cameraId: camera.id,
             stream: stream.role,
             budgetBytes: Math.round(own),
-            usedBytes: Math.round(own * 0.92),
+            usedBytes: used,
             bytesPerDay: Math.round(rate),
             estimatedDays: Math.round(days * 100) / 100,
             oldest: new Date(now - Math.min(days, 12) * 86_400_000).toISOString(),
             settled: false,
             // A tenth of what each stream records is event footage.
             eventBytesPerDay: Math.round(rate / 10),
+            eventUsedBytes: kept === null ? null : Math.round(kept),
+            eventOldest:
+              kept === null || kept === 0
+                ? null
+                : new Date(now - (kept / (rate / 10)) * 86_400_000).toISOString(),
           };
         }),
     );
