@@ -2,8 +2,13 @@ import { afterEach, expect, test, vi } from 'vitest';
 import type { Coverage } from '../api/types';
 import type { Span } from '../video/playbackSchedule';
 import {
+  decodedRate,
   DEFAULT_STEP,
   FALLBACK_FRAME_MS,
+  GRID_SPEEDS,
+  isKeyframeSpeed,
+  KEYFRAME_SPEED,
+  MAX_DECODED_RATE,
   footageOf,
   FrameMeter,
   frameDurationMs,
@@ -37,7 +42,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test('the menu lists a frame, 1 s, 5 s, 10 s, 30 s, 1 min and 10 min, and the speeds 0.25× to 16×', () => {
+test('the menu lists a frame, 1 s, 5 s, 10 s, 30 s, 1 min and 10 min, and the speeds 0.25× to 128×', () => {
   expect(STEPS.map((step) => step.label)).toEqual([
     '1 frame',
     '1 s',
@@ -47,14 +52,26 @@ test('the menu lists a frame, 1 s, 5 s, 10 s, 30 s, 1 min and 10 min, and the sp
     '1 min',
     '10 min',
   ]);
-  expect(SPEEDS).toEqual([0.25, 0.5, 1, 2, 4, 8, 16]);
+  expect(SPEEDS).toEqual([0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 128]);
   expect(stepOf(DEFAULT_STEP).ms).toBe(10_000);
 });
 
 test('a phone held upright offers only 1×, 2×, 4× and 8×, and the desktop keeps all its speeds', () => {
   expect(PHONE_SPEEDS).toEqual([1, 2, 4, 8]);
   expect(PHONE_SPEEDS.every((speed) => SPEEDS.some((each) => each === speed))).toBe(true);
-  expect(SPEEDS).toEqual([0.25, 0.5, 1, 2, 4, 8, 16]);
+  expect(SPEEDS).toEqual([0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 128]);
+});
+
+test('32× and above show keyframes only; the decoder never gets more than 16×, and the grid stops at 16×', () => {
+  expect(KEYFRAME_SPEED).toBe(32);
+  expect(MAX_DECODED_RATE).toBe(16);
+  expect(SPEEDS.filter(isKeyframeSpeed)).toEqual([32, 64, 128]);
+  expect(isKeyframeSpeed(16)).toBe(false);
+  expect(decodedRate(128)).toBe(16);
+  expect(decodedRate(16)).toBe(16);
+  expect(decodedRate(0.25)).toBe(0.25);
+  expect(GRID_SPEEDS).toEqual([0.25, 0.5, 1, 2, 4, 8, 16]);
+  expect(nearestPhoneSpeed(64)).toBe(8);
 });
 
 test('a speed the phone does not offer is shown as the nearest one it does', () => {
@@ -95,7 +112,11 @@ test('storage that throws is not an error: the step is the default and writing d
 test('the speed keys go along the list and stop at its ends', () => {
   expect(nextSpeed(1, 1)).toBe(2);
   expect(nextSpeed(1, -1)).toBe(0.5);
-  expect(nextSpeed(16, 1)).toBe(16);
+  expect(nextSpeed(16, 1)).toBe(32);
+  expect(nextSpeed(128, 1)).toBe(128);
+  // The grid's list ends at 16×; a speed it does not have goes to its nearest end.
+  expect(nextSpeed(16, 1, GRID_SPEEDS)).toBe(16);
+  expect(nextSpeed(64, -1, GRID_SPEEDS)).toBe(16);
   expect(nextSpeed(0.25, -1)).toBe(0.25);
 });
 

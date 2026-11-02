@@ -31,6 +31,7 @@ import {
   STEPS,
   writeStep,
   type Neighbours,
+  type PlaybackSpeed,
   type StepDirection,
   type StepId,
 } from './stepping';
@@ -106,12 +107,14 @@ export interface PlaybackControlsProps {
    * play/pause on a wide bar, before full screen in the phone's one row. The grid's bar has none.
    */
   speaker?: ReactNode;
+  /** The speeds of the menu on a computer: all of `SPEEDS` (to 128×), or the grid's, to 16×. */
+  speeds?: readonly PlaybackSpeed[];
 }
 
 /**
  * The control bar in Playback: the time of the picture in its capsule, play and pause, the
  * step back and forward (each with a menu of steps: a frame to ten minutes, and its own memory
- * of the one chosen), the speed (a menu from 0.25× to 16×), LQ/HQ for the recorded stream, the
+ * of the one chosen), the speed (a menu from 0.25× to 128×), LQ/HQ for the recorded stream, the
  * keys' help and full screen. A place is left after the speed for "Download a clip". The keys
  * of the view (Space, the arrows, comma and full stop, brackets, L, N, P) act here.
  */
@@ -132,6 +135,7 @@ export function PlaybackControls({
   caseCamera,
   range,
   speaker,
+  speeds = SPEEDS,
 }: PlaybackControlsProps) {
   const clock = useZoneClock();
   const { has } = usePermissions();
@@ -165,9 +169,13 @@ export function PlaybackControls({
     else playback.step(sign * ms);
   };
   /** The last speed but 1×: a click on the speed goes to it from 1×. Kept in this browser. */
-  const [lastSpeed, setLastSpeed] = useState<number>(readLastSpeed);
+  const [remembered, setLastSpeed] = useState<number>(readLastSpeed);
+  // One this bar does not offer (64× remembered by the one-camera view, in the grid) is its nearest.
+  const lastSpeed = speeds.some((each) => each === remembered)
+    ? remembered
+    : nextSpeed(remembered, 1, speeds);
   const setSpeed = (speed: number) => {
-    const next = SPEEDS.find((each) => each === speed);
+    const next = speeds.find((each) => each === speed);
     if (next === undefined) return;
     if (next !== 1) {
       setLastSpeed(next);
@@ -197,7 +205,7 @@ export function PlaybackControls({
         playback.stepFrame(action.direction);
         return true;
       case 'speed':
-        setSpeed(nextSpeed(playback.speed, action.direction === 'back' ? -1 : 1));
+        setSpeed(nextSpeed(playback.speed, action.direction === 'back' ? -1 : 1, speeds));
         return true;
       case 'nextRecording':
         if (neighbours?.next == null) return false;
@@ -254,7 +262,7 @@ export function PlaybackControls({
       label={`Playback speed, ${speedText(playback.speed)} (hold or press Up for speeds)`}
       title={`Playback speed ${speedText(playback.speed)}, click for ${speedText(playback.speed === 1 ? lastSpeed : 1)} ([ slower, ] faster)`}
       menuLabel="Playback speed"
-      options={SPEEDS.map((each) => ({ value: String(each), label: speedText(each) }))}
+      options={speeds.map((each) => ({ value: String(each), label: speedText(each) }))}
       value={String(playback.speed)}
       onPress={() => {
         // A click toggles between normal speed and the last other one.

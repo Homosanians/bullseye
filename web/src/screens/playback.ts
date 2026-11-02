@@ -16,15 +16,24 @@ import {
 } from 'react';
 import { useApi } from '../api/context';
 import { sessionLost } from '../api/sessionLost';
-import type { Device, RecordedSegment, SegmentAudio, StreamRole } from '../api/types';
+import type { Coverage, Device, RecordedSegment, SegmentAudio, StreamRole } from '../api/types';
 import { firstHeard } from '../audio/recordedFormat';
 import { FetchBytesContext } from '../video/context';
 import { PreviewSeeker } from '../video/previewSeeker';
 import { RecordedPlayer, type PlaybackNote, type PlaybackState } from '../video/recordedPlayer';
 import { nextFootageOf, type LoadedCoverage } from './nextFootage';
 import { FILLER, inBriefHole, inStall, skipFill, worthFilling } from './holeFill';
-import { hasFootageAt, qualitiesOf } from './scrollerTrack';
-import { footageOf, frameDurationMs, FrameMeter, stepTarget, type PlaybackSpeed } from './stepping';
+import { hasFootageAt, qualitiesOf, type Qualities } from './scrollerTrack';
+import {
+  footageOf,
+  frameDurationMs,
+  FrameMeter,
+  isKeyframeSpeed,
+  stepTarget,
+  type PlaybackSpeed,
+} from './stepping';
+import { useStillLoader } from '../search/stills';
+import { KeyframeWalk, WalkPictures, type WalkFootage } from '../video/keyframeWalk';
 import { causesIn, QUALITY_WORDS } from './timelineWords';
 import type { ZoneClock } from './zoneClock';
 
@@ -68,7 +77,9 @@ export function useTime(cell: TimeCell | null | undefined): number | null {
  * before the source goes, so the tile paints at once, not at its next render.
  */
 export class PictureHold {
-  private readonly listeners = new Set<(on: boolean, discard: boolean) => void>();
+  private readonly listeners = new Set<
+    (on: boolean, discard: boolean, from?: HTMLImageElement) => void
+  >();
   private held = false;
 
   get on(): boolean {
@@ -79,15 +90,21 @@ export class PictureHold {
    * Holds (`on`) or lets go. Told to hold while it holds already, it does nothing: the copy of the
    * first frame stays (a second switch before the first has a frame must not copy an empty video).
    * `discard` lets go and drops the copy at once, with no fade: the frame is of a picture that is
-   * not the next one (another camera).
+   * not the next one (another camera). `from`: the picture to copy when it is not the video's (the
+   * keyframe shown at 32× and above).
    */
-  set(on: boolean, discard = false): void {
+  set(on: boolean, discard = false, from?: HTMLImageElement): void {
     if (on && this.held) return;
     this.held = on;
-    for (const listener of this.listeners) listener(on, discard);
+    for (const listener of this.listeners) {
+      if (from === undefined) listener(on, discard);
+      else listener(on, discard, from);
+    }
   }
 
-  subscribe(listener: (on: boolean, discard: boolean) => void): () => void {
+  subscribe(
+    listener: (on: boolean, discard: boolean, from?: HTMLImageElement) => void,
+  ): () => void {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
@@ -167,6 +184,11 @@ export interface PlaybackView {
    * it was; the same sound again changes nothing.
    */
   setSound?: (sound: RecordedSound | null) => void;
+  /**
+   * At 32× and above (the one-camera view): the keyframe on screen, an address of its still, over
+   * the video, which is not played; null otherwise (`video/keyframeWalk.ts`).
+   */
+  keyframe?: string | null;
 }
 
 /** The sound of a playback run: the view's `audio=` and the audio's MSE type (`recordedFormatFor`). */
@@ -210,6 +232,27 @@ export interface UsePlaybackOptions {
    * there (a camera opened from the grid in Playback while its clock was paused).
    */
   takePause?: () => boolean;
+  /**
+   * 32× and above walk keyframes instead of playing the video (the one-camera view). Without it
+   * (the grid's tiles, the event player) the video plays at most at 16×.
+   */
+  keyframes?: boolean;
+}
+
+interface WalkCoverage {
+  /** The footage of either quality, merged: what the walk goes over. */
+  spans: WalkFootage['spans'];
+  qualities: Qualities;
+}
+
+/** What the walk needs of a coverage, worked out once per coverage the scroller holds. */
+const walkCoverages = new WeakMap<Coverage, WalkCoverage>();
+function walkCoverageOf(coverage: Coverage, roles: readonly StreamRole[]): WalkCoverage {
+  const had = walkCoverages.get(coverage);
+  if (had) return had;
+  const made = { spans: footageOf(coverage) ?? [], qualities: qualitiesOf(coverage, roles) };
+  walkCoverages.set(coverage, made);
+  return made;
 }
 
 const OTHER: Record<StreamRole, StreamRole> = { sub: 'main', main: 'sub' };
@@ -234,6 +277,7 @@ export function usePlayback({
   clock,
   onAddress,
   takePause,
+  keyframes = false,
 }: UsePlaybackOptions): {
   view: PlaybackView;
   /** The recording's video element, which the tile draws; kept apart from the view. */
@@ -340,6 +384,34 @@ export function usePlayback({
     old?.player.stop();
   }, []);
 
+  // 32× and above in the one-camera view: a walk of keyframes instead of the video.
+  const stills = useStillLoader();
+  const walk = useRef<KeyframeWalk | null>(null);
+  const [keyframe, setKeyframe] = useState<string | null>(null);
+  /**
+   * The keyframe on screen as an image of its own, decoded before it is shown (so the tile's shows
+   * it at once): it is the picture held when the video takes over.
+   */
+  const keyframeImage = useRef<HTMLImageElement | null>(null);
+  /** The walk was paused by a drag of the handle (a preview): it goes on after the drag. */
+  const walkOnAfterPreview = useRef(false);
+  /** The walk was paused because the tab was hidden. */
+  const walkOnWhenShown = useRef(false);
+  /** The next player is made over a held picture (the walk's last keyframe): it lets it go. */
+  const holdForNext = useRef(false);
+  /** The walk's own pictures: a few, never among those the app keeps for the strip and Search. */
+  const walkPictures = useRef<WalkPictures | null>(null);
+  const stopWalk = useCallback(() => {
+    walk.current?.stop();
+    walk.current = null;
+    walkPictures.current?.clear();
+    walkPictures.current = null;
+    walkOnAfterPreview.current = false;
+    walkOnWhenShown.current = false;
+    keyframeImage.current = null;
+    setKeyframe(null);
+  }, []);
+
   const noteText = useCallback((made: PlaybackNote, forRole: StreamRole): string => {
     const { clock: zone, coverage: held } = latest.current;
     if (made.kind === 'removed') {
@@ -354,6 +426,116 @@ export function usePlayback({
       causes.length > 0 ? `footage was lost: ${causes.join('; ')}` : 'nothing was recorded';
     return `Skipped ${zone.clock(made.fromMs)} to ${zone.clock(made.toMs)}: ${why}.`;
   }, []);
+
+  /** Leaves the walk for the video at a moment (set below, once `begin` and `choose` are made). */
+  const leaveWalk = useRef<(fromMs: number, paused: boolean) => void>(() => undefined);
+  /**
+   * Walks keyframes from `fromMs` instead of playing the video: the stills of the low quality
+   * stream (the high one where the camera has no other). The video's last frame is held until the
+   * first keyframe is up; the video's player is stopped, and with it its sound.
+   */
+  const enterWalk = useCallback(
+    (fromMs: number, paused: boolean) => {
+      if (deviceId === null) return;
+      const have = latest.current.roles;
+      const lowFirst: StreamRole = have.includes('sub') ? 'sub' : (have[0] ?? 'main');
+      /** The coverage held for this camera, if it holds the moment. */
+      const held = (atMs?: number) => {
+        const loaded = latest.current.coverage();
+        if (!loaded || loaded.deviceId !== deviceId) return null;
+        if (atMs !== undefined && (atMs < loaded.fromMs || atMs >= loaded.toMs)) return null;
+        return { loaded, walked: walkCoverageOf(loaded.value, have) };
+      };
+      /**
+       * The stream of a step's still, as a preview picks it: low quality where it has footage, the
+       * other where only that one does; low quality where the coverage does not say.
+       */
+      const roleAt = (atMs: number): StreamRole => {
+        const known = held(atMs);
+        if (!known || hasFootageAt(known.walked.qualities, lowFirst, atMs)) return lowFirst;
+        const other = OTHER[lowFirst];
+        return have.includes(other) && hasFootageAt(known.walked.qualities, other, atMs)
+          ? other
+          : lowFirst;
+      };
+      if (player.current !== null) pictureHold.set(true);
+      stopPlayer();
+      walk.current?.stop();
+      walkPictures.current?.clear();
+      const pictures = new WalkPictures();
+      walkPictures.current = pictures;
+      walkOnAfterPreview.current = false;
+      time.set(fromMs);
+      let first = true;
+      let asked = 0;
+      let shownOrder = 0;
+      // Null while it is made: the walk says its first moment from its constructor.
+      let made: KeyframeWalk | null = null;
+      made = new KeyframeWalk(
+        {
+          now: () => performance.now(),
+          nowMs: () => Date.now(),
+          footage: () => {
+            const known = held();
+            if (!known) return null;
+            return {
+              spans: known.walked.spans,
+              loaded: { fromMs: known.loaded.fromMs, toMs: known.loaded.toMs },
+            };
+          },
+          // Through the app's one loader (within the stills a session may have in the making), but
+          // kept by the walk alone: the strip's and Search's pictures stay cached.
+          load: async (atMs, signal) => {
+            const result = await stills.loadOwn(
+              api.footageStillUrl(deviceId, atMs, roleAt(atMs)),
+              signal,
+            );
+            if (result.kind !== 'picture') return result;
+            // The walk is over: its pictures went with it, and so does this one.
+            pictures.add(result.url);
+            if (walkPictures.current !== pictures) pictures.clear();
+            return result;
+          },
+          onTime: (timeMs) => {
+            if (walk.current === made) time.set(timeMs);
+          },
+          onPicture: (url) => {
+            if (walk.current !== made) return;
+            pictures.show(url);
+            const image = new Image();
+            image.src = url;
+            const order = (asked += 1);
+            const show = () => {
+              // A picture decoded after a newer one was shown is late.
+              if (walk.current !== made || order <= shownOrder) return;
+              shownOrder = order;
+              keyframeImage.current = image;
+              setKeyframe(url);
+              if (first) {
+                first = false;
+                pictureHold.set(false);
+              }
+            };
+            if (typeof image.decode === 'function') image.decode().then(show, show);
+            else show();
+          },
+          onEdge: (atMs) => {
+            if (walk.current !== made) return;
+            // Caught up with now or with the segment being written: the video plays on at 1×.
+            speedRef.current = 1;
+            setSpeedState(1);
+            leaveWalk.current(atMs, false);
+          },
+        },
+        fromMs,
+        speedRef.current,
+        paused,
+      );
+      walk.current = made;
+      setShown({ state: paused ? 'paused' : 'playing', paused });
+    },
+    [api, deviceId, pictureHold, stills, stopPlayer, time],
+  );
 
   // The player of one stream, made when something is played; another stream is a new one.
   const start = useRef<(timeMs: number, forRole: StreamRole, said?: string) => Promise<void>>(() =>
@@ -370,6 +552,27 @@ export function usePlayback({
         setRole(forRole);
       }
       time.set(timeMs);
+      const walking = walk.current;
+      if (walking) {
+        // At 32× and above the walk shows the moment. A drag of the handle pauses it while it lasts.
+        if (preview && !walking.paused) {
+          walking.pause();
+          walkOnAfterPreview.current = true;
+        }
+        walking.seek(timeMs);
+        if (!preview) {
+          if (walkOnAfterPreview.current) walking.resume();
+          walkOnAfterPreview.current = false;
+          setShown({ state: walking.paused ? 'paused' : 'playing', paused: walking.paused });
+        }
+        return Promise.resolve();
+      }
+      const pausedNow = carryPause.current || (player.current?.player.paused ?? false);
+      if (keyframes && !preview && isKeyframeSpeed(speedRef.current) && !pausedNow) {
+        // Paused at these speeds, the video is kept: a frame step needs decoded frames.
+        enterWalk(timeMs, false);
+        return Promise.resolve();
+      }
       let made: RecordedPlayer;
       // A preview fetches keyframes to look at, never the sound.
       const heardSound = preview ? null : sound.current;
@@ -379,8 +582,10 @@ export function usePlayback({
         // Another stream (a quality chosen, a hole filled from the other quality and back, a drag
         // of the handle and its release): the picture on screen is the old player's, and goes
         // with it. Its frame is held first (the tile paints it at once), and the new player
-        // lets it go with its own first picture, so that no blank shows between the two.
-        const swapped = player.current !== null;
+        // lets it go with its own first picture, so that no blank shows between the two. The
+        // walk of keyframes left a picture held as well (`leaveWalk`).
+        const swapped = player.current !== null || holdForNext.current;
+        holdForNext.current = false;
         if (swapped) pictureHold.set(true);
         stopPlayer();
         const created: RecordedPlayer = new RecordedPlayer({
@@ -538,7 +743,19 @@ export function usePlayback({
       void made.seek(timeMs);
       return Promise.resolve();
     },
-    [api, deviceId, endPreview, fetchBytes, hearAt, noteText, pictureHold, stopPlayer, time],
+    [
+      api,
+      deviceId,
+      endPreview,
+      enterWalk,
+      fetchBytes,
+      hearAt,
+      keyframes,
+      noteText,
+      pictureHold,
+      stopPlayer,
+      time,
+    ],
   );
   useEffect(() => {
     start.current = begin;
@@ -580,6 +797,32 @@ export function usePlayback({
     },
     [],
   );
+
+  useEffect(() => {
+    leaveWalk.current = (fromMs, paused) => {
+      const current = walk.current;
+      if (!current) return;
+      current.stop();
+      walk.current = null;
+      walkOnAfterPreview.current = false;
+      walkOnWhenShown.current = false;
+      // The keyframe on screen is held (copied before it goes) until the video has a picture.
+      const shownPicture = keyframeImage.current;
+      keyframeImage.current = null;
+      if (shownPicture) pictureHold.set(true, false, shownPicture);
+      // Copied: the walk's pictures can go.
+      walkPictures.current?.clear();
+      walkPictures.current = null;
+      holdForNext.current = true;
+      setKeyframe(null);
+      carryPause.current = paused;
+      const choice = choose(fromMs);
+      fellBack.current = choice.fellFrom ?? null;
+      fillNext.current = choice.fill === true;
+      void begin(fromMs, choice.role, choice.said);
+      carryPause.current = false;
+    };
+  });
 
   /**
    * The stream a preview takes the picture from at a moment: the low quality one, whose
@@ -638,7 +881,9 @@ export function usePlayback({
   useEffect(() => {
     const heardList = listed.current;
     return () => {
-      carryPause.current = player.current?.player.paused ?? false;
+      carryPause.current = walk.current?.paused ?? player.current?.player.paused ?? false;
+      stopWalk();
+      holdForNext.current = false;
       stopPlayer();
       pictureHold.set(false, true);
       endPreview();
@@ -653,7 +898,7 @@ export function usePlayback({
       heardList.clear();
       setHeard({ audio: undefined, key: '' });
     };
-  }, [deviceId, endPreview, pictureHold, stopPlayer, time]);
+  }, [deviceId, endPreview, pictureHold, stopPlayer, stopWalk, time]);
 
   // The address asks for a moment (a reload, Back, a link) or for live.
   useEffect(() => {
@@ -663,7 +908,9 @@ export function usePlayback({
     }
     if (at === null) {
       carryPause.current = false;
-      if (written.current.length > 0 || player.current !== null) {
+      if (written.current.length > 0 || player.current !== null || walk.current !== null) {
+        stopWalk();
+        holdForNext.current = false;
         stopPlayer();
         pictureHold.set(false, true);
         endPreview();
@@ -694,7 +941,7 @@ export function usePlayback({
     // The first player took the pause if there was one to take (a player is made at once, before
     // anything is awaited); whatever is left must not pause a later, unrelated player.
     carryPause.current = false;
-  }, [deviceId, at, begin, choose, endPreview, pictureHold, stopPlayer, time]);
+  }, [deviceId, at, begin, choose, endPreview, pictureHold, stopPlayer, stopWalk, time]);
 
   // A tab that is hidden lets go of the recording, and plays on when it is shown again.
   useEffect(() => {
@@ -705,9 +952,17 @@ export function usePlayback({
       if (document.visibilityState === 'hidden') {
         timer = setTimeout(() => {
           player.current?.player.suspend();
+          // The walk stands still while no one sees it, and asks for nothing.
+          const walking = walk.current;
+          if (walking && !walking.paused) {
+            walking.pause();
+            walkOnWhenShown.current = true;
+          }
         }, HIDDEN_RELEASE_MS);
       } else {
         player.current?.player.wake();
+        if (walkOnWhenShown.current) walk.current?.resume();
+        walkOnWhenShown.current = false;
       }
     };
     document.addEventListener('visibilitychange', onChange);
@@ -780,6 +1035,14 @@ export function usePlayback({
       nowMs: Date.now(),
     });
   };
+  /** The speed chosen is walked in keyframes here. */
+  const walkSpeed = () => keyframes && isKeyframeSpeed(speedRef.current);
+  /** Plays a paused video on; at 32× and above the walk takes over from its picture instead. */
+  const resumeAt = (current: RecordedPlayer) => {
+    const from = current.pictureTimeMs ?? time.value;
+    if (walkSpeed() && from !== null) enterWalk(from, false);
+    else current.resume();
+  };
   const view: PlaybackView = {
     time,
     previewing,
@@ -797,17 +1060,33 @@ export function usePlayback({
     note,
     seek,
     togglePause: () => {
+      const walking = walk.current;
+      if (walking) {
+        if (walking.paused) walking.resume();
+        else walking.pause();
+        setShown({ state: walking.paused ? 'paused' : 'playing', paused: walking.paused });
+        return;
+      }
       const current = player.current?.player;
       if (!current) return;
-      if (current.paused) current.resume();
+      if (current.paused) resumeAt(current);
       else current.pause();
     },
     jump: (timeMs) => {
+      const walking = walk.current;
+      if (walking?.paused) walking.resume();
       const current = player.current?.player;
+      // At 32× and above the seek of a playing picture starts the walk there.
       if (current?.paused) current.resume();
       seek(timeMs);
     },
     pause: () => {
+      const walking = walk.current;
+      if (walking && !walking.paused) {
+        walking.pause();
+        setShown({ state: 'paused', paused: true });
+        return;
+      }
       const current = player.current?.player;
       if (current && !current.paused) current.pause();
     },
@@ -817,6 +1096,9 @@ export function usePlayback({
       seek(landing(from, deltaMs));
     },
     stepFrame: (direction) => {
+      const walking = walk.current;
+      // A frame step needs decoded frames: the walk hands over to the video, paused.
+      if (walking) leaveWalk.current(walking.timeMs, true);
       const current = player.current?.player;
       // A frame is looked at, not played through: pause first, then land on it.
       if (current && !current.paused) current.pause();
@@ -829,8 +1111,20 @@ export function usePlayback({
     setSpeed: (next) => {
       speedRef.current = next;
       setSpeedState(next);
-      player.current?.player.setRate(next);
+      const walking = walk.current;
+      if (walking) {
+        if (isKeyframeSpeed(next)) walking.setSpeed(next);
+        else leaveWalk.current(walking.timeMs, walking.paused);
+        return;
+      }
+      const current = player.current?.player;
+      if (walkSpeed() && current && !current.paused && !previewOn.current) {
+        enterWalk(current.pictureTimeMs ?? time.value ?? at ?? Date.now(), false);
+        return;
+      }
+      current?.setRate(next);
     },
+    keyframe,
     lastFetch: () => lastFetched.current,
     soundFiles: () => player.current?.player.soundFiles ?? null,
     audio: heard.audio,

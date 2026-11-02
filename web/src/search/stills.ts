@@ -75,6 +75,8 @@ interface Waiting {
   resolve: (result: StillResult) => void;
   /** Asked while no slot waiting on it was on screen: counts against `STILLS_AHEAD`. */
   ahead?: boolean;
+  /** For a caller that keeps the picture itself (`loadOwn`): on screen, and never kept here. */
+  own?: boolean;
 }
 
 const ABORTED: StillResult = { kind: 'none', reason: 'aborted' };
@@ -233,6 +235,17 @@ export class StillLoader {
   }
 
   /**
+   * The still at `url` for a caller that keeps its pictures itself (the keyframe walk of 32× and
+   * above, `WalkPictures`): asked through the same queue, so within `STILLS_IN_FLIGHT`, as a picture
+   * on screen; but never put among the pictures kept here, so it pushes none of them out. The
+   * picture's address is the caller's to revoke.
+   */
+  loadOwn(url: string, signal: AbortSignal): Promise<StillResult> {
+    if (signal.aborted) return Promise.resolve(ABORTED);
+    return this.enqueue(url, signal, true);
+  }
+
+  /**
    * A slot waiting on `url` came on (or near) the screen, or left it: its request takes its new
    * turn, and is never cancelled for it. A picture already here that comes on screen is looked at.
    */
@@ -250,9 +263,9 @@ export class StillLoader {
     if (this.unseen.delete(url)) this.soon();
   }
 
-  private enqueue(url: string, signal: AbortSignal): Promise<StillResult> {
+  private enqueue(url: string, signal: AbortSignal, own = false): Promise<StillResult> {
     return new Promise((resolve) => {
-      const waiting: Waiting = { url, signal, resolve };
+      const waiting: Waiting = { url, signal, resolve, ...(own ? { own } : {}) };
       this.queue.unshift(waiting);
       signal.addEventListener(
         'abort',
@@ -282,7 +295,7 @@ export class StillLoader {
     for (let at = this.queue.length - 1; at >= 0; at -= 1) {
       const waiting = this.queue[at];
       if (!waiting) continue;
-      const near = (this.pending.get(waiting.url)?.near ?? 0) > 0;
+      const near = waiting.own === true || (this.pending.get(waiting.url)?.near ?? 0) > 0;
       const place = this.placeOf(waiting.url);
       const first =
         best < 0 ||
@@ -335,6 +348,7 @@ export class StillLoader {
         // A picture fetched ahead that no slot on screen waits on is not looked at yet.
         if (
           result.kind === 'picture' &&
+          waiting.own !== true &&
           (this.pending.get(waiting.url)?.near ?? 0) === 0 &&
           this.kept.has(waiting.url)
         ) {
@@ -346,7 +360,7 @@ export class StillLoader {
     }
   }
 
-  private async ask({ url, signal }: Waiting): Promise<StillResult> {
+  private async ask({ url, signal, own = false }: Waiting): Promise<StillResult> {
     const got = await this.fetchOnce(url, signal);
     if (got === 'aborted') return ABORTED;
     if (got === 'failed') return { kind: 'none', reason: 'failed' };
@@ -360,9 +374,9 @@ export class StillLoader {
       if (again === 'failed' || again.answer.status === 429) {
         return { kind: 'none', reason: 'busy' };
       }
-      return this.read(url, again);
+      return this.read(url, again, own);
     }
-    return this.read(url, got);
+    return this.read(url, got, own);
   }
 
   /** One ask, the body of a 200 included, within `STILL_TIMEOUT_MS`. */
@@ -395,7 +409,7 @@ export class StillLoader {
     }
   }
 
-  private read(url: string, { answer, blob }: Got): StillResult {
+  private read(url: string, { answer, blob }: Got, own = false): StillResult {
     switch (answer.status) {
       case 200:
         break;
@@ -412,6 +426,8 @@ export class StillLoader {
     const keyframeAt =
       answer.headers.get(STILL_AT_HEADER) !== null && Number.isFinite(at) ? at : null;
     const picture = { url: URL.createObjectURL(blob), keyframeAt };
+    // The caller keeps it (`loadOwn`): nothing kept here is pushed out for it.
+    if (own) return { kind: 'picture', ...picture };
     // A picture that replaces one kept for the same address lets the old one go.
     const replaced = this.kept.get(url);
     if (replaced) {
