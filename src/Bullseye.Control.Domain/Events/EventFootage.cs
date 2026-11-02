@@ -8,7 +8,8 @@ namespace Bullseye.Control.Domain.Events;
 /// <param name="Kind">What it is, within the source.</param>
 /// <param name="Start">When it began.</param>
 /// <param name="End">When it ended; null while it is open.</param>
-public readonly record struct EventFootageRow(string? CameraId, string Source, string Kind, DateTimeOffset Start, DateTimeOffset? End)
+/// <param name="Alert">Whether its review item is an alert: its footage, when it counts, is alert footage too.</param>
+public readonly record struct EventFootageRow(string? CameraId, string Source, string Kind, DateTimeOffset Start, DateTimeOffset? End, bool Alert = false)
 {
     /// <summary>The row of an event as the log holds it.</summary>
     public static EventFootageRow From(BoxEvent boxEvent)
@@ -25,7 +26,14 @@ public readonly record struct EventFootageRange(DateTimeOffset Start, DateTimeOf
 /// <param name="CameraId">The camera.</param>
 /// <param name="Ranges">Closed ranges, sorted by start, disjoint and not touching.</param>
 /// <param name="OpenFrom">Where the footage of an open event begins, kept with no end; null when no counted event is open.</param>
-public sealed record CameraEventFootage(string CameraId, IReadOnlyList<EventFootageRange> Ranges, DateTimeOffset? OpenFrom);
+public sealed record CameraEventFootage(string CameraId, IReadOnlyList<EventFootageRange> Ranges, DateTimeOffset? OpenFrom)
+{
+    /// <summary>The part of the footage that alerts protect, in the same form as <see cref="Ranges"/>; empty when none.</summary>
+    public IReadOnlyList<EventFootageRange> AlertRanges { get; init; } = [];
+
+    /// <summary>Where the footage of an open alert begins, kept with no end; null when no alert is open.</summary>
+    public DateTimeOffset? AlertOpenFrom { get; init; }
+}
 
 /// <summary>The whole protected set for the media core.</summary>
 /// <param name="Cameras">One entry per camera with protected footage, in ordinal order of camera id.</param>
@@ -33,7 +41,8 @@ public sealed record CameraEventFootage(string CameraId, IReadOnlyList<EventFoot
 public sealed record EventFootageSet(IReadOnlyList<CameraEventFootage> Cameras, bool Coarsened)
 {
     /// <summary>The number of ranges over all cameras, an open start counted as one, as the media core counts them.</summary>
-    public int RangeCount => Cameras.Sum(camera => camera.Ranges.Count + (camera.OpenFrom is null ? 0 : 1));
+    public int RangeCount => Cameras.Sum(camera =>
+        camera.Ranges.Count + (camera.OpenFrom is null ? 0 : 1) + camera.AlertRanges.Count + (camera.AlertOpenFrom is null ? 0 : 1));
 }
 
 /// <summary>
@@ -60,7 +69,7 @@ public static class EventFootage
     {
         ArgumentNullException.ThrowIfNull(settings);
         return settings.RetentionStrategy == RetentionStrategy.Days
-            ? TimeSpan.FromDays(Math.Max(settings.RetentionTotalDays, settings.EventRetentionDays))
+            ? TimeSpan.FromDays(Math.Max(Math.Max(settings.RetentionTotalDays, settings.EventRetentionDays), settings.RetentionAlertHqDays))
             : settings.RetentionMaxDays is int maxDays ? TimeSpan.FromDays(maxDays) : null;
     }
 
@@ -87,6 +96,8 @@ public static class EventFootage
         var cameras = new Dictionary<string, CameraWindow>(StringComparer.Ordinal);
         var closed = new List<(string CameraId, DateTimeOffset Start, DateTimeOffset End)>();
         var openFrom = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
+        var alertClosed = new List<(string CameraId, DateTimeOffset Start, DateTimeOffset End)>();
+        var alertOpenFrom = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
 
         foreach (EventFootageRow row in events)
         {
@@ -111,9 +122,10 @@ public static class EventFootage
             DateTimeOffset start = row.Start - window.Settings.PreRoll;
             if (row.End is not DateTimeOffset rowEnd)
             {
-                if (!openFrom.TryGetValue(cameraId, out DateTimeOffset earliest) || start < earliest)
+                Open(openFrom, cameraId, start);
+                if (row.Alert)
                 {
-                    openFrom[cameraId] = start;
+                    Open(alertOpenFrom, cameraId, start);
                 }
 
                 continue;
@@ -126,11 +138,34 @@ public static class EventFootage
             }
 
             closed.Add((cameraId, start, end < start ? start : end));
+            if (row.Alert)
+            {
+                alertClosed.Add((cameraId, start, end < start ? start : end));
+            }
         }
 
+        // Alert footage is a part of the event footage, sent beside it. Both count toward the cap: the alerts take at most half of
+        // it, coarsened first if they need more, and the events the rest. Coarsening only ever keeps more.
+        List<(string CameraId, List<EventFootageRange> Ranges, DateTimeOffset? OpenFrom)> alerts = Merge(alertClosed, alertOpenFrom);
+        bool coarsened = alerts.Count > 0 && Coarsen(alerts, Math.Max(1, maxRanges / 2));
+        int alertCount = alerts.Sum(camera => camera.Ranges.Count + (camera.OpenFrom is null ? 0 : 1));
         List<(string CameraId, List<EventFootageRange> Ranges, DateTimeOffset? OpenFrom)> merged = Merge(closed, openFrom);
-        bool coarsened = Coarsen(merged, maxRanges);
-        return new(merged.Select(camera => new CameraEventFootage(camera.CameraId, camera.Ranges, camera.OpenFrom)).ToList(), coarsened);
+        coarsened |= Coarsen(merged, Math.Max(1, maxRanges - alertCount));
+        Dictionary<string, (List<EventFootageRange> Ranges, DateTimeOffset? OpenFrom)> alertsOf =
+            alerts.ToDictionary(camera => camera.CameraId, camera => (camera.Ranges, camera.OpenFrom), StringComparer.Ordinal);
+        return new(
+            merged.Select(camera => alertsOf.TryGetValue(camera.CameraId, out (List<EventFootageRange> Ranges, DateTimeOffset? OpenFrom) alert)
+                ? new CameraEventFootage(camera.CameraId, camera.Ranges, camera.OpenFrom) { AlertRanges = alert.Ranges, AlertOpenFrom = alert.OpenFrom }
+                : new CameraEventFootage(camera.CameraId, camera.Ranges, camera.OpenFrom)).ToList(),
+            coarsened);
+    }
+
+    private static void Open(Dictionary<string, DateTimeOffset> openFrom, string cameraId, DateTimeOffset start)
+    {
+        if (!openFrom.TryGetValue(cameraId, out DateTimeOffset earliest) || start < earliest)
+        {
+            openFrom[cameraId] = start;
+        }
     }
 
     /// <summary>

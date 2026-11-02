@@ -166,10 +166,16 @@ export function CameraPanel({
     [],
   );
   // Only the overrides that apply under the box's strategy are counted and shown; the others stay stored, and can be reset.
+  // The event days apply under both: under automatic retention, older event footage counts as regular.
   const hiddenPaths: readonly string[] =
     strategy === 'space'
-      ? FIXED_DAYS_PATHS
-      : ['retention.high_quality_share', 'retention.quality_split', 'retention.max_days'];
+      ? FIXED_DAYS_PATHS.filter((path) => path !== 'retention.event_days')
+      : [
+          'retention.high_quality_share',
+          'retention.quality_split',
+          'retention.max_days',
+          'retention.event_share',
+        ];
   const isOwn = (path: string) => scope.stored(path)?.source === 'camera';
   const hidden = hiddenPaths.filter(isOwn);
   const overrides =

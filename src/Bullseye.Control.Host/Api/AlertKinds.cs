@@ -155,12 +155,20 @@ public static class AlertKinds
     /// </summary>
     public const string CameraClockRateCorrected = "camera-clock-rate-corrected";
 
+    /// <summary>
+    /// Warning, for a camera: under the automatic (space) retention, its alert footage keeps its high quality for fewer days than
+    /// <c>retention.alert_hq_days</c>, because its main stream had nothing else left to give up for space or event footage was over
+    /// <c>retention.event_share</c>. The message says how far it reaches and by how much it is short.
+    /// </summary>
+    public const string RetentionAlertMinimumNotMet = "retention-alert-minimum-not-met";
+
     /// <summary>The media core's kinds this release knows: the list in the comment of <c>Alert.kind</c> in <c>media_core.proto</c>.</summary>
     public static IReadOnlyList<string> MediaCore { get; } =
     [
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
         SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, AnalysisFeedUnavailable, RetentionShortHistory, CameraClockRateCorrected,
+        RetentionAlertMinimumNotMet,
     ];
 
     /// <summary>Every kind listed above, in the order above.</summary>
@@ -171,6 +179,6 @@ public static class AlertKinds
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
         SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, AnalysisFeedUnavailable, RetentionShortHistory, CameraClockRateCorrected,
-        MailFailing, AiModelRefused,
+        RetentionAlertMinimumNotMet, MailFailing, AiModelRefused,
     ];
 }

@@ -1158,6 +1158,9 @@ public sealed class RetentionExecutor : IDisposable
                         continue;
                     }
 
+                    // Young alerts go last of their stream: they are shown to the planner only when the stream is read to its end.
+                    var young = new List<IndexedSegment>();
+                    bool whole = true;
                     foreach (IndexedSegment segment in owner._index.ClosedBefore(budget.CameraId, budget.Stream, DateTimeOffset.MaxValue))
                     {
                         if (IsKeptAsNewestHour(segment, protectedFrom))
@@ -1177,17 +1180,33 @@ public sealed class RetentionExecutor : IDisposable
                             continue;
                         }
 
+                        if (mark == Mark.Event && IsUnderAlertMinimum(segment))
+                        {
+                            young.Add(segment);
+                            continue;
+                        }
+
                         window[segment.Id] = segment;
                         covered += mark == Mark.None ? segment.SizeBytes : 0;
                         if (covered >= excess)
                         {
+                            whole = false;
                             break;
                         }
 
                         if (window.Count >= max)
                         {
                             capped = true;
+                            whole = false;
                             break;
+                        }
+                    }
+
+                    if (whole)
+                    {
+                        foreach (IndexedSegment segment in young)
+                        {
+                            window[segment.Id] = segment;
                         }
                     }
 
@@ -1275,12 +1294,35 @@ public sealed class RetentionExecutor : IDisposable
             bool partial = capped || frontierMain is not null || frontierSub is not null;
             IReadOnlyList<RetentionAlert> alerts = space && !partial
                 ? plan.Alerts
-                : [.. plan.Alerts.Where(alert => alert.Kind is not (RetentionAlertKind.LimitNotMet or RetentionAlertKind.LockedExceedsLimit or RetentionAlertKind.LimitUnreachable))];
+                : [.. plan.Alerts.Where(alert => alert.Kind is not (RetentionAlertKind.LimitNotMet or RetentionAlertKind.LockedExceedsLimit or RetentionAlertKind.LimitUnreachable or RetentionAlertKind.AlertMinimumNotMet))];
             return new Round(deletions, window, alerts, partial);
         }
 
         /// <summary>True when the last resort read every main stream whole, so that no unread main footage can come before a sub stream's.</summary>
         private bool _mainsRead;
+
+        /// <summary>
+        /// Whether a segment is main-stream alert footage younger than its camera's <c>retention.alert_hq_days</c>, which the space
+        /// strategy deletes only once its stream has nothing else to give. The window holds such a segment only when its stream was
+        /// read to its end, so that no younger footage of the stream that could go first is left unseen.
+        /// </summary>
+        private bool IsUnderAlertMinimum(IndexedSegment segment)
+        {
+            if (policy.Strategy != RetentionStrategy.Space || segment.Id.Stream != StreamRole.Main)
+            {
+                return false;
+            }
+
+            long minimum = AlertTarget(segment.Id.CameraId);
+            return minimum > 0 && _now - EndTicks(segment) < minimum && _marks.IsAlert(segment);
+        }
+
+        /// <summary>How long the main-stream copy of the camera's alert footage is kept, in ticks; zero when alerts are not kept longer.</summary>
+        private long AlertTarget(string camera)
+        {
+            double days = RetentionOf(camera).AlertHqDays;
+            return days > 0 ? (long)Math.Round(days * TimeSpan.TicksPerDay) : 0;
+        }
 
         /// <summary>
         /// Reads one stream, oldest first, into the window until the footage that may go holds <paramref name="needed"/> bytes (the
@@ -1299,6 +1341,9 @@ public sealed class RetentionExecutor : IDisposable
             long covered = 0;
             long last = 0;
             bool enough = false;
+
+            // Young alerts go last of their stream: they free nothing until the stream is read to its end, and only then are shown.
+            var young = new List<IndexedSegment>();
             foreach (IndexedSegment segment in owner._index.ClosedBefore(camera, role, DateTimeOffset.MaxValue))
             {
                 if (IsKeptAsNewestHour(segment, protectedFrom))
@@ -1307,8 +1352,15 @@ public sealed class RetentionExecutor : IDisposable
                 }
 
                 last = segment.Id.StartUtc.UtcTicks;
-                if (!(_excluded.Contains(segment.Id) || owner.Waiting(segment.Id, now) || _marks.Classify(segment) is Mark.Locked or Mark.Held))
+                Mark mark = _marks.Classify(segment);
+                if (!(_excluded.Contains(segment.Id) || owner.Waiting(segment.Id, now) || mark is Mark.Locked or Mark.Held))
                 {
+                    if (mark == Mark.Event && IsUnderAlertMinimum(segment))
+                    {
+                        young.Add(segment);
+                        continue;
+                    }
+
                     window[segment.Id] = segment;
                     covered += segment.SizeBytes;
                 }
@@ -1325,6 +1377,12 @@ public sealed class RetentionExecutor : IDisposable
                 }
 
                 enough = covered >= needed;
+            }
+
+            foreach (IndexedSegment segment in young)
+            {
+                window[segment.Id] = segment;
+                covered += segment.SizeBytes;
             }
 
             return (covered, null);
@@ -1364,6 +1422,11 @@ public sealed class RetentionExecutor : IDisposable
             }
 
             StreamBudget[] streams = [.. SpaceBudgets.Compute(_figures, policy with { SpaceLimitBytes = _configuredLimit ?? NoLimit }, limit).Streams];
+            for (int i = 0; i < streams.Length; i++)
+            {
+                streams[i] = WithAlertRate(streams[i]);
+            }
+
             var subs = streams.Where(budget => budget.Stream == StreamRole.Sub).ToDictionary(budget => budget.CameraId, StringComparer.Ordinal);
             owner._shortHistory.RemoveWhere(camera => !subs.ContainsKey(camera));
             foreach ((string camera, StreamBudget budget) in subs)
@@ -1384,6 +1447,29 @@ public sealed class RetentionExecutor : IDisposable
             }
 
             return (streams, [.. owner._shortHistory.Order(StringComparer.Ordinal)]);
+        }
+
+        /// <summary>
+        /// A main stream's budget with the part of its rate that is alert footage, measured over the last 24 hours: what keeping
+        /// alerts in high quality costs, which the settings page shows. Read whatever <c>retention.alert_hq_days</c> is, so that the
+        /// page can show the cost of a value before it is saved.
+        /// </summary>
+        private StreamBudget WithAlertRate(StreamBudget budget)
+        {
+            if (budget.Stream != StreamRole.Main || budget.BytesPerDay is not { } perDay || !_marks.HasAlerts)
+            {
+                return budget;
+            }
+
+            long all = 0;
+            long alerts = 0;
+            foreach (IndexedSegment segment in owner._index.Segments(budget.CameraId, StreamRole.Main, now - SpaceBudgets.RateWindow, now))
+            {
+                all += segment.SizeBytes;
+                alerts += _marks.IsAlert(segment) ? segment.SizeBytes : 0;
+            }
+
+            return all > 0 ? budget with { AlertBytesPerDay = perDay * alerts / all } : budget;
         }
 
         private static double Frontier(PriorityQueue<Source, double> heads) => heads.TryPeek(out Source? head, out _) ? head.Head : double.NegativeInfinity;
@@ -1418,6 +1504,13 @@ public sealed class RetentionExecutor : IDisposable
                 case Mark.Event when policy.Strategy == RetentionStrategy.Days:
                     CameraRetention retention = RetentionOf(segment.Id.CameraId);
                     target = Math.Max(target, (long)Math.Round((retention.EventDays ?? retention.TotalDays) * TimeSpan.TicksPerDay));
+
+                    // Main-stream alert footage outlasts the high-quality days up to the alert days.
+                    if (segment.Id.Stream == StreamRole.Main && AlertTarget(segment.Id.CameraId) is > 0 and var alertTarget && _marks.IsAlert(segment))
+                    {
+                        target = Math.Max(target, alertTarget);
+                    }
+
                     break;
             }
 
@@ -1432,6 +1525,11 @@ public sealed class RetentionExecutor : IDisposable
             {
                 CameraRetention retention = RetentionOf(deletion.Segment.CameraId);
                 target = Math.Max(target, (long)Math.Round((retention.EventDays ?? retention.TotalDays) * TimeSpan.TicksPerDay));
+                if (deletion.Segment.Stream == StreamRole.Main && AlertTarget(deletion.Segment.CameraId) is > 0 and var alertTarget
+                    && _marks.IsAlert(deletion.Segment.CameraId, deletion.Segment.StartUtc.UtcTicks, endTicks))
+                {
+                    target = Math.Max(target, alertTarget);
+                }
             }
 
             return _now - endTicks >= target;
@@ -1818,6 +1916,7 @@ public sealed class RetentionExecutor : IDisposable
     {
         private readonly Dictionary<string, Merged> _locks = new(StringComparer.Ordinal);
         private readonly Dictionary<string, Merged> _events = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, Merged> _alerts = new(StringComparer.Ordinal);
         private readonly HashSet<string> _heldCameras = new(StringComparer.Ordinal);
         private readonly bool _holdAll;
 
@@ -1825,6 +1924,7 @@ public sealed class RetentionExecutor : IDisposable
         {
             var locks = new Dictionary<string, List<(long From, long To)>>(StringComparer.Ordinal);
             var events = new Dictionary<string, List<(long From, long To)>>(StringComparer.Ordinal);
+            var alerts = new Dictionary<string, List<(long From, long To)>>(StringComparer.Ordinal);
             foreach (LockedRange locked in marks.Locked ?? [])
             {
                 if (locked.CameraId is null)
@@ -1862,6 +1962,10 @@ public sealed class RetentionExecutor : IDisposable
                     long from = start < recorded.PreRoll.Ticks ? 0 : start - recorded.PreRoll.Ticks;
                     long to = recorded.EndUtc is { } until ? Capped(until.UtcTicks, recorded.PostRoll.Ticks) : long.MaxValue;
                     Add(events, recorded.CameraId, from, to);
+                    if (recorded.Alert)
+                    {
+                        Add(alerts, recorded.CameraId, from, to);
+                    }
                 }
             }
 
@@ -1875,7 +1979,25 @@ public sealed class RetentionExecutor : IDisposable
             {
                 _events[camera] = new Merged(list);
             }
+
+            foreach ((string camera, List<(long From, long To)> list) in alerts)
+            {
+                _alerts[camera] = new Merged(list);
+            }
         }
+
+        /// <summary>Whether any camera has alert footage.</summary>
+        public bool HasAlerts => _alerts.Count > 0;
+
+        /// <summary>Whether a segment shares an instant with the range of a counted event that is an alert.</summary>
+        public bool IsAlert(IndexedSegment segment)
+        {
+            long start = segment.Id.StartUtc.UtcTicks;
+            return IsAlert(segment.Id.CameraId, start, EndTicks(segment));
+        }
+
+        /// <summary>Whether [start, end) of a camera's footage shares an instant with the range of a counted event that is an alert.</summary>
+        public bool IsAlert(string camera, long start, long end) => Overlaps(_alerts, camera, start, end > start ? end : Capped(start, 1));
 
         public Mark Classify(IndexedSegment segment)
         {

@@ -266,7 +266,10 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
                     estimate.HasDailyBytes ? Math.Round(estimate.DailyBytes) : null,
                     estimate.HasEstimatedDays ? Math.Round(estimate.EstimatedDays, 2) : null,
                     estimate.HasOldestUnixMs ? DateTimeOffset.FromUnixTimeMilliseconds(estimate.OldestUnixMs) : null,
-                    estimate.Settled))],
+                    estimate.Settled)
+                {
+                    AlertBytesPerDay = estimate.HasAlertDailyBytes ? Math.Round(estimate.AlertDailyBytes) : null,
+                })],
                 DeletedCameras = DeletedWithFootage(space.Estimates),
                 AudioSpaceFreed = space.HasAudioSpaceFreed ? space.AudioSpaceFreed : null,
             }

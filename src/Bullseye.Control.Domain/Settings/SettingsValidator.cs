@@ -233,6 +233,12 @@ public static class SettingsValidator
         check.Level(SettingCatalog.RetentionMaxDays, layer.RetentionMaxDays is not null);
         check.MaxDays(layer.RetentionMaxDays?.Value);
 
+        check.Level(SettingCatalog.RetentionAlertHqDays, layer.RetentionAlertHqDays is not null);
+        check.AlertDays(layer.RetentionAlertHqDays);
+
+        check.Level(SettingCatalog.RetentionEventShare, layer.RetentionEventShare is not null);
+        check.EventShare(layer.RetentionEventShare);
+
         check.Level(SettingCatalog.RetentionCameraSharing, layer.RetentionCameraSharing is not null);
         check.Defined(SettingPaths.RetentionCameraSharing, layer.RetentionCameraSharing);
 
@@ -620,6 +626,28 @@ public static class SettingsValidator
                 Add(SettingPaths.RetentionMaxDays, string.Create(
                     CultureInfo.InvariantCulture,
                     $"Must be between {RetentionLimits.MinDays} and {RetentionLimits.MaxCapDays} days."));
+            }
+        }
+
+        /// <summary><c>retention.alert_hq_days</c>: from 0 (off) to 3650 days, as the planner takes it.</summary>
+        public void AlertDays(int? value)
+        {
+            if (value is int given && (given < 0 || given > RetentionLimits.MaxAlertHqDays))
+            {
+                Add(SettingPaths.RetentionAlertHqDays, string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Must be between 0 and {RetentionLimits.MaxAlertHqDays} days."));
+            }
+        }
+
+        /// <summary><c>retention.event_share</c>: from 10 to 90 percent, as the planner takes it.</summary>
+        public void EventShare(int? value)
+        {
+            if (value is int given && (given < RetentionLimits.MinEventShare || given > RetentionLimits.MaxEventShare))
+            {
+                Add(SettingPaths.RetentionEventShare, string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Must be between {RetentionLimits.MinEventShare} and {RetentionLimits.MaxEventShare} percent."));
             }
         }
 

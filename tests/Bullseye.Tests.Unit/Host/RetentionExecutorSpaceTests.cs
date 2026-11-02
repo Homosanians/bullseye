@@ -28,6 +28,7 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
     private SegmentIndex _index;
     private CoreConfiguration _configuration;
     private readonly VolumeFigures? _volume = new(1_000_000 * U, 900_000 * U);
+    private RetentionMarks _marks = RetentionMarks.None;
 
     public RetentionExecutorSpaceTests()
     {
@@ -71,7 +72,7 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
         _log,
         new RetentionExecutorOptions { MinReserveBytes = 0, ReserveShare = 0 },
         () => 0,
-        () => RetentionMarks.None,
+        () => _marks,
         _meter);
 
     /// <summary>Unbroken footage of one stream: <paramref name="days"/> of ten-minute segments of <paramref name="units"/> each, the newest ending now.</summary>
@@ -325,5 +326,63 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
 
         Assert.Equal(0, report.Deleted);
         Assert.Contains(report.Alerts, alert => alert is { Kind: RetentionAlertKind.PolicyInvalid, Field: "retention.high_quality_share" });
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(7)]
+    public async Task Young_main_alerts_go_last_of_their_stream_and_no_sub_footage_goes_for_them(double alertDays)
+    {
+        // Each camera gets half the limit, 10 000 units, nine tenths of it for main. The gate: a day of main alerts (7 200 units), then
+        // half a day of regular main (3 600), and four days of sub (576). The yard: a locked sub segment over its budget. The alerts
+        // are more than twice as old as the regular footage, so off they go first; kept, the regular main footage goes instead.
+        CameraRetention retention = SpaceSplit with { HighQualityShare = 90, AlertHqDays = alertDays, EventShare = 90 };
+        SegmentId[] alerts = Record("gate", StreamRole.Main, 1, 50, startDaysAgo: 0.5);
+        SegmentId[] regular = Record("gate", StreamRole.Main, 0.5, 50);
+        SegmentId[] gateSub = Record("gate", StreamRole.Sub, 4, 1);
+        SegmentId[] yardLocked = Record("yard", StreamRole.Sub, 10.0 / (24 * 60), 11_000);
+        _marks = new RetentionMarks(
+            [new RecordedEvent("gate", alerts[0].StartUtc, alerts[^1].StartUtc + Ten, Counted: true, TimeSpan.Zero, TimeSpan.Zero) { Alert = true }],
+            [new LockedRange("yard", yardLocked[0].StartUtc, yardLocked[0].StartUtc.AddSeconds(1))]);
+        _configuration = _configuration with
+        {
+            SpaceLimitBytes = 20_000 * U,
+            GlobalRetention = retention,
+            CameraSharing = CameraSharing.EqualSpace,
+            Cameras = [Camera("gate", retention: retention), Camera("yard", retention: retention)],
+        };
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        Assert.True(_index.Totals().ClosedBytes <= 20_000 * U, $"{_index.Totals().ClosedBytes / U} kept");
+        Assert.Equal(gateSub, Remaining("gate", StreamRole.Sub));
+        Assert.Equal(yardLocked, Remaining("yard", StreamRole.Sub));
+        SegmentId[] main = [.. Remaining("gate", StreamRole.Main)];
+        if (alertDays > 0)
+        {
+            Assert.Equal(alerts, main.Where(alerts.Contains));
+            Assert.True(main.Count(regular.Contains) < regular.Length);
+            Assert.DoesNotContain(report.Alerts, alert => alert.Kind == RetentionAlertKind.AlertMinimumNotMet);
+        }
+        else
+        {
+            Assert.True(main.Count(alerts.Contains) < alerts.Length);
+        }
+    }
+
+    [Fact]
+    public async Task The_report_says_how_much_of_a_main_streams_rate_is_alert_footage()
+    {
+        SegmentId[] main = Record("gate", StreamRole.Main, 1, 50);
+        Record("gate", StreamRole.Sub, 1, 5);
+        _marks = new RetentionMarks([new RecordedEvent("gate", main[0].StartUtc, main[35].StartUtc + Ten, Counted: true, TimeSpan.Zero, TimeSpan.Zero) { Alert = true }], []);
+        _configuration = _configuration with { SpaceLimitBytes = 100_000 * U, Cameras = [Camera("gate")] };
+
+        RetentionReport report = await Executor().RunOnceAsync(CancellationToken.None);
+
+        // A quarter of the day's main footage is an alert's.
+        StreamBudget budget = report.Streams.Single(stream => stream.Stream == StreamRole.Main);
+        Assert.Equal(budget.BytesPerDay!.Value / 4, budget.AlertBytesPerDay!.Value, budget.BytesPerDay.Value / 100);
+        Assert.Null(report.Streams.Single(stream => stream.Stream == StreamRole.Sub).AlertBytesPerDay);
     }
 }

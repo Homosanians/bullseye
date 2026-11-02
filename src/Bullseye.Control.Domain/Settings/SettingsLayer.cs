@@ -133,6 +133,12 @@ public sealed record SettingsLayer
     /// </summary>
     public OptionalValue<int>? RetentionMaxDays { get; init; }
 
+    /// <summary><c>retention.alert_hq_days</c>: the days alert footage keeps its high quality, under both strategies; 0 is off.</summary>
+    public int? RetentionAlertHqDays { get; init; }
+
+    /// <summary><c>retention.event_share</c>: the most of a stream's space, in percent, event footage holds, under the space strategy.</summary>
+    public int? RetentionEventShare { get; init; }
+
     /// <summary><c>retention.camera_sharing</c>: how the disk is shared between cameras, under the space strategy. Global only.</summary>
     public RetentionCameraSharing? RetentionCameraSharing { get; init; }
 
@@ -346,6 +352,15 @@ public sealed record EffectiveSettings
     /// <summary>Used under the space strategy: null is no cap on age.</summary>
     public int? RetentionMaxDays { get; init; }
 
+    /// <summary>
+    /// Under both strategies: the days the main-stream copy of alert footage is kept, 0 to 3650; 0 is off. Under fixed days it outlasts
+    /// the high-quality days; under automatic retention it goes for space last of its main stream.
+    /// </summary>
+    public required int RetentionAlertHqDays { get; init; }
+
+    /// <summary>Used under the space strategy: the most of a stream's budget event footage holds, 10 to 90 percent.</summary>
+    public required int RetentionEventShare { get; init; }
+
     /// <summary>Used under the space strategy: how the disk is shared between cameras.</summary>
     public required RetentionCameraSharing RetentionCameraSharing { get; init; }
 
@@ -508,6 +523,8 @@ public sealed record EffectiveSettings
         RetentionStrategy = RetentionStrategy,
         RetentionHighQualityShare = RetentionHighQualityShare,
         RetentionMaxDays = OptionalValue.From(RetentionMaxDays),
+        RetentionAlertHqDays = RetentionAlertHqDays,
+        RetentionEventShare = RetentionEventShare,
         RetentionCameraSharing = RetentionCameraSharing,
         RetentionQualitySplit = RetentionQualitySplit,
         SeamlessTiles = SeamlessTiles,
@@ -613,6 +630,11 @@ public static class BuiltInDefaults
         // the box manages the proportion by default; 30 percent of a camera's space for the main stream.
         RetentionStrategy = RetentionStrategy.Space,
         RetentionHighQualityShare = 30,
+
+        // Alerts age like all other footage unless someone keeps them longer; event footage holds at most half of a stream's
+        // space, as before it was a setting.
+        RetentionAlertHqDays = 0,
+        RetentionEventShare = 50,
 
         // Every camera keeps the same history, and high quality is a part of that history.
         RetentionCameraSharing = RetentionCameraSharing.EqualTime,

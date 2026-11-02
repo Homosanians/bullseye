@@ -29,6 +29,7 @@ import { applyThemeChoice, useTheme, type ThemeChoice } from '../../theme';
 import { formatLastEvent } from '../format';
 import { EventTypeSettings } from './EventKindSettings';
 import { AutomaticRetentionRows } from './RetentionAutomatic';
+import { EventFootageRows } from './RetentionEvents';
 import { StorageOverview } from './StorageOverview';
 import { formatBytes as formatSize } from '../dashboardFacts';
 import { footageOlderThan } from './retentionPreview';
@@ -453,6 +454,8 @@ export const CAMERA_RETENTION_PATHS = [
   'retention.high_quality_share',
   'retention.quality_split',
   'retention.max_days',
+  'retention.alert_hq_days',
+  'retention.event_share',
 ] as const;
 
 export const RETENTION_PATHS = [
@@ -507,14 +510,23 @@ function FixedDaysDisclosure({ scope, layer }: { scope: SettingsScope; layer: La
     <Collapsible title="Show fixed-day settings (kept, not in use)" forceOpen={searched}>
       <fieldset disabled className={styles.notApplied}>
         <legend className="sr-only">Fixed days, not used while the retention is automatic</legend>
-        <FixedDaysRows scope={scope} layer={layer} />
+        {/* The event days are in use under automatic retention too: they are in the Event footage group. */}
+        <FixedDaysRows scope={scope} layer={layer} events={false} />
       </fieldset>
     </Collapsible>
   );
 }
 
-/** The fixed days: today's rows. */
-function FixedDaysRows({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
+/** The fixed days: today's rows. Without `events`, the event footage rows are left out. */
+function FixedDaysRows({
+  scope,
+  layer,
+  events = true,
+}: {
+  scope: SettingsScope;
+  layer: Layer;
+  events?: boolean;
+}) {
   const total = current(scope, 'retention.total_days');
   const eventDays = current(scope, 'retention.event_days');
   const eventStored = scope.stored('retention.event_days');
@@ -551,7 +563,7 @@ function FixedDaysRows({ scope, layer }: { scope: SettingsScope; layer: Layer })
           max={typeof total === 'number' ? total : undefined}
         />
       </OnOffSetting>
-      {eventStored && (
+      {events && eventStored && (
         <>
           <SettingRow
             label="Event footage"
@@ -612,6 +624,8 @@ function FixedDaysRows({ scope, layer }: { scope: SettingsScope; layer: Layer })
           )}
         </>
       )}
+      {/* Keeping alerts in high quality applies under fixed days too; the event days stay above. */}
+      {events && <EventFootageRows scope={scope} layer={layer} strategy="days" health={null} />}
     </>
   );
 }
@@ -1707,6 +1721,8 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'retention.tiered': { label: 'High quality for fewer days', ...RETENTION_WHERE },
   'retention.high_quality_days': { label: 'High-quality days', ...RETENTION_WHERE },
   'retention.event_days': { label: 'Event footage', ...RETENTION_WHERE },
+  'retention.alert_hq_days': { label: 'Keep alerts in high quality', ...RETENTION_WHERE },
+  'retention.event_share': { label: 'Share of the space', ...RETENTION_WHERE },
   'storage.space_limit_percent': { label: 'Space limit', ...STORAGE_WHERE },
   'storage.space_limit_bytes': { label: 'Space limit', ...STORAGE_WHERE },
   'storage.slow_disk_priority': { label: 'When the disk is too slow', ...STORAGE_WHERE },

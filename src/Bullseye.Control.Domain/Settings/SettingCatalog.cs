@@ -52,6 +52,8 @@ public static class SettingPaths
     public const string RetentionStrategy = "retention.strategy";
     public const string RetentionHighQualityShare = "retention.high_quality_share";
     public const string RetentionMaxDays = "retention.max_days";
+    public const string RetentionAlertHqDays = "retention.alert_hq_days";
+    public const string RetentionEventShare = "retention.event_share";
     public const string RetentionCameraSharing = "retention.camera_sharing";
     public const string RetentionQualitySplit = "retention.quality_split";
     public const string SeamlessTiles = "liveview.seamless_tiles";
@@ -173,7 +175,7 @@ public static class SettingCatalog
         SettingPaths.RetentionHighQualityDays, GlobalAndCamera, "days", "How long the main stream is kept when tiered; at most the total days.");
 
     public static SettingInfo RetentionEventDays { get; } = new(
-        SettingPaths.RetentionEventDays, GlobalAndCamera, "days", "How long event footage is kept; unset means the total days.");
+        SettingPaths.RetentionEventDays, GlobalAndCamera, "days", "How long event footage is kept; unset means the total days. Under automatic retention, event footage older than this counts as regular footage.");
 
     public static SettingInfo SpaceLimitPercent { get; } = new(
         SettingPaths.SpaceLimitPercent, GlobalOnly, "percent", "Space limit as a share of the recordings volume; 1 to 100.");
@@ -275,6 +277,12 @@ public static class SettingCatalog
 
     public static SettingInfo RetentionMaxDays { get; } = new(
         SettingPaths.RetentionMaxDays, GlobalAndCamera, "days", "Automatic retention: never keep footage longer than this, whatever the space; 1 to 3650, unset means no cap.");
+
+    public static SettingInfo RetentionAlertHqDays { get; } = new(
+        SettingPaths.RetentionAlertHqDays, GlobalAndCamera, "days", "Keeps alert footage in high quality for this many days, paid for from the camera's high-quality space: under fixed days it outlasts the high-quality days, under automatic retention it goes for space after the camera's other high-quality footage; 0 to 3650, 0 is off.");
+
+    public static SettingInfo RetentionEventShare { get; } = new(
+        SettingPaths.RetentionEventShare, GlobalAndCamera, "percent", "Automatic retention: the most of a stream's space event footage may hold, 10 to 90; the oldest event footage beyond it goes like regular footage.");
 
     public static SettingInfo Timestamps { get; } = new(
         SettingPaths.Timestamps, GlobalAndCamera, "clock", "Which clock a camera's footage follows: auto (the camera's own, corrected when it is found to run at the wrong rate), camera (always the camera's) or arrival (when the frames arrive).");
@@ -393,6 +401,8 @@ public static class SettingCatalog
         RetentionStrategy,
         RetentionHighQualityShare,
         RetentionMaxDays,
+        RetentionAlertHqDays,
+        RetentionEventShare,
         RetentionCameraSharing,
         RetentionQualitySplit,
         SeamlessTiles,

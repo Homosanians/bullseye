@@ -26,7 +26,8 @@ public sealed record CameraRetention
     public required double? HighQualityDays { get; init; }
 
     /// <summary>
-    /// How long event footage is kept, in both streams. Null means <see cref="TotalDays"/>.
+    /// How long event footage is kept, in both streams. Null means <see cref="TotalDays"/>. Under
+    /// <see cref="RetentionStrategy.Space"/> nothing expires by it: event footage older than this counts as regular footage.
     /// The event target is the larger of this and the target the segment has as regular footage
     /// (<see cref="TotalDays"/> for sub, <see cref="HighQualityDays"/> for main when <see cref="Tiered"/>),
     /// so a value below those changes nothing: an event never shortens a segment's life.
@@ -48,6 +49,21 @@ public sealed record CameraRetention
     /// whatever the space; from 1 to 3650. Null is no cap.
     /// </summary>
     public double? MaxDays { get; init; }
+
+    /// <summary>
+    /// <c>retention.alert_hq_days</c>, under both strategies: how long the main-stream copy of alert footage (counted events that
+    /// are alerts, <see cref="RecordedEvent.Alert"/>) is kept. Under the days strategy it outlasts <see cref="HighQualityDays"/> up to
+    /// this; under the space strategy, younger alert footage goes for space last of its main stream, never at the sub stream's
+    /// cost. From 0 to 3650; zero is off. Not required: a sender that predates the setting meant off, so off it is.
+    /// </summary>
+    public double AlertHqDays { get; init; }
+
+    /// <summary>
+    /// <c>retention.event_share</c>, used under <see cref="RetentionStrategy.Space"/> only: the most of a stream's budget, in percent,
+    /// that event footage holds; the oldest beyond it counts as regular footage. From 10 to 90. Not required: a sender that predates
+    /// the setting meant half, so half it is.
+    /// </summary>
+    public int EventShare { get; init; } = RetentionLimits.DefaultEventShare;
 
     /// <summary>
     /// <c>recording.audio_retention_days</c> (D18): past this many days a segment's audio is overwritten in place and its

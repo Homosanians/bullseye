@@ -243,7 +243,11 @@ public sealed record DeletedCameraModel(string CameraId, string? Name, DateTimeO
 /// stream, which takes no part in the sharing (its camera is switched off, or wrote nothing in 24 hours).
 /// <paramref name="Oldest"/> is the start of the oldest footage of the stream on the volume.
 /// </summary>
-public sealed record StreamEstimateModel(string CameraId, string Stream, long BudgetBytes, long UsedBytes, double? BytesPerDay, double? EstimatedDays, DateTimeOffset? Oldest, bool Settled);
+public sealed record StreamEstimateModel(string CameraId, string Stream, long BudgetBytes, long UsedBytes, double? BytesPerDay, double? EstimatedDays, DateTimeOffset? Oldest, bool Settled)
+{
+    /// <summary>Main stream only: the part of <see cref="BytesPerDay"/> that is alert footage; null when not measured.</summary>
+    public double? AlertBytesPerDay { get; init; }
+}
 
 /// <summary>
 /// <paramref name="Status"/> is <c>ok</c>, <c>warning</c> or <c>error</c>: the worst of the alerts. <paramref name="Storage"/> is null while the media core cannot be asked.

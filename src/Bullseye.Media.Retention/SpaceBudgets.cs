@@ -65,6 +65,12 @@ public sealed record StreamBudget(string CameraId, StreamRole Stream)
     public DateTimeOffset? OldestUtc { get; init; }
 
     public DateTimeOffset? NewestEndUtc { get; init; }
+
+    /// <summary>
+    /// Main stream only: the part of <see cref="BytesPerDay"/> that is alert footage, measured by the executor over the same 24 hours;
+    /// null when not measured. What keeping alerts in high quality costs the stream's regular high-quality days.
+    /// </summary>
+    public double? AlertBytesPerDay { get; init; }
 }
 
 /// <summary>The budgets of every stream, ordered by camera id and then main before sub.</summary>

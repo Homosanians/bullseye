@@ -16,6 +16,7 @@ import {
   previewHistory,
   type HistoryPreview,
 } from './retentionPreview';
+import { EventFootageRows } from './RetentionEvents';
 import { deletedName } from './storageSegments';
 import { useCameraNames } from './useCameraNames';
 import styles from './settings.module.css';
@@ -483,6 +484,13 @@ export function AutomaticRetentionRows({
         <HistoryTable streams={streams} own={own} deleted={deleted} />
       )}
       <AgeLimit scope={scope} layer={layer} />
+      <EventFootageRows
+        scope={scope}
+        layer={layer}
+        strategy="space"
+        health={layer === 'global' ? health : undefined}
+        cameraId={cameraId}
+      />
     </>
   );
 }

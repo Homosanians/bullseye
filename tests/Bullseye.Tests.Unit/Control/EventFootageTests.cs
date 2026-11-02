@@ -320,4 +320,32 @@ public sealed class EventFootageTests
 
         Assert.Equal(["gate", "yard"], resolved);
     }
+
+    [Fact]
+    public void Alert_footage_is_the_part_of_the_event_footage_that_alerts_protect_and_counts_toward_the_ranges()
+    {
+        EventFootageSet set = Protect(
+        [
+            Ended("gate", -30, -20) with { Alert = true },
+            Ended("gate", -25, -10),
+            Ended("gate", -5, -4),
+            Open("yard", -3) with { Alert = true },
+        ]);
+
+        CameraEventFootage gate = Camera(set, "gate");
+        Assert.Equal([Range(-30, -10), Range(-5, -4)], gate.Ranges);
+        Assert.Equal([Range(-30, -20)], gate.AlertRanges);
+        Assert.Null(gate.AlertOpenFrom);
+        Assert.Equal(Now.AddMinutes(-3), Camera(set, "yard").AlertOpenFrom);
+        Assert.Equal(5, set.RangeCount);
+    }
+
+    [Fact]
+    public void Under_the_days_strategy_the_alert_days_reach_further_back_when_they_are_the_longest()
+    {
+        EffectiveSettings days = Plain with { RetentionStrategy = RetentionStrategy.Days, RetentionTotalDays = 30, RetentionEventDays = 20, RetentionAlertHqDays = 90 };
+
+        Assert.Equal(TimeSpan.FromDays(90), EventFootage.Horizon(days));
+        Assert.Equal(TimeSpan.FromDays(30), EventFootage.Horizon(days with { RetentionAlertHqDays = 0 }));
+    }
 }

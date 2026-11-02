@@ -40,6 +40,8 @@ public class SettingsComparisonTests
         [SettingPaths.RetentionStrategy] = s => s with { RetentionStrategy = RetentionStrategy.Days },
         [SettingPaths.RetentionHighQualityShare] = s => s with { RetentionHighQualityShare = 60 },
         [SettingPaths.RetentionMaxDays] = s => s with { RetentionMaxDays = 365 },
+        [SettingPaths.RetentionAlertHqDays] = s => s with { RetentionAlertHqDays = 14 },
+        [SettingPaths.RetentionEventShare] = s => s with { RetentionEventShare = 40 },
         [SettingPaths.RetentionCameraSharing] = s => s with { RetentionCameraSharing = RetentionCameraSharing.EqualSpace },
         [SettingPaths.RetentionQualitySplit] = s => s with { RetentionQualitySplit = RetentionQualitySplit.Space },
         [SettingPaths.SeamlessTiles] = s => s with { SeamlessTiles = false },

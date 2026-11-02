@@ -969,6 +969,11 @@ public sealed class MediaControl
                 estimate.EstimatedDays = days;
             }
 
+            if (budget.AlertBytesPerDay is { } alertPerDay && double.IsFinite(alertPerDay))
+            {
+                estimate.AlertDailyBytes = alertPerDay;
+            }
+
             if (budget.OldestUtc is { } oldest)
             {
                 estimate.OldestUnixMs = oldest.ToUnixTimeMilliseconds();
@@ -1020,6 +1025,16 @@ public sealed class MediaControl
         return string.Create(CultureInfo.InvariantCulture, $"{value.ToString(format, CultureInfo.InvariantCulture)} {units[unit]}");
     }
 
+    /// <summary>How far short of the alert days a camera's alert footage is: "about 4.5 days of the 7 asked, 2.5 days short".</summary>
+    internal static string AlertMinimumMessage(RetentionAlert alert)
+    {
+        double minimum = alert.MinimumDays ?? 0;
+        double reach = Math.Clamp(alert.EventReachDays ?? 0, 0, minimum);
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"Alert footage minimum not met: alert footage of this camera keeps its high quality for about {reach:0.#} days of the {minimum:0.#} asked, {minimum - reach:0.#} days short, because its high-quality space had nothing else left to give up, or event footage was over its share of it. Add disk space, keep alerts fewer days or raise the event share.");
+    }
+
     private static IEnumerable<(Wire.Alert Alert, DateTimeOffset? Since)> RetentionAlerts(RetentionReport report)
     {
         bool filesystem = report.FilesystemUnreadable || report.Alerts.Any(alert => alert.Kind == RetentionAlertKind.FilesystemFigureInvalid);
@@ -1049,6 +1064,7 @@ public sealed class MediaControl
 
                 // A row of the index that makes no sense holds back deletion, and the index is in doubt.
                 RetentionAlertKind.SnapshotRowInvalid => ("index-row-invalid", Wire.AlertSeverity.Warning, "A row of the index of the recordings makes no sense, so footage it concerns is not deleted."),
+                RetentionAlertKind.AlertMinimumNotMet => ("retention-alert-minimum-not-met", Wire.AlertSeverity.Warning, AlertMinimumMessage(alert)),
                 _ => null,
             };
             if (said is { } known)

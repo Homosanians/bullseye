@@ -20,7 +20,14 @@ public readonly record struct RecordedEvent(
     DateTimeOffset? EndUtc,
     bool Counted,
     TimeSpan PreRoll,
-    TimeSpan PostRoll);
+    TimeSpan PostRoll)
+{
+    /// <summary>
+    /// The event is an alert (its review item is one): with <see cref="Counted"/>, its range is alert footage, whose main-stream
+    /// copy <c>retention.alert_hq_days</c> keeps. Not required: an event that does not say is not an alert.
+    /// </summary>
+    public bool Alert { get; init; }
+}
 
 /// <summary>
 /// A clip locked by hand: the closed range [start, end] on one camera, in both streams. It protects every

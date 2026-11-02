@@ -178,7 +178,8 @@ public enum RetentionStrategy
 {
     /// <summary>
     /// The box shares the space limit between the cameras by their measured bitrate, and within a camera by
-    /// <c>retention.high_quality_share</c>. The days settings are kept and not applied.
+    /// <c>retention.high_quality_share</c>. The days settings are kept and not applied, but for <c>retention.event_days</c>: event
+    /// footage older than it counts as regular footage.
     /// </summary>
     Space,
 

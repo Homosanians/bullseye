@@ -70,6 +70,23 @@ public sealed class EventStoreTests
     }
 
     [Fact]
+    public void A_footage_row_is_an_alerts_when_one_of_its_objects_is_in_a_review_item_that_alerted()
+    {
+        using var harness = new LogsHarness();
+        var objects = new ObjectStore(harness.Database, harness.Time);
+        string alerted = Seed(harness, objects, "o1", T0, T0.AddMinutes(1), "r1");
+        Seed(harness, objects, "o2", T0.AddMinutes(10), T0.AddMinutes(11), "r2");
+        objects.Upsert(new ReviewItemRow("r1", "gate", T0, T0.AddMinutes(1), ObjectStore.Alert));
+        harness.Events.Insert(LogsHarness.Event(Id(20), T0.AddMinutes(20), T0.AddMinutes(21), "gate", "person", ProfileMSource));
+
+        IReadOnlyList<EventFootageRow> rows = harness.Events.FootageRows(null, [(ProfileMSource, null)]);
+
+        Assert.Equal([true, false, false], rows.OrderBy(row => row.Start).Select(row => row.Alert));
+        Assert.Equal(T0, rows.Single(row => row.Alert).Start);
+        Assert.NotNull(alerted);
+    }
+
+    [Fact]
     public void The_filters_narrow_the_list()
     {
         using var harness = new LogsHarness();

@@ -26,6 +26,18 @@ export const AUDIO_RETENTION_INFO = 'Removes the sound from older footage and ke
 export const AGE_LIMIT_INFO =
   'Footage older than this is deleted even when there is room for it. For privacy rules that limit how long recordings may be kept. Off, only the space decides.';
 
+export const EVENT_FOOTAGE_INFO =
+  'Footage around counted events. When space runs out it goes after the other footage of the same age.';
+
+export const ALERT_HQ_INFO =
+  "Alerts keep their full-quality footage for this many days. The space comes from the camera's full-quality footage, never from its small stream: under fixed days alerts outlast the high-quality days, under automatic retention they go only after the camera's other full-quality footage. Detections that did not alert age like other event footage. Off, alerts age like everything else. The line under the row says what it costs, from what the cameras record: how many days of regular full quality are left, and how many days of alerts are really kept. If the alerts cannot be kept that long, the oldest still go and an alert says by how much.";
+
+export const EVENT_SHARE_INFO =
+  "The most of a stream's space that event footage may hold, 10 to 90 percent. The oldest event footage beyond it goes like the other footage.";
+
+export const EVENT_UPPER_AGE_INFO =
+  'Event footage older than this goes like the other footage. Nothing is deleted for its age alone. Off, event footage of any age goes last.';
+
 /** The server's bounds for the log rows (`SettingLimits` in the settings validator). */
 export const EVENT_LOG_MIN_DAYS = 7;
 export const AUDIT_LOG_MIN_DAYS = 30;
