@@ -48,6 +48,7 @@ import { useStatsOpen } from './statsLogic';
 import type { KeepRanking, Membership } from '../video/keepRanking';
 import { useKeepSubOpen } from './keepSubOpen';
 import { useFullscreen } from './useFullscreen';
+import { usePictureHold } from './usePictureHold';
 import { useZoneClock } from './useZoneClock';
 import { pictureLabel, useStageZoom, useZoomedIn } from './useStageZoom';
 import { FILL_WORDS } from './holeFill';
@@ -872,57 +873,12 @@ export function LiveTile({
   if (gridRecording && !gridShown) setGridShown(true);
   // A recording that changes stream (a preview that fetches another file, a quality chosen, a
   // hole filled from the other quality and back) loses the video's picture with its source: the
-  // player tells the hold before that, and the last frame stays on this canvas until the new
-  // source has a frame, then fades out over it (a crossfade; none with reduced motion, see
-  // screens.module.css). Written to the canvas itself, not through a render, which would come
-  // too late.
+  // last frame stays on this canvas until the new source has one, then fades out over it (a
+  // crossfade; none with reduced motion, see screens.module.css). The event player does the same.
   const pictureHold = (playback?.view ?? gridTile.view).pictureHold;
   const holdSource = stage?.recordedRef ?? gridTile.videoRef;
   const holdCanvasMade = Boolean(playback) || gridShown;
-  useEffect(() => {
-    const canvas = previewHold.current;
-    if (!canvas) return;
-    let shrink: ReturnType<typeof setTimeout> | undefined;
-    /** The copy is let go of: no memory is kept for a frame no one sees. */
-    const empty = () => {
-      canvas.width = 0;
-      canvas.height = 0;
-    };
-    const show = (on: boolean, discard = false) => {
-      clearTimeout(shrink);
-      if (on) {
-        // Held already: the copy stays. A second switch before the first has a frame finds an
-        // empty video, and copying that would drop the hold.
-        if (canvas.hasAttribute('data-held') || holdFrame(holdSource.current, canvas, true)) {
-          canvas.dataset.held = '';
-        } else {
-          delete canvas.dataset.held;
-        }
-        return;
-      }
-      delete canvas.dataset.held;
-      if (discard) {
-        empty();
-        return;
-      }
-      // Let go once the fade over the new picture has ended (none with reduced motion).
-      const fade = Math.max(
-        0,
-        ...getComputedStyle(canvas)
-          .transitionDuration.split(',')
-          .map((time) => parseFloat(time) * (time.includes('ms') ? 1 : 1000) || 0),
-      );
-      shrink = setTimeout(() => {
-        if (!canvas.hasAttribute('data-held')) empty();
-      }, fade);
-    };
-    show(pictureHold.on);
-    const unsubscribe = pictureHold.subscribe(show);
-    return () => {
-      clearTimeout(shrink);
-      unsubscribe();
-    };
-  }, [pictureHold, holdSource, holdCanvasMade]);
+  usePictureHold(previewHold, pictureHold, holdSource, holdCanvasMade);
   const checkSession = grid?.checkSession;
 
   // The tile's sound (D6, D13): muted until its speaker is pressed, one tile at a time, nothing

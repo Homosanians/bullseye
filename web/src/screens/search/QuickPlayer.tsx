@@ -30,6 +30,7 @@ import type { LoadedCoverage } from '../nextFootage';
 import { usePlayback, useTime } from '../playback';
 import { rememberRecordedChoice, wantedRecordedRole } from '../recordedQuality';
 import { footageOf, speedText, type PlaybackSpeed } from '../stepping';
+import { usePictureHold } from '../usePictureHold';
 import { useZoneClock } from '../useZoneClock';
 import { MAX_CLIP_MS, useClipDownload } from './clipDownload';
 import {
@@ -257,6 +258,10 @@ function PlayerBody({
     clock,
     onAddress: setAt,
   });
+  // A change of source (a drag of the handle, a seek outside the buffer, a quality) keeps the
+  // last frame on screen until the new source has one: never the video's empty background.
+  const holdCanvas = useRef<HTMLCanvasElement>(null);
+  usePictureHold(holdCanvas, view.pictureHold, videoRef, playable);
   const timeMs = useTime(view.time) ?? at ?? fromMs;
   const [dragMs, setDragMs] = useState<number | null>(null);
 
@@ -382,6 +387,13 @@ function PlayerBody({
             muted
             playsInline
             disableRemotePlayback
+          />
+          {/* The last frame, held while the player changes source (a drag, a seek, a quality). */}
+          <canvas
+            ref={holdCanvas}
+            className={styles.playerHold}
+            data-testid="picture-hold"
+            aria-hidden="true"
           />
           {view.filling && (
             <span
