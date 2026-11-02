@@ -27,7 +27,7 @@ import { EVENT_KINDS_DESCRIPTION, EventTypeSettings, eventRecordPaths } from './
 import { BreakTimeSetting } from './NotificationsSection';
 import { PtzSettings } from './PtzSettings';
 import { ChoiceSetting } from './fields';
-import { SaveBar, ScopeLoading, SectionForm } from './SectionForm';
+import { SaveBar, ScopeLoading, SectionForm, type StagedEdit } from './SectionForm';
 import {
   CAMERA_RETENTION_PATHS,
   FIXED_DAYS_PATHS,
@@ -157,11 +157,29 @@ export function CameraPanel({
   });
   // The strategy is the box's: a camera follows it, and shows the rows that apply under it.
   const strategy = global.stored('retention.strategy')?.value === 'days' ? 'days' : 'space';
+  // The box's segment length (a global setting): how long a picture taken at home can take.
+  const segment =
+    global.stored('recording.segment_length')?.value ?? settingDefault('recording.segment_length');
+  const segmentSeconds = typeof segment === 'number' && segment > 0 ? segment : 60;
   const count = scope.changed().length;
   // The zones, held here so their edits outlive a change of tab; only an editor gets the tab.
   const editsZones = usePermissions().has('editDeviceSettings');
   const zones = useZoneDraft(device.id);
   const unsaved = count + (zones.changed ? 1 : 0);
+  // The zone list is a staged change of the panel's save bar, saved before the settings: a
+  // refused list keeps the settings staged and opens the tab where its fields are.
+  const zoneEdit: StagedEdit = {
+    changed: zones.changed,
+    pending: zones.pending,
+    save: () =>
+      zones.save().then((kept) => {
+        if (kept)
+          setSavedText(`Saved for this camera at ${formatClock(new Date(), { seconds: true })}.`);
+        else setTab('zones');
+        return kept;
+      }),
+    discard: zones.cancel,
+  };
   const report = useRef(onDirty);
   useEffect(() => {
     report.current = onDirty;
@@ -203,8 +221,15 @@ export function CameraPanel({
       tab={tab}
       onTabChange={setTab}
       footer={
-        scope.settings && (tab === 'settings' || count > 0 || savedText !== null) ? (
-          <SaveBar scope={scope} names={names} variant="panel" status={savedText} />
+        (scope.settings || zones.changed) &&
+        (tab === 'settings' || tab === 'zones' || unsaved > 0 || savedText !== null) ? (
+          <SaveBar
+            scope={scope}
+            names={names}
+            variant="panel"
+            status={savedText}
+            edits={editsZones ? [zoneEdit] : []}
+          />
         ) : undefined
       }
     >
@@ -220,7 +245,7 @@ export function CameraPanel({
           measured={device.streams}
         />
       ) : tab === 'zones' && editsZones ? (
-        <ZoneEditor device={device} draft={zones} scope={scope} />
+        <ZoneEditor device={device} draft={zones} scope={scope} segmentSeconds={segmentSeconds} />
       ) : scope.settings === null ? (
         <ScopeLoading scope={scope} />
       ) : (
@@ -247,7 +272,7 @@ export function CameraPanel({
                 </Button>
               </SettingNote>
             )}
-            <SectionForm scope={scope} name={`${device.name} settings`}>
+            <SectionForm scope={scope} name={`${device.name} settings`} savesWithBar>
               <div className={styles.panelForm}>
                 <SettingGroup title="Retention">
                   <RetentionRows

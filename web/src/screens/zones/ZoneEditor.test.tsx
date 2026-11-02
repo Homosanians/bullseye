@@ -1,12 +1,23 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, test, vi } from 'vitest';
-import { createApiClient, type ApiClient, type Fetch } from '../../api/client';
+import { afterEach, expect, test, vi } from 'vitest';
+import { ApiError, createApiClient, type ApiClient, type Fetch } from '../../api/client';
 import { ApiContext, useApi } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import { settingDefault } from '../../api/settingDefaults';
-import { PERMISSIONS, type Device, type Zone } from '../../api/types';
-import { StillLoader, StillLoaderContext } from '../../search/stills';
+import {
+  PERMISSIONS,
+  PROBLEM_PTZ_BUSY,
+  type Device,
+  type PtzAction,
+  type Zone,
+} from '../../api/types';
+import {
+  STILL_AT_HEADER,
+  StillLoader,
+  StillLoaderContext,
+  type StillFetch,
+} from '../../search/stills';
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { CameraPanel } from '../settings/CameraPanel';
 import { useSettingsScope } from '../settings/useSettingsScope';
@@ -58,13 +69,22 @@ const noPictures = new StillLoader({
 
 async function openPanel(
   cameraId: string,
-  options: { viewer?: boolean; before?: (client: ApiClient) => Promise<unknown> } = {},
+  options: {
+    viewer?: boolean;
+    before?: (client: ApiClient) => Promise<unknown>;
+    stills?: StillLoader;
+  } = {},
 ) {
   const box = createMockControlPlane();
   const puts: Zone[][] = [];
+  /** What each write of the camera's settings sent, in order. */
+  const settingWrites: unknown[] = [];
   const fetch: Fetch = (input, init) => {
-    if ((init?.method ?? 'GET') === 'PUT' && input.endsWith(`devices/${cameraId}/zones`)) {
-      puts.push(JSON.parse(typeof init?.body === 'string' ? init.body : '[]') as Zone[]);
+    const method = init?.method ?? 'GET';
+    const body: unknown = JSON.parse(typeof init?.body === 'string' ? init.body : 'null');
+    if (method === 'PUT' && input.endsWith(`devices/${cameraId}/zones`)) puts.push(body as Zone[]);
+    if (method !== 'GET' && input.endsWith(`devices/${cameraId}/settings`)) {
+      settingWrites.push(body);
     }
     return box.fetch(input, init);
   };
@@ -75,7 +95,7 @@ async function openPanel(
   render(
     <ApiContext value={client}>
       <AsAdmin me={options.viewer ? VIEWER : ADMIN_ME}>
-        <StillLoaderContext value={noPictures}>
+        <StillLoaderContext value={options.stills ?? noPictures}>
           <Panel device={device} />
         </StillLoaderContext>
       </AsAdmin>
@@ -83,8 +103,12 @@ async function openPanel(
   );
   const user = userEvent.setup();
   const panel = await screen.findByRole('complementary', { name: device.name });
-  return { user, panel, puts, client };
+  return { user, panel, puts, settingWrites, client, box };
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 async function openZones(cameraId: string, options: Parameters<typeof openPanel>[1] = {}) {
   const opened = await openPanel(cameraId, options);
@@ -134,53 +158,114 @@ test('an alert zone shows labels and schedule and an exclusion zone does not', a
   expect(within(zones).queryByRole('grid', { name: 'Hours of the week' })).toBeNull();
 });
 
-test('save sends the whole list and a field error shows at its field', async () => {
-  const { user, zones, puts } = await openZones('gate');
+test('the zones have no save of their own: the panel save bar is the one save', async () => {
+  const { user, zones, panel } = await openZones('gate');
+  await choose(user, zones, 'Gate');
+  await user.type(within(zones).getByRole('textbox', { name: 'Name' }), ' 2');
+  expect(within(zones).queryByRole('button', { name: 'Save' })).toBeNull();
+  expect(within(zones).queryByRole('button', { name: 'Cancel' })).toBeNull();
+  // The edited list is one unsaved change of the panel.
+  expect(within(panel).getByText('1 unsaved change')).toBeInTheDocument();
+  expect(within(panel).getAllByRole('button', { name: 'Save' })).toHaveLength(1);
+});
+
+test('one save writes the zones and the camera values together', async () => {
+  const { user, zones, panel, puts, settingWrites } = await openZones('gate');
   await choose(user, zones, 'Gate');
   const name = within(zones).getByRole('textbox', { name: 'Name' });
   await user.clear(name);
-  await user.click(within(zones).getByRole('button', { name: 'Save' }));
-  await waitFor(() => {
-    expect(puts).toHaveLength(1);
-  });
-  // The whole list, the unchanged zone with it.
-  expect(puts[0]?.map((zone) => zone.name)).toEqual(['', 'Street']);
-  // The server's refusal is said at the field it is about.
-  await waitFor(() => {
-    expect(within(zones).getByRole('textbox', { name: 'Name' })).toHaveAccessibleDescription(
-      /A name is 1 to \d+ characters\./,
-    );
-  });
-  expect(within(zones).getByRole('textbox', { name: 'Name' })).toHaveAttribute(
-    'aria-invalid',
-    'true',
-  );
+  await user.type(name, 'Front gate');
+  const smallest = await within(panel).findByRole('spinbutton', { name: 'Smallest object' });
+  await user.clear(smallest);
+  await user.type(smallest, '6');
+  expect(within(panel).getByText('2 unsaved changes')).toBeInTheDocument();
 
-  await user.type(within(zones).getByRole('textbox', { name: 'Name' }), 'Front gate');
-  await user.click(within(zones).getByRole('button', { name: 'Save' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
   await waitFor(() => {
-    expect(puts).toHaveLength(2);
+    expect(settingWrites).toHaveLength(1);
   });
-  expect(puts[1]?.map((zone) => zone.name)).toEqual(['Front gate', 'Street']);
+  // The whole list, the unchanged zone with it, and the camera's value.
+  expect(puts).toHaveLength(1);
+  expect(puts[0]?.map((zone) => zone.name)).toEqual(['Front gate', 'Street']);
+  expect(settingWrites[0]).toMatchObject({ values: { 'detection.min_box_height': 6 } });
   // Saved: nothing is left to save.
   await waitFor(() => {
-    expect(within(zones).getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(within(panel).queryByRole('button', { name: 'Save' })).toBeNull();
   });
 });
 
-test('cancel restores the saved zones', async () => {
-  const { user, zones, picture } = await openZones('gate');
+test('a refused zone keeps the camera values staged and is said at its field', async () => {
+  const { user, zones, panel, puts, settingWrites } = await openZones('gate');
+  await choose(user, zones, 'Gate');
+  await user.clear(within(zones).getByRole('textbox', { name: 'Name' }));
+  const smallest = await within(panel).findByRole('spinbutton', { name: 'Smallest object' });
+  await user.clear(smallest);
+  await user.type(smallest, '6');
+
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(puts).toHaveLength(1);
+  });
+  expect(puts[0]?.map((zone) => zone.name)).toEqual(['', 'Street']);
+  // The server's refusal is said at the field it is about, which takes the focus.
+  const refused = within(zones).getByRole('textbox', { name: 'Name' });
+  await waitFor(() => {
+    expect(refused).toHaveAccessibleDescription(/A name is 1 to \d+ characters\./);
+  });
+  expect(refused).toHaveAttribute('aria-invalid', 'true');
+  await waitFor(() => {
+    expect(refused).toHaveFocus();
+  });
+  // The camera's value was not sent and is still to save.
+  expect(settingWrites).toHaveLength(0);
+  expect(within(panel).getByText('2 unsaved changes')).toBeInTheDocument();
+  expect(within(panel).getByRole('spinbutton', { name: 'Smallest object' })).toHaveValue(6);
+
+  await user.type(refused, 'Front gate');
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(settingWrites).toHaveLength(1);
+  });
+  expect(puts[1]?.map((zone) => zone.name)).toEqual(['Front gate', 'Street']);
+});
+
+test('a refused zone saved from the settings tab opens the zones tab at its field', async () => {
+  const { user, zones, panel, puts } = await openZones('gate');
+  await choose(user, zones, 'Gate');
+  await user.clear(within(zones).getByRole('textbox', { name: 'Name' }));
+  await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
+  await user.click(await within(panel).findByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(puts).toHaveLength(1);
+  });
+  expect(await within(panel).findByRole('tab', { name: 'Zones' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await waitFor(() => {
+    expect(within(panel).getByRole('textbox', { name: 'Name' })).toHaveFocus();
+  });
+});
+
+test('discard restores the saved zones', async () => {
+  const { user, zones, picture, panel } = await openZones('gate');
   await choose(user, zones, 'Gate');
   const name = within(zones).getByRole('textbox', { name: 'Name' });
   await user.clear(name);
   await user.type(name, 'Porch');
   await user.click(within(zones).getByRole('button', { name: 'Add zone' }));
   expect(within(picture).getByText('Porch')).toBeInTheDocument();
-  await user.click(within(zones).getByRole('button', { name: 'Cancel' }));
+  await user.click(within(panel).getByRole('button', { name: 'Discard' }));
   expect(within(picture).getByText('Gate')).toBeInTheDocument();
   expect(within(picture).queryByText('Porch')).toBeNull();
   expect(within(picture).queryByText('Zone 3')).toBeNull();
-  expect(within(zones).getByRole('button', { name: 'Save' })).toBeDisabled();
+  expect(within(panel).queryByRole('button', { name: 'Save' })).toBeNull();
+  // Discard went with the edits: the focus is not left on the page's body.
+  await waitFor(() => {
+    expect(document.body).not.toHaveFocus();
+  });
+  await choose(user, zones, 'Gate');
+  expect(within(zones).getByRole('textbox', { name: 'Name' })).toHaveValue('Gate');
 });
 
 test('a viewer does not see the zones tab', async () => {
@@ -190,7 +275,7 @@ test('a viewer does not see the zones tab', async () => {
 });
 
 test('a zone minimum size is saved with the zone and empty means the camera value', async () => {
-  const { user, zones, puts } = await openZones('gate');
+  const { user, zones, panel, puts } = await openZones('gate');
   await choose(user, zones, 'Street');
   const street = within(zones).getByRole('spinbutton', { name: 'Ignore objects smaller than' });
   expect(street).toHaveValue(5);
@@ -203,7 +288,7 @@ test('a zone minimum size is saved with the zone and empty means the camera valu
   expect(gate).toHaveValue(null);
   await user.type(gate, '4');
 
-  await user.click(within(zones).getByRole('button', { name: 'Save' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
   await waitFor(() => {
     expect(puts).toHaveLength(1);
   });
@@ -213,11 +298,156 @@ test('a zone minimum size is saved with the zone and empty means the camera valu
   ]);
 });
 
+/** Has the camera's capabilities say whether it has a home to go to. */
+function offerHome(client: ApiClient, goHome: boolean) {
+  const real = client.getPtzCapabilities.bind(client);
+  vi.spyOn(client, 'getPtzCapabilities').mockImplementation(async (id) => {
+    const caps = await real(id);
+    return { ...caps, offer: { ...caps.offer, goHome }, home: { ...caps.home, supported: goHome } };
+  });
+}
+
+const AT_HOME: PtzAction = {
+  ok: true,
+  verified: true,
+  note: 'The camera went home and is at its home position.',
+  preset: null,
+  position: { pan: 0, tilt: 0, zoom: 0 },
+  superseded: false,
+  method: null,
+};
+
+/** Pictures whose keyframe is at `frame.at`, as the box says it in its header. */
+function picturesAt(frame: { at: number }) {
+  const asked: string[] = [];
+  const fetch: StillFetch = (url) => {
+    asked.push(url);
+    return Promise.resolve({
+      status: 200,
+      headers: { get: (name: string) => (name === STILL_AT_HEADER ? String(frame.at) : null) },
+      blob: () => Promise.resolve(new Blob(['jpeg'])),
+    });
+  };
+  return { loader: new StillLoader({ fetch }), asked };
+}
+
+const TAKING = 'Taking the picture at home…';
+
+test('go home sends the camera home and waits for a picture recorded there', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const frame = { at: Date.now() - 120_000 };
+  const { loader, asked } = picturesAt(frame);
+  let goHome: ReturnType<typeof vi.fn> | null = null;
+  const { zones, panel, user } = await openZones('yard', {
+    stills: loader,
+    before: (client) => {
+      offerHome(client, true);
+      goHome = vi.spyOn(client, 'goPtzHome').mockResolvedValue(AT_HOME) as never;
+      return Promise.resolve();
+    },
+  });
+  const smallest = await within(panel).findByRole('spinbutton', { name: 'Smallest object' });
+  await user.click(
+    await within(zones).findByRole('button', { name: 'Go home and take the picture' }),
+  );
+  expect(goHome).toHaveBeenCalledWith('yard');
+  expect(await within(zones).findByText(TAKING)).toBeInTheDocument();
+  expect(
+    within(zones).getByRole('button', { name: 'Go home and take the picture' }),
+  ).toHaveAttribute('aria-disabled', 'true');
+
+  // The newest closed segment is from before the move: the picture is asked again later, and a
+  // render of the panel in the meantime does not put that off.
+  const before = asked.length;
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2_000);
+  });
+  await user.type(smallest, '1');
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1_200);
+  });
+  await waitFor(() => {
+    expect(asked.length).toBeGreaterThan(before);
+  });
+  expect(within(zones).getByText(TAKING)).toBeInTheDocument();
+
+  // A segment recorded at home has closed: its picture is the one shown, and the wait ends.
+  frame.at = Date.now() + 1_000;
+  const shown = asked.length;
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(3_000);
+  });
+  await waitFor(() => {
+    expect(within(zones).queryByText(TAKING)).toBeNull();
+  });
+  expect(asked.length).toBeGreaterThan(shown);
+  expect(
+    within(zones).getByRole('button', { name: 'Go home and take the picture' }),
+  ).not.toHaveAttribute('aria-disabled');
+});
+
+test('a camera another user controls is said where the go home button is', async () => {
+  const { zones, user } = await openZones('yard', {
+    before: (client) => {
+      offerHome(client, true);
+      vi.spyOn(client, 'goPtzHome').mockRejectedValue(
+        new ApiError({ type: PROBLEM_PTZ_BUSY, title: 'Busy', status: 409, heldBy: 'person' }),
+      );
+      return Promise.resolve();
+    },
+  });
+  await user.click(
+    await within(zones).findByRole('button', { name: 'Go home and take the picture' }),
+  );
+  expect(
+    await within(zones).findByText('Another user is controlling this camera'),
+  ).toBeInTheDocument();
+  expect(within(zones).queryByText(TAKING)).toBeNull();
+});
+
+test('a camera that did not go home says why', async () => {
+  const { zones, user } = await openZones('yard', {
+    before: (client) => {
+      offerHome(client, true);
+      vi.spyOn(client, 'goPtzHome').mockResolvedValue({
+        ...AT_HOME,
+        ok: false,
+        verified: false,
+        note: 'The camera did not take the command.',
+      });
+      return Promise.resolve();
+    },
+  });
+  await user.click(
+    await within(zones).findByRole('button', { name: 'Go home and take the picture' }),
+  );
+  expect(
+    await within(zones).findByText('The camera did not take the command.'),
+  ).toBeInTheDocument();
+  expect(within(zones).queryByText(TAKING)).toBeNull();
+});
+
+test('a ptz camera without a home says so where the go home button is', async () => {
+  const { zones } = await openZones('yard', {
+    before: (client) => {
+      offerHome(client, false);
+      return Promise.resolve();
+    },
+  });
+  const button = await within(zones).findByRole('button', { name: 'Go home and take the picture' });
+  await waitFor(() => {
+    expect(button).toBeDisabled();
+  });
+  expect(button).toHaveAccessibleDescription(
+    'This camera has no home position, so the picture cannot be taken there.',
+  );
+});
+
 test('a ptz camera shows the home view note and the away alerts switch off by default', async () => {
   const { zones, panel } = await openZones('yard');
   expect(
     await within(panel).findByText(
-      'Zones belong to the home view: refresh the picture while the camera is at home before drawing. Away from home, zone alerts pause; detection continues.',
+      'Zones belong to the home view: use Go home and take the picture before drawing. Away from home, zone alerts pause; detection continues.',
     ),
   ).toBeInTheDocument();
   const away = await within(panel).findByRole('switch', {
@@ -249,9 +479,13 @@ test('a detecting camera without an alert zone says the whole picture alerts', a
   expect(await within(panel).findByText(line)).toBeInTheDocument();
   // A new zone starts as an alert zone in the middle; the line goes once it is saved.
   await user.click(within(zones).getByRole('button', { name: 'Add zone' }));
-  await user.click(within(zones).getByRole('button', { name: 'Save' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
   await waitFor(() => {
     expect(within(panel).queryByText(line)).toBeNull();
+  });
+  // The Save that went with the zones leaves the focus in the panel, not on the page's body.
+  await waitFor(() => {
+    expect(document.body).not.toHaveFocus();
   });
 });
 

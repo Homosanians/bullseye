@@ -1,14 +1,15 @@
 import { Plus } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useApi } from '../../api/context';
-import type { Device } from '../../api/types';
+import type { Device, PtzCapabilities } from '../../api/types';
 import { ActionLinks } from '../../components/ActionLinks';
-import { Button, useConfirmation } from '../../components/Button';
+import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { Icon } from '../../components/Icon';
 import { CompactRows, SettingGroup, SettingRow } from '../../components/SettingRow';
 import { Skeleton } from '../../components/Skeleton';
 import { Slider } from '../../components/Slider';
+import { Status } from '../../components/Status';
 import { useStill } from '../../search/useStill';
 import { caption, current, NumberSetting, OnOffSetting } from '../settings/fields';
 import { ScopeLoading, SectionForm } from '../settings/SectionForm';
@@ -17,6 +18,7 @@ import type { SettingsScope } from '../settings/useSettingsScope';
 import { PolygonCanvas } from './PolygonCanvas';
 import { removeCorner } from './polygon';
 import type { ZoneDraft } from './zoneDraft';
+import { HOME_NONE, useHomePicture } from './useHomePicture';
 import { ZoneForm } from './ZoneForm';
 import styles from './zones.module.css';
 
@@ -98,27 +100,28 @@ export interface ZoneEditorProps {
   draft: ZoneDraft;
   /** The camera's settings layer, for the camera's own values. */
   scope: SettingsScope;
+  /** The box's segment length in seconds: how long a picture taken at home can take. */
+  segmentSeconds: number;
 }
 
 /**
  * A camera's zones, drawn on its picture, in its side panel: the picture with the zones over it,
- * the chosen zone's fields under it, and the camera's own values the zones work with. The zones
- * have their own Save and Cancel (Save sends the whole list); the camera's values are settings,
- * saved by the panel's save bar.
+ * the chosen zone's fields under it, and the camera's own values the zones work with. The zone
+ * list and the camera's values are both saved and discarded by the panel's one save bar.
  */
-export function ZoneEditor({ device, draft, scope }: ZoneEditorProps) {
+export function ZoneEditor({ device, draft, scope, segmentSeconds }: ZoneEditorProps) {
   const api = useApi();
   const { load } = draft;
   useEffect(() => {
     load();
   }, [load]);
 
-  const [ptz, setPtz] = useState(false);
+  const [caps, setCaps] = useState<PtzCapabilities | null>(null);
   useEffect(() => {
     let live = true;
     api.getPtzCapabilities(device.id).then(
-      (caps) => {
-        if (live) setPtz(caps.hasPtz);
+      (answer) => {
+        if (live) setCaps(answer);
       },
       () => undefined,
     );
@@ -126,18 +129,34 @@ export function ZoneEditor({ device, draft, scope }: ZoneEditorProps) {
       live = false;
     };
   }, [api, device.id]);
+  const ptz = caps?.hasPtz === true;
+  const hasHome = caps?.offer.goHome === true;
 
   // Refresh asks again: the loader keeps a picture by its address.
   const [fresh, setFresh] = useState(0);
+  const refresh = useCallback(() => {
+    setFresh((was) => was + 1);
+  }, []);
   const base = api.snapshotUrl(device.id, SNAPSHOT_WIDTH);
   const url = fresh === 0 ? base : `${base}${base.includes('?') ? '&' : '?'}fresh=${String(fresh)}`;
   const slot = useRef<HTMLDivElement>(null);
   const still = useStill(url, slot);
+  // While a newer picture is asked for, the last one stays: no "Loading" between two pictures.
+  const [lastPicture, setLastPicture] = useState<string | null>(null);
+  const pictureNow = still?.kind === 'picture' ? still.url : null;
+  if (pictureNow !== null && pictureNow !== lastPicture) setLastPicture(pictureNow);
+  const picture = pictureNow ?? (still === null ? lastPicture : null);
+  const home = useHomePicture({ deviceId: device.id, segmentSeconds, still, refresh });
 
-  const [corner, setCorner] = useState<number | null>(null);
-  const saved = useConfirmation();
+  // A chosen corner holds for one version of the list: Discard and Save (in the panel's save
+  // bar) put the zones back or anew, and no corner stays chosen.
+  const [chosen, setChosen] = useState<{ corner: number; version: number } | null>(null);
+  const corner = chosen?.version === draft.version ? chosen.corner : null;
+  const setCorner = (next: number | null) => {
+    setChosen(next === null ? null : { corner: next, version: draft.version });
+  };
   const pointsId = useId();
-  const failureId = useId();
+  const noHomeId = useId();
 
   const zone = draft.zones.find((one) => one.key === draft.selected) ?? null;
   const pointsError = zone ? draft.errors[`${zone.key}.points`] : undefined;
@@ -156,9 +175,9 @@ export function ZoneEditor({ device, draft, scope }: ZoneEditorProps) {
       <div className={settingsStyles.stack}>
         {ptz && (
           <Callout>
-            {/* The picture is the newest recorded frame, wherever the camera points: nothing moves it home first. */}
-            Zones belong to the home view: refresh the picture while the camera is at home before
-            drawing. Away from home, zone alerts pause; detection continues.
+            {/* The picture is the newest recorded frame, wherever the camera points: the button moves it home first. */}
+            Zones belong to the home view: use Go home and take the picture before drawing. Away
+            from home, zone alerts pause; detection continues.
           </Callout>
         )}
         {detecting && noAlertZone && (
@@ -170,47 +189,33 @@ export function ZoneEditor({ device, draft, scope }: ZoneEditorProps) {
           <SettingGroup
             title="Zones"
             action={
-              <Button
-                variant="link"
-                aria-label="Refresh the picture"
-                onClick={() => {
-                  setFresh((was) => was + 1);
-                }}
-              >
-                Refresh
-              </Button>
-            }
-            footer={
-              draft.status === 'ready' ? (
-                <>
+              <ActionLinks>
+                {ptz && (
                   <Button
-                    variant="primary"
-                    disabled={!draft.changed || draft.pending}
-                    confirmed={saved.confirmed}
-                    aria-describedby={draft.saveFailure || listError ? failureId : undefined}
-                    onClick={() => {
-                      void draft.save().then((kept) => {
-                        if (kept) saved.confirm('Saved');
-                      });
-                    }}
+                    variant="link"
+                    disabled={!hasHome}
+                    // aria-disabled while it works: a disabled button would drop the focus.
+                    aria-disabled={home.busy || undefined}
+                    aria-describedby={hasHome ? undefined : noHomeId}
+                    onClick={home.go}
                   >
-                    Save
+                    Go home and take the picture
                   </Button>
-                  <Button
-                    variant="text"
-                    disabled={!draft.changed || draft.pending}
-                    onClick={() => {
-                      draft.cancel();
-                      setCorner(null);
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                </>
-              ) : undefined
+                )}
+                <Button variant="link" aria-label="Refresh the picture" onClick={refresh}>
+                  Refresh
+                </Button>
+              </ActionLinks>
             }
           >
             <div ref={slot} className={styles.zoneEditor}>
+              {ptz && (
+                <div className={styles.zoneHome}>
+                  <Status>{home.progress}</Status>
+                  {!hasHome && <p id={noHomeId}>{HOME_NONE}</p>}
+                  <div role="alert">{home.message && <p>{home.message}</p>}</div>
+                </div>
+              )}
               {draft.status === 'failed' ? (
                 <Callout tone="danger">
                   {draft.failure?.title ?? 'The zones could not be read'}
@@ -228,7 +233,7 @@ export function ZoneEditor({ device, draft, scope }: ZoneEditorProps) {
                     onPoints={(key, points) => {
                       draft.set(key, 'points', [...points]);
                     }}
-                    picture={still?.kind === 'picture' ? still.url : null}
+                    picture={picture}
                     alt={`The picture of ${device.name}`}
                     empty={still === null ? 'Loading the picture…' : 'No picture yet'}
                     invalid={pointsError !== undefined}
@@ -304,11 +309,12 @@ export function ZoneEditor({ device, draft, scope }: ZoneEditorProps) {
                       cameraMinBoxHeight={typeof minBox === 'number' ? minBox : null}
                     />
                   )}
-                  {(listError || draft.saveFailure) && (
-                    <div id={failureId}>
+                  {/* A refusal no field explains: said when it comes, the save bar's Save has no field to point at. */}
+                  <div role="alert">
+                    {(listError || draft.saveFailure) && (
                       <Callout tone="danger">{listError ?? draft.saveFailure?.title}</Callout>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </>
               )}
             </div>
@@ -316,7 +322,12 @@ export function ZoneEditor({ device, draft, scope }: ZoneEditorProps) {
           {scope.settings === null ? (
             <ScopeLoading scope={scope} />
           ) : (
-            <SectionForm scope={scope} name={`${device.name} zone settings`} warnUnreadable={false}>
+            <SectionForm
+              scope={scope}
+              name={`${device.name} zone settings`}
+              warnUnreadable={false}
+              savesWithBar
+            >
               <CameraValues scope={scope} ptz={ptz} />
             </SectionForm>
           )}

@@ -38,10 +38,21 @@ test('a corner can be dragged with touch', async ({ page }) => {
   await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await expect.poll(async () => (await corner.boundingBox())?.x).toBeGreaterThan(before.x + 10);
   // The page did not scroll instead: the handle moved with the finger.
-  await expect(
-    panel.getByRole('region', { name: 'Zones' }).getByRole('button', { name: 'Save' }),
-  ).toBeEnabled();
+  await expect(panel.getByRole('button', { name: 'Save' })).toBeEnabled();
   if (process.env.SHOT_DIR) {
     await page.screenshot({ path: `${process.env.SHOT_DIR}/zones-375.png`, fullPage: true });
+  }
+});
+
+test('a ptz camera has go home beside refresh and still fits a phone', async ({ page }) => {
+  await page.goto('./#/devices/yard');
+  const panel = page.getByRole('dialog', { name: 'Yard' });
+  await panel.getByRole('tab', { name: 'Zones' }).click();
+  const zones = panel.getByRole('region', { name: 'Zones' });
+  await expect(zones.getByRole('button', { name: 'Go home and take the picture' })).toBeVisible();
+  await expect(zones.getByRole('button', { name: 'Refresh the picture' })).toBeVisible();
+  await expectNoSidewaysScroll(page, '#/devices/yard zones');
+  if (process.env.SHOT_DIR) {
+    await page.screenshot({ path: `${process.env.SHOT_DIR}/zones-ptz-375.png`, fullPage: true });
   }
 });
