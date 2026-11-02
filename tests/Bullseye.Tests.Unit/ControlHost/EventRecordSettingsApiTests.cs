@@ -143,7 +143,7 @@ public sealed class EventRecordSettingsApiTests
     }
 
     [Fact]
-    public async Task Our_motion_and_each_label_the_detector_looks_for_are_listed_at_both_layers_with_motion_off_where_the_detector_is_on()
+    public async Task Our_motion_and_each_label_the_detector_looks_for_are_listed_at_both_layers_with_motion_off_by_default()
     {
         await using ControlHostFixture host = await HostAsync();
         host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { DetectionEnabled = true, DetectionLabels = ["person"] });
@@ -154,9 +154,9 @@ public sealed class EventRecordSettingsApiTests
 
         Assert.Equal([OurAnimal, OurPerson, OurVehicle, OurMotion], Ours(global));
         Assert.Equal([OurPerson, OurMotion], Ours(gate));
-        Assert.Equal((true, "default"), Of(global, OurMotion));
+        Assert.Equal((false, "default"), Of(global, OurMotion));
         Assert.Equal((false, "default"), Of(gate, OurMotion));
-        Assert.Equal((true, "default"), Of(yard, OurMotion));
+        Assert.Equal((false, "default"), Of(yard, OurMotion));
         Assert.Equal((true, "default"), Of(gate, OurPerson));
 
         (HttpStatusCode status, gate) = await PatchAsync(host.Client, "devices/gate/settings", new { values = new Dictionary<string, object> { [OurMotion] = true, [OurPerson] = false } });

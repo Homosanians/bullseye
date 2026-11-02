@@ -223,15 +223,16 @@ public class EventRecordSettingsTests
     }
 
     [Fact]
-    public void Our_motion_starts_off_where_the_detector_is_on_and_on_where_it_is_off()
+    public void Our_motion_starts_off_whether_the_detector_is_on_or_off()
     {
+        // Motion detections are off until someone switches them on.
         EffectiveSettings detecting = SettingsResolver.Resolve(Detecting(true), SettingsLayer.Empty).Settings;
         EffectiveSettings idle = SettingsResolver.Resolve(Detecting(false), SettingsLayer.Empty).Settings;
 
         Assert.False(detecting.RecordsEvent("server_motion", "motion"));
         Assert.Equal(false, SettingsCodec.ValueOf(detecting, OurMotion));
-        Assert.True(idle.RecordsEvent("server_motion", "motion"));
-        Assert.Equal(true, SettingsCodec.ValueOf(idle, OurMotion));
+        Assert.False(idle.RecordsEvent("server_motion", "motion"));
+        Assert.Equal(false, SettingsCodec.ValueOf(idle, OurMotion));
 
         // Every other kind starts on either way, our labels too.
         Assert.True(detecting.RecordsEvent("server_analytics", "person"));
@@ -239,7 +240,7 @@ public class EventRecordSettingsTests
     }
 
     [Fact]
-    public void Our_motion_follows_the_cameras_own_detection_switch_until_a_layer_sets_it()
+    public void Our_motion_is_off_on_every_camera_until_a_layer_sets_it()
     {
         var detectorOnHere = new SettingsLayer { DetectionEnabled = true };
 
@@ -247,7 +248,7 @@ public class EventRecordSettingsTests
         EffectiveSettings pinned = SettingsResolver.Resolve(Defaults, Layer((OurMotion, true)), detectorOnHere).Settings;
 
         Assert.False(camera.RecordsEvent("server_motion", "motion"));
-        Assert.True(SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, SettingsLayer.Empty).Settings.RecordsEvent("server_motion", "motion"));
+        Assert.False(SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, SettingsLayer.Empty).Settings.RecordsEvent("server_motion", "motion"));
         Assert.True(pinned.RecordsEvent("server_motion", "motion"));
     }
 

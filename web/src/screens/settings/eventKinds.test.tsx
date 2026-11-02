@@ -347,8 +347,8 @@ test("Bullseye's motion and each label of its detector are groups of their own o
     'Detect Vehicle, Bullseye detections',
     'Detect Animal, Bullseye detections',
   ]);
-  // Globally the detector starts off, so its motion starts on; every label starts on.
-  expect(box(table, 'Detect Motion, Bullseye motion')).toBeChecked();
+  // Bullseye's motion events start off; every label starts on.
+  expect(box(table, 'Detect Motion, Bullseye motion')).not.toBeChecked();
   expect(box(table, 'Detect Person, Bullseye detections')).toBeChecked();
   expect(
     within(table).getByRole('button', { name: 'More about Motion, Bullseye motion' }),

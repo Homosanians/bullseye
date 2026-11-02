@@ -1,7 +1,9 @@
+using System.Diagnostics.Metrics;
 using Bullseye.Contracts.Ai;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Notifications;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Store;
@@ -26,17 +28,26 @@ public sealed class AnalysisResultsIngestTests : IDisposable
     private readonly BestFrameStore _frames;
     private readonly FakeAiHost _ai = new();
     private readonly AnalysisResultsIngest _ingest;
+    private readonly Meter _meter = new("Bullseye.Control.AnalysisResultsIngestTests." + Guid.NewGuid().ToString("N"));
+    private readonly ControlDatabase _control;
+    private readonly SettingsStore _settings;
 
     public AnalysisResultsIngestTests()
     {
         _objects = new ObjectStore(_harness.Database, _harness.Time);
         _frames = new BestFrameStore(_harness.Directory.Path, _harness.Loggers);
-        _ingest = new AnalysisResultsIngest(_objects, _harness.Open, _frames, _ai, Site, _harness.Time, _harness.Loggers);
+        // Our motion events start off; these tests are about what they make, so the box records them.
+        _control = ControlDatabase.Open(Path.Combine(_harness.Directory.Path, ControlDatabase.FileName));
+        _settings = new SettingsStore(_control, _harness.Time, _meter);
+        Assert.True(_settings.SaveGlobal(new SettingsLayer { EventRecording = new Dictionary<string, bool>(StringComparer.Ordinal) { [EventRecordPaths.ServerMotion] = true } }).IsSaved);
+        _ingest = new AnalysisResultsIngest(_objects, _harness.Open, _frames, _ai, Site, _harness.Time, _harness.Loggers, settings: _settings);
     }
 
     public void Dispose()
     {
         _ingest.Dispose();
+        _control.Dispose();
+        _meter.Dispose();
         _harness.Dispose();
     }
 

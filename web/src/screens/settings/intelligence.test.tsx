@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
 import { beforeEach, expect, test } from 'vitest';
 import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
-import { createMockControlPlane } from '../../api/mock';
+import { createMockControlPlane, type MockControlPlane } from '../../api/mock';
 import { PROBLEM_SETTINGS_CHANGED, type IntelligenceStatus, type Me } from '../../api/types';
 import { AsAdmin } from '../../test/asAdmin';
 import { Settings } from '../Settings';
@@ -30,8 +30,8 @@ function renderPage(
   me?: Me,
   /** An answer of its own for a write (`PATCH devices/gate/settings`), instead of the mock's. */
   answerWrite?: (target: string) => Response | undefined,
+  box: MockControlPlane = createMockControlPlane(Date.now()),
 ) {
-  const box = createMockControlPlane(Date.now());
   const writes: string[] = [];
   const fetch: Fetch = async (input, init) => {
     const method = init?.method ?? 'GET';
@@ -592,9 +592,25 @@ test('the global detection card writes the global layer', async () => {
   });
 });
 
+/** A box whose Bullseye motion events are switched on: they start off, and their sensitivity shows only then. */
+async function motionEventsOn() {
+  const box = createMockControlPlane(Date.now());
+  await createApiClient({ fetch: box.fetch }).updateSettings({
+    values: { 'events.record.server_motion.motion': true },
+  });
+  return box;
+}
+
+test('the motion event sensitivity is not shown while Bullseye motion events are off, as they start', async () => {
+  renderPage();
+  const card = await screen.findByRole('region', { name: 'Detection' });
+  await within(card).findByRole('spinbutton', { name: 'Motion sensitivity' });
+  expect(within(card).queryByRole('spinbutton', { name: 'Motion event sensitivity' })).toBeNull();
+});
+
 test('the motion event sensitivity sits under the wake sensitivity and saves to the global layer', async () => {
   const user = userEvent.setup();
-  const { writes } = renderPage();
+  const { writes } = renderPage(undefined, undefined, undefined, await motionEventsOn());
   const card = await screen.findByRole('region', { name: 'Detection' });
   const wake = await within(card).findByRole('spinbutton', { name: 'Motion sensitivity' });
   const event = within(card).getByRole('spinbutton', { name: 'Motion event sensitivity' });
@@ -618,7 +634,7 @@ test('the motion event sensitivity sits under the wake sensitivity and saves to 
 
 test('a camera panel sets its own motion event sensitivity and resets it to the global value', async () => {
   const user = userEvent.setup();
-  const { writes } = renderPage();
+  const { writes } = renderPage(undefined, undefined, undefined, await motionEventsOn());
   const { group } = await cameraDetection(user);
   const event = within(group).getByRole('spinbutton', { name: 'Motion event sensitivity' });
   expect(event).toHaveValue(50);

@@ -464,8 +464,8 @@ public static class SettingCatalog
 /// <para>
 /// Every detection is a switch, the box's own included: our motion (<c>server_motion.motion</c>) and each label of our detector (<c>server_analytics.&lt;label&gt;</c>, one
 /// of <see cref="Analysis.DetectorLabels.All"/>). Off makes no event of it. Our motion still wakes the detector, which the AI host does
-/// whatever the event, so motion can stop being a detection without the detector going blind. Our motion starts off on a camera whose
-/// detector is on (<see cref="DefaultOf(string, bool)"/>).
+/// whatever the event, so motion can stop being a detection without the detector going blind. Our motion starts off everywhere
+/// (<see cref="DefaultOf(string, bool)"/>).
 /// </para>
 /// </summary>
 public static class EventRecordPaths
@@ -483,7 +483,7 @@ public static class EventRecordPaths
     public static IReadOnlyList<string> Sources { get; } =
         [.. Events.CameraEventSources.All, Analysis.AnalysisSources.ServerMotion, Analysis.AnalysisSources.ServerAnalytics];
 
-    /// <summary>The path of our motion, which starts off where the detector is on (<see cref="DefaultOf(string, bool)"/>).</summary>
+    /// <summary>The path of our motion, which starts off (<see cref="DefaultOf(string, bool)"/>).</summary>
     public static string ServerMotion { get; } = Prefix + Analysis.AnalysisSources.ServerMotion + "." + Events.CameraEventKinds.Motion;
 
     /// <summary>The path of one source and kind.</summary>
@@ -496,14 +496,14 @@ public static class EventRecordPaths
 
     /// <summary>
     /// What a path is when no layer sets it, in a scope whose <c>detection.enabled</c> is <paramref name="detectionEnabled"/>: on, except
-    /// the types of <see cref="Events.DetectOffByDefault"/>, and our motion where the detector is on (controller ruling, 2026-11-01: there
-    /// it only wakes the detector, whose detections are the events). A path that is not of the family is on (nothing switches it).
+    /// the types of <see cref="Events.DetectOffByDefault"/>, and our motion (motion detections are off until switched on;
+    /// box motion still wakes the detector). <paramref name="detectionEnabled"/> is kept for callers; no default reads it now. A path that is not of the family is on (nothing switches it).
     /// </summary>
     public static bool DefaultOf(string path, bool detectionEnabled)
     {
         if (string.Equals(path, ServerMotion, StringComparison.Ordinal))
         {
-            return !detectionEnabled;
+            return false;
         }
 
         return !(TryShape(path, out string source, out string kind) && Events.DetectOffByDefault.Applies(source, kind));

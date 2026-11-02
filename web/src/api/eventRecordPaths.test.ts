@@ -75,12 +75,12 @@ test("Bullseye's motion and each label of its detector are paths of their own, a
   });
   for (const label of ['person', 'vehicle', 'animal']) {
     expect(isEventRecordPath(`events.record.server_analytics.${label}`)).toBe(true);
-    expect(eventRecordDefault(`events.record.server_analytics.${label}`, true)).toBe(true);
+    expect(eventRecordDefault(`events.record.server_analytics.${label}`)).toBe(true);
   }
-  expect(eventRecordDefault('events.record.server_motion.motion')).toBe(true);
-  expect(eventRecordDefault('events.record.server_motion.motion', true)).toBe(false);
-  expect(settingDefault('events.record.server_motion.motion')).toBe(true);
+  // Bullseye's motion events start off everywhere.
+  expect(eventRecordDefault('events.record.server_motion.motion')).toBe(false);
+  expect(settingDefault('events.record.server_motion.motion')).toBe(false);
   // The camera's own sources are unchanged: Bullseye's sources never start off by kind.
   expect(detectOffByDefault('server_motion', 'motion')).toBe(false);
-  expect(eventRecordDefault('events.record.onvif_profile_t.motion', true)).toBe(true);
+  expect(eventRecordDefault('events.record.onvif_profile_t.motion')).toBe(true);
 });
