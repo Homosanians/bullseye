@@ -67,3 +67,7 @@ On the PTZ controls of the Live view.
 - On a phone held upright the clip bar takes the control bar's place with its own two rows: the times, then the length and the actions in 44 px targets. It is taller than the one-row control bar, so it rises over the bottom of the picture.
 - Stacked, the second row never wraps, so the bar keeps its height whatever its words say: the actions sit `--space-3` inside their edges (not `--space-4`) and keep their words, and the length gives way first, cut with an ellipsis.
 - On a phone held upright a clip handle's grip (its time with seconds) starts at the standing scale's edge, with no inset, so it ends before the coverage bar.
+
+## The recorded picture
+
+- **The picture never goes blank while it changes source**. Every recorded picture (the Playback tile, the event player of Search and of a case) keeps the last frame on a canvas over its video while the player changes source: a drag of the handle (it plays the low quality stream), a seek outside what is buffered, a quality chosen, a hole filled from the other quality and back. The copy goes with the new source's first frame, fading out over it in `--motion-switch-fade` (none under reduced motion). One hook does it for all (`usePictureHold`, `web/src/screens/usePictureHold.ts`); a new recorded picture uses it, never a placeholder, a skeleton or an opacity change on the video. A drag runs one preview seek at a time, the newest moment wins (`PreviewSeeker`); the release plays the exact moment.
