@@ -353,6 +353,43 @@ test('saving only camera changes says the settings were saved', async () => {
   expect(await screen.findByText('Settings saved')).toBeInTheDocument();
 });
 
+test("a cell's Woken by is a dropdown of checkboxes that stays open while they are ticked, by the row's rules", async () => {
+  const user = userEvent.setup();
+  const { writes } = renderPage();
+  const row = await rowOf('Gate');
+  const source = within(row).getByRole('combobox', { name: 'Woken by on Gate' });
+  await user.click(source);
+  const list = await screen.findByRole('listbox');
+  expect(list).toHaveAttribute('aria-multiselectable', 'true');
+  // The last one ticked cannot be unticked; the others tick one after another with the list open.
+  expect(within(list).getByRole('option', { name: 'Motion' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  await user.click(within(list).getByRole('option', { name: 'Camera events' }));
+  await user.click(within(list).getByRole('option', { name: 'Sound' }));
+  expect(within(list).getByRole('option', { name: 'Sound' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  expect(source).toHaveTextContent('Motion, Camera events, Sound');
+  // Always stands alone.
+  await user.click(within(list).getByRole('option', { name: 'Always' }));
+  expect(source).toHaveTextContent(/^Always$/);
+  expect(within(list).getByRole('option', { name: 'Motion' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  await user.click(within(list).getByRole('option', { name: 'Always' }));
+  await user.click(within(list).getByRole('option', { name: 'Sound' }));
+  await user.click(await saveBar());
+  await waitFor(() => {
+    expect(lastWrite(writes, 'PATCH devices/gate/settings')).toContain(
+      '"detection.wake":["motion","sound"]',
+    );
+  });
+});
+
 test('the camera table and the camera panel write the same override', async () => {
   const user = userEvent.setup();
   renderPage();

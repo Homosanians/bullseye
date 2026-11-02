@@ -11,6 +11,7 @@ All in `web/src/components` unless a path is given. The props are documented in 
 | `TextInput`, `SearchField` | Text; search with the magnifier | Numbers |
 | `NumberField` | A number with its unit and steppers | A duration: `DurationSetting` (`screens/settings/fields.tsx`) |
 | `Select` | One of many, more than four | Two to four short choices: `SegmentedControl` |
+| `Select` `multiple` | Some of a few, where a row of checkboxes does not fit (a table cell) | A settings row with room: `ChecklistSetting`; many with an "all": `CheckboxTree` |
 | `Checkbox`, `Radio` / `RadioGroup`, `Switch` | A checkbox in a list or form; one of a few with words; on/off that acts at once or in settings | |
 | `Slider` | A value along a range, with its value shown | |
 | `Badge`, `Chip` / `ChipField`, `StatusDot`, `Severity` | A short tag ("Labs", a count); a removable value; a state dot; four-step severity | Status in words: `StatusText` |
