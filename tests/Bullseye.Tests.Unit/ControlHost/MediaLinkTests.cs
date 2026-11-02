@@ -26,6 +26,18 @@ public class MediaLinkTests
         Assert.Equal(1, command.ExecuteNonQuery());
     }
 
+    /// <summary>
+    /// A host whose only timer on the test clock is the link's, for the tests that read the link's waits from the clock. The PTZ home
+    /// tracker polls on that clock too and its tests need it, so it is left out here rather than in the fixture.
+    /// </summary>
+    private static Task<ControlHostFixture> StartWithOnlyTheLinksTimerAsync() => ControlHostFixture.StartAsync(services =>
+    {
+        foreach (ServiceDescriptor tracker in services.Where(descriptor => descriptor.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService) && descriptor.ImplementationFactory is Func<IServiceProvider, Bullseye.Control.Host.Analysis.PtzHomeTracker>).ToList())
+        {
+            services.Remove(tracker);
+        }
+    });
+
     [Fact]
     public async Task The_media_core_is_brought_to_the_control_planes_version_and_then_left_alone()
     {
@@ -510,7 +522,7 @@ public class MediaLinkTests
     [Fact]
     public async Task While_the_media_core_does_not_answer_it_is_asked_again_after_a_wait_that_doubles_up_to_a_bound()
     {
-        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await using ControlHostFixture host = await StartWithOnlyTheLinksTimerAsync();
         host.Media.Down = true;
         var waits = new List<TimeSpan>();
 
@@ -536,7 +548,7 @@ public class MediaLinkTests
     [Fact]
     public async Task A_change_while_the_media_core_is_away_does_not_make_the_link_ask_again_without_a_wait()
     {
-        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await using ControlHostFixture host = await StartWithOnlyTheLinksTimerAsync();
         Assert.Equal(MediaLink.Interval, await host.Time.NextDelayAsync());
         host.Media.Down = true;
         AddCamera(host, "gate");
@@ -553,7 +565,7 @@ public class MediaLinkTests
     [Fact]
     public async Task A_push_that_finds_the_media_core_gone_does_not_make_the_link_ask_again_without_a_wait()
     {
-        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await using ControlHostFixture host = await StartWithOnlyTheLinksTimerAsync();
         Assert.Equal(MediaLink.Interval, await host.Time.NextDelayAsync());
         host.Media.DownAtApply = true;
         AddCamera(host, "gate");
