@@ -222,7 +222,7 @@ test('A_mark_names_its_camera_and_its_play_opens_that_camera_at_the_event', asyn
 
   await user.click(await screen.findByRole('button', { name: /Yard/ }));
   const dialog = await screen.findByRole('dialog');
-  expect(within(dialog).getByText('Yard')).toBeInTheDocument();
+  expect(within(dialog).getByText('Yard', { selector: 'dd' })).toBeInTheDocument();
   await user.click(within(dialog).getByRole('button', { name: 'Play from here' }));
 
   expect(onOpen).toHaveBeenCalledWith('yard', playFromMs(NOW - 5 * MINUTE, EVENT_LEAD_IN_MS));

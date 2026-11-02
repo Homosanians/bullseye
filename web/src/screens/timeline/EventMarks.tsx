@@ -18,6 +18,8 @@ import {
   sourceDrawn,
 } from '../../events/eventWords';
 import { EVENT_LEAD_IN_MS, playFromMs, skewWords } from '../../events/playFrom';
+import { StillImage } from '../../search/StillImage';
+import { useEventStill } from '../../search/useStill';
 import { EventPreview } from './EventPreview';
 import { PREVIEW_ID, usePreview } from './usePreview';
 import { type ScaleView } from '../timeScale';
@@ -291,6 +293,7 @@ export function EventMarks({
           title={shown.length === 1 ? 'Camera event' : `${String(shown.length)} camera events`}
           anchor={open.anchor}
           fallback={scale}
+          wide
           onClose={() => {
             setOpen(null);
           }}
@@ -300,40 +303,46 @@ export function EventMarks({
             {shown.map((event) => {
               const look = kindLook(event.source, event.kind);
               const startMs = Date.parse(event.start);
+              const play = () => {
+                setOpen(null);
+                // A few seconds before the event, as search plays it (`playFrom.ts`).
+                onPlay(playFromMs(startMs, leadInMs), event);
+                // The popover is gone and the picture moves: the focus stays with the scale.
+                scale.current?.focus();
+              };
               return (
                 <li key={event.id} className={styles.event}>
-                  <dl className={styles.facts}>
-                    {/* The kind's glyph (outlined alarm, filled analytics, tinted Bullseye) and
+                  <EventsDialogPicture
+                    event={event}
+                    label={look.label}
+                    cameraName={nameOf(cameraName, event)}
+                    clock={clock}
+                    onPlay={play}
+                  />
+                  <div className={styles.eventsDialogBody}>
+                    <dl className={styles.facts}>
+                      {/* The kind's glyph (outlined alarm, filled analytics, tinted Bullseye) and
                         its source in words, then the camera. */}
-                    <dt>Kind</dt>
-                    <dd>
-                      <EventGlyph look={look} /> {look.label}
-                    </dd>
-                    <dt>Source</dt>
-                    <dd>{look.sourceLabel}</dd>
-                    <dt>Camera</dt>
-                    <dd>{nameOf(cameraName, event)}</dd>
-                    <dt>Time</dt>
-                    <dd>
-                      <time dateTime={event.start}>{clock.full(startMs)}</time>
-                      {event.end === null ? (
-                        <span className={styles.now}> Ongoing</span>
-                      ) : (
-                        <> to {clock.clock(Date.parse(event.end))}</>
-                      )}
-                    </dd>
-                  </dl>
-                  <Button
-                    onClick={() => {
-                      setOpen(null);
-                      // A few seconds before the event, as search plays it (`playFrom.ts`).
-                      onPlay(playFromMs(startMs, leadInMs), event);
-                      // The popover is gone and the picture moves: the focus stays with the scale.
-                      scale.current?.focus();
-                    }}
-                  >
-                    Play from here
-                  </Button>
+                      <dt>Kind</dt>
+                      <dd>
+                        <EventGlyph look={look} /> {look.label}
+                      </dd>
+                      <dt>Source</dt>
+                      <dd>{look.sourceLabel}</dd>
+                      <dt>Camera</dt>
+                      <dd>{nameOf(cameraName, event)}</dd>
+                      <dt>Time</dt>
+                      <dd>
+                        <time dateTime={event.start}>{clock.full(startMs)}</time>
+                        {event.end === null ? (
+                          <span className={styles.now}> Ongoing</span>
+                        ) : (
+                          <> to {clock.clock(Date.parse(event.end))}</>
+                        )}
+                      </dd>
+                    </dl>
+                    <Button onClick={play}>Play from here</Button>
+                  </div>
                 </li>
               );
             })}
@@ -341,6 +350,45 @@ export function EventMarks({
         </ScrollerPopover>
       )}
     </>
+  );
+}
+
+/**
+ * An event's picture in the events dialog: the strip's still for it (`useEventStill`,
+ * the app's one loader, asked for as it comes near the screen), or the strip's own placeholder. A
+ * press plays the event as "Play from here" does; the button stays, and is the one Tab stop.
+ */
+function EventsDialogPicture({
+  event,
+  label,
+  cameraName,
+  clock,
+  onPlay,
+}: {
+  event: BoxEventModel;
+  label: string;
+  cameraName: string;
+  clock: ZoneClock;
+  onPlay: () => void;
+}) {
+  const still = useEventStill(event);
+  const time = clock.clock(Date.parse(event.start));
+  return (
+    <button
+      type="button"
+      className={styles.eventsDialogPicture}
+      tabIndex={-1}
+      aria-label={`${label} on ${cameraName} at ${time}. Play from here`}
+      onClick={onPlay}
+    >
+      <StillImage
+        cameraName={cameraName}
+        time={time}
+        still={still}
+        words={(ms) => clock.clock(ms)}
+        className={styles.eventsDialogStill}
+      />
+    </button>
   );
 }
 
