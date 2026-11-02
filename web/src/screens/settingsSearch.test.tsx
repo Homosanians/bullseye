@@ -50,7 +50,8 @@ const json = (body: unknown) =>
 const REVEALING: Readonly<Record<string, SettingData>> = {
   'recording.mode': 'events_only',
   'retention.tiered': true,
-  'retention.event_days': 10,
+  'retention.event_mode': 'share',
+  'retention.event_quality_own': true,
   'storage.write_queue_budget_bytes': 128 * 1024 * 1024,
   'storage.space_limit_bytes': 500e9,
   'analysis.unknown_face_days': 30,
@@ -59,6 +60,13 @@ const REVEALING: Readonly<Record<string, SettingData>> = {
   // Bullseye's motion events, which reveal the motion event sensitivity.
   'events.record.server_motion.motion': true,
 };
+
+/** The event footage rows the share hides: the event days, which only the days mode reveals. */
+const REVEALING_DAYS: Readonly<Record<string, SettingData>> = {
+  ...REVEALING,
+  'retention.event_mode': 'days',
+};
+const DAYS_ONLY = new Set(['retention.event_hq_days', 'retention.event_lq_days']);
 
 function renderSettings(
   values?: Readonly<Record<string, SettingData>>,
@@ -745,6 +753,10 @@ describe('the index covers every row', () => {
     document.body.innerHTML = '';
     renderSettings(REVEALING, undefined, 'days');
     for (const row of await renderedRows()) check(row, seen);
+    // The event days, which the days mode reveals in place of the share.
+    document.body.innerHTML = '';
+    renderSettings(REVEALING_DAYS);
+    for (const row of await renderedRows()) check(row, seen);
     // And nothing in the index that no page draws.
     expect(CATALOG.map((entry) => entry.key).filter((key) => !seen.has(key))).toEqual([]);
   }, 60_000);
@@ -770,9 +782,13 @@ describe('the index covers every row', () => {
   test.each(CARD_IDS)('the card %s draws exactly the rows the index files under it', async (id) => {
     // The automatic retention and the fixed days are drawn under their own strategies.
     const drawn = new Set<string>();
-    for (const strategy of ['space', 'days'] as const) {
+    for (const [strategy, values] of [
+      ['space', REVEALING],
+      ['days', REVEALING],
+      ['space', REVEALING_DAYS],
+    ] as const) {
       document.body.innerHTML = '';
-      renderSettings(REVEALING, <CardAlone id={id} />, strategy);
+      renderSettings(values, <CardAlone id={id} />, strategy);
       await waitFor(() => {
         expect(document.querySelector('[data-setting-row]')).not.toBeNull();
       });
@@ -789,7 +805,7 @@ describe('the index covers every row', () => {
     'searching "%s" shows its card with its row lit',
     async (label, entry) => {
       window.location.hash = `#/settings?q=${encodeURIComponent(label)}`;
-      renderSettings(REVEALING);
+      renderSettings(DAYS_ONLY.has(entry.key) ? REVEALING_DAYS : REVEALING);
       const [first] = await cards();
       if (!first) throw new Error('no card');
       expect(within(first).getAllByRole('link')[0]).toHaveTextContent(

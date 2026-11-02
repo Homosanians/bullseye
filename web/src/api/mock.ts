@@ -913,8 +913,8 @@ export function createMockControlPlane(
             estimatedDays: Math.round(days * 100) / 100,
             oldest: new Date(now - Math.min(days, 12) * 86_400_000).toISOString(),
             settled: false,
-            // A tenth of what the main stream records is alert footage.
-            alertBytesPerDay: stream.role === 'main' ? Math.round(rate / 10) : null,
+            // A tenth of what each stream records is event footage.
+            eventBytesPerDay: Math.round(rate / 10),
           };
         }),
     );
@@ -1802,9 +1802,14 @@ export function createMockControlPlane(
           totalDays: Number(settingsStore.globalValue('retention.total_days') ?? 30),
           limitedByFreeSpace: configuredLimit() > FILESYSTEM_BYTES,
           strategy: settingsStore.globalValue('retention.strategy') === 'days' ? 'days' : 'space',
+          // Under fixed days the recorder reports the rates only: no budget and no estimate.
           streams:
             settingsStore.globalValue('retention.strategy') === 'days'
-              ? []
+              ? streamEstimates().map((stream) => ({
+                  ...stream,
+                  budgetBytes: 0,
+                  estimatedDays: null,
+                }))
               : [...streamEstimates(), ...DELETED_FOOTAGE],
           deletedCameras:
             settingsStore.globalValue('retention.strategy') === 'days' ? [] : [DELETED_CAMERA],

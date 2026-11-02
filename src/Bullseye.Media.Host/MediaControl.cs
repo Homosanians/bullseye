@@ -972,9 +972,9 @@ public sealed class MediaControl
                 estimate.EstimatedDays = days;
             }
 
-            if (budget.AlertBytesPerDay is { } alertPerDay && double.IsFinite(alertPerDay))
+            if (budget.EventBytesPerDay is { } eventPerDay && double.IsFinite(eventPerDay))
             {
-                estimate.AlertDailyBytes = alertPerDay;
+                estimate.EventDailyBytes = eventPerDay;
             }
 
             if (budget.OldestUtc is { } oldest)
@@ -1028,14 +1028,34 @@ public sealed class MediaControl
         return string.Create(CultureInfo.InvariantCulture, $"{value.ToString(format, CultureInfo.InvariantCulture)} {units[unit]}");
     }
 
-    /// <summary>How far short of the alert days a camera's alert footage is: "about 4.5 days of the 7 asked, 2.5 days short".</summary>
-    internal static string AlertMinimumMessage(RetentionAlert alert)
+    /// <summary>
+    /// How far short of its target a camera's event footage is, stream by stream, from the plan's <see cref="RetentionAlertKind.EventTargetNotMet"/>
+    /// alerts of that camera: "high quality about 4.5 days of the 7 asked, 2.5 days short" in days mode, "high quality reaches about 4.5 days"
+    /// within a share of the space.
+    /// </summary>
+    internal static string EventTargetMessage(IReadOnlyList<RetentionAlert> alerts)
     {
-        double minimum = alert.MinimumDays ?? 0;
-        double reach = Math.Clamp(alert.EventReachDays ?? 0, 0, minimum);
-        return string.Create(
-            CultureInfo.InvariantCulture,
-            $"Alert footage minimum not met: alert footage of this camera keeps its high quality for about {reach:0.#} days of the {minimum:0.#} asked, {minimum - reach:0.#} days short, because its high-quality space had nothing else left to give up, or event footage was over its share of it. Add disk space, keep alerts fewer days or raise the event share.");
+        var parts = new List<string>();
+        bool share = false;
+        foreach (RetentionAlert alert in alerts.OrderBy(alert => alert.Stream ?? StreamRole.Main))
+        {
+            string quality = alert.Stream == StreamRole.Sub ? "low quality" : "high quality";
+            double reach = Math.Max(0, alert.EventReachDays ?? 0);
+            if (alert.MinimumDays is { } minimum)
+            {
+                reach = Math.Min(reach, minimum);
+                parts.Add(string.Create(CultureInfo.InvariantCulture, $"{quality} about {reach:0.#} days of the {minimum:0.#} asked, {minimum - reach:0.#} days short"));
+            }
+            else
+            {
+                share = true;
+                parts.Add(string.Create(CultureInfo.InvariantCulture, $"{quality} reaches about {reach:0.#} days"));
+            }
+        }
+
+        string what = share ? "within its share of the space " : string.Empty;
+        string fix = share ? "Add disk space or lower the share of the space." : "Add disk space or keep event footage fewer days.";
+        return $"Event footage target not met: event footage of this camera {what}had to go, because nothing else was left to give up for space; {string.Join("; ", parts)}. {fix}";
     }
 
     private static IEnumerable<(Wire.Alert Alert, DateTimeOffset? Since)> RetentionAlerts(RetentionReport report)
@@ -1067,7 +1087,10 @@ public sealed class MediaControl
 
                 // A row of the index that makes no sense holds back deletion, and the index is in doubt.
                 RetentionAlertKind.SnapshotRowInvalid => ("index-row-invalid", Wire.AlertSeverity.Warning, "A row of the index of the recordings makes no sense, so footage it concerns is not deleted."),
-                RetentionAlertKind.AlertMinimumNotMet => ("retention-alert-minimum-not-met", Wire.AlertSeverity.Warning, AlertMinimumMessage(alert)),
+                RetentionAlertKind.EventTargetNotMet => (
+                    "retention-event-target-not-met",
+                    Wire.AlertSeverity.Warning,
+                    EventTargetMessage([.. report.Alerts.Where(other => other.Kind == RetentionAlertKind.EventTargetNotMet && other.CameraId == alert.CameraId)])),
                 _ => null,
             };
             if (said is { } known)

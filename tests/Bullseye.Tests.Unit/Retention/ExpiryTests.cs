@@ -46,7 +46,7 @@ public class ExpiryTests
         RecordedSegment oldMain = Footage.Aged("gate", StreamRole.Main, TimeSpan.FromDays(14));
         RecordedSegment sub = Footage.Aged("gate", StreamRole.Sub, TimeSpan.FromDays(29));
 
-        RetentionPlan plan = Footage.Plan(Footage.Snapshot([youngMain, oldMain, sub]), Footage.Policy(Footage.TieredCamera));
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([youngMain, oldMain, sub]), Footage.Policy(Footage.KeepingEvents(Footage.TieredCamera)));
 
         Assert.Equal([Expired(oldMain)], plan.Deletions);
     }
@@ -82,7 +82,7 @@ public class ExpiryTests
     [Fact]
     public void Event_footage_is_kept_in_both_streams_until_the_event_age_whatever_the_high_low_feature_says()
     {
-        CameraRetention camera = Footage.TieredCamera with { EventDays = 60 };
+        CameraRetention camera = Footage.KeepingEvents(Footage.TieredCamera, 60);
         RecordedSegment eventMain = Footage.AgedDays("gate", StreamRole.Main, 45);
         RecordedSegment eventSub = Footage.AgedDays("gate", StreamRole.Sub, 45);
         RecordedSegment plainMain = Footage.AgedDays("gate", StreamRole.Main, 20);
@@ -101,14 +101,14 @@ public class ExpiryTests
     }
 
     [Fact]
-    public void Without_an_event_age_event_footage_is_kept_for_the_total_age_in_both_streams()
+    public void Event_days_equal_to_the_total_age_keep_event_footage_for_the_total_age_in_both_streams()
     {
         RecordedSegment eventMain = Footage.AgedDays("gate", StreamRole.Main, 29);
         RecordedSegment plainMain = Footage.AgedDays("gate", StreamRole.Main, 28);
         RecordedSegment pastMain = Footage.AgedDays("gate", StreamRole.Main, 30);
         RecordedEvent[] events = [Footage.EventInside(eventMain), Footage.EventInside(pastMain)];
 
-        RetentionPlan plan = Footage.Plan(Footage.Snapshot([eventMain, plainMain, pastMain], events), Footage.Policy(Footage.TieredCamera));
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([eventMain, plainMain, pastMain], events), Footage.Policy(Footage.KeepingEvents(Footage.TieredCamera)));
 
         Assert.Equal([Expired(pastMain, FootageClass.Event), Expired(plainMain)], plan.Deletions);
     }
@@ -116,7 +116,7 @@ public class ExpiryTests
     [Fact]
     public void An_event_age_shorter_than_the_total_age_does_not_shorten_the_life_of_a_segment()
     {
-        CameraRetention camera = Footage.TieredCamera with { EventDays = 7 };
+        CameraRetention camera = Footage.KeepingEvents(Footage.TieredCamera, 7);
         RecordedSegment eventSub = Footage.AgedDays("gate", StreamRole.Sub, 20);
         RecordedSegment eventMain = Footage.AgedDays("gate", StreamRole.Main, 10);
         RecordedSegment pastMain = Footage.AgedDays("gate", StreamRole.Main, 14);
@@ -134,7 +134,7 @@ public class ExpiryTests
         RecordedSegment yard = Footage.AgedDays("yard", StreamRole.Main, 20);
         RecordedEvent[] events = [Footage.EventInside(gate, counted: false), Footage.EventInside(gate) with { CameraId = "porch" }];
 
-        RetentionPlan plan = Footage.Plan(Footage.Snapshot([gate, yard], events), Footage.Policy(Footage.TieredCamera));
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([gate, yard], events), Footage.Policy(Footage.KeepingEvents(Footage.TieredCamera)));
 
         Assert.Equal([Expired(gate), Expired(yard)], plan.Deletions);
     }
@@ -153,7 +153,7 @@ public class ExpiryTests
         DateTimeOffset eventEnd = after.Id.StartUtc - Footage.PostRoll - Tick;
         var inside = new RecordedEvent("gate", eventStart, eventEnd, true, Footage.PreRoll, Footage.PostRoll);
 
-        RetentionPlan plan = Footage.Plan(Footage.Snapshot([before, middle, after], [inside]), Footage.Policy(Footage.TieredCamera));
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([before, middle, after], [inside]), Footage.Policy(Footage.KeepingEvents(Footage.TieredCamera)));
 
         Assert.Equal([Expired(after)], plan.Deletions);
     }
@@ -174,7 +174,7 @@ public class ExpiryTests
             Footage.PreRoll,
             Footage.PostRoll);
 
-        RetentionPlan plan = Footage.Plan(Footage.Snapshot([preRolled, postRolled, beyond], [between]), Footage.Policy(Footage.TieredCamera));
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([preRolled, postRolled, beyond], [between]), Footage.Policy(Footage.KeepingEvents(Footage.TieredCamera)));
 
         Assert.Equal([Expired(beyond)], plan.Deletions);
     }
@@ -186,7 +186,7 @@ public class ExpiryTests
         DateTimeOffset segmentEnd = segment.Id.StartUtc + segment.Duration;
         var later = new RecordedEvent("gate", segmentEnd + Footage.PreRoll, segmentEnd.AddMinutes(1), true, Footage.PreRoll, Footage.PostRoll);
 
-        RetentionPlan plan = Footage.Plan(Footage.Snapshot([segment], [later]), Footage.Policy(Footage.TieredCamera));
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([segment], [later]), Footage.Policy(Footage.KeepingEvents(Footage.TieredCamera)));
 
         Assert.Equal([Expired(segment)], plan.Deletions);
     }
@@ -201,7 +201,7 @@ public class ExpiryTests
         RecordedSegment during = Footage.AgedDays("gate", StreamRole.Main, 15);
         var running = new RecordedEvent("gate", eventStart, null, true, Footage.PreRoll, Footage.PostRoll);
 
-        RetentionPlan plan = Footage.Plan(Footage.Snapshot([before, preRoll, during], [running]), Footage.Policy(Footage.TieredCamera));
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([before, preRoll, during], [running]), Footage.Policy(Footage.KeepingEvents(Footage.TieredCamera)));
 
         Assert.Equal([Expired(before)], plan.Deletions);
     }
@@ -214,7 +214,7 @@ public class ExpiryTests
         RecordedSegment afterNow = Footage.AgedDays("gate", StreamRole.Main, 15);
         var running = new RecordedEvent("gate", Footage.Now.AddDays(-20), null, true, Footage.PreRoll, Footage.PostRoll);
         RetentionSnapshot snapshot = Footage.Snapshot([afterNow], [running]);
-        RetentionPolicy tight = Footage.Policy(Footage.TieredCamera, limit: 1);
+        RetentionPolicy tight = Footage.Policy(Footage.KeepingEvents(Footage.TieredCamera), limit: 1);
 
         RetentionPlan plan = Footage.Plan(snapshot, tight, now);
 
@@ -287,7 +287,7 @@ public class ExpiryTests
         RecordedSegment segment = Footage.AgedDays("gate", StreamRole.Main, 20);
         var exact = new RecordedEvent("gate", segment.Id.StartUtc.AddTicks(fromTicks), segment.Id.StartUtc.AddTicks(toTicks), true, TimeSpan.Zero, TimeSpan.Zero);
 
-        RetentionPlan plan = Footage.Plan(Footage.Snapshot([segment], [exact]), Footage.Policy(Footage.TieredCamera));
+        RetentionPlan plan = Footage.Plan(Footage.Snapshot([segment], [exact]), Footage.Policy(Footage.KeepingEvents(Footage.TieredCamera)));
 
         Assert.Equal(covers ? [] : [Expired(segment)], plan.Deletions);
     }

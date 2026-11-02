@@ -62,14 +62,34 @@ public static class EventFootage
     public static readonly TimeSpan WindowSlack = TimeSpan.FromDays(1);
 
     /// <summary>
-    /// How far back a camera's footage can reach: under the days strategy the larger of the total and the event days; under the
-    /// space strategy the most days when set. Null is no bound, and then the host's query has no bound either.
+    /// How long after its end a counted event's footage can still be protected by the camera's event mode, so how long
+    /// the event log must keep its row: off, not at all (zero); in days mode the event days of the streams it keeps; a share under the
+    /// days strategy no longer than the total days, and under the space strategy as long as the age limit, or with no bound (null)
+    /// without one.
+    /// </summary>
+    public static TimeSpan? Protection(EffectiveSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return settings.RetentionEventMode switch
+        {
+            RetentionEventMode.Days => TimeSpan.FromDays(settings.EventProtectionDays ?? 0),
+
+            // A share keeps nothing past the days, and under the space strategy only the age limit, when there is one, bounds it.
+            RetentionEventMode.Share => settings.RetentionStrategy == RetentionStrategy.Days ? TimeSpan.FromDays(settings.RetentionTotalDays) : Horizon(settings),
+            _ => TimeSpan.Zero,
+        };
+    }
+
+    /// <summary>
+    /// How far back a camera's footage can reach: under the days strategy the larger of the total days and, in the event days mode, the
+    /// event days (a share keeps nothing past the total days); under the space strategy the most days when set. Null is no bound, and
+    /// then the host's query has no bound either.
     /// </summary>
     public static TimeSpan? Horizon(EffectiveSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
         return settings.RetentionStrategy == RetentionStrategy.Days
-            ? TimeSpan.FromDays(Math.Max(Math.Max(settings.RetentionTotalDays, settings.EventRetentionDays), settings.RetentionAlertHqDays))
+            ? TimeSpan.FromDays(Math.Max(settings.RetentionTotalDays, settings.EventProtectionDays ?? 0))
             : settings.RetentionMaxDays is int maxDays ? TimeSpan.FromDays(maxDays) : null;
     }
 

@@ -28,7 +28,6 @@ public class SettingsCodecTests
         [SettingPaths.RetentionTotalDays] = "14",
         [SettingPaths.RetentionTiered] = "true",
         [SettingPaths.RetentionHighQualityDays] = "7",
-        [SettingPaths.RetentionEventDays] = "90",
         [SettingPaths.SpaceLimitPercent] = "80.5",
         [SettingPaths.SpaceLimitBytes] = "2000000000000",
         [SettingPaths.WriteQueueBudgetBytes] = "134217728",
@@ -48,8 +47,13 @@ public class SettingsCodecTests
         [SettingPaths.RetentionStrategy] = "\"days\"",
         [SettingPaths.RetentionHighQualityShare] = "40",
         [SettingPaths.RetentionMaxDays] = "365",
-        [SettingPaths.RetentionAlertHqDays] = "14",
-        [SettingPaths.RetentionEventShare] = "40",
+        [SettingPaths.RetentionEventMode] = "\"share\"",
+        [SettingPaths.RetentionEventHqDays] = "60",
+        [SettingPaths.RetentionEventLqDays] = "14",
+        [SettingPaths.RetentionEventSpacePercent] = "35",
+        [SettingPaths.RetentionEventQuality] = "\"hq\"",
+        [SettingPaths.RetentionEventQualityOwn] = "true",
+        [SettingPaths.RetentionEventHqShare] = "70",
         [SettingPaths.RetentionCameraSharing] = "\"equal_space\"",
         [SettingPaths.RetentionQualitySplit] = "\"space\"",
         [SettingPaths.SeamlessTiles] = "true",
@@ -91,7 +95,7 @@ public class SettingsCodecTests
         [SettingPaths.NotificationBreakTime] = "120",
     };
 
-    private static readonly string[] OptionalPaths = [SettingPaths.AudioRetentionDays, SettingPaths.RetentionEventDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];
+    private static readonly string[] OptionalPaths = [SettingPaths.AudioRetentionDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];
 
     public static TheoryData<string, SettingLayer> EverySettingAtEveryLevelItIsAllowedAt()
     {
@@ -214,7 +218,7 @@ public class SettingsCodecTests
     }
 
     [Theory]
-    [InlineData(SettingPaths.RetentionEventDays, "90")]
+    [InlineData(SettingPaths.RetentionMaxDays, "90")]
     [InlineData(SettingPaths.SpaceLimitBytes, "2000000000000")]
     [InlineData(SettingPaths.WriteQueueBudgetBytes, "134217728")]
     public void An_optional_value_has_three_states_which_stay_apart_in_json_and_in_the_layer(string path, string sample)
@@ -241,11 +245,11 @@ public class SettingsCodecTests
     [Fact]
     public void The_three_states_resolve_to_inherit_no_value_and_a_value()
     {
-        var global = new SettingsLayer { RetentionEventDays = 90 };
+        var global = new SettingsLayer { RetentionMaxDays = 90 };
 
-        int? inherited = SettingsResolver.Resolve(BuiltInDefaults.Settings, global, SettingsCodec.FromJson("{}")).Settings.RetentionEventDays;
-        int? unset = SettingsResolver.Resolve(BuiltInDefaults.Settings, global, SettingsCodec.FromJson("""{"retention.event_days":null}""")).Settings.RetentionEventDays;
-        int? own = SettingsResolver.Resolve(BuiltInDefaults.Settings, global, SettingsCodec.FromJson("""{"retention.event_days":3}""")).Settings.RetentionEventDays;
+        int? inherited = SettingsResolver.Resolve(BuiltInDefaults.Settings, global, SettingsCodec.FromJson("{}")).Settings.RetentionMaxDays;
+        int? unset = SettingsResolver.Resolve(BuiltInDefaults.Settings, global, SettingsCodec.FromJson("""{"retention.max_days":null}""")).Settings.RetentionMaxDays;
+        int? own = SettingsResolver.Resolve(BuiltInDefaults.Settings, global, SettingsCodec.FromJson("""{"retention.max_days":3}""")).Settings.RetentionMaxDays;
 
         Assert.Equal((90, null, 3), (inherited, unset, own));
     }
@@ -280,9 +284,9 @@ public class SettingsCodecTests
     [Fact]
     public void Inherit_takes_a_setting_out_of_the_layer_in_every_state()
     {
-        SettingsLayer before = new() { RetentionTotalDays = 14, RetentionEventDays = OptionalValue.Unset<int>(), SpaceLimitBytes = 5 };
+        SettingsLayer before = new() { RetentionTotalDays = 14, RetentionMaxDays = OptionalValue.Unset<int>(), SpaceLimitBytes = 5 };
 
-        SettingsLayer after = SettingsCodec.Inherit(SettingsCodec.Inherit(SettingsCodec.Inherit(before, SettingPaths.RetentionTotalDays), SettingPaths.RetentionEventDays), SettingPaths.SpaceLimitBytes);
+        SettingsLayer after = SettingsCodec.Inherit(SettingsCodec.Inherit(SettingsCodec.Inherit(before, SettingPaths.RetentionTotalDays), SettingPaths.RetentionMaxDays), SettingPaths.SpaceLimitBytes);
 
         Assert.Equal(SettingsLayer.Empty, after);
         Assert.Throws<ArgumentException>(() => SettingsCodec.Inherit(before, "no.such.setting"));
@@ -464,7 +468,7 @@ public class SettingsCodecTests
         Assert.Equal(false, SettingsCodec.ValueOf(defaults, SettingPaths.RetentionTiered));
         Assert.Equal(90d, SettingsCodec.ValueOf(defaults, SettingPaths.SpaceLimitPercent));
         Assert.Null(SettingsCodec.ValueOf(defaults, SettingPaths.SpaceLimitBytes));
-        Assert.Null(SettingsCodec.ValueOf(defaults, SettingPaths.RetentionEventDays));
+        Assert.Equal("off", SettingsCodec.ValueOf(defaults, SettingPaths.RetentionEventMode));
         Assert.Equal("protect_low_quality", SettingsCodec.ValueOf(defaults, SettingPaths.SlowDiskPriority));
         Assert.Equal(60d, SettingsCodec.ValueOf(defaults, SettingPaths.SegmentLength));
         Assert.Equal("always", SettingsCodec.ValueOf(defaults, SettingPaths.Mode));

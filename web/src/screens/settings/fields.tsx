@@ -260,6 +260,7 @@ export function ChoiceSetting({
   shownAs,
   after,
   onChoose,
+  note,
   children,
 }: FieldProps & {
   choices: readonly Choice[];
@@ -270,6 +271,8 @@ export function ChoiceSetting({
   onChoose?: (next: string) => boolean;
   /** The choice to show as taken for the value in force (a value this place cannot take is shown as the one the box uses instead). */
   shownAs?: (value: string) => string;
+  /** A short live line under the control (a value or a warning), as `NumberSetting` has. */
+  note?: ReactNode;
 }) {
   const stored = scope.stored(path);
   if (!stored) return null;
@@ -288,6 +291,7 @@ export function ChoiceSetting({
         path={path}
         error={scope.errors[path]}
         wide={look === 'radios'}
+        note={note}
         {...caption(scope, layer, path, label)}
       >
         {(ids) => {

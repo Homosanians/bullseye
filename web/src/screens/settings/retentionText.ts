@@ -27,16 +27,27 @@ export const AGE_LIMIT_INFO =
   'Footage older than this is deleted even when there is room for it. For privacy rules that limit how long recordings may be kept. Off, only the space decides.';
 
 export const EVENT_FOOTAGE_INFO =
-  'Footage around counted events. When space runs out it goes after the other footage of the same age.';
+  'Footage around counted events, alerts included, with its pre-roll and post-roll. By default it ages like any other footage; you can give it its own number of days, or a share of the space.';
 
-export const ALERT_HQ_INFO =
-  "Alerts keep their full-quality footage for this many days. The space comes from the camera's full-quality footage, never from its small stream: under fixed days alerts outlast the high-quality days, under automatic retention they go only after the camera's other full-quality footage. Detections that did not alert age like other event footage. Off, alerts age like everything else. The line under the row says what it costs, from what the cameras record: how many days of regular full quality are left, and how many days of alerts are really kept. If the alerts cannot be kept that long, the oldest still go and an alert says by how much.";
+export const EVENT_MODE_INFO =
+  'Off: event footage ages like the rest. Fixed days: event footage stays its own number of days in each quality, and when space runs out it goes only after the regular footage of the same stream. Share of space: event footage may take up to a share of the recordings space; within it, it goes only after the regular footage, and the oldest beyond it goes like the rest. The line under the row says what the choice costs, worked out from what the cameras record: how many days of regular footage are left, and how far back event footage reaches. If event footage has to go all the same, an alert says by how much.';
 
-export const EVENT_SHARE_INFO =
-  "The most of a stream's space that event footage may hold, 10 to 90 percent. The oldest event footage beyond it goes like the other footage.";
+export const EVENT_HQ_DAYS_INFO =
+  'How long event footage is kept in high quality (the main stream), 1 to 3650 days. Never shorter than the high quality footage around it is kept.';
 
-export const EVENT_UPPER_AGE_INFO =
-  'Event footage older than this goes like the other footage. Nothing is deleted for its age alone. Off, event footage of any age goes last.';
+export const EVENT_LQ_DAYS_INFO =
+  'How long event footage is kept in low quality (the sub stream), 1 to 3650 days. Never shorter than the low quality footage around it is kept.';
+
+export const EVENT_SPACE_INFO =
+  "The most of the recordings' space that event footage may take, 1 to 90 percent. Nothing stays longer than the rest would.";
+
+export const EVENT_QUALITY_INFO =
+  "Which event footage is kept: both qualities, or only the high or the low quality. The other quality's event footage ages like the rest.";
+
+export const EVENT_SPLIT_INFO =
+  "How the share is split between high and low quality. Same as the camera: as the camera's own footage is split, by Cameras get and the quality split. Otherwise by the high-quality part you set.";
+
+export const EVENT_HQ_SHARE_INFO = "The high quality's part of the share, 10 to 90 percent.";
 
 /** The server's bounds for the log rows (`SettingLimits` in the settings validator). */
 export const EVENT_LOG_MIN_DAYS = 7;

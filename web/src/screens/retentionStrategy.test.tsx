@@ -156,7 +156,11 @@ test('choosing Fixed days shows the days as they were, working, and saves the st
   const { calls } = renderSettings();
   const form = await retention();
 
-  await user.click(within(form).getByRole('radio', { name: 'Fixed days' }));
+  await user.click(
+    within(within(form).getByRole('radiogroup', { name: 'Keep footage' })).getByRole('radio', {
+      name: 'Fixed days',
+    }),
+  );
 
   expect(within(form).queryByRole('slider')).toBeNull();
   const days = within(form).getByRole('spinbutton', { name: 'Total days' });

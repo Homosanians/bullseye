@@ -31,6 +31,11 @@ public class RecorderBoundSettingsTests
         // Raised by the camera store when a camera's encoder was set (Task 58), not by a setting.
         "StreamSettings.restart_generation",
         "StreamSettings.address",
+
+        // Read only from a sender older than a project decision, or no longer read: no setting of this release feeds them.
+        "RetentionSettings.event_days",
+        "RetentionSettings.alert_hq_days",
+        "RetentionSettings.event_percent",
     ];
 
     private static MessageDescriptor Message(string name) =>

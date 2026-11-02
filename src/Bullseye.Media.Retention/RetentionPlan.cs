@@ -64,11 +64,11 @@ public enum RetentionAlertKind
     LimitUnreachable,
 
     /// <summary>
-    /// Under the space strategy: main-stream alert footage younger than <c>retention.alert_hq_days</c> was deleted, because its main
-    /// stream had nothing else left to give, or because event footage was over <c>retention.event_share</c>. One alert per camera; it
-    /// carries the camera, the minimum and how far back the camera's high-quality alert footage still reaches.
+    /// Protected event footage (younger than its stream's event days, or within its share) was deleted for space, because
+    /// nothing else that may go was left. One alert per camera and stream, under either strategy; it carries the camera, the stream, the
+    /// days asked (in days mode) and how far back the stream's event footage still reaches.
     /// </summary>
-    AlertMinimumNotMet,
+    EventTargetNotMet,
 }
 
 /// <summary>
@@ -105,12 +105,18 @@ public sealed record RetentionAlert(RetentionAlertKind Kind, string Field)
     /// </summary>
     public long? UnplannableBytes { get; init; }
 
-    /// <summary>For <see cref="RetentionAlertKind.AlertMinimumNotMet"/>: <c>retention.alert_hq_days</c> of the camera.</summary>
+    /// <summary>For <see cref="RetentionAlertKind.EventTargetNotMet"/>: the stream whose protected event footage went.</summary>
+    public StreamRole? Stream { get; init; }
+
+    /// <summary>
+    /// For <see cref="RetentionAlertKind.EventTargetNotMet"/> in days mode: the stream's event days. Null in share mode, whose target
+    /// is a share of the space, not an age.
+    /// </summary>
     public double? MinimumDays { get; init; }
 
     /// <summary>
-    /// For <see cref="RetentionAlertKind.AlertMinimumNotMet"/>: the age in days, from its end, of the newest main-stream alert footage
-    /// the plan deletes under the minimum. High-quality alert footage reaches back about this far, short of the minimum by the rest.
+    /// For <see cref="RetentionAlertKind.EventTargetNotMet"/>: the age in days, from its end, of the newest protected event footage of the
+    /// stream the plan deletes. The stream's event footage reaches back about this far, short of its days by the rest.
     /// </summary>
     public double? EventReachDays { get; init; }
 }

@@ -177,9 +177,6 @@ public static class SettingsValidator
         check.Level(SettingCatalog.RetentionHighQualityDays, layer.RetentionHighQualityDays is not null);
         check.Days(SettingPaths.RetentionHighQualityDays, layer.RetentionHighQualityDays);
 
-        check.Level(SettingCatalog.RetentionEventDays, layer.RetentionEventDays is not null);
-        check.Days(SettingPaths.RetentionEventDays, layer.RetentionEventDays?.Value);
-
         check.Level(SettingCatalog.SpaceLimitPercent, layer.SpaceLimitPercent is not null);
         check.Percent(SettingPaths.SpaceLimitPercent, layer.SpaceLimitPercent);
 
@@ -233,11 +230,25 @@ public static class SettingsValidator
         check.Level(SettingCatalog.RetentionMaxDays, layer.RetentionMaxDays is not null);
         check.MaxDays(layer.RetentionMaxDays?.Value);
 
-        check.Level(SettingCatalog.RetentionAlertHqDays, layer.RetentionAlertHqDays is not null);
-        check.AlertDays(layer.RetentionAlertHqDays);
+        check.Level(SettingCatalog.RetentionEventMode, layer.RetentionEventMode is not null);
+        check.Defined(SettingPaths.RetentionEventMode, layer.RetentionEventMode);
 
-        check.Level(SettingCatalog.RetentionEventShare, layer.RetentionEventShare is not null);
-        check.EventShare(layer.RetentionEventShare);
+        check.Level(SettingCatalog.RetentionEventHqDays, layer.RetentionEventHqDays is not null);
+        check.EventDays(SettingPaths.RetentionEventHqDays, layer.RetentionEventHqDays);
+
+        check.Level(SettingCatalog.RetentionEventLqDays, layer.RetentionEventLqDays is not null);
+        check.EventDays(SettingPaths.RetentionEventLqDays, layer.RetentionEventLqDays);
+
+        check.Level(SettingCatalog.RetentionEventSpacePercent, layer.RetentionEventSpacePercent is not null);
+        check.EventSpacePercent(layer.RetentionEventSpacePercent);
+
+        check.Level(SettingCatalog.RetentionEventQuality, layer.RetentionEventQuality is not null);
+        check.Defined(SettingPaths.RetentionEventQuality, layer.RetentionEventQuality);
+
+        check.Level(SettingCatalog.RetentionEventQualityOwn, layer.RetentionEventQualityOwn is not null);
+
+        check.Level(SettingCatalog.RetentionEventHqShare, layer.RetentionEventHqShare is not null);
+        check.EventHqShare(layer.RetentionEventHqShare);
 
         check.Level(SettingCatalog.RetentionCameraSharing, layer.RetentionCameraSharing is not null);
         check.Defined(SettingPaths.RetentionCameraSharing, layer.RetentionCameraSharing);
@@ -629,25 +640,39 @@ public static class SettingsValidator
             }
         }
 
-        /// <summary><c>retention.alert_hq_days</c>: from 0 (off) to 3650 days, as the planner takes it.</summary>
-        public void AlertDays(int? value)
+        /// <summary>
+        /// <c>retention.event_hq_days</c> and <c>retention.event_lq_days</c>: from 1 to 3650 days, as the planner takes them. Checked
+        /// whatever the mode, so that a value stored for later is one the planner would take.
+        /// </summary>
+        public void EventDays(string path, int? value)
         {
-            if (value is int given && (given < 0 || given > RetentionLimits.MaxAlertHqDays))
+            if (value is int given && (given < RetentionLimits.MinDays || given > RetentionLimits.MaxCapDays))
             {
-                Add(SettingPaths.RetentionAlertHqDays, string.Create(
+                Add(path, string.Create(
                     CultureInfo.InvariantCulture,
-                    $"Must be between 0 and {RetentionLimits.MaxAlertHqDays} days."));
+                    $"Must be between {RetentionLimits.MinDays} and {RetentionLimits.MaxCapDays} days."));
             }
         }
 
-        /// <summary><c>retention.event_share</c>: from 10 to 90 percent, as the planner takes it.</summary>
-        public void EventShare(int? value)
+        /// <summary><c>retention.event_space_percent</c>: from 1 to 90 percent, as the planner takes it.</summary>
+        public void EventSpacePercent(int? value)
         {
-            if (value is int given && (given < RetentionLimits.MinEventShare || given > RetentionLimits.MaxEventShare))
+            if (value is int given && (given < RetentionLimits.MinEventSpacePercent || given > RetentionLimits.MaxEventSpacePercent))
             {
-                Add(SettingPaths.RetentionEventShare, string.Create(
+                Add(SettingPaths.RetentionEventSpacePercent, string.Create(
                     CultureInfo.InvariantCulture,
-                    $"Must be between {RetentionLimits.MinEventShare} and {RetentionLimits.MaxEventShare} percent."));
+                    $"Must be between {RetentionLimits.MinEventSpacePercent} and {RetentionLimits.MaxEventSpacePercent} percent."));
+            }
+        }
+
+        /// <summary><c>retention.event_hq_share</c>: from 10 to 90 percent, as the planner takes it.</summary>
+        public void EventHqShare(int? value)
+        {
+            if (value is int given && (given < RetentionLimits.MinHighQualityShare || given > RetentionLimits.MaxHighQualityShare))
+            {
+                Add(SettingPaths.RetentionEventHqShare, string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Must be between {RetentionLimits.MinHighQualityShare} and {RetentionLimits.MaxHighQualityShare} percent."));
             }
         }
 

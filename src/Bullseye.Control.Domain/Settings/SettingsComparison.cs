@@ -64,7 +64,6 @@ public static class SettingsComparison
         Live(SettingPaths.RetentionTotalDays, before.RetentionTotalDays == after.RetentionTotalDays);
         Live(SettingPaths.RetentionTiered, before.RetentionTiered == after.RetentionTiered);
         Live(SettingPaths.RetentionHighQualityDays, before.RetentionHighQualityDays == after.RetentionHighQualityDays);
-        Live(SettingPaths.RetentionEventDays, before.RetentionEventDays == after.RetentionEventDays);
         Live(SettingPaths.SpaceLimitPercent, before.SpaceLimitPercent.Equals(after.SpaceLimitPercent));
         Live(SettingPaths.SpaceLimitBytes, before.SpaceLimitBytes == after.SpaceLimitBytes);
         Live(SettingPaths.WriteQueueBudgetBytes, before.WriteQueueBudgetBytes == after.WriteQueueBudgetBytes);
@@ -80,8 +79,13 @@ public static class SettingsComparison
         Live(SettingPaths.RetentionStrategy, before.RetentionStrategy == after.RetentionStrategy);
         Live(SettingPaths.RetentionHighQualityShare, before.RetentionHighQualityShare == after.RetentionHighQualityShare);
         Live(SettingPaths.RetentionMaxDays, before.RetentionMaxDays == after.RetentionMaxDays);
-        Live(SettingPaths.RetentionAlertHqDays, before.RetentionAlertHqDays == after.RetentionAlertHqDays);
-        Live(SettingPaths.RetentionEventShare, before.RetentionEventShare == after.RetentionEventShare);
+        Live(SettingPaths.RetentionEventMode, before.RetentionEventMode == after.RetentionEventMode);
+        Live(SettingPaths.RetentionEventHqDays, before.RetentionEventHqDays == after.RetentionEventHqDays);
+        Live(SettingPaths.RetentionEventLqDays, before.RetentionEventLqDays == after.RetentionEventLqDays);
+        Live(SettingPaths.RetentionEventSpacePercent, before.RetentionEventSpacePercent == after.RetentionEventSpacePercent);
+        Live(SettingPaths.RetentionEventQuality, before.RetentionEventQuality == after.RetentionEventQuality);
+        Live(SettingPaths.RetentionEventQualityOwn, before.RetentionEventQualityOwn == after.RetentionEventQualityOwn);
+        Live(SettingPaths.RetentionEventHqShare, before.RetentionEventHqShare == after.RetentionEventHqShare);
         Live(SettingPaths.RetentionCameraSharing, before.RetentionCameraSharing == after.RetentionCameraSharing);
         Live(SettingPaths.RetentionQualitySplit, before.RetentionQualitySplit == after.RetentionQualitySplit);
         Live(SettingPaths.TlsTrust, before.TlsTrust == after.TlsTrust);

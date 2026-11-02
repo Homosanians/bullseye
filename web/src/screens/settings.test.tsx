@@ -1030,29 +1030,6 @@ test('the high/low quality switch reveals the high-quality days, which the serve
   expect(high).toHaveFocus();
 });
 
-test('event footage is the same as the total until it is given its own number', async () => {
-  const user = userEvent.setup();
-  const { calls } = renderSettings();
-  const form = await retention();
-  const pair = within(form).getByRole('radiogroup', { name: 'Event footage' });
-  expect(within(pair).getByRole('radio', { name: 'Same as total days' })).toBeChecked();
-  expect(pair).toHaveAccessibleDescription(expect.stringContaining('Default value.'));
-
-  await user.click(within(pair).getByRole('radio', { name: 'Its own number of days' }));
-  await type(user, form, 'Event days', '90');
-  await save(user);
-  expect(calls).toContain(
-    'PATCH api/v1/settings {"values":{"retention.event_days":90},"revision":1}',
-  );
-  await screen.findByText('Settings saved');
-
-  await user.click(within(pair).getByRole('radio', { name: 'Same as total days' }));
-  await save(user);
-  expect(calls).toContain(
-    'PATCH api/v1/settings {"values":{"retention.event_days":null},"revision":2}',
-  );
-});
-
 test('a fixed space limit is sent in bytes, and going back to a share inherits the size again', async () => {
   const user = userEvent.setup();
   window.location.hash = '#/settings/storage';
@@ -1435,36 +1412,6 @@ test('closing the panel with unsaved edits asks first', async () => {
   });
   // One question only: the page did not ask again.
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-});
-
-test('event days on a camera: "same as total" is unset for the camera, Inherit is inherit', async () => {
-  const user = userEvent.setup();
-  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
-  await createApiClient({ fetch: box.fetch }).updateSettings({
-    values: { 'retention.event_days': 60 },
-  });
-  window.location.hash = '#/settings/cameras';
-  const { calls } = renderSettings(undefined, box);
-  const { panel, form } = await openCamera(user, 'Gate');
-  const pair = within(form).getByRole('radiogroup', { name: 'Event footage' });
-  expect(pair).toHaveAccessibleDescription(
-    expect.stringContaining('Follows the global setting: 60 days.'),
-  );
-
-  await user.click(within(pair).getByRole('radio', { name: 'Same as total days' }));
-  await user.click(within(panel).getByRole('button', { name: 'Save' }));
-  expect(calls).toContain(
-    'PATCH api/v1/devices/gate/settings {"values":{"retention.event_days":null},"revision":1}',
-  );
-  await user.click(
-    await waitFor(() =>
-      getResetButton(form, 'Event footage', 'Use the global value for Event footage: 60 days'),
-    ),
-  );
-  await user.click(within(panel).getByRole('button', { name: 'Save' }));
-  expect(calls).toContain(
-    'PATCH api/v1/devices/gate/settings {"inherit":["retention.event_days"],"revision":2}',
-  );
 });
 
 // ---------- Announcements, on fake timers ----------

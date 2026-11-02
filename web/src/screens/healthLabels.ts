@@ -42,7 +42,7 @@ export const HEALTH_LABELS: Readonly<Record<string, string>> = {
   'analysis-feed-unavailable': "Detection can't receive video",
   'retention-short-history': 'Short recording history',
   'camera-clock-rate-corrected': 'Camera clock corrected',
-  'retention-alert-minimum-not-met': 'Alert footage minimum not met',
+  'retention-event-target-not-met': 'Event footage target not met',
   'mail-failing': 'Mail is not being sent',
   'ai-model-refused': 'Detection model or camera refused',
 };

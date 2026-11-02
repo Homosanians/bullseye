@@ -17,7 +17,7 @@ public class SettingsApiTests
 {
     private const string Marker = "pasted-MARKER-text";
 
-    private static readonly string[] InheritEventDays = [SettingPaths.RetentionEventDays];
+    private static readonly string[] InheritMaxDays = [SettingPaths.RetentionMaxDays];
     private static readonly string[] InheritTotalDays = [SettingPaths.RetentionTotalDays];
     private static readonly string[] InheritUnknown = ["no.such.setting"];
     private static readonly string[] InheritLogRules = [SettingPaths.LogRules];
@@ -105,19 +105,19 @@ public class SettingsApiTests
     {
         await using ControlHostFixture host = await HostAsync(withCamera: true);
 
-        (_, JsonElement global, _) = await SetAsync(host.Client, "settings", new() { [SettingPaths.RetentionEventDays] = 60 });
-        (_, JsonElement unset, _) = await SetAsync(host.Client, "devices/gate/settings", new() { [SettingPaths.RetentionEventDays] = null });
-        (HttpStatusCode status, JsonElement inherited, _) = await PatchAsync(host.Client, "devices/gate/settings", new { inherit = InheritEventDays });
+        (_, JsonElement global, _) = await SetAsync(host.Client, "settings", new() { [SettingPaths.RetentionMaxDays] = 60 });
+        (_, JsonElement unset, _) = await SetAsync(host.Client, "devices/gate/settings", new() { [SettingPaths.RetentionMaxDays] = null });
+        (HttpStatusCode status, JsonElement inherited, _) = await PatchAsync(host.Client, "devices/gate/settings", new { inherit = InheritMaxDays });
 
-        Assert.Equal((60, "global"), (Of(global, SettingPaths.RetentionEventDays).Value.GetInt32(), Of(global, SettingPaths.RetentionEventDays).Source));
-        Assert.Equal((JsonValueKind.Null, "camera"), (Of(unset, SettingPaths.RetentionEventDays).Value.ValueKind, Of(unset, SettingPaths.RetentionEventDays).Source));
+        Assert.Equal((60, "global"), (Of(global, SettingPaths.RetentionMaxDays).Value.GetInt32(), Of(global, SettingPaths.RetentionMaxDays).Source));
+        Assert.Equal((JsonValueKind.Null, "camera"), (Of(unset, SettingPaths.RetentionMaxDays).Value.ValueKind, Of(unset, SettingPaths.RetentionMaxDays).Source));
         Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Equal((60, "global"), (Of(inherited, SettingPaths.RetentionEventDays).Value.GetInt32(), Of(inherited, SettingPaths.RetentionEventDays).Source));
+        Assert.Equal((60, "global"), (Of(inherited, SettingPaths.RetentionMaxDays).Value.GetInt32(), Of(inherited, SettingPaths.RetentionMaxDays).Source));
 
-        (_, JsonElement globalUnset, _) = await SetAsync(host.Client, "settings", new() { [SettingPaths.RetentionEventDays] = null });
-        (_, JsonElement back, _) = await PatchAsync(host.Client, "settings", new { inherit = InheritEventDays });
-        Assert.Equal((JsonValueKind.Null, "global"), (Of(globalUnset, SettingPaths.RetentionEventDays).Value.ValueKind, Of(globalUnset, SettingPaths.RetentionEventDays).Source));
-        Assert.Equal((JsonValueKind.Null, "default"), (Of(back, SettingPaths.RetentionEventDays).Value.ValueKind, Of(back, SettingPaths.RetentionEventDays).Source));
+        (_, JsonElement globalUnset, _) = await SetAsync(host.Client, "settings", new() { [SettingPaths.RetentionMaxDays] = null });
+        (_, JsonElement back, _) = await PatchAsync(host.Client, "settings", new { inherit = InheritMaxDays });
+        Assert.Equal((JsonValueKind.Null, "global"), (Of(globalUnset, SettingPaths.RetentionMaxDays).Value.ValueKind, Of(globalUnset, SettingPaths.RetentionMaxDays).Source));
+        Assert.Equal((JsonValueKind.Null, "default"), (Of(back, SettingPaths.RetentionMaxDays).Value.ValueKind, Of(back, SettingPaths.RetentionMaxDays).Source));
     }
 
     [Fact]
@@ -591,7 +591,7 @@ public class SettingsApiTests
     public async Task Real_answers_pass_the_web_apps_shape_guards()
     {
         await using ControlHostFixture host = await HostAsync(withCamera: true);
-        await SetAsync(host.Client, "settings", new() { [SettingPaths.RetentionEventDays] = null, [SettingPaths.CountedEvents] = new object[] { new { source = "onvif_profile_m", kind = "person" } } });
+        await SetAsync(host.Client, "settings", new() { [SettingPaths.RetentionMaxDays] = null, [SettingPaths.CountedEvents] = new object[] { new { source = "onvif_profile_m", kind = "person" } } });
         await SetAsync(host.Client, "devices/gate/settings", new() { [SettingPaths.RetentionTiered] = true, [SettingPaths.RetentionHighQualityDays] = 20 });
 
         AssertWebSettings(await GetAsync(host.Client, "settings"));

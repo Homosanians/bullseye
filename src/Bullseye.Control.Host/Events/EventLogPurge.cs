@@ -11,10 +11,11 @@ namespace Bullseye.Control.Host.Events;
 /// <c>logs.event_days</c> ago and the oldest ended ones beyond <see cref="RowCap"/> rows. The number of days is read from the
 /// resolved settings at each run, so a change applies at the next purge without a restart.
 /// <para>
-/// An event that counts on its camera (<c>events.counted</c>) stays while its footage is protected: until
-/// <c>retention.event_days</c> (<c>total_days</c> when unset) have passed since its end, with that camera's settings at the time
-/// of the purge, plus its post-roll and <see cref="EventFootage.WindowSlack"/>. It is the row that protects the footage
-/// (<see cref="EventFootage"/>), so it must outlive <c>logs.event_days</c> when the event days are longer.
+/// An event that counts on its camera (<c>events.counted</c>) stays while its footage can be protected: for
+/// <see cref="EventFootage.Protection"/> since its end, with that camera's settings at the time of the purge (off, no
+/// longer than the log keeps it; days, its event days; a share under automatic retention, as long as the age limit or for good,
+/// within the row cap), plus its post-roll and <see cref="EventFootage.WindowSlack"/>. It is the row that protects the footage
+/// (<see cref="EventFootage"/>), so it must outlive <c>logs.event_days</c> when the protection is longer.
 /// </para>
 /// </summary>
 public sealed class EventLogPurge(EventStore events, SettingsStore settings, TimeProvider time, ILoggerFactory loggers, CameraStore? cameras = null) : IHostedService, IDisposable
@@ -71,7 +72,9 @@ public sealed class EventLogPurge(EventStore events, SettingsStore settings, Tim
         foreach (CameraRecord camera in cameras.List())
         {
             EffectiveSettings own = snapshot.Resolve(camera.Id).Settings;
-            DateTimeOffset since = now - TimeSpan.FromDays(own.EventRetentionDays) - own.PostRoll - EventFootage.WindowSlack;
+            DateTimeOffset since = EventFootage.Protection(own) is { } protection
+                ? now - protection - own.PostRoll - EventFootage.WindowSlack
+                : DateTimeOffset.MinValue;
             foreach (CountedEvent entry in own.CountedEvents.Distinct())
             {
                 if (entry is not null)

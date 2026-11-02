@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 11;
+    public const int SchemaVersion = 12;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -366,6 +366,35 @@ public sealed class ControlDatabase : IDisposable
             END,
             revision = revision + 1
         WHERE json_valid(json) AND json_type(json, '$."detection.motion_source"') IS NOT NULL;
+        """,
+
+        // 12: A project decision. The event footage mode replaces retention.event_days at every layer that stored it: a number becomes the
+        // days mode with both streams' days equal to it (1 to 3650), the explicit "same as the total days" (null) becomes off, and
+        // anything else is dropped, so the layer inherits. A global layer whose event days chose fixed days before the strategy
+        // existed keeps them, as the strategy upgrade of a project decision would have read them. retention.alert_hq_days and
+        // retention.event_share are no longer settings and are dropped. A touched layer takes a new revision.
+        """
+        UPDATE settings
+        SET json = json_set(json, '$."retention.strategy"', 'days')
+        WHERE scope = 'global' AND json_valid(json)
+            AND json_type(json, '$."retention.event_days"') IS NOT NULL AND json_type(json, '$."retention.strategy"') IS NULL;
+        UPDATE settings
+        SET json = CASE
+                WHEN json_type(json, '$."retention.event_days"') IN ('integer', 'real') THEN json_set(
+                    json_remove(json, '$."retention.event_days"'),
+                    '$."retention.event_mode"', 'days',
+                    '$."retention.event_hq_days"', MIN(MAX(CAST(json_extract(json, '$."retention.event_days"') AS INTEGER), 1), 3650),
+                    '$."retention.event_lq_days"', MIN(MAX(CAST(json_extract(json, '$."retention.event_days"') AS INTEGER), 1), 3650))
+                WHEN json_type(json, '$."retention.event_days"') = 'null' THEN json_set(json_remove(json, '$."retention.event_days"'), '$."retention.event_mode"', 'off')
+                ELSE json_remove(json, '$."retention.event_days"')
+            END,
+            revision = revision + 1
+        WHERE json_valid(json) AND json_type(json, '$."retention.event_days"') IS NOT NULL;
+        UPDATE settings
+        SET json = json_remove(json, '$."retention.alert_hq_days"', '$."retention.event_share"'),
+            revision = revision + 1
+        WHERE json_valid(json)
+            AND (json_type(json, '$."retention.alert_hq_days"') IS NOT NULL OR json_type(json, '$."retention.event_share"') IS NOT NULL);
         """,
     ];
 

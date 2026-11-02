@@ -8,17 +8,19 @@ import { createMockControlPlane, type MockControlPlane } from '../api/mock';
 import type { Health, StreamEstimate } from '../api/types';
 import { applyThemeChoice } from '../theme';
 import { Settings } from './Settings';
+import { EVENT_TARGET_ALERT, eventShortfall } from './settings/RetentionEvents';
 import {
-  ALERT_MINIMUM_ALERT,
-  alertCost,
-  alertCostText,
-  alertShortfall,
-} from './settings/RetentionEvents';
+  eventCost,
+  eventCostText,
+  shareCaps,
+  type EventChoice,
+  type RetentionContext,
+} from './settings/eventCost';
 
 /*
- * Event footage: keeping alerts in high quality (both strategies, off by default), with what it costs
- * from the measured figures, the share of the space and the upper age (automatic retention only), on
- * the global page and in a camera's panel, saved through the Save bar.
+ * Event footage: off by default, fixed days per quality or a share of the space, with the
+ * quality and its split, and under the mode the line that says what the choice costs, previewed before
+ * it is saved, on the global page and in a camera's panel, under both strategies.
  */
 
 function subscribe(onChange: () => void) {
@@ -58,65 +60,75 @@ function renderSettings(box: MockControlPlane = createMockControlPlane()) {
 }
 
 const retention = () => screen.findByRole('form', { name: 'Retention' });
-const alertSwitch = (form: HTMLElement) =>
-  within(form).getByRole('switch', { name: 'Keep alerts in high quality for' });
+const modeOf = (form: HTMLElement) =>
+  within(form).getByRole('radiogroup', { name: 'Event footage mode' });
+const qualityOf = (form: HTMLElement) =>
+  within(form).getByRole('radiogroup', { name: 'Event quality' });
 
-test('alerts are off by default, and switching them on previews the cost before it is saved', async () => {
+test('event footage is off by default and the line says it ages with the rest', async () => {
+  renderSettings();
+  const form = await retention();
+
+  expect(within(modeOf(form)).getByRole('radio', { name: 'Off' })).toBeChecked();
+  expect(
+    await within(form).findByText(
+      /^Event footage ages with the rest: high quality \d+\.\d days, low quality \d+\.\d days$/,
+    ),
+  ).toBeVisible();
+  expect(within(form).queryByRole('radiogroup', { name: 'Event quality' })).toBeNull();
+  expect(within(form).queryByRole('spinbutton', { name: 'High-quality event days' })).toBeNull();
+});
+
+test('fixed days reveal each quality its days and the quality, preview the cost and save the mode', async () => {
   const user = userEvent.setup();
   const { calls } = renderSettings();
   const form = await retention();
-  expect(alertSwitch(form)).toHaveAttribute('aria-checked', 'false');
-  expect(await within(form).findByText(/^Regular high quality: \d+\.\d days$/)).toBeVisible();
+  await within(form).findByText(/^Event footage ages with the rest/);
 
-  await user.click(alertSwitch(form));
-  expect(within(form).getByRole('spinbutton', { name: 'Alert days' })).toHaveValue(30);
+  await user.click(within(modeOf(form)).getByRole('radio', { name: 'Fixed days' }));
+
+  expect(within(form).getByRole('spinbutton', { name: 'High-quality event days' })).toHaveValue(30);
+  expect(within(form).getByRole('spinbutton', { name: 'Low-quality event days' })).toHaveValue(30);
+  expect(within(qualityOf(form)).getByRole('radio', { name: 'Both' })).toBeChecked();
   expect(
     within(form).getByText(
-      /^Regular high quality: \d+\.\d days, \d+\.\d with alerts kept 30 days · Alerts in high quality: \d+\.\d days$/,
+      /^Regular footage: high quality .* · Event footage: high quality \d+\.\d days, low quality \d+\.\d days$/,
     ),
   ).toBeVisible();
 
-  const share = within(form).getByRole('spinbutton', { name: 'Share of the space' });
-  await user.clear(share);
-  await user.type(share, '40');
-  expect(screen.getByText('2 unsaved changes')).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'Save' }));
+  // Only the high quality kept: the low quality days have nothing to say.
+  await user.click(within(qualityOf(form)).getByRole('radio', { name: 'High only' }));
+  expect(within(form).queryByRole('spinbutton', { name: 'Low-quality event days' })).toBeNull();
 
+  await user.click(screen.getByRole('button', { name: 'Save' }));
   expect(calls).toContain(
-    'PATCH api/v1/settings {"values":{"retention.alert_hq_days":30,"retention.event_share":40},"revision":1}',
-  );
-  expect(await within(form).findByText(/with alerts kept 30 days/)).toBeVisible();
-});
-
-test('switching alerts off saves zero', async () => {
-  const user = userEvent.setup();
-  const { calls } = renderSettings();
-  const form = await retention();
-  await user.click(alertSwitch(form));
-  await user.click(screen.getByRole('button', { name: 'Save' }));
-  await within(form).findByText(/with alerts kept 30 days/);
-
-  await user.click(alertSwitch(form));
-  await user.click(screen.getByRole('button', { name: 'Save' }));
-
-  expect(calls).toContain(
-    'PATCH api/v1/settings {"values":{"retention.alert_hq_days":0},"revision":2}',
+    'PATCH api/v1/settings {"values":{"retention.event_mode":"days","retention.event_quality":"hq"},"revision":1}',
   );
 });
 
-test('the upper age is a switch with a number: off is no upper age, and it saves the event days', async () => {
+test('a share reveals its percent and the split, same as the camera by default, naming the camera values', async () => {
   const user = userEvent.setup();
   const { calls } = renderSettings();
   const form = await retention();
-  const upper = within(form).getByRole('switch', { name: 'Event footage counts as events for' });
-  expect(upper).toHaveAttribute('aria-checked', 'false');
 
-  await user.click(upper);
-  expect(within(form).getByRole('spinbutton', { name: 'Upper age in days' })).toHaveValue(30);
+  await user.click(within(modeOf(form)).getByRole('radio', { name: 'Share of space' }));
+
+  expect(within(form).getByRole('spinbutton', { name: 'Share of the space' })).toHaveValue(20);
+  const same = within(form).getByRole('checkbox', { name: 'Same as the camera' });
+  expect(same).toBeChecked();
+  expect(
+    within(form).getByText('As the camera: the same history, by time, 30% high quality'),
+  ).toBeVisible();
+
+  await user.click(same);
+  const part = within(form).getByRole('spinbutton', { name: 'High-quality part' });
+  expect(part).toHaveValue(30);
+  await user.clear(part);
+  await user.type(part, '60');
   await user.click(screen.getByRole('button', { name: 'Save' }));
 
   expect(calls).toContain(
-    'PATCH api/v1/settings {"values":{"retention.event_days":30},"revision":1}',
+    'PATCH api/v1/settings {"values":{"retention.event_mode":"share","retention.event_quality_own":true,"retention.event_hq_share":60},"revision":1}',
   );
 });
 
@@ -124,16 +136,17 @@ test('a share out of range is refused at the field', async () => {
   const user = userEvent.setup();
   renderSettings();
   const form = await retention();
+  await user.click(within(modeOf(form)).getByRole('radio', { name: 'Share of space' }));
   const share = within(form).getByRole('spinbutton', { name: 'Share of the space' });
 
   await user.clear(share);
   await user.type(share, '95');
   await user.click(screen.getByRole('button', { name: 'Save' }));
 
-  expect(await within(form).findByText('Must be between 10 and 90 percent.')).toBeInTheDocument();
+  expect(await within(form).findByText('Must be between 1 and 90 percent.')).toBeInTheDocument();
 });
 
-test('a camera keeps its own alerts in high quality from its panel', async () => {
+test('a camera keeps its own event footage from its panel, with the cost of its own streams', async () => {
   const user = userEvent.setup();
   const { calls } = renderSettings();
   window.location.hash = '#/settings/cameras';
@@ -143,79 +156,186 @@ test('a camera keeps its own alerts in high quality from its panel', async () =>
   await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
   const form = await within(panel).findByRole('form', { name: 'Gate settings' });
 
-  await user.click(within(form).getByRole('switch', { name: 'Keep alerts in high quality for' }));
-  expect(await within(form).findByText(/with alerts kept 30 days/)).toBeVisible();
+  await user.click(
+    within(within(form).getByRole('radiogroup', { name: 'Event footage mode' })).getByRole(
+      'radio',
+      {
+        name: 'Fixed days',
+      },
+    ),
+  );
+  expect(await within(form).findByText(/^Regular footage: .* · Event footage: /)).toBeVisible();
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
 
   expect(calls).toContain(
-    'PATCH api/v1/devices/gate/settings {"values":{"retention.alert_hq_days":30},"revision":1}',
+    'PATCH api/v1/devices/gate/settings {"values":{"retention.event_mode":"days"},"revision":1}',
   );
 });
 
-test('under fixed days alerts can be kept in high quality too, and the share is not shown', async () => {
+test('under fixed days the same group is there, and its cost line comes from the rates the recorder reports', async () => {
   renderSettings(createMockControlPlane(Date.now(), { retentionStrategy: 'days' }));
   const form = await retention();
 
-  expect(alertSwitch(form)).toBeInTheDocument();
-  expect(within(form).queryByRole('spinbutton', { name: 'Share of the space' })).toBeNull();
-  expect(within(form).getByRole('radiogroup', { name: 'Event footage' })).toBeInTheDocument();
+  expect(within(modeOf(form)).getByRole('radio', { name: 'Off' })).toBeChecked();
+  expect(await within(form).findByText(/^Event footage ages with the rest: /)).toBeVisible();
+  expect(within(form).queryByRole('radiogroup', { name: 'Event footage' })).toBeNull();
 });
 
-const main = (
+// ---------- The cost, worked out ----------
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error('missing');
+  return value;
+}
+
+const stream = (
+  role: 'main' | 'sub',
   bytesPerDay: number,
   budgetBytes: number,
-  alertBytesPerDay: number,
+  eventBytesPerDay: number,
+  usedBytes = budgetBytes,
 ): StreamEstimate => ({
   cameraId: 'gate',
-  stream: 'main',
+  stream: role,
   budgetBytes,
-  usedBytes: budgetBytes,
+  usedBytes,
   bytesPerDay,
   estimatedDays: budgetBytes / bytesPerDay,
   oldest: null,
   settled: false,
-  alertBytesPerDay,
+  eventBytesPerDay,
 });
 
-test('the cost is the regular high-quality days with and without alerts kept, from the measured rates', () => {
-  // Nine days of regular high quality; a seventy-first of the rate is alert footage.
-  const cost = alertCost([main(710, 6390, 10)], 30, 50);
-  const off = alertCost([main(710, 6390, 10)], 0, 50);
-  if (!cost || !off) throw new Error('no cost');
+const choice = (overrides: Partial<EventChoice>): EventChoice => ({
+  mode: 'off',
+  hqDays: 30,
+  lqDays: 30,
+  percent: 20,
+  quality: 'split',
+  own: false,
+  hqShare: 30,
+  ...overrides,
+});
 
-  expect(alertCostText(cost, 30)).toBe(
-    'Regular high quality: 9.0 days, 8.7 with alerts kept 30 days · Alerts in high quality: 30.0 days',
+const automatic: RetentionContext = {
+  strategy: 'space',
+  mainDays: 0,
+  subDays: 0,
+  limitBytes: 0,
+  maxDays: null,
+};
+
+test('under automatic retention days cost the regular footage of their own stream only past its history', () => {
+  // Nine days of high quality; a tenth of it is event footage. Low quality holds thirty days.
+  const streams = [stream('main', 100, 900, 10), stream('sub', 10, 300, 1)];
+
+  const off = eventCost(streams, choice({}), automatic);
+  expect(off?.main).toEqual({ regular: 9, regularOff: 9, events: 9 });
+  expect(eventCostText(must(off))).toBe(
+    'Event footage ages with the rest: high quality 9.0 days, low quality 30.0 days',
   );
-  expect(alertCostText(off, 0)).toBe('Regular high quality: 9.0 days');
-  // Alerts younger than the regular history cost nothing.
-  expect(alertCost([main(100, 900, 10)], 5, 50)).toEqual({
+
+  // Thirty days of events: 300 bytes of them, so the rest keeps (900 − 300) / 90 days of regular footage.
+  const days = eventCost(streams, choice({ mode: 'days' }), automatic);
+  expect(days?.main?.events).toBe(30);
+  expect(days?.main?.regular).toBeCloseTo(600 / 90, 6);
+  // The low quality's thirty days of events are within its history: they cost nothing.
+  expect(days?.sub).toEqual({ regular: 30, regularOff: 30, events: 30 });
+  expect(eventCostText(must(days))).toBe(
+    'Regular footage: high quality 6.7 days (9.0 with the mode off), low quality 30.0 days · Event footage: high quality 30.0 days, low quality 30.0 days',
+  );
+
+  // Days within the history cost nothing; only the high quality kept leaves the low quality as it was.
+  expect(eventCost(streams, choice({ mode: 'days', hqDays: 5 }), automatic)?.main).toEqual({
     regular: 9,
-    withAlerts: 9,
-    alertReach: 5,
+    regularOff: 9,
+    events: 9,
   });
-  // The share caps what alerts may hold: half of 900 bytes at 50 a day is nine days.
-  expect(alertCost([main(100, 900, 50)], 30, 50)).toEqual({
-    regular: 9,
-    withAlerts: 9,
-    alertReach: 9,
+  expect(
+    eventCost(streams, choice({ mode: 'days', quality: 'hq', lqDays: 90 }), automatic)?.sub,
+  ).toEqual({
+    regular: 30,
+    regularOff: 30,
+    events: 30,
   });
-  expect(alertCost([{ ...main(100, 900, 10), bytesPerDay: null }], 30, 50)).toBeNull();
+  // The age limit bounds both.
+  expect(
+    eventCost(streams, choice({ mode: 'days' }), { ...automatic, maxDays: 7 })?.main?.events,
+  ).toBe(7);
+});
+
+test('a share holds the newest event footage up to its part of the space', () => {
+  const streams = [stream('main', 100, 900, 10), stream('sub', 10, 300, 1)];
+
+  // 20 % of the high quality's 900 bytes is 180, eighteen days of events at 10 a day.
+  const share = eventCost(streams, choice({ mode: 'share' }), automatic);
+  expect(share?.main?.events).toBeCloseTo(18, 6);
+  expect(share?.main?.regular).toBeCloseTo((900 - 180) / 90, 6);
+
+  expect(shareCaps(choice({ mode: 'share' }), 900, 300)).toEqual({ main: 180, sub: 60 });
+  const own = shareCaps(choice({ mode: 'share', own: true, hqShare: 70 }), 900, 300);
+  expect(own.main).toBeCloseTo(168, 6);
+  expect(own.sub).toBeCloseTo(72, 6);
+  expect(shareCaps(choice({ mode: 'share', quality: 'lq' }), 900, 300)).toEqual({
+    main: 0,
+    sub: 240,
+  });
+  expect(shareCaps(choice({ mode: 'days' }), 900, 300)).toEqual({ main: 0, sub: 0 });
+});
+
+test('under fixed days event days cost regular footage only when the space runs out', () => {
+  const fixed: RetentionContext = {
+    strategy: 'days',
+    mainDays: 10,
+    subDays: 30,
+    limitBytes: 1_000_000,
+    maxDays: null,
+  };
+  // 100 a day of high quality for ten days and 10 of low for thirty: 1 300 bytes, far below the limit.
+  const roomy = [stream('main', 100, 0, 10, 1000), stream('sub', 10, 0, 1, 300)];
+  const kept = eventCost(roomy, choice({ mode: 'days', hqDays: 60 }), fixed);
+  expect(kept?.main).toEqual({ regular: 10, regularOff: 10, events: 60 });
+
+  // A limit of 1 300 bytes: the 500 bytes the extra fifty days of events take come off every class, by the same fraction.
+  const tight = eventCost(roomy, choice({ mode: 'days', hqDays: 60 }), {
+    ...fixed,
+    limitBytes: 1300,
+  });
+  expect(tight?.main?.regularOff).toBe(10);
+  expect(tight?.main?.events).toBe(60);
+  expect(tight?.main?.regular).toBeLessThan(10);
+  const bytes =
+    90 * must(tight?.main).regular +
+    10 * Math.max(must(tight?.main).regular, 60) +
+    9 * must(tight?.sub).regular +
+    must(tight?.sub).events;
+  expect(bytes).toBeCloseTo(1300, 3);
+
+  // A share keeps nothing past the days.
+  expect(eventCost(roomy, choice({ mode: 'share', percent: 90 }), fixed)?.main?.events).toBe(10);
+});
+
+test('there is no cost without a measured rate', () => {
+  expect(
+    eventCost([{ ...stream('main', 100, 900, 10), bytesPerDay: null }], choice({}), automatic),
+  ).toBeNull();
 });
 
 test('the shortfall is the media core own words, on the camera it is about', () => {
   const alert = {
-    kind: ALERT_MINIMUM_ALERT,
+    kind: EVENT_TARGET_ALERT,
     severity: 'warning' as const,
-    message: 'Alert footage minimum not met: about 4.5 days of the 7 asked, 2.5 days short.',
+    message:
+      'Event footage target not met: high quality about 4.5 days of the 7 asked, 2.5 days short.',
     cameraId: 'gate',
     since: '2026-11-02T12:00:00Z',
   };
   const health = (alerts: Health['alerts']) => ({ alerts }) as unknown as Health;
 
-  expect(alertShortfall(health([alert]), 'gate')).toBe(alert.message);
-  expect(alertShortfall(health([alert]), 'yard')).toBeNull();
-  expect(alertShortfall(health([alert, { ...alert, cameraId: 'yard' }]))).toBe(
-    'Alert footage minimum not met on 2 cameras.',
+  expect(eventShortfall(health([alert]), 'gate')).toBe(alert.message);
+  expect(eventShortfall(health([alert]), 'yard')).toBeNull();
+  expect(eventShortfall(health([alert, { ...alert, cameraId: 'yard' }]))).toBe(
+    'Event footage target not met on 2 cameras.',
   );
-  expect(alertShortfall(null)).toBeNull();
+  expect(eventShortfall(null)).toBeNull();
 });

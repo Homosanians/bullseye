@@ -403,7 +403,7 @@ test('settings with an unknown source are not what the API promises', async () =
 test('settings may hold lists, an unset optional value and a revision', async () => {
   const values = [
     { path: 'events.counted', value: [{ source: 'server_motion' }, 'x'], source: 'global' },
-    { path: 'retention.event_days', value: null, source: 'global' },
+    { path: 'retention.max_days', value: null, source: 'global' },
   ].map((item) => ({ ...item, unit: '', description: '' }));
   const client = createApiClient({ fetch: serving(200, { values, revision: 4 }).fetch });
 

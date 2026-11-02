@@ -39,6 +39,8 @@ public class SettingsResolverTests
     private static readonly RetentionCameraSharing[] Sharings = [RetentionCameraSharing.EqualSpace, RetentionCameraSharing.EqualTime, RetentionCameraSharing.EqualSpace];
     private static readonly RetentionQualitySplit[] Splits = [RetentionQualitySplit.Space, RetentionQualitySplit.Time, RetentionQualitySplit.Space];
     private static readonly RetentionStrategy[] Strategies = [RetentionStrategy.Days, RetentionStrategy.Space, RetentionStrategy.Days];
+    private static readonly RetentionEventMode[] EventModes = [RetentionEventMode.Days, RetentionEventMode.Share, RetentionEventMode.Days];
+    private static readonly RetentionEventQuality[] EventQualities = [RetentionEventQuality.High, RetentionEventQuality.Low, RetentionEventQuality.High];
     private static readonly IReadOnlyList<string>[] WakeLists = [["camera_events"], ["motion", "sound"], ["always"]];
     private static readonly IReadOnlyList<string>[] LabelLists = [["person"], [], ["vehicle", "animal"]];
 
@@ -59,7 +61,6 @@ public class SettingsResolverTests
         new(SettingCatalog.RetentionTotalDays, (l, n) => l with { RetentionTotalDays = 40 + n }, s => s.RetentionTotalDays, n => 40 + n),
         new(SettingCatalog.RetentionTiered, (l, n) => l with { RetentionTiered = n != 2 }, s => s.RetentionTiered, n => n != 2),
         new(SettingCatalog.RetentionHighQualityDays, (l, n) => l with { RetentionHighQualityDays = 5 + n }, s => s.RetentionHighQualityDays, n => 5 + n),
-        new(SettingCatalog.RetentionEventDays, (l, n) => l with { RetentionEventDays = 60 + n }, s => s.RetentionEventDays, n => 60 + n),
         new(SettingCatalog.SpaceLimitPercent, (l, n) => l with { SpaceLimitPercent = 50.5 + n }, s => s.SpaceLimitPercent, n => 50.5 + n),
         new(SettingCatalog.SpaceLimitBytes, (l, n) => l with { SpaceLimitBytes = 1_000_000_000_000L + n }, s => s.SpaceLimitBytes, n => 1_000_000_000_000L + n),
         new(SettingCatalog.WriteQueueBudgetBytes, (l, n) => l with { WriteQueueBudgetBytes = 100_000_000L + n }, s => s.WriteQueueBudgetBytes, n => 100_000_000L + n),
@@ -79,8 +80,13 @@ public class SettingsResolverTests
         new(SettingCatalog.RetentionStrategy, (l, n) => l with { RetentionStrategy = Strategies[n - 1] }, s => s.RetentionStrategy, n => Strategies[n - 1]),
         new(SettingCatalog.RetentionHighQualityShare, (l, n) => l with { RetentionHighQualityShare = 20 + n }, s => s.RetentionHighQualityShare, n => 20 + n),
         new(SettingCatalog.RetentionMaxDays, (l, n) => l with { RetentionMaxDays = 400 + n }, s => s.RetentionMaxDays, n => 400 + n),
-        new(SettingCatalog.RetentionAlertHqDays, (l, n) => l with { RetentionAlertHqDays = 20 + n }, s => s.RetentionAlertHqDays, n => 20 + n),
-        new(SettingCatalog.RetentionEventShare, (l, n) => l with { RetentionEventShare = 20 + n }, s => s.RetentionEventShare, n => 20 + n),
+        new(SettingCatalog.RetentionEventMode, (l, n) => l with { RetentionEventMode = EventModes[n - 1] }, s => s.RetentionEventMode, n => EventModes[n - 1]),
+        new(SettingCatalog.RetentionEventHqDays, (l, n) => l with { RetentionEventHqDays = 60 + n }, s => s.RetentionEventHqDays, n => 60 + n),
+        new(SettingCatalog.RetentionEventLqDays, (l, n) => l with { RetentionEventLqDays = 10 + n }, s => s.RetentionEventLqDays, n => 10 + n),
+        new(SettingCatalog.RetentionEventSpacePercent, (l, n) => l with { RetentionEventSpacePercent = 20 + n }, s => s.RetentionEventSpacePercent, n => 20 + n),
+        new(SettingCatalog.RetentionEventQuality, (l, n) => l with { RetentionEventQuality = EventQualities[n - 1] }, s => s.RetentionEventQuality, n => EventQualities[n - 1]),
+        new(SettingCatalog.RetentionEventQualityOwn, (l, n) => l with { RetentionEventQualityOwn = n != 2 }, s => s.RetentionEventQualityOwn, n => n != 2),
+        new(SettingCatalog.RetentionEventHqShare, (l, n) => l with { RetentionEventHqShare = 40 + n }, s => s.RetentionEventHqShare, n => 40 + n),
         new(SettingCatalog.RetentionCameraSharing, (l, n) => l with { RetentionCameraSharing = Sharings[n - 1] }, s => s.RetentionCameraSharing, n => Sharings[n - 1]),
         new(SettingCatalog.RetentionQualitySplit, (l, n) => l with { RetentionQualitySplit = Splits[n - 1] }, s => s.RetentionQualitySplit, n => Splits[n - 1]),
         new(SettingCatalog.SeamlessTiles, (l, n) => l with { SeamlessTiles = n == 2 }, s => s.SeamlessTiles, n => n == 2),
@@ -189,8 +195,10 @@ public class SettingsResolverTests
         Assert.Equal(30, d.RetentionTotalDays);
         Assert.False(d.RetentionTiered);
         Assert.Equal(14, d.RetentionHighQualityDays);
-        Assert.Null(d.RetentionEventDays);
-        Assert.Equal(30, d.EventRetentionDays);
+        Assert.Equal(RetentionEventMode.Off, d.RetentionEventMode);
+        Assert.Equal((30, 30, 20), (d.RetentionEventHqDays, d.RetentionEventLqDays, d.RetentionEventSpacePercent));
+        Assert.Equal((RetentionEventQuality.Split, false, 30), (d.RetentionEventQuality, d.RetentionEventQualityOwn, d.RetentionEventHqShare));
+        Assert.Equal(0, d.EventProtectionDays);
         Assert.Equal(Seconds(5), d.PreRoll);
         Assert.Equal(Seconds(10), d.PostRoll);
         Assert.False(d.Audio);
@@ -314,18 +322,18 @@ public class SettingsResolverTests
     }
 
     [Fact]
-    public void A_camera_returns_the_event_days_to_same_as_total_by_unsetting_them()
+    public void A_camera_turns_the_boxs_event_footage_mode_off_by_its_own_value_and_the_source_says_so()
     {
-        var global = new SettingsLayer { RetentionTotalDays = 20, RetentionEventDays = 90 };
-        var camera = new SettingsLayer { RetentionEventDays = OptionalValue.Unset<int>() };
+        var global = new SettingsLayer { RetentionEventMode = RetentionEventMode.Days, RetentionEventHqDays = 90 };
+        var camera = new SettingsLayer { RetentionEventMode = RetentionEventMode.Off };
 
         ResolvedSettings inherited = SettingsResolver.Resolve(Defaults, global, SettingsLayer.Empty);
-        ResolvedSettings unset = SettingsResolver.Resolve(Defaults, global, camera);
+        ResolvedSettings own = SettingsResolver.Resolve(Defaults, global, camera);
 
-        Assert.Equal(90, inherited.Settings.EventRetentionDays);
-        Assert.Null(unset.Settings.RetentionEventDays);
-        Assert.Equal(20, unset.Settings.EventRetentionDays);
-        Assert.Equal(new SettingSource(SettingLayer.Camera, SettingPaths.RetentionEventDays), unset.Sources[SettingPaths.RetentionEventDays]);
+        Assert.Equal(90, inherited.Settings.EventProtectionDays);
+        Assert.Equal(0, own.Settings.EventProtectionDays);
+        Assert.Equal(new SettingSource(SettingLayer.Camera, SettingPaths.RetentionEventMode), own.Sources[SettingPaths.RetentionEventMode]);
+        Assert.Equal(new SettingSource(SettingLayer.Global, SettingPaths.RetentionEventHqDays), own.Sources[SettingPaths.RetentionEventHqDays]);
     }
 
     [Fact]
@@ -392,14 +400,17 @@ public class SettingsResolverTests
         Assert.False(settings.Counts(EventSource.ServerAnalytics, "person"));
     }
 
-    [Fact]
-    public void Event_footage_is_kept_for_the_total_age_unless_it_has_its_own_number()
+    [Theory]
+    [InlineData(RetentionEventMode.Off, RetentionEventQuality.Split, 0)]
+    [InlineData(RetentionEventMode.Days, RetentionEventQuality.Split, 90)]
+    [InlineData(RetentionEventMode.Days, RetentionEventQuality.High, 90)]
+    [InlineData(RetentionEventMode.Days, RetentionEventQuality.Low, 7)]
+    [InlineData(RetentionEventMode.Share, RetentionEventQuality.Split, null)]
+    public void Event_footage_is_protected_for_the_days_of_the_streams_its_mode_keeps(RetentionEventMode mode, RetentionEventQuality quality, int? days)
     {
-        var global = new SettingsLayer { RetentionTotalDays = 20 };
-        var camera = new SettingsLayer { RetentionEventDays = 90 };
+        var camera = new SettingsLayer { RetentionEventMode = mode, RetentionEventQuality = quality, RetentionEventHqDays = 90, RetentionEventLqDays = 7 };
 
-        Assert.Equal(20, SettingsResolver.Resolve(Defaults, global).Settings.EventRetentionDays);
-        Assert.Equal(90, SettingsResolver.Resolve(Defaults, global, camera).Settings.EventRetentionDays);
+        Assert.Equal(days, SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, camera).Settings.EventProtectionDays);
     }
 
     [Fact]
@@ -421,7 +432,7 @@ public class SettingsResolverTests
             Mode = RecordingMode.EventsOnly,
             DisabledAlertRules = ["gate-person"],
             RetentionTotalDays = 1,
-            RetentionEventDays = 1,
+            RetentionEventMode = RetentionEventMode.Days,
             PreRoll = Seconds(1),
             Audio = true,
         };
@@ -435,7 +446,7 @@ public class SettingsResolverTests
         Assert.True(resolved.Settings.AlertRuleEnabled("yard-vehicle"));
         Assert.True(resolved.Settings.AlertRuleEnabled("Gate-Person"));
         Assert.Equal(20, resolved.Settings.RetentionTotalDays);
-        Assert.Null(resolved.Settings.RetentionEventDays);
+        Assert.Equal(RetentionEventMode.Off, resolved.Settings.RetentionEventMode);
         Assert.Equal(Seconds(7), resolved.Settings.PreRoll);
         Assert.False(resolved.Settings.Audio);
     }

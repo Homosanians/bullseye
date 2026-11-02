@@ -83,17 +83,30 @@ public class DesiredConfigurationBuilderTests
     }
 
     [Fact]
-    public void The_alert_days_and_the_share_are_always_sent_with_a_cameras_own_beating_the_global_ones()
+    public void The_event_footage_values_are_always_sent_with_a_cameras_own_beating_the_global_ones_and_no_old_field()
     {
-        var global = new SettingsLayer { RetentionAlertHqDays = 14, RetentionEventShare = 40 };
-        var layers = new Dictionary<string, SettingsLayer> { ["gate"] = new() { RetentionAlertHqDays = 0 } };
+        var global = new SettingsLayer
+        {
+            RetentionEventMode = RetentionEventMode.Share,
+            RetentionEventHqDays = 60,
+            RetentionEventLqDays = 14,
+            RetentionEventSpacePercent = 40,
+            RetentionEventQuality = RetentionEventQuality.Split,
+            RetentionEventQualityOwn = true,
+            RetentionEventHqShare = 70,
+        };
+        var layers = new Dictionary<string, SettingsLayer> { ["gate"] = new() { RetentionEventMode = RetentionEventMode.Days, RetentionEventQuality = RetentionEventQuality.Low } };
 
         Wire.DesiredConfiguration plain = Build(cameras: "gate");
         Wire.DesiredConfiguration set = Build(global, layers, cameras: ["gate", "yard"]);
 
-        Assert.Equal((true, 0, true, 50), (plain.GlobalRetention.HasAlertHqDays, plain.GlobalRetention.AlertHqDays, plain.GlobalRetention.HasEventPercent, plain.GlobalRetention.EventPercent));
-        Assert.Equal((0, 40), (set.Cameras[0].Retention.AlertHqDays, set.Cameras[0].Retention.EventPercent));
-        Assert.Equal((14, 40), (set.Cameras[1].Retention.AlertHqDays, set.Cameras[1].Retention.EventPercent));
+        Wire.RetentionSettings defaults = plain.GlobalRetention;
+        Assert.Equal((Wire.EventFootageMode.Off, 30, 30, 20), (defaults.EventMode, defaults.EventHqDays, defaults.EventLqDays, defaults.EventSpacePercent));
+        Assert.Equal((Wire.EventFootageQuality.Split, false, 30), (defaults.EventQuality, defaults.EventQualityOwn, defaults.EventHqPercent));
+        Assert.False(defaults.HasEventDays || defaults.HasAlertHqDays || defaults.HasEventPercent);
+        Assert.Equal((Wire.EventFootageMode.Days, Wire.EventFootageQuality.Low, 60), (set.Cameras[0].Retention.EventMode, set.Cameras[0].Retention.EventQuality, set.Cameras[0].Retention.EventHqDays));
+        Wire.RetentionSettings yard = set.Cameras[1].Retention;
+        Assert.Equal((Wire.EventFootageMode.Share, 40, true, 70, 14), (yard.EventMode, yard.EventSpacePercent, yard.EventQualityOwn, yard.EventHqPercent, yard.EventLqDays));
     }
 
     [Fact]
@@ -193,14 +206,13 @@ public class DesiredConfigurationBuilderTests
     }
 
     [Fact]
-    public void Write_queue_budget_event_days_and_priority_are_sent_when_they_are_set()
+    public void Write_queue_budget_and_priority_are_sent_when_they_are_set()
     {
-        var global = new SettingsLayer { WriteQueueBudgetBytes = 128L << 20, RetentionEventDays = 60, SlowDiskPriority = SlowDiskPriority.ProtectHighQuality };
+        var global = new SettingsLayer { WriteQueueBudgetBytes = 128L << 20, SlowDiskPriority = SlowDiskPriority.ProtectHighQuality };
 
         Wire.DesiredConfiguration desired = Build(global, cameras: "gate");
 
-        Assert.Equal((128L << 20, 60, Wire.SlowDiskPriority.ProtectHighQuality), (desired.WriteQueueBudgetBytes, desired.GlobalRetention.EventDays, desired.SlowDiskPriority));
-        Assert.Equal(60, desired.Cameras[0].Retention.EventDays);
+        Assert.Equal((128L << 20, Wire.SlowDiskPriority.ProtectHighQuality), (desired.WriteQueueBudgetBytes, desired.SlowDiskPriority));
     }
 
     [Fact]

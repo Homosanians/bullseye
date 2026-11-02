@@ -449,7 +449,7 @@ public sealed class ServeHostTests : IDisposable
         };
         var layers = new Dictionary<string, SettingsLayer>
         {
-            ["gate"] = new() { RetentionTiered = true, RetentionHighQualityDays = 1, RetentionEventDays = 400, MainSilenceTimeout = SettingLimits.MaxSilenceTimeout, SubSilenceTimeout = SettingLimits.MinSilenceTimeout },
+            ["gate"] = new() { RetentionTiered = true, RetentionHighQualityDays = 1, RetentionEventMode = RetentionEventMode.Days, RetentionEventHqDays = 400, MainSilenceTimeout = SettingLimits.MaxSilenceTimeout, SubSilenceTimeout = SettingLimits.MinSilenceTimeout },
             ["yard"] = new() { Mode = RecordingMode.Never },
         };
         await using WebApplication app = await StartAsync();

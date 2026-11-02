@@ -753,13 +753,30 @@ public sealed class MediaControlTests : IAsyncDisposable
     }
 
     [Fact]
-    public void The_event_minimum_alert_says_how_far_event_footage_reaches_and_by_how_much_it_is_short()
+    public void The_event_target_alert_says_stream_by_stream_how_far_event_footage_reaches_and_by_how_much_it_is_short()
     {
-        var alert = new RetentionAlert(RetentionAlertKind.AlertMinimumNotMet, "retention.alert_hq_days") { CameraId = "gate", MinimumDays = 7, EventReachDays = 4.46 };
+        RetentionAlert[] alerts =
+        [
+            new(RetentionAlertKind.EventTargetNotMet, "retention.event_lq_days") { CameraId = "gate", Stream = StreamRole.Sub, MinimumDays = 30, EventReachDays = 12.04 },
+            new(RetentionAlertKind.EventTargetNotMet, "retention.event_hq_days") { CameraId = "gate", Stream = StreamRole.Main, MinimumDays = 7, EventReachDays = 4.46 },
+        ];
 
-        string message = MediaControl.AlertMinimumMessage(alert);
+        string message = MediaControl.EventTargetMessage(alerts);
 
-        Assert.Contains("about 4.5 days of the 7 asked, 2.5 days short", message, StringComparison.Ordinal);
+        Assert.Contains("high quality about 4.5 days of the 7 asked, 2.5 days short; low quality about 12 days of the 30 asked, 18 days short", message, StringComparison.Ordinal);
+        Assert.Contains("keep event footage fewer days", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_event_target_alert_of_a_share_says_how_far_event_footage_reaches_within_it()
+    {
+        RetentionAlert alert = new(RetentionAlertKind.EventTargetNotMet, "retention.event_space_percent") { CameraId = "gate", Stream = StreamRole.Main, EventReachDays = 2.24 };
+
+        string message = MediaControl.EventTargetMessage([alert]);
+
+        Assert.Contains("within its share of the space", message, StringComparison.Ordinal);
+        Assert.Contains("high quality reaches about 2.2 days", message, StringComparison.Ordinal);
+        Assert.Contains("lower the share", message, StringComparison.Ordinal);
     }
 
     [Theory]

@@ -79,15 +79,15 @@ public sealed class EventFootageSet
                 events.Add(new RecordedEvent(camera.CameraId, At(open), EndUtc: null, Counted: true, TimeSpan.Zero, TimeSpan.Zero));
             }
 
-            // An alert range is event footage too: it is read as a counted event that is an alert.
+            // An alert range is event footage too, and nothing more since it is read as a counted event.
             for (int i = 0; i < (camera.AlertStartsMs?.Count ?? 0); i++)
             {
-                events.Add(new RecordedEvent(camera.CameraId, At(camera.AlertStartsMs![i]), At(camera.AlertEndsMs![i]), Counted: true, TimeSpan.Zero, TimeSpan.Zero) { Alert = true });
+                events.Add(new RecordedEvent(camera.CameraId, At(camera.AlertStartsMs![i]), At(camera.AlertEndsMs![i]), Counted: true, TimeSpan.Zero, TimeSpan.Zero));
             }
 
             if (camera.AlertOpenFromMs is { } alertOpen)
             {
-                events.Add(new RecordedEvent(camera.CameraId, At(alertOpen), EndUtc: null, Counted: true, TimeSpan.Zero, TimeSpan.Zero) { Alert = true });
+                events.Add(new RecordedEvent(camera.CameraId, At(alertOpen), EndUtc: null, Counted: true, TimeSpan.Zero, TimeSpan.Zero));
             }
         }
 

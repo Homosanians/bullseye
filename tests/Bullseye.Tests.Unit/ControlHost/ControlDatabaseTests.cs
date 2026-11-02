@@ -506,6 +506,50 @@ public sealed class ControlDatabaseTests : IDisposable
     }
 
     [Fact]
+    public void Stored_event_days_become_the_days_mode_at_both_layers_and_the_alert_days_and_share_are_dropped()
+    {
+        using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(11)]))
+        {
+            Run(old, """INSERT INTO settings (scope, json, updated_ms) VALUES ('global', '{"retention.strategy":"space","retention.event_days":90,"retention.alert_hq_days":7,"retention.event_share":40}', 5);""");
+            Run(old, """INSERT INTO settings (scope, json, updated_ms, revision) VALUES ('camera:c1', '{"retention.event_days":5000,"retention.total_days":14}', 6, 4);""");
+            Run(old, """INSERT INTO settings (scope, json, updated_ms) VALUES ('camera:c2', '{"retention.event_days":null}', 7);""");
+            Run(old, """INSERT INTO settings (scope, json, updated_ms) VALUES ('camera:c3', '{"retention.event_share":60}', 7);""");
+            Run(old, """INSERT INTO settings (scope, json, updated_ms) VALUES ('camera:c4', '{"retention.total_days":3}', 8);""");
+        }
+
+        using ControlDatabase database = ControlDatabase.Open(DatabasePath);
+
+        string Json(string scope) => Scalar(database, $"SELECT json || '|' || revision FROM settings WHERE scope = '{scope}';")!;
+
+        // A number is the days mode for both streams, at most 3650; "same as the total days" is off; the old keys are gone.
+        Assert.Equal("""{"retention.strategy":"space","retention.event_mode":"days","retention.event_hq_days":90,"retention.event_lq_days":90}|3""", Json("global"));
+        Assert.Equal("""{"retention.total_days":14,"retention.event_mode":"days","retention.event_hq_days":3650,"retention.event_lq_days":3650}|5""", Json("camera:c1"));
+        Assert.Equal("""{"retention.event_mode":"off"}|2""", Json("camera:c2"));
+        Assert.Equal("""{}|2""", Json("camera:c3"));
+        Assert.Equal("""{"retention.total_days":3}|1""", Json("camera:c4"));
+
+        // What is left reads back as settings, with nothing refused.
+        var problems = new List<Bullseye.Control.Domain.Settings.SettingProblem>();
+        Bullseye.Control.Domain.Settings.SettingsLayer global = Bullseye.Control.Domain.Settings.SettingsCodec.Parse(
+            Scalar(database, "SELECT json FROM settings WHERE scope = 'global';")!, problems);
+        Assert.Empty(problems);
+        Assert.Equal((Bullseye.Control.Domain.Settings.RetentionEventMode.Days, 90, 90), (global.RetentionEventMode, global.RetentionEventHqDays, global.RetentionEventLqDays));
+    }
+
+    [Fact]
+    public void A_global_layer_whose_event_days_chose_fixed_days_before_the_strategy_existed_keeps_fixed_days()
+    {
+        using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(11)]))
+        {
+            Run(old, """INSERT INTO settings (scope, json, updated_ms) VALUES ('global', '{"retention.event_days":60}', 5);""");
+        }
+
+        using ControlDatabase database = ControlDatabase.Open(DatabasePath);
+
+        Assert.Equal("days|days|60", Scalar(database, """SELECT json_extract(json, '$."retention.strategy"') || '|' || json_extract(json, '$."retention.event_mode"') || '|' || json_extract(json, '$."retention.event_lq_days"') FROM settings WHERE scope = 'global';"""));
+    }
+
+    [Fact]
     public void Version_5_has_every_table_of_phase_1b()
     {
         using ControlDatabase database = ControlDatabase.Open(DatabasePath);

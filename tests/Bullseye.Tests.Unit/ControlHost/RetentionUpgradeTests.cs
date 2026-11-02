@@ -33,7 +33,6 @@ public sealed class RetentionUpgradeTests : IDisposable
     [InlineData("total")]
     [InlineData("tiered")]
     [InlineData("high")]
-    [InlineData("event")]
     public void A_box_that_set_any_of_the_days_is_kept_on_fixed_days(string which)
     {
         SettingsLayer layer = which switch
@@ -41,7 +40,7 @@ public sealed class RetentionUpgradeTests : IDisposable
             "total" => new() { RetentionTotalDays = 14 },
             "tiered" => new() { RetentionTiered = false },
             "high" => new() { RetentionHighQualityDays = 7 },
-            _ => new() { RetentionEventDays = 60 },
+            _ => throw new ArgumentOutOfRangeException(nameof(which)),
         };
         _store.SaveGlobal(layer);
 

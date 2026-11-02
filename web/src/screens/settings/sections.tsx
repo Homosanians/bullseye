@@ -33,7 +33,7 @@ import {
   MOTION_EVENT_SENSITIVITY_LABEL,
 } from './EventKindSettings';
 import { AutomaticRetentionRows } from './RetentionAutomatic';
-import { EventFootageRows } from './RetentionEvents';
+import { EVENT_FOOTAGE_PATHS, EventFootageRows } from './RetentionEvents';
 import { StorageOverview } from './StorageOverview';
 import { formatBytes as formatSize } from '../dashboardFacts';
 import { footageOlderThan } from './retentionPreview';
@@ -472,17 +472,15 @@ export const FIXED_DAYS_PATHS = [
   'retention.total_days',
   'retention.tiered',
   'retention.high_quality_days',
-  'retention.event_days',
 ] as const;
 
-/** What a camera overrides of the automatic retention (the strategy itself is the box's). */
+/** What a camera overrides of the automatic retention (the strategy itself is the box's), and its event footage under either. */
 export const CAMERA_RETENTION_PATHS = [
   ...FIXED_DAYS_PATHS,
   'retention.high_quality_share',
   'retention.quality_split',
   'retention.max_days',
-  'retention.alert_hq_days',
-  'retention.event_share',
+  ...EVENT_FOOTAGE_PATHS,
 ] as const;
 
 export const RETENTION_PATHS = [
@@ -537,7 +535,7 @@ function FixedDaysDisclosure({ scope, layer }: { scope: SettingsScope; layer: La
     <Collapsible title="Show fixed-day settings (kept, not in use)" forceOpen={searched}>
       <fieldset disabled className={styles.notApplied}>
         <legend className="sr-only">Fixed days, not used while the retention is automatic</legend>
-        {/* The event days are in use under automatic retention too: they are in the Event footage group. */}
+        {/* Event footage has its own group under automatic retention: it is left out here. */}
         <FixedDaysRows scope={scope} layer={layer} events={false} />
       </fieldset>
     </Collapsible>
@@ -549,18 +547,15 @@ function FixedDaysRows({
   scope,
   layer,
   events = true,
+  health,
 }: {
   scope: SettingsScope;
   layer: Layer;
   events?: boolean;
+  /** The global page's health, for the event footage cost line; read by the rows otherwise. */
+  health?: Health | null;
 }) {
   const total = current(scope, 'retention.total_days');
-  const eventDays = current(scope, 'retention.event_days');
-  const eventStored = scope.stored('retention.event_days');
-  const eventEdit = scope.draft['retention.event_days'];
-  // An inherit (reset) shows what it returns to; an edit decides by its kind; else what is stored.
-  const ownDays =
-    eventEdit && !eventEdit.inherit ? eventEdit.text !== undefined : eventDays !== null;
   return (
     <>
       <NumberSetting
@@ -590,69 +585,8 @@ function FixedDaysRows({
           max={typeof total === 'number' ? total : undefined}
         />
       </OnOffSetting>
-      {events && eventStored && (
-        <>
-          <SettingRow
-            label="Event footage"
-            labelFor="group"
-            info="Footage around counted events can be kept longer (or shorter) than everything else. It stays in high quality."
-            wide
-            path="retention.event_days"
-            error={ownDays ? undefined : scope.errors['retention.event_days']}
-            {...caption(scope, layer, 'retention.event_days', 'Event footage', (value) =>
-              typeof value === 'number' ? `${value} days` : 'same as total',
-            )}
-          >
-            {(ids) => (
-              <RadioGroup
-                label="Event footage"
-                options={[
-                  { value: 'same', label: 'Same as total days' },
-                  { value: 'own', label: 'Its own number of days' },
-                ]}
-                value={ownDays ? 'own' : 'same'}
-                invalid={ids.invalid}
-                describedBy={ids.describedBy}
-                onChange={(next) => {
-                  if (next === 'same') {
-                    scope.setDraft('retention.event_days', { wire: null, complete: true });
-                  } else {
-                    const days = typeof total === 'number' ? total : 30;
-                    scope.setDraft('retention.event_days', {
-                      text: String(days),
-                      wire: days,
-                      complete: true,
-                    });
-                  }
-                }}
-              />
-            )}
-          </SettingRow>
-          {ownDays && (
-            <RevealedNumber
-              scope={scope}
-              path="retention.event_days"
-              label="Event days"
-              unit="days"
-              min={1}
-              text={
-                scope.draft['retention.event_days']?.text ??
-                (typeof eventDays === 'number' ? String(eventDays) : '')
-              }
-              onText={(text) => {
-                const value = parseNumber(text);
-                scope.setDraft('retention.event_days', {
-                  text,
-                  wire: value,
-                  complete: value !== null,
-                });
-              }}
-            />
-          )}
-        </>
-      )}
-      {/* Keeping alerts in high quality applies under fixed days too; the event days stay above. */}
-      {events && <EventFootageRows scope={scope} layer={layer} strategy="days" health={null} />}
+      {/* Event footage, in its own group: its mode applies under fixed days too. */}
+      {events && <EventFootageRows scope={scope} layer={layer} strategy="days" health={health} />}
     </>
   );
 }
@@ -1036,7 +970,7 @@ export function RetentionCard({ scope, health = null }: SectionProps & { health?
           <FixedDaysDisclosure scope={scope} layer="global" />
         </>
       ) : (
-        <FixedDaysRows scope={scope} layer="global" />
+        <FixedDaysRows scope={scope} layer="global" health={health} />
       )}
     </SettingGroup>
   );
@@ -1739,9 +1673,13 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'retention.total_days': { label: 'Total days', ...RETENTION_WHERE },
   'retention.tiered': { label: 'High quality for fewer days', ...RETENTION_WHERE },
   'retention.high_quality_days': { label: 'High-quality days', ...RETENTION_WHERE },
-  'retention.event_days': { label: 'Event footage', ...RETENTION_WHERE },
-  'retention.alert_hq_days': { label: 'Keep alerts in high quality', ...RETENTION_WHERE },
-  'retention.event_share': { label: 'Share of the space', ...RETENTION_WHERE },
+  'retention.event_mode': { label: 'Event footage mode', ...RETENTION_WHERE },
+  'retention.event_hq_days': { label: 'High-quality event days', ...RETENTION_WHERE },
+  'retention.event_lq_days': { label: 'Low-quality event days', ...RETENTION_WHERE },
+  'retention.event_space_percent': { label: 'Share of the space', ...RETENTION_WHERE },
+  'retention.event_quality': { label: 'Event quality', ...RETENTION_WHERE },
+  'retention.event_quality_own': { label: 'Quality split', ...RETENTION_WHERE },
+  'retention.event_hq_share': { label: 'High-quality part', ...RETENTION_WHERE },
   'storage.space_limit_percent': { label: 'Space limit', ...STORAGE_WHERE },
   'storage.space_limit_bytes': { label: 'Space limit', ...STORAGE_WHERE },
   'storage.slow_disk_priority': { label: 'When the disk is too slow', ...STORAGE_WHERE },

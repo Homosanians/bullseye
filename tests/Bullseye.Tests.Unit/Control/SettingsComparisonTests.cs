@@ -20,7 +20,6 @@ public class SettingsComparisonTests
         [SettingPaths.RetentionTotalDays] = s => s with { RetentionTotalDays = 45 },
         [SettingPaths.RetentionTiered] = s => s with { RetentionTiered = true },
         [SettingPaths.RetentionHighQualityDays] = s => s with { RetentionHighQualityDays = 3 },
-        [SettingPaths.RetentionEventDays] = s => s with { RetentionEventDays = 90 },
         [SettingPaths.SpaceLimitPercent] = s => s with { SpaceLimitPercent = 75.5 },
         [SettingPaths.SpaceLimitBytes] = s => s with { SpaceLimitBytes = 1_000_000 },
         [SettingPaths.WriteQueueBudgetBytes] = s => s with { WriteQueueBudgetBytes = 128L * 1024 * 1024 },
@@ -40,8 +39,13 @@ public class SettingsComparisonTests
         [SettingPaths.RetentionStrategy] = s => s with { RetentionStrategy = RetentionStrategy.Days },
         [SettingPaths.RetentionHighQualityShare] = s => s with { RetentionHighQualityShare = 60 },
         [SettingPaths.RetentionMaxDays] = s => s with { RetentionMaxDays = 365 },
-        [SettingPaths.RetentionAlertHqDays] = s => s with { RetentionAlertHqDays = 14 },
-        [SettingPaths.RetentionEventShare] = s => s with { RetentionEventShare = 40 },
+        [SettingPaths.RetentionEventMode] = s => s with { RetentionEventMode = RetentionEventMode.Days },
+        [SettingPaths.RetentionEventHqDays] = s => s with { RetentionEventHqDays = 60 },
+        [SettingPaths.RetentionEventLqDays] = s => s with { RetentionEventLqDays = 14 },
+        [SettingPaths.RetentionEventSpacePercent] = s => s with { RetentionEventSpacePercent = 35 },
+        [SettingPaths.RetentionEventQuality] = s => s with { RetentionEventQuality = RetentionEventQuality.High },
+        [SettingPaths.RetentionEventQualityOwn] = s => s with { RetentionEventQualityOwn = true },
+        [SettingPaths.RetentionEventHqShare] = s => s with { RetentionEventHqShare = 70 },
         [SettingPaths.RetentionCameraSharing] = s => s with { RetentionCameraSharing = RetentionCameraSharing.EqualSpace },
         [SettingPaths.RetentionQualitySplit] = s => s with { RetentionQualitySplit = RetentionQualitySplit.Space },
         [SettingPaths.SeamlessTiles] = s => s with { SeamlessTiles = false },
@@ -122,7 +126,7 @@ public class SettingsComparisonTests
             CountedEvents = [new CountedEvent(EventSource.OnvifProfileM, "person"), new CountedEvent(EventSource.ServerAnalytics)],
             LogRules = [new LogRuleSetting(LogSeverity.Debug, CategoryPrefix: "Bullseye")],
             DisabledAlertRules = ["gate-person", "yard-vehicle"],
-            RetentionEventDays = 90,
+            RetentionMaxDays = 90,
         };
 
         Assert.Empty(SettingsComparison.Compare(Build(), Build()));
@@ -142,24 +146,24 @@ public class SettingsComparisonTests
     [Fact]
     public void An_optional_setting_going_from_unset_to_a_value_or_back_is_a_change()
     {
-        EffectiveSettings unset = Base with { RetentionEventDays = null, SpaceLimitBytes = null, WriteQueueBudgetBytes = null };
-        EffectiveSettings set = Base with { RetentionEventDays = 90, SpaceLimitBytes = 1_000_000, WriteQueueBudgetBytes = 128L * 1024 * 1024 };
-        string[] paths = [SettingPaths.RetentionEventDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];
+        EffectiveSettings unset = Base with { RetentionMaxDays = null, SpaceLimitBytes = null, WriteQueueBudgetBytes = null };
+        EffectiveSettings set = Base with { RetentionMaxDays = 90, SpaceLimitBytes = 1_000_000, WriteQueueBudgetBytes = 128L * 1024 * 1024 };
+        string[] paths = [SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];
 
         Assert.Equal(paths, SettingsComparison.Compare(unset, set).Select(change => change.Path).Order(StringComparer.Ordinal));
         Assert.Equal(paths, SettingsComparison.Compare(set, unset).Select(change => change.Path).Order(StringComparer.Ordinal));
     }
 
     [Fact]
-    public void A_camera_that_unsets_the_event_days_shows_as_a_change_of_that_setting()
+    public void A_camera_that_unsets_the_age_limit_shows_as_a_change_of_that_setting()
     {
-        var global = new SettingsLayer { RetentionEventDays = 90 };
+        var global = new SettingsLayer { RetentionMaxDays = 90 };
         EffectiveSettings before = SettingsResolver.Resolve(Base, global, SettingsLayer.Empty).Settings;
-        EffectiveSettings after = SettingsResolver.Resolve(Base, global, new SettingsLayer { RetentionEventDays = OptionalValue.Unset<int>() }).Settings;
+        EffectiveSettings after = SettingsResolver.Resolve(Base, global, new SettingsLayer { RetentionMaxDays = OptionalValue.Unset<int>() }).Settings;
 
         SettingChange change = Assert.Single(SettingsComparison.Compare(before, after));
 
-        Assert.Equal(SettingPaths.RetentionEventDays, change.Path);
+        Assert.Equal(SettingPaths.RetentionMaxDays, change.Path);
         Assert.Equal(ChangeImpact.Live, change.Impact);
     }
 

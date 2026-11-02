@@ -24,15 +24,18 @@ public static class RetentionLimits
     /// <summary>The share a camera has when nothing says otherwise.</summary>
     public const int DefaultHighQualityShare = 30;
 
-    /// <summary>The least <c>retention.event_share</c>, in percent of a stream's budget.</summary>
-    public const int MinEventShare = 10;
+    /// <summary>The least <c>retention.event_space_percent</c>, in percent of the space allocated to recordings.</summary>
+    public const int MinEventSpacePercent = 1;
 
-    /// <summary>The most <c>retention.event_share</c>, in percent of a stream's budget.</summary>
-    public const int MaxEventShare = 90;
+    /// <summary>The most <c>retention.event_space_percent</c>, in percent of the space allocated to recordings.</summary>
+    public const int MaxEventSpacePercent = 90;
 
-    /// <summary>The event share when nothing says otherwise: half, as it was before it was a setting.</summary>
-    public const int DefaultEventShare = 50;
+    /// <summary>The share of the space event footage may take when nothing says otherwise.</summary>
+    public const int DefaultEventSpacePercent = 20;
 
-    /// <summary>The most days <c>retention.alert_hq_days</c> takes, as <see cref="MaxCapDays"/>; zero is off.</summary>
-    public const int MaxAlertHqDays = MaxCapDays;
+    /// <summary>
+    /// What <c>retention.event_hq_days</c> and <c>retention.event_lq_days</c> start at: the total days' starting value. Both take
+    /// <see cref="MinDays"/> to <see cref="MaxCapDays"/>.
+    /// </summary>
+    public const int DefaultEventDays = 30;
 }

@@ -150,7 +150,7 @@ public sealed class SettingsStore
 
     /// <summary>
     /// The one-time upgrade for a project decision, run at start: a box whose stored global layer sets any of the days
-    /// (<c>retention.total_days</c>, <c>tiered</c>, <c>high_quality_days</c>, <c>event_days</c>) and not the strategy chose a day
+    /// (<c>retention.total_days</c>, <c>tiered</c>, <c>high_quality_days</c>; <c>event_days</c> is read by schema migration 12) and not the strategy chose a day
     /// limit before the strategy existed, perhaps for a legal reason, so the strategy is stored as <c>days</c> and the limit keeps
     /// applying. Every other box gets the default, the automatic one. Does nothing once the strategy is stored.
     /// </summary>
@@ -160,7 +160,7 @@ public sealed class SettingsStore
         StoredSettings stored = Snapshot();
         SettingsLayer global = stored.Global;
         bool chose = global.RetentionTotalDays is not null || global.RetentionTiered is not null
-            || global.RetentionHighQualityDays is not null || global.RetentionEventDays is not null;
+            || global.RetentionHighQualityDays is not null;
         if (global.RetentionStrategy is not null || !chose)
         {
             return false;

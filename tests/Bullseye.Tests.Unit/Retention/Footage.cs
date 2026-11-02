@@ -17,8 +17,11 @@ internal static class Footage
         TotalDays = 30,
         Tiered = false,
         HighQualityDays = 14,
-        EventDays = null,
     };
+
+    /// <summary>Event footage kept in both streams for <paramref name="days"/>, the camera's total days when not given (the days mode).</summary>
+    public static CameraRetention KeepingEvents(CameraRetention camera, double? days = null) =>
+        camera with { EventMode = EventFootageMode.Days, EventHighQualityDays = days ?? camera.TotalDays, EventLowQualityDays = days ?? camera.TotalDays };
 
     /// <summary>30 days of sub, 14 days of main.</summary>
     public static readonly CameraRetention TieredCamera = Camera with { Tiered = true };

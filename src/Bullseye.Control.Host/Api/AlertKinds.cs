@@ -156,11 +156,11 @@ public static class AlertKinds
     public const string CameraClockRateCorrected = "camera-clock-rate-corrected";
 
     /// <summary>
-    /// Warning, for a camera: under the automatic (space) retention, its alert footage keeps its high quality for fewer days than
-    /// <c>retention.alert_hq_days</c>, because its main stream had nothing else left to give up for space or event footage was over
-    /// <c>retention.event_share</c>. The message says how far it reaches and by how much it is short.
+    /// Warning, for a camera, under either strategy: event footage its mode protects (younger than its stream's event
+    /// days, or within its share of the space) went for space, because nothing else was left to give up. The message says, stream by
+    /// stream, how far its event footage reaches and, in days mode, by how much it is short.
     /// </summary>
-    public const string RetentionAlertMinimumNotMet = "retention-alert-minimum-not-met";
+    public const string RetentionEventTargetNotMet = "retention-event-target-not-met";
 
     /// <summary>The media core's kinds this release knows: the list in the comment of <c>Alert.kind</c> in <c>media_core.proto</c>.</summary>
     public static IReadOnlyList<string> MediaCore { get; } =
@@ -168,7 +168,7 @@ public static class AlertKinds
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
         SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, AnalysisFeedUnavailable, RetentionShortHistory, CameraClockRateCorrected,
-        RetentionAlertMinimumNotMet,
+        RetentionEventTargetNotMet,
     ];
 
     /// <summary>Every kind listed above, in the order above.</summary>
@@ -179,6 +179,6 @@ public static class AlertKinds
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
         SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, AnalysisFeedUnavailable, RetentionShortHistory, CameraClockRateCorrected,
-        RetentionAlertMinimumNotMet, MailFailing, AiModelRefused,
+        RetentionEventTargetNotMet, MailFailing, AiModelRefused,
     ];
 }

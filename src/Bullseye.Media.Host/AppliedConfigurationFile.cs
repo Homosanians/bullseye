@@ -296,44 +296,68 @@ public sealed class AppliedConfigurationFile
     /// <summary>
     /// A camera's retention as saved. The members added after the first format are nullable: a file that lacks them loads with the
     /// default of the sender that predates them (a split by space, as the wire says), not the default of today's record.
+    /// <para>
+    /// A file saved before a project decision has no event mode: its event days, when it has them, become the days mode with both streams'
+    /// days equal to them, and without them the mode is off, as the control plane's own migration does with the stored setting. Its
+    /// alert days and event share are dropped (they are no longer settings). A file of this format writes no event days.
+    /// </para>
     /// </summary>
     private sealed record RetentionModel(
         double TotalDays,
         bool Tiered,
         double? HighQualityDays,
-        double? EventDays,
+        double? EventDays = null,
         int? HighQualityShare = null,
         double? MaxDays = null,
         QualitySplit? QualitySplit = null,
         double? AudioRetentionDays = null,
-        double? AlertHqDays = null,
-        int? EventShare = null)
+        EventFootageMode? EventMode = null,
+        double? EventHqDays = null,
+        double? EventLqDays = null,
+        int? EventSpacePercent = null,
+        EventFootageQuality? EventQuality = null,
+        bool? EventQualityOwn = null,
+        int? EventHqShare = null)
     {
         public static RetentionModel Of(CameraRetention retention) => new(
             retention.TotalDays,
             retention.Tiered,
             retention.HighQualityDays,
-            retention.EventDays,
+            EventDays: null,
             retention.HighQualityShare,
             retention.MaxDays,
             retention.QualitySplit,
             retention.AudioRetentionDays,
-            retention.AlertHqDays,
-            retention.EventShare);
+            retention.EventMode,
+            retention.EventHighQualityDays,
+            retention.EventLowQualityDays,
+            retention.EventSpacePercent,
+            retention.EventQuality,
+            retention.EventQualityOwn,
+            retention.EventHighQualityShare);
 
-        public CameraRetention ToRetention() => new()
+        public CameraRetention ToRetention()
         {
-            TotalDays = TotalDays,
-            Tiered = Tiered,
-            HighQualityDays = HighQualityDays,
-            EventDays = EventDays,
-            HighQualityShare = HighQualityShare ?? RetentionLimits.DefaultHighQualityShare,
-            MaxDays = MaxDays,
-            QualitySplit = QualitySplit ?? Bullseye.Media.Retention.QualitySplit.Space,
-            AudioRetentionDays = AudioRetentionDays,
-            AlertHqDays = AlertHqDays ?? 0,
-            EventShare = EventShare ?? RetentionLimits.DefaultEventShare,
-        };
+            // Saved before the event mode: the event days are the days mode, both streams alike.
+            EventFootageMode mode = EventMode ?? (EventDays is null ? EventFootageMode.Off : EventFootageMode.Days);
+            return new CameraRetention
+            {
+                TotalDays = TotalDays,
+                Tiered = Tiered,
+                HighQualityDays = HighQualityDays,
+                HighQualityShare = HighQualityShare ?? RetentionLimits.DefaultHighQualityShare,
+                MaxDays = MaxDays,
+                QualitySplit = QualitySplit ?? Bullseye.Media.Retention.QualitySplit.Space,
+                AudioRetentionDays = AudioRetentionDays,
+                EventMode = mode,
+                EventHighQualityDays = EventHqDays ?? EventDays ?? RetentionLimits.DefaultEventDays,
+                EventLowQualityDays = EventLqDays ?? EventDays ?? RetentionLimits.DefaultEventDays,
+                EventSpacePercent = EventSpacePercent ?? RetentionLimits.DefaultEventSpacePercent,
+                EventQuality = EventQuality ?? EventFootageQuality.Split,
+                EventQualityOwn = EventQualityOwn ?? false,
+                EventHighQualityShare = EventHqShare ?? RetentionLimits.DefaultHighQualityShare,
+            };
+        }
     }
 
     // A file saved before the setting existed has none: it was reading the camera's timestamps as they came, which Auto does until a clock is found off.

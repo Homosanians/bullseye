@@ -57,7 +57,13 @@ public class SettingsValidatorTests
             RetentionTotalDays = 1,
             RetentionTiered = true,
             RetentionHighQualityDays = 1,
-            RetentionEventDays = 100_000,
+            RetentionEventMode = RetentionEventMode.Share,
+            RetentionEventHqDays = 3650,
+            RetentionEventLqDays = 1,
+            RetentionEventSpacePercent = 90,
+            RetentionEventQuality = RetentionEventQuality.Low,
+            RetentionEventQualityOwn = true,
+            RetentionEventHqShare = 10,
             SpaceLimitPercent = 1,
             SpaceLimitBytes = 1,
             WriteQueueBudgetBytes = SettingLimits.MinWriteQueueBudgetBytes,
@@ -127,14 +133,15 @@ public class SettingsValidatorTests
     [InlineData(int.MinValue)]
     public void Retention_days_are_at_least_one(int days)
     {
-        var layer = new SettingsLayer { RetentionTotalDays = days, RetentionHighQualityDays = days, RetentionEventDays = days };
+        var layer = new SettingsLayer { RetentionTotalDays = days, RetentionHighQualityDays = days, RetentionEventHqDays = days, RetentionEventLqDays = days };
 
         AssertProblems(
             layer,
             SettingLayer.Camera,
             SettingPaths.RetentionTotalDays,
             SettingPaths.RetentionHighQualityDays,
-            SettingPaths.RetentionEventDays);
+            SettingPaths.RetentionEventHqDays,
+            SettingPaths.RetentionEventLqDays);
     }
 
     [Theory]
@@ -257,7 +264,7 @@ public class SettingsValidatorTests
             RetentionTotalDays = 7,
             RetentionTiered = true,
             RetentionHighQualityDays = 7,
-            RetentionEventDays = 7,
+            RetentionEventHqDays = 7,
             MainSilenceTimeout = Seconds(10),
             SubSilenceTimeout = Seconds(10),
             UnknownFaceRetention = UnknownFaceRetention.OfDays(1),
@@ -276,7 +283,7 @@ public class SettingsValidatorTests
             SettingPaths.RetentionTotalDays,
             SettingPaths.RetentionTiered,
             SettingPaths.RetentionHighQualityDays,
-            SettingPaths.RetentionEventDays,
+            SettingPaths.RetentionEventHqDays,
             SettingPaths.MainSilenceTimeout,
             SettingPaths.SubSilenceTimeout,
             SettingPaths.UnknownFaceDays);
@@ -323,7 +330,7 @@ public class SettingsValidatorTests
     {
         var layer = new SettingsLayer
         {
-            RetentionEventDays = OptionalValue.Unset<int>(),
+            RetentionMaxDays = OptionalValue.Unset<int>(),
             SpaceLimitBytes = OptionalValue.Unset<long>(),
             WriteQueueBudgetBytes = OptionalValue.Unset<long>(),
         };
@@ -333,7 +340,7 @@ public class SettingsValidatorTests
         AssertProblems(
             layer,
             SettingLayer.Mode,
-            SettingPaths.RetentionEventDays,
+            SettingPaths.RetentionMaxDays,
             SettingPaths.SpaceLimitBytes,
             SettingPaths.WriteQueueBudgetBytes);
     }
@@ -377,7 +384,7 @@ public class SettingsValidatorTests
             ["yard"] = SettingsLayer.Empty,
         };
 
-        Assert.Empty(SettingsValidator.ValidateInstallation(Defaults, new SettingsLayer { RetentionEventDays = 90 }, cameras));
+        Assert.Empty(SettingsValidator.ValidateInstallation(Defaults, new SettingsLayer { RetentionEventHqDays = 90 }, cameras));
         Assert.Empty(SettingsValidator.ValidateInstallation(Defaults, SettingsLayer.Empty, null));
     }
 
@@ -718,14 +725,13 @@ public class SettingsValidatorTests
     [Theory]
     [InlineData(SettingPaths.RetentionTotalDays)]
     [InlineData(SettingPaths.RetentionHighQualityDays)]
-    [InlineData(SettingPaths.RetentionEventDays)]
     public void Retention_days_reach_up_to_the_most_the_planner_takes_and_no_further(string path)
     {
         static SettingsLayer With(string path, int days) => path switch
         {
             SettingPaths.RetentionTotalDays => new SettingsLayer { RetentionTotalDays = days },
             SettingPaths.RetentionHighQualityDays => new SettingsLayer { RetentionHighQualityDays = days },
-            _ => new SettingsLayer { RetentionEventDays = new OptionalValue<int>(days) },
+            _ => throw new ArgumentOutOfRangeException(nameof(path)),
         };
 
         Assert.Empty(SettingsValidator.Validate(With(path, 100_000), SettingLayer.Global));

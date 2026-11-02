@@ -306,16 +306,40 @@ public static class WireMapping
             TotalDays = retention.TotalDays,
             Tiered = retention.Tiered,
             HighQualityDays = retention.HasHighQualityDays ? retention.HighQualityDays : null,
-            EventDays = retention.HasEventDays ? retention.EventDays : null,
             HighQualityShare = retention.HasHighQualityPercent ? retention.HighQualityPercent : RetentionLimits.DefaultHighQualityShare,
             MaxDays = retention.HasMaxDays ? retention.MaxDays : null,
             AudioRetentionDays = retention.HasAudioRetentionDays ? retention.AudioRetentionDays : null,
-
-            // Absent: no minimum and half, as a sender that predates the fields meant.
-            AlertHqDays = retention.HasAlertHqDays ? retention.AlertHqDays : 0,
-            EventShare = retention.HasEventPercent ? retention.EventPercent : RetentionLimits.DefaultEventShare,
+            EventMode = EventModeOf(retention),
+            EventHighQualityDays = retention.HasEventHqDays ? retention.EventHqDays : OldEventDays(retention),
+            EventLowQualityDays = retention.HasEventLqDays ? retention.EventLqDays : OldEventDays(retention),
+            EventSpacePercent = retention.HasEventSpacePercent ? retention.EventSpacePercent : RetentionLimits.DefaultEventSpacePercent,
+            EventQuality = retention.EventQuality switch
+            {
+                Wire.EventFootageQuality.High => EventFootageQuality.High,
+                Wire.EventFootageQuality.Low => EventFootageQuality.Low,
+                _ => EventFootageQuality.Split,
+            },
+            EventQualityOwn = retention.EventQualityOwn,
+            EventHighQualityShare = retention.HasEventHqPercent ? retention.EventHqPercent : RetentionLimits.DefaultHighQualityShare,
 
             // Unspecified, or one this build does not know: by space, as a sender that predates the field meant.
             QualitySplit = retention.QualitySplit == Wire.QualitySplit.Time ? QualitySplit.Time : QualitySplit.Space,
         };
+
+    /// <summary>
+    /// The event mode. Unspecified, or one this build does not know, is a sender that predates it: its event days are the days mode,
+    /// and without them it is off. Its alert days and event share are not read.
+    /// </summary>
+    private static EventFootageMode EventModeOf(Wire.RetentionSettings retention) => retention.EventMode switch
+    {
+        Wire.EventFootageMode.Off => EventFootageMode.Off,
+        Wire.EventFootageMode.Days => EventFootageMode.Days,
+        Wire.EventFootageMode.Share => EventFootageMode.Share,
+        _ => retention.HasEventDays ? EventFootageMode.Days : EventFootageMode.Off,
+    };
+
+    private static double OldEventDays(Wire.RetentionSettings retention) =>
+        retention.EventMode is not (Wire.EventFootageMode.Off or Wire.EventFootageMode.Days or Wire.EventFootageMode.Share) && retention.HasEventDays
+            ? retention.EventDays
+            : RetentionLimits.DefaultEventDays;
 }
