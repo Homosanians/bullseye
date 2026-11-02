@@ -216,8 +216,8 @@ public sealed record SettingsLayer
     /// <summary><c>detection.enabled</c>: the detector runs on the camera.</summary>
     public bool? DetectionEnabled { get; init; }
 
-    /// <summary><c>detection.motion_source</c>: what wakes the detector.</summary>
-    public MotionSource? MotionSource { get; init; }
+    /// <summary><c>detection.wake</c>: what wakes the detector, always alone or a set of motion, camera_events and sound (<see cref="Analysis.DetectorWake"/>).</summary>
+    public IReadOnlyList<string>? DetectionWake { get; init; }
 
     /// <summary><c>detection.motion_sensitivity</c>: 1 to 100.</summary>
     public int? MotionSensitivity { get; init; }
@@ -401,7 +401,8 @@ public sealed record EffectiveSettings
 
     public required bool DetectionEnabled { get; init; }
 
-    public required MotionSource MotionSource { get; init; }
+    /// <summary>What wakes the detector, each value once; never empty.</summary>
+    public required IReadOnlyList<string> DetectionWake { get; init; }
 
     public required int MotionSensitivity { get; init; }
 
@@ -535,7 +536,7 @@ public sealed record EffectiveSettings
         TimeClockFormat = TimeClockFormat,
         TimeDateFormat = TimeDateFormat,
         DetectionEnabled = DetectionEnabled,
-        MotionSource = MotionSource,
+        DetectionWake = DetectionWake,
         MotionSensitivity = MotionSensitivity,
         MotionEventSensitivity = MotionEventSensitivity,
         DetectionRateFps = DetectionRateFps,
@@ -649,7 +650,7 @@ public static class BuiltInDefaults
         // derive from 0.5; objects under 3 % of the picture's height dropped (D27). D4: the decoder picks itself. The model is the
         // registry's default (Task 9's ruling: yolo11n, src/Bullseye.Ai.Inference/models.json).
         DetectionEnabled = false,
-        MotionSource = Bullseye.Control.Domain.Settings.MotionSource.Server,
+        DetectionWake = Analysis.DetectorWake.Default,
         MotionSensitivity = 50,
         MotionEventSensitivity = 50,
         DetectionRateFps = 5,

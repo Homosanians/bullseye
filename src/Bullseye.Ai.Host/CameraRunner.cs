@@ -263,9 +263,9 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     }
 
     // The camera's thread, before each unit: whether to decode it, and from when a decoder out of step seeks back. With the
-    // camera's own motion as its gate (motion_source camera), a unit is decoded only while something needs frames: a trigger not
+    // camera's own word as its gate (motion_source camera, not always), a unit is decoded only while something needs frames: a trigger not
     // yet expired, a PTZ move, or a live track (the 1 fps floor) until the tracker's remove-after time past the last of those.
-    // With server motion (server or both) every unit is.
+    // With server motion (server or both), or always, every unit is.
     private DateTimeOffset? DecodeFrom(EncodedUnit unit)
     {
         if (_stopped)
@@ -274,7 +274,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         }
 
         Drain();
-        if (_pipeline.Settings.MotionSource != MotionSource.Camera)
+        if (_pipeline.Settings.Always || _pipeline.Settings.MotionSource != MotionSource.Camera)
         {
             return unit.At;
         }

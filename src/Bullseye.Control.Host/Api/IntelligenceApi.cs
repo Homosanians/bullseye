@@ -20,7 +20,7 @@ public sealed record WrongDetectionsModel(long Count, long Bytes);
 public sealed record IntelligenceCameraModel(
     string Camera,
     bool Enabled,
-    string MotionSource,
+    IReadOnlyList<string> Wake,
     double? DecodeMsPerFrame,
     double? InferenceMs,
     double? DecodedFps,
@@ -107,7 +107,7 @@ public static class IntelligenceApi
             rows.Add(new IntelligenceCameraModel(
                 camera.Id,
                 settings.DetectionEnabled,
-                (string)SettingsCodec.ValueOf(settings, SettingPaths.MotionSource)!,
+                settings.DetectionWake,
                 seen?.DecodeMsPerFrame,
                 seen?.InferenceMs,
                 seen?.DecodedFps,

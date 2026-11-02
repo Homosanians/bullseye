@@ -31,7 +31,7 @@ public static class CameraEventGate
 
     /// <summary>
     /// True for a camera event our detector covers: a Profile M object (person, vehicle, face, plate) or Profile T motion. The same kinds wake
-    /// the detector of a camera whose <c>detection.motion_source</c> takes the camera's word (Q5).
+    /// the detector of a camera whose <c>detection.wake</c> holds <c>camera_events</c> (Q5).
     /// </summary>
     public static bool IsCoveredByTheDetector(string source, string kind) => (source, kind) switch
     {

@@ -80,7 +80,7 @@ public static class SettingPaths
     public const string TimeClockFormat = "time.clock_format";
     public const string TimeDateFormat = "time.date_format";
     public const string DetectionEnabled = "detection.enabled";
-    public const string MotionSource = "detection.motion_source";
+    public const string DetectionWake = "detection.wake";
     public const string MotionSensitivity = "detection.motion_sensitivity";
     public const string MotionEventSensitivity = "detection.motion_event_sensitivity";
     public const string DetectionRateFps = "detection.rate_fps";
@@ -316,8 +316,8 @@ public static class SettingCatalog
     public static SettingInfo DetectionEnabled { get; } = new(
         SettingPaths.DetectionEnabled, GlobalAndCamera, "on/off", "Look for people, vehicles and animals in the camera's sub stream; off unless switched on.");
 
-    public static SettingInfo MotionSource { get; } = new(
-        SettingPaths.MotionSource, GlobalAndCamera, "source", "What wakes the detector: server (the box looks for motion in the sub stream), camera (the camera's own motion events) or both (either one).");
+    public static SettingInfo DetectionWake { get; } = new(
+        SettingPaths.DetectionWake, GlobalAndCamera, "wake", "What wakes the detector: always (it runs at the frame-rate cap all the time, the full cost), or any of motion (the box looks for motion in the sub stream), camera_events (the camera's own motion and object events) and sound (the camera's audio alarm), at least one.");
 
     public static SettingInfo MotionSensitivity { get; } = new(
         SettingPaths.MotionSensitivity, GlobalAndCamera, "sensitivity", "How little change in the picture counts as motion for the box, 1 to 100; higher finds smaller changes.");
@@ -421,7 +421,7 @@ public static class SettingCatalog
         TimeClockFormat,
         TimeDateFormat,
         DetectionEnabled,
-        MotionSource,
+        DetectionWake,
         MotionSensitivity,
         MotionEventSensitivity,
         DetectionRateFps,

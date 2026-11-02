@@ -102,7 +102,7 @@ public static class SettingsCodec
         new Plain<ClockFormat>(SettingPaths.TimeClockFormat, layer => layer.TimeClockFormat, (layer, value) => layer with { TimeClockFormat = value }, Kinds.ClockFormat, settings => settings.TimeClockFormat),
         new Plain<DateFormat>(SettingPaths.TimeDateFormat, layer => layer.TimeDateFormat, (layer, value) => layer with { TimeDateFormat = value }, Kinds.DateFormat, settings => settings.TimeDateFormat),
         new Plain<bool>(SettingPaths.DetectionEnabled, layer => layer.DetectionEnabled, (layer, value) => layer with { DetectionEnabled = value }, Kinds.Boolean, settings => settings.DetectionEnabled),
-        new Plain<MotionSource>(SettingPaths.MotionSource, layer => layer.MotionSource, (layer, value) => layer with { MotionSource = value }, Kinds.MotionSource, settings => settings.MotionSource),
+        new Reference<IReadOnlyList<string>>(SettingPaths.DetectionWake, layer => layer.DetectionWake, (layer, value) => layer with { DetectionWake = value }, Kinds.Labels, settings => settings.DetectionWake),
         new Plain<int>(SettingPaths.MotionSensitivity, layer => layer.MotionSensitivity, (layer, value) => layer with { MotionSensitivity = value }, Kinds.Int, settings => settings.MotionSensitivity),
         new Plain<int>(SettingPaths.MotionEventSensitivity, layer => layer.MotionEventSensitivity, (layer, value) => layer with { MotionEventSensitivity = value }, Kinds.Int, settings => settings.MotionEventSensitivity),
         new Plain<int>(SettingPaths.DetectionRateFps, layer => layer.DetectionRateFps, (layer, value) => layer with { DetectionRateFps = value }, Kinds.Int, settings => settings.DetectionRateFps),
@@ -527,10 +527,6 @@ public static class SettingsCodec
         /// <summary>Detector labels; which ones a list may hold is the validator's.</summary>
         public static readonly Codec<IReadOnlyList<string>> Labels = List(Text);
 
-        public static readonly Codec<MotionSource> MotionSource = Names(
-            ("server", Settings.MotionSource.Server),
-            ("camera", Settings.MotionSource.Camera),
-            ("both", Settings.MotionSource.Both));
 
         public static readonly Codec<HardwareDecodeMode> HardwareDecode = Names(
             ("auto", HardwareDecodeMode.Auto),

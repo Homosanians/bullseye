@@ -464,6 +464,47 @@ public sealed class ControlDatabaseTests : IDisposable
         Assert.Equal("{}|5", Scalar(database, "SELECT json || '|' || updated_ms FROM settings WHERE scope = 'global';"));
     }
 
+    [Theory]
+    [InlineData("server", """["motion"]""")]
+    [InlineData("camera", """["camera_events"]""")]
+    [InlineData("both", """["motion","camera_events"]""")]
+    public void A_stored_motion_source_becomes_the_wake_setting_once_at_both_layers_and_the_old_key_is_dropped(string source, string wake)
+    {
+        using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(10)]))
+        {
+            Run(old, $$"""INSERT INTO settings (scope, json, updated_ms) VALUES ('global', '{"detection.enabled":true,"detection.motion_source":"{{source}}"}', 5);""");
+            Run(old, $$"""INSERT INTO settings (scope, json, updated_ms, revision) VALUES ('camera:c1', '{"detection.motion_source":"{{source}}","detection.rate_fps":3}', 6, 4);""");
+            Run(old, """INSERT INTO settings (scope, json, updated_ms) VALUES ('camera:c2', '{"detection.rate_fps":2}', 7);""");
+        }
+
+        using ControlDatabase database = ControlDatabase.Open(DatabasePath);
+
+        foreach (string scope in new[] { "global", "camera:c1" })
+        {
+            Assert.Equal(wake, Scalar(database, $"SELECT json_extract(json, '$.\"detection.wake\"') FROM settings WHERE scope = '{scope}';")?.Replace(" ", string.Empty, StringComparison.Ordinal));
+            Assert.Equal("0", Scalar(database, $"SELECT json_type(json, '$.\"detection.motion_source\"') IS NOT NULL FROM settings WHERE scope = '{scope}';"));
+        }
+
+        // The other keys stay, a touched layer takes a new revision, and a layer without the old key is left as it was.
+        Assert.Equal("1|3|5", Scalar(database, "SELECT json_extract(json, '$.\"detection.enabled\"') || '|' || json_extract((SELECT json FROM settings WHERE scope = 'camera:c1'), '$.\"detection.rate_fps\"') || '|' || (SELECT revision FROM settings WHERE scope = 'camera:c1') FROM settings WHERE scope = 'global';"));
+        Assert.Equal("""{"detection.rate_fps":2}|1""", Scalar(database, "SELECT json || '|' || revision FROM settings WHERE scope = 'camera:c2';"));
+        Bullseye.Control.Domain.Settings.SettingsLayer read = Bullseye.Control.Domain.Settings.SettingsCodec.Parse(Scalar(database, "SELECT json FROM settings WHERE scope = 'camera:c1';"), new List<Bullseye.Control.Domain.Settings.SettingProblem>());
+        Assert.Equal(System.Text.Json.JsonSerializer.Deserialize<string[]>(wake), read.DetectionWake);
+    }
+
+    [Fact]
+    public void A_stored_motion_source_the_release_never_wrote_is_dropped_so_the_wake_setting_is_inherited()
+    {
+        using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(10)]))
+        {
+            Run(old, """INSERT INTO settings (scope, json, updated_ms) VALUES ('camera:c1', '{"detection.motion_source":"sometimes"}', 6);""");
+        }
+
+        using ControlDatabase database = ControlDatabase.Open(DatabasePath);
+
+        Assert.Equal("{}", Scalar(database, "SELECT json FROM settings WHERE scope = 'camera:c1';"));
+    }
+
     [Fact]
     public void Version_5_has_every_table_of_phase_1b()
     {

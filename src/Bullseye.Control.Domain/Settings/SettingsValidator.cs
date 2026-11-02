@@ -295,8 +295,8 @@ public static class SettingsValidator
         check.Defined(SettingPaths.TimeDateFormat, layer.TimeDateFormat);
 
         check.Level(SettingCatalog.DetectionEnabled, layer.DetectionEnabled is not null);
-        check.Level(SettingCatalog.MotionSource, layer.MotionSource is not null);
-        check.Defined(SettingPaths.MotionSource, layer.MotionSource);
+        check.Level(SettingCatalog.DetectionWake, layer.DetectionWake is not null);
+        check.Wake(layer.DetectionWake);
         check.Level(SettingCatalog.MotionSensitivity, layer.MotionSensitivity is not null);
         check.Whole(SettingPaths.MotionSensitivity, layer.MotionSensitivity, SettingLimits.MinMotionSensitivity, SettingLimits.MaxMotionSensitivity, string.Empty);
         check.Level(SettingCatalog.MotionEventSensitivity, layer.MotionEventSensitivity is not null);
@@ -669,6 +669,39 @@ public static class SettingsValidator
                 {
                     Add(Indexed(SettingPaths.DetectionLabels, i), "Each label may be listed once.");
                 }
+            }
+        }
+
+        /// <summary><c>detection.wake</c>: always alone, or a set of motion, camera_events and sound, each once, with at least one.</summary>
+        public void Wake(IReadOnlyList<string>? wake)
+        {
+            if (wake is null)
+            {
+                return;
+            }
+
+            if (wake.Count == 0)
+            {
+                Add(SettingPaths.DetectionWake, "Must have at least one of always, motion, camera_events and sound.");
+                return;
+            }
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < wake.Count; i++)
+            {
+                if (!Analysis.DetectorWake.IsKnown(wake[i]))
+                {
+                    Add(Indexed(SettingPaths.DetectionWake, i), $"Must be {Analysis.DetectorWake.Words}.");
+                }
+                else if (!seen.Add(wake[i]))
+                {
+                    Add(Indexed(SettingPaths.DetectionWake, i), "Each value may be listed once.");
+                }
+            }
+
+            if (seen.Contains(Analysis.DetectorWake.Always) && wake.Count > 1)
+            {
+                Add(SettingPaths.DetectionWake, "Always wakes the detector by itself: it cannot be listed with motion, camera_events or sound.");
             }
         }
 

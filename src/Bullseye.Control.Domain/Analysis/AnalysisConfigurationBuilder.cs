@@ -17,13 +17,15 @@ public sealed record AnalysisPlan(string SiteId, string Model, string HardwareDe
 }
 
 /// <summary>
-/// One camera's analysis. <paramref name="MotionSource"/> is the setting's own name (server, camera or both);
+/// One camera's analysis. <paramref name="Wake"/> is <c>detection.wake</c> as stored (<see cref="DetectorWake"/>); <paramref name="MeasureMotion"/>
+/// says the box measures its motion: it wakes the detector, or, under always, its motion events are recorded.
 /// <paramref name="MinBoxHeight"/> is a percent of the picture's height, 0 to 30, as the AI host takes it.
 /// </summary>
 public sealed record CameraAnalysisPlan(
     string CameraId,
     bool Detector,
-    string MotionSource,
+    IReadOnlyList<string> Wake,
+    bool MeasureMotion,
     int MotionSensitivity,
     int MotionEventSensitivity,
     int RateFps,
@@ -32,7 +34,11 @@ public sealed record CameraAnalysisPlan(
     double MinBoxHeight,
     bool Ptz,
     bool PtzAwayAlerts,
-    IReadOnlyList<ZoneAnalysisPlan> Zones);
+    IReadOnlyList<ZoneAnalysisPlan> Zones)
+{
+    /// <summary>The <c>motion_source</c> an AI host from before <c>detection.wake</c> takes (<see cref="DetectorWake.LegacyMotionSource"/>).</summary>
+    public string MotionSource => DetectorWake.LegacyMotionSource(Wake);
+}
 
 /// <summary>
 /// A zone as the AI host takes it: its kind's name, its corners and its labels, and its own minimum height in percent, 0 for the camera's.
@@ -65,7 +71,8 @@ public static class AnalysisConfigurationBuilder
         return new CameraAnalysisPlan(
             camera.CameraId,
             detector,
-            (string)SettingsCodec.ValueOf(settings, SettingPaths.MotionSource)!,
+            settings.DetectionWake,
+            MeasuresMotion(settings),
             settings.MotionSensitivity,
             settings.MotionEventSensitivity,
             settings.DetectionRateFps,
@@ -78,6 +85,14 @@ public static class AnalysisConfigurationBuilder
             // A camera off the detector needs no zones: nothing of it is analysed.
             detector ? [.. camera.Zones.Select(Zone)] : []);
     }
+
+    /// <summary>
+    /// Whether the box measures its own motion on the camera: when motion wakes the detector, or under always when its motion events
+    /// (<c>events.record.server_motion.motion</c>) are recorded. Otherwise nothing would use it, and it costs a decode of every frame.
+    /// </summary>
+    private static bool MeasuresMotion(EffectiveSettings settings) =>
+        DetectorWake.Has(settings.DetectionWake, DetectorWake.Motion)
+        || (DetectorWake.Has(settings.DetectionWake, DetectorWake.Always) && settings.RecordsEvent(EventRecordPaths.ServerMotion));
 
     private static ZoneAnalysisPlan Zone(Zone zone) =>
         new(zone.Id, ZoneRules.NameOf(zone.Kind), zone.Points, zone.Labels, zone.MinBoxHeight ?? 0);

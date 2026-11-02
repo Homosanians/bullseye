@@ -36,6 +36,13 @@ message CameraAnalysis {
   bool ptz = 10;                     // the camera has PTZ; zones then belong to the home view (D26)
   bool ptz_away_alerts = 11;         // D26
   int32 motion_event_sensitivity = 12; // 1-100: what server motion is kept as a motion event; motion_sensitivity is what wakes the detector. 0 = motion_sensitivity
+  // detection.wake. All four false: a control host from before it, and motion_source (3) decides. A newer one still fills
+  // motion_source for an older AI host. wake_always runs the detector at rate_fps with no motion gate and comes alone.
+  bool wake_always = 13;
+  bool wake_motion = 14;             // the box's own motion
+  bool wake_camera_events = 15;      // the camera's motion and object events, sent as triggers
+  bool wake_sound = 16;              // the camera's audio alarm, sent as triggers
+  bool measure_motion = 17;          // the box measures its motion: wake_motion, or wake_always with its motion events recorded
 }
 message Zone {
   string id = 1;

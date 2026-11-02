@@ -88,6 +88,45 @@ public class TriggerTests
     }
 
     [Fact]
+    public async Task A_camera_woken_always_decodes_every_unit_and_calls_the_detector_at_its_cap_with_nothing_moving()
+    {
+        CameraAnalysis always = RuntimeRig.Camera("gate");
+        always.WakeAlways = true;
+        await using var rig = new RuntimeRig();
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", always));
+
+        rig.PumpUnits("gate", 0, 2);
+
+        Assert.Equal(Enumerable.Range(1, 20).Select(n => (ulong)n), rig.Feeds.DecodedUnits("gate").Select(unit => unit.Sequence));
+        FakeDetector detector = Assert.Single(rig.Factory.Built);
+        int Seen()
+        {
+            lock (detector.Seen)
+            {
+                return detector.Seen.Count;
+            }
+        }
+
+        // Two seconds of a still scene at a cap of 5 a second: about ten calls, with no motion and no trigger.
+        RuntimeRig.Until(() => Seen() >= 9, "the detector at its cap");
+        Assert.InRange(Seen(), 9, 11);
+    }
+
+    [Fact]
+    public async Task A_camera_woken_by_camera_events_or_sound_alone_decodes_nothing_until_a_trigger()
+    {
+        CameraAnalysis sound = RuntimeRig.Camera("gate", motionSource: "server");
+        sound.WakeSound = true;
+        await using var rig = new RuntimeRig();
+        await rig.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", sound));
+
+        // The wake fields win over the motion_source an older AI host would read.
+        rig.PumpUnits("gate", 0, 2);
+
+        Assert.Empty(rig.Feeds.DecodedUnits("gate"));
+    }
+
+    [Fact]
     public async Task A_camera_on_both_motion_sources_decodes_every_unit_for_server_motion()
     {
         await using var rig = new RuntimeRig();
