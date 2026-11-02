@@ -174,7 +174,6 @@ export function CameraPanel({
           'retention.high_quality_share',
           'retention.quality_split',
           'retention.max_days',
-          'retention.event_hq_min_days',
           'retention.event_share',
         ];
   const isOwn = (path: string) => scope.stored(path)?.source === 'camera';

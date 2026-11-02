@@ -29,8 +29,8 @@ export const AGE_LIMIT_INFO =
 export const EVENT_FOOTAGE_INFO =
   'Footage around counted events. When space runs out it goes after the other footage of the same age.';
 
-export const EVENT_HQ_MIN_INFO =
-  'Event footage keeps its full-quality stream for at least this many days, as long as the camera has other footage to give up instead. 0 to 3650 days; 0 is no minimum. If the minimum cannot be kept, the oldest event footage still goes and an alert says by how much. Under the field: how far back full quality reaches now, at least as far as the full-quality stream.';
+export const ALERT_HQ_INFO =
+  "Alerts keep their full-quality footage for this many days. The space comes from the camera's full-quality footage, never from its small stream: under fixed days alerts outlast the high-quality days, under automatic retention they go only after the camera's other full-quality footage. Detections that did not alert age like other event footage. Off, alerts age like everything else. The line under the row says what it costs, from what the cameras record: how many days of regular full quality are left, and how many days of alerts are really kept. If the alerts cannot be kept that long, the oldest still go and an alert says by how much.";
 
 export const EVENT_SHARE_INFO =
   "The most of a stream's space that event footage may hold, 10 to 90 percent. The oldest event footage beyond it goes like the other footage.";

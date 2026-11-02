@@ -478,6 +478,7 @@ export function AutomaticRetentionRows({
       <EventFootageRows
         scope={scope}
         layer={layer}
+        strategy="space"
         health={layer === 'global' ? health : undefined}
         cameraId={cameraId}
       />

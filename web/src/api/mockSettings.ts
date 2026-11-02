@@ -516,12 +516,12 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
         : `Must be between 1 and ${MAX_CAP_DAYS} days.`,
   },
   {
-    path: 'retention.event_hq_min_days',
+    path: 'retention.alert_hq_days',
     levels: BOTH,
-    fallback: SETTING_DEFAULTS['retention.event_hq_min_days'] ?? null,
+    fallback: SETTING_DEFAULTS['retention.alert_hq_days'] ?? null,
     unit: 'days',
     description:
-      'Automatic retention: event footage keeps its high quality for at least this many days while the camera has other footage to give up instead; 0 to 3650, 0 means no minimum.',
+      "Keeps alert footage in high quality for this many days, paid for from the camera's high-quality space: under fixed days it outlasts the high-quality days, under automatic retention it goes for space after the camera's other high-quality footage; 0 to 3650, 0 is off.",
     check: (value) =>
       isInteger(value) && value >= 0 && value <= MAX_CAP_DAYS
         ? null

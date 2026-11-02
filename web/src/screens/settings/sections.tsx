@@ -29,6 +29,7 @@ import { applyThemeChoice, useTheme, type ThemeChoice } from '../../theme';
 import { formatLastEvent } from '../format';
 import { EventTypeSettings } from './EventKindSettings';
 import { AutomaticRetentionRows } from './RetentionAutomatic';
+import { EventFootageRows } from './RetentionEvents';
 import { StorageOverview } from './StorageOverview';
 import { formatBytes as formatSize } from '../dashboardFacts';
 import { footageOlderThan } from './retentionPreview';
@@ -453,7 +454,7 @@ export const CAMERA_RETENTION_PATHS = [
   'retention.high_quality_share',
   'retention.quality_split',
   'retention.max_days',
-  'retention.event_hq_min_days',
+  'retention.alert_hq_days',
   'retention.event_share',
 ] as const;
 
@@ -570,8 +571,6 @@ function FixedDaysRows({
             info="Footage around counted events can be kept longer (or shorter) than everything else. It stays in high quality."
             wide
             path="retention.event_days"
-            // Fixed days keep event footage in high quality for all its days: there is no minimum to set here.
-            note="Kept in high quality for all its days"
             error={ownDays ? undefined : scope.errors['retention.event_days']}
             {...caption(scope, layer, 'retention.event_days', 'Event footage', (value) =>
               typeof value === 'number' ? `${value} days` : 'same as total',
@@ -625,6 +624,8 @@ function FixedDaysRows({
           )}
         </>
       )}
+      {/* Keeping alerts in high quality applies under fixed days too; the event days stay above. */}
+      {events && <EventFootageRows scope={scope} layer={layer} strategy="days" health={null} />}
     </>
   );
 }
@@ -1720,7 +1721,7 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'retention.tiered': { label: 'High quality for fewer days', ...RETENTION_WHERE },
   'retention.high_quality_days': { label: 'High-quality days', ...RETENTION_WHERE },
   'retention.event_days': { label: 'Event footage', ...RETENTION_WHERE },
-  'retention.event_hq_min_days': { label: 'High quality for at least', ...RETENTION_WHERE },
+  'retention.alert_hq_days': { label: 'Keep alerts in high quality', ...RETENTION_WHERE },
   'retention.event_share': { label: 'Share of the space', ...RETENTION_WHERE },
   'storage.space_limit_percent': { label: 'Space limit', ...STORAGE_WHERE },
   'storage.space_limit_bytes': { label: 'Space limit', ...STORAGE_WHERE },

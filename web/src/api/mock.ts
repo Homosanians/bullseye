@@ -912,6 +912,8 @@ export function createMockControlPlane(
             estimatedDays: Math.round(days * 100) / 100,
             oldest: new Date(now - Math.min(days, 12) * 86_400_000).toISOString(),
             settled: false,
+            // A tenth of what the main stream records is alert footage.
+            alertBytesPerDay: stream.role === 'main' ? Math.round(rate / 10) : null,
           };
         }),
     );
