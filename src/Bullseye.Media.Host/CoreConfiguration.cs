@@ -139,7 +139,7 @@ public sealed record CoreConfiguration(
     public IReadOnlyList<LockedRange> Locked { get; init; } = [];
 
     /// <summary>The built-in retention: 30 days for everything, the high/low quality feature off.</summary>
-    public static CameraRetention DefaultRetention { get; } = new() { TotalDays = 30, Tiered = false, HighQualityDays = null, EventDays = null };
+    public static CameraRetention DefaultRetention { get; } = new() { TotalDays = 30, Tiered = false, HighQualityDays = null };
 
     /// <summary>A core that records nothing yet: what the control plane's first push replaces.</summary>
     public static CoreConfiguration Empty { get; } = new(

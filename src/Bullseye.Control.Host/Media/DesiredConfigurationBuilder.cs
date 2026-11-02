@@ -268,18 +268,30 @@ public static class DesiredConfigurationBuilder
         }
 
         retention.HighQualityPercent = settings.RetentionHighQualityShare;
-        retention.AlertHqDays = settings.RetentionAlertHqDays;
-        retention.EventPercent = settings.RetentionEventShare;
         retention.QualitySplit = settings.RetentionQualitySplit == RetentionQualitySplit.Space ? Wire.QualitySplit.Space : Wire.QualitySplit.Time;
         if (settings.RetentionMaxDays is { } cap)
         {
             retention.MaxDays = cap;
         }
 
-        if (settings.RetentionEventDays is { } days)
+        // Every event footage value is sent, whatever the mode, and the media core reads what the mode needs.
+        retention.EventMode = settings.RetentionEventMode switch
         {
-            retention.EventDays = days;
-        }
+            RetentionEventMode.Days => Wire.EventFootageMode.Days,
+            RetentionEventMode.Share => Wire.EventFootageMode.Share,
+            _ => Wire.EventFootageMode.Off,
+        };
+        retention.EventHqDays = settings.RetentionEventHqDays;
+        retention.EventLqDays = settings.RetentionEventLqDays;
+        retention.EventSpacePercent = settings.RetentionEventSpacePercent;
+        retention.EventQuality = settings.RetentionEventQuality switch
+        {
+            RetentionEventQuality.High => Wire.EventFootageQuality.High,
+            RetentionEventQuality.Low => Wire.EventFootageQuality.Low,
+            _ => Wire.EventFootageQuality.Split,
+        };
+        retention.EventQualityOwn = settings.RetentionEventQualityOwn;
+        retention.EventHqShare = settings.RetentionEventHqShare;
 
         // D18: unset is the video's retention, which the media core is told by leaving the field out.
         if (settings.AudioRetentionDays is { } audio)

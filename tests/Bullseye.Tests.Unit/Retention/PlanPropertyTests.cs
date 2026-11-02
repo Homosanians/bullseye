@@ -23,12 +23,15 @@ public class PlanPropertyTests
     private static CameraRetention RandomCamera(Random random)
     {
         int total = random.Next(1, 41);
+        int eventDays = random.Next(3) == 0 ? random.Next(1, 61) : total;
         return new CameraRetention
         {
             TotalDays = total,
             Tiered = random.Next(2) == 0,
             HighQualityDays = random.Next(1, total + 1),
-            EventDays = random.Next(3) == 0 ? random.Next(1, 61) : null,
+            EventMode = random.Next(4) == 0 ? EventFootageMode.Off : EventFootageMode.Days,
+            EventHighQualityDays = eventDays,
+            EventLowQualityDays = eventDays,
         };
     }
 
@@ -220,7 +223,7 @@ public class PlanPropertyTests
                 {
                     Expired.Add(segment);
                 }
-                else if (IsEvent(segment))
+                else if (IsProtectedEvent(segment))
                 {
                     Events.Add(segment);
                 }
@@ -303,8 +306,17 @@ public class PlanPropertyTests
             return segment.Id.Stream == StreamRole.Main && camera.Tiered ? camera.HighQualityDays!.Value : camera.TotalDays;
         }
 
+        /// <summary>Event footage the camera's mode keeps at all: in days mode, every counted event's (the quality is both streams here).</summary>
+        public bool IsCoveredEvent(RecordedSegment segment) => Camera(segment).EventMode == EventFootageMode.Days && IsEvent(segment);
+
+        public double EventDays(RecordedSegment segment) =>
+            segment.Id.Stream == StreamRole.Main ? Camera(segment).EventHighQualityDays : Camera(segment).EventLowQualityDays;
+
+        /// <summary>Event footage protected now: covered, and younger than its stream's event days. Older event footage is regular footage.</summary>
+        public bool IsProtectedEvent(RecordedSegment segment) => IsCoveredEvent(segment) && Age(segment) < TimeSpan.FromDays(EventDays(segment));
+
         public double TargetDays(RecordedSegment segment) =>
-            IsEvent(segment) ? Math.Max(RegularTargetDays(segment), Camera(segment).EventDays ?? Camera(segment).TotalDays) : RegularTargetDays(segment);
+            IsCoveredEvent(segment) ? Math.Max(RegularTargetDays(segment), EventDays(segment)) : RegularTargetDays(segment);
 
         /// <summary>Where a regular segment stands on the system-wide scale: its age in days, stretched for the main stream of a tiered camera.</summary>
         public decimal Key(RecordedSegment segment)
@@ -363,7 +375,7 @@ public class PlanPropertyTests
         {
             RecordedSegment segment = stored[deletion.Segment];
             Assert.Equal(segment.SizeBytes, deletion.Bytes);
-            Assert.Equal(oracle.IsEvent(segment) ? FootageClass.Event : FootageClass.Regular, deletion.Class);
+            Assert.Equal(oracle.IsProtectedEvent(segment) ? FootageClass.Event : FootageClass.Regular, deletion.Class);
         }
 
         Assert.Equal(oracle.StoredBytes, plan.Summary.BytesBefore);
@@ -523,7 +535,7 @@ public class PlanPropertyTests
         {
             0 => policy with { Global = global with { TotalDays = bad } },
             1 => policy with { Global = global with { Tiered = true, HighQualityDays = bad } },
-            2 => policy with { Global = global with { EventDays = bad } },
+            2 => policy with { Global = global with { EventMode = EventFootageMode.Days, EventHighQualityDays = bad } },
             3 => policy with { Global = global with { Tiered = true, HighQualityDays = global.TotalDays + 1 } },
             4 => policy with { SpaceLimitBytes = -random.Next(0, 2) },
             _ => policy with { Cameras = new Dictionary<string, CameraRetention>(policy.Cameras) { ["attic"] = global with { TotalDays = bad } } },

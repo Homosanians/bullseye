@@ -245,8 +245,8 @@ public sealed record DeletedCameraModel(string CameraId, string? Name, DateTimeO
 /// </summary>
 public sealed record StreamEstimateModel(string CameraId, string Stream, long BudgetBytes, long UsedBytes, double? BytesPerDay, double? EstimatedDays, DateTimeOffset? Oldest, bool Settled)
 {
-    /// <summary>Main stream only: the part of <see cref="BytesPerDay"/> that is alert footage; null when not measured.</summary>
-    public double? AlertBytesPerDay { get; init; }
+    /// <summary>The part of <see cref="BytesPerDay"/> that is event footage, whatever the event mode; null when not measured.</summary>
+    public double? EventBytesPerDay { get; init; }
 }
 
 /// <summary>

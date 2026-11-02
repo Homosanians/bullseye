@@ -1,3 +1,5 @@
+using Bullseye.Media.Domain;
+
 namespace Bullseye.Control.Domain.Settings;
 
 /// <summary>The layers a setting's value can come from, earliest first. A later layer wins.</summary>
@@ -64,14 +66,6 @@ public sealed record SettingsLayer
     /// <summary><c>retention.high_quality_days</c>: how long the main stream is kept when tiered.</summary>
     public int? RetentionHighQualityDays { get; init; }
 
-    /// <summary>
-    /// <c>retention.event_days</c>: how long event footage is kept. Like the two byte
-    /// settings below it has three states at a layer: left out (inherit), a value, or
-    /// <see cref="OptionalValue.Unset{T}"/>, which says "no value here" and so returns a
-    /// camera to "same as the total days" when the global layer sets a number.
-    /// </summary>
-    public OptionalValue<int>? RetentionEventDays { get; init; }
-
     public double? SpaceLimitPercent { get; init; }
 
     public OptionalValue<long>? SpaceLimitBytes { get; init; }
@@ -129,15 +123,30 @@ public sealed record SettingsLayer
 
     /// <summary>
     /// <c>retention.max_days</c>: nothing is kept longer, under the space strategy. Three states at a layer, like
-    /// <see cref="RetentionEventDays"/>: left out (inherit), a value, or <see cref="OptionalValue.Unset{T}"/> (no cap here).
+    /// <see cref="SpaceLimitBytes"/>: left out (inherit), a value, or <see cref="OptionalValue.Unset{T}"/> (no cap here).
     /// </summary>
     public OptionalValue<int>? RetentionMaxDays { get; init; }
 
-    /// <summary><c>retention.alert_hq_days</c>: the days alert footage keeps its high quality, under both strategies; 0 is off.</summary>
-    public int? RetentionAlertHqDays { get; init; }
+    /// <summary><c>retention.event_mode</c>: how event footage is kept, under both strategies.</summary>
+    public RetentionEventMode? RetentionEventMode { get; init; }
 
-    /// <summary><c>retention.event_share</c>: the most of a stream's space, in percent, event footage holds, under the space strategy.</summary>
-    public int? RetentionEventShare { get; init; }
+    /// <summary><c>retention.event_hq_days</c>: in days mode, how long the main stream's event footage is kept.</summary>
+    public int? RetentionEventHqDays { get; init; }
+
+    /// <summary><c>retention.event_lq_days</c>: in days mode, how long the sub stream's event footage is kept.</summary>
+    public int? RetentionEventLqDays { get; init; }
+
+    /// <summary><c>retention.event_space_percent</c>: in share mode, the most of the space for recordings event footage takes.</summary>
+    public int? RetentionEventSpacePercent { get; init; }
+
+    /// <summary><c>retention.event_quality</c>: which streams' event footage the mode keeps.</summary>
+    public RetentionEventQuality? RetentionEventQuality { get; init; }
+
+    /// <summary><c>retention.event_quality_own</c>: in share mode, both streams, the share is split by its own high quality share.</summary>
+    public bool? RetentionEventQualityOwn { get; init; }
+
+    /// <summary><c>retention.event_hq_share</c>: the main stream's part of the share, with its own split.</summary>
+    public int? RetentionEventHqShare { get; init; }
 
     /// <summary><c>retention.camera_sharing</c>: how the disk is shared between cameras, under the space strategy. Global only.</summary>
     public RetentionCameraSharing? RetentionCameraSharing { get; init; }
@@ -302,9 +311,6 @@ public sealed record EffectiveSettings
     /// <summary>Used only when <see cref="RetentionTiered"/>; never more than <see cref="RetentionTotalDays"/>.</summary>
     public required int RetentionHighQualityDays { get; init; }
 
-    /// <summary>Null when unset: event footage is then kept as long as everything else.</summary>
-    public int? RetentionEventDays { get; init; }
-
     /// <summary>The space limit as a share of the recordings volume, in percent.</summary>
     public required double SpaceLimitPercent { get; init; }
 
@@ -352,14 +358,26 @@ public sealed record EffectiveSettings
     /// <summary>Used under the space strategy: null is no cap on age.</summary>
     public int? RetentionMaxDays { get; init; }
 
-    /// <summary>
-    /// Under both strategies: the days the main-stream copy of alert footage is kept, 0 to 3650; 0 is off. Under fixed days it outlasts
-    /// the high-quality days; under automatic retention it goes for space last of its main stream.
-    /// </summary>
-    public required int RetentionAlertHqDays { get; init; }
+    /// <summary>Under both strategies: how event footage is kept. Off by default: it ages like any other footage.</summary>
+    public required RetentionEventMode RetentionEventMode { get; init; }
 
-    /// <summary>Used under the space strategy: the most of a stream's budget event footage holds, 10 to 90 percent.</summary>
-    public required int RetentionEventShare { get; init; }
+    /// <summary>In days mode: how long the main stream's event footage is kept, 1 to 3650.</summary>
+    public required int RetentionEventHqDays { get; init; }
+
+    /// <summary>In days mode: how long the sub stream's event footage is kept, 1 to 3650.</summary>
+    public required int RetentionEventLqDays { get; init; }
+
+    /// <summary>In share mode: the most of the space for recordings event footage takes, 1 to 90 percent.</summary>
+    public required int RetentionEventSpacePercent { get; init; }
+
+    /// <summary>Unless the mode is off: which streams' event footage it keeps.</summary>
+    public required RetentionEventQuality RetentionEventQuality { get; init; }
+
+    /// <summary>In share mode, both streams: false follows the camera's own split; true splits by <see cref="RetentionEventHqShare"/>.</summary>
+    public required bool RetentionEventQualityOwn { get; init; }
+
+    /// <summary>With <see cref="RetentionEventQualityOwn"/>: the main stream's part of the share, 10 to 90 percent.</summary>
+    public required int RetentionEventHqShare { get; init; }
 
     /// <summary>Used under the space strategy: how the disk is shared between cameras.</summary>
     public required RetentionCameraSharing RetentionCameraSharing { get; init; }
@@ -458,8 +476,23 @@ public sealed record EffectiveSettings
     public bool RecordsEvent(string path) =>
         EventRecordPaths.Records(EventRecording, path, DetectionEnabled);
 
-    /// <summary>How long event footage is kept: its own number, or the total age when unset.</summary>
-    public int EventRetentionDays => RetentionEventDays ?? RetentionTotalDays;
+    /// <summary>
+    /// The most days any event footage can be kept protected under these settings: in days mode the larger stream's event
+    /// days; in share mode no age bound, so null; off, none, so zero. The event log keeps a counted event's row at least this long after
+    /// its end (with the footage's own days, see <see cref="EventFootage"/>), so that what the media core may still protect is never
+    /// forgotten while it is.
+    /// </summary>
+    public int? EventProtectionDays => RetentionEventMode switch
+    {
+        RetentionEventMode.Days => RetentionEventQuality switch
+        {
+            RetentionEventQuality.High => RetentionEventHqDays,
+            RetentionEventQuality.Low => RetentionEventLqDays,
+            _ => Math.Max(RetentionEventHqDays, RetentionEventLqDays),
+        },
+        RetentionEventMode.Share => null,
+        _ => 0,
+    };
 
     /// <summary>How long the main stream is kept: the high-quality days when tiered, else the total age.</summary>
     public int MainRetentionDays => RetentionTiered ? RetentionHighQualityDays : RetentionTotalDays;
@@ -501,7 +534,6 @@ public sealed record EffectiveSettings
         RetentionTotalDays = RetentionTotalDays,
         RetentionTiered = RetentionTiered,
         RetentionHighQualityDays = RetentionHighQualityDays,
-        RetentionEventDays = OptionalValue.From(RetentionEventDays),
         SpaceLimitPercent = SpaceLimitPercent,
         SpaceLimitBytes = OptionalValue.From(SpaceLimitBytes),
         WriteQueueBudgetBytes = OptionalValue.From(WriteQueueBudgetBytes),
@@ -523,8 +555,13 @@ public sealed record EffectiveSettings
         RetentionStrategy = RetentionStrategy,
         RetentionHighQualityShare = RetentionHighQualityShare,
         RetentionMaxDays = OptionalValue.From(RetentionMaxDays),
-        RetentionAlertHqDays = RetentionAlertHqDays,
-        RetentionEventShare = RetentionEventShare,
+        RetentionEventMode = RetentionEventMode,
+        RetentionEventHqDays = RetentionEventHqDays,
+        RetentionEventLqDays = RetentionEventLqDays,
+        RetentionEventSpacePercent = RetentionEventSpacePercent,
+        RetentionEventQuality = RetentionEventQuality,
+        RetentionEventQualityOwn = RetentionEventQualityOwn,
+        RetentionEventHqShare = RetentionEventHqShare,
         RetentionCameraSharing = RetentionCameraSharing,
         RetentionQualitySplit = RetentionQualitySplit,
         SeamlessTiles = SeamlessTiles,
@@ -631,10 +668,15 @@ public static class BuiltInDefaults
         RetentionStrategy = RetentionStrategy.Space,
         RetentionHighQualityShare = 30,
 
-        // Alerts age like all other footage unless someone keeps them longer; event footage holds at most half of a stream's
-        // space, as before it was a setting.
-        RetentionAlertHqDays = 0,
-        RetentionEventShare = 50,
+        // Event footage ages like any other footage until a mode is chosen. The days start at the total days' default,
+        // the share at a fifth of the space, both streams, split as the camera's own footage is.
+        RetentionEventMode = RetentionEventMode.Off,
+        RetentionEventHqDays = RetentionLimits.DefaultEventDays,
+        RetentionEventLqDays = RetentionLimits.DefaultEventDays,
+        RetentionEventSpacePercent = RetentionLimits.DefaultEventSpacePercent,
+        RetentionEventQuality = RetentionEventQuality.Split,
+        RetentionEventQualityOwn = false,
+        RetentionEventHqShare = RetentionLimits.DefaultHighQualityShare,
 
         // Every camera keeps the same history, and high quality is a part of that history.
         RetentionCameraSharing = RetentionCameraSharing.EqualTime,

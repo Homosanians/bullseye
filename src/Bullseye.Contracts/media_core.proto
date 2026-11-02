@@ -160,8 +160,9 @@ message RetentionSettings {
   // How many days the main stream is kept when `tiered`. Absent: not set; with `tiered` that
   // is an invalid policy, without it the field is not read.
   optional int32 high_quality_days = 3;
-  // How many days footage around events is kept. Absent: events are kept no longer than
-  // anything else.
+  // The event days of a sender that predates event_mode. Read only while event_mode
+  // is unspecified: then a value means event_mode DAYS with both event_hq_days and event_lq_days
+  // equal to it, and absent means OFF. A sender of this revision leaves it absent.
   optional int32 event_days = 4;
   // Under the space strategy only: the percent of the camera's space that is the main
   // stream's, 10 to 90. Absent: 30. Outside 10 to 90 under the space strategy is an invalid
@@ -177,18 +178,58 @@ message RetentionSettings {
   // is overwritten in place and its picture is kept. Absent: the video's retention, so audio goes
   // with its segment. 1 to 100000; outside that, no audio is expired early.
   optional int32 audio_retention_days = 8;
-  // Under both strategies: the main-stream copy of alert footage (CameraEventFootage's alert ranges)
-  // is kept this many days. Under the days strategy it outlasts high_quality_days up to this; under
-  // the space strategy younger alert footage goes for space last of its main stream, never at the
-  // sub stream's cost. 0 to 3650; 0 is off. Absent: 0, which is what a sender that predates the
-  // field meant. Outside the range is an invalid policy.
+  // No longer read (a project decision replaced it with event_mode): alert footage is event footage like
+  // any other. A sender of this revision leaves it absent.
   optional int32 alert_hq_days = 9;
-  // Under the space strategy only: the most of a stream's budget, in percent, that event footage
-  // holds; the oldest beyond it counts as regular footage. 10 to 90. Absent: 50, which is what a
-  // sender that predates the field meant. Outside 10 to 90 under the space strategy is an invalid
-  // policy. Under the space strategy event_days does not expire event footage: older event
-  // footage counts as regular.
+  // No longer read (a project decision replaced it with event_space_percent). A sender of this revision
+  // leaves it absent.
   optional int32 event_percent = 10;
+  // Under both strategies: how event footage (CameraEventFootage's ranges) is kept. Unspecified: see
+  // event_days.
+  EventFootageMode event_mode = 11;
+  // In DAYS: how many days the main stream's event footage is kept, 1 to 3650. Under the days
+  // strategy its target is the larger of this and the segment's regular days; under the space
+  // strategy nothing expires by it, and younger event footage goes for space last of its stream.
+  // Absent: 30. Outside the range in DAYS is an invalid policy.
+  optional int32 event_hq_days = 12;
+  // In DAYS: the same for the sub stream. Absent: 30.
+  optional int32 event_lq_days = 13;
+  // In SHARE: the most of the space allocated to recordings, in percent, that the camera's event
+  // footage holds, 1 to 90; within it, it goes for space after regular footage, and past it the
+  // oldest counts as regular. Absent: 20. Outside the range in SHARE is an invalid policy.
+  optional int32 event_space_percent = 14;
+  // Which streams' event footage the mode keeps. Unspecified: both.
+  EventFootageQuality event_quality = 15;
+  // In SHARE with both streams: true splits the share by event_hq_share; false (absent) splits it
+  // as the camera's own footage is split.
+  bool event_quality_own = 16;
+  // With event_quality_own: the part of the share, in percent, that is the main stream's, 10 to 90.
+  // Absent: 30. Outside the range is then an invalid policy.
+  optional int32 event_hq_share = 17;
+}
+
+// How event footage is kept (retention.event_mode).
+enum EventFootageMode {
+  // Not said: see RetentionSettings.event_days.
+  EVENT_FOOTAGE_MODE_UNSPECIFIED = 0;
+  // Event footage ages like any other footage.
+  EVENT_FOOTAGE_MODE_OFF = 1;
+  // Event footage is kept for its stream's days.
+  EVENT_FOOTAGE_MODE_DAYS = 2;
+  // Event footage holds at most a share of the space.
+  EVENT_FOOTAGE_MODE_SHARE = 3;
+}
+
+// Which streams' event footage the mode keeps (retention.event_quality).
+enum EventFootageQuality {
+  // Not said: both, as SPLIT.
+  EVENT_FOOTAGE_QUALITY_UNSPECIFIED = 0;
+  // Both streams.
+  EVENT_FOOTAGE_QUALITY_SPLIT = 1;
+  // The main stream's only; the sub stream's ages as regular footage.
+  EVENT_FOOTAGE_QUALITY_HIGH = 2;
+  // The sub stream's only; the main stream's ages as regular footage.
+  EVENT_FOOTAGE_QUALITY_LOW = 3;
 }
 
 // What retention.high_quality_share divides within a camera.
@@ -533,8 +574,9 @@ message Alert {
   // retention-short-history, which is an info alert and is raised under the space strategy only,
   // camera-clock-rate-corrected, an info alert for a camera whose media clock runs at the wrong
   // rate so that its timestamps are corrected, or taken from the arrival of the frames,
-  // retention-alert-minimum-not-met, a warning under the space strategy only that the alert
-  // footage of a camera keeps its high quality for fewer days than asked. The set grows: a reader shows a kind it does not know by its
+  // retention-alert-minimum-not-met, which a media core of this revision no longer raises,
+  // retention-event-target-not-met, a warning under either strategy that event footage its mode
+  // protects went for space, stream by stream and by how much. The set grows: a reader shows a kind it does not know by its
   // message and never fails on it.
   string kind = 1;
   // How bad it is.
@@ -575,8 +617,11 @@ message StorageStatus {
   // How footage ages out under the configuration that runs. Unspecified: a media core older than
   // the field, which deletes by days.
   RetentionStrategy strategy = 10;
-  // Under the space strategy: the budget and the estimated history of every stream that has
-  // footage, ordered by camera id, main before sub. Empty under days.
+  // The figures of every stream that has footage, ordered by camera id, main before sub. Under the
+  // space strategy: its budget and estimated history. Under the days strategy (since a project decision,
+  // so that the settings page can show what event footage costs): its used bytes and its rates
+  // only, with budget_bytes 0 and no estimated_days. A media core older than that sends none
+  // under days.
   repeated StreamEstimate estimates = 11;
   // Whether expiring audio in place (recording.audio_retention_days, D18) gave its space back to
   // the filesystem: true when its last expiry punched the bodies out, false when the filesystem
@@ -605,9 +650,12 @@ message StreamEstimate {
   optional int64 oldest_unix_ms = 7;
   // True: the stream takes no part in the sharing; its budget is what it holds.
   bool settled = 8;
-  // Of daily_bytes, the bytes per day that are alert footage (CameraEventFootage's alert ranges), measured
-  // over the same 24 hours. Main stream only. Absent when daily_bytes is, or when it was not measured.
+  // No longer sent: see event_daily_bytes.
   optional double alert_daily_bytes = 9;
+  // Of daily_bytes, the bytes per day that are event footage (CameraEventFootage's ranges, whatever
+  // the event mode), measured over the same 24 hours. Both streams. Absent when daily_bytes is, or
+  // when it was not measured.
+  optional double event_daily_bytes = 10;
 }
 
 // What the media core runs for one camera of the configuration it applied last.
@@ -1048,8 +1096,9 @@ message CameraEventFootage {
   // An event still in progress protects everything from here on, with no end. Absent: none is in progress.
   optional int64 open_from_unix_ms = 4;
   // The starts of the part of these ranges that alerts protect (events whose review item is an alert, pre- and
-  // post-roll included), inclusive. Their main-stream copy is kept for retention.alert_hq_days. They count toward
-  // the 100,000 ranges. As many as alert_end_unix_ms. Absent: no footage of the camera is an alert's.
+  // post-roll included), inclusive. They count toward the 100,000 ranges and are checked as the other ranges are,
+  // but since a project decision retention no longer reads them: alert footage is event footage like any other. As many
+  // as alert_end_unix_ms. Absent: no footage of the camera is an alert's.
   repeated int64 alert_start_unix_ms = 5;
   // The ends of the alert ranges, inclusive, as end_unix_ms. Not before the start at the same position.
   repeated int64 alert_end_unix_ms = 6;

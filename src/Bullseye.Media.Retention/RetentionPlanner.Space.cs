@@ -18,14 +18,12 @@ namespace Bullseye.Media.Retention;
 /// stream before any sub stream.</item>
 /// </list>
 /// <para>
-/// Within a stream, footage that overlaps a counted event goes after footage that does not, unless the oldest event
-/// segment is more than twice as old as the oldest other segment. Event footage older than <c>retention.event_days</c>
-/// (when set) is treated as ordinary footage, and so is the oldest event footage beyond <c>retention.event_share</c> of
-/// the stream's budget. Main-stream alert footage younger than <c>retention.alert_hq_days</c> goes last of its stream, after
-/// all of the stream's other footage; it is paid for from the main stream alone, so no sub footage goes to keep it. The
-/// "twice as old" exception never takes it, and deleting it raises <see cref="RetentionAlertKind.AlertMinimumNotMet"/>. The
-/// newest hour of a sub stream is never deleted for space. Locked and held footage, and the segment being written (never in
-/// a snapshot), are never taken.
+/// Within a stream, protected event footage (<see cref="EventFootageRules"/>) goes last, after all of the stream's other
+/// footage: in days mode the event footage younger than its stream's days, in share mode the event footage within the stream's cap
+/// (the oldest beyond it counts as regular footage). It is paid for from its own stream, and deleting it raises
+/// <see cref="RetentionAlertKind.EventTargetNotMet"/>. With the mode off, or for a stream the quality leaves out, event footage is
+/// regular footage. A removed camera's footage is never protected: it goes first for space. The newest hour of a sub stream is never
+/// deleted for space. Locked and held footage, and the segment being written (never in a snapshot), are never taken.
 /// </para>
 /// </summary>
 public static partial class RetentionPlanner
@@ -44,8 +42,7 @@ public static partial class RetentionPlanner
         IReadOnlyList<StreamFigure>? Given,
         RetentionPolicy Policy,
         long Limit,
-        long Now,
-        bool[]? Alert);
+        long Now);
 
     private sealed record SpaceOutcome(List<(int Index, DeletionReason Reason)> Taken, IReadOnlyList<StreamBudget> Streams, IReadOnlyList<RetentionAlert> Alerts);
 
@@ -131,10 +128,9 @@ public static partial class RetentionPlanner
         SpaceBudgetResult budgets = SpaceBudgets.Compute(figures, input.Policy, input.Limit);
         var taken = new List<(int Index, DeletionReason Reason)>();
         var takenBytes = new Dictionary<(string, StreamRole), long>();
-        var underMinimum = new HashSet<int>();
         if (kept > input.Limit)
         {
-            Victims?[] victims = Candidates(input, budgets, figures, underMinimum);
+            Victims?[] victims = Candidates(input, budgets, figures);
             var queue = new PriorityQueue<Victims, Rank>();
 
             // First, each stream over its own budget gives up what it holds over it, oldest footage first.
@@ -177,43 +173,9 @@ public static partial class RetentionPlanner
             streams.Add(gone == 0 ? budget : budget with { UsedBytes = Math.Max(0, budget.UsedBytes - gone) });
         }
 
-        return new SpaceOutcome(taken, streams, MinimumAlerts(input, taken, underMinimum));
-    }
-
-    /// <summary>
-    /// One alert for every camera whose main-stream alert footage under the alert days is deleted, with how far back its high-quality
-    /// alert footage still reaches: the age of the newest such segment that goes. Ordered by camera id.
-    /// </summary>
-    private static List<RetentionAlert> MinimumAlerts(SpaceInput input, List<(int Index, DeletionReason Reason)> taken, HashSet<int> underMinimum)
-    {
-        var alerts = new List<RetentionAlert>();
-        if (underMinimum.Count == 0)
-        {
-            return alerts;
-        }
-
-        var reach = new SortedDictionary<string, long>(StringComparer.Ordinal);
-        foreach ((int index, _) in taken)
-        {
-            if (underMinimum.Contains(index))
-            {
-                string camera = input.CameraIds[input.Sorted[index].Meta >> CameraShift];
-                long age = input.Now - AddCapped(input.Sorted[index].Start, input.Segments[input.Sorted[index].Input].Duration.Ticks);
-                reach[camera] = reach.TryGetValue(camera, out long before) ? Math.Min(before, age) : age;
-            }
-        }
-
-        foreach ((string camera, long age) in reach)
-        {
-            alerts.Add(new RetentionAlert(RetentionAlertKind.AlertMinimumNotMet, "retention.alert_hq_days")
-            {
-                CameraId = camera,
-                MinimumDays = SettingsOf(input.Policy, camera).AlertHqDays,
-                EventReachDays = Math.Max(0, (double)age / TimeSpan.TicksPerDay),
-            });
-        }
-
-        return alerts;
+        // Protected event footage that went: what is still marked after the caps turned the rest into regular footage.
+        IEnumerable<int> protectedTaken = taken.Select(item => item.Index).Where(index => (input.Sorted[index].Meta & EventBit) != 0);
+        return new SpaceOutcome(taken, streams, TargetAlerts(input.Segments, input.Sorted, input.CameraIds, input.Policy, input.Now, protectedTaken));
     }
 
     private static CameraRetention SettingsOf(RetentionPolicy policy, string camera) =>
@@ -253,10 +215,10 @@ public static partial class RetentionPlanner
     }
 
     /// <summary>
-    /// For every stream with rows in the snapshot, the order its footage may go in. Applies the event cap, which turns the
-    /// oldest event footage beyond half the budget into ordinary footage, and leaves out what may not go.
+    /// For every stream with rows in the snapshot, the order its footage may go in. Applies the share caps, which turn the oldest
+    /// protected event footage beyond a stream's cap into regular footage, and leaves out what may not go.
     /// </summary>
-    private static Victims?[] Candidates(SpaceInput input, SpaceBudgetResult budgets, List<StreamFigure> figures, HashSet<int> underMinimum)
+    private static Victims?[] Candidates(SpaceInput input, SpaceBudgetResult budgets, List<StreamFigure> figures)
     {
         Segment[] sorted = input.Sorted;
         var victims = new Victims?[input.CameraIds.Length * 2];
@@ -279,7 +241,7 @@ public static partial class RetentionPlanner
             var role = (StreamRole)(key % 2);
             if (budgets.Find(camera, role) is { } budget && byStream.TryGetValue((camera, role), out StreamFigure? figure))
             {
-                victims[key] = StreamVictims(input, key, camera, role, from, to, budget, figure, underMinimum);
+                victims[key] = StreamVictims(input, key, camera, role, from, to, budget, figure, budgets);
             }
 
             from = to;
@@ -297,7 +259,7 @@ public static partial class RetentionPlanner
         int to,
         StreamBudget budget,
         StreamFigure figure,
-        HashSet<int> underMinimum)
+        SpaceBudgetResult budgets)
     {
         Segment[] sorted = input.Sorted;
         IReadOnlyList<RecordedSegment> segments = input.Segments;
@@ -334,76 +296,50 @@ public static partial class RetentionPlanner
         }
 
         CameraRetention settings = SettingsOf(input.Policy, camera);
-        // No minimum, or a sub stream: nothing is young, not even footage stamped after now by a clock that runs ahead.
-        // A removed camera has no settings left, so none of its alerts are kept longer: its footage goes first for space.
+
+        // A removed camera has no settings left, so none of its event footage is protected: its footage goes first for space. In share
+        // mode the protected event footage holds at most the stream's cap; the oldest beyond it ages out like the rest.
         bool removed = input.Policy.ConfiguredCameras is { } configured && !configured.Contains(camera);
-        long minimum = role == StreamRole.Main && settings.AlertHqDays > 0 && input.Alert is not null && !removed
-            ? (long)Math.Round(settings.AlertHqDays * TimeSpan.TicksPerDay)
-            : 0;
-        if (minimum > 0)
-        {
-            foreach (int index in events)
-            {
-                if (IsYoungAlert(index))
-                {
-                    underMinimum.Add(index);
-                }
-            }
-        }
-
-        // Event footage older than event_days counts as regular footage; nothing expires by it here.
-        Int128 held = figure.EventBytes is { } measured ? Math.Max(measured, (long)eventBytes) : eventBytes;
         int demoted = 0;
-        if (settings.EventDays is { } eventDays)
+        if (removed)
         {
-            long eventTicks = (long)Math.Round(eventDays * TimeSpan.TicksPerDay);
-            while (demoted < events.Count && input.Now - End(events[demoted]) >= eventTicks)
-            {
-                held -= Demote(events[demoted++]);
-            }
+            demoted = events.Count;
         }
-
-        // Event footage holds at most the event share of the budget; the oldest beyond that ages out like the rest.
-        long cap = (long)((Int128)budget.BudgetBytes * settings.EventShare / 100);
-        while (held > cap && demoted < events.Count)
+        else if (settings.EventMode == EventFootageMode.Share)
         {
-            held -= Demote(events[demoted++]);
+            (long mainCap, long subCap) = EventFootageRules.ShareCaps(
+                settings,
+                budgets.Find(camera, StreamRole.Main)?.BudgetBytes ?? 0,
+                budgets.Find(camera, StreamRole.Sub)?.BudgetBytes ?? 0);
+            long cap = role == StreamRole.Main ? mainCap : subCap;
+            Int128 held = figure.EventBytes is { } measured ? Math.Max(measured, (long)eventBytes) : eventBytes;
+            while (held > cap && demoted < events.Count)
+            {
+                held -= segments[sorted[events[demoted++]].Input].SizeBytes;
+            }
         }
 
         if (demoted > 0)
         {
+            foreach (int index in events.GetRange(0, demoted))
+            {
+                sorted[index].Meta &= ~EventBit;
+            }
+
             regular.AddRange(events.GetRange(0, demoted));
             regular.Sort();
             events.RemoveRange(0, demoted);
         }
 
-        // The alert footage left that is younger than the minimum goes last of the stream, after all its other footage.
-        var young = new List<int>();
-        if (minimum > 0)
-        {
-            young.AddRange(events.Where(IsYoungAlert));
-            events.RemoveAll(IsYoungAlert);
-        }
-
-        return new Victims(key, camera, role, [.. regular], [.. events], [.. young], segments, sorted, input.Now)
+        return new Victims(key, camera, role, [.. regular], [.. events], segments, sorted)
         {
             Remaining = Math.Max(0, budget.UsedBytes - budget.BudgetBytes),
         };
-
-        long End(int index) => AddCapped(sorted[index].Start, segments[sorted[index].Input].Duration.Ticks);
-
-        bool IsYoungAlert(int index) => input.Alert![index] && input.Now - End(index) < minimum;
-
-        long Demote(int index)
-        {
-            sorted[index].Meta &= ~EventBit;
-            return segments[sorted[index].Input].SizeBytes;
-        }
     }
 
     /// <summary>
-    /// The footage of one stream that may go, in the order it goes: oldest first, event footage deferred, and a main stream's young
-    /// alert footage (<paramref name="young"/>) last, once the stream has nothing else to give.
+    /// The footage of one stream that may go, in the order it goes: its regular footage oldest first, then its protected event footage
+    /// (<paramref name="events"/>) oldest first, once the stream has nothing else to give.
     /// </summary>
     private sealed class Victims(
         int key,
@@ -411,14 +347,11 @@ public static partial class RetentionPlanner
         StreamRole stream,
         int[] regular,
         int[] events,
-        int[] young,
         IReadOnlyList<RecordedSegment> segments,
-        Segment[] sorted,
-        long now)
+        Segment[] sorted)
     {
         private int _regular;
         private int _events;
-        private int _young;
 
         public int Key { get; } = key;
 
@@ -460,25 +393,21 @@ public static partial class RetentionPlanner
                 return false;
             }
 
-            bool hasRegular = _regular < regular.Length;
-            bool hasEvents = _events < events.Length;
-            if (!hasRegular && !hasEvents)
+            if (_regular < regular.Length)
             {
-                // Young alert footage, last, once the stream has nothing else to give.
-                if (_young < young.Length)
-                {
-                    index = young[_young];
-                    end = End(index);
-                    return true;
-                }
-
+                index = regular[_regular];
+            }
+            else if (_events < events.Length)
+            {
+                // Protected event footage, last, once the stream has nothing else to give.
+                index = events[_events];
+            }
+            else
+            {
                 return false;
             }
 
-            // The oldest event segment goes first only when it is more than twice as old as the oldest other segment.
-            bool eventFirst = hasEvents && (!hasRegular || now - End(events[_events]) > 2 * (now - End(regular[_regular])));
-            index = eventFirst ? events[_events] : regular[_regular];
-            end = End(index);
+            end = AddCapped(sorted[index].Start, segments[sorted[index].Input].Duration.Ticks);
             return true;
         }
 
@@ -489,17 +418,13 @@ public static partial class RetentionPlanner
                 throw new InvalidOperationException("The stream has nothing more to give.");
             }
 
-            if (_events < events.Length && events[_events] == index)
-            {
-                _events++;
-            }
-            else if (_regular < regular.Length && regular[_regular] == index)
+            if (_regular < regular.Length)
             {
                 _regular++;
             }
             else
             {
-                _young++;
+                _events++;
             }
 
             if (Remaining != long.MaxValue)
@@ -509,7 +434,5 @@ public static partial class RetentionPlanner
 
             return index;
         }
-
-        private long End(int index) => AddCapped(sorted[index].Start, segments[sorted[index].Input].Duration.Ticks);
     }
 }

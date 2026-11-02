@@ -13,7 +13,7 @@ namespace Bullseye.Control.Domain.Settings;
 /// <para>
 /// A layer is a flat object: <c>{ "retention.total_days": 14, "storage.space_limit_bytes": null }</c>.
 /// A setting the layer leaves out is inherited. A setting with a value is written as that value.
-/// Three settings can also have no value at all (<c>retention.event_days</c>,
+/// Some settings can also have no value at all (<c>retention.max_days</c>,
 /// <c>storage.space_limit_bytes</c>, <c>storage.write_queue_budget_bytes</c>); a layer that says so
 /// writes <c>null</c>, which is different from leaving the key out: "unset here" is a statement that
 /// returns a camera to "no value" when the global layer gives a number.
@@ -54,7 +54,6 @@ public static class SettingsCodec
         new Plain<int>(SettingPaths.RetentionTotalDays, layer => layer.RetentionTotalDays, (layer, value) => layer with { RetentionTotalDays = value }, Kinds.Int, settings => settings.RetentionTotalDays),
         new Plain<bool>(SettingPaths.RetentionTiered, layer => layer.RetentionTiered, (layer, value) => layer with { RetentionTiered = value }, Kinds.Boolean, settings => settings.RetentionTiered),
         new Plain<int>(SettingPaths.RetentionHighQualityDays, layer => layer.RetentionHighQualityDays, (layer, value) => layer with { RetentionHighQualityDays = value }, Kinds.Int, settings => settings.RetentionHighQualityDays),
-        new Optional<int>(SettingPaths.RetentionEventDays, layer => layer.RetentionEventDays, (layer, value) => layer with { RetentionEventDays = value }, Kinds.Int, settings => settings.RetentionEventDays),
         new Plain<double>(SettingPaths.SpaceLimitPercent, layer => layer.SpaceLimitPercent, (layer, value) => layer with { SpaceLimitPercent = value }, Kinds.Number, settings => settings.SpaceLimitPercent),
         new Optional<long>(SettingPaths.SpaceLimitBytes, layer => layer.SpaceLimitBytes, (layer, value) => layer with { SpaceLimitBytes = value }, Kinds.Long, settings => settings.SpaceLimitBytes),
         new Optional<long>(SettingPaths.WriteQueueBudgetBytes, layer => layer.WriteQueueBudgetBytes, (layer, value) => layer with { WriteQueueBudgetBytes = value }, Kinds.Long, settings => settings.WriteQueueBudgetBytes),
@@ -74,8 +73,13 @@ public static class SettingsCodec
         new Plain<RetentionStrategy>(SettingPaths.RetentionStrategy, layer => layer.RetentionStrategy, (layer, value) => layer with { RetentionStrategy = value }, Kinds.Strategy, settings => settings.RetentionStrategy),
         new Plain<int>(SettingPaths.RetentionHighQualityShare, layer => layer.RetentionHighQualityShare, (layer, value) => layer with { RetentionHighQualityShare = value }, Kinds.Int, settings => settings.RetentionHighQualityShare),
         new Optional<int>(SettingPaths.RetentionMaxDays, layer => layer.RetentionMaxDays, (layer, value) => layer with { RetentionMaxDays = value }, Kinds.Int, settings => settings.RetentionMaxDays),
-        new Plain<int>(SettingPaths.RetentionAlertHqDays, layer => layer.RetentionAlertHqDays, (layer, value) => layer with { RetentionAlertHqDays = value }, Kinds.Int, settings => settings.RetentionAlertHqDays),
-        new Plain<int>(SettingPaths.RetentionEventShare, layer => layer.RetentionEventShare, (layer, value) => layer with { RetentionEventShare = value }, Kinds.Int, settings => settings.RetentionEventShare),
+        new Plain<RetentionEventMode>(SettingPaths.RetentionEventMode, layer => layer.RetentionEventMode, (layer, value) => layer with { RetentionEventMode = value }, Kinds.EventMode, settings => settings.RetentionEventMode),
+        new Plain<int>(SettingPaths.RetentionEventHqDays, layer => layer.RetentionEventHqDays, (layer, value) => layer with { RetentionEventHqDays = value }, Kinds.Int, settings => settings.RetentionEventHqDays),
+        new Plain<int>(SettingPaths.RetentionEventLqDays, layer => layer.RetentionEventLqDays, (layer, value) => layer with { RetentionEventLqDays = value }, Kinds.Int, settings => settings.RetentionEventLqDays),
+        new Plain<int>(SettingPaths.RetentionEventSpacePercent, layer => layer.RetentionEventSpacePercent, (layer, value) => layer with { RetentionEventSpacePercent = value }, Kinds.Int, settings => settings.RetentionEventSpacePercent),
+        new Plain<RetentionEventQuality>(SettingPaths.RetentionEventQuality, layer => layer.RetentionEventQuality, (layer, value) => layer with { RetentionEventQuality = value }, Kinds.EventQuality, settings => settings.RetentionEventQuality),
+        new Plain<bool>(SettingPaths.RetentionEventQualityOwn, layer => layer.RetentionEventQualityOwn, (layer, value) => layer with { RetentionEventQualityOwn = value }, Kinds.Boolean, settings => settings.RetentionEventQualityOwn),
+        new Plain<int>(SettingPaths.RetentionEventHqShare, layer => layer.RetentionEventHqShare, (layer, value) => layer with { RetentionEventHqShare = value }, Kinds.Int, settings => settings.RetentionEventHqShare),
         new Plain<RetentionCameraSharing>(SettingPaths.RetentionCameraSharing, layer => layer.RetentionCameraSharing, (layer, value) => layer with { RetentionCameraSharing = value }, Kinds.CameraSharing, settings => settings.RetentionCameraSharing),
         new Plain<RetentionQualitySplit>(SettingPaths.RetentionQualitySplit, layer => layer.RetentionQualitySplit, (layer, value) => layer with { RetentionQualitySplit = value }, Kinds.QualitySplit, settings => settings.RetentionQualitySplit),
         new Plain<bool>(SettingPaths.SeamlessTiles, layer => layer.SeamlessTiles, (layer, value) => layer with { SeamlessTiles = value }, Kinds.Boolean, settings => settings.SeamlessTiles),
@@ -157,7 +161,7 @@ public static class SettingsCodec
     }
 
     /// <summary>
-    /// True for the settings that can have no value at all (<c>retention.event_days</c>, <c>retention.max_days</c>,
+    /// True for the settings that can have no value at all (<c>retention.max_days</c>,
     /// <c>recording.audio_retention_days</c>,
     /// <c>storage.space_limit_bytes</c>, <c>storage.write_queue_budget_bytes</c>), so that a layer can
     /// say "unset here" with a JSON <c>null</c>. False for every other path, a path that is not a setting included.
@@ -414,6 +418,16 @@ public static class SettingsCodec
         public static readonly Codec<RetentionCameraSharing> CameraSharing = Names(
             ("equal_time", RetentionCameraSharing.EqualTime),
             ("equal_space", RetentionCameraSharing.EqualSpace));
+
+        public static readonly Codec<RetentionEventMode> EventMode = Names(
+            ("off", RetentionEventMode.Off),
+            ("days", RetentionEventMode.Days),
+            ("share", RetentionEventMode.Share));
+
+        public static readonly Codec<RetentionEventQuality> EventQuality = Names(
+            ("split", RetentionEventQuality.Split),
+            ("hq", RetentionEventQuality.High),
+            ("lq", RetentionEventQuality.Low));
 
         public static readonly Codec<RetentionQualitySplit> QualitySplit = Names(
             ("time", RetentionQualitySplit.Time),

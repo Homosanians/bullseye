@@ -178,13 +178,38 @@ public enum RetentionStrategy
 {
     /// <summary>
     /// The box shares the space limit between the cameras by their measured bitrate, and within a camera by
-    /// <c>retention.high_quality_share</c>. The days settings are kept and not applied, but for <c>retention.event_days</c>: event
-    /// footage older than it counts as regular footage.
+    /// <c>retention.high_quality_share</c>. The days settings are kept and not applied.
     /// </summary>
     Space,
 
-    /// <summary>Footage is kept for <c>retention.total_days</c>, with the high/low quality feature and the event days.</summary>
+    /// <summary>Footage is kept for <c>retention.total_days</c>, with the high/low quality feature.</summary>
     Days,
+}
+
+/// <summary>How event footage is kept (<c>retention.event_mode</c>), under either strategy.</summary>
+public enum RetentionEventMode
+{
+    /// <summary>Event footage ages like any other footage. The starting value.</summary>
+    Off,
+
+    /// <summary>Each stream's event footage is kept for its own days, and within them goes for space after the regular footage.</summary>
+    Days,
+
+    /// <summary>Event footage may take at most a share of the space for recordings; within it, it goes for space after regular footage.</summary>
+    Share,
+}
+
+/// <summary>Which streams' event footage the mode keeps (<c>retention.event_quality</c>).</summary>
+public enum RetentionEventQuality
+{
+    /// <summary>Both streams, split as the camera's footage is, or by <c>retention.event_hq_share</c>. The starting value.</summary>
+    Split,
+
+    /// <summary>The main stream's only.</summary>
+    High,
+
+    /// <summary>The sub stream's only.</summary>
+    Low,
 }
 
 /// <summary>Which stream of a camera the live view plays (Task 52). It never changes what is recorded.</summary>

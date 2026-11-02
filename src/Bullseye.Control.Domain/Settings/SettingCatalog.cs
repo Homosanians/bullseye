@@ -32,7 +32,6 @@ public static class SettingPaths
     public const string RetentionTotalDays = "retention.total_days";
     public const string RetentionTiered = "retention.tiered";
     public const string RetentionHighQualityDays = "retention.high_quality_days";
-    public const string RetentionEventDays = "retention.event_days";
     public const string SpaceLimitPercent = "storage.space_limit_percent";
     public const string SpaceLimitBytes = "storage.space_limit_bytes";
     public const string WriteQueueBudgetBytes = "storage.write_queue_budget_bytes";
@@ -52,8 +51,13 @@ public static class SettingPaths
     public const string RetentionStrategy = "retention.strategy";
     public const string RetentionHighQualityShare = "retention.high_quality_share";
     public const string RetentionMaxDays = "retention.max_days";
-    public const string RetentionAlertHqDays = "retention.alert_hq_days";
-    public const string RetentionEventShare = "retention.event_share";
+    public const string RetentionEventMode = "retention.event_mode";
+    public const string RetentionEventHqDays = "retention.event_hq_days";
+    public const string RetentionEventLqDays = "retention.event_lq_days";
+    public const string RetentionEventSpacePercent = "retention.event_space_percent";
+    public const string RetentionEventQuality = "retention.event_quality";
+    public const string RetentionEventQualityOwn = "retention.event_quality_own";
+    public const string RetentionEventHqShare = "retention.event_hq_share";
     public const string RetentionCameraSharing = "retention.camera_sharing";
     public const string RetentionQualitySplit = "retention.quality_split";
     public const string SeamlessTiles = "liveview.seamless_tiles";
@@ -174,9 +178,6 @@ public static class SettingCatalog
     public static SettingInfo RetentionHighQualityDays { get; } = new(
         SettingPaths.RetentionHighQualityDays, GlobalAndCamera, "days", "How long the main stream is kept when tiered; at most the total days.");
 
-    public static SettingInfo RetentionEventDays { get; } = new(
-        SettingPaths.RetentionEventDays, GlobalAndCamera, "days", "How long event footage is kept; unset means the total days. Under automatic retention, event footage older than this counts as regular footage.");
-
     public static SettingInfo SpaceLimitPercent { get; } = new(
         SettingPaths.SpaceLimitPercent, GlobalOnly, "percent", "Space limit as a share of the recordings volume; 1 to 100.");
 
@@ -278,11 +279,26 @@ public static class SettingCatalog
     public static SettingInfo RetentionMaxDays { get; } = new(
         SettingPaths.RetentionMaxDays, GlobalAndCamera, "days", "Automatic retention: never keep footage longer than this, whatever the space; 1 to 3650, unset means no cap.");
 
-    public static SettingInfo RetentionAlertHqDays { get; } = new(
-        SettingPaths.RetentionAlertHqDays, GlobalAndCamera, "days", "Keeps alert footage in high quality for this many days, paid for from the camera's high-quality space: under fixed days it outlasts the high-quality days, under automatic retention it goes for space after the camera's other high-quality footage; 0 to 3650, 0 is off.");
+    public static SettingInfo RetentionEventMode { get; } = new(
+        SettingPaths.RetentionEventMode, GlobalAndCamera, "mode", "How event footage is kept, under either strategy: off (it ages like any other footage), days (each stream's event footage is kept for its own number of days, and goes for space after the regular footage) or share (event footage may take at most a share of the space for recordings, and within it goes for space after the regular footage).");
 
-    public static SettingInfo RetentionEventShare { get; } = new(
-        SettingPaths.RetentionEventShare, GlobalAndCamera, "percent", "Automatic retention: the most of a stream's space event footage may hold, 10 to 90; the oldest event footage beyond it goes like regular footage.");
+    public static SettingInfo RetentionEventHqDays { get; } = new(
+        SettingPaths.RetentionEventHqDays, GlobalAndCamera, "days", "Event footage in days mode: how long the main stream's event footage is kept, 1 to 3650; never less than the main stream's own days.");
+
+    public static SettingInfo RetentionEventLqDays { get; } = new(
+        SettingPaths.RetentionEventLqDays, GlobalAndCamera, "days", "Event footage in days mode: how long the sub stream's event footage is kept, 1 to 3650; never less than the sub stream's own days.");
+
+    public static SettingInfo RetentionEventSpacePercent { get; } = new(
+        SettingPaths.RetentionEventSpacePercent, GlobalAndCamera, "percent", "Event footage in share mode: the most of the space for recordings event footage may take, 1 to 90; the oldest beyond it goes like regular footage.");
+
+    public static SettingInfo RetentionEventQuality { get; } = new(
+        SettingPaths.RetentionEventQuality, GlobalAndCamera, "quality", "Which event footage the mode keeps: split (both streams), hq (the main stream only) or lq (the sub stream only); the other stream's event footage ages like regular footage.");
+
+    public static SettingInfo RetentionEventQualityOwn { get; } = new(
+        SettingPaths.RetentionEventQualityOwn, GlobalAndCamera, "on/off", "Event footage in share mode, both streams: off splits the share as the camera's own footage is split; on splits it by the event high quality share.");
+
+    public static SettingInfo RetentionEventHqShare { get; } = new(
+        SettingPaths.RetentionEventHqShare, GlobalAndCamera, "percent", "Event footage in share mode with its own split: the part of the share, 10 to 90 percent, for the main stream.");
 
     public static SettingInfo Timestamps { get; } = new(
         SettingPaths.Timestamps, GlobalAndCamera, "clock", "Which clock a camera's footage follows: auto (the camera's own, corrected when it is found to run at the wrong rate), camera (always the camera's) or arrival (when the frames arrive).");
@@ -381,7 +397,6 @@ public static class SettingCatalog
         RetentionTotalDays,
         RetentionTiered,
         RetentionHighQualityDays,
-        RetentionEventDays,
         SpaceLimitPercent,
         SpaceLimitBytes,
         WriteQueueBudgetBytes,
@@ -401,8 +416,13 @@ public static class SettingCatalog
         RetentionStrategy,
         RetentionHighQualityShare,
         RetentionMaxDays,
-        RetentionAlertHqDays,
-        RetentionEventShare,
+        RetentionEventMode,
+        RetentionEventHqDays,
+        RetentionEventLqDays,
+        RetentionEventSpacePercent,
+        RetentionEventQuality,
+        RetentionEventQualityOwn,
+        RetentionEventHqShare,
         RetentionCameraSharing,
         RetentionQualitySplit,
         SeamlessTiles,

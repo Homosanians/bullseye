@@ -5,7 +5,7 @@ namespace Bullseye.Media.Retention;
 /// <summary>
 /// The retention settings of one camera, already resolved from the setting layers. The names are those of
 /// the settings catalog (<c>retention.total_days</c>, <c>retention.tiered</c>, <c>retention.high_quality_days</c>,
-/// <c>retention.event_days</c>). Every member is required, so a forgotten one cannot become zero unnoticed.
+/// <c>retention.event_mode</c> and the rest). The first three are required, so a forgotten one cannot become zero unnoticed.
 /// <para>
 /// Days are numbers here, not integers, so that a broken value (NaN, infinity) can be told from a good one;
 /// a valid value is from 1 to <see cref="RetentionPlanner.MaxDays"/>.
@@ -26,13 +26,42 @@ public sealed record CameraRetention
     public required double? HighQualityDays { get; init; }
 
     /// <summary>
-    /// How long event footage is kept, in both streams. Null means <see cref="TotalDays"/>. Under
-    /// <see cref="RetentionStrategy.Space"/> nothing expires by it: event footage older than this counts as regular footage.
-    /// The event target is the larger of this and the target the segment has as regular footage
-    /// (<see cref="TotalDays"/> for sub, <see cref="HighQualityDays"/> for main when <see cref="Tiered"/>),
-    /// so a value below those changes nothing: an event never shortens a segment's life.
+    /// <c>retention.event_mode</c>: how event footage is kept, under both strategies. Not required: a sender that
+    /// predates the setting is read as off, and the media core's own stored configuration maps its old event days on load.
     /// </summary>
-    public required double? EventDays { get; init; }
+    public EventFootageMode EventMode { get; init; } = EventFootageMode.Off;
+
+    /// <summary>
+    /// <c>retention.event_hq_days</c>, read in <see cref="EventFootageMode.Days"/> only: how long main-stream event footage is kept, 1 to
+    /// 3650. Under the days strategy its target is the larger of this and the segment's regular target (an event never shortens a
+    /// segment's life); under the space strategy nothing expires by it, and younger event footage goes for space last of its stream.
+    /// </summary>
+    public double EventHighQualityDays { get; init; } = RetentionLimits.DefaultEventDays;
+
+    /// <summary><c>retention.event_lq_days</c>: as <see cref="EventHighQualityDays"/>, for the sub stream.</summary>
+    public double EventLowQualityDays { get; init; } = RetentionLimits.DefaultEventDays;
+
+    /// <summary>
+    /// <c>retention.event_space_percent</c>, read in <see cref="EventFootageMode.Share"/> only: the most of the space allocated to
+    /// recordings, in percent, that the camera's event footage may hold, 1 to 90 (see <see cref="EventFootageRules"/> for how it is
+    /// divided between the streams).
+    /// </summary>
+    public int EventSpacePercent { get; init; } = RetentionLimits.DefaultEventSpacePercent;
+
+    /// <summary><c>retention.event_quality</c>: which streams' event footage the mode keeps. Read unless the mode is off.</summary>
+    public EventFootageQuality EventQuality { get; init; } = EventFootageQuality.Split;
+
+    /// <summary>
+    /// <c>retention.event_quality_own</c>, read in <see cref="EventFootageMode.Share"/> with <see cref="EventFootageQuality.Split"/> only:
+    /// false follows the camera's own split; true splits the share by <see cref="EventHighQualityShare"/>.
+    /// </summary>
+    public bool EventQualityOwn { get; init; }
+
+    /// <summary>
+    /// <c>retention.event_hq_share</c>, read with <see cref="EventQualityOwn"/> only: the part of the event share, in percent, that is the
+    /// main stream's, 10 to 90.
+    /// </summary>
+    public int EventHighQualityShare { get; init; } = RetentionLimits.DefaultHighQualityShare;
 
     /// <summary>
     /// <c>retention.high_quality_share</c>, used under <see cref="RetentionStrategy.Space"/> only: the percent of the
@@ -49,21 +78,6 @@ public sealed record CameraRetention
     /// whatever the space; from 1 to 3650. Null is no cap.
     /// </summary>
     public double? MaxDays { get; init; }
-
-    /// <summary>
-    /// <c>retention.alert_hq_days</c>, under both strategies: how long the main-stream copy of alert footage (counted events that
-    /// are alerts, <see cref="RecordedEvent.Alert"/>) is kept. Under the days strategy it outlasts <see cref="HighQualityDays"/> up to
-    /// this; under the space strategy, younger alert footage goes for space last of its main stream, never at the sub stream's
-    /// cost. From 0 to 3650; zero is off. Not required: a sender that predates the setting meant off, so off it is.
-    /// </summary>
-    public double AlertHqDays { get; init; }
-
-    /// <summary>
-    /// <c>retention.event_share</c>, used under <see cref="RetentionStrategy.Space"/> only: the most of a stream's budget, in percent,
-    /// that event footage holds; the oldest beyond it counts as regular footage. From 10 to 90. Not required: a sender that predates
-    /// the setting meant half, so half it is.
-    /// </summary>
-    public int EventShare { get; init; } = RetentionLimits.DefaultEventShare;
 
     /// <summary>
     /// <c>recording.audio_retention_days</c> (D18): past this many days a segment's audio is overwritten in place and its

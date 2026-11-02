@@ -83,9 +83,9 @@ public class InvalidPolicyTests
     [MemberData(nameof(BadDays))]
     public void A_bad_event_age_deletes_nothing(double days)
     {
-        RetentionPolicy policy = Footage.Policy(Footage.Camera with { EventDays = days }, TightLimit);
+        RetentionPolicy policy = Footage.Policy(Footage.Camera with { EventMode = EventFootageMode.Days, EventHighQualityDays = days }, TightLimit);
 
-        AssertFailsClosed(Footage.Plan(Footage.Snapshot(Doomed), policy), "retention.event_days");
+        AssertFailsClosed(Footage.Plan(Footage.Snapshot(Doomed), policy), "retention.event_hq_days");
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public class InvalidPolicyTests
             new("gate", DateTimeOffset.MaxValue, null, true, TimeSpan.MaxValue, TimeSpan.MaxValue),
         ];
         LockedRange[] locked = [new("yard", DateTimeOffset.MinValue, DateTimeOffset.MaxValue)];
-        CameraRetention widest = Footage.TieredCamera with { TotalDays = RetentionPlanner.MaxDays, HighQualityDays = 1, EventDays = RetentionPlanner.MaxDays };
+        CameraRetention widest = Footage.TieredCamera with { TotalDays = RetentionPlanner.MaxDays, HighQualityDays = 1, EventMode = EventFootageMode.Days, EventHighQualityDays = 3650, EventLowQualityDays = 3650 };
 
         foreach (DateTimeOffset now in new[] { DateTimeOffset.MinValue, Footage.Now, DateTimeOffset.MaxValue })
         {
