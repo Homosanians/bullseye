@@ -56,8 +56,9 @@ const pending = () => new Promise<ArrayBuffer>(() => undefined);
 /** A box whose keyframes are every 2 s: each still is of the keyframe at or before its moment. */
 function fakeStills() {
   const asked: { at: number; stream: string }[] = [];
+  // Only `loadOwn`: the walk's pictures never go among those the app keeps for the strip and Search.
   const loader = {
-    load: (url: string): Promise<StillResult> => {
+    loadOwn: (url: string): Promise<StillResult> => {
       const query = new URLSearchParams(url.split('?')[1]);
       const at = Number(query.get('at'));
       asked.push({ at, stream: query.get('stream') ?? '' });

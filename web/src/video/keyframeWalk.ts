@@ -20,6 +20,51 @@ export const WALK_PICTURE_MS = 125;
 /** The steps after the one due that are asked for ahead. */
 export const WALK_AHEAD = 2;
 
+/**
+ * The most pictures the walk holds at once: the one shown, the steps asked ahead and those still
+ * on their way. Its pictures are its own (`StillLoader.loadOwn`), never among the 200 the app
+ * keeps for the strip and Search, which a walk of eight a second would push out in 25 s.
+ */
+export const WALK_PICTURES_KEPT = 8;
+
+/** The walk's own pictures (object addresses): the oldest go past WALK_PICTURES_KEPT, never the one shown. */
+export class WalkPictures {
+  private readonly held: string[] = [];
+  private shown: string | null = null;
+
+  constructor(
+    private readonly revoke: (url: string) => void = (url) => {
+      // A test's page may have no object addresses.
+      if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+    },
+  ) {}
+
+  get size(): number {
+    return this.held.length;
+  }
+
+  add(url: string): void {
+    this.held.push(url);
+    while (this.held.length > WALK_PICTURES_KEPT) {
+      const at = this.held.findIndex((each) => each !== this.shown);
+      if (at < 0) return;
+      const [gone] = this.held.splice(at, 1);
+      if (gone !== undefined) this.revoke(gone);
+    }
+  }
+
+  /** The picture on screen now: kept until another is shown. */
+  show(url: string): void {
+    this.shown = url;
+  }
+
+  /** The walk is over: every picture goes. */
+  clear(): void {
+    for (const url of this.held.splice(0)) this.revoke(url);
+    this.shown = null;
+  }
+}
+
 /** The footage the walk goes over, and the range it is known for (beyond it nothing is known). */
 export interface WalkFootage {
   spans: readonly Span[];

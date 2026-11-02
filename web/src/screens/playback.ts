@@ -33,7 +33,7 @@ import {
   type PlaybackSpeed,
 } from './stepping';
 import { useStillLoader } from '../search/stills';
-import { KeyframeWalk, type WalkFootage } from '../video/keyframeWalk';
+import { KeyframeWalk, WalkPictures, type WalkFootage } from '../video/keyframeWalk';
 import { causesIn, QUALITY_WORDS } from './timelineWords';
 import type { ZoneClock } from './zoneClock';
 
@@ -399,9 +399,13 @@ export function usePlayback({
   const walkOnWhenShown = useRef(false);
   /** The next player is made over a held picture (the walk's last keyframe): it lets it go. */
   const holdForNext = useRef(false);
+  /** The walk's own pictures: a few, never among those the app keeps for the strip and Search. */
+  const walkPictures = useRef<WalkPictures | null>(null);
   const stopWalk = useCallback(() => {
     walk.current?.stop();
     walk.current = null;
+    walkPictures.current?.clear();
+    walkPictures.current = null;
     walkOnAfterPreview.current = false;
     walkOnWhenShown.current = false;
     keyframeImage.current = null;
@@ -457,6 +461,9 @@ export function usePlayback({
       if (player.current !== null) pictureHold.set(true);
       stopPlayer();
       walk.current?.stop();
+      walkPictures.current?.clear();
+      const pictures = new WalkPictures();
+      walkPictures.current = pictures;
       walkOnAfterPreview.current = false;
       time.set(fromMs);
       let first = true;
@@ -476,13 +483,25 @@ export function usePlayback({
               loaded: { fromMs: known.loaded.fromMs, toMs: known.loaded.toMs },
             };
           },
-          load: (atMs, signal) =>
-            stills.load(api.footageStillUrl(deviceId, atMs, roleAt(atMs)), signal),
+          // Through the app's one loader (within the stills a session may have in the making), but
+          // kept by the walk alone: the strip's and Search's pictures stay cached.
+          load: async (atMs, signal) => {
+            const result = await stills.loadOwn(
+              api.footageStillUrl(deviceId, atMs, roleAt(atMs)),
+              signal,
+            );
+            if (result.kind !== 'picture') return result;
+            // The walk is over: its pictures went with it, and so does this one.
+            pictures.add(result.url);
+            if (walkPictures.current !== pictures) pictures.clear();
+            return result;
+          },
           onTime: (timeMs) => {
             if (walk.current === made) time.set(timeMs);
           },
           onPicture: (url) => {
             if (walk.current !== made) return;
+            pictures.show(url);
             const image = new Image();
             image.src = url;
             const order = (asked += 1);
@@ -791,6 +810,9 @@ export function usePlayback({
       const shownPicture = keyframeImage.current;
       keyframeImage.current = null;
       if (shownPicture) pictureHold.set(true, false, shownPicture);
+      // Copied: the walk's pictures can go.
+      walkPictures.current?.clear();
+      walkPictures.current = null;
       holdForNext.current = true;
       setKeyframe(null);
       carryPause.current = paused;

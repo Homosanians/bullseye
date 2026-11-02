@@ -1,10 +1,18 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import type { StillResult } from '../search/stills';
+import {
+  STILL_AT_HEADER,
+  STILL_URLS_KEPT,
+  StillLoader,
+  type StillFetch,
+  type StillResult,
+} from '../search/stills';
 import {
   KeyframeWalk,
   walkThrough,
   WALK_AHEAD,
   WALK_PICTURE_MS,
+  WALK_PICTURES_KEPT,
+  WalkPictures,
   type KeyframeWalkOptions,
 } from './keyframeWalk';
 import type { Span } from './playbackSchedule';
@@ -229,4 +237,72 @@ test('stopped, nothing more is asked or shown', async () => {
   await vi.advanceTimersByTimeAsync(2000);
   expect(stills.asked.length).toBe(asked);
   expect(shown.length).toBe(count);
+});
+
+test('a 64× walk of a minute keeps its pictures to itself: a strip picture cached before is still cached, and the walk never holds more than its bound', async () => {
+  let made = 0;
+  const live = new Set<string>();
+  vi.stubGlobal(
+    'URL',
+    Object.assign(URL, {
+      createObjectURL: () => {
+        made += 1;
+        const url = `blob:still-${String(made)}`;
+        live.add(url);
+        return url;
+      },
+      revokeObjectURL: (url: string) => {
+        live.delete(url);
+      },
+    }),
+  );
+  const fetchStill: StillFetch = (url) => {
+    const at = Number(new URL(url, 'http://box.invalid/').searchParams.get('at'));
+    return Promise.resolve({
+      status: 200,
+      headers: { get: (name) => (name === STILL_AT_HEADER ? String(at - (at % 2000)) : null) },
+      blob: () => Promise.resolve(new Blob(['jpeg'])),
+    });
+  };
+  const loader = new StillLoader({ fetch: fetchStill });
+  const strip = '/api/devices/gate/footage/still?at=1&stream=sub';
+  const asking = loader.load(strip, new AbortController().signal);
+  await vi.advanceTimersByTimeAsync(10);
+  const before = await asking;
+  if (before.kind !== 'picture') throw new Error('The strip picture was not made.');
+
+  const pictures = new WalkPictures();
+  let most = 0;
+  let shows = 0;
+  const { walk } = walkWith(
+    {
+      load: async (atMs, signal) => {
+        const result = await loader.loadOwn(
+          `/api/devices/gate/footage/still?at=${String(atMs)}&stream=sub`,
+          signal,
+        );
+        if (result.kind === 'picture') pictures.add(result.url);
+        most = Math.max(most, pictures.size);
+        return result;
+      },
+      onPicture: (url) => {
+        shows += 1;
+        pictures.show(url);
+      },
+    },
+    T0,
+    64,
+  );
+
+  await vi.advanceTimersByTimeAsync(60_000);
+  walk.stop();
+
+  expect(shows).toBeGreaterThan(STILL_URLS_KEPT);
+  expect(loader.has(strip)).toBe(true);
+  expect(most).toBeLessThanOrEqual(WALK_PICTURES_KEPT);
+  // Alive: the strip's picture and the walk's own few, which go when the walk lets go of them.
+  expect(live.size).toBeLessThanOrEqual(WALK_PICTURES_KEPT + 1);
+  pictures.clear();
+  expect([...live]).toEqual([before.url]);
+  vi.unstubAllGlobals();
 });
