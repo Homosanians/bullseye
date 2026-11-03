@@ -13,7 +13,12 @@ namespace Bullseye.Control.Host.Cases;
 public sealed class SegmentReader(IMediaCore media, MediaTickets tickets)
 {
     /// <summary>The segments of one stream that overlap <paramref name="from"/> to <paramref name="to"/> (the end is not included), oldest first.</summary>
-    /// <exception cref="MediaUnavailableException">The media core does not answer.</exception>
+    /// <remarks>
+    /// The list is whole or there is none: a clip, an export or a shared link made from a list the index is still filling would
+    /// be missing footage without a word, and an empty main list sends a clip to the sub stream. While the media core's index is
+    /// rebuilt this throws <see cref="MediaUnavailableException"/> with <see cref="MediaUnavailableException.RecordingsIndexing"/>.
+    /// </remarks>
+    /// <exception cref="MediaUnavailableException">The media core does not answer, or its index is still being rebuilt.</exception>
     /// <exception cref="MediaRefusedException">The media core cannot use the request.</exception>
     public async Task<IReadOnlyList<Wire.Segment>> ListAsync(string cameraId, string stream, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellation)
     {
@@ -26,8 +31,15 @@ public sealed class SegmentReader(IMediaCore media, MediaTickets tickets)
                 Role = RoleOf(stream),
                 FromUnixMs = from.ToUnixTimeMilliseconds(),
                 ToUnixMs = to.ToUnixTimeMilliseconds(),
+                // Asked for so that "being indexed" can be told apart from a media core that does not answer; a partial list is never used.
+                AcceptIncomplete = true,
             },
             cancellation).ConfigureAwait(false);
+        if (reply.IndexIncomplete)
+        {
+            throw new MediaUnavailableException("The index of the recordings is still being rebuilt.") { RecordingsIndexing = true };
+        }
+
         return [.. reply.Segments];
     }
 

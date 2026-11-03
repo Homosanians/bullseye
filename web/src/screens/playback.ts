@@ -16,7 +16,14 @@ import {
 } from 'react';
 import { useApi } from '../api/context';
 import { sessionLost } from '../api/sessionLost';
-import type { Coverage, Device, RecordedSegment, SegmentAudio, StreamRole } from '../api/types';
+import type {
+  Coverage,
+  Device,
+  RecordedSegment,
+  SegmentAudio,
+  SegmentList,
+  StreamRole,
+} from '../api/types';
 import { firstHeard } from '../audio/recordedFormat';
 import { FetchBytesContext } from '../video/context';
 import { PreviewSeeker } from '../video/previewSeeker';
@@ -35,6 +42,7 @@ import {
 import { useStillLoader } from '../search/stills';
 import { KeyframeWalk, WalkPictures, type WalkFootage } from '../video/keyframeWalk';
 import { causesIn, QUALITY_WORDS } from './timelineWords';
+import { heardSegments, indexingRefused, isIndexingProblem } from './recordingsIndexing';
 import type { ZoneClock } from './zoneClock';
 
 /** A hidden tab keeps its recording this long before it lets go of it. */
@@ -592,11 +600,20 @@ export function usePlayback({
           holdingPicture: swapped,
           video: element,
           segments: async (fromMs, toMs) => {
-            const found = await api.listSegments(deviceId, {
-              stream: forRole,
-              from: new Date(fromMs).toISOString(),
-              to: new Date(toMs).toISOString(),
-            });
+            let found: SegmentList;
+            try {
+              found = await api.listSegments(deviceId, {
+                stream: forRole,
+                from: new Date(fromMs).toISOString(),
+                to: new Date(toMs).toISOString(),
+              });
+            } catch (error) {
+              // Still indexing after a restart: the note says so, and nothing here is known yet.
+              if (!isIndexingProblem(error)) throw error;
+              indexingRefused();
+              return [];
+            }
+            heardSegments(found);
             // What they hold of sound, for the speaker (`audio`), while this player is the one.
             if (player.current?.player === created) {
               for (const segment of found) listed.current.set(segment.start, segment);

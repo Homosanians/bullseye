@@ -24,6 +24,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useApi } from '../api/context';
+import { useIndexingRecheck, useRecordingsIndexing } from './recordingsIndexing';
 import { ApiError, type ApiClient } from '../api/client';
 import {
   COVERAGE_MAX_RANGE_MS,
@@ -292,6 +293,13 @@ function useFootage(
   useEffect(() => {
     camerasRef.current = cameras;
   });
+  // While the recordings are indexed after a restart, each re-ask (and the end of it) has the
+  // window asked for again, past the cache: older footage appears as the index finds it.
+  const { generation } = useRecordingsIndexing();
+  const [footageGeneration, setFootageGeneration] = useState(generation);
+  useEffect(() => {
+    cache.current = new CoverageCache();
+  }, [generation]);
   const [footage, setFootage] = useState<LoadedCoverage | null>(null);
   // The window that failed, how many times in a row, and whether asking again is of any use.
   const [failure, setFailure] = useState<{ key: string; count: number; again: boolean } | null>(
@@ -305,6 +313,7 @@ function useFootage(
   const held =
     footage !== null &&
     footage.deviceId === deviceId &&
+    footageGeneration === generation &&
     footage.fromMs <= visibleFrom &&
     footage.toMs >= visibleTo;
   const key = `${deviceId}:${String(visibleFrom)}:${String(visibleTo)}`;
@@ -333,6 +342,7 @@ function useFootage(
           if (current) {
             setFailure(null);
             setFootage({ deviceId, fromMs: wanted.fromMs, toMs: wanted.toMs, ...loadedWindow });
+            setFootageGeneration(generation);
           }
         },
         (error: unknown) => {
@@ -354,7 +364,19 @@ function useFootage(
     };
     // `visibleTo` and `visibleFrom` are what `key` is made of; `nowMs` only bounds the window.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, deviceId, served, held, enabled, giveUp, failures, visibleFrom, visibleTo, view.zoom]);
+  }, [
+    api,
+    deviceId,
+    served,
+    held,
+    enabled,
+    giveUp,
+    failures,
+    visibleFrom,
+    visibleTo,
+    view.zoom,
+    generation,
+  ]);
   const failed = served && enabled && !held && failure?.key === key;
   return {
     loaded: footage !== null && footage.deviceId === deviceId ? footage : null,
@@ -1129,6 +1151,11 @@ export function TimeScroller({
     callbacks.current = { onPreview, onPreviewCancel, setZoom };
   });
   const { loaded, loading, failed } = useFootage(footageKey, cameras, view, now, true);
+  // The index is the box's: one camera's list says whether it is whole (recordingsIndexing.ts).
+  const { note: indexingNote } = useRecordingsIndexing();
+  const asked = cameras === undefined ? { id: deviceId, streams } : cameras[0];
+  const scrollerApi = useApi();
+  useIndexingRecheck(scrollerApi, asked?.id ?? null, asked?.streams[0] ?? 'main');
   // The camera's events as marks: what the server shows this user. The grid's scroller (several
   // cameras on one track) marks their Alerts only, each named by its camera.
   const singleMarks = eventMarks && cameras === undefined;
@@ -2626,6 +2653,11 @@ export function TimeScroller({
       {failed && (
         <p className={styles.scrollerNote} role="status" data-testid="coverage-note">
           The footage could not be loaded. Trying again.
+        </p>
+      )}
+      {indexingNote !== null && (
+        <p className={styles.scrollerNote} role="status" data-testid="indexing-note">
+          {indexingNote}
         </p>
       )}
       {loaded !== null && <p className="sr-only">Recorded footage is drawn on the scale.</p>}

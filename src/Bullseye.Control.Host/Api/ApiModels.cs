@@ -467,6 +467,12 @@ public sealed record FootageExtentModel(IReadOnlyList<StreamExtentModel> Streams
 public sealed record RecordedSegmentModel(DateTimeOffset Start, long DurationMs, long SizeBytes, bool Open, SegmentAudioModel? Audio);
 
 /// <summary>
+/// The segments of one stream that overlap the range asked about, oldest first. <paramref name="IndexIncomplete"/>: the recorder's
+/// index is still being rebuilt after a restart, so older segments may be missing; playback uses what is there and asks again.
+/// </summary>
+public sealed record SegmentListModel(IReadOnlyList<RecordedSegmentModel> Items, bool IndexIncomplete);
+
+/// <summary>
 /// The audio a segment recorded: the codec as the camera sent it (<c>PCMA</c>, <c>PCMU</c>, <c>AAC</c>, <c>OPUS</c>,
 /// <c>G726-32</c> …), its rate in hertz and channels. <paramref name="Expired"/>: the audio was removed by its own
 /// retention (D18) and the segment plays without sound.

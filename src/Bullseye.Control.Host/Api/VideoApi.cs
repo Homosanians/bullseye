@@ -92,7 +92,7 @@ public static class VideoApi
         api.MapGet("devices/{id}/segments", SegmentsAsync)
             .WithName("ListSegments").WithTags("Video")
             .RequireAccess(AccessAction.ViewRecordings).ServesFootage()
-            .Produces<ListModel<RecordedSegmentModel>>()
+            .Produces<SegmentListModel>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
@@ -199,9 +199,10 @@ public static class VideoApi
         try
         {
             Wire.SegmentsReply reply = await media.ListSegmentsAsync(
-                new Wire.SegmentsRequest { CameraId = id, Role = stream == "sub" ? Wire.StreamRole.Sub : Wire.StreamRole.Main, FromUnixMs = start.ToUnixTimeMilliseconds(), ToUnixMs = end.ToUnixTimeMilliseconds() },
+                // Playback plays what is indexed while the index is rebuilt after a restart, and is told the list may be incomplete.
+                new Wire.SegmentsRequest { CameraId = id, Role = stream == "sub" ? Wire.StreamRole.Sub : Wire.StreamRole.Main, FromUnixMs = start.ToUnixTimeMilliseconds(), ToUnixMs = end.ToUnixTimeMilliseconds(), AcceptIncomplete = true },
                 cancellation).ConfigureAwait(false);
-            return Results.Ok(new ListModel<RecordedSegmentModel>([.. reply.Segments.Select(segment => new RecordedSegmentModel(Time(segment.StartUnixMs), segment.DurationMs, segment.SizeBytes, segment.Open, AudioOf(segment)))]));
+            return Results.Ok(new SegmentListModel([.. reply.Segments.Select(segment => new RecordedSegmentModel(Time(segment.StartUnixMs), segment.DurationMs, segment.SizeBytes, segment.Open, AudioOf(segment)))], reply.IndexIncomplete));
         }
         catch (MediaUnavailableException)
         {

@@ -141,7 +141,7 @@ public static class SharedApi
         }
         catch (Exception error) when (error is MediaUnavailableException or MediaRefusedException)
         {
-            return AdoptionApi.MediaDown();
+            return AdoptionApi.MediaDown(context, error);
         }
     }
 
@@ -168,7 +168,7 @@ public static class SharedApi
         }
         catch (Exception error) when (error is MediaUnavailableException or MediaRefusedException)
         {
-            return AdoptionApi.MediaDown();
+            return AdoptionApi.MediaDown(context, error);
         }
 
         string viewer = "share:" + entered.Viewer.Hash;

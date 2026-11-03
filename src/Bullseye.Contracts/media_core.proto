@@ -871,6 +871,12 @@ message SegmentsRequest {
   int64 from_unix_ms = 3;
   // The end of the range asked about, not included. Not before from_unix_ms.
   int64 to_unix_ms = 4;
+  // True: while the index does not yet account for everything on the volume (after a restart,
+  // until its scan of the volume is done), the answer is the segments indexed so far, with
+  // SegmentsReply.index_incomplete set. False or absent: no answer at all until the index is
+  // complete (UNAVAILABLE), never a partial one. Only a caller that can use a partial list sets it
+  // (playback); one that reads "no segments" as "no footage under this id" never does.
+  bool accept_incomplete = 5;
 }
 
 // One segment file.
@@ -899,6 +905,10 @@ message Segment {
 message SegmentsReply {
   // Oldest first.
   repeated Segment segments = 1;
+  // True: the index does not yet account for everything on the volume, so older segments may be
+  // missing from this list (only with SegmentsRequest.accept_incomplete). An empty list then says
+  // nothing about whether the range has footage. False: the list is whole.
+  bool index_incomplete = 2;
 }
 
 // The streams to try for the wizard's stream test. Holds a camera login.

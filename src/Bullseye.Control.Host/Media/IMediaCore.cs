@@ -10,6 +10,13 @@ namespace Bullseye.Control.Host.Media;
 /// </summary>
 public sealed class MediaUnavailableException : Exception
 {
+    /// <summary>
+    /// True when the media core answered, and what it answered cannot be used yet: its index of the recordings is still
+    /// being rebuilt after a restart, so a list of segments may be missing footage. The API says "being indexed", not
+    /// "does not answer".
+    /// </summary>
+    public bool RecordingsIndexing { get; init; }
+
     public MediaUnavailableException()
         : base("The media core does not answer.")
     {

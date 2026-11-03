@@ -712,6 +712,34 @@ public class MediaLinkTests
     }
 
     [Fact]
+    public async Task No_id_is_released_on_an_empty_list_the_media_core_says_may_be_incomplete()
+    {
+        // While the index is still scanning the volume, "no segments" says nothing about the footage under the id:
+        // the link must treat it as it does a refusal, and never ask for a partial list in the first place.
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        CameraStore cameras = host.Services.GetRequiredService<CameraStore>();
+        AddCamera(host, "gate");
+        await host.SyncAsync();
+        cameras.Delete("gate");
+        host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 900, UsedBytes = 300 };
+        var asked = new List<Wire.SegmentsRequest>();
+        host.Media.Segments = request =>
+        {
+            asked.Add(request.Clone());
+            return new Wire.SegmentsReply { IndexIncomplete = true };
+        };
+
+        host.Time.StepWallClock(MediaLink.RetiredCheckInterval);
+        host.Time.Advance(MediaLink.RetiredCheckInterval);
+        await host.SyncAsync();
+
+        Assert.Contains(cameras.RetiredIds(), id => id.Id == "gate");
+        Assert.False(cameras.IsIdFree("gate"));
+        Assert.NotEmpty(asked);
+        Assert.All(asked, request => Assert.False(request.AcceptIncomplete));
+    }
+
+    [Fact]
     public async Task No_log_line_holds_a_camera_password_and_nothing_the_link_keeps_does()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
