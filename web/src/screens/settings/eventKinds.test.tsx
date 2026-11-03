@@ -89,9 +89,12 @@ test('the Events page has one table: a group per camera source, the kinds seen a
   const table = within(card).getByRole('group', { name: 'Event types' });
 
   // One header row for every group: Type, Detect, Keep (footage), Alert; each header once.
-  expect(table.firstElementChild?.textContent).toMatch(/^Type.*Detect.*Keep.*Alert/);
-  for (const header of ['Detect', 'Keep footage', 'Alert']) {
-    expect(within(table).getAllByRole('button', { name: `More about ${header}` })).toHaveLength(1);
+  // The headers are words only; the title's (i) explains the three columns.
+  expect(table.firstElementChild?.textContent).toBe('TypeDetectKeepAlert');
+  expect(within(table.firstElementChild as HTMLElement).queryAllByRole('button')).toHaveLength(0);
+  const titleTip = within(card).getByRole('button', { name: 'More about Event types' });
+  for (const column of ['Detect', 'Keep', 'Alert']) {
+    expect(titleTip).toHaveAccessibleDescription(new RegExp(`${column}: `));
   }
   // No line of words under the table.
   expect(within(card).queryByText(/^Alert is set/)).toBeNull();
@@ -107,9 +110,6 @@ test('the Events page has one table: a group per camera source, the kinds seen a
     'Fold Bullseye detections',
     'Fold Bullseye motion',
   ]);
-  // The column headers explain themselves.
-  expect(within(table).getByRole('button', { name: 'More about Detect' })).toBeInTheDocument();
-  expect(within(table).getByRole('button', { name: 'More about Alert' })).toBeInTheDocument();
 
   // Seen kinds (Cell motion), and the known ones no camera sent yet (Line crossing); no status.
   expect(box(table, 'Detect Cell motion')).toBeChecked();
@@ -310,7 +310,7 @@ test('a camera follows the global values until it overrides, and each reset goes
   expect(box(card, 'Detect Motion')).not.toBeChecked();
   expect(box(card, 'Detect Tamper')).toBeChecked();
   expect(resetButton(card, 'Motion')).toBeNull();
-  // Following the global list shows nothing: no mark and no reset on the Alert header.
+  // Following the global list shows nothing: no mark and no reset by the title.
   expect(within(card).queryByText(/^Alert follows/)).toBeNull();
   expect(
     within(card).queryByRole('button', { name: /^Use the global value for Alert/ }),
@@ -333,7 +333,7 @@ test('a camera follows the global values until it overrides, and each reset goes
       getResetButton(card, 'Motion', 'Use the global value for Motion: off'),
     ).toBeInTheDocument();
   });
-  // The camera's own list: its reset sits on the Alert header, with no line of words.
+  // The camera's own list: its reset sits on the title's line, with no line of words.
   expect(
     within(card).getByRole('button', { name: /^Use the global value for Alert/ }),
   ).toBeInTheDocument();

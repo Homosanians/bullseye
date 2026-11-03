@@ -995,11 +995,11 @@ export const CATALOG: readonly CatalogEntry[] = [
     ],
   },
   {
-    // The Alert column of the Event types tree; its header is the row a search finds.
+    // The Alert column of the Event types tree; its header is the row a search finds. Its help is
+    // the (i) of the table's title, which explains the columns.
     key: 'events.counted',
     card: 'events.types',
     label: 'Alert',
-    help: 'Keep the footage of this type for the event days and let it notify you; Notifications chooses how. It turns Detect on.',
     options: ['Alert'],
     keywords: [
       'motion',
