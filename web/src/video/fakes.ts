@@ -192,7 +192,15 @@ export class FakeVideo extends EventTarget implements VideoLike {
   paused = true;
   plays = 0;
   loads = 0;
-  playbackRate = 1;
+  private rate = 1;
+  /** As Chromium's: a rate above 16 is refused with NotSupportedError. */
+  get playbackRate(): number {
+    return this.rate;
+  }
+  set playbackRate(rate: number) {
+    if (rate > 16) throw new DOMException('The rate is not supported.', 'NotSupportedError');
+    this.rate = rate;
+  }
   /** Present in Safari and Firefox: a seek to the nearest keyframe. A test sets it. */
   fastSeek?: (time: number) => void;
   /** The browser's MediaError after a failure; a test sets it. */

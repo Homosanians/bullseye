@@ -111,6 +111,9 @@ test('the speed button opens its menu by resting on it; a click toggles; a pick 
     '4×',
     '8×',
     '16×',
+    '32×',
+    '64×',
+    '128×',
   ]);
   await expect(menu.getByRole('menuitemradio', { name: '1×' })).toHaveAttribute(
     'aria-checked',
@@ -122,6 +125,39 @@ test('the speed button opens its menu by resting on it; a click toggles; a pick 
   await menu.getByRole('menuitemradio', { name: '16×' }).click();
   await expect(bar(page).getByRole('button', { name: 'Playback speed, 16×' })).toHaveText('16×');
   await expect(menu).toHaveCount(0);
+});
+
+test('at 64× the clock runs about 64 s a second over keyframes that change, and 16× plays the video again', async ({
+  page,
+}) => {
+  await openPlayback(page);
+  const speed = bar(page).getByRole('button', { name: 'Playback speed, 1×' });
+  await speed.hover();
+  await page
+    .getByRole('menu', { name: 'Playback speed' })
+    .getByRole('menuitemradio', { name: '64×' })
+    .click();
+  const keyframe = page.getByTestId('keyframe-picture');
+  await expect(keyframe).toBeVisible();
+
+  const scale = page.getByRole('slider', { name: 'Time on the scale' });
+  const clock = async () => Number(await scale.getAttribute('aria-valuenow'));
+  const firstPicture = await keyframe.getAttribute('src');
+  const from = await clock();
+  const began = Date.now();
+  await expect.poll(() => keyframe.getAttribute('src')).not.toBe(firstPicture);
+  await page.waitForTimeout(2000);
+  const rate = ((await clock()) - from) / (Date.now() - began);
+  // About 64 s of footage a second (the mocked box records without a gap here).
+  expect(rate).toBeGreaterThan(40);
+  expect(rate).toBeLessThan(80);
+
+  await bar(page).getByRole('button', { name: 'Playback speed, 64×' }).hover();
+  await page
+    .getByRole('menu', { name: 'Playback speed' })
+    .getByRole('menuitemradio', { name: '16×' })
+    .click();
+  await expect(keyframe).toHaveCount(0);
 });
 
 test('the keys: arrows step by the button’s step, Shift by a minute, comma and full stop by a frame, brackets change the speed, Space harms nothing', async ({

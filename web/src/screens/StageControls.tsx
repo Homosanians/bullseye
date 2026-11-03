@@ -87,15 +87,20 @@ export interface StageControlsProps {
  * disturbed, and taking the copy away is live again at once. False where no frame can be
  * copied, and then nothing is paused. With `toDisplaySize` the copy is no bigger than the canvas is
  * shown (its box in device pixels): a 4K frame held for a moment on a small tile is not 33 MB.
+ * An image (the keyframe shown at 32× and above) is copied the same way once it is loaded.
  */
 export function holdFrame(
-  video: HTMLVideoElement | null,
+  video: HTMLVideoElement | HTMLImageElement | null,
   canvas: HTMLCanvasElement | null,
   toDisplaySize = false,
 ): boolean {
+  if (!video || !canvas) return false;
+  const image = video instanceof HTMLImageElement;
   // HAVE_CURRENT_DATA: a decoded frame is there to copy.
-  if (!video || !canvas || video.readyState < 2) return false;
-  if (video.videoWidth === 0 || video.videoHeight === 0) return false;
+  if (image ? !video.complete : video.readyState < 2) return false;
+  const width = image ? video.naturalWidth : video.videoWidth;
+  const height = image ? video.naturalHeight : video.videoHeight;
+  if (width === 0 || height === 0) return false;
   let context: CanvasRenderingContext2D | null = null;
   try {
     context = canvas.getContext('2d');
@@ -108,12 +113,12 @@ export function holdFrame(
     const ratio = window.devicePixelRatio || 1;
     scale = Math.min(
       1,
-      (canvas.clientWidth * ratio) / video.videoWidth,
-      (canvas.clientHeight * ratio) / video.videoHeight,
+      (canvas.clientWidth * ratio) / width,
+      (canvas.clientHeight * ratio) / height,
     );
   }
-  canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-  canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
   try {
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
   } catch {

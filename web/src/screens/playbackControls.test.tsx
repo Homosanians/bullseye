@@ -258,7 +258,7 @@ test('a finger held on a step button opens its menu, and lifting it presses noth
   expect(screen.getByRole('menu', { name: 'Back step' })).toBeInTheDocument();
 });
 
-test('the speed button opens a menu from 0.25× to 16× with the current speed checked, and resting on it does not change it', async () => {
+test('the speed button opens a menu from 0.25× to 128× with the current speed checked, and resting on it does not change it', async () => {
   const user = userEvent.setup();
   const setRate = vi.spyOn(RecordedPlayer.prototype, 'setRate');
   const bar = await openBar();
@@ -272,7 +272,7 @@ test('the speed button opens a menu from 0.25× to 16× with the current speed c
     within(menu)
       .getAllByRole('menuitemradio')
       .map((item) => item.textContent),
-  ).toEqual(['0.25×', '0.5×', '1×', '2×', '4×', '8×', '16×']);
+  ).toEqual(['0.25×', '0.5×', '1×', '2×', '4×', '8×', '16×', '32×', '64×', '128×']);
   expect(within(menu).getByRole('menuitemradio', { name: '1×' })).toHaveAttribute(
     'aria-checked',
     'true',

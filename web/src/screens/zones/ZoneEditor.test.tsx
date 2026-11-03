@@ -7,6 +7,7 @@ import { createMockControlPlane } from '../../api/mock';
 import { settingDefault } from '../../api/settingDefaults';
 import {
   PERMISSIONS,
+  PROBLEM_CAMERA_UNREACHABLE,
   PROBLEM_PTZ_BUSY,
   type Device,
   type PtzAction,
@@ -19,6 +20,7 @@ import {
   type StillFetch,
 } from '../../search/stills';
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
+import { formatClock } from '../../time/boxTime';
 import { CameraPanel } from '../settings/CameraPanel';
 import { useSettingsScope } from '../settings/useSettingsScope';
 
@@ -331,59 +333,99 @@ function picturesAt(frame: { at: number }) {
   return { loader: new StillLoader({ fetch }), asked };
 }
 
-const TAKING = 'Taking the picture at home…';
+/** The waiting line, which says how long it can take: one segment (60 s by default) and 30 s. */
+const TAKING = 'Taking the picture at home… It can take up to 90 s.';
 
-test('go home sends the camera home and waits for a picture recorded there', async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  const frame = { at: Date.now() - 120_000 };
-  const { loader, asked } = picturesAt(frame);
-  let goHome: ReturnType<typeof vi.fn> | null = null;
-  const { zones, panel, user } = await openZones('yard', {
-    stills: loader,
+/** Has the box's clock run `offsetMs` ahead of this browser's (behind when negative). */
+function boxClock(client: ApiClient, offsetMs: number) {
+  const real = client.getBoxTime.bind(client);
+  vi.spyOn(client, 'getBoxTime').mockImplementation(async () => ({
+    ...(await real()),
+    now: new Date(Date.now() + offsetMs).toISOString(),
+  }));
+  return () => Date.now() + offsetMs;
+}
+
+test.each([
+  ['the same as', 0],
+  ['2 min ahead of', 120_000],
+  ['2 min behind', -120_000],
+])(
+  'go home waits for a picture recorded at home on the box clock, %s the browser',
+  async (_words, offsetMs) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const frame = { at: 0 };
+    const { loader, asked } = picturesAt(frame);
+    let goHome: ReturnType<typeof vi.fn> | null = null;
+    let boxNow = () => Date.now();
+    const { zones, panel, user } = await openZones('yard', {
+      stills: loader,
+      before: (client) => {
+        offerHome(client, true);
+        boxNow = boxClock(client, offsetMs);
+        frame.at = boxNow() - 120_000;
+        goHome = vi.spyOn(client, 'goPtzHome').mockResolvedValue(AT_HOME) as never;
+        return Promise.resolve();
+      },
+    });
+    const smallest = await within(panel).findByRole('spinbutton', { name: 'Smallest object' });
+    await user.click(
+      await within(zones).findByRole('button', { name: 'Go home and take the picture' }),
+    );
+    expect(goHome).toHaveBeenCalledWith('yard');
+    expect(await within(zones).findByText(TAKING)).toBeInTheDocument();
+    expect(
+      within(zones).getByRole('button', { name: 'Go home and take the picture' }),
+    ).toHaveAttribute('aria-disabled', 'true');
+
+    // The newest closed segment ends a little before the move, on the box's clock: the picture is
+    // asked again later, and a render of the panel in the meantime does not put that off.
+    frame.at = boxNow() - 5_000;
+    const before = asked.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    await user.type(smallest, '1');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_200);
+    });
+    await waitFor(() => {
+      expect(asked.length).toBeGreaterThan(before);
+    });
+    expect(within(zones).getByText(TAKING)).toBeInTheDocument();
+
+    // A segment recorded at home has closed: its picture is shown, and its time is said.
+    frame.at = boxNow() + 1_000;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000);
+    });
+    expect(
+      await within(zones).findByText(
+        `Picture taken at home at ${formatClock(frame.at, { seconds: true })}.`,
+      ),
+    ).toBeInTheDocument();
+    expect(within(zones).queryByText(TAKING)).toBeNull();
+    expect(
+      within(zones).getByRole('button', { name: 'Go home and take the picture' }),
+    ).not.toHaveAttribute('aria-disabled');
+  },
+);
+
+test('a camera that does not answer the move says so', async () => {
+  const { zones, user } = await openZones('yard', {
     before: (client) => {
       offerHome(client, true);
-      goHome = vi.spyOn(client, 'goPtzHome').mockResolvedValue(AT_HOME) as never;
+      vi.spyOn(client, 'goPtzHome').mockRejectedValue(
+        new ApiError({ type: PROBLEM_CAMERA_UNREACHABLE, title: 'Unreachable', status: 504 }),
+      );
       return Promise.resolve();
     },
   });
-  const smallest = await within(panel).findByRole('spinbutton', { name: 'Smallest object' });
   await user.click(
     await within(zones).findByRole('button', { name: 'Go home and take the picture' }),
   );
-  expect(goHome).toHaveBeenCalledWith('yard');
-  expect(await within(zones).findByText(TAKING)).toBeInTheDocument();
-  expect(
-    within(zones).getByRole('button', { name: 'Go home and take the picture' }),
-  ).toHaveAttribute('aria-disabled', 'true');
-
-  // The newest closed segment is from before the move: the picture is asked again later, and a
-  // render of the panel in the meantime does not put that off.
-  const before = asked.length;
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(2_000);
-  });
-  await user.type(smallest, '1');
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(1_200);
-  });
-  await waitFor(() => {
-    expect(asked.length).toBeGreaterThan(before);
-  });
-  expect(within(zones).getByText(TAKING)).toBeInTheDocument();
-
-  // A segment recorded at home has closed: its picture is the one shown, and the wait ends.
-  frame.at = Date.now() + 1_000;
-  const shown = asked.length;
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(3_000);
-  });
-  await waitFor(() => {
-    expect(within(zones).queryByText(TAKING)).toBeNull();
-  });
-  expect(asked.length).toBeGreaterThan(shown);
-  expect(
-    within(zones).getByRole('button', { name: 'Go home and take the picture' }),
-  ).not.toHaveAttribute('aria-disabled');
+  expect(await within(zones).findByText('The camera did not answer the move.')).toBeInTheDocument();
+  expect(within(zones).queryByText(TAKING)).toBeNull();
 });
 
 test('a camera another user controls is said where the go home button is', async () => {

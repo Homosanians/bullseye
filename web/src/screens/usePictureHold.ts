@@ -30,12 +30,13 @@ export function usePictureHold(
       element.width = 0;
       element.height = 0;
     };
-    const show = (on: boolean, discard = false) => {
+    const show = (on: boolean, discard = false, from?: HTMLImageElement) => {
       clearTimeout(shrink);
       if (on) {
         // Held already: the copy stays. A second switch before the first has a frame finds an
-        // empty video, and copying that would drop the hold.
-        if (element.hasAttribute('data-held') || holdFrame(source.current, element, true)) {
+        // empty video, and copying that would drop the hold. `from`: the keyframe shown at 32×
+        // and above, which is the picture on screen then, not the video's.
+        if (element.hasAttribute('data-held') || holdFrame(from ?? source.current, element, true)) {
           element.dataset.held = '';
         } else {
           delete element.dataset.held;
