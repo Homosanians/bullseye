@@ -1,0 +1,122 @@
+import { WithTopBar } from '../test/withTopBar';
+import { act, render, screen, within } from '@testing-library/react';
+import { useSyncExternalStore } from 'react';
+import { parseRoute } from '../App';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createApiClient } from '../api/client';
+import { ApiContext } from '../api/context';
+import { createMockControlPlane } from '../api/mock';
+import { LiveSocketContext } from '../video/context';
+import { fakeSockets, fakeSourceClass } from '../video/fakes';
+import { setLivePrefs } from './live/livePrefs';
+import { Live } from './Live';
+
+/*
+ * The Live grid in whole rows that fill the screen. jsdom lays nothing out,
+ * so the grid's room is given (`room`). The mocked box has seamless tiles: no gap. The layout
+ * itself is tested in live/wholeRows.test.ts.
+ */
+const room = vi.hoisted(() => ({ width: 1280, height: 720 }));
+vi.mock('./live/fitBox', () => ({
+  measureFitBox: () => ({ ...room }),
+}));
+
+function subscribe(onChange: () => void) {
+  window.addEventListener('hashchange', onChange);
+  return () => {
+    window.removeEventListener('hashchange', onChange);
+  };
+}
+
+function LiveRoute() {
+  const hash = useSyncExternalStore(subscribe, () => window.location.hash);
+  return <Live path={parseRoute(hash).path} />;
+}
+
+beforeEach(() => {
+  window.location.hash = '#/live';
+  window.localStorage.clear();
+  room.width = 1280;
+  room.height = 720;
+  setLivePrefs({ columns: 'auto' });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  setLivePrefs({ columns: 'auto' });
+  window.location.hash = '';
+});
+
+async function renderLive() {
+  const client = createApiClient({
+    fetch: createMockControlPlane(Date.now(), { cameras: 8 }).fetch,
+  });
+  vi.stubGlobal('MediaSource', fakeSourceClass().Source);
+  const sockets = fakeSockets();
+  const view = render(
+    <ApiContext value={client}>
+      <LiveSocketContext value={sockets.create}>
+        <WithTopBar>
+          <LiveRoute />
+        </WithTopBar>
+      </LiveSocketContext>
+    </ApiContext>,
+  );
+  const grid = await screen.findByRole('list', { name: 'Cameras' });
+  await within(grid).findAllByRole('figure');
+  return { grid, page: view.container.firstElementChild as HTMLElement };
+}
+
+const figures = (grid: HTMLElement) => within(grid).getAllByRole('figure');
+
+test('8 cameras at 1280 x 720 on Auto fill the room in 3 whole rows, nothing cut', async () => {
+  const { grid, page } = await renderLive();
+  expect(figures(grid)).toHaveLength(8);
+  expect(grid).toHaveAttribute('data-whole-rows', '');
+  expect(grid).not.toHaveAttribute('data-scrolls');
+  expect(page).toHaveAttribute('data-whole-rows', '');
+  // 3 + 3 + 2: cells of 427 x 240 px, against 320 x 360 for 4 + 4.
+  expect(grid.style.getPropertyValue('--live-columns')).toBe('3');
+  expect(grid.style.getPropertyValue('--live-rows')).toBe('3');
+  expect(grid.style.getPropertyValue('--live-row-height')).toBe('240px');
+  expect(grid.style.getPropertyValue('--live-room')).toBe('720px');
+  expect(screen.queryByRole('navigation', { name: 'Camera pages' })).not.toBeInTheDocument();
+});
+
+test('a number under Columns keeps its columns, and only the rows adapt', async () => {
+  setLivePrefs({ columns: 4 });
+  const { grid } = await renderLive();
+  expect(grid.style.getPropertyValue('--live-columns')).toBe('4');
+  expect(grid.style.getPropertyValue('--live-row-height')).toBe('360px');
+  expect(grid).not.toHaveAttribute('data-scrolls');
+});
+
+test('a short room scrolls in whole rows that fill it exactly', async () => {
+  // 3 columns of 427 px: not one layout of 8 holds pictures 200 px wide in 200 px.
+  room.height = 200;
+  const { grid } = await renderLive();
+  expect(figures(grid)).toHaveLength(8);
+  expect(grid).toHaveAttribute('data-scrolls', '');
+  expect(grid.style.getPropertyValue('--live-row-height')).toBe('200px');
+
+  // A resize measures again: everything fits once more.
+  room.height = 720;
+  act(() => {
+    window.dispatchEvent(new Event('resize'));
+  });
+  expect(grid).not.toHaveAttribute('data-scrolls');
+  expect(grid.style.getPropertyValue('--live-row-height')).toBe('240px');
+});
+
+test('one camera opened large keeps its thumbnails, not the rows', async () => {
+  const { grid } = await renderLive();
+  const open = within(grid).getAllByRole('button', { name: /^Show .+ large$/ })[0];
+  if (open === undefined) throw new Error('no camera to open');
+  act(() => {
+    open.click();
+  });
+  expect(await screen.findByRole('button', { name: /, shown large$/ })).toBeVisible();
+  expect(grid).not.toHaveAttribute('data-whole-rows');
+  expect(figures(grid)).toHaveLength(8);
+});

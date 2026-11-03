@@ -166,9 +166,15 @@ test('seamless tiles turned off from Settings put the gaps back in the live grid
   await expect(tiles).toHaveCount(10);
   const first = await tiles.nth(0).boundingBox();
   const second = await tiles.nth(1).boundingBox();
-  const fifth = await tiles.nth(4).boundingBox();
-  if (!first || !second || !fifth) throw new Error('fewer tiles than expected');
+  // The tile under the first: as many on as the grid has columns.
+  const columns = Number(
+    await page
+      .getByRole('list', { name: 'Cameras' })
+      .evaluate((list) => getComputedStyle(list).getPropertyValue('--live-columns')),
+  );
+  const below = await tiles.nth(columns).boundingBox();
+  if (!first || !second || !below) throw new Error('fewer tiles than expected');
 
   expect(second.x - (first.x + first.width)).toBeCloseTo(8, 0);
-  expect(fifth.y - (first.y + first.height)).toBeCloseTo(8, 0);
+  expect(below.y - (first.y + first.height)).toBeCloseTo(8, 0);
 });

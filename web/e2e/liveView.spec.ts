@@ -54,7 +54,8 @@ test('the way back is the Live item of the rail and the browser’s Back, and th
   await page.goto('./');
   const orchard = page.getByRole('figure', { name: 'Orchard' });
   await orchard.scrollIntoViewIfNeeded();
-  const main = page.locator('main');
+  // Too many cameras for one screen this small: the grid scrolls itself, in whole rows.
+  const main = page.getByRole('list', { name: 'Cameras' });
   const scrolled = await main.evaluate((element) => element.scrollTop);
   expect(scrolled).toBeGreaterThan(0);
 

@@ -53,13 +53,12 @@ import { useNow } from './useNow';
 import { useZoneClock } from './useZoneClock';
 import {
   autoColumns,
-  fitWholeTiles,
   minTileWidth,
   pageColumns,
+  wholeRows,
   type ColumnsChoice,
 } from './live/layout';
-import { PageBar } from './live/PageBar';
-import { rowsHeight, useFitRoom, usePageTurns } from './live/useFitPages';
+import { useFitRoom } from './live/useFitRoom';
 import { GridTimelineDock } from './live/GridTimelineDock';
 import { AlertTypeChips, PhoneAlerts, TODAY_TICK_MS, useTodayAlerts } from './live/PhoneAlerts';
 import { useGridEventMarks } from './timeline/useGridEventMarks';
@@ -152,6 +151,8 @@ const SEEK_LANDED_MS = 1000;
 const noQuality = () => undefined;
 /** The grid in Playback holds no frame: it has no preview. */
 const NO_HOLD = new PictureHold();
+/** How long the grid's own scroll is put back while its rows settle after one camera or full screen. */
+const SCROLL_BACK_MS = 1000;
 
 /** Goes to another address of the app; the address is the router. */
 function go(hash: string): void {
@@ -165,6 +166,27 @@ function scrollerOf(element: Element | null): Element | null {
     if (overflowY === 'auto' || overflowY === 'scroll') return at;
   }
   return document.scrollingElement;
+}
+
+/** What scrolls the grid: the grid itself in whole rows too many for one screen, else its box. */
+function gridScrollerOf(list: HTMLElement | null): Element | null {
+  return list?.hasAttribute('data-scrolls') ? list : scrollerOf(list);
+}
+
+/**
+ * Puts the grid's scroll back on the way back from one camera: on the grid itself where `own`
+ * (whole rows too many for one screen), else on its box. Returns what to put back again while the
+ * grid's rows settle, for the grid's own scroll; null otherwise.
+ */
+function scrollGridBack(
+  list: HTMLElement | null,
+  top: number,
+  own: boolean,
+): { top: number; until: number } | null {
+  const scroller = own ? list : scrollerOf(list);
+  if (scroller === null) return null;
+  scroller.scrollTop = top;
+  return own ? { top, until: performance.now() + SCROLL_BACK_MS } : null;
 }
 
 /**
@@ -244,6 +266,14 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const openedHere = useRef(false);
   /** Where the grid was scrolled when a camera was opened. */
   const scrolledTo = useRef<number | null>(null);
+  /** True when that was the grid's own scroll (whole rows too many for one screen). */
+  const scrolledOwn = useRef(false);
+  /**
+   * The grid's own scroll to put back, for a moment, as its rows settle on the way back from one
+   * camera or full screen: the columns and the room come back a layout or two later, and a scroll
+   * set in between would snap to another row.
+   */
+  const gridScrollBack = useRef<{ top: number; until: number } | null>(null);
   /** The camera opened from the grid, where the scroll position was kept. */
   const openedFrom = useRef<string | null>(null);
   /** The camera picked from the thumbnails, whose place in the list takes the focus. */
@@ -750,8 +780,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
    * grid's timeline: the camera at its event, from live too).
    */
   const open = (device: Device, atMs?: number) => {
-    const scroller = scrollerOf(grid.current);
+    const scroller = gridScrollerOf(grid.current);
     scrolledTo.current = scroller?.scrollTop ?? null;
+    scrolledOwn.current = scroller !== null && scroller === grid.current;
     openedFrom.current = device.id;
     lastChosen.current = device.id;
     pickedHere.current = null;
@@ -917,9 +948,15 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     pickedHere.current = null;
     const back = lastChosen.current ?? was;
     lastChosen.current = null;
-    const scroller = scrollerOf(grid.current);
-    if (scroller && scrolledTo.current !== null) scroller.scrollTop = scrolledTo.current;
+    if (scrolledTo.current !== null) {
+      gridScrollBack.current = scrollGridBack(
+        grid.current,
+        scrolledTo.current,
+        scrolledOwn.current,
+      );
+    }
     scrolledTo.current = null;
+    scrolledOwn.current = false;
     const tile = [...(grid.current?.querySelectorAll<HTMLElement>('[data-device]') ?? [])].find(
       (figure) => figure.dataset.device === back,
     );
@@ -1037,8 +1074,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const wallSize = useBoxSize(page, wallOn && !stagedMode);
   const wasWall = useRef(false);
   /** The grid's scroll as the wall is asked for: the wall's own layout may move it before we look. */
+  /** The grid's own scroll in whole rows as the wall is asked for; put back once it scrolls again. */
+  const wallGridScroll = useRef<number | null>(null);
   const rememberScroll = () => {
     wallScroll.current = wallBoxOf(page.current)?.scrollTop ?? null;
+    const list = grid.current;
+    wallGridScroll.current = list?.hasAttribute('data-scrolls') ? list.scrollTop : null;
   };
   /** Ends the watch that puts the scroll back after full screen (its observer and its timer). */
   const stopSettling = useRef<(() => void) | null>(null);
@@ -1051,6 +1092,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   /** The browser refused full screen: the position taken for it is not waiting for an exit. */
   const forgetScroll = () => {
     wallScroll.current = null;
+    wallGridScroll.current = null;
   };
   useLayoutEffect(() => {
     const was = wasWall.current;
@@ -1146,56 +1188,51 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           landscapePhone: landscape,
           fullScreen: true,
         });
-  // Fit whole tiles (View options): the columns as above, and only the whole
-  // rows that fit the grid's room, in the window and in full screen; the other cameras on further
-  // pages. Not while one camera is large (its thumbnails are every camera) nor in the phone's
-  // compact block over the grid's timeline, which scrolls inside itself.
-  const fitWhole = livePrefs.fitWhole && !stagedMode && !phoneBlock && devices.length > 0;
-  const fitRoom = useFitRoom(
+  // Whole rows filling the screen, always, in the window and in full screen:
+  // every camera on one screen when it can be, with the biggest pictures (on Auto any columns,
+  // with a number chosen its columns); else the columns above, and the grid scrolls in whole rows
+  // of the room's height. Not while one camera is large (its thumbnails are every camera), in the
+  // phone's compact block over the grid's timeline, nor on a phone held upright (one column, the
+  // page scrolls).
+  const rowsOn = !stagedMode && !phoneBlock && !phoneUpright && devices.length > 0;
+  const room = useFitRoom(
     grid,
-    fitWhole,
+    rowsOn,
     `${String(wallOn)} ${String(gridMode)} ${layout.gridScroller}`,
   );
-  const fit =
-    fitRoom === null || fitRoom === undefined
+  const rows =
+    room === null
       ? null
-      : fitWholeTiles({
-          box: fitRoom,
+      : wholeRows({
+          box: room,
           count: devices.length,
           columns: wallOn ? wallColumnCount : columnCount,
+          chosen: livePrefs.columns !== 'auto',
           gap: tileGap,
           minTile: minTileWidth(viewportWidth),
-          barHeight: fitRoom.bar,
         });
-  // The first camera of the page shown: a resize keeps it on the screen, and a camera opened large
-  // comes back on its page.
-  const [fitFirst, setFitFirst] = useState(0);
-  const [fitSeen, setFitSeen] = useState(stagedId);
-  if (fitSeen !== stagedId) {
-    setFitSeen(stagedId);
-    const at = devices.findIndex((device) => device.id === stagedId);
-    if (at >= 0) setFitFirst(at);
-  }
-  const fitPage = fit === null ? 0 : Math.min(Math.floor(fitFirst / fit.perPage), fit.pages - 1);
-  const pageStart = fit === null ? 0 : fitPage * fit.perPage;
-  // Not measured yet (the first layout): no tile, so that none of a later page mounts.
-  const shownDevices =
-    fitWhole && fitRoom === undefined
-      ? []
-      : fit === null
-        ? devices
-        : devices.slice(pageStart, pageStart + fit.perPage);
-  // The tiles' rows, at the top of the room in the window with the page bar right under them;
-  // in full screen the rows and the bar are centred on the screen together.
-  const fitTile = fit === null ? 0 : Math.floor(fit.tileWidth);
-  const fitRows = fit === null ? 0 : Math.min(fit.height, rowsHeight(fit.rows, fitTile, tileGap));
-  const fitTop = fit !== null && wallOn ? Math.floor((fit.height - fitRows) / 2) : 0;
-  const turnPage = (by: 1 | -1) => {
-    if (fit === null) return;
-    const to = Math.max(0, Math.min(fit.pages - 1, fitPage + by));
-    setFitFirst(to * fit.perPage);
-  };
-  usePageTurns(grid, fit !== null && fit.pages > 1, turnPage);
+  // Back from full screen or one camera: the grid's own scroll as it was, put back again while the
+  // rows settle (the window's room, the grid's width and so its columns come back a layout later).
+  const rowsScroll = rows?.scrolls === true;
+  const rowsColumns = rows?.columns ?? 0;
+  const rowHeight = rows?.rowHeight ?? 0;
+  useLayoutEffect(() => {
+    if (!wallOn && wallGridScroll.current !== null) {
+      gridScrollBack.current = {
+        top: wallGridScroll.current,
+        until: performance.now() + SCROLL_BACK_MS,
+      };
+      wallGridScroll.current = null;
+    }
+    const back = gridScrollBack.current;
+    const list = grid.current;
+    if (back === null || list === null || wallOn || stagedMode || !rowsScroll) return;
+    if (performance.now() > back.until) {
+      gridScrollBack.current = null;
+      return;
+    }
+    list.scrollTop = back.top;
+  }, [wallOn, stagedMode, room, rowsScroll, rowsColumns, rowHeight]);
   const pausedAt = paused !== null && paused.id === stagedId ? paused.at : null;
 
   /** The thumbnails are one stop for the keyboard: the arrow keys, Home and End move in it. */
@@ -1259,8 +1296,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       // A phone held upright with the grid's timeline: the cameras a compact block over its scale
       // (not on the full screen wall, which keeps its own layout).
       data-phone-grid={phoneBlock ? '' : undefined}
-      // Fit whole tiles: the grid takes the room it has and pages, nothing scrolls.
-      data-fit={fitWhole ? '' : undefined}
+      // Whole rows: the grid takes the room it has, and scrolls itself where it must.
+      data-whole-rows={rows === null ? undefined : ''}
     >
       {!stagedMode && (
         <SystemCards
@@ -1373,7 +1410,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
             viewOptions={
               <ViewOptions
                 settings={liveSettings}
-                autoColumns={autoColumnCount}
+                autoColumns={
+                  rows !== null && livePrefs.columns === 'auto' ? rows.columns : autoColumnCount
+                }
                 mostColumns={mostColumnCount}
                 {...(canPlay && !stagedMode && devices.length > 0 ? { timelineCameras } : {})}
               />
@@ -1433,22 +1472,22 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                 }
                 aria-label="Cameras"
                 tabIndex={-1}
-                data-fit={fit === null ? undefined : ''}
+                data-whole-rows={rows === null ? undefined : ''}
+                data-scrolls={rows?.scrolls === true ? '' : undefined}
                 style={
-                  fit === null
+                  rows === null || room === null
                     ? ({
                         '--live-columns': wallOn && !stagedMode ? wallColumnCount : columnCount,
                       } as CSSProperties)
                     : ({
-                        '--live-columns': fit.columns,
-                        '--live-fit-tile': `${String(fitTile)}px`,
-                        '--live-fit-height': `${String(fitRows)}px`,
-                        '--live-fit-top': `${String(fitTop)}px`,
+                        '--live-columns': rows.columns,
+                        '--live-rows': rows.rows,
+                        '--live-row-height': `${String(rows.rowHeight)}px`,
+                        '--live-room': `${String(room.height)}px`,
                       } as CSSProperties)
                 }
               >
-                {shownDevices.map((device, shownAt) => {
-                  const index = pageStart + shownAt;
+                {devices.map((device, index) => {
                   const roles = device.streams.map((stream) => stream.role);
                   // The live quality setting decides, and the viewer's own choice for the moment
                   // wins (liveQuality.ts). A camera with one stream plays what there is. A
@@ -1694,18 +1733,6 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
               </ul>
             </LiveGridContext>
           </StageMenuSlotContext>
-        )}
-        {fit !== null && fit.pages > 1 && (
-          <PageBar
-            page={fitPage}
-            pages={fit.pages}
-            onPrevious={() => {
-              turnPage(-1);
-            }}
-            onNext={() => {
-              turnPage(1);
-            }}
-          />
         )}
         {gridMode && devices.length > 0 && (
           <div className={styles.gridBar}>

@@ -195,26 +195,10 @@ test('this browser places the other cameras on the left or the bottom, with help
   ).toHaveAccessibleDescription(/Costs one low-quality stream/);
 });
 
-test('fit whole tiles is a switch of this browser, off by default, kept, with help in an (i)', async () => {
-  setLivePrefs({ fitWhole: false });
-  const { user, dialog, settings } = await open();
-  const browser = within(dialog).getByRole('group', { name: 'This browser' });
-  const fit = within(browser).getByRole('switch', { name: /Fit whole tiles/ });
-  expect(fit).not.toBeChecked();
-  expect(fit).toHaveAccessibleDescription(/whole/);
-  expect(
-    within(browser).getByRole('button', { name: 'More about Fit whole tiles' }),
-  ).toBeInTheDocument();
-
-  await user.click(fit);
-  expect(fit).toBeChecked();
-  expect(getLivePrefs().fitWhole).toBe(true);
-  expect(window.localStorage.getItem('bullseye.liveFitWhole')).toBe('1');
-  expect(settings.change).not.toHaveBeenCalled();
-  await user.click(fit);
-  expect(getLivePrefs().fitWhole).toBe(false);
+test('there is no "Fit whole tiles" switch: the grid always fills in whole rows', async () => {
+  const { dialog } = await open();
+  expect(within(dialog).queryByRole('switch', { name: /Fit whole tiles/ })).not.toBeInTheDocument();
 });
-
 const GRID = [
   { id: 'gate', name: 'Gate' },
   { id: 'yard', name: 'Yard' },

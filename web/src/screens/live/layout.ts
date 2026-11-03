@@ -269,74 +269,93 @@ export function autoPage(cameras: readonly string[], page: number, perPage: numb
   return cameras.slice(start, start + perPage);
 }
 
-/** What `fitWholeTiles` needs: the grid's own box, its cameras and the columns D5 gives it. */
-export interface WholeTilesInput {
-  /** The grid's own box: the room the tiles and the page bar have, without scrolling. */
+/** What `wholeRows` needs: the grid's room, its cameras and the columns it shows otherwise. */
+export interface WholeRowsInput {
+  /** The grid's room: its width, and the height from its top to the bottom of what scrolls it. */
   box: { width: number; height: number };
   count: number;
-  /** The columns the grid shows (D5 as amended, or the full-screen wall's); at least 1. */
+  /** The columns the grid shows otherwise (Columns, Auto's width class, the full-screen wall's). */
   columns: number;
+  /** True when Columns has a number: the columns are kept and only the rows' height adapts. */
+  chosen: boolean;
   gap: number;
-  /** The narrowest tile (`minTileWidth`), kept while columns are added to fit one row. */
+  /** The narrowest tile (`minTileWidth`): no picture is drawn smaller to fit every camera. */
   minTile: number;
-  /** The room the page bar takes under the tiles, its gap included, while there is more than one page. */
-  barHeight: number;
-  /** The tiles' width over their height; 16:9 by default. */
+  /** The cameras' width over their height; 16:9 by default. */
   aspect?: number;
 }
 
-export interface WholeTilesFit {
+export interface WholeRows {
   columns: number;
-  /** Whole rows only: never a fraction of a row. */
+  /** The whole rows on one screen: every row when nothing scrolls. */
   rows: number;
-  perPage: number;
-  pages: number;
-  /** The tiles' width, in px: the column's, or less where the height holds them back. */
-  tileWidth: number;
-  /** The tiles' height in the box: the box's, less the page bar's room when there are pages. */
+  /** The rows' height, in px: `rows` of them and their gaps fill the room's height exactly. */
+  rowHeight: number;
+  /** More rows than one screen: the grid scrolls and comes to rest on whole rows. */
+  scrolls: boolean;
+}
+
+/** Pictures within this share of the biggest are near equal: the cells' shape decides. */
+const NEAR_EQUAL = 0.03;
+/** A cell that misses the minimum by less than this still holds it: the room is in whole px. */
+const FIT_SLACK_PX = 0.5;
+
+interface Cells {
+  columns: number;
+  rows: number;
+  width: number;
   height: number;
 }
 
-/** A row that misses the height by less than this still fits: the box is measured in whole px. */
-const FIT_SLACK_PX = 0.5;
+/** The picture's width in a cell: a camera's picture is fitted in it, never stretched. */
+const pictureOf = (cell: Cells, aspect: number) => Math.min(cell.width, cell.height * aspect);
+
+/** The biggest pictures; among near equal ones, the cells closest to the cameras' shape. */
+function best(cells: readonly Cells[], aspect: number): Cells {
+  const biggest = Math.max(...cells.map((cell) => pictureOf(cell, aspect)));
+  const off = (cell: Cells) => Math.abs(Math.log(cell.width / cell.height / aspect));
+  return cells
+    .filter((cell) => pictureOf(cell, aspect) >= biggest * (1 - NEAR_EQUAL))
+    .reduce((a, b) => (off(b) < off(a) ? b : a));
+}
 
 /**
- * "Fit whole tiles" (View options): every tile on the screen whole, the rest on
- * further pages. Keeps the columns the grid shows and takes the whole rows that fit the box's
- * height (D5's page of cycling, but never less than one whole row). Where not even one row fits,
- * columns are added while the tiles keep `minTile`; where the smallest row still does not fit, the
- * tiles shrink to the height. With more than one page, the page bar's room comes off the height.
+ * The Live grid in whole rows. Every camera on one screen when it can be, with the biggest
+ * pictures whose cells keep `minTile` (on Auto any columns, with a number chosen its columns);
+ * the rows split the room's height evenly. Otherwise the grid keeps its columns and scrolls, its
+ * rows sized so that a whole number of them fills the room exactly. Cells need not be 16:9.
  */
-export function fitWholeTiles(input: WholeTilesInput): WholeTilesFit {
-  const { box, count, gap, minTile, barHeight, aspect = 16 / 9 } = input;
-  const wanted = Math.max(1, Math.floor(input.columns));
+export function wholeRows(input: WholeRowsInput): WholeRows {
+  const { box, count, gap, minTile, chosen, aspect = 16 / 9 } = input;
+  const kept = Math.max(1, Math.floor(input.columns));
   const widthOf = (columns: number) => (box.width - (columns - 1) * gap) / columns;
+  const heightOf = (rows: number) => (box.height - (rows - 1) * gap) / rows;
   if (count <= 0 || box.width <= 0 || box.height <= 0) {
-    return {
-      columns: wanted,
-      rows: Math.max(1, Math.ceil(count / wanted)),
-      perPage: Math.max(0, count),
-      pages: 1,
-      tileWidth: Math.max(0, widthOf(wanted)),
-      height: Math.max(0, box.height),
-    };
+    return { columns: kept, rows: 1, rowHeight: Math.max(0, box.height), scrolls: false };
   }
-  const place = (height: number) => {
-    for (let columns = wanted; columns === wanted || columns <= count; columns += 1) {
-      const tileWidth = widthOf(columns);
-      if (columns > wanted && tileWidth < minTile) break;
-      const rows = Math.floor((height + gap + FIT_SLACK_PX) / (tileWidth / aspect + gap));
-      if (rows >= 1) return { columns, rows, tileWidth };
-    }
-    // Not one row of the smallest tiles: one row of tiles as high as the box.
-    return { columns: wanted, rows: 1, tileWidth: Math.min(widthOf(wanted), height * aspect) };
-  };
-  const paged = (height: number): WholeTilesFit => {
-    const { columns, rows: fits, tileWidth } = place(height);
-    const rows = Math.min(fits, Math.ceil(count / columns));
-    const perPage = columns * rows;
-    return { columns, rows, perPage, pages: Math.ceil(count / perPage), tileWidth, height };
-  };
-  const all = paged(box.height);
-  return all.pages > 1 ? paged(Math.max(0, box.height - barHeight)) : all;
+  const holds = (cell: Cells) => pictureOf(cell, aspect) + FIT_SLACK_PX >= minTile;
+
+  const fits: Cells[] = [];
+  for (let columns = chosen ? kept : 1; columns <= (chosen ? kept : count); columns += 1) {
+    const width = widthOf(columns);
+    if (columns > 1 && !chosen && width + FIT_SLACK_PX < minTile) break;
+    const rows = Math.ceil(count / columns);
+    const cell = { columns, rows, width, height: heightOf(rows) };
+    if (holds(cell)) fits.push(cell);
+  }
+  if (fits.length > 0) {
+    const cell = best(fits, aspect);
+    return { columns: cell.columns, rows: cell.rows, rowHeight: cell.height, scrolls: false };
+  }
+
+  // Too many for one screen: the columns kept, and the whole rows nearest the cameras' shape.
+  const width = widthOf(kept);
+  const natural = Math.max(1, Math.floor((box.height + gap) / (width / aspect + gap)));
+  const total = Math.ceil(count / kept);
+  const options = [natural, natural + 1]
+    .filter((rows) => rows <= total)
+    .map((rows) => ({ columns: kept, rows, width, height: heightOf(rows) }));
+  const cell =
+    options.length > 0 ? best(options, aspect) : { rows: total, height: heightOf(total) };
+  return { columns: kept, rows: cell.rows, rowHeight: cell.height, scrolls: total > cell.rows };
 }

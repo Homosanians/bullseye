@@ -1,9 +1,8 @@
 /*
- * The room "Fit whole tiles" has for the grid: from the grid's top to the
+ * The room the Live grid fills with whole rows: from the grid's top to the
  * bottom of what scrolls it, less what lies under the grid in the same column (the grid's Playback
- * bar, the paddings of the boxes around it). The page bar is left out: the fit keeps its room
- * itself, only while there are pages. None of this depends on the grid's own height, so setting
- * that height to the room found never changes the room: no loop.
+ * bar, the paddings of the boxes around it). None of this depends on the grid's own height, so
+ * setting that height to the room found never changes the room: no loop.
  */
 
 /** What scrolls `element`: its nearest ancestor that scrolls up and down, else the document. */
@@ -26,11 +25,10 @@ function stacks(style: CSSStyleDeclaration): boolean {
   return style.display === 'block' || style.display === 'flow-root' || style.display === '';
 }
 
-/** The height of what follows `node` under it in its column, the page bar left out. */
+/** The height of what follows `node` under it in its column. */
 function below(node: Element): number {
   let height = 0;
   for (let next = node.nextElementSibling; next !== null; next = next.nextElementSibling) {
-    if (next.hasAttribute('data-page-bar')) continue;
     const style = getComputedStyle(next);
     if (style.display === 'none' || style.position === 'absolute' || style.position === 'fixed') {
       continue;
@@ -61,15 +59,9 @@ export function measureFitBox(list: HTMLElement): { width: number; height: numbe
     }
     node = parent;
   }
-  const width = list.clientWidth;
+  // The whole width, a scroll bar of the grid's own included: its rows never change the layout.
+  const width = list.getBoundingClientRect().width;
   const height = Math.floor(visible - start - tail);
   if (width <= 0 || visible <= 0) return null;
   return { width, height: Math.max(0, height) };
-}
-
-/** The page bar's room under the grid, its gap included, where it is drawn; else `fallback`. */
-export function measurePageBar(list: HTMLElement, fallback: number): number {
-  const bar = list.parentElement?.querySelector<HTMLElement>(':scope > [data-page-bar]');
-  if (!bar) return fallback;
-  return bar.getBoundingClientRect().height + px(getComputedStyle(bar).marginTop);
 }
