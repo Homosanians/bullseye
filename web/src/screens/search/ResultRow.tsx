@@ -5,8 +5,10 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { EventGlyph } from '../../events/EventGlyph';
 import { isDrawnSource, kindLook } from '../../events/eventKinds';
+import type { PreviewClip } from '../../search/hoverPreview';
 import { StillImage } from '../../search/StillImage';
 import { growHandlers, hoverGrowth } from '../../search/hoverGrowth';
+import { useHoverPreview } from '../../search/useHoverPreview';
 import { useEventStill } from '../../search/useStill';
 import { formatClock } from '../../time/boxTime';
 import { liveHref } from '../liveAddress';
@@ -37,10 +39,13 @@ export function Slot({
   hit,
   access,
   cameraName,
+  preview = null,
 }: {
   hit: EventHit;
   access: ResultAccess;
   cameraName: string;
+  /** The event's clip while its hover preview plays (`useHoverPreview`). */
+  preview?: PreviewClip | null;
 }) {
   const still = useEventStill(hit.event);
   if (access === 'play') {
@@ -49,6 +54,7 @@ export function Slot({
         cameraName={cameraName}
         time={formatClock(hit.event.start, { seconds: true })}
         still={still}
+        preview={preview}
         className={cx(styles.rowPicture, hoverGrowth.hoverGrowPicture, hoverGrowth.hoverGrowSelf)}
       />
     );
@@ -171,6 +177,11 @@ function More({ hit, name }: { hit: EventHit; name: string }) {
 /** One result on a phone: a row at least 72 px high. */
 export function ResultRow({ hit, cameraName, onOpen, tag, fresh = false }: ResultProps) {
   const access = accessOf(hit);
+  // After a dwell on its picture (the focus: on the row), the picture loops the event's action.
+  const preview = useHoverPreview(access === 'play' ? hit.event : null, {
+    also: growHandlers,
+    pointerOn: 'picture',
+  });
   const open = () => {
     onOpen(hit);
   };
@@ -191,9 +202,9 @@ export function ResultRow({ hit, cameraName, onOpen, tag, fresh = false }: Resul
           // Its picture grows under the pointer, or with the focus, fitted to the list's visible box.
           className={cx(styles.rowBody, hoverGrowth.hoverGrowFocusHost)}
           onClick={open}
-          {...growHandlers}
+          {...preview.handlers}
         >
-          <Slot hit={hit} access={access} cameraName={cameraName} />
+          <Slot hit={hit} access={access} cameraName={cameraName} preview={preview.clip} />
           <Facts hit={hit} cameraName={cameraName} access={access} tag={tag} />
         </button>
       )}

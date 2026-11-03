@@ -5,6 +5,7 @@ import { EventGlyph } from '../../events/EventGlyph';
 import { isDrawnSource, kindLook } from '../../events/eventKinds';
 import { StillImage } from '../../search/StillImage';
 import { growHandlers, hoverGrowth } from '../../search/hoverGrowth';
+import { useHoverPreview } from '../../search/useHoverPreview';
 import { useEventStill } from '../../search/useStill';
 import { formatClock } from '../../time/boxTime';
 import type { ResultProps } from './ResultRow';
@@ -20,6 +21,8 @@ export function ResultCard({ hit, cameraName, onOpen, tag, fresh = false }: Resu
   const { event, details } = hit;
   const access = accessOf(hit);
   const still = useEventStill(event);
+  // After a dwell, the grown picture loops the event's action.
+  const preview = useHoverPreview(access === 'play' ? event : null, { also: growHandlers });
   const look = isDrawnSource(event.source) ? kindLook(event.source, event.kind) : null;
   const start = Date.parse(event.start);
   const time = formatClock(start, { seconds: true });
@@ -42,7 +45,7 @@ export function ResultCard({ hit, cameraName, onOpen, tag, fresh = false }: Resu
       className={cx(styles.cardPicture, hoverGrowth.hoverGrowPicture, hoverGrowth.hoverGrowResult)}
     >
       {access === 'play' ? (
-        <StillImage cameraName={cameraName} time={time} still={still} />
+        <StillImage cameraName={cameraName} time={time} still={still} preview={preview.clip} />
       ) : (
         <span className={styles.cardNoPicture} aria-hidden="true">
           <Icon icon={access === 'no-camera' ? Server : VideoOff} />
@@ -76,7 +79,7 @@ export function ResultCard({ hit, cameraName, onOpen, tag, fresh = false }: Resu
         <button
           type="button"
           className={cx(styles.cardBody, hoverGrowth.hoverGrowHost)}
-          {...growHandlers}
+          {...preview.handlers}
           onClick={() => {
             onOpen(hit);
           }}

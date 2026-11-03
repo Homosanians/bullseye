@@ -3,6 +3,7 @@ import type { BoxEventModel } from '../../api/types';
 import { kindLook } from '../../events/eventKinds';
 import { playFromMs } from '../../events/playFrom';
 import { StillImage } from '../../search/StillImage';
+import { useHoverPreview } from '../../search/useHoverPreview';
 import { useEventStill } from '../../search/useStill';
 import { spanOf, type ScaleView } from '../timeScale';
 import type { ZoneClock } from '../zoneClock';
@@ -187,6 +188,8 @@ function Thumb({
 }) {
   const { event, along, hidden } = thumb;
   const still = useEventStill(event);
+  // After a dwell, the grown picture loops the event's action.
+  const preview = useHoverPreview(event);
   const look = kindLook(event.source, event.kind);
   const time = clock.clock(Date.parse(event.start));
   // Grown on hover or focus, the picture keeps to the strip: it grows away from the scale, and
@@ -218,12 +221,14 @@ function Thumb({
         data-hidden={hidden > 0 ? hidden : undefined}
         aria-label={`${look.label}${named ? ` on ${cameraName}` : ''} at ${time}${more}. Play`}
         onClick={onPlay}
+        {...preview.handlers}
       >
         <StillImage
           cameraName={cameraName}
           time={time}
           still={still}
           words={(ms) => clock.clock(ms)}
+          preview={preview.clip}
           className={styles.pictureThumbStill}
         />
         {hidden > 0 && (
