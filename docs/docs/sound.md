@@ -69,6 +69,27 @@ On the one-camera live view, **Hold to talk** sends your voice to the camera's s
 - **Each talk is audited.** The audit log keeps one entry for each talk, and one for each refusal. The voice itself is not recorded.
 - **Talk volume:** `audio.talk_volume` (**Talk volume**, under Recording) sets how loud your voice reaches the speaker, 1 to 100 percent of what the browser captured. The default is 100, the voice as captured. The browser already evens out quiet and loud microphones, so this setting is about the camera's speaker: lower it for one that is too loud. It is a global setting with a per-camera override, and applies from the next talk (a press within five seconds of the last one still belongs to it).
 
+### Which format the voice is sent in
+
+Over the ONVIF backchannel, the camera lists the formats it accepts, and the box picks one it can send: G.711 (A-law, then µ-law) at 8 kHz first, because nearly every camera plays it, then G.711 at another rate, then 16-bit linear PCM (L16). Nothing above 48 kHz. Each packet carries the number the camera gave that format, so the camera decodes it as what it is. The box log says which was chosen when a talk starts: `the backchannel plays, PCMA at 8000 Hz`.
+
+A camera that offers only formats the box cannot send (AAC, G.726, Opus) shows **Talk: not supported**.
+
+### When the voice comes out garbled
+
+Garbled or mumbling sound with the right volume usually means the camera is decoding the voice as a different format than it was sent in. To tell the camera from the box, play a clean test phrase straight to the camera with the talk probe, from a PC on the camera's network:
+
+```bash
+python tools/talk-probe/dahua_talk_probe.py <camera address> --backchannel --delay 30
+```
+
+It lists the formats the camera's backchannel accepts, then, after 30 seconds to walk to the camera, plays "Test nine, one, two, three…" in PCMA, then the same in L16 in both byte orders (tests 10 and 11), each followed by a beep. The password is asked for on the console and kept nowhere.
+
+- **A test is clear but talking through the box is not:** the camera works; the box is sending something else. Look at the format in the box log and compare.
+- **No test is clear:** the camera's speaker or its settings are the limit.
+
+Without `--backchannel` the probe tries the Dahua HTTP audio API instead, in eight formats. **On some Dahua cameras that API restarts the camera** (see [Camera notes](./cameras/camera-notes.md#talk)).
+
 ## When the sound does not play
 
 Open the debug window of a tile. Its **Audio** group shows what the tab receives, whether the sound is passed through or converted, and how far the sound is from the picture. The usual causes are:
