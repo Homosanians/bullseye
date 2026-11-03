@@ -23,7 +23,12 @@ import {
   FaceRecognitionRow,
 } from './DetectionSettings';
 import { areaHref } from '../areas';
-import { EVENT_KINDS_DESCRIPTION, EventTypeSettings, eventRecordPaths } from './EventKindSettings';
+import {
+  EVENT_TYPES_TIP,
+  EventTypeSettings,
+  eventRecordPaths,
+  eventTypesTitleMarks,
+} from './EventKindSettings';
 import { BreakTimeSetting } from './NotificationsSection';
 import { PtzSettings } from './PtzSettings';
 import { ChoiceSetting } from './fields';
@@ -315,7 +320,11 @@ export function CameraPanel({
                 <SettingGroup title="Recording">
                   <RecordingRows scope={scope} layer="camera" strategy={strategy} />
                 </SettingGroup>
-                <SettingGroup title="Events" info={EVENT_KINDS_DESCRIPTION}>
+                <SettingGroup
+                  title="Events"
+                  info={EVENT_TYPES_TIP}
+                  titleAfter={eventTypesTitleMarks(scope, 'camera')}
+                >
                   <EventTypeSettings
                     scope={scope}
                     layer="camera"

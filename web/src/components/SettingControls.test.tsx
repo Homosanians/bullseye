@@ -361,10 +361,11 @@ test('a checkbox tree as a table: one header row with the name first, its own bo
   // header in a title); the header's extra after its label.
   expect(tree.firstElementChild?.textContent).toBe('TypeDetectKeepAlertmark');
   expect(screen.getByText('Keep')).toHaveAttribute('title', 'Keep footage');
-  // The fold chevron follows the name, in its cell, rather than keeping a column of its own.
-  expect(screen.getByText('Camera').parentElement).toContainElement(
-    screen.getByRole('button', { name: 'Fold Camera' }),
-  );
+  // The fold chevron leads the name, in its cell (a tree's twisty), rather than keeping a column
+  // of its own; the name's (i) follows the words.
+  const fold = screen.getByRole('button', { name: 'Fold Camera' });
+  expect(screen.getByText('Camera').parentElement).toContainElement(fold);
+  expect(fold.nextElementSibling).toBe(screen.getByText('Camera'));
   expect(screen.getByText('Camera')).toHaveAttribute('title', 'Camera');
 
   // The name is a label of the Detect box, which sits in its column.

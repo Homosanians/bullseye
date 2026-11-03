@@ -186,11 +186,11 @@
 }
 
 /*
- * A table (`nameHeading`), at every width (on a phone: "there should be more
- * space for text and narrower spacings between checkboxes"). Every box column is one target wide
- * and they stand a fixed gap apart at the right; the name takes the rest. A header longer than its
- * column stacks, centred on the boxes: its words wrap, its (i) and the setting's mark and reset
- * go under them. The fold chevron follows the name and its (i), so no column is kept for it.
+ * A table (`nameHeading`), the same at every width (on a phone: "there should
+ * be more space for text and narrower spacings between checkboxes"). Every box column is one target
+ * wide and they stand a fixed gap apart at the right; the name takes the rest. A column's header is
+ * its word only, on one line (on one-line headers with icons: "It cant stay the
+ * same, layout shifted"): the columns' help is the (i) of the title over the table.
  */
 .treeTableRow,
 .treeTableHead {
@@ -210,18 +210,29 @@
   }
 }
 
-.treeTableHead .cell .headLabel {
-  flex-direction: column;
-  gap: var(--space-0-5);
-  text-align: center;
-  white-space: normal;
+/*
+ * A group's fold chevron leads its name (a tree's twisty): a kind's name stands under the group's
+ * words, indented by the chevron and its gap.
+ */
+.treeTable .list .list {
+  padding-left: calc(var(--size-check) + var(--space-1-5));
 }
 
-/* The words wrap once at most, inside their own box; longer ends in an ellipsis (the title holds it). */
+@media (pointer: coarse) {
+  .treeTable .list .list {
+    padding-left: calc(var(--size-list-row) + var(--space-1-5));
+  }
+}
+
+/*
+ * The words wrap only between words, on two lines at most, then end in an ellipsis (the title
+ * holds them). The (i) after them keeps its place on their line: the words give up the room.
+ */
 .treeTable .treeNameLabel {
   display: -webkit-box;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  hyphens: manual;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }

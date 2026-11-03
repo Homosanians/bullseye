@@ -262,9 +262,10 @@ export function CheckboxTree({
                 {...data}
               >
                 {table ? (
-                  // The name labels the row's box, which sits in the Detect column; its (i) and
-                  // fold chevron follow the words, never drawn over them.
+                  // The name labels the row's box, which sits in the Detect column. A group's fold
+                  // chevron leads it (a tree's twisty) and its (i) follows the words on their line.
                   <span className={styles.treeName}>
+                    {foldButton}
                     <label
                       htmlFor={boxIdOf(item)}
                       className={styles.treeNameLabel}
@@ -273,7 +274,6 @@ export function CheckboxTree({
                       {item.label}
                     </label>
                     {item.after}
-                    {foldButton}
                   </span>
                 ) : (
                   <>

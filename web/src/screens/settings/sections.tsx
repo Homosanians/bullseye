@@ -28,8 +28,9 @@ import { FlaskConical } from 'lucide-react';
 import { applyThemeChoice, useTheme, type ThemeChoice } from '../../theme';
 import { formatLastEvent } from '../format';
 import {
-  EVENT_KINDS_DESCRIPTION,
+  EVENT_TYPES_TIP,
   EventTypeSettings,
+  eventTypesTitleMarks,
   MOTION_EVENT_SENSITIVITY_LABEL,
 } from './EventKindSettings';
 import { AutomaticRetentionRows } from './RetentionAutomatic';
@@ -414,7 +415,11 @@ export function RecordingSection({ scope }: SectionProps) {
  */
 export function EventTypesCard({ scope }: SectionProps) {
   return (
-    <SettingGroup title="Event types" info={EVENT_KINDS_DESCRIPTION}>
+    <SettingGroup
+      title="Event types"
+      info={EVENT_TYPES_TIP}
+      titleAfter={eventTypesTitleMarks(scope, 'global')}
+    >
       <EventTypeSettings
         scope={scope}
         layer="global"

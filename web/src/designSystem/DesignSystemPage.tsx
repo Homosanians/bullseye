@@ -34,7 +34,13 @@ import { RadioGroup } from '../components/Radio';
 import { SearchField } from '../components/SearchField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
-import { SettingGroup, SettingRow, SettingSubheading } from '../components/SettingRow';
+import {
+  SettingGroup,
+  SettingMark,
+  SettingResetButton,
+  SettingRow,
+  SettingSubheading,
+} from '../components/SettingRow';
 import { Checklist, SettingCell } from '../screens/settings/fields';
 import { RankedList } from '../components/RankedList';
 import { Severity } from '../components/Severity';
@@ -1206,22 +1212,36 @@ function EventTypesPattern() {
     <Block
       id="event-types"
       title="Event types table"
-      rule="One header row: Type, Detect, Keep, Alert, aligned for every group; every box column one target wide, a fixed gap apart at the right, the name taking the rest (wrapping once at most), its (i) and fold chevron after its words. A camera's Keep footage follows its Alert (disabled); Bullseye's alert by zone (a link). Each group's (i) says where its events come from."
+      rule="One header row of words only: Type, Detect, Keep, Alert, aligned for every group; the columns' help in the title's (i), the Alert list's mark and reset after it; every box column one target wide, a fixed gap apart at the right, the name taking the rest (two lines at most, wrapping between words), the fold chevron before it and its (i) after it. A camera's Keep footage follows its Alert (disabled); Bullseye's alert by zone (a link). Each group's (i) says where its events come from."
     >
-      <SettingGroup title="Event types">
+      <SettingGroup
+        title="Event types"
+        info={
+          <>
+            <p>Detect: makes an event of this type.</p>
+            <p>Keep: keeps its footage for the event days.</p>
+            <p>Alert: keeps the footage and notifies you.</p>
+          </>
+        }
+        titleAfter={
+          <>
+            <SettingMark />
+            <SettingResetButton reset={{ text: 'Reset to default', onReset: () => undefined }} />
+          </>
+        }
+      >
         <CheckboxTree
           label="Event types"
           tickParents
           mixedTicksAll
           nameHeading="Type"
-          heading={{ label: 'Detect', tip: 'Make an event of this type.' }}
+          heading={{ label: 'Detect' }}
           checked={detect}
           onChange={setDetect}
           columns={[
             {
               key: 'keep',
               label: 'Keep footage',
-              tip: "Keep this type's footage for the event days.",
               short: 'Keep',
               checked: counted,
               onChange: setCounted,
@@ -1230,7 +1250,6 @@ function EventTypesPattern() {
             {
               key: 'alert',
               label: 'Alert',
-              tip: 'Keep the footage and let it notify you.',
               checked: counted,
               onChange: setCounted,
               cell: (item) =>
