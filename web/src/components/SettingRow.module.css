@@ -274,6 +274,14 @@
   margin-left: calc(var(--space-1-5) - var(--space-4));
 }
 
+/* After the title and its (i), as close as a label's own marks: a setting's mark and reset. */
+.groupTitleAfter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin-left: calc(var(--space-1-5) - var(--space-4));
+}
+
 .groupAction {
   display: flex;
   align-items: center;

@@ -132,9 +132,10 @@ for (const [name, size] of [
       return Math.round((box?.x ?? 0) + (box?.width ?? 0) / 2);
     };
     const header = async (label: string) => {
-      // The header's cell (its column), not its words, which may spill evenly over both sides.
-      return table.getByRole('button', { name: `More about ${label}` }).evaluate((tip) => {
-        const box = (tip.closest('[class*="cell"]') ?? tip).getBoundingClientRect();
+      // The header's cell (its column), found by its word: the headers are words only.
+      const word = table.locator(':scope > div').first().getByText(label, { exact: true });
+      return word.evaluate((words) => {
+        const box = (words.closest('[class*="cell"]') ?? words).getBoundingClientRect();
         return Math.round(box.x + box.width / 2);
       });
     };
@@ -146,7 +147,7 @@ for (const [name, size] of [
     // Keep footage: a camera's (shown, set by Alert) and Bullseye's (set here) line up.
     const keep = await centre('Keep footage Tamper');
     expect(await centre('Keep footage Person, Bullseye detections')).toBe(keep);
-    expect(Math.abs((await header('Keep footage')) - keep)).toBeLessThanOrEqual(1);
+    expect(Math.abs((await header('Keep')) - keep)).toBeLessThanOrEqual(1);
     // Alert: a camera's box, and Bullseye's "By zone" centred in the same column.
     const alert = await centre('Alert Tamper');
     const zone = await table

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useId, useState } from 'react';
+import { useContext, useEffect, useId, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
 import type { CameraEventPath } from '../../api/types';
 import { CheckboxTree, type CheckboxTreeItem } from '../../components/CheckboxTree';
@@ -79,13 +79,13 @@ export const MOTION_HELP: Readonly<Record<Layer, string>> = {
 export const SERVER_MOTION_HELP =
   "Bullseye's motion wakes its detector either way. Detect also makes each motion an event of its own; it starts off where the detector is on.";
 
+/** The columns' help, a short line each, in the (i) of the title over the table. */
 export const DETECT_TIP =
-  'Make an event of this type: a timeline mark you can search for. Off makes nothing, and the video still records.';
-export const ALERT_TIP =
-  'Keep the footage of this type for the event days and let it notify you; Notifications chooses how. It turns Detect on.';
-
+  'Detect: makes an event of this type, a timeline mark you can search for. The video records either way.';
 export const KEEP_FOOTAGE_TIP =
-  "Keep the footage of this type for the event days. It turns Detect on. A camera's types keep their footage exactly when they alert, so Alert sets it there; Bullseye's alert by zone, so it is set here.";
+  "Keep: keeps its footage for the event days. A camera's types keep it when they alert; Bullseye's are set here.";
+export const ALERT_TIP =
+  'Alert: keeps the footage and notifies you (Notifications chooses how). Bullseye alerts by zone.';
 
 const onOff = (value: unknown) => (value === false ? 'off' : 'on');
 
@@ -371,13 +371,9 @@ export function EventTypesTable({
     }),
   });
 
-  // The Alert list's mark and reset sit on its header (no line of words under the table): it is one
-  // setting, `events.counted`, read out with its boxes as any inherited value is.
-  const alertCaption = alertListed
-    ? caption(scope, layer, COUNTED, 'Alert', (value) =>
-        Array.isArray(value) ? `${value.length} ${value.length === 1 ? 'entry' : 'entries'}` : '',
-      )
-    : null;
+  // The Alert list is one setting, `events.counted`, read out with its boxes as any inherited value
+  // is; its mark and reset sit by the title over the table (`eventTypesTitleMarks`).
+  const alertCaption = alertListed ? alertCaptionOf(scope, layer) : null;
   const rowErrors = all.flatMap((row) => {
     const error = scope.errors[pathOf(row)];
     return error === undefined ? [] : [`${row.label}: ${error}`];
@@ -409,7 +405,8 @@ export function EventTypesTable({
           changeDetect(groups, next);
         }}
         nameHeading="Type"
-        heading={{ label: 'Detect', tip: DETECT_TIP }}
+        // The headers are words only; the title's (i) explains them (`EVENT_TYPES_TIP`).
+        heading={{ label: 'Detect' }}
         columns={
           alertListed
             ? [
@@ -418,7 +415,6 @@ export function EventTypesTable({
                   key: 'keep',
                   short: 'Keep',
                   label: 'Keep footage',
-                  tip: KEEP_FOOTAGE_TIP,
                   checked: alerting,
                   invalid,
                   disabled: isCameraItem,
@@ -430,20 +426,12 @@ export function EventTypesTable({
                   // Bullseye's alerts come from the detector's zones: "By zone", a link to them.
                   key: 'alert',
                   label: 'Alert',
-                  tip: ALERT_TIP,
                   checked: alerting,
                   invalid,
                   onChange: (next) => {
                     changeAlert(cameraGroups, next);
                   },
                   data: { 'setting-row': COUNTED, ...lit(COUNTED) },
-                  headAfter:
-                    alertCaption?.marked || alertCaption?.reset ? (
-                      <>
-                        {alertCaption.marked && <SettingMark />}
-                        {alertCaption.reset && <SettingResetButton reset={alertCaption.reset} />}
-                      </>
-                    ) : undefined,
                   describedBy: alertCaption?.description !== undefined ? captionId : undefined,
                   // Every Bullseye row, so none reads as one that does not alert.
                   cell: (item) =>
@@ -480,6 +468,44 @@ export function EventTypesTable({
 
 export const EVENT_KINDS_DESCRIPTION =
   "A camera's status reports (a restart, its processor load) are always recorded and never alert, so they are not listed.";
+
+/**
+ * The (i) of the title over the table (the headers are words only, "you can use
+ * info section as you did in camera settings"): the three columns a line each, then what is not
+ * listed. One tip, as every group's help is (explanations are tips, never text under a title).
+ */
+export const EVENT_TYPES_TIP = (
+  <>
+    <p>{DETECT_TIP}</p>
+    <p>{KEEP_FOOTAGE_TIP}</p>
+    <p>{ALERT_TIP}</p>
+    <p>{EVENT_KINDS_DESCRIPTION}</p>
+  </>
+);
+
+/** How the Alert list, `events.counted`, reads in a caption: its number of entries. */
+function alertCaptionOf(scope: SettingsScope, layer: Layer) {
+  return caption(scope, layer, COUNTED, 'Alert', (value) =>
+    Array.isArray(value) ? `${value.length} ${value.length === 1 ? 'entry' : 'entries'}` : '',
+  );
+}
+
+/**
+ * The Alert list's mark and reset, on the line of the title over the table (`SettingGroup`
+ * `titleAfter`): shown only where this scope sets its own list. The inherited value is read out
+ * with the Alert boxes instead.
+ */
+export function eventTypesTitleMarks(scope: SettingsScope, layer: Layer): ReactNode {
+  if (scope.stored(COUNTED) === undefined) return undefined;
+  const shown = alertCaptionOf(scope, layer);
+  if (!shown.marked && !shown.reset) return undefined;
+  return (
+    <>
+      {shown.marked && <SettingMark />}
+      {shown.reset && <SettingResetButton reset={shown.reset} />}
+    </>
+  );
+}
 
 /** The row of Bullseye motion's own option, shared with the search index. */
 export const MOTION_EVENT_SENSITIVITY_LABEL = 'Motion event sensitivity';

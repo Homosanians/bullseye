@@ -276,6 +276,11 @@ export interface SettingGroupProps {
   title?: string;
   /** What the group is for: an (i) tip after the heading. Explanations go here, not in text. */
   info?: ReactNode;
+  /**
+   * After the heading and its (i), on its line: a setting the whole group shows, its mark and reset
+   * (`SettingMark`, `SettingResetButton`), as the Event types table's Alert list.
+   */
+  titleAfter?: ReactNode;
   /** Text under the heading: a value or a state only, never an explanation (use `info`). */
   description?: ReactNode;
   /** At the right of the heading: text links such as "Manage". */
@@ -295,6 +300,7 @@ export interface SettingGroupProps {
 export function SettingGroup({
   title,
   info,
+  titleAfter,
   description,
   action,
   footer,
@@ -319,6 +325,9 @@ export function SettingGroup({
             <InfoTip about={title} placement="bottom" align="start" className={styles.headInfo}>
               {info}
             </InfoTip>
+          )}
+          {title && titleAfter !== undefined && (
+            <span className={styles.groupTitleAfter}>{titleAfter}</span>
           )}
           {action && <div className={styles.groupAction}>{action}</div>}
         </div>

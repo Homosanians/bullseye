@@ -108,6 +108,25 @@ test('a setting group is a region named by its heading; a sub-heading is a headi
   expect(screen.getByRole('button', { name: 'Manage' })).toBeInTheDocument();
 });
 
+test("a setting group's title carries its (i), then what follows the title, on its line", () => {
+  render(
+    <SettingGroup
+      title="Event types"
+      info="What the columns mean."
+      titleAfter={<button type="button">Reset</button>}
+    >
+      <p>Rows</p>
+    </SettingGroup>,
+  );
+  const heading = screen.getByRole('heading', { name: 'Event types' });
+  const tip = screen.getByRole('button', { name: 'More about Event types' });
+  const reset = screen.getByRole('button', { name: 'Reset' });
+  expect(heading.parentElement).toContainElement(reset);
+  // The heading, its (i), then the title's own marks: in that order.
+  expect(heading.compareDocumentPosition(tip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(tip.compareDocumentPosition(reset) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
 test('capsule tabs: one tab stop, arrows, Home and End select and focus, panels are labelled', async () => {
   const user = userEvent.setup();
   function Harness() {
