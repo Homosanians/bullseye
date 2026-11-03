@@ -18,8 +18,6 @@ export interface SegmentedControlProps<Value extends string> {
   onChange: (value: Value) => void;
   /** `outline`: bordered box with dividers. `track`: grey track with a white selected pill. */
   variant?: 'outline' | 'track';
-  /** On the video stage (a tile, the stage bar): the track in the stage's colours, in both themes. */
-  onStage?: boolean;
   /** Options share the container's width equally. */
   fill?: boolean;
   /** Marks the group as refused (a setting row's error). */
@@ -39,7 +37,6 @@ export function SegmentedControl<Value extends string>({
   value,
   onChange,
   variant = 'outline',
-  onStage = false,
   fill = false,
   invalid = false,
   describedBy,
@@ -53,13 +50,7 @@ export function SegmentedControl<Value extends string>({
       aria-label={label}
       aria-invalid={invalid ? true : undefined}
       aria-describedby={describedBy}
-      className={cx(
-        styles[variant],
-        onStage && styles.trackOnStage,
-        fill && styles.fill,
-        invalid && styles.invalid,
-        className,
-      )}
+      className={cx(styles[variant], fill && styles.fill, invalid && styles.invalid, className)}
     >
       {options.map((option) => (
         <label

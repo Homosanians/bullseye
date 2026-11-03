@@ -26,11 +26,11 @@
 /* Over the picture: light on the tiles' translucent overlay, so it reads on any video. The tile places it. */
 .tile {
   background: var(--color-thumb-overlay);
-  color: var(--color-stage-text);
+  color: var(--color-text-on-inverse);
 }
 
 .button:hover:not(:disabled) {
-  background: var(--color-stage-hover);
+  background: var(--color-surface-inverse-soft);
 }
 
 .button[data-on] {

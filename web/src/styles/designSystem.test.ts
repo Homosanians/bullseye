@@ -136,3 +136,26 @@ test('every custom property a style sheet reads is declared somewhere', () => {
   }
   expect([...unknown]).toEqual([]);
 });
+
+/** Spacing written out before this guard; each one is a component's optical alignment, kept until it is redone on tokens. */
+const SPACING_KNOWN = [
+  'components/SplitControl.module.css: margin: -16px',
+  'components/SplitControl.module.css: margin-top: -14px',
+  'screens/ptz/ptz.module.css: margin: -22px',
+  'screens/search/search.module.css: margin: -10px',
+  'screens/search/search.module.css: inset: calc(50% - 4px)',
+];
+
+test('spacing comes from the space tokens: no margin, padding, gap or inset of 3 px or more written out', () => {
+  const spacing = /^(margin|padding|gap|row-gap|column-gap|inset)(-[a-z-]+)?$/;
+  const found = all
+    .filter((d) => spacing.test(d.property))
+    .filter((d) =>
+      /(^|[^a-z0-9.-])-?([3-9]|[1-9]\d+)(\.\d+)?(px|rem|em)/.test(
+        d.value.replace(/env\([^)]*\)/g, ''),
+      ),
+    )
+    .map((d) => `${d.file}: ${d.property}: ${d.value}`)
+    .filter((line) => !SPACING_KNOWN.some((known) => line.startsWith(known)));
+  expect(found).toEqual([]);
+});
