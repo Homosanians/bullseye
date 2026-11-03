@@ -1679,6 +1679,7 @@ export function LiveTile({
         <SegmentedControl
           label={`Stream of ${name}`}
           variant="track"
+          onStage
           className={styles.tileSwitch}
           options={(['sub', 'main'] as const)
             .filter((role) => roles.includes(role))

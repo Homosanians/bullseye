@@ -318,8 +318,12 @@ function screensAt(input: GridScreensInput, columns: number): GridScreens {
   const rows = Math.max(1, Math.ceil(count / columns));
   const natural = (box.height + gap) / (columnWidth / aspect + gap);
   const rowsPerScreen = Math.min(rows, Math.max(1, Math.round(natural)));
-  const rowHeight = Math.max(0, (box.height - (rowsPerScreen - 1) * gap) / rowsPerScreen);
-  const tileWidth = Math.min(columnWidth, rowHeight * aspect);
+  const share = Math.max(0, (box.height - (rowsPerScreen - 1) * gap) / rowsPerScreen);
+  const tileWidth = Math.min(columnWidth, share * aspect);
+  // Every row on one screen: the rows are the tiles' own height, so a row is never left looking
+  // skipped;
+  // the grid centres the block. Scrolling, the rows keep their share so a screen ends on a row.
+  const rowHeight = rows > rowsPerScreen ? share : tileWidth / aspect;
   return {
     columns,
     rowsPerScreen,

@@ -126,7 +126,7 @@ internal sealed partial class RtspStreamSession
         // backchannel's control is resolved against it as every track's is.
         string? contentBase = Header(response, "Content-Base") ?? Header(response, "Content-Location");
         Uri sessionControl = StreamDescription.Read(response.Data, _address, contentBase).SessionControl;
-        if (StreamDescription.Backchannel(response.Data, sessionControl) is not { } track)
+        if (StreamDescription.Backchannel(response.Data, sessionControl, _options.BackchannelCodec) is not { } track)
         {
             End(RtspEndReason.Unusable, "the description has no backchannel");
             return;

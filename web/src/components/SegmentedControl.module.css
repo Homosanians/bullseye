@@ -48,6 +48,24 @@
   box-shadow: var(--shadow-pill);
 }
 
+/* On the video stage: the same track in the stage's colours, the same in both themes. */
+.track.trackOnStage {
+  background: var(--color-stage-raised);
+}
+
+.trackOnStage .item {
+  color: var(--color-stage-text-secondary);
+}
+
+.trackOnStage .selected {
+  background: var(--color-stage-hover);
+  color: var(--color-stage-text-accent);
+}
+
+.trackOnStage .item:has(input:focus-visible) {
+  outline-color: var(--color-stage-focus);
+}
+
 .item {
   position: relative;
   display: flex;

@@ -12,7 +12,7 @@ Bullseye is one repository that holds the server, the web app, the tools, the de
 | --- | --- |
 | `src/` | The server, C# on .NET 10 |
 | `tests/` | Unit tests and component tests |
-| `tools/` | `CameraSim`, `GapCheck` and `CameraProbe` |
+| `tools/` | `CameraSim`, `GapCheck`, `CameraProbe` and `talk-probe` (plays test phrases on a camera's speaker; see [Sound](../sound.md#when-the-voice-comes-out-garbled)) |
 | `web/` | The web app: Vite, React and TypeScript |
 | `design-system/` | Design tokens, component styles and a specimen page. The web app builds from the tokens. |
 | `docs/` | This documentation site |

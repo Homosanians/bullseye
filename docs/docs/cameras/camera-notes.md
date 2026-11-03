@@ -55,6 +55,14 @@ No camera sent B-frames.
 
 - Four cameras sent G.711 (A-law or µ-law), one sent AAC at 16 kHz, and two sent no audio.
 
+### Talk
+
+Read later from a Dahua PTZ camera with a speaker (DH-IPC-PT1239HP-PV), with the [talk probe](../sound.md#when-the-voice-comes-out-garbled):
+
+- **Its backchannel offers 25 formats on one line**, L16/8000 first, then L16, PCMA, PCMU, G.726-40 and AAC at 8 to 64 kHz, on the stream address that ends in `unicast=true&proto=Onvif`. The same address without `proto=Onvif` offers PCMA/8000 alone.
+- **It plays what each packet's number says.** PCMA and L16 in network order played clearly; L16 in the other byte order played as gibberish.
+- **Its HTTP audio API (`/cgi-bin/audio.cgi?action=postAudio`) restarted the camera on every request**, in every format tried. The box talks to it over the backchannel.
+
 ### Identity
 
 - **The unbranded cameras do not report a real manufacturer.** They reported the text "H264" as their manufacturer. Only the model string identifies them.
