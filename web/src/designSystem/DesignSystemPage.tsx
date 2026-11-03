@@ -62,6 +62,9 @@ import { StillImage } from '../search/StillImage';
 import { mockStillFetch } from '../search/mockStills';
 import { StillLoader, StillLoaderContext } from '../search/stills';
 import { formatClock } from '../time/boxTime';
+import { EventGlyph } from '../events/EventGlyph';
+import { DRAWN_SOURCES, kindLook, knownKinds } from '../events/eventKinds';
+import { sourceDrawn } from '../events/eventWords';
 import { CameraHoverTable } from '../screens/settings/StorageOverview';
 import { cameraFootage } from '../screens/settings/storageSegments';
 import type { StreamEstimate } from '../api/types';
@@ -296,6 +299,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['layers', 'Layers'],
       ['motion', 'Motion'],
       ['icons', 'Icons'],
+      ['event-kinds', 'Event kinds'],
       ['layout', 'Layout and breakpoints'],
     ],
   },
@@ -336,6 +340,36 @@ function Block({
       <p className={styles.rule}>{rule}</p>
       {children}
     </section>
+  );
+}
+
+/** Every kind's pictogram under each source that draws it: alone, small, in a mark's pill, and on the stage. */
+function KindSpecimen() {
+  const rows = [
+    ...DRAWN_SOURCES.flatMap((source) => knownKinds(source).map((kind) => kindLook(source, kind))),
+    kindLook('onvif_profile_t', 'vendor.Unknown'),
+  ];
+  return (
+    <div className={styles.kindSpecimen}>
+      {rows.map((look) => (
+        <div key={`${look.source}.${look.kind}`} className={styles.kindSpecimenRow}>
+          <span>{look.known ? look.label : 'Unknown kind'}</span>
+          <span className={styles.caption}>{sourceDrawn(look.source)}</span>
+          <span className={styles.kindSpecimenGlyphs}>
+            <EventGlyph look={look} />
+            <EventGlyph look={look} small />
+            <span className={styles.kindSpecimenPill}>
+              <EventGlyph look={look} small={look.quiet} />
+            </span>
+            <span className={styles.kindSpecimenStage}>
+              <span className={styles.kindSpecimenPill}>
+                <EventGlyph look={look} small={look.quiet} />
+              </span>
+            </span>
+          </span>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -584,6 +618,14 @@ export function DesignSystemPage() {
               <Icon key={index} icon={glyph} />
             ))}
           </div>
+        </Block>
+
+        <Block
+          id="event-kinds"
+          title="Event kinds"
+          rule="One conventional pictogram per kind, 16 px in the kind's tone (plain motion 14), never filled, with nothing beside it: the source is said in words. Switch the theme to see both."
+        >
+          <KindSpecimen />
         </Block>
 
         <Block

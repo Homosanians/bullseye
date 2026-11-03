@@ -1,57 +1,80 @@
-.glyph {
+/*
+ * A kind's glyph: its pictogram alone (Lucide's 24 px grid, 2 px stroke, round caps), 16 px, in
+ * its tone, never filled; no source swatch beside it (the dots made the icon
+ * harder to read).
+ */
+.kindGlyph {
   --glyph-color: var(--color-text-secondary);
+  display: inline-flex;
   flex: none;
-  width: var(--space-3);
-  height: var(--space-3);
-  overflow: visible;
-  stroke: var(--glyph-color);
-  stroke-width: 1.5;
-  stroke-linejoin: round;
+  align-items: flex-end;
+  color: var(--glyph-color);
 }
 
-.glyph[data-fill='filled'] {
-  fill: var(--glyph-color);
-}
-
-.glyph[data-fill='outlined'] {
+.kindGlyphPicture {
+  flex: none;
+  width: var(--space-4);
+  height: var(--space-4);
   fill: none;
 }
 
-/* Bullseye's own detections: the outline whole, a light fill of the same tone inside it. */
-.glyph[data-fill='tinted'] {
-  fill: color-mix(in srgb, var(--glyph-color) var(--glyph-tint), transparent);
+/* Plain motion: the pictogram 14 px. */
+.kindGlyph[data-small] .kindGlyphPicture {
+  width: calc(var(--space-3) + var(--space-0-5));
+  height: calc(var(--space-3) + var(--space-0-5));
 }
 
-/* Plain motion, and the swatch of a source: 10 px. */
-.glyph[data-small] {
+.kindGlyph[data-tone='neutral'],
+.kindGlyph[data-tone='muted'] {
+  --glyph-color: var(--color-text-tertiary);
+}
+
+.kindGlyph[data-tone='accent'] {
+  --glyph-color: var(--color-accent);
+}
+
+.kindGlyph[data-tone='warning'] {
+  --glyph-color: var(--color-status-warning);
+}
+
+.kindGlyph[data-tone='danger'] {
+  --glyph-color: var(--color-status-danger);
+}
+
+.kindGlyph[data-tone='series2'] {
+  --glyph-color: var(--color-series-2);
+}
+
+.kindGlyph[data-tone='series3'] {
+  --glyph-color: var(--color-series-3);
+}
+
+/* The swatch of a source alone (a legend line, a fold's sources): 12 px, 10 px small, neutral. */
+.sourceSwatch {
+  display: inline-flex;
+  flex: none;
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+.sourceSwatch[data-small] {
   width: calc(var(--space-2) + var(--space-0-5));
   height: calc(var(--space-2) + var(--space-0-5));
 }
 
-.glyph[data-tone='neutral'] {
-  --glyph-color: var(--color-text-tertiary);
+.sourceSwatchCircle {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: var(--color-text-tertiary);
+  stroke-width: 1.5;
 }
 
-.glyph[data-tone='muted'] {
-  --glyph-color: var(--color-text-tertiary);
+.sourceSwatch[data-fill='filled'] .sourceSwatchCircle {
+  fill: var(--color-text-tertiary);
 }
 
-.glyph[data-tone='accent'] {
-  --glyph-color: var(--color-accent);
-}
-
-.glyph[data-tone='warning'] {
-  --glyph-color: var(--color-status-warning);
-}
-
-.glyph[data-tone='danger'] {
-  --glyph-color: var(--color-status-danger);
-}
-
-.glyph[data-tone='series2'] {
-  --glyph-color: var(--color-series-2);
-}
-
-.glyph[data-tone='series3'] {
-  --glyph-color: var(--color-series-3);
+.sourceSwatch[data-fill='tinted'] .sourceSwatchCircle {
+  fill: color-mix(in srgb, var(--color-text-tertiary) var(--glyph-tint), transparent);
 }

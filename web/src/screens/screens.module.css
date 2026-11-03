@@ -5003,10 +5003,10 @@ a.cardStorage:hover {
   margin-bottom: var(--space-4);
 }
 
-/* The room of a kind's glyph (12 px) and of a source's swatch (10 px), in a row that has none. */
+/* The room of a kind's glyph (16 px, its pictogram) and of a source's swatch (10 px). */
 .logGlyphRoom {
   flex: none;
-  width: var(--space-3);
+  width: var(--space-4);
 }
 
 .logSwatchRoom {

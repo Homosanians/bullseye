@@ -1,5 +1,13 @@
 import { ListFilter } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from 'react';
 import { useApi } from '../../api/context';
 import type { BoxEventModel } from '../../api/types';
 import { Button } from '../../components/Button';
@@ -96,7 +104,7 @@ interface EventMarksProps {
   clock: ZoneClock;
   /** The camera named, or on the grid's timeline each event's own camera. */
   cameraName: CameraNaming;
-  /** The popover closes when this changes: the scale moved or zoomed. */
+  /** The popover closes when this changes: the scale was moved by hand or zoomed. */
   closeKey: string;
   /** "Play from here": the moment to play from, the lead-in taken off already, and the event. */
   onPlay: (timeMs: number, event: BoxEventModel) => void;
@@ -135,9 +143,32 @@ export function EventMarks({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [events, view.topMs, view.zoom, height, now],
   );
-  const [open, setOpen] = useState<{ ids: string[]; anchor: RefObject<HTMLElement | null> } | null>(
-    null,
-  );
+  /**
+   * The events the window opened with, and those that joined their fold since. The window is
+   * this set, not a mark: a new event redraws the fold under a new key, and the scale moves in
+   * live, and the window stays open through both, holding what has joined. Only an event new
+   * since it opened joins (`known` is every event there was then): an older one that a mark at the
+   * scale's foot folds in as the scale moves is not of this fold.
+   */
+  const [open, setOpen] = useState<{
+    ids: ReadonlySet<string>;
+    known: ReadonlySet<string>;
+  } | null>(null);
+  /** The mark of the open fold as it is drawn now: the window sits by it, and it toggles it. */
+  const anchor = useRef<HTMLElement | null>(null);
+  const holdAnchor = useCallback((node: HTMLElement | null) => {
+    anchor.current = node;
+  }, []);
+  const isOpen = (mark: FoldedMark) =>
+    open !== null && mark.events.some((event) => open.ids.has(event.id));
+  if (open !== null) {
+    const grown = new Set(open.ids);
+    for (const mark of marks) {
+      if (!isOpen(mark)) continue;
+      for (const event of mark.events) if (!open.known.has(event.id)) grown.add(event.id);
+    }
+    if (grown.size > open.ids.size) setOpen({ ids: grown, known: open.known });
+  }
   /** The mark under a mouse, and the mark with the focus: their icons are lit. */
   const [pointed, setPointed] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
@@ -146,7 +177,7 @@ export function EventMarks({
     setSeenKey(closeKey);
     if (open !== null) setOpen(null);
   }
-  const shown = open === null ? [] : events.filter((event) => open.ids.includes(event.id));
+  const shown = open === null ? [] : events.filter((event) => open.ids.has(event.id));
   const skew = useClockSkew(shown[0]?.cameraId ?? null);
 
   return (
@@ -177,7 +208,7 @@ export function EventMarks({
           const at = mark.startY + inset - HIT_PX / 2;
           const style: CSSProperties = horizontal ? { right: at } : { top: at };
           const length = Math.max(0, mark.startY - mark.endY);
-          const expanded = open?.ids.includes(first.id) ?? false;
+          const expanded = isOpen(mark);
           const handlers = preview.handlers(mark.key, mark.events);
           const lit =
             pointed === mark.key || focused === mark.key || expanded || preview.shownFor(mark.key);
@@ -214,6 +245,7 @@ export function EventMarks({
                 aria-expanded={expanded}
                 aria-describedby={preview.shownFor(mark.key) ? PREVIEW_ID : undefined}
                 style={style}
+                ref={expanded ? holdAnchor : undefined}
                 {...handlers}
                 // The icon lights at once under a mouse or the focus; the preview waits its delay.
                 onPointerEnter={(event) => {
@@ -238,15 +270,15 @@ export function EventMarks({
                     return;
                   }
                   preview.hide();
-                  const same = open?.ids[0] === first.id;
-                  setOpen(
-                    same
-                      ? null
-                      : {
-                          ids: mark.events.map((one) => one.id),
-                          anchor: { current: event.currentTarget },
-                        },
-                  );
+                  if (expanded) {
+                    setOpen(null);
+                    return;
+                  }
+                  anchor.current = event.currentTarget;
+                  setOpen({
+                    ids: new Set(mark.events.map((one) => one.id)),
+                    known: new Set(events.map((one) => one.id)),
+                  });
                 }}
               >
                 {/* Every mark is one pill of one size: a single event's glyph, or a fold's count
@@ -292,7 +324,7 @@ export function EventMarks({
       {open !== null && shown.length > 0 && (
         <ScrollerPopover
           title={shown.length === 1 ? 'Camera event' : `${String(shown.length)} camera events`}
-          anchor={open.anchor}
+          anchor={anchor}
           fallback={scale}
           wide
           onClose={() => {

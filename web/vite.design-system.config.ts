@@ -25,7 +25,8 @@ export default defineConfig({
   resolve: {
     alias: [
       {
-        find: /^\.\/denoise\/startDenoiseWorker$/,
+        // Imported as `./startDenoiseWorker` (denoise/denoiseTalks.ts) or from its parent folder.
+        find: /^\.\/(denoise\/)?startDenoiseWorker$/,
         replacement: resolve(import.meta.dirname, 'src/audio/talk/denoise/noDenoiseWorker.ts'),
       },
     ],

@@ -79,6 +79,6 @@ Easing `--ease-standard` by default, `--ease-out` for arrivals. Under `prefers-r
 ## Icons and assets
 
 - Lucide (`lucide-react`) through `Icon`, stroke `--icon-stroke`, `currentColor`, round caps. Box 20 (24 in the rail, 16 and 12 inline). An icon alone needs a name (`aria-label`) and a tooltip.
-- One glyph per meaning across the app (event kinds: `EventGlyph`, `web/src/events`). Never draw an icon in CSS.
+- One glyph per meaning across the app (event kinds: `EventGlyph`, `web/src/events`, a conventional pictogram per kind, [patterns/live-timeline.md](patterns/live-timeline.md)). Never draw an icon in CSS.
 - No product pictures, logos or icons of other vendors. Device pictures are our own neutral glyphs.
 - Fonts are self-hosted (`@fontsource/lato`, 400 and 700). No external requests at runtime.
