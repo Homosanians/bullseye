@@ -3,7 +3,6 @@ import { SlidersHorizontal } from 'lucide-react';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Icon } from '../../components/Icon';
 import { Popover } from '../../components/Popover';
-import { CompactRows } from '../../components/SettingRow';
 import { useMediaQuery } from '../../components/useMediaQuery';
 import { PHONE_QUERY } from '../../breakpoints';
 import { useDismiss } from '../../screens/useDismiss';
@@ -60,9 +59,7 @@ export function TalkSettingsButton() {
             close(true);
           }}
         >
-          <CompactRows value>
-            <TalkSettingsPanel />
-          </CompactRows>
+          <TalkSettingsPanel />
         </BottomSheet>
       )}
       {open && !phone && (
@@ -75,9 +72,7 @@ export function TalkSettingsButton() {
         >
           <div ref={body} tabIndex={-1} className={styles.settingsBody}>
             <h3 className={styles.settingsTitle}>{TALK_SETTINGS}</h3>
-            <CompactRows value>
-              <TalkSettingsPanel />
-            </CompactRows>
+            <TalkSettingsPanel />
           </div>
         </Popover>
       )}

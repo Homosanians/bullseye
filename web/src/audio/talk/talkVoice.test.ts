@@ -66,8 +66,11 @@ test('the gate holds open through a short dip, so a quiet end of a word is kept'
   expect(gainToDb(Math.max(...dip.map(Math.abs)))).toBeGreaterThan(-58);
 });
 
-test('the compressor brings quiet and loud speech closer together and lifts the quiet part', () => {
-  const compressor = { ...VOICE_OFF, compressor: { enabled: true, thresholdDb: -30, ratio: 3 } };
+test('the compressor brings quiet and loud speech closer together and its gain lifts the quiet part', () => {
+  const compressor = {
+    ...VOICE_OFF,
+    compressor: { enabled: true, thresholdDb: -30, ratio: 3, gainDb: 10 },
+  };
 
   const quiet = gainToDb(peakAfter(compressor, tone(-40, 1)));
   const loud = gainToDb(peakAfter(compressor, tone(-10, 1)));
@@ -75,14 +78,40 @@ test('the compressor brings quiet and loud speech closer together and lifts the 
   // 30 dB apart going in; 20 dB above the threshold at 3:1 takes 13 dB off the loud one.
   expect(loud - quiet).toBeGreaterThan(14);
   expect(loud - quiet).toBeLessThan(19);
-  expect(quiet).toBeGreaterThan(-40 + 3);
+  expect(quiet).toBeCloseTo(-40 + 10, 0);
+});
+
+test('the compressor gain is its own: at 0 dB a voice below the threshold leaves as it came', () => {
+  const at = (gainDb: number) =>
+    gainToDb(
+      peakAfter(
+        { ...VOICE_OFF, compressor: { enabled: true, thresholdDb: -30, ratio: 3, gainDb } },
+        tone(-45, 1),
+      ),
+    );
+
+  expect(at(0)).toBeCloseTo(-45, 0);
+  expect(at(6) - at(0)).toBeCloseTo(6, 0);
+});
+
+test('the boost comes before the compressor: a boosted voice is compressed, not raised past it', () => {
+  const settings = (boostDb: number) => ({
+    ...VOICE_OFF,
+    boostDb,
+    compressor: { enabled: true, thresholdDb: -30, ratio: 4, gainDb: 0 },
+  });
+  // -20 dB is 10 above the threshold; boosted by 12 it is 22 above, and at 4:1 comes out 3 dB higher.
+  const plain = gainToDb(peakAfter(settings(0), tone(-20, 1)));
+  const boosted = gainToDb(peakAfter(settings(12), tone(-20, 1)));
+
+  expect(boosted - plain).toBeCloseTo(3, 0);
 });
 
 test('however much it is raised, the voice never goes past full scale', () => {
   const settings = {
     boostDb: 24,
     gate: { enabled: false, thresholdDb: -45 },
-    compressor: { enabled: true, thresholdDb: -50, ratio: 2 },
+    compressor: { enabled: true, thresholdDb: -50, ratio: 2, gainDb: 24 },
   };
 
   expect(peakAfter(settings, tone(0, 0.5), 0.5)).toBeLessThanOrEqual(1);

@@ -1190,7 +1190,7 @@ export function TalkCard() {
   if (!permissions.has('talk')) return null;
   return (
     <SettingGroup title="Talk">
-      <TalkSettingsPanel />
+      <TalkSettingsPanel layout="rows" />
     </SettingGroup>
   );
 }
