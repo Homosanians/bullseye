@@ -539,6 +539,11 @@
   align-content: start;
 }
 
+/* Every camera on one screen: the rows are the tiles' height, the block centred in the room. */
+.liveGrid[data-whole-rows]:not([data-scrolls]) {
+  align-content: center;
+}
+
 .liveGrid[data-whole-rows] > li {
   min-height: 0;
 }
@@ -546,14 +551,9 @@
 .liveGrid[data-whole-rows][data-scrolls] {
   overflow-y: auto;
   overscroll-behavior: contain;
-  scroll-snap-type: y mandatory;
   scrollbar-gutter: stable;
 }
 
-.liveGrid[data-whole-rows][data-scrolls] > li[data-screen-start] {
-  scroll-snap-align: start;
-  scroll-snap-stop: always;
-}
 /*
  * The thumbnail card of the reference, 16:9: the shape of most sub streams. A stream of
  * another shape is letterboxed, never cropped.

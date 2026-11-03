@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { gridScreens, type GridScreensInput } from './layout';
-import { screenStep } from './useScreenSteps';
+import { nearestStop, stepFrom } from './useScreenSteps';
 
 /** The owner's room: about 1780 x 970 on his screen. */
 const room: GridScreensInput = {
@@ -101,7 +101,9 @@ describe('gridScreens', () => {
               const fit = gridScreens({ ...room, box: { width, height }, count, columns, chosen });
               expect(Math.abs(fit.tileWidth - (fit.tileHeight * 16) / 9)).toBeLessThanOrEqual(1);
               expect(fit.tileHeight).toBeLessThanOrEqual(fit.rowHeight + 1e-6);
-              expect(filled(fit, 8)).toBeCloseTo(height, 6);
+              // Scrolling, the rows fill the room exactly; on one screen they may leave room.
+              if (fit.scrolls) expect(filled(fit, 8)).toBeCloseTo(height, 6);
+              else expect(filled(fit, 8)).toBeLessThanOrEqual(height + 1e-6);
             }
           }
         }
@@ -118,13 +120,32 @@ describe('gridScreens', () => {
   });
 });
 
-describe('screenStep', () => {
-  it('moves exactly one screen, from the nearest screen, and stays in the grid', () => {
-    expect(screenStep(0, 978, 2, 1)).toBe(978);
-    expect(screenStep(978, 978, 2, 1)).toBe(978);
-    expect(screenStep(978, 978, 2, -1)).toBe(0);
-    expect(screenStep(0, 978, 2, -1)).toBe(0);
-    // Mid-way (a finger let go between two screens): from the nearer one.
-    expect(screenStep(600, 978, 3, 1)).toBe(1956);
+describe('rows that all fit on one screen', () => {
+  it('are the tiles own height, so no row looks skipped (owner: "did miss 2nd row")', () => {
+    const at = gridScreens({ ...room, columns: 5 });
+    expect(at.rows).toBe(2);
+    expect(at.scrolls).toBe(false);
+    expect(at.rowHeight).toBeCloseTo(at.tileHeight, 5);
+    expect(at.tileWidth / at.tileHeight).toBeCloseTo(16 / 9, 5);
+  });
+});
+
+describe('grid scroll stops (owner: "snap like 1/2 of single tile height")', () => {
+  it('a step moves one stop from the nearest stop and stays in the grid', () => {
+    // Half rows of a 489 px row pitch.
+    expect(stepFrom(0, 244.5, 1500, 1)).toBe(244.5);
+    expect(stepFrom(244.5, 244.5, 1500, 1)).toBe(489);
+    expect(stepFrom(244.5, 244.5, 1500, -1)).toBe(0);
+    expect(stepFrom(0, 244.5, 1500, -1)).toBe(0);
+    expect(stepFrom(1467, 244.5, 1500, 1)).toBe(1500);
+    // A screen step from mid-way: from the nearer screen.
+    expect(stepFrom(600, 978, 3000, 1)).toBe(1956);
+  });
+
+  it('a free scroll settles on the nearest half row, never past the end', () => {
+    expect(nearestStop(100, 244.5, 1500)).toBe(0);
+    expect(nearestStop(130, 244.5, 1500)).toBe(244.5);
+    expect(nearestStop(1490, 244.5, 1500)).toBe(1500);
+    expect(nearestStop(50, 0, 1500)).toBe(50);
   });
 });

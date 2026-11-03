@@ -109,12 +109,15 @@ public sealed record StreamDescription(
 
     /// <summary>
     /// The ONVIF audio backchannel a description offers: the first audio track the camera marks <c>a=sendonly</c> (the direction is
-    /// the camera's own: it is the client that sends on it), or null when there is none. Its codec is named as <see cref="Read"/> names
-    /// audio, an encoding the driver cannot read with the <see cref="AudioTrackDescription.UnsupportedPrefix"/>.
+    /// the camera's own: it is the client that sends on it), or null when there is none. A track may offer many codecs on its one line
+    /// (a Dahua offers 25, L16 first); the talk is sent in the best one the box can send (<see cref="TalkCodecRank"/>), as
+    /// <c>PCMA</c>, <c>PCMU</c> or <c>L16</c> with that codec's own payload type and rate, never a codec under another's number. A track
+    /// with none of them is named as <see cref="Read"/> names audio, with the <see cref="AudioTrackDescription.UnsupportedPrefix"/>.
     /// </summary>
     /// <param name="sdp">The body of the DESCRIBE answer.</param>
     /// <param name="requestAddress">The address the description was asked for, without credentials.</param>
-    public static AudioTrackDescription? Backchannel(ReadOnlyMemory<byte> sdp, Uri requestAddress)
+    /// <param name="preferred">The codec and rate to send in when the track offers them, before any other.</param>
+    public static AudioTrackDescription? Backchannel(ReadOnlyMemory<byte> sdp, Uri requestAddress, (string Codec, int Rate)? preferred = null)
     {
         ArgumentNullException.ThrowIfNull(requestAddress);
         if (sdp.IsEmpty)
@@ -128,9 +131,79 @@ public sealed record StreamDescription(
             file = SdpFile.ReadLoose(reader);
         }
 
-        SdpMedia? track = file.Medias.FirstOrDefault(media => media.MediaType == SdpMedia.MediaTypes.audio
-            && media.Attributs.Any(attribute => string.Equals(attribute.Key, "sendonly", StringComparison.OrdinalIgnoreCase)));
-        return track is null ? null : ReadAudio(track, requestAddress);
+        List<SdpMedia> audio = [.. file.Medias.Where(media => media.MediaType == SdpMedia.MediaTypes.audio)];
+        int index = audio.FindIndex(media => media.Attributs.Any(attribute => string.Equals(attribute.Key, "sendonly", StringComparison.OrdinalIgnoreCase)));
+        if (index < 0)
+        {
+            return null;
+        }
+
+        SdpMedia track = audio[index];
+
+        // The library keeps one payload type of a line that lists many, so the list is read from the line itself.
+        string[] formats = AudioMediaLines(sdp.Span).ElementAtOrDefault(index) ?? [];
+        (string Codec, int PayloadType, int Rate, int Rank)? best = null;
+        foreach (string format in formats)
+        {
+            if (!int.TryParse(format, NumberStyles.None, CultureInfo.InvariantCulture, out int payloadType))
+            {
+                continue;
+            }
+
+            AttributRtpMap? map = track.Attributs.OfType<AttributRtpMap>().FirstOrDefault(rtpmap => rtpmap.PayloadNumber == payloadType);
+            string? name = map?.EncodingName ?? payloadType switch { 0 => "PCMU", 8 => "PCMA", _ => null };
+            int rate = int.TryParse(map?.ClockRate, NumberStyles.Integer, CultureInfo.InvariantCulture, out int clock) && clock > 0 ? clock : 8000;
+            int? rank = name is null ? null
+                : preferred is { } wanted && string.Equals(wanted.Codec, name, StringComparison.OrdinalIgnoreCase) && wanted.Rate == rate ? -1
+                : TalkCodecRank(name, rate);
+            if (name is not null && rank is int ranked && (best is null || ranked < best.Value.Rank))
+            {
+                best = (name.ToUpperInvariant(), payloadType, rate, ranked);
+            }
+        }
+
+        return best is { } chosen
+            ? new AudioTrackDescription(chosen.Codec, chosen.PayloadType, chosen.Rate, ResolveControl(requestAddress, ControlOf(track.Attributs)), string.Empty)
+            : ReadAudio(track, requestAddress);
+    }
+
+    /// <summary>
+    /// How good a codec is for a talk, lower first; null for one the talk cannot send. G.711 at 8 kHz first (what every camera that
+    /// offers it plays), then G.711 at another rate, then 16-bit linear PCM; nothing above 48 kHz.
+    /// </summary>
+    public static int? TalkCodecRank(string codec, int rate)
+    {
+        ArgumentNullException.ThrowIfNull(codec);
+        if (rate is < 1 or > 48_000)
+        {
+            return null;
+        }
+
+        bool narrow = rate == 8000;
+        return codec.ToUpperInvariant() switch
+        {
+            "PCMA" => narrow ? 0 : 2,
+            "PCMU" => narrow ? 1 : 3,
+            "L16" => narrow ? 4 : 5,
+            _ => null,
+        };
+    }
+
+    /// <summary>The formats of each <c>m=audio</c> line, in order.</summary>
+    private static List<string[]> AudioMediaLines(ReadOnlySpan<byte> sdp)
+    {
+        var lines = new List<string[]>();
+        foreach (string line in Encoding.UTF8.GetString(sdp).Split('\n'))
+        {
+            string trimmed = line.Trim();
+            if (trimmed.StartsWith("m=audio ", StringComparison.Ordinal))
+            {
+                string[] words = trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                lines.Add(words.Length > 3 ? words[3..] : []);
+            }
+        }
+
+        return lines;
     }
 
     /// <summary>
