@@ -203,22 +203,6 @@
   color: var(--color-text-accent);
 }
 
-/* The wake sensitivity: the slider with its value, and its two ends in words under it. */
-.wakeSensitivity {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-row);
-  min-width: 0;
-}
-
-.wakeEnds {
-  display: flex;
-  justify-content: space-between;
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-sm);
-  color: var(--color-text-tertiary-small);
-}
-
 /* The week: a column of day names, then 24 hours that share what is left of the width. */
 .weekGrid {
   display: flex;
