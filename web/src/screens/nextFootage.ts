@@ -11,6 +11,8 @@ export interface LoadedCoverage {
   fromMs: number;
   toMs: number;
   value: Coverage;
+  /** When the box was asked: what it said ends near then for a stream that was recording (`liveEdge.ts`). */
+  askedMs?: number;
   /** The grid's union of the cameras (`gridCoverageId`): each camera's own coverage, for its tile. */
   each?: readonly LoadedCoverage[];
 }

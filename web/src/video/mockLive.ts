@@ -14,6 +14,7 @@
  * real media source and says it connects. A test can pass a script of its own.
  */
 import { CLOSE_NO_STREAM, type LiveInit, type WebSocketLike } from './liveStream';
+import { liveFramesMark } from '../screens/liveEdge';
 
 /** The mocked box's description of a stream. It has no clock and no cache, so it says neither `startMs`, `cameraOffsetMs` nor `backlogMs`. */
 type MockInit = Omit<LiveInit, 'startMs' | 'cameraOffsetMs' | 'backlogMs'>;
@@ -61,6 +62,13 @@ const liveSockets: { url: string; closed: boolean }[] = [];
 if (typeof window !== 'undefined') {
   (window as unknown as { __mockLiveSockets?: () => typeof liveSockets }).__mockLiveSockets = () =>
     liveSockets.map((socket) => ({ ...socket }));
+  // The mock's streams have no picture, so no tile ever receives frames: a browser test says a
+  // camera does (`window.__mockLiveFrames('gate')`), as a playing live picture would.
+  (window as unknown as { __mockLiveFrames?: (deviceId: string) => void }).__mockLiveFrames = (
+    deviceId,
+  ) => {
+    liveFramesMark(deviceId).receiving(true);
+  };
 }
 
 /** An events socket (the log screen's): it opens and stays open, and hears `emitMockBoxEvent`. */
