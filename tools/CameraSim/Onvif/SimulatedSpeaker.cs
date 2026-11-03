@@ -8,7 +8,7 @@ namespace Bullseye.Tools.CameraSim.Onvif;
 public sealed record SpeakerReading(long Packets, long Samples, double Power1k);
 
 /// <summary>
-/// The speaker of a talk camera (Phase 1e, talk): it takes G.711 A-law, decodes it, and keeps the Goertzel power at 1 kHz of the last
+/// The speaker of a talk camera (Phase 1e, talk): it takes G.711 A-law or µ-law, or 16-bit linear PCM, decodes it, and keeps the Goertzel power at 1 kHz of the last
 /// second it was sent (8000 samples), so that a test can tell a 1 kHz tone that arrived from silence or noise. Thread-safe.
 /// </summary>
 public sealed class SimulatedSpeaker
@@ -31,12 +31,51 @@ public sealed class SimulatedSpeaker
             _packets++;
             foreach (byte code in codes)
             {
-                _window[_next] = ALawToLinear(code);
-                _next = (_next + 1) % _window.Length;
-                _filled = Math.Min(_filled + 1, _window.Length);
-                _samples++;
+                Add(ALawToLinear(code));
             }
         }
+    }
+
+    /// <summary>Takes one packet of µ-law code words.</summary>
+    public void PlayMuLaw(ReadOnlySpan<byte> codes)
+    {
+        lock (_gate)
+        {
+            _packets++;
+            foreach (byte code in codes)
+            {
+                Add(MuLawToLinear(code));
+            }
+        }
+    }
+
+    /// <summary>Takes one packet of 16-bit linear PCM in network order (RFC 3551 L16); an odd last byte is dropped.</summary>
+    public void PlayL16(ReadOnlySpan<byte> pcm)
+    {
+        lock (_gate)
+        {
+            _packets++;
+            for (int i = 0; i + 1 < pcm.Length; i += 2)
+            {
+                Add((short)((pcm[i] << 8) | pcm[i + 1]));
+            }
+        }
+    }
+
+    /// <summary>ITU-T G.711 µ-law to a 16-bit linear sample.</summary>
+    public static short MuLawToLinear(byte code)
+    {
+        int value = ~code & 0xFF;
+        int magnitude = (((value & 0x0F) << 3) + 0x84) << ((value & 0x70) >> 4);
+        return (short)((value & 0x80) != 0 ? 0x84 - magnitude : magnitude - 0x84);
+    }
+
+    private void Add(short sample)
+    {
+        _window[_next] = sample;
+        _next = (_next + 1) % _window.Length;
+        _filled = Math.Min(_filled + 1, _window.Length);
+        _samples++;
     }
 
     /// <summary>What was sent so far.</summary>
