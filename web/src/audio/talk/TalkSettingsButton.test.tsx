@@ -28,3 +28,22 @@ test('the button beside "Hold to talk" opens the talk settings, and Escape close
   fireEvent.keyDown(document.activeElement ?? dialog, { key: 'Escape' });
   expect(screen.queryByRole('dialog', { hidden: true })).toBeNull();
 });
+
+test('Escape with the microphone list open closes the list only; the next one closes the panel', () => {
+  installFakeMicrophone();
+  render(<TalkSettingsButton />);
+  fireEvent.click(screen.getByRole('button', { name: TALK_SETTINGS }));
+  // Inside a popover jsdom never places, so read by role only (hidden).
+  const [list] = screen.getAllByRole('combobox', { hidden: true });
+  if (!list) throw new Error('no microphone list');
+  fireEvent.click(list);
+  expect(list).toHaveAttribute('aria-expanded', 'true');
+
+  fireEvent.keyDown(list, { key: 'Escape' });
+
+  expect(list).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.getByRole('dialog', { hidden: true })).toBeInTheDocument();
+
+  fireEvent.keyDown(list, { key: 'Escape' });
+  expect(screen.queryByRole('dialog', { hidden: true })).toBeNull();
+});

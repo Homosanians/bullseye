@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Button } from '../../components/Button';
+import { Group, Groups, Section } from '../../components/Grouping';
+import { InfoTip } from '../../components/InfoTip';
 import { SettingRow, SettingSubheading } from '../../components/SettingRow';
 import { Select } from '../../components/Select';
 import { Slider } from '../../components/Slider';
@@ -118,6 +120,11 @@ function VoiceMeter({ meter, voice }: { meter: MicMeter | null; voice: VoiceSett
 }
 
 interface TalkSettingsPanelProps {
+  /**
+   * `panel` (default): an options panel of sections and groups, for the live view's popover and a
+   * phone's sheet. `rows`: settings rows, label left and control right, for Settings › General.
+   */
+  layout?: 'panel' | 'rows';
   /** The microphone a test opens; a test gives a fake. */
   start?: StartMicrophone;
 }
@@ -128,7 +135,10 @@ interface TalkSettingsPanelProps {
  * a camera's speaker would get it. Every change is kept at once in this browser (talkSettings.ts)
  * and is heard in a running test.
  */
-export function TalkSettingsPanel({ start = startMicrophone }: TalkSettingsPanelProps) {
+export function TalkSettingsPanel({
+  layout = 'panel',
+  start = startMicrophone,
+}: TalkSettingsPanelProps) {
   const settings = useTalkSettings();
   const [testing, setTesting] = useState(false);
   const [meter, setMeter] = useState<MicMeter | null>(null);
@@ -261,14 +271,32 @@ export function TalkSettingsPanel({ start = startMicrophone }: TalkSettingsPanel
     choices.push({ value: settings.microphoneId, label: 'A microphone not connected now' });
   }
   const { voice } = settings;
+  const rows = layout === 'rows';
 
-  const onOff = (label: string, on: boolean, set: (next: boolean) => void, info?: string) => (
-    <SettingRow label={label} labelFor="group" info={info}>
-      {(ids) => (
-        <Switch label={label} hideLabel checked={on} describedBy={ids.describedBy} onChange={set} />
-      )}
-    </SettingRow>
-  );
+  // One control each, drawn as a settings row (Settings) or as an options panel's control (the
+  // popover and the phone's sheet).
+  const onOff = (label: string, on: boolean, set: (next: boolean) => void, info: string) =>
+    rows ? (
+      <SettingRow label={label} labelFor="group" info={info}>
+        {(ids) => (
+          <Switch
+            label={label}
+            hideLabel
+            checked={on}
+            describedBy={ids.describedBy}
+            onChange={set}
+          />
+        )}
+      </SettingRow>
+    ) : (
+      <Switch
+        label={label}
+        labelPlacement="start"
+        checked={on}
+        onChange={set}
+        after={<InfoTip about={label}>{info}</InfoTip>}
+      />
+    );
   const slider = (
     label: string,
     value: number,
@@ -277,13 +305,11 @@ export function TalkSettingsPanel({ start = startMicrophone }: TalkSettingsPanel
     format: (value: number) => string,
     set: (next: number) => void,
     info?: string,
-    disabled = false,
-  ) => (
-    <SettingRow label={label} info={info} wide>
+  ) => {
+    const control = (
       <Slider
         label={label}
-        layout="inline"
-        disabled={disabled}
+        layout={rows ? 'inline' : 'stacked'}
         min={range.min}
         max={range.max}
         step={step}
@@ -291,24 +317,30 @@ export function TalkSettingsPanel({ start = startMicrophone }: TalkSettingsPanel
         formatValue={format}
         onChange={set}
       />
-    </SettingRow>
-  );
-
-  return (
-    <div className={styles.panel}>
-      <p className={styles.note}>{KEPT_HERE}</p>
-      <SettingRow label="Microphone" labelFor="group">
-        <Select
-          label="Microphone"
-          hideLabel
-          variant="filled"
-          options={choices}
-          value={settings.microphoneId ?? ''}
-          onChange={(event) => {
-            save({ microphoneId: event.target.value === '' ? null : event.target.value });
-          }}
-        />
+    );
+    return rows ? (
+      <SettingRow label={label} info={info} wide>
+        {control}
       </SettingRow>
+    ) : (
+      control
+    );
+  };
+
+  const microphone = (
+    <Select
+      label="Microphone"
+      hideLabel
+      variant="filled"
+      options={choices}
+      value={settings.microphoneId ?? ''}
+      onChange={(event) => {
+        save({ microphoneId: event.target.value === '' ? null : event.target.value });
+      }}
+    />
+  );
+  const processing = (
+    <>
       {onOff(
         'Noise suppression',
         settings.noiseSuppression,
@@ -333,18 +365,22 @@ export function TalkSettingsPanel({ start = startMicrophone }: TalkSettingsPanel
         },
         TALK_INFO.autoGainControl,
       )}
-      <SettingSubheading>Voice</SettingSubheading>
-      {slider(
-        'Boost',
-        voice.boostDb,
-        TALK_LIMITS.boostDb,
-        1,
-        decibels,
-        (value) => {
-          saveVoice({ boostDb: value });
-        },
-        TALK_INFO.boost,
-      )}
+    </>
+  );
+  const boost = slider(
+    'Boost',
+    voice.boostDb,
+    TALK_LIMITS.boostDb,
+    1,
+    decibels,
+    (value) => {
+      saveVoice({ boostDb: value });
+    },
+    rows ? TALK_INFO.boost : undefined,
+  );
+  // A processor's own settings show only while it is on.
+  const gate = (
+    <>
       {onOff(
         'Noise gate',
         voice.gate.enabled,
@@ -353,18 +389,21 @@ export function TalkSettingsPanel({ start = startMicrophone }: TalkSettingsPanel
         },
         TALK_INFO.gate,
       )}
-      {slider(
-        'Gate opens above',
-        voice.gate.thresholdDb,
-        TALK_LIMITS.gateThresholdDb,
-        1,
-        decibels,
-        (value) => {
-          saveVoice({ gate: { ...voice.gate, thresholdDb: value } });
-        },
-        undefined,
-        !voice.gate.enabled,
-      )}
+      {voice.gate.enabled &&
+        slider(
+          'Gate opens above',
+          voice.gate.thresholdDb,
+          TALK_LIMITS.gateThresholdDb,
+          1,
+          decibels,
+          (value) => {
+            saveVoice({ gate: { ...voice.gate, thresholdDb: value } });
+          },
+        )}
+    </>
+  );
+  const compressor = (
+    <>
       {onOff(
         'Compressor',
         voice.compressor.enabled,
@@ -373,34 +412,45 @@ export function TalkSettingsPanel({ start = startMicrophone }: TalkSettingsPanel
         },
         TALK_INFO.compressor,
       )}
-      {slider(
-        'Compress above',
-        voice.compressor.thresholdDb,
-        TALK_LIMITS.compressorThresholdDb,
-        1,
-        decibels,
-        (value) => {
-          saveVoice({ compressor: { ...voice.compressor, thresholdDb: value } });
-        },
-        undefined,
-        !voice.compressor.enabled,
+      {voice.compressor.enabled && (
+        <>
+          {slider(
+            'Compress above',
+            voice.compressor.thresholdDb,
+            TALK_LIMITS.compressorThresholdDb,
+            1,
+            decibels,
+            (value) => {
+              saveVoice({ compressor: { ...voice.compressor, thresholdDb: value } });
+            },
+          )}
+          {slider(
+            'Ratio',
+            voice.compressor.ratio,
+            TALK_LIMITS.ratio,
+            0.5,
+            (value) => `${String(value)}:1`,
+            (value) => {
+              saveVoice({ compressor: { ...voice.compressor, ratio: value } });
+            },
+          )}
+          {slider(
+            'Compressor gain',
+            voice.compressor.gainDb,
+            TALK_LIMITS.compressorGainDb,
+            1,
+            decibels,
+            (value) => {
+              saveVoice({ compressor: { ...voice.compressor, gainDb: value } });
+            },
+          )}
+        </>
       )}
-      {slider(
-        'Ratio',
-        voice.compressor.ratio,
-        TALK_LIMITS.ratio,
-        0.5,
-        (value) => `${String(value)}:1`,
-        (value) => {
-          saveVoice({ compressor: { ...voice.compressor, ratio: value } });
-        },
-        undefined,
-        !voice.compressor.enabled,
-      )}
-      <SettingSubheading>Test</SettingSubheading>
-      <SettingRow label="Level" labelFor="group" info={TALK_INFO.level} wide>
-        <VoiceMeter meter={meter} voice={voice} />
-      </SettingRow>
+    </>
+  );
+  const meterView = <VoiceMeter meter={meter} voice={voice} />;
+  const actions = (
+    <>
       {problem !== null && (
         <p className={styles.problem} role="status">
           {problem}
@@ -421,11 +471,16 @@ export function TalkSettingsPanel({ start = startMicrophone }: TalkSettingsPanel
             {TEST_MIC}
           </Button>
         )}
-        <Button variant="secondary" disabled={recorded === 0} onClick={play}>
-          {PLAY_PREVIEW}
-        </Button>
+        {/* Only once a test has recorded something to play. */}
+        {recorded > 0 && (
+          <Button variant="secondary" onClick={play}>
+            {PLAY_PREVIEW}
+          </Button>
+        )}
+      </div>
+      <div className={styles.reset}>
         <Button
-          variant="text"
+          variant="link"
           onClick={() => {
             saveTalkSettings(TALK_DEFAULTS);
           }}
@@ -433,6 +488,50 @@ export function TalkSettingsPanel({ start = startMicrophone }: TalkSettingsPanel
           {RESET_TALK}
         </Button>
       </div>
-    </div>
+    </>
+  );
+
+  if (rows) {
+    return (
+      <div className={styles.panel}>
+        <p className={styles.note}>{KEPT_HERE}</p>
+        <SettingRow label="Microphone" labelFor="group">
+          {microphone}
+        </SettingRow>
+        {processing}
+        <SettingSubheading>Voice</SettingSubheading>
+        {boost}
+        {gate}
+        {compressor}
+        <SettingSubheading>Test</SettingSubheading>
+        <SettingRow label="Level" labelFor="group" info={TALK_INFO.level} wide>
+          {meterView}
+        </SettingRow>
+        <div className={styles.rowsActions}>{actions}</div>
+      </div>
+    );
+  }
+
+  // An options panel (design-system/patterns/settings.md): sections of groups, a processor and its
+  // settings one group, groups clearly apart.
+  return (
+    <Groups>
+      <p className={styles.note}>{KEPT_HERE}</p>
+      <Section title="Microphone">
+        <Group>{microphone}</Group>
+        <Group>{processing}</Group>
+      </Section>
+      <Section title="Voice">
+        <Group>{boost}</Group>
+        <Group>{gate}</Group>
+        <Group>{compressor}</Group>
+      </Section>
+      <Section title="Test">
+        <Group label="Level" info={<InfoTip about="Level">{TALK_INFO.level}</InfoTip>}>
+          {meterView}
+        </Group>
+        <Group>{actions}</Group>
+      </Section>
+    </Groups>
   );
 }

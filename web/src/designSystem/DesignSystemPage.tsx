@@ -36,7 +36,6 @@ import { SearchField } from '../components/SearchField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
 import {
-  CompactRows,
   SettingGroup,
   SettingMark,
   SettingResetButton,
@@ -1560,12 +1559,10 @@ function TalkPattern() {
     <Block
       id="talk"
       title="Talk settings"
-      rule="This browser's microphone and voice shaping, with a test that meters the voice and plays it back as the camera would get it. Compact setting rows in the live view's popover or a phone's sheet, full rows in Settings › General."
+      rule="This browser's microphone and voice shaping, with a test that meters the voice and plays it back as the camera would get it. An options panel in the live view's popover or a phone's sheet; setting rows in Settings › General."
     >
       <div className={styles.stack}>
-        <CompactRows value>
-          <TalkSettingsPanel />
-        </CompactRows>
+        <TalkSettingsPanel />
       </div>
     </Block>
   );
