@@ -231,8 +231,8 @@ button.rowBody:focus-visible {
   width: 96px;
   height: 54px;
   border-radius: var(--radius-control);
-  background: var(--color-surface-control);
-  color: var(--color-text-tertiary);
+  background: var(--color-stage);
+  color: var(--color-stage-text-secondary);
 }
 
 .rowText {
@@ -427,15 +427,15 @@ button.cardBody:focus-visible {
   overflow: hidden;
   padding: var(--space-1) var(--space-1-5);
   border-radius: var(--radius-control);
-  background: var(--color-surface-control);
-  color: var(--color-text-secondary);
+  background: var(--color-stage);
+  color: var(--color-stage-text);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
 }
 
 .cardNoPicture > svg {
   margin-top: auto;
-  color: var(--color-text-tertiary);
+  color: var(--color-stage-text-secondary);
 }
 
 /* The kind, as its glyph and its word, at the bottom left; the confidence has the right. */

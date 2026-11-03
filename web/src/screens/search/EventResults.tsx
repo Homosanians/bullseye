@@ -145,13 +145,13 @@ function ResultsSkeleton({ view }: { view: ResultsView }) {
         {results.map((at) =>
           view === 'grid' ? (
             <li key={at} className={styles.card}>
-              <Skeleton shape="block" width="100%" className={styles.skeletonPicture} />
+              <Skeleton shape="block" width="100%" className={styles.skeletonPicture} onStage />
               <Skeleton width="70%" className={styles.skeletonCardLine} />
               <Skeleton width="45%" />
             </li>
           ) : (
             <li key={at} className={cx(styles.row, styles.skeletonRow)}>
-              <Skeleton shape="block" width={96} height={54} />
+              <Skeleton shape="block" width={96} height={54} onStage />
               <span className={styles.rowText}>
                 <Skeleton width={at % 2 === 0 ? '40%' : '30%'} />
                 <Skeleton width={at % 2 === 0 ? '25%' : '35%'} />
