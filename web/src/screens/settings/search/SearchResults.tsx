@@ -28,6 +28,7 @@ import {
   RetentionCard,
   SpaceCard,
   StorageAdvancedCard,
+  TalkCard,
   ThemeCard,
 } from '../sections';
 import styles from '../settings.module.css';
@@ -161,6 +162,8 @@ export function CardView({
   switch (id) {
     case 'general.theme':
       return <ThemeCard />;
+    case 'general.talk':
+      return <TalkCard />;
     case 'general.liveview':
       return <LiveViewCard scope={scope} />;
     case 'general.privacy':

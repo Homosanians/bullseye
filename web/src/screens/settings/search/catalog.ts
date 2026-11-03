@@ -1,4 +1,5 @@
 import { areaHref } from '../../areas';
+import { TALK_INFO } from '../../../audio/talk/talkWords';
 import { kindLabel } from '../../../events/eventWords';
 import { parseEventRecordPath } from '../../../api/eventRecordPaths';
 import { choiceText, describeValue } from '../fields';
@@ -72,6 +73,7 @@ export type SavedSettings = Pick<SettingsScope, 'stored'>;
 /** The cards the search can show, in the order of the pages. */
 export const CARD_IDS = [
   'general.theme',
+  'general.talk',
   'general.liveview',
   'general.privacy',
   'recording.main',
@@ -118,6 +120,12 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     id: 'general.theme',
     page: ['General'],
     title: null,
+    href: `${settings}/general`,
+  },
+  'general.talk': {
+    id: 'general.talk',
+    page: ['General'],
+    title: 'Talk',
     href: `${settings}/general`,
   },
   'general.liveview': {
@@ -290,6 +298,41 @@ export interface CatalogEntry {
 export const entryHolds = (entry: CatalogEntry, key: string) =>
   entry.family ? key.startsWith(entry.key.slice(0, -1)) || key === entry.key : entry.key === key;
 
+/** The rows of the Talk card (this browser's microphone settings), by their labels. */
+function talkEntries(): CatalogEntry[] {
+  const talk = ['talk', 'hold to talk', 'intercom'];
+  const row = (
+    label: string,
+    help?: string,
+    keywords: string[] = [],
+    options?: string[],
+  ): CatalogEntry => ({
+    key: `label:${label}`,
+    card: 'general.talk',
+    label,
+    ...(help === undefined ? {} : { help }),
+    ...(options === undefined ? {} : { options }),
+    keywords: [...talk, ...keywords],
+  });
+  return [
+    row('Microphone', undefined, ['input', 'headset', 'device'], ['Browser default']),
+    row('Noise suppression', TALK_INFO.noiseSuppression, [
+      'noise cancellation',
+      'denoise',
+      'background noise',
+    ]),
+    row('Echo cancellation', TALK_INFO.echoCancellation, ['echo', 'feedback']),
+    row('Automatic gain', TALK_INFO.autoGainControl, ['agc', 'gain', 'level']),
+    row('Boost', TALK_INFO.boost, ['louder', 'quiet', 'gain', 'volume']),
+    row('Noise gate', TALK_INFO.gate, ['gate', 'noise', 'threshold']),
+    row('Gate opens above', undefined, ['gate', 'threshold']),
+    row('Compressor', TALK_INFO.compressor, ['compression', 'quiet', 'louder', 'dynamics']),
+    row('Compress above', undefined, ['compressor', 'threshold']),
+    row('Ratio', undefined, ['compressor', 'compression']),
+    row('Level', TALK_INFO.level, ['test', 'meter', 'playback']),
+  ];
+}
+
 export const CATALOG: readonly CatalogEntry[] = [
   // ---------- General ----------
   {
@@ -300,6 +343,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     options: ['Follow the system', 'Light', 'Dark'],
     keywords: ['dark mode', 'light mode', 'night mode', 'appearance', 'colours', 'colors', 'look'],
   },
+  ...talkEntries(),
   {
     key: 'privacy.jurisdiction',
     card: 'general.privacy',

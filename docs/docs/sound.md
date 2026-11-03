@@ -69,6 +69,19 @@ On the one-camera live view, **Hold to talk** sends your voice to the camera's s
 - **Each talk is audited.** The audit log keeps one entry for each talk, and one for each refusal. The voice itself is not recorded.
 - **Talk volume:** `audio.talk_volume` (**Talk volume**, under Recording) sets how loud your voice reaches the speaker, 1 to 100 percent of what the browser captured. The default is 100, the voice as captured. The browser already evens out quiet and loud microphones, so this setting is about the camera's speaker: lower it for one that is too loud. It is a global setting with a per-camera override, and applies from the next talk (a press within five seconds of the last one still belongs to it).
 
+### Your microphone and how your voice sounds
+
+**Talk settings**, the sliders button next to **Hold to talk** (in the **⋯** tray on a phone), and the **Talk** card in **Settings › General**, hold the same settings. They are **kept in this browser only**: your phone, laptop and desktop each keep their own, because each has its own microphone.
+
+- **Microphone:** which one to use. **Browser default** follows the device's own choice. The names appear once the browser has been allowed the microphone.
+- **Noise suppression, Echo cancellation, Automatic gain:** the browser's own processing, on by default. Noise suppression can take quiet syllables out with the noise; if words lose their ends, try it off with the noise gate on.
+- **Boost:** raises your whole voice, up to 24 dB.
+- **Noise gate:** turns the microphone down between words, so room noise is not sent. **Gate opens above** sets how loud a sound must be to pass. It stays open a moment after each word.
+- **Compressor:** brings quiet and loud speech closer together and raises the result, so quiet syllables reach the camera. **Compress above** and **Ratio** set how much. It is on by default, gently (−30 dB, 3:1).
+- **Test:** **Test microphone** shows two level bars, what the microphone gives and what would be sent (with the gate's threshold and state), while you speak. Changes are heard at once. **Play as the camera hears it** plays the last seconds back cut to the camera's quality (8 kHz G.711), without the camera's own speaker. **Reset to defaults** puts everything back.
+
+The box's `audio.talk_volume` still sets the level at the camera's side.
+
 ### Which format the voice is sent in
 
 Over the ONVIF backchannel, the camera lists the formats it accepts, and the box picks one it can send: G.711 (A-law, then µ-law) at 8 kHz first, because nearly every camera plays it, then G.711 at another rate, then 16-bit linear PCM (L16). Nothing above 48 kHz. Each packet carries the number the camera gave that format, so the camera decodes it as what it is. The box log says which was chosen when a talk starts: `the backchannel plays, PCMA at 8000 Hz`.

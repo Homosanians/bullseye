@@ -45,13 +45,22 @@ interface FakeTrack {
  * Installs a microphone with two tracks and the audio around it. `refuse` makes the browser say
  * no with that error's name; `hold` keeps the browser's answer back until `answer()`.
  */
-export function installFakeMicrophone(options: { refuse?: string; hold?: boolean } = {}) {
+export function installFakeMicrophone(
+  options: {
+    refuse?: string;
+    hold?: boolean;
+    devices?: { kind: string; deviceId: string; label: string }[];
+  } = {},
+) {
   const tracks: FakeTrack[] = [
     { kind: 'audio', stop: vi.fn() },
     { kind: 'audio', stop: vi.fn() },
   ];
   const nodes: {
-    port: { onmessage: ((event: { data: unknown }) => void) | null };
+    port: {
+      onmessage: ((event: { data: unknown }) => void) | null;
+      postMessage: (data: unknown) => void;
+    };
     options: unknown;
     connect: ReturnType<typeof vi.fn>;
     disconnect: ReturnType<typeof vi.fn>;
@@ -69,9 +78,15 @@ export function installFakeMicrophone(options: { refuse?: string; hold?: boolean
         else give();
       }),
   );
+  const enumerateDevices = vi.fn(() => Promise.resolve(options.devices ?? []));
   Object.defineProperty(navigator, 'mediaDevices', {
     configurable: true,
-    value: { getUserMedia },
+    value: {
+      getUserMedia,
+      enumerateDevices,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    },
   });
   vi.stubGlobal('isSecureContext', true);
 
@@ -94,7 +109,13 @@ export function installFakeMicrophone(options: { refuse?: string; hold?: boolean
     }
   }
   class Node {
-    port: { onmessage: ((event: { data: unknown }) => void) | null } = { onmessage: null };
+    port: {
+      onmessage: ((event: { data: unknown }) => void) | null;
+      postMessage: (data: unknown) => void;
+    } = {
+      onmessage: null,
+      postMessage: vi.fn(),
+    };
     connect = vi.fn();
     disconnect = vi.fn();
     constructor(
@@ -116,10 +137,12 @@ export function installFakeMicrophone(options: { refuse?: string; hold?: boolean
     answer: () => {
       answer();
     },
-    /** The worklet hands over one 20 ms frame at `level`. */
-    speak(level = 0.2) {
+    /** The worklet hands over one 20 ms frame at `level` (the level before shaping is `input`). */
+    speak(level = 0.2, input = level, gateOpen = true) {
       for (const node of nodes) {
-        node.port.onmessage?.({ data: { frame: new ArrayBuffer(FRAME_BYTES), level } });
+        node.port.onmessage?.({
+          data: { frame: new ArrayBuffer(FRAME_BYTES), level, input, gateOpen },
+        });
       }
     },
   };

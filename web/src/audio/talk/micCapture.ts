@@ -1,5 +1,7 @@
 // Never inlined: a worklet is loaded from this origin as a file, not from a data: address.
 import workletUrl from './talkWorklet.js?url&no-inline';
+import type { VoiceSettings } from './talkWorklet.js';
+import { TALK_DEFAULTS, type TalkSettings } from './talkSettings';
 
 /**
  * Why the microphone could not be had: the browser (or the person) refused it, or the page is not
@@ -13,11 +15,20 @@ export class MicError extends Error {
   }
 }
 
+/** One 20 ms reading of the voice: its level before and after shaping (0 to 1), and the gate. */
+export interface MicMeter {
+  input: number;
+  output: number;
+  gateOpen: boolean;
+}
+
 export interface MicHandlers {
   /** A frame of 20 ms of 16 kHz mono signed 16-bit little-endian PCM: 640 bytes (D15). */
   onFrame: (frame: ArrayBuffer) => void;
-  /** The level of the last frame, 0 to 1. */
+  /** The level of the last frame as sent, 0 to 1. */
   onLevel: (level: number) => void;
+  /** The level before and after shaping, and whether the gate is open (the settings panel's meter). */
+  onMeter?: (meter: MicMeter) => void;
 }
 
 export interface MicCapture {
@@ -25,24 +36,44 @@ export interface MicCapture {
   ready: Promise<void>;
   /** Stops every track of the microphone and closes the audio; safe at any time, and twice. */
   stop: () => void;
+  /** New boost, gate and compressor, from the next sample (the panel's sliders while testing). */
+  setVoice: (voice: VoiceSettings) => void;
 }
 
-export type StartMicrophone = (handlers: MicHandlers) => MicCapture;
+export type StartMicrophone = (handlers: MicHandlers, settings?: TalkSettings) => MicCapture;
+
+/** What the browser is asked for: the chosen microphone, mono, with the browser's processing as set. */
+export function micConstraints(settings: TalkSettings): MediaTrackConstraints {
+  return {
+    ...(settings.microphoneId === null ? {} : { deviceId: { exact: settings.microphoneId } }),
+    echoCancellation: settings.echoCancellation,
+    noiseSuppression: settings.noiseSuppression,
+    autoGainControl: settings.autoGainControl,
+    channelCount: 1,
+  };
+}
 
 /** The voice cleaned up by the browser: no echo of the camera's sound, no hiss, an even level. */
-export const MIC_CONSTRAINTS: MediaTrackConstraints = {
-  echoCancellation: true,
-  noiseSuppression: true,
-  autoGainControl: true,
-  channelCount: 1,
-};
+export const MIC_CONSTRAINTS: MediaTrackConstraints = micConstraints(TALK_DEFAULTS);
+
+/** A chosen microphone that is gone (unplugged, another device): the browser's default is used. */
+function isMissingDevice(error: unknown): boolean {
+  return (
+    error instanceof DOMException &&
+    (error.name === 'OverconstrainedError' || error.name === 'NotFoundError')
+  );
+}
 
 /**
- * The microphone through the talk worklet. Called in the press itself: the audio context is made
- * and resumed before the first wait, as Safari wants of a context that is to run. A stop before
- * the browser has answered stops the tracks as soon as they come.
+ * The microphone through the talk worklet, as `settings` say (this browser's talk settings).
+ * Called in the press itself: the audio context is made and resumed before the first wait, as
+ * Safari wants of a context that is to run. A stop before the browser has answered stops the
+ * tracks as soon as they come.
  */
-export const startMicrophone: StartMicrophone = ({ onFrame, onLevel }) => {
+export const startMicrophone: StartMicrophone = (
+  { onFrame, onLevel, onMeter },
+  settings = TALK_DEFAULTS,
+) => {
   // Read through a function: the checks after each wait see what `stop` set meanwhile.
   const state = { stopped: false };
   const stopped = () => state.stopped;
@@ -50,6 +81,7 @@ export const startMicrophone: StartMicrophone = ({ onFrame, onLevel }) => {
   let context: AudioContext | null = null;
   let source: MediaStreamAudioSourceNode | null = null;
   let node: AudioWorkletNode | null = null;
+  let voice = settings.voice;
 
   const release = () => {
     if (stream) for (const track of stream.getTracks()) track.stop();
@@ -65,19 +97,34 @@ export const startMicrophone: StartMicrophone = ({ onFrame, onLevel }) => {
 
   const devices = typeof navigator === 'undefined' ? undefined : navigator.mediaDevices;
   if (!window.isSecureContext || typeof devices?.getUserMedia !== 'function') {
-    return { ready: Promise.reject(new MicError('insecure')), stop: () => undefined };
+    return {
+      ready: Promise.reject(new MicError('insecure')),
+      stop: () => undefined,
+      setVoice: () => undefined,
+    };
   }
   try {
     context = new AudioContext();
     void context.resume().catch(() => undefined);
   } catch {
-    return { ready: Promise.reject(new MicError('refused')), stop: () => undefined };
+    return {
+      ready: Promise.reject(new MicError('refused')),
+      stop: () => undefined,
+      setVoice: () => undefined,
+    };
   }
   const audio = context;
 
   const ready = (async () => {
     try {
-      stream = await devices.getUserMedia({ audio: MIC_CONSTRAINTS });
+      try {
+        stream = await devices.getUserMedia({ audio: micConstraints(settings) });
+      } catch (error) {
+        if (settings.microphoneId === null || !isMissingDevice(error)) throw error;
+        stream = await devices.getUserMedia({
+          audio: micConstraints({ ...settings, microphoneId: null }),
+        });
+      }
     } catch {
       // Refused by the person or the browser's settings, or no microphone to give: no talk.
       release();
@@ -102,11 +149,21 @@ export const startMicrophone: StartMicrophone = ({ onFrame, onLevel }) => {
       channelCount: 1,
       channelCountMode: 'explicit',
       channelInterpretation: 'speakers',
+      processorOptions: { voice },
     });
-    node.port.onmessage = (event: MessageEvent<{ frame: ArrayBuffer; level: number }>) => {
+    node.port.onmessage = (
+      event: MessageEvent<{
+        frame: ArrayBuffer;
+        level: number;
+        input?: number;
+        gateOpen?: boolean;
+      }>,
+    ) => {
       if (stopped()) return;
-      onFrame(event.data.frame);
-      onLevel(event.data.level);
+      const { frame, level, input = level, gateOpen = true } = event.data;
+      onFrame(frame);
+      onLevel(level);
+      onMeter?.({ input, output: level, gateOpen });
     };
     source.connect(node);
     node.connect(audio.destination);
@@ -121,6 +178,10 @@ export const startMicrophone: StartMicrophone = ({ onFrame, onLevel }) => {
     stop: () => {
       state.stopped = true;
       release();
+    },
+    setVoice: (next) => {
+      voice = next;
+      node?.port.postMessage({ voice: next });
     },
   };
 };

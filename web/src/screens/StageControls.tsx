@@ -79,6 +79,11 @@ export interface StageControlsProps {
    * before it in the phone's one row. None for a camera that takes no voice or a user without talk.
    */
   talk?: ReactNode;
+  /**
+   * "Talk settings" (`TalkSettingsButton`), with `talk`: right after it on a wide bar, in the tray of
+   * "⋯" on a phone held upright, where a ninth button in the row would not fit at 360 px.
+   */
+  talkSettings?: ReactNode;
 }
 
 /**
@@ -148,6 +153,7 @@ export function StageControls({
   seekBack,
   speaker,
   talk,
+  talkSettings,
 }: StageControlsProps) {
   const clock = useZoneClock();
   const now = useNow();
@@ -311,6 +317,7 @@ export function StageControls({
             </button>
           )}
           <StageOverflow menuSlot>
+            {talkSettings}
             {ptzToggle}
             {ptzBar}
             <StatsButton mode="live" />
@@ -361,6 +368,7 @@ export function StageControls({
         )}
         {speaker}
         {talk}
+        {talkSettings}
         <StageOverflow>
           <StatsButton mode="live" />
           <ShortcutsHelp mode="live" />
