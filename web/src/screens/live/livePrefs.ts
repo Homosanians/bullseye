@@ -16,6 +16,7 @@ const MARKS_KEY = 'bullseye.liveTimelineEvents';
 const MARKS_HIDDEN_KEY = 'bullseye.liveTimelineEventsHidden';
 const GRID_TIMELINE_KEY = 'bullseye.liveGridTimeline';
 const OTHER_STRIP_KEY = 'bullseye.liveOtherStrip';
+const FIT_WHOLE_KEY = 'bullseye.liveFitWhole';
 
 /** Where the other cameras sit beside one camera shown large, on a wide screen. */
 export type ThumbsPlace = 'left' | 'bottom';
@@ -41,6 +42,11 @@ export interface LivePrefs {
   gridTimeline: boolean;
   /** A phone held upright: the other cameras' strip over one camera. Off by default; elsewhere as ever. */
   otherStrip: boolean;
+  /**
+   * "Fit whole tiles": the grid shows only whole tiles, the rest on further
+   * pages, instead of scrolling. Off by default: a big site scrolls.
+   */
+  fitWhole: boolean;
 }
 
 const KEYS: readonly string[] = [
@@ -51,6 +57,7 @@ const KEYS: readonly string[] = [
   MARKS_HIDDEN_KEY,
   GRID_TIMELINE_KEY,
   OTHER_STRIP_KEY,
+  FIT_WHOLE_KEY,
 ];
 
 const sameList = (a: readonly string[], b: readonly string[]) =>
@@ -63,7 +70,8 @@ const same = (a: LivePrefs, b: LivePrefs) =>
   a.events === b.events &&
   sameList(a.eventsHidden, b.eventsHidden) &&
   a.gridTimeline === b.gridTimeline &&
-  a.otherStrip === b.otherStrip;
+  a.otherStrip === b.otherStrip &&
+  a.fitWhole === b.fitWhole;
 
 /**
  * Auto, Grid, the others on the left, Alerts on the timeline, and on a phone no docked grid timeline
@@ -77,6 +85,7 @@ const DEFAULTS: LivePrefs = Object.freeze({
   eventsHidden: Object.freeze([]),
   gridTimeline: false,
   otherStrip: false,
+  fitWhole: false,
 });
 
 /** The left-out cameras as stored: a JSON list of ids; anything else is none. */
@@ -114,6 +123,7 @@ function storedOrNull(): LivePrefs | null {
       eventsHidden: parseHidden(storage.getItem(MARKS_HIDDEN_KEY)),
       gridTimeline: storage.getItem(GRID_TIMELINE_KEY) === '1',
       otherStrip: storage.getItem(OTHER_STRIP_KEY) === '1',
+      fitWhole: storage.getItem(FIT_WHOLE_KEY) === '1',
     };
   } catch {
     return null;
@@ -153,6 +163,9 @@ export function setLivePrefs(next: Partial<LivePrefs>): void {
     }
     if (now.otherStrip !== was.otherStrip) {
       window.localStorage.setItem(OTHER_STRIP_KEY, now.otherStrip ? '1' : '0');
+    }
+    if (now.fitWhole !== was.fitWhole) {
+      window.localStorage.setItem(FIT_WHOLE_KEY, now.fitWhole ? '1' : '0');
     }
     if (!sameList(now.eventsHidden, was.eventsHidden)) {
       window.localStorage.setItem(MARKS_HIDDEN_KEY, JSON.stringify(now.eventsHidden));

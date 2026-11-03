@@ -22,6 +22,11 @@ export const FOLLOW_INFO =
 export const KEEP_SUB_OPEN_INFO =
   'Shows every camera at once when you scroll back. Costs one low-quality stream per camera on this device and on the server; best on a PC or tablet on Wi-Fi. On a phone it uses mobile data. A camera that is offline keeps being retried in the background. Kept for this browser only.';
 
+export const FIT_WHOLE_LABEL = 'Fit whole tiles';
+
+export const FIT_WHOLE_INFO =
+  'Shows only whole camera tiles, never a row cut at the bottom, at the size of the window or the full screen. Cameras that do not fit go to further pages: the arrows under the grid, Page Up and Page Down, the mouse wheel or a swipe turn them. Off: the grid scrolls. Kept for this browser only.';
+
 export const FIT_CHOICES = [
   { value: 'contain', label: 'Fit (bars)' },
   { value: 'cover', label: 'Fill (crop)' },
