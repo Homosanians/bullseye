@@ -6,9 +6,9 @@ Each test speaks its own number ("Test three. One, two, three, four, five. ...")
 cleanly names itself. The console also prints which test is playing.
 
 Usage (from a PC on the camera's network, Windows, Python 3):
-    python dahua_talk_probe.py 192.168.1.50
-    python dahua_talk_probe.py 192.168.1.50 --user admin --only 1 5 7
-    python dahua_talk_probe.py 192.168.1.50 --backchannel --delay 30   (the ONVIF RTSP backchannel: tests 9 to 11)
+    python dahua_talk_probe.py 192.0.2.10
+    python dahua_talk_probe.py 192.0.2.10 --user admin --only 1 5 7
+    python dahua_talk_probe.py 192.0.2.10 --backchannel --delay 30   (the ONVIF RTSP backchannel: tests 9 to 11)
 
 The password is asked for on the console and never stored or printed.
 """
@@ -442,7 +442,7 @@ def run_backchannel(args, password, folder):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("host", help="the camera's address, e.g. 192.168.1.50")
+    parser.add_argument("host", help="the camera's address, e.g. 192.0.2.10")
     parser.add_argument("--port", type=int, default=80)
     parser.add_argument("--user", default="admin")
     parser.add_argument("--only", type=int, nargs="*", help="run only these test numbers")
