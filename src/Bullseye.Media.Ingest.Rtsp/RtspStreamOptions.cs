@@ -27,6 +27,12 @@ public sealed class RtspStreamOptions
     public bool ReceiveAudio { get; init; } = true;
 
     /// <summary>
+    /// For a backchannel: the codec and rate the voice is encoded in (PCMA, PCMU or L16). Its payload type is the one sent under when
+    /// the camera offers it, so the codec and the number the camera reads it by are always a pair; null takes the best one offered.
+    /// </summary>
+    public (string Codec, int Rate)? BackchannelCodec { get; init; }
+
+    /// <summary>
     /// The silence timeout of a stream that sets none: 20 s. The cameras this was built for
     /// send a keyframe as rarely as every 8 s, and the timeout has to span the wait for the
     /// first one with room to spare.
