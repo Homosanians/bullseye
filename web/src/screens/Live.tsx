@@ -1218,8 +1218,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   // A wheel notch, a touchpad's swipe, PageDown and PageUp move the grid one screen, animated.
   useScreenSteps(
     grid,
+    rows !== null && rowsScroll ? rows.rowHeight + tileGap : 0,
     rows !== null && rowsScroll ? rows.rowsPerScreen * (rows.rowHeight + tileGap) : 0,
-    rows?.screens ?? 1,
   );
   // Back from full screen or one camera: the grid's own scroll as it was, put back again while the
   // rows settle (the window's room, the grid's width and so its columns come back a layout later).

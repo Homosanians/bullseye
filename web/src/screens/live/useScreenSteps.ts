@@ -1,14 +1,24 @@
 import { useEffect, type RefObject } from 'react';
 
-/** Wheel events closer together than this are one gesture (a notch's burst, a swipe's glide): one screen. */
-const GESTURE_GAP_MS = 160;
-/** The longest one screen's animated move takes; a new gesture waits for it. */
-const STEP_MS = 450;
+/** The wheel distance of one step: a mouse wheel's notch, or this much of a touchpad's swipe. */
+const NOTCH_PX = 100;
+/** The longest one step's animated move takes; a new gesture waits for it. */
+const STEP_MS = 300;
+/** A free scroll (a finger, the scroll bar) that has been still this long settles on the nearest stop. */
+const SETTLE_MS = 140;
 
-/** Where a step of one screen from `top` lands: the next or the previous screen's top, kept in the grid. */
-export function screenStep(top: number, pitch: number, screens: number, by: 1 | -1): number {
-  const at = Math.round(top / pitch);
-  return Math.max(0, Math.min(screens - 1, at + by)) * pitch;
+/** The nearest stop to `top`: a multiple of `stop`, kept between 0 and `max`. */
+export function nearestStop(top: number, stop: number, max: number): number {
+  if (stop <= 0) return Math.max(0, Math.min(max, top));
+  const near = Math.max(0, Math.min(max, Math.round(top / stop) * stop));
+  // The very end is a stop too, so the last row can always be reached.
+  return Math.abs(max - top) < Math.abs(near - top) ? max : near;
+}
+
+/** Where a step of `size` px from `top` lands: the next or the previous stop of `size`, kept in 0..`max`. */
+export function stepFrom(top: number, size: number, max: number, by: 1 | -1): number {
+  const at = Math.round(top / size);
+  return Math.max(0, Math.min(max, (at + by) * size));
 }
 
 /**
@@ -29,57 +39,77 @@ function keyIsElsewhere(event: KeyboardEvent, grid: HTMLElement): boolean {
 }
 
 /**
- * The Live grid moves a screen at a time (third pass: "it moves in steps but
- * animated … it snaps exactly to the even 2x2 screens"): one wheel notch or one swipe of a
- * touchpad over the grid, and PageDown or PageUp with the focus on the page or in the grid, move it exactly one screen
- * (`pitch` px, of `screens`), animated. The browser's own snap (`scroll-snap-stop: always`) takes
- * a finger on a touch screen; the wheel is the grid's, since a browser may snap a short wheel
- * scroll back to where it was. Off while `pitch` is 0 or there is one screen.
+ * How the Live grid scrolls: its stops are every half row (`rowPitch` / 2,
+ * a row being a tile and its gap). Each wheel notch (or `NOTCH_PX` of a touchpad's swipe) moves one
+ * half row, animated, a fast spin chaining them; PageDown and PageUp, with the focus on the page or in the grid, move one screen
+ * (`screenPitch`); a free scroll (a finger, the scroll bar) settles on the nearest half row once it
+ * stops. Off while `rowPitch` is 0.
  */
 export function useScreenSteps(
   list: RefObject<HTMLElement | null>,
-  pitch: number,
-  screens: number,
+  rowPitch: number,
+  screenPitch: number,
 ): void {
   useEffect(() => {
     const grid = list.current;
-    if (grid === null || pitch <= 0 || screens <= 1) return undefined;
-    let lastWheel = -Infinity;
+    if (grid === null || rowPitch <= 0) return undefined;
+    const half = rowPitch / 2;
+    const max = () => Math.max(0, grid.scrollHeight - grid.clientHeight);
+    let wheel = 0;
     let busyUntil = -Infinity;
     let target: number | null = null;
-    const step = (by: 1 | -1) => {
-      const now = performance.now();
+    let settle: ReturnType<typeof setTimeout> | null = null;
+    const still = () =>
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const go = (top: number) => {
+      target = top;
+      busyUntil = performance.now() + STEP_MS;
+      grid.scrollTo({ top, behavior: still() ? 'auto' : 'smooth' });
+    };
+    const step = (size: number, by: 1 | -1) => {
       // Pressed again while moving: on from where it is going.
-      const from = now < busyUntil && target !== null ? target : grid.scrollTop;
-      target = screenStep(from, pitch, screens, by);
-      busyUntil = now + STEP_MS;
-      const still =
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      grid.scrollTo({ top: target, behavior: still ? 'auto' : 'smooth' });
+      const from = performance.now() < busyUntil && target !== null ? target : grid.scrollTop;
+      go(stepFrom(from, size, max(), by));
     };
     const onWheel = (event: WheelEvent) => {
       if (event.ctrlKey || event.deltaY === 0) return;
       if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
       event.preventDefault();
-      const now = performance.now();
-      const sameGesture = now - lastWheel < GESTURE_GAP_MS;
-      lastWheel = now;
-      if (sameGesture || now < busyUntil) return;
-      step(event.deltaY > 0 ? 1 : -1);
+      // Lines or pages of a wheel in another mode are a notch each.
+      const by = event.deltaMode === 0 ? event.deltaY : Math.sign(event.deltaY) * NOTCH_PX;
+      // A turn the other way starts afresh.
+      wheel = Math.sign(wheel) === Math.sign(by) ? wheel + by : by;
+      while (Math.abs(wheel) >= NOTCH_PX) {
+        const dir = wheel > 0 ? 1 : -1;
+        wheel -= dir * NOTCH_PX;
+        step(half, dir);
+      }
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'PageDown' && event.key !== 'PageUp') return;
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (keyIsElsewhere(event, grid)) return;
+      if (keyIsElsewhere(event, grid) || screenPitch <= 0) return;
       event.preventDefault();
-      step(event.key === 'PageDown' ? 1 : -1);
+      step(screenPitch, event.key === 'PageDown' ? 1 : -1);
+    };
+    const onScroll = () => {
+      if (settle !== null) clearTimeout(settle);
+      settle = setTimeout(() => {
+        settle = null;
+        if (performance.now() < busyUntil) return;
+        const stop = nearestStop(grid.scrollTop, half, max());
+        if (Math.abs(stop - grid.scrollTop) >= 1) go(stop);
+      }, SETTLE_MS);
     };
     grid.addEventListener('wheel', onWheel, { passive: false });
+    grid.addEventListener('scroll', onScroll, { passive: true });
     document.addEventListener('keydown', onKey);
     return () => {
+      if (settle !== null) clearTimeout(settle);
       grid.removeEventListener('wheel', onWheel);
+      grid.removeEventListener('scroll', onScroll);
       document.removeEventListener('keydown', onKey);
     };
-  }, [list, pitch, screens]);
+  }, [list, rowPitch, screenPitch]);
 }

@@ -88,8 +88,8 @@ test('a number under Columns keeps its columns, and its tiles 16:9', async () =>
   setLivePrefs({ columns: 4 });
   const { grid } = await renderLive();
   expect(grid.style.getPropertyValue('--live-columns')).toBe('4');
-  // 2 rows of 360 px, the tiles as wide as the columns: 320 x 180.
-  expect(grid.style.getPropertyValue('--live-row-height')).toBe('360px');
+  // 2 rows, the tiles as wide as the columns: 320 x 180, the rows their height (no row looks skipped).
+  expect(grid.style.getPropertyValue('--live-row-height')).toBe('180px');
   expect(grid.style.getPropertyValue('--live-tile-width')).toBe('320px');
   expect(grid).not.toHaveAttribute('data-scrolls');
 });
