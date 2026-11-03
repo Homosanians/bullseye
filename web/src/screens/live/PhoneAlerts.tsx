@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { BoxEventModel } from '../../api/types';
-import { EventGlyph } from '../../events/EventGlyph';
+import { EventGlyph, KindPictureBadge } from '../../events/EventGlyph';
 import { kindLook } from '../../events/eventKinds';
 import { playFromMs } from '../../events/playFrom';
 import { StillImage } from '../../search/StillImage';
@@ -175,13 +175,17 @@ function AlertPicture({
           if (cameraId !== null) onOpen(cameraId, Math.round(playFromMs(startMs)));
         }}
       >
-        <StillImage
-          cameraName={cameraName}
-          time={time}
-          {...(still ? { still } : {})}
-          timeChip={false}
-          className={screens.alertStill}
-        />
+        {/* The kind on its picture, at the top left, as on the strip's. */}
+        <span className={screens.alertPictureFrame}>
+          <StillImage
+            cameraName={cameraName}
+            time={time}
+            {...(still ? { still } : {})}
+            timeChip={false}
+            className={screens.alertStill}
+          />
+          <KindPictureBadge source={event.source} kind={event.kind} />
+        </span>
         <time className={screens.alertTime} dateTime={event.start}>
           {time}
         </time>

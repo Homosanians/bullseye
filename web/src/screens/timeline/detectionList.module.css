@@ -86,7 +86,16 @@
   min-width: 0;
 }
 
+/* The kind's line: its glyph, then its name, cut short with an ellipsis rather than growing. */
+.detectionKindLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
 .kind {
+  min-width: 0;
   overflow: hidden;
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-bold);

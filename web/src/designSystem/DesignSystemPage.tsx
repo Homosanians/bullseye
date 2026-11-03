@@ -59,7 +59,7 @@ import { StillImage } from '../search/StillImage';
 import { mockStillFetch } from '../search/mockStills';
 import { StillLoader, StillLoaderContext } from '../search/stills';
 import { formatClock } from '../time/boxTime';
-import { EventGlyph } from '../events/EventGlyph';
+import { EventGlyph, KindPictureBadge } from '../events/EventGlyph';
 import { DRAWN_SOURCES, kindLook, knownKinds } from '../events/eventKinds';
 import { sourceDrawn } from '../events/eventWords';
 import { CameraHoverTable } from '../screens/settings/StorageOverview';
@@ -343,6 +343,9 @@ function KindSpecimen() {
             <span className={styles.kindSpecimenPill}>
               <EventGlyph look={look} small={look.quiet} />
             </span>
+            <span className={styles.kindSpecimenPicture}>
+              <KindPictureBadge source={look.source} kind={look.kind} />
+            </span>
           </span>
         </div>
       ))}
@@ -563,7 +566,7 @@ export function DesignSystemPage() {
         <Block
           id="event-kinds"
           title="Event kinds"
-          rule="One conventional pictogram per kind, 16 px in the kind's tone (plain motion 14), never filled, with nothing beside it: the source is said in words. Switch the theme to see both."
+          rule="One conventional pictogram per kind, 16 px in the kind's tone (plain motion 14), never filled, with nothing beside it: the source is said in words. Before the kind's name in every list (Detections, the event types, Search's filter); on a picture, a badge at its top left on the translucent overlay, in white. Switch the theme to see both."
         >
           <KindSpecimen />
         </Block>

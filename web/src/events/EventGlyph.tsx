@@ -4,21 +4,36 @@ import {
   CarFront,
   Fence,
   PawPrint,
-  PersonStanding,
   Plug,
   ScanFace,
   ShieldAlert,
   createLucideIcon,
   type LucideIcon,
 } from 'lucide-react';
-import { kindLook, type KindIcon, type KindLook } from './eventKinds';
+import { isDrawnSource, kindLook, type KindIcon, type KindLook } from './eventKinds';
 import styles from './EventGlyph.module.css';
 
 /*
  * Our own pictograms where Lucide has none, on its 24 px grid with its stroke and round caps, so
- * they sit with the others: motion (a shape with speed lines trailing behind it), a number plate,
- * and the neutral dot of a kind this app has no picture for.
+ * they sit with the others: a walking person, motion (a shape with speed lines trailing behind it),
+ * a number plate, and the neutral dot of a kind this app has no picture for.
  */
+
+/**
+ * A person walking to the right (a walking figure over a standing one): the
+ * head, the torso leaning slightly forward, one arm forward and one back, the legs in a stride.
+ */
+export const Walking = createLucideIcon({
+  name: 'kind-person-walking',
+  size: 24,
+  node: [
+    ['circle', { cx: '14', cy: '4', r: '2', key: 'head' }],
+    ['path', { d: 'M13 8l-2 6', key: 'torso' }],
+    ['path', { d: 'M8.5 12l4-2.5 3.5 3', key: 'arms' }],
+    ['path', { d: 'M7 21l2.5-3.5L11 14l3 3.5.5 3.5', key: 'legs' }],
+  ],
+});
+
 const Motion = createLucideIcon({
   name: 'kind-motion',
   size: 24,
@@ -50,7 +65,7 @@ const Dot = createLucideIcon({
 /** One pictogram per kind, wherever the kind is drawn (conventional pictures). */
 export const KIND_ICONS: Readonly<Record<KindIcon, LucideIcon>> = {
   dot: Dot,
-  person: PersonStanding,
+  person: Walking,
   vehicle: CarFront,
   animal: PawPrint,
   face: ScanFace,
@@ -117,6 +132,32 @@ export function SourceGlyph({ source, small = false }: { source: string; small?:
       data-small={small ? '' : undefined}
     >
       <Swatch className={styles.sourceSwatchCircle} />
+    </span>
+  );
+}
+
+/**
+ * A kind's glyph where a list names the kind (a Detections row, an event type's row, a filter's
+ * kind): the camera's alarms and analytics and Bullseye's detections have one; a source that is
+ * never drawn (Bullseye's plain motion) keeps the glyph's room, so the names stay in line.
+ */
+export function KindGlyphSlot({ source, kind }: { source: string; kind: string }) {
+  if (!isDrawnSource(source)) {
+    return <span aria-hidden="true" className={styles.kindGlyphRoom} data-kind-room="" />;
+  }
+  return <EventGlyph look={kindLook(source, kind)} />;
+}
+
+/**
+ * A kind's glyph on its picture (the picture strip, the phone's Alerts): a small badge at the
+ * top left, on the translucent overlay that reads over any picture, the glyph in the overlay's
+ * white. It lies over the picture's corner and leaves the picture whole; the time chip keeps the
+ * bottom right and "+N" the top right.
+ */
+export function KindPictureBadge({ source, kind }: { source: string; kind: string }) {
+  return (
+    <span aria-hidden="true" className={styles.kindPictureBadge} data-kind-badge="">
+      <EventGlyph look={kindLook(source, kind)} />
     </span>
   );
 }

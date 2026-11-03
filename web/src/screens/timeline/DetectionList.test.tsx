@@ -209,6 +209,21 @@ test('the Detections tab shows the first page, newest first, of every day: paged
   expect(screen.queryByText(/No earlier detections/)).toBeNull();
 });
 
+test("each row's kind line leads with the kind's glyph, the person a walking figure", async () => {
+  scroller(day(2, (index) => (index === 0 ? 'person' : 'vehicle')));
+  await openDetections();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(2);
+  });
+  const [person, vehicle] = rows();
+  const glyph = person?.querySelector('[data-kind-icon="person"]');
+  expect(glyph).not.toBeNull();
+  expect(glyph?.querySelector('svg.lucide-kind-person-walking')).not.toBeNull();
+  // Before the kind's name, on its line.
+  expect(glyph?.nextElementSibling).toHaveTextContent('Person');
+  expect(vehicle?.querySelector('[data-kind-icon="vehicle"]')).not.toBeNull();
+});
+
 test('scrolling to the end of the list loads the next page below the last one read', async () => {
   const { asked } = scroller(day(120));
   await openDetections();

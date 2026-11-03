@@ -9,6 +9,8 @@ import styles from './CheckboxTree.module.css';
 export interface CheckboxTreeItem {
   id: string;
   label: ReactNode;
+  /** Before the label: a kind's glyph (`KindGlyphSlot`). Decorative; the label names the row. */
+  icon?: ReactNode;
   /**
    * The label in words, on the checkbox as its tooltip: a label that is cut short with an
    * ellipsis (`Truncate`) can still be read in full. Also names the fold button.
@@ -224,7 +226,16 @@ export function CheckboxTree({
           const ownBox = (
             <Checkbox
               className={table ? styles.cellBox : styles.box}
-              label={table ? null : item.label}
+              label={
+                table ? null : item.icon === undefined ? (
+                  item.label
+                ) : (
+                  <span className={styles.treeIconLabel}>
+                    {item.icon}
+                    {item.label}
+                  </span>
+                )
+              }
               title={item.title}
               aria-label={ownName}
               after={table ? undefined : item.after}
@@ -266,6 +277,7 @@ export function CheckboxTree({
                   // chevron leads it (a tree's twisty) and its (i) follows the words on their line.
                   <span className={styles.treeName}>
                     {foldButton}
+                    {item.icon}
                     <label
                       htmlFor={boxIdOf(item)}
                       className={styles.treeNameLabel}

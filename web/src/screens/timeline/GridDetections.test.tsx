@@ -226,6 +226,8 @@ test("the grid's Detections tab lists every shown camera's detections in one ask
     'Gate',
   ]);
   expect(rows()[0]).toHaveAccessibleName(/^Person, Gate, at /);
+  // Each row's kind line leads with the kind's glyph.
+  for (const row of rows()) expect(row.querySelector('[data-kind-icon="person"]')).not.toBeNull();
 });
 
 test("a new detection of a shown camera on the socket heads the grid's list at once, another camera's does not", async () => {
