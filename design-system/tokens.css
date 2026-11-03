@@ -83,21 +83,6 @@
   --color-overlay-hover: rgb(255 255 255 / 15%);  /* a control under the pointer on a picture or a dark overlay */
   --color-text-on-overlay: #ffffff;       /* text and glyphs on --color-thumb-overlay or a picture, in both themes */
 
-  /* ---------- Colour: the video stage ----------
-     Every surface a picture is shown on, and what sits on it: black in both themes, never a
-     theme surface. Declared here only, so the dark blocks cannot change them. */
-  --color-stage: #000000;                 /* a tile, the one-camera picture area, a player box: the fill where there is no picture */
-  --color-stage-bar: #0e0f11;             /* the control bar under or over the picture; the base of PTZ pads and overlays on video */
-  --color-stage-raised: #1f2125;          /* on the stage: the time capsule, a panel or tray, the LQ/HQ track */
-  --color-stage-hover: #33363b;           /* on the stage: a control under the pointer, the LQ/HQ selected pill */
-  --color-stage-line: #3a3d42;            /* the edge of a panel or a button on the stage */
-  --color-stage-text: #ffffff;            /* text and icons on the stage */
-  --color-stage-text-secondary: #c2c4c8;  /* the unselected items of the LQ/HQ control */
-  --color-stage-text-accent: #5ea3ff;     /* the selected item of the LQ/HQ control */
-  --color-stage-focus: #4d9bff;           /* the focus ring on the stage: the theme's ring is too dark on black */
-  --color-stage-skeleton: #17181b;        /* a placeholder on the stage, dark on black */
-  --color-stage-skeleton-sheen: #222428;  /* the band that sweeps across a stage placeholder */
-
   /* ---------- Colour: usage bar ---------- */
   --color-usage-recordings: var(--color-series-1);
   --color-usage-free: #d9dbde;            /* free space under the limit */

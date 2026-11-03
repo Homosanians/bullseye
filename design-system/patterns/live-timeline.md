@@ -2,6 +2,7 @@
 
 Owner rulings, verbatim and dated. Read before touching Live, Playback, the time scroller, the stage bar, PTZ or a phone layout of them.
 
+- **The player's bottom bar follows the theme; the video area keeps its dark fill** (after a black stage was tried: "regarding that its all black now: revert it back. also that bottom bar in player. it should respect theme"). The stage bar, its time capsule, buttons, tray, LIVE pill and step buttons use `--bar-bg` / `--bar-fg` / `--bar-soft`, which are the theme's `--color-surface-bar`, `--color-text-primary` and `--color-surface-control` (`screens.module.css`). Where the bar or a panel lies over the video (a phone held sideways, the zoom and shortcut panels) they are the dark overlay colours. The picture area and an empty tile keep `--color-surface-inverse`.
 ## Timeline marks
 
 - **Timeline marks share one pill size.** Every event mark on the time scroller is one rounded pill of `--size-mark-pill` (18 px) high and at least `--size-mark-pill-width` (32 px) wide, with `--radius-round`, a `--border-width` border in `--color-border-control` and `--color-surface-raised` behind it. A single event shows its kind's glyph in it, and a fold shows its count and source swatches ("5 ○"). A single event is never a bare glyph.
@@ -84,10 +85,6 @@ On the PTZ controls of the Live view.
 - On a phone held upright the clip bar takes the control bar's place with its own two rows: the times, then the length and the actions in 44 px targets. It is taller than the one-row control bar, so it rises over the bottom of the picture.
 - Stacked, the second row never wraps, so the bar keeps its height whatever its words say: the actions sit `--space-3` inside their edges (not `--space-4`) and keep their words, and the length gives way first, cut with an ellipsis.
 - On a phone held upright a clip handle's grip (its time with seconds) starts at the standing scale's edge, with no inset, so it ends before the coverage bar.
-
-## The video stage
-
-- **The stage is black in both themes; grey is never used** ("i mean its dark gray (from dark theme) on light theme"). Asked, he chose the video convention: the empty picture area is black and the bar is near-black over or under it, in light and dark. Every video surface takes the stage tokens (`--color-stage*`, foundations.md › Colour), never a theme surface or `--color-surface-inverse`: a Live tile and its no-picture fill, the one-camera view's picture area and its bar, the grid's Playback bar, the event player and the hover preview, a picture slot (`StillImage`, a result's no-picture slot and its first-load skeleton), the zones canvas, the PTZ pads and every panel or tray that opens on the stage. The stage tokens are set once, in the base block of `tokens.css`; no dark block may set them (`tokens.test.ts`). Text and icons are `--color-stage-text` (4.5:1 on all of them), the focus ring `--color-stage-focus`. On the stage, the LQ/HQ control is `SegmentedControl variant="track" onStage` and a placeholder `Skeleton onStage` (dark on black); never restyle them from outside.
 
 ## The recorded picture
 
