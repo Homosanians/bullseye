@@ -299,3 +299,17 @@
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 1px;
 }
+
+/* The panel's picture with the expand mark in its top right corner, over the picture. */
+.zonePictureFrame {
+  position: relative;
+}
+
+.zoneExpand {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  background: var(--color-thumb-overlay);
+  color: var(--color-text-on-overlay);
+  backdrop-filter: var(--blur-chrome);
+}
