@@ -42,7 +42,7 @@ test("the bar's button takes the bar's colour and only the tile's is light over 
   const css = readFileSync(join(__dirname, 'SpeakerButton.module.css'), 'utf8');
   expect(css).toMatch(/\.button \{[^}]*color: inherit;/);
   expect(css).toMatch(/\.bar \{[^}]*color: inherit;/);
-  expect(css).toMatch(/\.tile \{[^}]*color: var\(--color-stage-text\);/);
+  expect(css).toMatch(/\.tile \{[^}]*color: var\(--color-text-on-inverse\);/);
 });
 
 test('the button is at least 44 px on a phone', () => {

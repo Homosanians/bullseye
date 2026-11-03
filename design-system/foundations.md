@@ -17,7 +17,6 @@ Pick by role, never by look. Every role has a light and a dark value.
 | Accent | `accent` (checked controls, active icon, focus), `accent-fill` (primary button), `accent-subtle` (selection tint), `accent-line` | One primary button per view |
 | Danger action | `danger-fill` | The confirm of a destructive dialog only |
 | Over a picture | `thumb-overlay` behind `text-on-overlay`; `overlay-hover` for a control under the pointer; `scrim` behind dialogs | Same in both themes |
-| The video stage | `stage` (a tile, the picture area, a player box), `stage-bar` (the control bar, the base of PTZ pads), `stage-raised` (the time capsule, a panel or tray, the LQ/HQ track), `stage-hover`, `stage-line`, `stage-text` (+ `-secondary`, `-accent`), `stage-focus`, `stage-skeleton` | Same in both themes, never a theme surface: [the rule](patterns/live-timeline.md#the-video-stage) |
 | Data | `series-1..5`, `camera-1..8` (cycle), `quality-*`, `usage-*`, `chart-*` | A series keeps its colour everywhere it appears |
 
 Contrast is tested (`tokens.test.ts`). A new text colour passes 4.5:1 on page, bar, control and selected; a new edge or dot 3:1 on the page.

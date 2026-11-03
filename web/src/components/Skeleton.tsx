@@ -14,8 +14,6 @@ export interface SkeletonProps {
   height?: number | string;
   className?: string;
   style?: CSSProperties;
-  /** On the video stage (a picture slot): dark on black, in both themes. */
-  onStage?: boolean;
 }
 
 /**
@@ -23,17 +21,10 @@ export interface SkeletonProps {
  * shapes of one place in a `SkeletonGroup`, which says what is loading. design-system/README.md ›
  * Skeleton.
  */
-export function Skeleton({
-  shape = 'line',
-  width,
-  height,
-  className,
-  style,
-  onStage = false,
-}: SkeletonProps) {
+export function Skeleton({ shape = 'line', width, height, className, style }: SkeletonProps) {
   return (
     <span
-      className={cx(styles.bone, onStage && styles.boneOnStage, className)}
+      className={cx(styles.bone, className)}
       data-shape={shape}
       data-testid="skeleton-bone"
       aria-hidden="true"

@@ -110,7 +110,7 @@ export function StillImage({
         data-still="loading"
         aria-hidden="true"
       >
-        <Skeleton shape="block" width="100%" height="100%" onStage />
+        <Skeleton shape="block" width="100%" height="100%" />
       </span>
     );
   }

@@ -10,8 +10,8 @@
   overflow: hidden;
   padding: var(--space-1) var(--space-1-5);
   border-radius: var(--radius-control);
-  background: var(--color-stage);
-  color: var(--color-stage-text);
+  background: var(--color-surface-inverse-soft);
+  color: var(--color-text-on-inverse);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
 }

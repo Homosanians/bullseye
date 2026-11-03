@@ -59,7 +59,7 @@ test('the picture in front fills its box with the tile colour, so the one behind
   // A real layout is not available here; the rule is in the style sheet, and this keeps it there.
   const css = readFileSync('src/screens/screens.module.css', 'utf8');
   const rule = /\.tileVideo\[data-front\]\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
-  expect(rule).toMatch(/background:\s*var\(--color-stage\)/);
+  expect(rule).toMatch(/background:\s*var\(--color-surface-inverse\)/);
   // Dimming is by brightness: opacity would let the old picture through the new one.
   expect(css).not.toMatch(/\.tile:not\(\[data-state='playing'\]\) \.tileVideo\s*\{[^}]*opacity/);
 });

@@ -566,8 +566,8 @@
   margin: 0;
   overflow: hidden;
   border-radius: var(--radius-control);
-  background: var(--color-stage);
-  color: var(--color-stage-text);
+  background: var(--color-surface-inverse);
+  color: var(--color-text-on-inverse);
 }
 
 .tileVideo {
@@ -588,7 +588,7 @@
    * the stream just left, of another shape perhaps, and shows through anything transparent.
    * Both pictures are fitted (contain) into the same box, so only the front one is ever seen.
    */
-  background: var(--color-stage);
+  background: var(--color-surface-inverse);
 }
 
 /*
@@ -1271,7 +1271,7 @@
 }
 
 .tileOpen:focus-visible {
-  outline: 2px solid var(--color-stage-focus);
+  outline: 2px solid var(--color-focus-ring);
   outline-offset: -2px;
 }
 
@@ -1825,7 +1825,7 @@ a.cardStorage:hover {
 }
 
 .tilePicture:focus-visible {
-  outline: 2px solid var(--color-stage-focus);
+  outline: 2px solid var(--color-focus-ring);
   outline-offset: -2px;
 }
 
@@ -1838,7 +1838,7 @@ a.cardStorage:hover {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  background: var(--color-stage);
+  background: var(--color-surface-inverse);
   pointer-events: none;
 }
 
@@ -1887,6 +1887,23 @@ a.cardStorage:hover {
   }
 }
 
+/*
+ * The player's bar follows the theme: its colours are the theme's surface and text. Where the bar or a panel lies over
+ * the video (a phone held sideways, the zoom and shortcut panels), it keeps the dark overlay colours.
+ */
+:root {
+  --bar-bg: var(--color-surface-bar);
+  --bar-fg: var(--color-text-primary);
+  --bar-soft: var(--color-surface-control);
+}
+
+.zoomPanel,
+.shortcutsPanel {
+  --bar-bg: var(--color-surface-inverse);
+  --bar-fg: var(--color-text-on-inverse);
+  --bar-soft: var(--color-surface-inverse-soft);
+}
+
 .stageBar {
   position: absolute;
   z-index: 3;
@@ -1898,8 +1915,8 @@ a.cardStorage:hover {
   gap: var(--space-2);
   height: var(--stage-bar);
   padding: 0 var(--space-2);
-  background: var(--color-stage-bar);
-  color: var(--color-stage-text);
+  background: var(--bar-bg);
+  color: var(--bar-fg);
 }
 
 .stageBarEnd {
@@ -1918,7 +1935,7 @@ a.cardStorage:hover {
   height: var(--size-control);
   padding: 0 var(--space-3);
   border-radius: var(--radius-round);
-  background: var(--color-stage-raised);
+  background: var(--bar-soft);
   font-weight: var(--font-weight-bold);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1960,12 +1977,12 @@ a.cardStorage:hover {
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--color-stage-text);
+  color: var(--bar-fg);
   cursor: pointer;
 }
 
 .stageButton:hover {
-  background: var(--color-stage-hover);
+  background: var(--bar-soft);
 }
 
 .stageButton > span {
@@ -2008,9 +2025,9 @@ a.cardStorage:hover {
   gap: var(--space-1);
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-control);
-  background: var(--color-stage-raised);
-  color: var(--color-stage-text);
-  border: var(--border-width) solid var(--color-stage-line);
+  background: var(--color-surface-inverse);
+  color: var(--color-text-on-inverse);
+  border: var(--border-width) solid var(--color-surface-inverse-soft);
 }
 
 .zoomSlider {
@@ -2029,7 +2046,7 @@ a.cardStorage:hover {
 }
 
 .zoomReset:hover:not(:disabled) {
-  background: var(--color-stage-hover);
+  background: var(--color-surface-inverse-soft);
 }
 
 .zoomReset:disabled,
@@ -2054,7 +2071,7 @@ a.cardStorage:hover {
   padding: 0 0 0 var(--space-2);
   border-radius: var(--radius-control);
   background: var(--color-thumb-overlay);
-  color: var(--color-stage-text);
+  color: var(--color-text-on-inverse);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
 }
@@ -2068,7 +2085,7 @@ a.cardStorage:hover {
   padding: 0 var(--space-2);
   border-radius: var(--radius-control);
   background: var(--color-thumb-overlay);
-  color: var(--color-stage-text);
+  color: var(--color-text-on-inverse);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
   pointer-events: none;
@@ -2093,7 +2110,7 @@ a.cardStorage:hover {
 }
 
 .zoomBadgeReset:focus-visible {
-  outline: 2px solid var(--color-stage-focus);
+  outline: 2px solid var(--color-focus-ring);
   outline-offset: -2px;
 }
 
@@ -2115,7 +2132,7 @@ a.cardStorage:hover {
   z-index: 2;
   right: var(--space-2);
   bottom: calc(var(--stage-bar) + var(--space-2));
-  border: var(--border-width) solid var(--color-stage-text);
+  border: var(--border-width) solid var(--color-text-on-inverse);
   background: var(--color-thumb-overlay);
   touch-action: none;
   cursor: pointer;
@@ -2135,7 +2152,7 @@ a.cardStorage:hover {
 }
 
 .stageButton:focus-visible {
-  outline: 2px solid var(--color-stage-focus);
+  outline: 2px solid var(--color-focus-ring);
   outline-offset: -2px;
 }
 
@@ -2207,10 +2224,10 @@ a.cardStorage:hover {
 .shortcutsPanel {
   width: max-content;
   padding: var(--space-2) var(--space-3);
-  border: var(--border-width) solid var(--color-stage-line);
+  border: var(--border-width) solid var(--color-surface-inverse-soft);
   border-radius: var(--radius-control);
-  background: var(--color-stage-raised);
-  color: var(--color-stage-text);
+  background: var(--color-surface-inverse);
+  color: var(--color-text-on-inverse);
 }
 
 .shortcutsTitle {
@@ -2246,7 +2263,7 @@ a.cardStorage:hover {
 .shortcutsKey {
   min-width: var(--space-5);
   padding: 0 var(--space-1);
-  border: var(--border-width) solid var(--color-stage-text);
+  border: var(--border-width) solid var(--color-text-on-inverse);
   border-radius: var(--radius-control);
   font: inherit;
   font-size: var(--font-size-sm);
@@ -3249,10 +3266,10 @@ a.cardStorage:hover {
   flex: none;
   height: var(--size-control);
   padding: 0 var(--space-3);
-  border: var(--border-width) solid var(--color-stage-line);
+  border: var(--border-width) solid var(--bar-soft);
   border-radius: var(--radius-round);
   background: transparent;
-  color: var(--color-stage-text);
+  color: var(--bar-fg);
   font: inherit;
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-bold);
@@ -3261,7 +3278,7 @@ a.cardStorage:hover {
 }
 
 .stageLive:hover {
-  background: var(--color-stage-hover);
+  background: var(--bar-soft);
 }
 
 .stageTray {
@@ -3276,10 +3293,10 @@ a.cardStorage:hover {
   gap: var(--space-row);
   max-width: calc(100% - 2 * var(--space-2));
   padding: var(--space-1);
-  border: var(--border-width) solid var(--color-stage-line);
+  border: var(--border-width) solid var(--bar-soft);
   border-radius: var(--radius-control);
-  background: var(--color-stage-raised);
-  color: var(--color-stage-text);
+  background: var(--bar-bg);
+  color: var(--bar-fg);
 }
 
 .stageTray[hidden] {
@@ -3849,7 +3866,7 @@ a.cardStorage:hover {
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--color-stage-text);
+  color: var(--bar-fg);
   font: inherit;
   font-weight: var(--font-weight-bold);
   font-variant-numeric: tabular-nums;
@@ -3863,7 +3880,7 @@ a.cardStorage:hover {
 
 /* The event filter, given a place in the tray of "⋯": a control of the dark tray. */
 .stageMenuSlot > button {
-  color: var(--color-stage-text);
+  color: var(--bar-fg);
 }
 
 .stageMenuSlot {
@@ -4048,7 +4065,10 @@ a.cardStorage:hover {
   .liveStagedPage .stageBar {
     /* Above the scroller (11), so that the menus that open from the bar are not under it. */
     z-index: 12;
-    background: color-mix(in srgb, var(--color-stage-bar) 72%, transparent);
+    --bar-bg: var(--color-surface-inverse);
+    --bar-fg: var(--color-text-on-inverse);
+    --bar-soft: var(--color-surface-inverse-soft);
+    background: color-mix(in srgb, var(--color-surface-inverse) 72%, transparent);
   }
 
   .liveStagedPage .stageBar,
@@ -4846,7 +4866,7 @@ a.cardStorage:hover {
   width: 100%;
   aspect-ratio: 16 / 9;
   border-radius: var(--radius-control);
-  background: var(--color-stage);
+  background: var(--color-surface-inverse);
 }
 
 .sharedBar {
@@ -5238,7 +5258,7 @@ a.cardStorage:hover {
 
 .tileStaged[data-full] .stageBar,
 .tileStaged[data-full] .stageCaption {
-  background: color-mix(in srgb, var(--color-stage-bar) 72%, transparent);
+  background: color-mix(in srgb, var(--color-surface-inverse) 72%, transparent);
   transition: opacity var(--motion-base) var(--ease-standard);
 }
 
