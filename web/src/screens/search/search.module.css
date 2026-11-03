@@ -270,7 +270,7 @@ button.rowBody:focus-visible {
 /* The room of a kind's glyph, for a result that has none (a status report, a server event). */
 .glyphRoom {
   flex: none;
-  width: var(--space-3);
+  width: calc(var(--space-4) + var(--space-1-5));
 }
 
 .source,

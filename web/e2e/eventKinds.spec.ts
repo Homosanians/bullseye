@@ -195,3 +195,44 @@ test("a camera's Events group on a phone keeps its columns aligned inside the pa
     true,
   );
 });
+
+/** The pictogram each kind is drawn with (`web/src/events/eventKinds.ts`). */
+const KIND_ICON: Readonly<Record<string, string>> = {
+  motion: 'motion',
+  tamper: 'tamper',
+  audio_alarm: 'sound',
+  io_input: 'input',
+  person: 'person',
+  vehicle: 'vehicle',
+  animal: 'animal',
+  face: 'face',
+  plate: 'plate',
+  line_cross: 'lineCross',
+  intrusion: 'intrusion',
+};
+
+test("a mark and its dialog's Kind row show the kind's pictogram", async ({ page }) => {
+  await page.goto('./#/live/gate');
+  const single = page.locator('[data-event-mark][data-kind]');
+  await expect(single.first()).toBeVisible();
+  // Every single mark draws its kind's own pictogram, never the neutral dot of an unknown kind.
+  const pairs = await single.evaluateAll((marks) =>
+    marks.map((mark) => [
+      mark.getAttribute('data-kind') ?? '',
+      mark.querySelector('[data-kind-icon]')?.getAttribute('data-kind-icon') ?? '',
+    ]),
+  );
+  expect(pairs.length).toBeGreaterThan(0);
+  for (const [kind = '', icon] of pairs) expect(icon, kind).toBe(KIND_ICON[kind]);
+
+  // Its dialog names the kind with the same pictogram.
+  const mark = single.first();
+  const kind = (await mark.getAttribute('data-kind')) ?? '';
+  await mark.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('dt:text-is("Kind") + dd [data-kind-icon]').first()).toHaveAttribute(
+    'data-kind-icon',
+    KIND_ICON[kind] ?? '',
+  );
+});

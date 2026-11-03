@@ -307,6 +307,48 @@
   color: var(--color-text-tertiary);
 }
 
+/* Every kind's pictogram: its words, its source, and the glyph alone, small, in a pill, on the stage. */
+.kindSpecimen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.kindSpecimenRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(var(--size-settings-menu), 1fr));
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-height: var(--size-row);
+}
+
+.kindSpecimenGlyphs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+/* As a timeline mark's pill (`eventMarks.module.css`). */
+.kindSpecimenPill {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--size-mark-pill-width);
+  height: var(--size-mark-pill);
+  padding: 0 var(--space-1);
+  border: var(--border-width) solid var(--color-border-control);
+  border-radius: var(--radius-round);
+  background: var(--color-surface-raised);
+}
+
+.kindSpecimenStage {
+  display: inline-flex;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-card);
+  background: var(--color-stage);
+}
+
 /* The options panel specimen: as wide as the View options popover. */
 .optionsPanel {
   width: min(360px, 100%);

@@ -475,7 +475,7 @@ test('a result says its kind, and the results are detections only', async () => 
   // The camera's detections carry no tag: the camera's name is on the result already.
   const person = rows.find((row) => row.textContent.includes('Person'));
   expect(person).not.toHaveTextContent('Camera');
-  expect(person?.querySelector('svg[data-shape]') ?? person?.querySelector('svg')).not.toBeNull();
+  expect(person?.querySelector('[data-kind-icon="person"]')).not.toBeNull();
   // The camera's status reports and the server's own events are for Logs.
   for (const row of rows) {
     expect(row).not.toHaveTextContent(/CPU usage|Restart|SD card|Storage problem|The server/);
@@ -509,9 +509,10 @@ test("Bullseye's detections carry the timeline's tinted glyph, and its plain mot
   const glyph = (id: string) =>
     results()
       .find((item) => item.dataset.eventId === id)
-      ?.querySelector('svg[data-shape]');
+      ?.querySelector('[data-kind-icon]');
   expect(glyph('ours')).toHaveAttribute('data-fill', 'tinted');
-  expect(glyph('ours')).toHaveAttribute('data-shape', 'circle');
+  expect(glyph('ours')).toHaveAttribute('data-kind-icon', 'person');
+  expect(glyph('camera')).toHaveAttribute('data-kind-icon', 'person');
   expect(glyph('camera')).toHaveAttribute('data-fill', 'filled');
   expect(glyph('motion')).toBeNull();
   expect(results().find((item) => item.dataset.eventId === 'ours')).toHaveTextContent(

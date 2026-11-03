@@ -256,9 +256,9 @@ test("one camera's standing strip is always open and hides what would overlap be
   const connectors = within(strip).getAllByTestId('event-connector');
   expect(connectors).toHaveLength(2);
   expect(within(strip).queryByTestId('event-connector-icon')).toBeNull();
-  // No mark's shape in the strip, once its pictures have come (a loading skeleton has a shape).
+  // No mark's glyph in the strip, once its pictures have come (a loading skeleton has a shape).
   await waitFor(() => {
-    expect(strip.querySelectorAll('[data-shape]')).toHaveLength(0);
+    expect(strip.querySelectorAll('[data-kind-icon], [data-shape]')).toHaveLength(0);
   });
   // Ten pixels a minute, 12 px of room: 40 minutes ago, level with its mark, a pixel of room
   // either side of the line.

@@ -37,8 +37,8 @@ test('the scroller of Gate shows a person and a tamper mark, and the legend hide
   await fontsReady(page);
 
   // The source reads without colour: filled for the camera's analytics, outlined for its alarms.
-  await expect(person.locator('svg')).toHaveAttribute('data-fill', 'filled');
-  await expect(tamper.locator('svg')).toHaveAttribute('data-fill', 'outlined');
+  await expect(person.locator('[data-kind-icon]')).toHaveAttribute('data-fill', 'filled');
+  await expect(tamper.locator('[data-kind-icon]')).toHaveAttribute('data-fill', 'outlined');
 
   // A mark says what it is; an event with no end is happening now.
   await tamper.click();

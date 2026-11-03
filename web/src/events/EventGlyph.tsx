@@ -1,50 +1,123 @@
-import { kindLook, type KindLook, type MarkShape } from './eventKinds';
+import {
+  ArrowRightFromLine,
+  AudioLines,
+  CarFront,
+  Fence,
+  PawPrint,
+  PersonStanding,
+  Plug,
+  ScanFace,
+  ShieldAlert,
+  createLucideIcon,
+  type LucideIcon,
+} from 'lucide-react';
+import { kindLook, type KindIcon, type KindLook } from './eventKinds';
 import styles from './EventGlyph.module.css';
 
-/** The outline of each shape in a 12 by 12 box. */
-const PATHS: Readonly<Record<MarkShape, string>> = {
-  dot: 'M6 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4z',
-  circle: 'M6 1.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z',
-  triangle: 'M6 1.5L11 10.5H1z',
-  triangleDown: 'M6 10.5L11 1.5H1z',
-  diamond: 'M6 0.8L11.2 6L6 11.2L0.8 6z',
-  square: 'M2 2H10V10H2z',
-  hexagon: 'M6 0.8L10.5 3.4V8.6L6 11.2L1.5 8.6V3.4z',
-  bar: 'M0.8 3.8H11.2V8.2H0.8z',
-  cross: 'M4.6 1H7.4V4.6H11V7.4H7.4V11H4.6V7.4H1V4.6H4.6z',
-  wave: 'M0.8 8.5L3.4 3.5L6 8.5L8.6 3.5L11.2 8.5',
+/*
+ * Our own pictograms where Lucide has none, on its 24 px grid with its stroke and round caps, so
+ * they sit with the others: motion (a shape with speed lines trailing behind it), a number plate,
+ * and the neutral dot of a kind this app has no picture for.
+ */
+const Motion = createLucideIcon({
+  name: 'kind-motion',
+  size: 24,
+  node: [
+    ['circle', { cx: '16', cy: '12', r: '5', key: 'body' }],
+    ['path', { d: 'M3 8h6', key: 'line-1' }],
+    ['path', { d: 'M1 12h7', key: 'line-2' }],
+    ['path', { d: 'M3 16h6', key: 'line-3' }],
+  ],
+});
+
+const Plate = createLucideIcon({
+  name: 'kind-plate',
+  size: 24,
+  node: [
+    ['rect', { x: '2', y: '7', width: '20', height: '10', rx: '2', key: 'plate' }],
+    ['path', { d: 'M8 12h8', key: 'number' }],
+    ['path', { d: 'M5 10v.01', key: 'bolt-1' }],
+    ['path', { d: 'M19 14v.01', key: 'bolt-2' }],
+  ],
+});
+
+const Dot = createLucideIcon({
+  name: 'kind-dot',
+  size: 24,
+  node: [['circle', { cx: '12', cy: '12', r: '3', fill: 'currentColor', key: 'dot' }]],
+});
+
+/** One pictogram per kind, wherever the kind is drawn (conventional pictures). */
+export const KIND_ICONS: Readonly<Record<KindIcon, LucideIcon>> = {
+  dot: Dot,
+  person: PersonStanding,
+  vehicle: CarFront,
+  animal: PawPrint,
+  face: ScanFace,
+  plate: Plate,
+  lineCross: ArrowRightFromLine,
+  intrusion: Fence,
+  motion: Motion,
+  tamper: ShieldAlert,
+  sound: AudioLines,
+  input: Plug,
 };
 
 interface EventGlyphProps {
-  look: Pick<KindLook, 'shape' | 'fill' | 'tone'>;
+  look: Pick<KindLook, 'icon' | 'fill' | 'tone'>;
   /** Plain motion is small. */
   small?: boolean;
   className?: string;
 }
 
-/**
- * The glyph of a source and kind: its shape says the kind, its fill (outlined, filled, tinted) the source, and
- * the tone is a second cue only. Decorative: the control or the row around it says it in words.
- */
-export function EventGlyph({ look, small = false, className }: EventGlyphProps) {
+/** A source's swatch: a circle, outlined for the camera's basic alarms, filled for its analytics, tinted for Bullseye's. */
+function Swatch({ className }: { className?: string }) {
   return (
-    <svg
-      viewBox="0 0 12 12"
-      aria-hidden="true"
-      focusable="false"
-      className={`${styles.glyph}${className ? ` ${className}` : ''}`}
-      data-shape={look.shape}
-      data-fill={look.fill}
-      data-tone={look.tone}
-      data-small={small ? '' : undefined}
-    >
-      <path d={PATHS[look.shape]} />
+    <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false" className={className}>
+      <circle cx="6" cy="6" r="4.5" />
     </svg>
   );
 }
 
-/** The swatch of a source alone: a circle, outlined for the camera's basic alarms, filled for its analytics, tinted for Bullseye's. */
+/**
+ * The glyph of a source and kind: the pictogram says the kind, the source's swatch at its foot
+ * (outlined, filled, tinted) the source, and the tone is a second cue only. The pictogram is never
+ * filled: it stays whole for every source. Decorative: the control or the row around it says it
+ * in words.
+ */
+export function EventGlyph({ look, small = false, className }: EventGlyphProps) {
+  const Picture = KIND_ICONS[look.icon];
+  return (
+    <span
+      aria-hidden="true"
+      className={`${styles.kindGlyph}${className ? ` ${className}` : ''}`}
+      data-kind-icon={look.icon}
+      data-fill={look.fill}
+      data-tone={look.tone}
+      data-small={small ? '' : undefined}
+    >
+      <Picture
+        aria-hidden="true"
+        focusable="false"
+        className={styles.kindGlyphPicture}
+        strokeWidth={2}
+      />
+      <Swatch className={styles.kindGlyphSwatch} />
+    </span>
+  );
+}
+
+/** The swatch of a source alone (a legend line, a fold's sources), in the neutral tone. */
 export function SourceGlyph({ source, small = false }: { source: string; small?: boolean }) {
   const { fill } = kindLook(source, '');
-  return <EventGlyph look={{ shape: 'circle', fill, tone: 'neutral' }} small={small} />;
+  return (
+    <span
+      aria-hidden="true"
+      className={styles.sourceSwatch}
+      data-fill={fill}
+      data-small={small ? '' : undefined}
+    >
+      <Swatch className={styles.sourceSwatchCircle} />
+    </span>
+  );
 }
