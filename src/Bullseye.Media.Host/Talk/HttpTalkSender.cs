@@ -207,7 +207,8 @@ public sealed class HttpTalkSender : IBackchannelSender
         }
         catch (HttpRequestException)
         {
-            // The body stops short of its declared length, which is how a talk ends: .NET says so, and the connection is closed.
+            // The body stops short of its declared length, which is how a talk ends: .NET says so, and the connection is closed. A
+            // connection that broke during the talk ends the same way and is logged the same.
             ended = "closed";
         }
         catch (Exception error) when (error is IOException or OperationCanceledException or TimeoutException)

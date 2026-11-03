@@ -4,7 +4,7 @@ using Bullseye.Media.Host.Talk;
 namespace Bullseye.Tests.Unit.Host;
 
 /// <summary>
-/// <c>audio.talk_volume</c> in the encoder: the voice scaled to the camera's speaker, and the loudest peaks softened. L16 at 16 kHz is
+/// <c>audio.talk_volume</c> in the encoder: the voice scaled to the camera's speaker, and at 100 sent as captured. L16 at 16 kHz is
 /// used to read the samples as they leave, with no resampling and no G.711 steps in the way.
 /// </summary>
 public sealed class TalkEncoderVolumeTests
@@ -29,32 +29,18 @@ public sealed class TalkEncoderVolumeTests
     }
 
     [Theory]
-    [InlineData(20000)]
     [InlineData(32767)]
     [InlineData(-32768)]
-    public void A_peak_above_half_scale_is_softened_and_keeps_its_sign(int input)
-    {
-        short output = EncodeConstant((short)input, 100)[0];
-
-        Assert.Equal(Math.Sign(input), Math.Sign(output));
-        Assert.InRange(Math.Abs((int)output), TalkEncoder.PeakKnee + 1, Math.Abs(input) - 1);
-    }
+    [InlineData(20000)]
+    public void At_100_even_a_full_scale_voice_is_sent_as_captured(int input) =>
+        Assert.All(EncodeConstant((short)input, 100), sample => Assert.Equal(input, sample));
 
     [Fact]
-    public void Louder_peaks_stay_louder_after_softening()
-    {
-        short[] levels = [.. new short[] { 16000, 20000, 26000, 32767 }.Select(input => EncodeConstant(input, 100)[0])];
-
-        Assert.Equal(levels.Order(), levels);
-        Assert.Equal(levels.Length, levels.Distinct().Count());
-    }
-
-    [Fact]
-    public void Half_volume_never_reaches_the_knee_so_a_full_scale_voice_is_only_halved()
+    public void Half_volume_halves_a_full_scale_voice()
     {
         short output = EncodeConstant(32767, 50)[0];
 
-        Assert.InRange(output, 16382, 16384);
+        Assert.InRange(output, 16383, 16384);
     }
 
     [Theory]
