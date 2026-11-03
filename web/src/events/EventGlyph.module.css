@@ -1,9 +1,7 @@
 /*
- * A kind's glyph: its pictogram (Lucide's 24 px grid, 2 px stroke, round caps), 16 px, in its
- * tone, and its source's 8 px swatch at its foot: outlined for the camera's alarms, filled for its
- * analytics, tinted for Bullseye's detections. The swatch tucks 2 px into the pictogram's empty
- * corner: 22 px wide in all, the inside of a mark's 32 px pill. The pictogram never takes a fill:
- * the swatch says the source.
+ * A kind's glyph: its pictogram alone (Lucide's 24 px grid, 2 px stroke, round caps), 16 px, in
+ * its tone, never filled; no source swatch beside it (the dots made the icon
+ * harder to read).
  */
 .kindGlyph {
   --glyph-color: var(--color-text-secondary);
@@ -18,26 +16,6 @@
   width: var(--space-4);
   height: var(--space-4);
   fill: none;
-}
-
-.kindGlyphSwatch {
-  flex: none;
-  width: var(--space-2);
-  height: var(--space-2);
-  margin-left: calc(-1 * var(--space-0-5));
-  overflow: visible;
-  fill: none;
-  stroke: var(--glyph-color);
-  stroke-width: 2;
-}
-
-.kindGlyph[data-fill='filled'] .kindGlyphSwatch {
-  fill: var(--glyph-color);
-}
-
-/* Bullseye's own detections: the outline whole, a light fill of the same tone inside it. */
-.kindGlyph[data-fill='tinted'] .kindGlyphSwatch {
-  fill: color-mix(in srgb, var(--glyph-color) var(--glyph-tint), transparent);
 }
 
 /* Plain motion: the pictogram 14 px. */

@@ -80,10 +80,10 @@ function Swatch({ className }: { className?: string }) {
 }
 
 /**
- * The glyph of a source and kind: the pictogram says the kind, the source's swatch at its foot
- * (outlined, filled, tinted) the source, and the tone is a second cue only. The pictogram is never
- * filled: it stays whole for every source. Decorative: the control or the row around it says it
- * in words.
+ * The glyph of a kind: its pictogram alone, in the kind's tone, never filled (
+ * "Dots on the bottom right are cringe. Get rid of them. They make understanding the icon
+ * harder"). The source is said in words where the event is (the dialog's Source row, the
+ * filter). Decorative: the control or the row around it says it in words.
  */
 export function EventGlyph({ look, small = false, className }: EventGlyphProps) {
   const Picture = KIND_ICONS[look.icon];
@@ -102,7 +102,6 @@ export function EventGlyph({ look, small = false, className }: EventGlyphProps) 
         className={styles.kindGlyphPicture}
         strokeWidth={2}
       />
-      <Swatch className={styles.kindGlyphSwatch} />
     </span>
   );
 }
