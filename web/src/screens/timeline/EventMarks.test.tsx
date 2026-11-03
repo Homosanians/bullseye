@@ -930,3 +930,49 @@ test('While_the_events_of_the_view_are_on_their_way_the_marks_lane_is_a_skeleton
     expect(within(layer).queryByTestId('skeleton-bone')).toBeNull();
   });
 });
+
+// ---------- The events window stays open while the scale follows by itself ----------
+
+/** Two events a minute apart, a few minutes ago: one fold of two at an hour's zoom. */
+const pair = () =>
+  json({
+    items: [
+      event('newer', { kind: 'vehicle', start: new Date(NOW - 4 * MINUTE).toISOString() }),
+      event('older', { kind: 'motion', start: new Date(NOW - 5 * MINUTE).toISOString() }),
+    ],
+  });
+const foldMark = () => screen.findByRole('button', { name: /^2 events: / });
+
+test('The_events_window_stays_open_while_a_recording_near_now_plays_and_the_scale_follows_it', async () => {
+  // The clock ticks: the scroller's now moves each second, as in the app.
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  vi.setSystemTime(NOW);
+  const time = new TimeCell();
+  // A minute behind now: inside the margin at the top, so the scale keeps the playhead in view.
+  time.set(NOW - MINUTE);
+  scroller({ answer: pair, props: { playback: { time, at: NOW - MINUTE } } });
+  fireEvent.click(await foldMark());
+  expect(screen.getByRole('dialog', { name: '2 camera events' })).toBeInTheDocument();
+
+  for (let second = 1; second <= 10; second += 1) {
+    act(() => {
+      vi.advanceTimersByTime(1000);
+      time.set(NOW - MINUTE + second * 1000);
+    });
+  }
+  expect(screen.getByRole('dialog', { name: '2 camera events' })).toBeInTheDocument();
+});
+
+test('The_events_window_grows_with_a_new_event_of_its_fold_and_its_mark_still_closes_it', async () => {
+  const { sockets } = scroller({ answer: pair });
+  fireEvent.click(await foldMark());
+  // A newer event joins the fold: the mark is redrawn under a new key.
+  say(sockets, event('newest', { kind: 'face', start: new Date(NOW - 3 * MINUTE).toISOString() }));
+  const dialog = screen.getByRole('dialog', { name: '3 camera events' });
+  expect(within(dialog).getAllByRole('button', { name: 'Play from here' })).toHaveLength(3);
+  const mark = screen.getByRole('button', { name: /^3 events: / });
+  expect(mark).toHaveAttribute('aria-expanded', 'true');
+  // Pressed again, it closes the window.
+  await userEvent.click(mark);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});

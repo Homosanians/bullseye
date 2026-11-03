@@ -2437,7 +2437,10 @@ export function TimeScroller({
                 now={now}
                 clock={clock}
                 cameraName={naming}
-                closeKey={`${String(zoom)}|${top === null ? 'live' : String(Math.round(top))}`}
+                // Only a move by hand (the wheel, a pan, a flick, a pinch, the scroll bar: each
+                // stamps `wheeledAt`) or a new zoom closes the events window; the scale following
+                // now or the picture by itself never does.
+                closeKey={`${String(zoom)}|${String(wheeledAt)}`}
                 onPlay={playEvent}
                 leadInMs={leadInMs}
                 scale={scale}
