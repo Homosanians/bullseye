@@ -1,7 +1,7 @@
 /*
  * The marks of camera events on the time scroller, and what they open. A mark is a 44 px target
- * that hugs the scale's event lane; its glyph is 12 px in the lane (see events/EventGlyph.css).
- * Nothing here says the source with colour alone: outlined or filled does that.
+ * that hugs the scale's event lane; its glyph, the kind's pictogram, is 16 px inside the pill (see
+ * events/EventGlyph.module.css). The source is in words in the dialog the mark opens.
  */
 
 .layer {
