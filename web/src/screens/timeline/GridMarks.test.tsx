@@ -220,7 +220,8 @@ test('A_mark_names_its_camera_and_its_play_opens_that_camera_at_the_event', asyn
     found: [event('yard-motion', { cameraId: 'yard', source: 'onvif_profile_t', kind: 'motion' })],
   });
 
-  await user.click(await screen.findByRole('button', { name: /Yard/ }));
+  // The mark, not its picture beside it (the grid's standing scale always shows its pictures).
+  await user.click(await screen.findByTestId('event-mark'));
   const dialog = await screen.findByRole('dialog');
   expect(within(dialog).getByText('Yard', { selector: 'dd' })).toBeInTheDocument();
   await user.click(within(dialog).getByRole('button', { name: 'Play from here' }));

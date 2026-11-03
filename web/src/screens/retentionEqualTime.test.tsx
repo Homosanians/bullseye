@@ -51,6 +51,13 @@ function renderSettings(box: MockControlPlane = createMockControlPlane()) {
 
 const retention = () => screen.findByRole('form', { name: 'Retention' });
 
+/** "Storage per camera" under the storage bar, opened when closed (it remembers being open), and its table. */
+async function perCamera(form: HTMLElement): Promise<HTMLElement> {
+  const toggle = await within(form).findByRole('button', { name: 'Storage per camera' });
+  if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle);
+  return within(form).findByRole('table', { name: 'Storage per camera' });
+}
+
 async function openGate(user: ReturnType<typeof userEvent.setup>) {
   window.location.hash = '#/settings/cameras';
   const table = await screen.findByRole('table', { name: 'Cameras' });
@@ -62,9 +69,7 @@ async function openGate(user: ReturnType<typeof userEvent.setup>) {
 
 /** The Low quality column of the history table, one text per row, once the rows are there. */
 async function lowColumn(form: HTMLElement): Promise<string[]> {
-  const table = await within(form).findByRole('table', {
-    name: 'Recording history of each camera',
-  });
+  const table = await perCamera(form);
   await within(table).findByRole('cell', { name: /^Gate/ });
   return within(table)
     .getAllByRole('row')
@@ -106,7 +111,10 @@ test('under the same history with a split by time every camera shows the same lo
   renderSettings();
   const form = await retention();
 
-  const low = (await lowColumn(form)).filter((text) => text.startsWith('≈'));
+  // The days after each size: the sizes differ, the days do not.
+  const low = (await lowColumn(form))
+    .filter((text) => text.includes('≈'))
+    .map((text) => text.split(', ')[1]);
 
   expect(low.length).toBeGreaterThan(1);
   expect(new Set(low).size).toBe(1);
@@ -122,9 +130,7 @@ test('a camera with a split of its own wears the own setting tag', async () => {
   renderSettings(box);
   const form = await retention();
 
-  const table = await within(form).findByRole('table', {
-    name: 'Recording history of each camera',
-  });
+  const table = await perCamera(form);
   const gate = await within(table).findByRole('cell', { name: /^Gate/ });
 
   expect(await within(gate).findByText('own setting')).toBeVisible();
@@ -138,9 +144,7 @@ test('a deleted camera whose footage is still there is named as it was and wears
   const { calls } = renderSettings();
   const form = await retention();
 
-  const table = await within(form).findByRole('table', {
-    name: 'Recording history of each camera',
-  });
+  const table = await perCamera(form);
   const bakery = await within(table).findByRole('cell', { name: /^Bakery/ });
 
   expect(within(bakery).getByText('deleted')).toBeVisible();
@@ -168,9 +172,7 @@ test('the camera panel can override the split, and the sharing is not offered th
 
 /** The history table's header words and each row's cells, once Gate's row is there. */
 async function historyTable(form: HTMLElement) {
-  const table = await within(form).findByRole('table', {
-    name: 'Recording history of each camera',
-  });
+  const table = await perCamera(form);
   await within(table).findByRole('cell', { name: /^Gate/ });
   // A header's words, without its (i) tip's.
   const headers = within(table)

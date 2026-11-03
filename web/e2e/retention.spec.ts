@@ -4,6 +4,100 @@ import { fontsReady, settledBox } from './boxes';
 
 /** The automatic retention: a bar split between high and low quality, with a handle. */
 
+/** "Storage per camera" under the storage bar, opened when closed, and its table. */
+async function openPerCamera(form: Locator): Promise<Locator> {
+  const toggle = form.getByRole('button', { name: 'Storage per camera' });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  return form.getByRole('table', { name: 'Storage per camera' });
+}
+
+/** Neither the page nor its main area scrolls sideways. */
+async function noSidewaysScroll(page: import('@playwright/test').Page, width: number) {
+  const { scrollWidth, clientWidth } = await page.evaluate(() => {
+    const main = document.querySelector('main');
+    return { scrollWidth: main?.scrollWidth ?? 0, clientWidth: main?.clientWidth ?? 0 };
+  });
+  expect(scrollWidth, 'main scrolls sideways').toBeLessThanOrEqual(clientWidth);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    width,
+  );
+}
+
+for (const width of [375, 1280]) {
+  test(`the storage per camera section is collapsed, opens, remembers, and only its table scrolls sideways at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('./#/settings/storage/retention');
+    const form = page.getByRole('form', { name: 'Retention' });
+    const toggle = form.getByRole('button', { name: 'Storage per camera' });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(form.getByRole('table', { name: 'Storage per camera' })).toHaveCount(0);
+
+    const table = await openPerCamera(form);
+    await expect(table.getByRole('cell', { name: /^Gate/ })).toBeVisible();
+    // Deleted cameras come last.
+    await expect(table.getByRole('row').last()).toContainText('deleted');
+    await noSidewaysScroll(page, width);
+    if (width >= 1280) {
+      const inner = await table.evaluate((element) => {
+        const box = element.closest('[class*="scroll"]') ?? element.parentElement;
+        return box ? box.scrollWidth - box.clientWidth : 0;
+      });
+      expect(inner, 'the table scrolls inside itself').toBeLessThanOrEqual(1);
+    }
+
+    await page.reload();
+    await expect(form.getByRole('button', { name: 'Storage per camera' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+}
+
+test('the legend gives each group and camera its name and size only', async ({ page }) => {
+  await page.goto('./#/settings/storage/retention');
+  const form = page.getByRole('form', { name: 'Retention' });
+  await expect(form.getByText(/^High quality: \S+ \S+$/)).toBeVisible();
+  await form.getByText('By camera', { exact: true }).click();
+  await expect(form.getByText(/^Gate: \S+ \S+$/)).toBeVisible();
+  await expect(form.getByText(/events \d/)).toHaveCount(0);
+});
+
+for (const width of [375, 1280]) {
+  test(`with 120 cameras the bar's popover stays inside the screen and its last line opens the section at ${width} px`, async ({
+    page,
+  }) => {
+    const height = 800;
+    await page.setViewportSize({ width, height });
+    await page.goto('./?cameras=120#/settings/storage/retention');
+    const form = page.getByRole('form', { name: 'Retention' });
+    await form.getByText('By camera', { exact: true }).click();
+    const bar = form.getByRole('button', { name: /^Recordings volume:/ });
+    await bar.scrollIntoViewIfNeeded();
+    await bar.hover();
+
+    const more = page.getByRole('button', { name: /^and \d+ more: see Storage per camera$/ });
+    await expect(more).toBeVisible();
+    const popover = page.locator('[data-popover]');
+    const box = await settledBox(popover);
+    expect(box.height, 'the popover is taller than the screen').toBeLessThanOrEqual(height);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(height);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    // Its table fits it: nothing scrolls inside the popover sideways.
+    expect(await popover.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+
+    await more.click();
+    const toggle = form.getByRole('button', { name: 'Storage per camera' });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(form.getByRole('table', { name: 'Storage per camera' })).toBeVisible();
+    await expect(form.getByRole('searchbox', { name: 'Filter cameras' })).toBeVisible();
+    await noSidewaysScroll(page, width);
+  });
+}
+
 test('the handle is moved by keyboard in steps of five, Home and End, and the estimates follow', async ({
   page,
 }) => {
@@ -109,7 +203,7 @@ test('the same history with a split by time shows equal days in every row', asyn
   await form.getByText('By time', { exact: true }).click();
 
   await expect(form.getByText('High quality for 30% of the history')).toBeVisible();
-  const table = form.getByRole('table', { name: 'Recording history of each camera' });
+  const table = await openPerCamera(form);
   await expect(table.getByRole('cell', { name: /^Gate/ })).toBeVisible();
   const rows = table.getByRole('row');
   const count = await rows.count();
@@ -118,7 +212,8 @@ test('the same history with a split by time shows equal days in every row', asyn
     const cells = rows.nth(index).getByRole('cell');
     // A deleted camera's footage records nothing more: it has no days to share.
     if ((await cells.nth(0).innerText()).includes('deleted')) continue;
-    lows.add(await cells.nth(2).innerText());
+    // The days after the size: the sizes differ, the days do not.
+    lows.add((await cells.nth(2).innerText()).split(', ')[1] ?? '');
   }
   expect(count).toBeGreaterThan(2);
   expect(lows.size).toBe(1);
@@ -150,9 +245,7 @@ for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto('./#/settings/storage/retention');
     await expect(page.getByRole('slider', { name: 'History or quality' })).toBeVisible();
-    await expect(
-      page.getByRole('table', { name: 'Recording history of each camera' }),
-    ).toBeVisible();
+    await expect(await openPerCamera(page.getByRole('form', { name: 'Retention' }))).toBeVisible();
 
     const { scrollWidth, clientWidth } = await page.evaluate(() => {
       const main = document.querySelector('main');
@@ -183,8 +276,8 @@ for (const width of [375, 1280]) {
     const bar = form.getByRole('button', { name: /^Recordings volume:/ });
     await expect(bar).toHaveAccessibleName(/High quality events .*Low quality events /);
     await form.getByText('By camera', { exact: true }).click();
-    await expect(bar).toHaveAccessibleName(/Gate .*, events .* \(HQ .*, LQ .*\)/);
-    const table = form.getByRole('table', { name: 'Recording history of each camera' });
+    await expect(bar).toHaveAccessibleName(/Gate .*Events: HQ .*, LQ .*\)/);
+    const table = await openPerCamera(form);
     await expect(table.getByRole('columnheader', { name: /^Events HQ/ })).toBeVisible();
 
     const { scrollWidth, clientWidth } = await page.evaluate(() => {
