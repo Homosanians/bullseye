@@ -3,6 +3,7 @@ import { Button } from '../../components/Button';
 import { Group, Groups, Section } from '../../components/Grouping';
 import { InfoTip } from '../../components/InfoTip';
 import { SettingRow, SettingSubheading } from '../../components/SettingRow';
+import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
 import { Slider } from '../../components/Slider';
 import { Switch } from '../../components/Switch';
@@ -34,6 +35,12 @@ export const PLAY_PREVIEW = 'Play as the camera hears it';
 export const RESET_TALK = 'Reset to defaults';
 export const TEST_REFUSED = 'The browser did not allow the microphone.';
 export const TEST_INSECURE = "Testing needs the box's secure address.";
+
+/** Loudness: automatic (the default) or the manual boost and compressor. */
+const LOUDNESS_CHOICES = [
+  { value: 'auto' as const, label: 'Automatic' },
+  { value: 'manual' as const, label: 'Manual' },
+];
 
 /** The most of a test kept for playback: the last ten seconds. */
 const KEPT_FRAMES = 500;
@@ -367,6 +374,24 @@ export function TalkSettingsPanel({
       )}
     </>
   );
+  const manual = voice.mode === 'manual';
+  const loudnessChoice = (
+    <SegmentedControl
+      label="Loudness"
+      options={LOUDNESS_CHOICES}
+      value={voice.mode}
+      onChange={(mode) => {
+        saveVoice({ mode });
+      }}
+    />
+  );
+  const loudness = rows ? (
+    <SettingRow label="Loudness" labelFor="group" info={TALK_INFO.loudness}>
+      {loudnessChoice}
+    </SettingRow>
+  ) : (
+    loudnessChoice
+  );
   const boost = slider(
     'Boost',
     voice.boostDb,
@@ -500,9 +525,10 @@ export function TalkSettingsPanel({
         </SettingRow>
         {processing}
         <SettingSubheading>Voice</SettingSubheading>
-        {boost}
+        {loudness}
+        {manual && boost}
+        {manual && compressor}
         {gate}
-        {compressor}
         <SettingSubheading>Test</SettingSubheading>
         <SettingRow label="Level" labelFor="group" info={TALK_INFO.level} wide>
           {meterView}
@@ -522,9 +548,13 @@ export function TalkSettingsPanel({
         <Group>{processing}</Group>
       </Section>
       <Section title="Voice">
-        <Group>{boost}</Group>
+        <Group label="Loudness" info={<InfoTip about="Loudness">{TALK_INFO.loudness}</InfoTip>}>
+          {loudnessChoice}
+        </Group>
+        {/* Manual: the boost, then the compressor; automatic loudness needs neither. */}
+        {manual && <Group>{boost}</Group>}
+        {manual && <Group>{compressor}</Group>}
         <Group>{gate}</Group>
-        <Group>{compressor}</Group>
       </Section>
       <Section title="Test">
         <Group label="Level" info={<InfoTip about="Level">{TALK_INFO.level}</InfoTip>}>

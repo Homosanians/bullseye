@@ -27,8 +27,9 @@ export const TALK_LIMITS = {
 } as const;
 
 /**
- * The browser's processing on, as before, and a gentle compressor (-30 dB, 3:1) whose 10 dB gain
- * brings quiet syllables up; no boost and no gate.
+ * The browser's processing on, as before, and automatic loudness: the voice brought to one loud
+ * level, clear of distortion. The manual boost and compressor are kept for when Manual is chosen
+ * (a gentle compressor, -30 dB, 3:1, +10 dB); no gate.
  */
 export const TALK_DEFAULTS: TalkSettings = {
   microphoneId: null,
@@ -36,6 +37,7 @@ export const TALK_DEFAULTS: TalkSettings = {
   echoCancellation: true,
   autoGainControl: true,
   voice: {
+    mode: 'auto',
     boostDb: 0,
     gate: { enabled: false, thresholdDb: -50 },
     compressor: { enabled: true, thresholdDb: -30, ratio: 3, gainDb: 10 },
@@ -73,6 +75,7 @@ export function readTalkSettings(stored: unknown): TalkSettings {
     echoCancellation: flag(s.echoCancellation, d.echoCancellation),
     autoGainControl: flag(s.autoGainControl, d.autoGainControl),
     voice: {
+      mode: voice.mode === 'manual' || voice.mode === 'auto' ? voice.mode : d.voice.mode,
       boostDb: clamp(voice.boostDb, TALK_LIMITS.boostDb, d.voice.boostDb),
       gate: {
         enabled: flag(gate.enabled, d.voice.gate.enabled),

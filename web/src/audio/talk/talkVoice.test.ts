@@ -109,6 +109,7 @@ test('the boost comes before the compressor: a boosted voice is compressed, not 
 
 test('however much it is raised, the voice never goes past full scale', () => {
   const settings = {
+    mode: 'manual' as const,
     boostDb: 24,
     gate: { enabled: false, thresholdDb: -45 },
     compressor: { enabled: true, thresholdDb: -50, ratio: 2, gainDb: 24 },
@@ -136,4 +137,60 @@ test('new settings take effect on the next sample', () => {
   shaper.setSettings({ ...VOICE_OFF, boostDb: 20 });
 
   expect(shaper.process(0.01)).toBeCloseTo(0.1, 5);
+});
+
+/*
+ * Automatic loudness (the default): the voice brought to one loud level that stays clear of
+ * distortion, whatever the microphone gives; noise between words is not pumped up.
+ */
+const AUTO = { ...VOICE_OFF, mode: 'auto' as const };
+
+/** The peak of the last `seconds` of `parts` run through one shaper, in dB. */
+function autoPeak(parts: number[][], seconds = 0.5, settings: VoiceSettings = AUTO): number {
+  const shaper = createVoiceShaper(TALK_RATE, settings);
+  const out = parts.flat().map((sample) => shaper.process(sample));
+  return gainToDb(Math.max(...out.slice(-Math.round(TALK_RATE * seconds)).map(Math.abs)));
+}
+
+test('automatic loudness brings a quiet voice up to the target', () => {
+  const peak = autoPeak([tone(-40, 3)]);
+
+  expect(peak).toBeGreaterThan(-16);
+  expect(peak).toBeLessThan(-8);
+});
+
+test('automatic loudness brings a shout down to the same target', () => {
+  const peak = autoPeak([tone(-3, 3)]);
+
+  expect(peak).toBeGreaterThan(-16);
+  expect(peak).toBeLessThan(-8);
+});
+
+test('automatic loudness does not raise quiet noise when nobody speaks', () => {
+  expect(autoPeak([tone(-65, 3)])).toBeLessThan(-60);
+});
+
+test('after speech, the noise between words keeps the gain the speech had, not more', () => {
+  // Speech at -30 dB takes about +18 dB; noise at -65 dB after it stays near -65 + 18.
+  const noise = autoPeak([tone(-30, 3), tone(-65, 2)]);
+
+  expect(noise).toBeLessThan(-65 + 22);
+});
+
+test('a sudden shout after quiet speech is caught by the limiter: never past full scale', () => {
+  const shaper = createVoiceShaper(TALK_RATE, AUTO);
+  for (const sample of tone(-40, 3)) shaper.process(sample);
+  const burst = tone(-1, 0.3).map((sample) => shaper.process(sample));
+
+  expect(Math.max(...burst.map(Math.abs))).toBeLessThanOrEqual(0.95);
+});
+
+test('in automatic mode the manual boost and compressor are not used', () => {
+  const manualSettings = {
+    ...AUTO,
+    boostDb: 24,
+    compressor: { enabled: true, thresholdDb: -50, ratio: 10, gainDb: 24 },
+  };
+
+  expect(autoPeak([tone(-40, 3)], 0.5, manualSettings)).toBeCloseTo(autoPeak([tone(-40, 3)]), 1);
 });

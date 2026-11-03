@@ -75,9 +75,10 @@ On the one-camera live view, **Hold to talk** sends your voice to the camera's s
 
 - **Microphone:** which one to use. **Browser default** follows the device's own choice. The names appear once the browser has been allowed the microphone.
 - **Noise suppression, Echo cancellation, Automatic gain:** the browser's own processing, on by default. Noise suppression can take quiet syllables out with the noise; if words lose their ends, try it off with the noise gate on.
-- **Boost:** raises your whole voice, up to 24 dB.
+- **Loudness:** **Automatic** (the default) brings your voice to one loud level that stays clear of distortion, whatever the microphone: quiet speech comes up, shouting comes down, and the noise between words is left as it is. **Manual** lets you set it yourself with **Boost** and the **Compressor** below.
+- **Boost** (Manual): raises your whole voice, up to 24 dB.
 - **Noise gate:** turns the microphone down between words, so room noise is not sent. **Gate opens above** sets how loud a sound must be to pass. It stays open a moment after each word.
-- **Compressor:** brings quiet and loud speech closer together, so quiet syllables reach the camera. **Compress above** and **Ratio** set how much it squeezes, and **Compressor gain** how much it then raises the voice. Boost comes before it. It is on by default, gently (−30 dB, 3:1, +10 dB). A processor's own sliders show only while it is on.
+- **Compressor** (Manual): brings quiet and loud speech closer together, so quiet syllables reach the camera. **Compress above** and **Ratio** set how much it squeezes, and **Compressor gain** how much it then raises the voice. Boost comes before it. In Manual it starts on, gently (−30 dB, 3:1, +10 dB). A processor's own sliders show only while it is on.
 - **Test:** **Test microphone** shows two level bars, what the microphone gives and what would be sent (with the gate's threshold and state), while you speak. Changes are heard at once. **Play as the camera hears it** appears once something was recorded and plays the last seconds back cut to the camera's quality (8 kHz G.711), without the camera's own speaker. **Reset to defaults** puts everything back.
 
 The box's `audio.talk_volume` still sets the level at the camera's side.
