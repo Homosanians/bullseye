@@ -275,19 +275,26 @@ test("one camera's standing strip is always open and hides what would overlap be
   });
 });
 
-test('the Detections tab lists the day of the camera newest first, and a press plays from the pre roll', async () => {
+test('the Detections tab lists the camera newest first across days, and a press plays from the pre roll', async () => {
   const { onPlayAt } = scroller([
     event('a', 40),
     event('b', 20, { kind: 'vehicle' }),
-    // The day before: outside the list.
+    // The day before: in the same list, under its own label.
     event('c', 13 * 60),
   ]);
   await screen.findAllByTestId('event-mark');
   await userEvent.click(screen.getByRole('tab', { name: 'Detections' }));
   expect(screen.getByRole('tab', { name: 'Detections' })).toHaveAttribute('aria-selected', 'true');
   const list = await screen.findByRole('list', { name: 'Detections' });
+  await waitFor(() => {
+    expect(within(list).getAllByTestId('detection-row')).toHaveLength(3);
+  });
   const rows = within(list).getAllByTestId('detection-row');
-  expect(rows).toHaveLength(2);
+  expect(
+    within(list)
+      .getAllByTestId('detection-day')
+      .map((day) => day.textContent),
+  ).toEqual(['Today', 'Yesterday']);
   // Newest first, each its kind, its time and its source.
   expect(rows[0]).toHaveAccessibleName(/^Vehicle at .+\. Play$/);
   expect(rows[1]).toHaveAccessibleName(/^Person at .+\. Play$/);

@@ -99,7 +99,7 @@ import { formatDateWords } from '../time/boxTime';
 import { EventMarks, EventMarksMenu } from './timeline/EventMarks';
 import { RangeLayer } from './timeline/RangeLayer';
 import type { ClipRange, RangeMove } from './timeline/rangeSelect';
-import { useDayDetections } from './timeline/useDayDetections';
+import { useDetections } from './timeline/useDetections';
 import { useEventMarks, useMarkFilter, type EventMarks as MarkSet } from './timeline/useEventMarks';
 import { DetectionList } from './timeline/DetectionList';
 import { EventStrip, STRIP_THUMB_PX, thumbAlongPx, useStripPictures } from './timeline/EventStrip';
@@ -1209,28 +1209,34 @@ export function TimeScroller({
   // his reference); elsewhere they stay a choice.
   const picturesAlways = phone || (singleMarks && !horizontal);
   const stripOpen = marksOn && (stripChosen || picturesAlways);
-  // One camera's standing panel has two tabs: the scale, and its detections of
-  // the day shown as a list. The list's events are asked for only while it is open. The grid's
+  // One camera's standing panel has two tabs: the scale, and its detections as
+  // one list across days. The list's events are asked for only while it is open. The grid's
   // standing scale on a wider screen has the same two, its list every camera's.
   const gridTabs = cameras !== undefined && gridDetections !== null && !phone && !horizontal;
   const tabsOn = (singleMarks && !phone && !horizontal) || gridTabs;
   const tabsId = useId();
   const [tab, setTab] = useState<'timeline' | 'detections'>('timeline');
   const listing = tabsOn && tab === 'detections';
-  const shownDay = clock.dayOfDateValue(clock.dateValue(at));
-  const dayFrom = shownDay?.fromMs ?? at;
-  const dayTo = shownDay?.toMs ?? at + 1;
+  /**
+   * The day last picked in the calendar: the list scrolls to its label, and
+   * keeps every other day. Back to live, it is forgotten.
+   */
+  const [listDay, setListDay] = useState<{ fromMs: number; toMs: number; seq: number } | null>(
+    null,
+  );
   const listedCameras = useMemo(
     () => (cameras === undefined ? deviceId : cameras.map((camera) => camera.id)),
     [cameras, deviceId],
   );
-  // The day is read a page at a time, newest first, as the list scrolls (a busy
-  // day lists its detections and loads more, never "too many"); the grid's cameras in one query.
-  const dayEvents = useDayDetections(listedCameras, listing && shownDay !== null, dayFrom, dayTo);
+  // Read a page at a time, newest first and across days, as the list scrolls (a
+  // busy day lists its detections and loads more, never "too many"; 2026-11-03: never cut per day);
+  // the grid's cameras in one query.
+  const dayEvents = useDetections(listedCameras, listing);
   // The kinds the list has shown stay in the filter after the tab is left (one event of each), so
   // that a kind the marks do not draw (the grid marks Alerts only) can still be hidden from it.
-  // They are the day's and the cameras': another day or another set of cameras starts afresh.
-  const kindsKey = `${typeof listedCameras === 'string' ? listedCameras : [...listedCameras].sort().join(',')}|${String(dayFrom)}`;
+  // They are the cameras': another set of cameras starts afresh (the list is not a day's any more).
+  const kindsKey =
+    typeof listedCameras === 'string' ? listedCameras : [...listedCameras].sort().join(',');
   const [heldKinds, setHeldKinds] = useState<{
     key: string;
     events: readonly BoxEventModel[];
@@ -1262,16 +1268,11 @@ export function TimeScroller({
     }
     playEvent(timeMs, event);
   };
-  // The list keeps to the day itself, and to the kinds the timeline's event filter shows (owner,
-  // 2026-10-31).
+  // The list keeps to the kinds the timeline's event filter shows, on every day.
   const showsKind = markFilter.shows;
   const dayList = useMemo(
-    () =>
-      dayEvents.events.filter((event) => {
-        const start = Date.parse(event.start);
-        return start >= dayFrom && start < dayTo && showsKind(event);
-      }),
-    [dayEvents.events, dayFrom, dayTo, showsKind],
+    () => dayEvents.events.filter((event) => showsKind(event)),
+    [dayEvents.events, showsKind],
   );
   // On a phone the pictures are bigger than the desktop's but no wider than `--size-phone-picture`, so that three or four show at
   // once on the short scale, as in his reference; never wider than the strip but its gutter, nor
@@ -1381,6 +1382,7 @@ export function TimeScroller({
   );
 
   const goLive = () => {
+    setListDay(null);
     stopMotion();
     dragging.current = null;
     setDrag(null);
@@ -2115,7 +2117,9 @@ export function TimeScroller({
       onPick={(value) => {
         setChoosing(false);
         const day = clock.dayOfDateValue(value);
-        if (day) pick(Math.min(day.fromMs, now - 1000));
+        if (!day) return;
+        pick(Math.min(day.fromMs, now - 1000));
+        setListDay((last) => ({ ...day, seq: (last?.seq ?? 0) + 1 }));
       }}
       onClear={
         live
@@ -2613,6 +2617,9 @@ export function TimeScroller({
             done={dayEvents.done}
             failed={dayEvents.failed}
             onMore={dayEvents.more}
+            oldestMs={dayEvents.oldestMs}
+            now={now}
+            day={listDay}
           />
         </TabPanel>
       )}
