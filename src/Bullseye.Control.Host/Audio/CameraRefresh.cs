@@ -97,12 +97,6 @@ public sealed class CameraRefresh(CameraStore cameras, SettingsStore settings, A
                         ControlLog.WantedCodecNoneOffered(_log, camera.Id, role, "audio");
                     }
                 }
-
-                // The video encoder is asked only when a video codec is wanted: an empty list costs the camera nothing.
-                if (wanted.PreferVideoCodecs.Count > 0)
-                {
-                    await SwitchVideoAsync(camera, role, target, wanted.PreferVideoCodecs, cancellation).ConfigureAwait(false);
-                }
             }
 
             // Phase 1e, talk: whether the camera can play the voice, and how. A read: the camera plays nothing.
@@ -122,6 +116,16 @@ public sealed class CameraRefresh(CameraStore cameras, SettingsStore settings, A
                 {
                     // The audio was read: it is kept below, and talk stays as it was (not checked) until the next refresh.
                     ControlLog.TalkCheckCut(_log, cameraId);
+                }
+            }
+
+            // The video encoder last, after the audio and talk facts are in hand: its read and set are the slowest calls, so an
+            // adoption's limit cuts them, not the facts. It is asked only when a video codec is wanted: an empty list costs the camera nothing.
+            if (wanted.PreferVideoCodecs.Count > 0 && !cancellation.IsCancellationRequested)
+            {
+                foreach ((string role, string profile) in roles.Each())
+                {
+                    await SwitchVideoAsync(camera, role, new TuneTarget(deviceService, secret.UserName, secret.Password, profile), wanted.PreferVideoCodecs, cancellation).ConfigureAwait(false);
                 }
             }
         }

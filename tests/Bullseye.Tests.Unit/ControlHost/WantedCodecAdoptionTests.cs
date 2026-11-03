@@ -31,17 +31,38 @@ public class WantedCodecAdoptionTests
     }
 
     [Fact]
-    public async Task With_nothing_wanted_adoption_never_writes_an_encoder()
+    public async Task With_nothing_wanted_adoption_never_asks_for_the_video_encoder_and_writes_no_encoder()
     {
-        await using AudioEncoderApiTests.Rig rig = await AudioEncoderApiTests.HostAsync(SimulatedCamera.Cam2);
+        var calls = new CountCalls();
+        await using AudioEncoderApiTests.Rig rig = await AudioEncoderApiTests.HostAsync(SimulatedCamera.Cam2, wrap: inner => calls.Wrap(inner));
 
         await rig.Host.Services.GetRequiredService<CameraRefresh>().AdoptedAsync("gate", CancellationToken.None);
 
-        Assert.Equal("H265", await VideoEncodingAsync(rig.Host, "main"));
+        Assert.Equal(0, calls.Of("VideoEncoderConfiguration"));
+        Assert.Equal(0, calls.Of("SetAudioEncoderConfiguration"));
         CameraAudioFacts facts = rig.Host.Services.GetRequiredService<CameraStore>().AudioFacts("gate")!;
         Assert.True(facts.HasInput);
         Assert.Equal((0UL, 0UL), rig.Host.Services.GetRequiredService<CameraStore>().RestartGenerations()["gate"]);
-        Assert.DoesNotContain("SetVideoEncoderConfiguration", rig.Host.Logs.Text, StringComparison.Ordinal);
+        Assert.Equal("H265", await VideoEncodingAsync(rig.Host, "main"));
+    }
+
+    /// <summary>Counts the ONVIF requests whose body names an operation.</summary>
+    private sealed class CountCalls
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _bodies = new();
+
+        public HttpMessageHandler Wrap(HttpMessageHandler inner) => new Counting(inner, _bodies);
+
+        public int Of(string operation) => _bodies.Count(body => body.Contains(operation, StringComparison.Ordinal));
+
+        private sealed class Counting(HttpMessageHandler inner, System.Collections.Concurrent.ConcurrentQueue<string> bodies) : DelegatingHandler(inner)
+        {
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                bodies.Enqueue(request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken));
+                return await base.SendAsync(request, cancellationToken);
+            }
+        }
     }
 
     [Fact]
