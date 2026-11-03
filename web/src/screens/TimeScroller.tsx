@@ -1204,10 +1204,10 @@ export function TimeScroller({
   };
   // The strip of event pictures beside (or under) the scale, remembered per browser.
   const [stripChosen, setStripChosen] = useState(() => readStripOpen(picturesByDefault));
-  // On a phone held upright the pictures are the point of the scale: always open there.
-  // One camera's standing scale on a wider screen always has them too, beside it (
-  // his reference); elsewhere they stay a choice.
-  const picturesAlways = phone || (singleMarks && !horizontal);
+  // On a phone held upright the pictures are the point of the scale: always open there. Every
+  // standing scale on a wider screen has them too, one camera's and the grid's (
+  // and 2026-11-03: "that hide arrow is no longer needed"); only a scale on its side keeps the choice.
+  const picturesAlways = phone || !horizontal;
   const stripOpen = marksOn && (stripChosen || picturesAlways);
   // One camera's standing panel has two tabs: the scale, and its detections of
   // the day shown as a list. The list's events are asked for only while it is open. The grid's
@@ -2335,7 +2335,7 @@ export function TimeScroller({
               LIVE
             </button>
             {filterMenu}
-            {/* One camera's standing scale always has its pictures: no toggle there. */}
+            {/* A standing scale always has its pictures: the toggle is for a scale on its side only. */}
             {marksOn && !picturesAlways && (
               <button
                 type="button"
@@ -2348,19 +2348,8 @@ export function TimeScroller({
                   setStripChosen(!stripChosen);
                 }}
               >
-                {/* Where the pictures open to (right of a standing scale, under one on its side), and back. */}
-                <Icon
-                  icon={
-                    horizontal
-                      ? stripOpen
-                        ? ChevronUp
-                        : ChevronDown
-                      : stripOpen
-                        ? ChevronLeft
-                        : ChevronRight
-                  }
-                  size="sm"
-                />
+                {/* Where the pictures open to (under a scale on its side), and back. */}
+                <Icon icon={stripOpen ? ChevronUp : ChevronDown} size="sm" />
               </button>
             )}
           </div>
