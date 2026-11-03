@@ -146,6 +146,8 @@ test('the preview plays the low quality stream, from the clip start, at its rate
   expect(player.options.url(segment(START, 1), undefined)).toContain('/sub/');
   expect(player.options.audio).toBeUndefined();
   expect(player.options.nextFootage).toBeUndefined();
+  // The whole clip is kept behind the playhead: a loop seeks within the buffer.
+  expect(player.options.limits?.keepBehindSeconds).toBeGreaterThanOrEqual(60);
 });
 
 test('a camera with no low quality footage there plays its main stream', async () => {

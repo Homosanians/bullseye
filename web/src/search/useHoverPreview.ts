@@ -104,7 +104,13 @@ export function useHoverPreview(
     const next = previewClipOf(event, Date.now());
     if (next === null) return;
     setClip(next);
+    // A press anywhere else stops it: a long press's preview has no pointer to leave.
+    const elsewhere = (press: globalThis.PointerEvent) => {
+      if (!(press.target instanceof Node) || !host.contains(press.target)) releasePreview(id);
+    };
+    document.addEventListener('pointerdown', elsewhere, true);
     claimPreview(id, () => {
+      document.removeEventListener('pointerdown', elsewhere, true);
       watch.current?.disconnect();
       watch.current = null;
       setClip(null);

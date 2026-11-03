@@ -236,4 +236,9 @@ test('a long press on a touch screen previews, and its lift opens nothing', asyn
   await wait(0);
   expect(opened).not.toHaveBeenCalled();
   expect(videos()).toHaveLength(1);
+  // A touch anywhere else stops it.
+  fireEvent.pointerDown(document.body, { pointerType: 'touch', pointerId: 2 });
+  await wait(0);
+  expect(videos()).toHaveLength(0);
+  expect(at(players.made, 0).stopped).toBe(true);
 });

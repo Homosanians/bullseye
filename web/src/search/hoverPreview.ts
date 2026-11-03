@@ -209,6 +209,9 @@ export function playPreview({
       segments: (fromMs, toMs) => list(role, fromMs, toMs),
       url: (segment) => api.segmentUrl(clip.cameraId, role, segment.start),
       fetchBytes,
+      // The whole clip stays in the buffer (the byte budget still caps it): a loop seeks within
+      // it and fetches nothing again.
+      limits: { keepBehindSeconds: Math.ceil((clip.toMs - clip.fromMs) / 1000) + 1 },
       onState: (state) => {
         if (run.over) return;
         if (DEAD_STATES.has(state)) gone();
