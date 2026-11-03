@@ -32,6 +32,7 @@ import { useTileAudio } from '../audio/useTileAudio';
 import { setVolume, useVolume } from '../audio/volume';
 import audioStyles from './liveTileAudio.module.css';
 import { NetworkTally } from '../video/statsProbe';
+import { liveFramesMark } from './liveEdge';
 import type { LiveState } from '../video/liveStream';
 import { statusDot } from './deviceLook';
 import { focusIsFree } from './focusFree';
@@ -992,11 +993,18 @@ export function LiveTile({
   useEffect(() => {
     known.current = { codec, codecs, frameRate, address, leadIn };
   }, [codec, codecs, frameRate, address, leadIn]);
+  const deviceNow = useRef(deviceId);
+  useEffect(() => {
+    deviceNow.current = deviceId;
+  }, [deviceId]);
 
   useEffect(() => {
     const videos = [first.current, second.current] as const;
     if (!plays || !videos[0] || !videos[1]) return;
     const pair = [videos[0], videos[1]] as const;
+    // Frames of the camera arriving are evidence that footage is written up to now: the
+    // timeline draws its newest stretch on with them (liveEdge.ts).
+    const frames = liveFramesMark(deviceNow.current);
     const player = new LivePlayer({
       tally,
       url: known.current.address,
@@ -1013,6 +1021,7 @@ export function LiveTile({
           ? 1000 / known.current.frameRate
           : undefined,
       onState: (state, detail) => {
+        frames.receiving(state === 'playing' || state === 'catchingUp');
         setShown({ state, detail });
       },
       onFront: (index) => {
@@ -1061,6 +1070,7 @@ export function LiveTile({
     player.start();
     return () => {
       player.stop();
+      frames.receiving(false);
       playerRef.current = null;
       setShowing(null);
       setNote(null);

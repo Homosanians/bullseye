@@ -117,6 +117,7 @@ import type { CameraNaming } from './timeline/cameraNaming';
 import { readStripOpen, writeStripOpen } from './timeline/stripOpen';
 import { useZoneClock } from './useZoneClock';
 import type { ZoneClock } from './zoneClock';
+import { LIVE_EDGE_SHARE_MS, useLiveFramesVersion, withLiveEdge } from './liveEdge';
 
 /** A scale whose height cannot be measured (no layout) counts as this high. */
 const FALLBACK_HEIGHT_PX = 600;
@@ -330,6 +331,7 @@ function useFootage(
     );
     const delay = failures === 0 ? COVERAGE_DELAY_MS : coverageRetryDelay(failures);
     const timer = setTimeout(() => {
+      const askedMs = Date.now();
       loadCoverage(
         api,
         deviceId,
@@ -341,7 +343,13 @@ function useFootage(
         (loadedWindow) => {
           if (current) {
             setFailure(null);
-            setFootage({ deviceId, fromMs: wanted.fromMs, toMs: wanted.toMs, ...loadedWindow });
+            setFootage({
+              deviceId,
+              fromMs: wanted.fromMs,
+              toMs: wanted.toMs,
+              askedMs,
+              ...loadedWindow,
+            });
             setFootageGeneration(generation);
           }
         },
@@ -1150,7 +1158,30 @@ export function TimeScroller({
   useEffect(() => {
     callbacks.current = { onPreview, onPreviewCancel, setZoom };
   });
-  const { loaded, loading, failed } = useFootage(footageKey, cameras, view, now, true);
+  const { loaded: answered, loading, failed } = useFootage(footageKey, cameras, view, now, true);
+  // While a camera's live picture receives frames, its newest stretch runs on to now until the
+  // box's next answer (liveEdge.ts). The grid's list of cameras is new at every render: it is read
+  // by its key.
+  const framesVersion = useLiveFramesVersion();
+  // `footageKey` is what the cameras are.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const keptCameras = useMemo(() => cameras, [footageKey]);
+  const loaded = useMemo(
+    () => (answered === null ? null : withLiveEdge(answered, now, keptCameras)),
+    // `framesVersion` says the frames heard changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [answered, now, framesVersion, keptCameras],
+  );
+  // The view around hears of it less often: a step of the live edge is no reason to draw it all.
+  const shareStep = Math.floor(now / LIVE_EDGE_SHARE_MS);
+  const handedOn = useMemo(
+    () =>
+      answered === null
+        ? null
+        : withLiveEdge(answered, shareStep * LIVE_EDGE_SHARE_MS, keptCameras),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [answered, shareStep, framesVersion, keptCameras],
+  );
   // The index is the box's: one camera's list says whether it is whole (recordingsIndexing.ts).
   const { note: indexingNote } = useRecordingsIndexing();
   const asked = cameras === undefined ? { id: deviceId, streams } : cameras[0];
@@ -1365,8 +1396,8 @@ export function TimeScroller({
   const skeleton = skeletonBars(unloaded, view, height);
 
   useEffect(() => {
-    onCoverage?.(loaded);
-  }, [loaded, onCoverage]);
+    onCoverage?.(handedOn);
+  }, [handedOn, onCoverage]);
 
   // Another camera starts live.
   const [shownFor, setShownFor] = useState(deviceId);

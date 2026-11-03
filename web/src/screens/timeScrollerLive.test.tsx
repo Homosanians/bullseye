@@ -6,6 +6,8 @@ import { ApiContext } from '../api/context';
 import { LiveSocketContext } from '../video/context';
 import { fakeSockets } from '../video/fakes';
 import { COVERAGE_RETRY_MAX_MS, TimeScroller, coverageRetryDelay } from './TimeScroller';
+import { LIVE_EDGE_SHARE_MS, liveFramesMark, resetLiveFrames } from './liveEdge';
+import type { LoadedCoverage } from './nextFootage';
 
 const NOW = Date.parse('2026-10-23T23:01:10Z');
 const MINUTE = 60_000;
@@ -268,3 +270,41 @@ test('nothing is left waiting when the scroller goes away', async () => {
   await run(60_000);
   expect(box.asked.length).toBe(asked);
 });
+
+/** Where the coverage handed to the view ends for the main stream, or NaN without one. */
+const coverageEnd = (loaded: LoadedCoverage | null | undefined) =>
+  Date.parse(
+    loaded?.value.streams.find((stream) => stream.role === 'main')?.ranges.at(-1)?.end ?? '',
+  );
+
+for (const live of [false, true]) {
+  test(`in live the footage handed to the view ${live ? 'keeps up with now while the live picture receives frames' : 'is the box’s answer, which stands still between asks'}`, async () => {
+    resetLiveFrames();
+    const mark = liveFramesMark('gate');
+    if (live) mark.receiving(true);
+    const box = recordingBox();
+    const onCoverage = vi.fn<(loaded: LoadedCoverage | null) => void>();
+    render(
+      <Boxed api={createApiClient({ fetch: box.fetch })}>
+        <TimeScroller
+          deviceId="gate"
+          streams={['main', 'sub']}
+          onPlayAt={vi.fn()}
+          onLive={vi.fn()}
+          onCoverage={onCoverage}
+        />
+      </Boxed>,
+    );
+    await run(2000);
+    let worst = 0;
+    for (let step = 0; step < 12; step += 1) {
+      await run(5000);
+      worst = Math.max(worst, Date.now() - coverageEnd(onCoverage.mock.lastCall?.[0]));
+    }
+    if (live) expect(worst).toBeLessThanOrEqual(LIVE_EDGE_SHARE_MS + 1000);
+    // Without frames the box's answers, a minute apart, are all there is: up to a minute short.
+    else expect(worst).toBeGreaterThan(30_000);
+    mark.receiving(false);
+    resetLiveFrames();
+  });
+}
