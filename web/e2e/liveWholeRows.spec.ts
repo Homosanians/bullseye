@@ -116,7 +116,8 @@ async function rest(page: Page) {
     const rows = Number(list.dataset.rowsPerScreen ?? '1');
     const row =
       parseFloat(style.getPropertyValue('--live-row-height')) + parseFloat(style.rowGap || '0');
-    return { top: list.scrollTop, screen: rows * row, rows };
+    const max = list.scrollHeight - list.clientHeight;
+    return { top: list.scrollTop, screen: rows * row, half: row / 2, rows, max };
   });
 }
 
@@ -209,7 +210,7 @@ for (const size of [
       }
     });
 
-    test('2 columns scroll screens of whole rows: a wheel notch, PageDown and PageUp move one screen', async ({
+    test('2 columns scroll: a wheel notch moves half a row, PageDown and PageUp one screen', async ({
       page,
     }) => {
       await openLive(page, 7, 2);
@@ -241,11 +242,9 @@ for (const size of [
         await onScreen(page, 0, perScreen);
         await wholeAtRest(page);
 
-        // One notch: exactly screen 2, its cameras whole and their row on the grid's top.
+        // One notch: half a row down (owner: "snap like 1/2 of single tile height").
         at = await wheelNotch(page, 100);
-        expect(Math.abs(at.top - at.screen)).toBeLessThanOrEqual(1);
-        await onScreen(page, 1, perScreen);
-        await wholeAtRest(page);
+        expect(Math.abs(at.top - Math.min(at.half, at.max))).toBeLessThanOrEqual(1);
 
         await page.keyboard.press('PageUp');
         expect((await rest(page)).top).toBe(0);
@@ -257,7 +256,7 @@ for (const size of [
       }
     });
 
-    test('1 column scrolls a camera at a time, 16:9', async ({ page }) => {
+    test('1 column scrolls half a camera at a time, 16:9', async ({ page }) => {
       await openLive(page, 7, 1);
       for (const step of ['window', 'full screen']) {
         if (step === 'full screen') await fullScreen(page);
@@ -265,15 +264,13 @@ for (const size of [
         await sixteenByNine(page);
         const from = await rest(page);
         const at = await wheelNotch(page, 100);
-        expect(Math.abs(at.top - from.top - at.screen)).toBeLessThanOrEqual(1);
-        await onScreen(page, Math.round(at.top / at.screen), at.rows);
-        await wholeAtRest(page);
+        // From the nearest half row, one half row on (full screen may leave it between stops).
+        const next = Math.min(at.max, (Math.round(from.top / at.half) + 1) * at.half);
+        expect(Math.abs(at.top - next)).toBeLessThanOrEqual(1);
       }
     });
 
-    test('64 cameras scroll in screens of whole rows and rest on a screen boundary', async ({
-      page,
-    }) => {
+    test('64 cameras scroll and rest on a half row', async ({ page }) => {
       await openLive(page, 64);
       await expect(grid(page)).toHaveAttribute('data-scrolls', '');
       await expect.poll(() => wholeAtRest(page)).toBeGreaterThan(0);
@@ -282,19 +279,16 @@ for (const size of [
 
       const at = await wheelNotch(page, 170);
       expect(at.top).toBeGreaterThan(0);
-      const off = at.top % at.screen;
-      expect(Math.min(off, at.screen - off)).toBeLessThanOrEqual(1);
-      await wholeAtRest(page);
+      const off = at.top % at.half;
+      expect(Math.min(off, at.half - off)).toBeLessThanOrEqual(1);
 
-      // Full screen has more room: the 64 may all fit (1920 x 1080), or scroll in screens.
+      // Full screen has more room: the 64 may all fit (1920 x 1080), or scroll in half rows.
       await fullScreen(page);
-      await expect.poll(() => wholeAtRest(page)).toBeGreaterThan(0);
       await sixteenByNine(page);
       if ((await grid(page).getAttribute('data-scrolls')) === '') {
-        const there = await wheelNotch(page, 90);
-        const offThere = there.top % there.screen;
-        expect(Math.min(offThere, there.screen - offThere)).toBeLessThanOrEqual(1);
-        await wholeAtRest(page);
+        const there = await wheelNotch(page, 100);
+        const offThere = there.top % there.half;
+        expect(Math.min(offThere, there.half - offThere)).toBeLessThanOrEqual(1);
       } else {
         expect(await wholeAtRest(page)).toBe(64);
       }
