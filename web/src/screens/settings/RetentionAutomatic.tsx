@@ -5,9 +5,6 @@ import { NumberField } from '../../components/NumberField';
 import { SettingRow } from '../../components/SettingRow';
 import { SplitControl } from '../../components/SplitControl';
 import { Switch } from '../../components/Switch';
-import { Table, type TableColumn } from '../../components/Table';
-import { formatBytes } from '../dashboardFacts';
-import { formatLastEvent } from '../format';
 import type { CameraSharing, QualitySplit } from '../../api/retentionShare';
 import { caption, ChoiceSetting, current, parseNumber, type Layer } from './fields';
 import { AGE_LIMIT_INFO, BALANCE_INFO, SHARING_INFO, SPLIT_INFO } from './retentionText';
@@ -18,8 +15,6 @@ import {
   type HistoryPreview,
 } from './retentionPreview';
 import { EventFootageRows } from './RetentionEvents';
-import { deletedName } from './storageSegments';
-import { useCameraNames } from './useCameraNames';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -245,41 +240,6 @@ function AgeLimit({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
   );
 }
 
-interface CameraHistory {
-  cameraId: string;
-  main: StreamEstimate | undefined;
-  sub: StreamEstimate | undefined;
-}
-
-/** What a deleted camera's footage does: it has no space of its own and goes first, only as much as space needs. */
-export const DELETED_ESTIMATE = 'Goes first for space';
-
-function estimateText(stream: StreamEstimate | undefined, deleted = false): string {
-  if (stream === undefined) return '–';
-  if (deleted) return DELETED_ESTIMATE;
-  if (stream.settled) return 'Not recording';
-  return stream.estimatedDays === null ? 'Estimating…' : `≈ ${formatHistory(stream.estimatedDays)}`;
-}
-
-const DAY_MS = 86_400_000;
-
-const EVENTS_COLUMN_INFO =
-  'The event footage the event mode keeps of this quality, and how far back it reaches. A dash: the mode keeps none of it.';
-
-/**
- * The event footage a stream keeps under its mode and how far back it reaches:
- * "8.20 GB, ≈ 3.4 days"; a dash when the mode keeps none of the stream's.
- */
-function eventText(stream: StreamEstimate | undefined, now: number): string {
-  const kept = stream?.eventUsedBytes;
-  if (typeof kept !== 'number') return '–';
-  const oldest = stream?.eventOldest;
-  const size = formatBytes(kept);
-  return typeof oldest === 'string'
-    ? `${size}, ≈ ${formatHistory(Math.max(0, now - Date.parse(oldest)) / DAY_MS)}`
-    : size;
-}
-
 interface CameraOverrides {
   shares: ReadonlyMap<string, number>;
   splits: ReadonlyMap<string, QualitySplit>;
@@ -291,7 +251,7 @@ const NO_OVERRIDES: CameraOverrides = { shares: new Map(), splits: new Map() };
  * The shares and splits cameras set for themselves, by camera id: the slider and the split are the box's, and a camera
  * that has its own is not moved by them. Asked of each camera once the estimates are there.
  */
-function useCameraOverrides(cameraIds: readonly string[]): CameraOverrides {
+export function useCameraOverrides(cameraIds: readonly string[]): CameraOverrides {
   const api = useApi();
   const [overrides, setOverrides] = useState<CameraOverrides>(NO_OVERRIDES);
   const key = cameraIds.join('\n');
@@ -338,105 +298,6 @@ function useCameraOverrides(cameraIds: readonly string[]): CameraOverrides {
 
 const NO_DELETED: readonly DeletedCamera[] = [];
 
-/** What each camera's footage holds now: its high and low quality history, and its oldest footage. */
-function HistoryTable({
-  streams,
-  own,
-  deleted,
-}: {
-  streams: readonly StreamEstimate[];
-  /** The cameras with a share or a split of their own: their days are not the box's. */
-  own: ReadonlySet<string>;
-  /** The deleted cameras among them, named as they were and tagged. */
-  deleted: readonly DeletedCamera[];
-}) {
-  const names = useCameraNames(streams.length > 0);
-  // The time the ages are counted from: when the table was drawn first.
-  const [now] = useState(() => Date.now());
-  const rows = useMemo<CameraHistory[]>(() => {
-    const ids = [...new Set(streams.map((stream) => stream.cameraId))].sort();
-    return ids.map((cameraId) => ({
-      cameraId,
-      main: streams.find((s) => s.cameraId === cameraId && s.stream === 'main'),
-      sub: streams.find((s) => s.cameraId === cameraId && s.stream === 'sub'),
-    }));
-  }, [streams]);
-  // With the event mode off everywhere the table is as without events: no columns of dashes.
-  const keepsEvents = streams.some((stream) => typeof stream.eventUsedBytes === 'number');
-  const columns = useMemo<TableColumn<CameraHistory>[]>(
-    () => [
-      {
-        key: 'camera',
-        header: 'Camera',
-        render: (row) => {
-          const gone = deletedName(row.cameraId, deleted);
-          return (
-            <>
-              {gone ?? names.get(row.cameraId) ?? row.cameraId}
-              {gone !== undefined && <span className={styles.ownTag}>deleted</span>}
-              {own.has(row.cameraId) && <span className={styles.ownTag}>own setting</span>}
-            </>
-          );
-        },
-      },
-      {
-        key: 'high',
-        header: 'High quality',
-        width: 130,
-        render: (row) => estimateText(row.main, deletedName(row.cameraId, deleted) !== undefined),
-      },
-      {
-        key: 'low',
-        header: 'Low quality',
-        width: 130,
-        render: (row) => estimateText(row.sub, deletedName(row.cameraId, deleted) !== undefined),
-      },
-      ...(keepsEvents
-        ? [
-            {
-              key: 'events-high',
-              header: 'Events HQ',
-              info: EVENTS_COLUMN_INFO,
-              width: 140,
-              render: (row: CameraHistory) => eventText(row.main, now),
-            },
-            {
-              key: 'events-low',
-              header: 'Events LQ',
-              info: EVENTS_COLUMN_INFO,
-              width: 140,
-              render: (row: CameraHistory) => eventText(row.sub, now),
-            },
-          ]
-        : []),
-      {
-        key: 'oldest',
-        header: 'Oldest footage',
-        // Room for the event columns at a laptop's width.
-        width: keepsEvents ? 160 : 170,
-        render: (row) => {
-          const oldest = [row.main?.oldest, row.sub?.oldest]
-            .filter((at): at is string => typeof at === 'string')
-            .sort()[0];
-          return oldest === undefined ? '–' : formatLastEvent(oldest, now);
-        },
-      },
-    ],
-    [deleted, keepsEvents, names, now, own],
-  );
-  return (
-    <div className={styles.historyTable}>
-      <Table
-        label="Recording history of each camera"
-        columns={columns}
-        rows={rows}
-        rowKey={(row) => row.cameraId}
-        empty="No footage yet."
-      />
-    </div>
-  );
-}
-
 /** A camera's streams from the box's health, read once: its estimate line is worked out from them. */
 function useOwnStreams(cameraId: string | undefined): readonly StreamEstimate[] | null {
   const api = useApi();
@@ -461,8 +322,8 @@ function useOwnStreams(cameraId: string | undefined): readonly StreamEstimate[] 
 
 /**
  * The automatic retention's rows: the slider, under it for the whole box the
- * estimate and each camera's history, and the optional age limit. On a camera only its own
- * overrides: the slider and the age limit.
+ * estimate, and the optional age limit. On a camera only its own overrides: the slider and the
+ * age limit. Each camera's history is in "Storage per camera" under the storage bar.
  */
 export function AutomaticRetentionRows({
   scope,
@@ -493,7 +354,6 @@ export function AutomaticRetentionRows({
     [streams, deleted],
   );
   const { shares, splits } = useCameraOverrides(layer === 'global' ? ids : []);
-  const own = useMemo(() => new Set([...shares.keys(), ...splits.keys()]), [shares, splits]);
   return (
     <>
       {layer === 'global' && (
@@ -521,9 +381,6 @@ export function AutomaticRetentionRows({
         shareOf={(cameraId) => shares.get(cameraId)}
         ownSplitOf={(cameraId) => splits.get(cameraId)}
       />
-      {streams && streams.length > 0 && (
-        <HistoryTable streams={streams} own={own} deleted={deleted} />
-      )}
       <AgeLimit scope={scope} layer={layer} />
       <EventFootageRows
         scope={scope}

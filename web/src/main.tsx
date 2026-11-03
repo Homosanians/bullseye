@@ -54,8 +54,9 @@ async function start() {
     // A test of the fixed days starts the demo box on them (?retention=days): the default is the automatic retention.
     const fixedDays = new URLSearchParams(window.location.search).get('retention') === 'days';
     // ?as=live signs the demo box in as a live-only user who sees one camera.
+    // Up to 120 cameras: a box of a hundred and more, for the storage page's per-camera list.
     const cameraCount = Math.min(
-      60,
+      120,
       Number(new URLSearchParams(window.location.search).get('cameras') ?? 0) || 0,
     );
     const liveOnly = new URLSearchParams(window.location.search).get('as') === 'live';

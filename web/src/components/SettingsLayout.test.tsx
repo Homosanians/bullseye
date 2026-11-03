@@ -170,7 +170,7 @@ test('icon tabs are named by their labels', () => {
 
 test('the usage bar is one stop named with the breakdown; the popover shows on hover and focus', async () => {
   const user = userEvent.setup();
-  const { container } = render(
+  render(
     <UsageBar
       label="Recordings volume"
       format={(value) => `${value} GB`}
@@ -185,16 +185,18 @@ test('the usage bar is one stop named with the breakdown; the popover shows on h
   const bar = screen.getByRole('button', {
     name: 'Recordings volume: Recordings 30 GB, Free 60 GB, Kept free 10 GB, Space limit 90 GB',
   });
-  const popover = container.querySelector('[aria-hidden="true"][data-open], [aria-hidden="true"]');
-  expect(popover).not.toHaveAttribute('data-open');
+  // The popover is made only while open, at the page's top level.
+  const popover = () => document.getElementById(bar.getAttribute('aria-controls') ?? '');
+  expect(popover()).toBeNull();
 
   await user.tab();
   expect(bar).toHaveFocus();
-  expect(container.querySelector('[data-open]')).toHaveTextContent('Recordings30 GB');
+  expect(popover()).toHaveTextContent('Recordings30 GB');
+  expect(popover()).toHaveAttribute('data-popover');
   await user.keyboard('{Escape}');
-  expect(container.querySelector('[data-open]')).toBeNull();
+  expect(popover()).toBeNull();
   await user.hover(bar);
-  expect(container.querySelector('[data-open]')).not.toBeNull();
+  expect(popover()).not.toBeNull();
   expect(screen.getByText('Space limit: 90 GB')).toBeInTheDocument();
 });
 

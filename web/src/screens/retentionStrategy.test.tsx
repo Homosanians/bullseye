@@ -52,6 +52,13 @@ function renderSettings(box: MockControlPlane = createMockControlPlane()) {
 }
 
 const retention = () => screen.findByRole('form', { name: 'Retention' });
+
+/** "Storage per camera" under the storage bar, opened when closed (it remembers being open), and its table. */
+async function perCamera(form: HTMLElement): Promise<HTMLElement> {
+  const toggle = await within(form).findByRole('button', { name: 'Storage per camera' });
+  if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle);
+  return within(form).findByRole('table', { name: 'Storage per camera' });
+}
 /** Moves the split handle by arrow keys: the draft follows each press. */
 function nudge(handle: HTMLElement, key: string, times: number) {
   for (let i = 0; i < times; i++) fireEvent.keyDown(handle, { key });
@@ -109,9 +116,7 @@ test('the table gives each camera its high and low quality history and its oldes
   renderSettings();
   const form = await retention();
 
-  const table = await within(form).findByRole('table', {
-    name: 'Recording history of each camera',
-  });
+  const table = await perCamera(form);
 
   // Names, not ids; the rows arrive with the health, so wait for them.
   expect(await within(table).findByRole('cell', { name: /^Gate/ })).toBeInTheDocument();
@@ -126,29 +131,27 @@ test('the table gives each camera its high and low quality history and its oldes
     const cells = within(row)
       .getAllByRole('cell')
       .map((cell) => cell.textContent);
-    expect(cells[1]).toMatch(
-      /^(≈ [\d.]+ days?|≈ \d+ hours?|Estimating…|–|Not recording|Goes first for space)$/,
-    );
-    expect(cells[2]).toMatch(
-      /^(≈ [\d.]+ days?|≈ \d+ hours?|Estimating…|–|Not recording|Goes first for space)$/,
-    );
+    // The size, and how long it lasts or the state the history table said.
+    for (const cell of [cells[1], cells[2]]) {
+      expect(cell).toMatch(
+        /^(\d[\d.]* [KMGT]?B, (≈ [\d.]+ days?|≈ \d+ hours?|estimating…|not recording|goes first for space)|–)$/,
+      );
+    }
   }
 });
 
 test("a deleted camera's footage says it goes first for space, not that it is estimating", async () => {
   renderSettings();
   const form = await retention();
-  const table = await within(form).findByRole('table', {
-    name: 'Recording history of each camera',
-  });
+  const table = await perCamera(form);
 
   const row = (await within(table).findByRole('cell', { name: /^Bakery/ })).closest('tr');
   if (row === null) throw new Error('no row');
   const cells = within(row)
     .getAllByRole('cell')
     .map((cell) => cell.textContent);
-  expect(cells[1]).toBe('Goes first for space');
-  expect(cells[2]).toBe('Goes first for space');
+  expect(cells[1]).toMatch(/, goes first for space$/);
+  expect(cells[2]).toMatch(/, goes first for space$/);
 });
 
 test('choosing Fixed days shows the days as they were, working, and saves the strategy', async () => {

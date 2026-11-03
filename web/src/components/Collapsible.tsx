@@ -14,33 +14,44 @@ export interface CollapsibleProps {
    * row asked for. It then stays open until closed.
    */
   forceOpen?: boolean;
+  /**
+   * Open or closed as the caller keeps it (a state remembered, or opened from elsewhere on the
+   * page), with `onOpenChange` told of each press. Absent: it keeps its own state.
+   */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   /** `section` (default): a heading row with a chevron. `card`: the same in a rounded card. */
   variant?: 'section' | 'card';
   children: ReactNode;
   className?: string;
+  /** The id of its outer box, for a link that goes to it. */
+  id?: string;
 }
 
 /**
- * A section that opens and closes ("Advanced", "How it works"). The heading holds a button with
- * `aria-expanded` that controls the content; closed content is not rendered.
+ * A section that opens and closes ("Advanced", "How it works", "Storage per camera"). The heading
+ * holds a button with `aria-expanded` that controls the content; closed content is not rendered.
  */
 export function Collapsible({
   title,
   description,
   defaultOpen = false,
   forceOpen = false,
+  open: held,
+  onOpenChange,
   variant = 'section',
   children,
   className,
+  id,
 }: CollapsibleProps) {
   const [opened, setOpen] = useState(defaultOpen || forceOpen);
   // Opened for a reason, it stays open after the reason goes: closing it is the person's choice.
   if (forceOpen && !opened) setOpen(true);
-  const open = opened || forceOpen;
+  const open = (held ?? opened) || forceOpen;
   const contentId = useId();
 
   return (
-    <div className={cx(styles.collapsible, variant === 'card' && styles.card, className)}>
+    <div id={id} className={cx(styles.collapsible, variant === 'card' && styles.card, className)}>
       <h3 className={styles.heading}>
         <button
           type="button"
@@ -48,7 +59,8 @@ export function Collapsible({
           aria-controls={contentId}
           className={styles.toggle}
           onClick={() => {
-            setOpen((was) => !was);
+            setOpen(!open);
+            onOpenChange?.(!open);
           }}
         >
           <span className={styles.title}>{title}</span>

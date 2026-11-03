@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { StorageHealth, StreamEstimate } from '../../api/types';
-import { cameraColor, oldestFootage, storageSegments } from './storageSegments';
+import { cameraColor, cameraFootage, oldestFootage, storageSegments } from './storageSegments';
 
 const GB = 1e9;
 const format = (bytes: number) => `${Math.round(bytes / GB)} GB`;
@@ -259,7 +259,7 @@ test('by quality: a quality whose mode keeps none of it has no event group', () 
   expect(segments.map((s) => s.key)).toEqual(['high', 'high-events', 'low', 'free']);
 });
 
-test('by camera: a camera keeping event footage is its regular part and its event parts, under one legend entry', () => {
+test('by camera: a camera keeping event footage is its regular part and its event parts, under one legend entry of its name and total', () => {
   const segments = storageSegments(keeping, { view: 'camera', names, format });
 
   const gate = segments.find((s) => s.label === 'Gate');
@@ -269,13 +269,14 @@ test('by camera: a camera keeping event footage is its regular part and its even
     ['events-high', 8, 'high'],
     ['events-low', 4, 'low'],
   ]);
-  expect(gate?.note).toBe('events 12 GB (HQ 8 GB, LQ 4 GB)');
+  // The legend names it and its total only: no note.
+  expect(gate).not.toHaveProperty('note');
   expect(gate?.detail).toBe('High quality 30 GB, low quality 10 GB. Events: HQ 8 GB, LQ 4 GB');
 
   // The yard keeps only high quality event footage.
   const yard = segments.find((s) => s.label === 'Yard');
   expect(yard?.parts?.map((p) => p.key)).toEqual(['regular', 'events-high']);
-  expect(yard?.note).toBe('events 2 GB (HQ)');
+  expect(yard).not.toHaveProperty('note');
 });
 
 test('by camera: a camera whose mode keeps no event footage stays one plain segment', () => {
@@ -294,7 +295,7 @@ test('by camera: a camera whose mode keeps no event footage stays one plain segm
   );
 
   expect(yard?.parts).toBeUndefined();
-  expect(yard?.note).toBeUndefined();
+  expect(yard).not.toHaveProperty('note');
   expect(yard?.detail).toBe('High quality 20 GB, low quality 5 GB');
 });
 
@@ -313,5 +314,37 @@ test('by camera: the cameras grouped as Others add up their event footage', () =
   // cam7 and cam8: main 30 and 20, sub 1 and 1; 3 + 3 high and 1 + 1 low quality event footage.
   const others = segments.find((s) => s.key === 'cameras-others');
   expect(others?.parts?.map((p) => p.value / GB)).toEqual([44, 6, 2]);
-  expect(others?.note).toBe('events 8 GB (HQ 6 GB, LQ 2 GB)');
+  expect(others).not.toHaveProperty('note');
+});
+
+test('each camera row, largest first, wears its colour on the bar: its own when named there, the Others colour past six', () => {
+  const streams = Array.from({ length: 8 }, (_, i) => {
+    const id = `cam${String(i + 1)}`;
+    return [withEvents(stream(id, 'main', 90 - i * 10), i === 0 ? 3 : null), stream(id, 'sub', 1)];
+  }).flat();
+
+  const rows = cameraFootage(storage(streams, 400), names);
+
+  expect(rows.map((row) => row.id)).toEqual([
+    'cam1',
+    'cam2',
+    'cam3',
+    'cam4',
+    'cam5',
+    'cam6',
+    'cam7',
+    'cam8',
+  ]);
+  expect(rows[0]).toMatchObject({
+    label: 'cam1',
+    deleted: false,
+    color: 'var(--color-camera-1)',
+    main: 90 * GB,
+    sub: GB,
+    eventsHigh: 3 * GB,
+    eventsLow: null,
+  });
+  expect(rows[5]?.color).toBe('var(--color-camera-6)');
+  expect(rows[6]?.color).toBe('var(--color-usage-others)');
+  expect(rows[7]?.color).toBe('var(--color-usage-others)');
 });
