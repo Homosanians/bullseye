@@ -12,9 +12,9 @@ import { setLivePrefs } from './live/livePrefs';
 import { Live } from './Live';
 
 /*
- * The Live grid in whole rows that fill the screen. jsdom lays nothing out,
+ * The Live grid in screens of whole rows of 16:9 tiles. jsdom lays nothing out,
  * so the grid's room is given (`room`). The mocked box has seamless tiles: no gap. The layout
- * itself is tested in live/wholeRows.test.ts.
+ * itself is tested in live/gridScreens.test.ts.
  */
 const room = vi.hoisted(() => ({ width: 1280, height: 720 }));
 vi.mock('./live/fitBox', () => ({
@@ -70,13 +70,13 @@ async function renderLive() {
 
 const figures = (grid: HTMLElement) => within(grid).getAllByRole('figure');
 
-test('8 cameras at 1280 x 720 on Auto fill the room in 3 whole rows, nothing cut', async () => {
+test('8 cameras at 1280 x 720 on Auto fill the room in 3 rows of 16:9 tiles, nothing cut', async () => {
   const { grid, page } = await renderLive();
   expect(figures(grid)).toHaveLength(8);
   expect(grid).toHaveAttribute('data-whole-rows', '');
   expect(grid).not.toHaveAttribute('data-scrolls');
   expect(page).toHaveAttribute('data-whole-rows', '');
-  // 3 + 3 + 2: cells of 427 x 240 px, against 320 x 360 for 4 + 4.
+  // 3 + 3 + 2: tiles of 427 x 240 px, against 320 x 180 for 4 + 4.
   expect(grid.style.getPropertyValue('--live-columns')).toBe('3');
   expect(grid.style.getPropertyValue('--live-rows')).toBe('3');
   expect(grid.style.getPropertyValue('--live-row-height')).toBe('240px');
@@ -84,21 +84,30 @@ test('8 cameras at 1280 x 720 on Auto fill the room in 3 whole rows, nothing cut
   expect(screen.queryByRole('navigation', { name: 'Camera pages' })).not.toBeInTheDocument();
 });
 
-test('a number under Columns keeps its columns, and only the rows adapt', async () => {
+test('a number under Columns keeps its columns, and its tiles 16:9', async () => {
   setLivePrefs({ columns: 4 });
   const { grid } = await renderLive();
   expect(grid.style.getPropertyValue('--live-columns')).toBe('4');
+  // 2 rows of 360 px, the tiles as wide as the columns: 320 x 180.
   expect(grid.style.getPropertyValue('--live-row-height')).toBe('360px');
+  expect(grid.style.getPropertyValue('--live-tile-width')).toBe('320px');
   expect(grid).not.toHaveAttribute('data-scrolls');
 });
 
-test('a short room scrolls in whole rows that fill it exactly', async () => {
-  // 3 columns of 427 px: not one layout of 8 holds pictures 200 px wide in 200 px.
+test('a short room scrolls a screen of whole rows at a time', async () => {
+  // 3 columns of 427 px: one row of 16:9 tiles 356 x 200 per screen, 3 screens.
   room.height = 200;
   const { grid } = await renderLive();
   expect(figures(grid)).toHaveLength(8);
   expect(grid).toHaveAttribute('data-scrolls', '');
+  expect(grid).toHaveAttribute('data-rows-per-screen', '1');
   expect(grid.style.getPropertyValue('--live-row-height')).toBe('200px');
+  expect(grid.style.getPropertyValue('--live-rows')).toBe('3');
+  // The grid comes to rest on the first camera of each screen only.
+  const starts = [...grid.querySelectorAll(':scope > li')].map((li) =>
+    li.hasAttribute('data-screen-start'),
+  );
+  expect(starts).toEqual([true, false, false, true, false, false, true, false]);
 
   // A resize measures again: everything fits once more.
   room.height = 720;

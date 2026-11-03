@@ -55,10 +55,11 @@ import {
   autoColumns,
   minTileWidth,
   pageColumns,
-  wholeRows,
+  gridScreens,
   type ColumnsChoice,
 } from './live/layout';
 import { useFitRoom } from './live/useFitRoom';
+import { useScreenSteps } from './live/useScreenSteps';
 import { GridTimelineDock } from './live/GridTimelineDock';
 import { AlertTypeChips, PhoneAlerts, TODAY_TICK_MS, useTodayAlerts } from './live/PhoneAlerts';
 import { useGridEventMarks } from './timeline/useGridEventMarks';
@@ -1188,12 +1189,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           landscapePhone: landscape,
           fullScreen: true,
         });
-  // Whole rows filling the screen, always, in the window and in full screen:
-  // every camera on one screen when it can be, with the biggest pictures (on Auto any columns,
-  // with a number chosen its columns); else the columns above, and the grid scrolls in whole rows
-  // of the room's height. Not while one camera is large (its thumbnails are every camera), in the
-  // phone's compact block over the grid's timeline, nor on a phone held upright (one column, the
-  // page scrolls).
+  // Screens of whole rows (third pass), always, in the window and in full
+  // screen: the columns above (on Auto others only to fit every camera on one screen at bigger
+  // tiles), R rows of 16:9 tiles filling the room's height, and the grid scrolls a screen of R rows
+  // at a time. Not while one camera is large (its thumbnails are every camera), in the phone's
+  // compact block over the grid's timeline, nor on a phone held upright (one column, the page
+  // scrolls).
   const rowsOn = !stagedMode && !phoneBlock && !phoneUpright && devices.length > 0;
   const room = useFitRoom(
     grid,
@@ -1203,7 +1204,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const rows =
     room === null
       ? null
-      : wholeRows({
+      : gridScreens({
           box: room,
           count: devices.length,
           columns: wallOn ? wallColumnCount : columnCount,
@@ -1211,9 +1212,17 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           gap: tileGap,
           minTile: minTileWidth(viewportWidth),
         });
+  /** The cameras on one screen: the first of each takes the grid's snap. */
+  const perScreen = rows === null ? 0 : rows.rowsPerScreen * rows.columns;
+  const rowsScroll = rows?.scrolls === true;
+  // A wheel notch, a touchpad's swipe, PageDown and PageUp move the grid one screen, animated.
+  useScreenSteps(
+    grid,
+    rows !== null && rowsScroll ? rows.rowsPerScreen * (rows.rowHeight + tileGap) : 0,
+    rows?.screens ?? 1,
+  );
   // Back from full screen or one camera: the grid's own scroll as it was, put back again while the
   // rows settle (the window's room, the grid's width and so its columns come back a layout later).
-  const rowsScroll = rows?.scrolls === true;
   const rowsColumns = rows?.columns ?? 0;
   const rowHeight = rows?.rowHeight ?? 0;
   useLayoutEffect(() => {
@@ -1473,7 +1482,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                 aria-label="Cameras"
                 tabIndex={-1}
                 data-whole-rows={rows === null ? undefined : ''}
-                data-scrolls={rows?.scrolls === true ? '' : undefined}
+                data-scrolls={rowsScroll ? '' : undefined}
+                data-rows-per-screen={rows === null ? undefined : rows.rowsPerScreen}
                 style={
                   rows === null || room === null
                     ? ({
@@ -1481,8 +1491,11 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                       } as CSSProperties)
                     : ({
                         '--live-columns': rows.columns,
-                        '--live-rows': rows.rows,
+                        // Whole screens of rows: the last one's empty places keep their room, so
+                        // the grid can come to rest on it.
+                        '--live-rows': rows.screens * rows.rowsPerScreen,
                         '--live-row-height': `${String(rows.rowHeight)}px`,
+                        '--live-tile-width': `${String(rows.tileWidth)}px`,
                         '--live-room': `${String(room.height)}px`,
                       } as CSSProperties)
                 }
@@ -1509,7 +1522,14 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                     device.streams.map((stream) => [stream.role, stream.codec]),
                   ) as Partial<Record<StreamRole, string | null>>;
                   return (
-                    <li key={device.id} className={staged ? styles.stageSlot : undefined}>
+                    <li
+                      key={device.id}
+                      className={staged ? styles.stageSlot : undefined}
+                      // The first camera of each screen: where the grid comes to rest.
+                      data-screen-start={
+                        rowsScroll && perScreen > 0 && index % perScreen === 0 ? '' : undefined
+                      }
+                    >
                       {staged && (
                         // The thumbnail of the camera shown large: its picture is up there. It is
                         // the list's one stop for the keyboard; the arrow keys move from it.

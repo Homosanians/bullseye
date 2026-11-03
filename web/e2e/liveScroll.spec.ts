@@ -4,7 +4,7 @@ import { expect, test } from './fixtures';
 /*
  * One scroller on the desktop Live page (Phase 1b, task L0), in a real browser at 1440 x 900 on a
  * mocked box with 32 cameras, so that they do not fit one screen: only the grid scrolls, itself,
- * in whole rows. The page, the shell's screen area and the document stay where they are.
+ * a screen of whole rows at a time. The page, the shell's screen area and the document stay where they are.
  *
  * The second scroller used to be the document: the screens' absolutely positioned `sr-only`
  * texts have the page as their containing block, `overflow: hidden` on the shell did not clip
@@ -16,7 +16,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 async function openLong(page: Page): Promise<Locator> {
   await page.goto('./?cameras=32#/live');
   await expect(page.getByRole('list', { name: 'Cameras' }).getByRole('figure')).toHaveCount(32);
-  // The grid scrolls itself, in whole rows.
+  // The grid scrolls itself, a screen of whole rows at a time.
   const box = page.getByRole('list', { name: 'Cameras' });
   await expect
     .poll(() => box.evaluate((element) => element.scrollHeight - element.clientHeight))
@@ -25,12 +25,21 @@ async function openLong(page: Page): Promise<Locator> {
 }
 
 /** The scroll positions of the box, the shell's screen area and the document. */
-/** One row and the gap under it: where the grid comes to rest. */
+/** The first camera of the grid's second screen: its open button and its id. */
+async function secondScreenCamera(box: Locator) {
+  const cell = box.locator(':scope > li[data-screen-start]').nth(1);
+  const device = await cell.locator('figure').getAttribute('data-device');
+  if (device === null) throw new Error('no second screen');
+  return { open: cell.getByRole('button', { name: /^Show .+ large$/ }), device };
+}
+
+/** One screen of rows and their gaps: where the grid comes to rest. */
 const rowOf = (box: Locator) =>
   box.evaluate((element) => {
     const style = getComputedStyle(element);
     return (
-      parseFloat(style.getPropertyValue('--live-row-height')) + parseFloat(style.rowGap || '0')
+      (parseFloat(style.getPropertyValue('--live-row-height')) + parseFloat(style.rowGap || '0')) *
+      Number(element.dataset.rowsPerScreen ?? '1')
     );
   });
 
@@ -109,11 +118,13 @@ test("coming back from one camera keeps the grid's scroll", async ({ page }) => 
     element.scrollTop = top;
   }, row);
   await expect.poll(async () => (await positions(page, box)).grid).toBe(row);
-  await page.getByRole('button', { name: 'Show Dune large' }).click();
-  await expect(page).toHaveURL(/#\/live\/dune/);
+  // A camera of the second screen, shown now: a click on one out of view would scroll to it.
+  const { open, device } = await secondScreenCamera(box);
+  await open.click();
+  await expect(page).toHaveURL(new RegExp(`#/live/${device}$`));
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL(/#\/live$/);
-  await expect(page.getByRole('button', { name: 'Show Dune large' })).toBeVisible();
+  await expect(open).toBeVisible();
   await expect.poll(async () => (await positions(page, box)).grid).toBe(row);
   expect(await positions(page, box)).toMatchObject({ screen: 0, documentTop: 0 });
 });
