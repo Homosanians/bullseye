@@ -373,10 +373,14 @@ for (const { width, height, what } of [
     // A picture of its own moment shows its time, unmarked.
     const plain = region.locator('[data-still-caption]:not([data-still-off])').first();
     await expect(plain).toHaveAttribute('title', /^Picture from \d{1,2}:\d{2}:\d{2}[^,]*$/);
-    // One of another moment: the same chip, with its mark and how far it is in words.
+    // One of another moment: the same chip, the event's time with no mark, and
+    // how far from the event only in words.
     const off = region.locator('[data-still-caption][data-still-off]').first();
-    await expect(off).toHaveAttribute('title', / \d+ sec (before|after) the event$/);
-    await expect(off.locator('svg')).toBeVisible();
+    await expect(off).toHaveAttribute(
+      'title',
+      /, (\d+ sec (before|after) the event|at the start of the event)$/,
+    );
+    await expect(off.locator('svg')).toHaveCount(0);
     await expectNoSidewaysScroll(page, `search results at ${String(width)} px`);
   });
 }
