@@ -175,6 +175,12 @@ test('seamless tiles turned off from Settings put the gaps back in the live grid
   const below = await tiles.nth(columns).boundingBox();
   if (!first || !second || !below) throw new Error('fewer tiles than expected');
 
+  // The rows are a gap apart, each tile 16:9 on its row's top.
+  const rowHeight = parseFloat(
+    await page
+      .getByRole('list', { name: 'Cameras' })
+      .evaluate((list) => getComputedStyle(list).getPropertyValue('--live-row-height')),
+  );
   expect(second.x - (first.x + first.width)).toBeCloseTo(8, 0);
-  expect(below.y - (first.y + first.height)).toBeCloseTo(8, 0);
+  expect(below.y - first.y).toBeCloseTo(rowHeight + 8, 0);
 });

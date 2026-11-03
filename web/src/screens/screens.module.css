@@ -522,25 +522,25 @@
 }
 
 /*
- * Whole rows filling the screen: the grid is the room Live measured
- * (`--live-room`), its rows (`--live-row-height`) split the height evenly and the columns the
- * width, so no row is ever cut. The cells need not be 16:9: the picture is fitted inside by the
- * tile's own rule (each camera's picture fit), never stretched by the grid. Too many cameras
- * for one screen: the grid scrolls itself and comes to rest on whole rows.
+ * Screens of whole rows (third pass: "I want each 2x2 to be fully on screen,
+ * as big as possible"): the grid is the room Live measured (`--live-room`); R rows of
+ * `--live-row-height` and their gaps fill its height exactly, and each tile keeps the cameras'
+ * 16:9 at `--live-tile-width` at most, centred across and on its row's top, never stretched (a
+ * row higher than its tiles, where R was rounded down, leaves the rest under them). The rows run
+ * to whole screens (`--live-rows`), the last one's empty places kept. Too many cameras for one
+ * screen: the grid scrolls itself and comes to rest only on the first camera of a screen, one
+ * screen per wheel notch or swipe (`useScreenSteps`).
  */
 .liveGrid[data-whole-rows] {
   height: var(--live-room);
-  grid-auto-rows: var(--live-row-height);
+  grid-template-columns: repeat(var(--live-columns), minmax(0, var(--live-tile-width)));
+  grid-template-rows: repeat(var(--live-rows), var(--live-row-height));
+  justify-content: center;
   align-content: start;
 }
 
 .liveGrid[data-whole-rows] > li {
   min-height: 0;
-}
-
-.liveGrid[data-whole-rows] > li > .tile {
-  height: 100%;
-  aspect-ratio: auto;
 }
 
 .liveGrid[data-whole-rows][data-scrolls] {
@@ -550,8 +550,9 @@
   scrollbar-gutter: stable;
 }
 
-.liveGrid[data-whole-rows][data-scrolls] > li {
+.liveGrid[data-whole-rows][data-scrolls] > li[data-screen-start] {
   scroll-snap-align: start;
+  scroll-snap-stop: always;
 }
 /*
  * The thumbnail card of the reference, 16:9: the shape of most sub streams. A stream of
