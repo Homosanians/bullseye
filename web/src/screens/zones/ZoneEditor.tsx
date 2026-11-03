@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react';
+import { Maximize2, Plus } from 'lucide-react';
 import { useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useApi } from '../../api/context';
@@ -289,17 +289,6 @@ export function ZoneEditor({ device, draft, scope, segmentSeconds }: ZoneEditorP
                 <Button variant="link" aria-label="Refresh the picture" onClick={refresh}>
                   Refresh
                 </Button>
-                {stage === null && (
-                  // The panel's picture stays small: the camera view draws the zones on all of it.
-                  <Button
-                    variant="link"
-                    onClick={() => {
-                      navigate(cameraSettingsHref(device.id, 'zones'));
-                    }}
-                  >
-                    {FULL_PICTURE}
-                  </Button>
-                )}
               </ActionLinks>
             }
           >
@@ -319,19 +308,39 @@ export function ZoneEditor({ device, draft, scope, segmentSeconds }: ZoneEditorP
                 <Skeleton className={styles.zonePictureSkeleton} />
               ) : (
                 <>
-                  {big === null
-                    ? canvasFor(false)
-                    : createPortal(
-                        <>
-                          {canvasFor(true)}
-                          {onStill && (
-                            <p className={styles.zoneStageNote}>
-                              {home.taken ? HOME_VIEW_NOTE : LAST_PICTURE_NOTE}
-                            </p>
-                          )}
-                        </>,
-                        big,
+                  {big === null ? (
+                    <div className={styles.zonePictureFrame}>
+                      {canvasFor(false)}
+                      {stage === null && (
+                        // The panel's picture stays small: the camera view draws the zones on all
+                        // of it. An expand mark in the picture's corner, where "bigger" is looked for.
+                        <Button
+                          variant="text"
+                          icon
+                          className={styles.zoneExpand}
+                          aria-label={FULL_PICTURE}
+                          title={FULL_PICTURE}
+                          onClick={() => {
+                            navigate(cameraSettingsHref(device.id, 'zones'));
+                          }}
+                        >
+                          <Icon icon={Maximize2} size="sm" />
+                        </Button>
                       )}
+                    </div>
+                  ) : (
+                    createPortal(
+                      <>
+                        {canvasFor(true)}
+                        {onStill && (
+                          <p className={styles.zoneStageNote}>
+                            {home.taken ? HOME_VIEW_NOTE : LAST_PICTURE_NOTE}
+                          </p>
+                        )}
+                      </>,
+                      big,
+                    )
+                  )}
                   {pointsError && (
                     <p id={pointsId} className={styles.zoneError}>
                       {pointsError}
