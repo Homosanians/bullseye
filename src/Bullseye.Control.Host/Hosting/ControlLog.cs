@@ -267,11 +267,15 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "The talk check of camera {Camera} was cut short; its audio was read, and talk stays as it was until the next refresh")]
     public static partial void TalkCheckCut(ILogger logger, string camera);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "The {Role} stream audio of camera {Camera} was switched to AAC automatically; {Differences} not taken as asked; restart expected: {Restart}")]
-    public static partial void AudioSwitchedToAac(ILogger logger, string camera, string role, int differences, bool restart);
+    // The wanted camera settings: the box's own codec names only, never what a camera answered.
+    [LoggerMessage(Level = LogLevel.Information, Message = "The {Role} stream {Kind} of camera {Camera} was set to the wanted {Codec}; {Differences} not taken as asked; restart expected: {Restart}")]
+    public static partial void WantedCodecSet(ILogger logger, string camera, string role, string kind, string codec, int differences, bool restart);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Switching the {Role} stream audio of camera {Camera} to AAC automatically did not go through: {Failure}")]
-    public static partial void AudioSwitchRefused(ILogger logger, string camera, string role, Bullseye.Control.Host.Adoption.TuneFailure failure);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Setting the {Role} stream {Kind} of camera {Camera} to the wanted {Codec} did not go through: {Failure}")]
+    public static partial void WantedCodecRefused(ILogger logger, string camera, string role, string kind, string codec, Bullseye.Control.Host.Adoption.TuneFailure failure);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The {Role} stream of camera {Camera} offers none of the wanted {Kind} codecs; it is left as it is")]
+    public static partial void WantedCodecNoneOffered(ILogger logger, string camera, string role, string kind);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The {Role} stream audio of camera {Camera} was set by {User}: {Changes}; {Differences} not taken as asked; restart expected: {Restart}")]
     public static partial void AudioEncoderSet(ILogger logger, string camera, string role, string user, string changes, int differences, bool restart);

@@ -325,10 +325,11 @@ public static class ControlApp
             services.GetRequiredService<OnvifConnector>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
-        builder.Services.AddSingleton(services => new AutoAac(
+        builder.Services.AddSingleton(services => new CameraRefresh(
             services.GetRequiredService<CameraStore>(),
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<AudioFactsReader>(),
+            services.GetRequiredService<StreamTuning>(),
             services.GetRequiredService<MediaLink>(),
             services.GetRequiredService<IAuditLog>(),
             services.GetRequiredService<ILoggerFactory>(),

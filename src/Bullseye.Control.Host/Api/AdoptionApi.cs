@@ -376,7 +376,7 @@ public static class AdoptionApi
             outcome.Passed));
     }
 
-    private static async Task<IResult> ConfirmAsync(string id, HttpContext context, AdoptionService adoptions, SettingsStore settings, MediaLink link, CameraStates states, CameraCertificateWatch watch, AutoAac audio, IHostApplicationLifetime lifetime)
+    private static async Task<IResult> ConfirmAsync(string id, HttpContext context, AdoptionService adoptions, SettingsStore settings, MediaLink link, CameraStates states, CameraCertificateWatch watch, CameraRefresh audio, IHostApplicationLifetime lifetime)
     {
         // The body is optional: without one the camera keeps the name it gave itself.
         string? chosenName = null;
@@ -431,7 +431,7 @@ public static class AdoptionApi
         CameraRecord camera = outcome.Camera!;
         context.Record(AuditActions.DeviceAdded, $"{context.SignedInUser()?.Name ?? "-"} added {camera.Name}.", camera.Id);
 
-        // The camera's audio is read once it is stored, with its id and its streams fixed, and switched to AAC when audio.auto_aac asks:
+        // The camera's audio is read once it is stored, with its id and its streams fixed, and the wanted camera settings are applied:
         // in the background, bounded and stopped with the server, never awaited here and never a reason for the adoption to fail.
         _ = audio.StartAdopted(camera.Id, lifetime.ApplicationStopping);
         MediaLinkSnapshot known = link.Snapshot;

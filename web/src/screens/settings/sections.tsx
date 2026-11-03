@@ -40,6 +40,12 @@ import { formatBytes as formatSize } from '../dashboardFacts';
 import { footageOlderThan } from './retentionPreview';
 import { TALK_VOLUME_INFO } from './talkText';
 import {
+  WANTED_AUDIO_INFO,
+  WANTED_CAMERA_SETTINGS_INFO,
+  WANTED_EMPTY,
+  WANTED_VIDEO_INFO,
+} from './wantedText';
+import {
   AUDIO_RETENTION_INFO,
   AUDIT_LOG_DAYS_INFO,
   AUDIT_LOG_MIN_DAYS,
@@ -49,6 +55,12 @@ import {
   STRATEGY_INFO,
 } from './retentionText';
 import { settingDefault } from '../../api/settingDefaults';
+import {
+  AUDIO_CODEC_PATH,
+  AUDIO_CODECS,
+  VIDEO_CODEC_PATH,
+  VIDEO_CODECS,
+} from '../../api/wantedCodecs';
 import {
   DIM_INFO,
   FIT_CHOICES,
@@ -66,6 +78,7 @@ import {
   NumberSetting,
   OnOffSetting,
   parseNumber,
+  RankedListSetting,
   RevealedNumber,
   type Layer,
 } from './fields';
@@ -134,7 +147,6 @@ export const RECORDING_PATHS = [
   'recording.streams',
   'recording.audio',
   'recording.audio_retention_days',
-  'audio.auto_aac',
   'audio.talk_volume',
   'events.pre_roll',
   'events.post_roll',
@@ -302,13 +314,6 @@ export function RecordingRows({
         checkboxLabel="Record audio"
       />
       <AudioRetentionRow scope={scope} layer={layer} strategy={how} />
-      <OnOffSetting
-        scope={scope}
-        layer={layer}
-        path="audio.auto_aac"
-        label="Switch audio to AAC automatically"
-        info="Changes the camera's own setting, which its other apps and recorders also get."
-      />
       <NumberSetting
         scope={scope}
         layer={layer}
@@ -1224,6 +1229,8 @@ export const CAMERAS_PATHS = [
   'ptz.invert_tilt',
   'ptz.pad',
   'ptz.button_speed',
+  'camera.prefer.video_codecs',
+  'camera.prefer.audio_codecs',
 ] as const;
 
 /** Certificate trust. There is no "accept any certificate". */
@@ -1330,6 +1337,41 @@ export function CertificatesCard({ scope }: SectionProps) {
         look="radios"
         choices={TLS_TRUST_CHOICES}
       />
+    </SettingGroup>
+  );
+}
+
+/** The wanted camera settings: ordered codec lists, global with a per-camera override, empty unless set. */
+export function WantedCameraRows({ scope, layer }: SectionProps & { layer: Layer }) {
+  return (
+    <>
+      <RankedListSetting
+        scope={scope}
+        layer={layer}
+        path={VIDEO_CODEC_PATH}
+        label="Video codecs"
+        info={WANTED_VIDEO_INFO}
+        choices={VIDEO_CODECS}
+        empty={WANTED_EMPTY}
+      />
+      <RankedListSetting
+        scope={scope}
+        layer={layer}
+        path={AUDIO_CODEC_PATH}
+        label="Audio codecs"
+        info={WANTED_AUDIO_INFO}
+        choices={AUDIO_CODECS}
+        empty={WANTED_EMPTY}
+      />
+    </>
+  );
+}
+
+/** Settings › Cameras › Wanted camera settings: the global lists every camera follows unless it has its own. */
+export function WantedCameraSettingsCard({ scope }: SectionProps) {
+  return (
+    <SettingGroup title="Wanted camera settings" info={WANTED_CAMERA_SETTINGS_INFO}>
+      <WantedCameraRows scope={scope} layer="global" />
     </SettingGroup>
   );
 }
@@ -1660,7 +1702,8 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'recording.streams': { label: 'Streams recorded', ...RECORDING_WHERE },
   'recording.audio': { label: 'Audio', ...RECORDING_WHERE },
   'recording.audio_retention_days': { label: 'Audio retention', ...RECORDING_WHERE },
-  'audio.auto_aac': { label: 'Switch audio to AAC automatically', ...RECORDING_WHERE },
+  'camera.prefer.video_codecs': { label: 'Wanted video codecs', ...CAMERAS_WHERE },
+  'camera.prefer.audio_codecs': { label: 'Wanted audio codecs', ...CAMERAS_WHERE },
   'audio.talk_volume': { label: 'Talk volume', ...RECORDING_WHERE },
   'events.pre_roll': { label: 'Pre-roll', ...RECORDING_WHERE },
   'events.post_roll': { label: 'Post-roll', ...RECORDING_WHERE },

@@ -14,7 +14,12 @@ import { DeviceCards } from '../devices/DeviceCards';
 import { RECORDING_MODE_LABEL, statusLabel } from '../format';
 import { CameraPanel, type CameraPanelTab } from './CameraPanel';
 import { SectionForm } from './SectionForm';
-import { CertificatesCard, FindingCamerasCard, PtzCard } from './sections';
+import {
+  CertificatesCard,
+  FindingCamerasCard,
+  PtzCard,
+  WantedCameraSettingsCard,
+} from './sections';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -150,6 +155,7 @@ export function CamerasSection({
             <FindingCamerasCard scope={global} />
             <CertificatesCard scope={global} />
             <PtzCard scope={global} />
+            <WantedCameraSettingsCard scope={global} />
           </SectionForm>
         )}
         <SettingNote>

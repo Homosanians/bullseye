@@ -4,6 +4,13 @@ import { parseEventRecordPath } from '../../../api/eventRecordPaths';
 import { choiceText, describeValue } from '../fields';
 import { DIM_INFO, FIT_INFO, FOLLOW_INFO, LABELS_INFO } from '../../liveOptions';
 import { TALK_VOLUME_INFO } from '../talkText';
+import { WANTED_AUDIO_INFO, WANTED_VIDEO_INFO } from '../wantedText';
+import {
+  AUDIO_CODEC_PATH,
+  AUDIO_CODECS,
+  VIDEO_CODEC_PATH,
+  VIDEO_CODECS,
+} from '../../../api/wantedCodecs';
 import {
   AGE_LIMIT_INFO,
   AUDIO_RETENTION_INFO,
@@ -75,6 +82,7 @@ export const CARD_IDS = [
   'cameras.finding',
   'cameras.certificates',
   'cameras.ptz',
+  'cameras.wanted',
   'intelligence.model',
   'intelligence.detection',
   'events.types',
@@ -177,6 +185,12 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     id: 'cameras.ptz',
     page: ['Cameras'],
     title: 'PTZ',
+    href: `${settings}/cameras`,
+  },
+  'cameras.wanted': {
+    id: 'cameras.wanted',
+    page: ['Cameras'],
+    title: 'Wanted camera settings',
     href: `${settings}/cameras`,
   },
   'intelligence.model': {
@@ -356,13 +370,6 @@ export const CATALOG: readonly CatalogEntry[] = [
       'privacy',
       'keep audio',
     ],
-  },
-  {
-    key: 'audio.auto_aac',
-    card: 'recording.main',
-    label: 'Switch audio to AAC automatically',
-    help: "Changes the camera's own setting, which its other apps and recorders also get.",
-    keywords: ['aac', 'audio codec', 'sound codec', 'g711', 'g.711', 'convert audio'],
   },
   {
     key: 'audio.talk_volume',
@@ -815,6 +822,46 @@ export const CATALOG: readonly CatalogEntry[] = [
     label: 'Button speed',
     help: '0.1 to 1: how fast a held PTZ button moves the camera, 1 being the fastest. The joystick goes faster the further you drag it and does not use this.',
     keywords: ['ptz', 'speed', 'buttons', 'slow', 'fast', 'pan tilt'],
+  },
+  {
+    key: VIDEO_CODEC_PATH,
+    card: 'cameras.wanted',
+    label: 'Video codecs',
+    help: WANTED_VIDEO_INFO,
+    options: VIDEO_CODECS.map((codec) => codec.label),
+    keywords: [
+      'codec',
+      'video codec',
+      'encoding',
+      'h265',
+      'h.265',
+      'hevc',
+      'h264',
+      'h.264',
+      'mjpeg',
+      'wanted camera settings',
+      'preferred',
+    ],
+  },
+  {
+    key: AUDIO_CODEC_PATH,
+    card: 'cameras.wanted',
+    label: 'Audio codecs',
+    help: WANTED_AUDIO_INFO,
+    options: AUDIO_CODECS.map((codec) => codec.label),
+    keywords: [
+      'codec',
+      'audio codec',
+      'sound codec',
+      'aac',
+      'g711',
+      'g.711',
+      'g726',
+      'g.726',
+      'convert audio',
+      'wanted camera settings',
+      'preferred',
+    ],
   },
   // ---------- Intelligence ----------
   {

@@ -145,7 +145,10 @@ public static class SettingsValidator
         check.Defined(SettingPaths.Streams, layer.Streams);
 
         check.Level(SettingCatalog.Audio, layer.Audio is not null);
-        check.Level(SettingCatalog.AutoAac, layer.AutoAac is not null);
+        check.Level(SettingCatalog.PreferVideoCodecs, layer.PreferVideoCodecs is not null);
+        check.Codecs(SettingPaths.PreferVideoCodecs, layer.PreferVideoCodecs, WantedCodecs.Video, WantedCodecs.VideoWords);
+        check.Level(SettingCatalog.PreferAudioCodecs, layer.PreferAudioCodecs is not null);
+        check.Codecs(SettingPaths.PreferAudioCodecs, layer.PreferAudioCodecs, WantedCodecs.Audio, WantedCodecs.AudioWords);
         check.Level(SettingCatalog.TalkVolume, layer.TalkVolume is not null);
         check.Percent(SettingPaths.TalkVolume, layer.TalkVolume);
         check.Level(SettingCatalog.AudioRetentionDays, layer.AudioRetentionDays is not null);
@@ -721,6 +724,24 @@ public static class SettingsValidator
                 else if (!seen.Add(label!))
                 {
                     Add(Indexed(SettingPaths.DetectionLabels, i), "Each label may be listed once.");
+                }
+            }
+        }
+
+        /// <summary>A list of wanted codecs: each one the box knows, each at most once. An empty list is allowed: the camera is left as it is.</summary>
+        public void Codecs(string path, IReadOnlyList<string>? codecs, IReadOnlyList<string> known, string words)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < (codecs?.Count ?? 0); i++)
+            {
+                string? codec = codecs![i];
+                if (codec is null || !known.Contains(codec, StringComparer.Ordinal))
+                {
+                    Add(Indexed(path, i), $"Must be {words}.");
+                }
+                else if (!seen.Add(codec))
+                {
+                    Add(Indexed(path, i), "Each codec may be listed once.");
                 }
             }
         }

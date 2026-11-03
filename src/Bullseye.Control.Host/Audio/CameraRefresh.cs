@@ -1,3 +1,4 @@
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Adoption;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
@@ -10,23 +11,43 @@ using Bullseye.Security;
 namespace Bullseye.Control.Host.Audio;
 
 /// <summary>
-/// Reads a camera's audio facts over ONVIF and keeps them (at adoption and at each refresh), and, when <c>audio.auto_aac</c> is on for the
-/// camera, does the "AAC recommended" click itself (D11): only for a stream that is on and offers AAC. It never turns audio on. Each
-/// automatic switch is audited, raises the stream's restart counter and pushes the configuration, as a user's change does.
+/// Reads a camera's audio facts over ONVIF and keeps them (at adoption and at each refresh), and applies the wanted camera settings
+///: each stream is set to the first codec of <c>camera.prefer.video_codecs</c> and <c>camera.prefer.audio_codecs</c> that it
+/// offers, when it holds another. An empty list asks the camera nothing; audio is never turned on. Each change is audited, raises the
+/// stream's restart counter and pushes the configuration, as a user's change does.
 /// </summary>
-public sealed class AutoAac(CameraStore cameras, SettingsStore settings, AudioFactsReader reader, MediaLink link, IAuditLog audit, ILoggerFactory loggers, TimeProvider time, TalkCheck? talk = null)
+public sealed class CameraRefresh(CameraStore cameras, SettingsStore settings, AudioFactsReader reader, StreamTuning tuning, MediaLink link, IAuditLog audit, ILoggerFactory loggers, TimeProvider time, TalkCheck? talk = null)
 {
     /// <summary>The longest the read (and switch) after an adoption may take; it never fails the adoption.</summary>
     public static readonly TimeSpan AdoptionLimit = TimeSpan.FromSeconds(15);
 
     private readonly ILogger _log = loggers.CreateLogger(ControlLog.AdoptionCategory);
 
-    /// <summary>The change auto-AAC makes to a stream: AAC (its rates made whole against the options when written), or null when it leaves the stream alone.</summary>
-    public static AudioEncoderSettings? Plan(StreamAudioFacts stream)
+    /// <summary>
+    /// The change the wanted audio codecs make to a stream: the first of <paramref name="wanted"/> it offers (its rates made whole against
+    /// the options when written), or null when it leaves the stream alone: nothing wanted, audio not on, none offered, or held already.
+    /// </summary>
+    public static AudioEncoderSettings? PlanAudio(IReadOnlyList<string> wanted, StreamAudioFacts stream)
     {
+        ArgumentNullException.ThrowIfNull(wanted);
         ArgumentNullException.ThrowIfNull(stream);
-        return stream.RecommendAac ? new AudioEncoderSettings("AAC", null, null) : null;
+        if (stream.State != AudioStates.On)
+        {
+            return null;
+        }
+
+        WantedCodec pick = WantedCodecs.Pick(wanted, stream.Options.Select(option => option.Encoding), stream.Current?.Encoding);
+        return pick.Outcome == WantedCodecOutcome.Change ? new AudioEncoderSettings(pick.Codec, null, null) : null;
     }
+
+    /// <summary>A codec in the words of an audit line: H.264, H.265, G.711, G.726, AAC.</summary>
+    private static string Words(string codec) => codec switch
+    {
+        "H264" or "H265" => EncoderWords.Codec(codec),
+        "G711" => "G.711",
+        "G726" => "G.726",
+        _ => codec,
+    };
 
     /// <summary>
     /// Reads the camera's audio, switches to AAC where the setting asks, and keeps the facts. Null for a camera that has no ONVIF
@@ -61,16 +82,20 @@ public sealed class AutoAac(CameraStore cameras, SettingsStore settings, AudioFa
         facts = facts with { Talk = talkBefore };
         try
         {
-            if (settings.Resolve(cameraId).Settings.AutoAac)
+            EffectiveSettings wanted = settings.Resolve(cameraId).Settings;
+            foreach ((string role, string profile) in roles.Each())
             {
-                foreach ((string role, string profile) in roles.Each())
+                var target = new TuneTarget(deviceService, secret.UserName, secret.Password, profile);
+                if (wanted.PreferAudioCodecs.Count > 0 && facts.For(role) is { State: AudioStates.On } stream)
                 {
-                    if (facts.For(role) is not { } stream || Plan(stream) is not { } wanted)
+                    if (PlanAudio(wanted.PreferAudioCodecs, stream) is { } change)
                     {
-                        continue;
+                        facts = facts.With(await SwitchAudioAsync(camera, target, stream, change, cancellation).ConfigureAwait(false));
                     }
-
-                    facts = facts.With(await SwitchAsync(camera, new TuneTarget(deviceService, secret.UserName, secret.Password, profile), stream, wanted, cancellation).ConfigureAwait(false));
+                    else if (WantedCodecs.Pick(wanted.PreferAudioCodecs, stream.Options.Select(option => option.Encoding), stream.Current?.Encoding).Outcome == WantedCodecOutcome.NoneOffered)
+                    {
+                        ControlLog.WantedCodecNoneOffered(_log, camera.Id, role, "audio");
+                    }
                 }
             }
 
@@ -91,6 +116,16 @@ public sealed class AutoAac(CameraStore cameras, SettingsStore settings, AudioFa
                 {
                     // The audio was read: it is kept below, and talk stays as it was (not checked) until the next refresh.
                     ControlLog.TalkCheckCut(_log, cameraId);
+                }
+            }
+
+            // The video encoder last, after the audio and talk facts are in hand: its read and set are the slowest calls, so an
+            // adoption's limit cuts them, not the facts. It is asked only when a video codec is wanted: an empty list costs the camera nothing.
+            if (wanted.PreferVideoCodecs.Count > 0 && !cancellation.IsCancellationRequested)
+            {
+                foreach ((string role, string profile) in roles.Each())
+                {
+                    await SwitchVideoAsync(camera, role, new TuneTarget(deviceService, secret.UserName, secret.Password, profile), wanted.PreferVideoCodecs, cancellation).ConfigureAwait(false);
                 }
             }
         }
@@ -162,35 +197,82 @@ public sealed class AutoAac(CameraStore cameras, SettingsStore settings, AudioFa
         }
     }
 
-    private async Task<StreamAudioFacts> SwitchAsync(CameraRecord camera, TuneTarget target, StreamAudioFacts stream, AudioEncoderSettings wanted, CancellationToken cancellation)
+    private async Task<StreamAudioFacts> SwitchAudioAsync(CameraRecord camera, TuneTarget target, StreamAudioFacts stream, AudioEncoderSettings wanted, CancellationToken cancellation)
     {
+        string codec = wanted.Encoding!;
         try
         {
             // Never turns audio on. Once the set is sent, the read-back runs on its own bound (AudioConfig), and the audit, the restart
             // counter and the facts below take no cancellation: a change the camera took is always recorded.
             AudioApplied applied = await reader.ApplyAsync(target, wanted, cancellation, allowTurnOn: false).ConfigureAwait(false);
-            ControlLog.AudioSwitchedToAac(_log, camera.Id, stream.Role, applied.Differences.Count, applied.RestartExpected);
-            audit.Write(new AuditEntry(
-                AuditActions.DeviceChanged,
-                "done",
-                "system",
-                null,
-                null,
-                camera.Id,
-                null,
-                $"The server switched the {stream.Role} stream audio of {camera.Name} to AAC (automatic AAC is on).",
-                null));
-            if (applied.RestartExpected && cameras.BumpRestartGeneration(camera.Id, stream.Role) is not null)
-            {
-                link.Changed();
-            }
-
+            ControlLog.WantedCodecSet(_log, camera.Id, stream.Role, "audio", codec, applied.Differences.Count, applied.RestartExpected);
+            Changed(camera, stream.Role, "audio", codec, applied.RestartExpected);
             return stream with { Current = applied.ReadBack ?? applied.Asked };
         }
         catch (StreamTuneException error)
         {
-            ControlLog.AudioSwitchRefused(_log, camera.Id, stream.Role, error.Failure);
+            ControlLog.WantedCodecRefused(_log, camera.Id, stream.Role, "audio", codec, error.Failure);
             return stream;
+        }
+    }
+
+    /// <summary>Reads the stream's video encoder and sets it to the first wanted codec it offers, when it holds another. A failure leaves the stream as it is.</summary>
+    private async Task SwitchVideoAsync(CameraRecord camera, string role, TuneTarget target, IReadOnlyList<string> wanted, CancellationToken cancellation)
+    {
+        WantedCodec pick;
+        try
+        {
+            TuneRead read = await tuning.ReadAsync(target, cancellation).ConfigureAwait(false);
+            pick = WantedCodecs.Pick(wanted, read.Options.Codecs.Select(codec => codec.Encoding), read.Current.Encoding);
+        }
+        catch (StreamTuneException error)
+        {
+            ControlLog.WantedCodecRefused(_log, camera.Id, role, "video", wanted[0], error.Failure);
+            return;
+        }
+
+        if (pick.Outcome == WantedCodecOutcome.NoneOffered)
+        {
+            ControlLog.WantedCodecNoneOffered(_log, camera.Id, role, "video");
+            return;
+        }
+
+        if (pick.Outcome != WantedCodecOutcome.Change)
+        {
+            return;
+        }
+
+        string codec = pick.Codec!;
+        try
+        {
+            // The same set and read-back as a user's change of codec: the camera's other values are kept, and one it would not take
+            // with the new codec (a resolution it offers only for the old one) is refused before the camera is asked.
+            TuneResult result = await tuning.ApplyAsync(target, new EncoderSettings(Encoding: codec), cancellation).ConfigureAwait(false);
+            ControlLog.WantedCodecSet(_log, camera.Id, role, "video", codec, result.Differences.Count, result.RestartExpected);
+            Changed(camera, role, "video", codec, result.RestartExpected);
+        }
+        catch (StreamTuneException error)
+        {
+            ControlLog.WantedCodecRefused(_log, camera.Id, role, "video", codec, error.Failure);
+        }
+    }
+
+    /// <summary>Audits a change the wanted settings made, and has the media core connect to the stream again when the camera restarts it.</summary>
+    private void Changed(CameraRecord camera, string role, string kind, string codec, bool restart)
+    {
+        audit.Write(new AuditEntry(
+            AuditActions.DeviceChanged,
+            "done",
+            "system",
+            null,
+            null,
+            camera.Id,
+            null,
+            $"The server set the {role} stream {kind} of {camera.Name} to {Words(codec)} (wanted camera settings).",
+            null));
+        if (restart && cameras.BumpRestartGeneration(camera.Id, role) is not null)
+        {
+            link.Changed();
         }
     }
 }

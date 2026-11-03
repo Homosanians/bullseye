@@ -40,12 +40,23 @@ import {
   TIMESTAMPS_INFO,
   TLS_TRUST_CHOICES,
   TLS_TRUST_INFO,
+  WantedCameraRows,
 } from './sections';
 import styles from './settings.module.css';
 import { useSettingsScope, type SettingsScope } from './useSettingsScope';
+import { AUDIO_CODEC_PATH, VIDEO_CODEC_PATH } from '../../api/wantedCodecs';
+import { WANTED_CAMERA_SETTINGS_INFO } from './wantedText';
 
-/** Every setting a camera's Settings tab edits. */
+/** A saved list setting of the camera (what the server acts on), empty when it is not a list. */
+const savedList = (scope: SettingsScope, path: string): readonly string[] => {
+  const value = scope.stored(path)?.value;
+  return Array.isArray(value) ? value.map(String) : [];
+};
+
+/** Every setting a camera's panel edits: its Settings tab, and the wanted camera settings on Streams. */
 export const CAMERA_PANEL_PATHS = [
+  VIDEO_CODEC_PATH,
+  AUDIO_CODEC_PATH,
   ...RECORDING_PATHS,
   // The Events group; the motion event sensitivity comes with DETECTION_PATHS.
   'events.counted',
@@ -222,7 +233,7 @@ export function CameraPanel({
       onTabChange={setTab}
       footer={
         (scope.settings || zones.changed) &&
-        (tab === 'settings' || tab === 'zones' || unsaved > 0 || savedText !== null) ? (
+        (tab !== 'overview' || unsaved > 0 || savedText !== null) ? (
           <SaveBar
             scope={scope}
             names={names}
@@ -238,12 +249,31 @@ export function CameraPanel({
           {overview}
         </CameraSettingsContext>
       ) : tab === 'streams' ? (
-        // Its own Apply and Revert per stream: nothing here is part of the settings' save bar.
+        // Its own Apply and Revert per stream; the wanted camera settings under them are settings,
+        // saved with the panel's save bar.
         <StreamTunePanel
           owner={{ device: device.id }}
           roles={['main', 'sub']}
           measured={device.streams}
-        />
+          {...(scope.settings
+            ? {
+                wanted: {
+                  video: savedList(scope, VIDEO_CODEC_PATH),
+                  audio: savedList(scope, AUDIO_CODEC_PATH),
+                },
+              }
+            : {})}
+        >
+          {scope.settings === null ? (
+            <ScopeLoading scope={scope} />
+          ) : (
+            <SectionForm scope={scope} name={`${device.name} wanted camera settings`} savesWithBar>
+              <SettingGroup title="Wanted camera settings" info={WANTED_CAMERA_SETTINGS_INFO}>
+                <WantedCameraRows scope={scope} layer="camera" />
+              </SettingGroup>
+            </SectionForm>
+          )}
+        </StreamTunePanel>
       ) : tab === 'zones' && editsZones ? (
         <ZoneEditor device={device} draft={zones} scope={scope} segmentSeconds={segmentSeconds} />
       ) : scope.settings === null ? (

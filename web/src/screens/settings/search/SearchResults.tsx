@@ -17,6 +17,7 @@ import { BreakTimeCard, OfflineAfterCard, PushDevicesCard } from '../Notificatio
 import {
   CertificatesCard,
   PtzCard,
+  WantedCameraSettingsCard,
   FindingCamerasCard,
   LiveViewCard,
   GeneralPrivacyCard,
@@ -182,6 +183,8 @@ export function CardView({
       return <CertificatesCard scope={scope} />;
     case 'cameras.ptz':
       return <PtzCard scope={scope} open />;
+    case 'cameras.wanted':
+      return <WantedCameraSettingsCard scope={scope} />;
     case 'intelligence.model':
       return <IntelligenceModelCard scope={scope} />;
     case 'intelligence.detection':

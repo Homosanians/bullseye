@@ -27,7 +27,7 @@ The conversion costs the box some processor time and adds a little delay. Camera
 **AAC is the format to choose.** It plays everywhere, needs no work from the box, and is what the recordings keep. Where a camera can send AAC, switch it:
 
 - **In the camera's Streams tab,** the audio encoder card shows **Encoding**, **Sample rate** and **Bitrate**. **Switch to AAC** changes the camera's encoder, and **Turn on audio** switches the audio on.
-- **Automatically:** `audio.auto_aac` (**Switch audio to AAC automatically**) does this when a camera is added and each time its audio is read again. It never turns audio on. It is a global setting with a per-camera override.
+- **Automatically:** list AAC in **Audio codecs** under **Wanted camera settings** (`camera.prefer.audio_codecs`, in Settings › Cameras and in a camera's Streams tab). The list is ordered, most wanted first: when a camera is added, and each time its streams are refreshed, each stream whose audio is on is set to the first listed codec the camera offers. It never turns audio on. **Video codecs** (`camera.prefer.video_codecs`) does the same for H.265 and H.264. Both lists are empty to begin with, and an empty list leaves the camera as it is. They are global settings with a per-camera override. Each stream's card says what its list comes to: **Applied: AAC**, **This camera offers none of these**, or **Leaves the camera as it is**.
 
 If the camera refuses the change, the card says so and the stream stays as it was.
 

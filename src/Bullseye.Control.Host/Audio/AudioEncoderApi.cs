@@ -204,7 +204,7 @@ public static class AudioEncoderApi
         return Results.Ok(Build(camera, cameras.AudioFacts(id), await StatusAsync(media, cancellation).ConfigureAwait(false)));
     }
 
-    private static async Task<IResult> RefreshAsync(string id, CameraStore cameras, AutoAac audio, IMediaCore media, CancellationToken cancellation)
+    private static async Task<IResult> RefreshAsync(string id, CameraStore cameras, CameraRefresh audio, IMediaCore media, CancellationToken cancellation)
     {
         if (cameras.Find(id) is not { } camera)
         {
@@ -277,7 +277,7 @@ public static class AudioEncoderApi
         }
     }
 
-    private static async Task<IResult> ReadEncoderAsync(string id, string role, CameraStore cameras, AudioFactsReader reader, AutoAac audio, CancellationToken cancellation)
+    private static async Task<IResult> ReadEncoderAsync(string id, string role, CameraStore cameras, AudioFactsReader reader, CameraRefresh audio, CancellationToken cancellation)
     {
         Resolved resolved = Resolve(id, role, cameras);
         if (resolved.Problem is not null)
@@ -302,7 +302,7 @@ public static class AudioEncoderApi
         }
     }
 
-    private static async Task<IResult> ApplyEncoderAsync(string id, string role, HttpContext context, CameraStore cameras, AudioFactsReader reader, AutoAac audio, StreamTuneLimit limit, MediaLink link, ILoggerFactory loggers)
+    private static async Task<IResult> ApplyEncoderAsync(string id, string role, HttpContext context, CameraStore cameras, AudioFactsReader reader, CameraRefresh audio, StreamTuneLimit limit, MediaLink link, ILoggerFactory loggers)
     {
         JsonBody.Read<AudioEncoderValuesModel> body = await JsonBody.ReadAsync<AudioEncoderValuesModel>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)

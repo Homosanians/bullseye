@@ -14,6 +14,13 @@ import {
 } from './eventRecordPaths';
 import { mockClassOf } from './mockPhase1b';
 import { SETTING_DEFAULTS } from './settingDefaults';
+import {
+  AUDIO_CODEC_PATH,
+  AUDIO_CODECS,
+  codecListProblem,
+  VIDEO_CODEC_PATH,
+  VIDEO_CODECS,
+} from './wantedCodecs';
 import type { FieldError, SettingData, Settings, UpdateSettingsRequest } from './types';
 
 type Level = 'global' | 'camera';
@@ -276,13 +283,22 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     check: days,
   },
   {
-    path: 'audio.auto_aac',
+    path: VIDEO_CODEC_PATH,
     levels: BOTH,
-    fallback: SETTING_DEFAULTS['audio.auto_aac'] ?? null,
-    unit: 'on/off',
+    fallback: SETTING_DEFAULTS[VIDEO_CODEC_PATH] ?? null,
+    unit: 'codecs',
     description:
-      'Switch a stream whose audio is on to AAC when the camera offers it, at adoption and at each refresh of its audio. It never turns audio on.',
-    check: onOff,
+      'The video codecs wanted of the camera, most wanted first: any of H265, H264 and MJPEG. At adoption and at each refresh of its audio, each stream is set to the first one it offers. Empty leaves the camera as it is.',
+    check: (value) => codecListProblem(value, VIDEO_CODECS),
+  },
+  {
+    path: AUDIO_CODEC_PATH,
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS[AUDIO_CODEC_PATH] ?? null,
+    unit: 'codecs',
+    description:
+      'The audio codecs wanted of the camera, most wanted first: any of AAC, G711 and G726. At adoption and at each refresh of its audio, each stream whose audio is on is set to the first one it offers; audio is never turned on. Empty leaves the camera as it is.',
+    check: (value) => codecListProblem(value, AUDIO_CODECS),
   },
   {
     path: 'audio.talk_volume',

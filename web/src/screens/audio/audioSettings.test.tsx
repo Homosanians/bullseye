@@ -8,8 +8,8 @@ import { createMockControlPlane } from '../../api/mock';
 import { Settings } from '../Settings';
 
 /*
- * The audio settings rows (Phase 1e, Task 14): "Record audio" with its (i), and "Switch audio to AAC
- * automatically" beside it, a global value with a per-camera override.
+ * The audio settings rows (Phase 1e, Task 14): "Record audio" with its (i), a global value with a
+ * per-camera override. The automatic AAC switch went with a project decision (wanted camera settings).
  */
 
 function subscribe(onChange: () => void) {
@@ -65,48 +65,18 @@ test('record audio says in its tip that earlier footage has no sound', async () 
   ).toHaveAccessibleDescription('Footage recorded before this was switched on has no sound.');
 });
 
-test('the auto aac setting shows its layer and resets to inherited', async () => {
-  const { user, panel, form, calls } = await openCamera('Yard');
-  const auto = within(form).getByRole('switch', { name: 'Switch audio to AAC automatically' });
-  expect(auto).not.toBeChecked();
-  expect(
-    within(form).getByRole('button', { name: 'More about Switch audio to AAC automatically' }),
-  ).toHaveAccessibleDescription(
-    "Changes the camera's own setting, which its other apps and recorders also get.",
-  );
-  // It follows the global value: no reset.
-  expect(
-    within(form).queryByRole('button', { name: /Use the global value for Switch audio/ }),
-  ).toBeNull();
-
-  await user.click(auto);
-  await user.click(within(panel).getByRole('button', { name: 'Save' }));
-  await within(panel).findByText(/Saved for this camera/);
-  expect(
-    calls.find((call) => call.startsWith('PATCH') && call.includes('"audio.auto_aac":true')),
-  ).toBeDefined();
-
-  // The camera's own value is marked, and the reset goes back to the global value.
-  const reset = within(form).getByRole('button', {
-    name: /^Use the global value for Switch audio to AAC automatically/,
-  });
-  await user.click(reset);
-  expect(auto).not.toBeChecked();
-  await user.click(within(panel).getByRole('button', { name: 'Save' }));
-  await within(panel).findByText(/Saved for this camera/);
-  expect(
-    calls.filter((call) => call.startsWith('PATCH') && call.includes('audio.auto_aac')).at(-1),
-  ).toContain('inherit');
+test('the old automatic AAC switch is gone: the wanted camera settings replace it', async () => {
+  const { form } = await openCamera('Yard');
+  expect(within(form).queryByRole('switch', { name: /AAC/ })).toBeNull();
+  expect(within(form).queryByText(/Switch audio to AAC/)).toBeNull();
 });
 
 test('the audio retention row shows under record audio with its layer', async () => {
   const { user, panel, form, calls } = await openCamera('Yard');
   const record = within(form).getByRole('checkbox', { name: 'Record audio' });
   const sooner = within(form).getByRole('switch', { name: 'Remove audio sooner than the video' });
-  // Under "Record audio", before the AAC switch.
+  // Under "Record audio".
   expect(record.compareDocumentPosition(sooner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  const aac = within(form).getByRole('switch', { name: 'Switch audio to AAC automatically' });
-  expect(sooner.compareDocumentPosition(aac) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   // Its explanation is the (i) tip, not text.
   expect(
     within(form).getByRole('button', { name: 'More about Audio retention' }),

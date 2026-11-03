@@ -43,13 +43,16 @@ public class SettingsResolverTests
     private static readonly RetentionEventQuality[] EventQualities = [RetentionEventQuality.High, RetentionEventQuality.Low, RetentionEventQuality.High];
     private static readonly IReadOnlyList<string>[] WakeLists = [["camera_events"], ["motion", "sound"], ["always"]];
     private static readonly IReadOnlyList<string>[] LabelLists = [["person"], [], ["vehicle", "animal"]];
+    private static readonly IReadOnlyList<string>[] VideoCodecLists = [["H265", "H264"], [], ["MJPEG"]];
+    private static readonly IReadOnlyList<string>[] AudioCodecLists = [["AAC"], [], ["G726", "G711"]];
 
     private static readonly Dictionary<string, Probe> Probes = new Probe[]
     {
         new(SettingCatalog.Mode, (l, n) => l with { Mode = Modes[n - 1] }, s => s.Mode, n => Modes[n - 1]),
         new(SettingCatalog.Streams, (l, n) => l with { Streams = StreamChoices[n - 1] }, s => s.Streams, n => StreamChoices[n - 1]),
         new(SettingCatalog.Audio, (l, n) => l with { Audio = n != 2 }, s => s.Audio, n => n != 2),
-        new(SettingCatalog.AutoAac, (l, n) => l with { AutoAac = n != 2 }, s => s.AutoAac, n => n != 2),
+        new(SettingCatalog.PreferVideoCodecs, (l, n) => l with { PreferVideoCodecs = VideoCodecLists[n - 1] }, s => s.PreferVideoCodecs, n => VideoCodecLists[n - 1]),
+        new(SettingCatalog.PreferAudioCodecs, (l, n) => l with { PreferAudioCodecs = AudioCodecLists[n - 1] }, s => s.PreferAudioCodecs, n => AudioCodecLists[n - 1]),
         new(SettingCatalog.TalkVolume, (l, n) => l with { TalkVolume = 20.5 + n }, s => s.TalkVolume, n => 20.5 + n),
         new(SettingCatalog.AudioRetentionDays, (l, n) => l with { AudioRetentionDays = 3 + n }, s => s.AudioRetentionDays, n => 3 + n),
         new(SettingCatalog.SegmentLength, (l, n) => l with { SegmentLength = Seconds(20 + n) }, s => s.SegmentLength, n => Seconds(20 + n)),
@@ -202,7 +205,8 @@ public class SettingsResolverTests
         Assert.Equal(Seconds(5), d.PreRoll);
         Assert.Equal(Seconds(10), d.PostRoll);
         Assert.False(d.Audio);
-        Assert.False(d.AutoAac);
+        Assert.Empty(d.PreferVideoCodecs);
+        Assert.Empty(d.PreferAudioCodecs);
         Assert.Equal(50, d.TalkVolume);
         Assert.Null(d.AudioRetentionDays);
         Assert.Equal(Seconds(60), d.SegmentLength);

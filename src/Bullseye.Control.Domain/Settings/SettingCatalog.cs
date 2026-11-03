@@ -20,7 +20,8 @@ public static class SettingPaths
     public const string Mode = "recording.mode";
     public const string Streams = "recording.streams";
     public const string Audio = "recording.audio";
-    public const string AutoAac = "audio.auto_aac";
+    public const string PreferVideoCodecs = "camera.prefer.video_codecs";
+    public const string PreferAudioCodecs = "camera.prefer.audio_codecs";
     public const string TalkVolume = "audio.talk_volume";
     public const string AudioRetentionDays = "recording.audio_retention_days";
     public const string SegmentLength = "recording.segment_length";
@@ -142,8 +143,11 @@ public static class SettingCatalog
     public static SettingInfo Audio { get; } = new(
         SettingPaths.Audio, GlobalAndCamera, "on/off", "Record audio.");
 
-    public static SettingInfo AutoAac { get; } = new(
-        SettingPaths.AutoAac, GlobalAndCamera, "on/off", "Switch a stream whose audio is on to AAC when the camera offers it, at adoption and at each refresh of its audio. It never turns audio on.");
+    public static SettingInfo PreferVideoCodecs { get; } = new(
+        SettingPaths.PreferVideoCodecs, GlobalAndCamera, "codecs", "The video codecs wanted of the camera, most wanted first: any of H265, H264 and MJPEG. At adoption and at each refresh of its audio, each stream is set to the first one it offers. Empty leaves the camera as it is.");
+
+    public static SettingInfo PreferAudioCodecs { get; } = new(
+        SettingPaths.PreferAudioCodecs, GlobalAndCamera, "codecs", "The audio codecs wanted of the camera, most wanted first: any of AAC, G711 and G726. At adoption and at each refresh of its audio, each stream whose audio is on is set to the first one it offers; audio is never turned on. Empty leaves the camera as it is.");
 
     public static SettingInfo TalkVolume { get; } = new(
         SettingPaths.TalkVolume, GlobalAndCamera, "percent", "How loud your voice reaches the camera's speaker, 1 to 100 percent of what the browser captured. Lower it when the speaker distorts; the loudest peaks are softened either way.");
@@ -385,7 +389,8 @@ public static class SettingCatalog
         Mode,
         Streams,
         Audio,
-        AutoAac,
+        PreferVideoCodecs,
+        PreferAudioCodecs,
         TalkVolume,
         AudioRetentionDays,
         SegmentLength,
