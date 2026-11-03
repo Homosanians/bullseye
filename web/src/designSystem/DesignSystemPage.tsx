@@ -6,7 +6,9 @@ import {
   Folder,
   HardDrive,
   Info,
+  Maximize,
   Mail,
+  Pause,
   Pencil,
   Search,
   SlidersHorizontal,
@@ -221,6 +223,21 @@ const COLOURS: readonly { group: string; names: readonly string[] }[] = [
     group: 'Over a picture',
     names: ['--color-thumb-overlay', '--color-scrim', '--color-surface-inverse'],
   },
+  {
+    group: 'The video stage (both themes)',
+    names: [
+      '--color-stage',
+      '--color-stage-bar',
+      '--color-stage-raised',
+      '--color-stage-hover',
+      '--color-stage-line',
+      '--color-stage-text',
+      '--color-stage-text-secondary',
+      '--color-stage-text-accent',
+      '--color-stage-focus',
+      '--color-stage-skeleton',
+    ],
+  },
 ];
 
 const ALL_COLOURS = COLOURS.flatMap((group) => group.names);
@@ -317,6 +334,41 @@ function Block({
       <p className={styles.rule}>{rule}</p>
       {children}
     </section>
+  );
+}
+
+/** The video stage: black where there is no picture, a near-black bar, the same in both themes. */
+function StageSpecimen() {
+  const [quality, setQuality] = useState<'sub' | 'main'>('main');
+  return (
+    <div className={styles.stageDemo}>
+      <div className={styles.stageDemoPicture}>
+        <span className={styles.stageDemoNote}>No picture</span>
+        <Skeleton shape="block" width={96} height={54} onStage />
+      </div>
+      <div className={styles.stageDemoBar}>
+        <button type="button" className={styles.stageDemoButton} aria-label="Pause">
+          <Icon icon={Pause} />
+        </button>
+        <span className={styles.stageDemoTime}>12:04:31</span>
+        <span className={styles.stageDemoEnd}>
+          <SegmentedControl
+            label="Picture quality"
+            variant="track"
+            onStage
+            options={[
+              { value: 'sub', label: 'LQ' },
+              { value: 'main', label: 'HQ' },
+            ]}
+            value={quality}
+            onChange={setQuality}
+          />
+          <button type="button" className={styles.stageDemoButton} aria-label="Full screen">
+            <Icon icon={Maximize} />
+          </button>
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -484,6 +536,8 @@ export function DesignSystemPage() {
             </span>
             <span className={styles.overlayChrome}>thumb-overlay + blur-chrome</span>
           </div>
+          <Sub>The video stage: black in both themes</Sub>
+          <StageSpecimen />
         </Block>
 
         <Block
