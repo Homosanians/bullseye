@@ -290,16 +290,13 @@ test('A_person_from_the_camera_and_a_motion_from_the_camera_are_two_marks_with_t
   expect(person).not.toBe(motion);
   expect(person?.getAttribute('data-source')).toBe('onvif_profile_m');
   expect(motion?.getAttribute('data-source')).toBe('onvif_profile_t');
-  const glyph = (mark: HTMLElement | undefined) => {
-    const svg = mark?.querySelector('svg');
-    return `${svg?.getAttribute('data-shape') ?? ''}/${svg?.getAttribute('data-fill') ?? ''}`;
-  };
-  expect(glyph(person)).not.toBe(glyph(motion));
-  // Plain motion has a shape of its own, not the person's circle.
-  expect(motion?.querySelector('svg')).not.toHaveAttribute('data-shape', 'circle');
+  const glyph = (mark: HTMLElement | undefined) => mark?.querySelector('[data-kind-icon]');
+  // Each kind its pictogram: a walking figure for a person, speed lines for motion.
+  expect(glyph(person)).toHaveAttribute('data-kind-icon', 'person');
+  expect(glyph(motion)).toHaveAttribute('data-kind-icon', 'motion');
   // The source reads without colour: analytics are filled, the camera's basic alarms outlined.
-  expect(person?.querySelector('svg')).toHaveAttribute('data-fill', 'filled');
-  expect(motion?.querySelector('svg')).toHaveAttribute('data-fill', 'outlined');
+  expect(glyph(person)).toHaveAttribute('data-fill', 'filled');
+  expect(glyph(motion)).toHaveAttribute('data-fill', 'outlined');
   // Plain motion is small and muted.
   expect(motion).toHaveAttribute('data-quiet');
 });

@@ -304,11 +304,12 @@ test("Bullseye's detections carry the timeline's tinted glyph, and its plain mot
   socket.say(event('ours', { ...camera, source: 'server_analytics', kind: 'person' }));
   const [ours, motion] = bodyRows(await eventsTable()) as [HTMLElement, HTMLElement];
   const glyphs = (row: HTMLElement) =>
-    [...row.querySelectorAll('svg[data-shape]')].map(
-      (svg) => `${svg.getAttribute('data-shape') ?? ''}/${svg.getAttribute('data-fill') ?? ''}`,
+    [...row.querySelectorAll('[data-fill]')].map(
+      (glyph) =>
+        `${glyph.getAttribute('data-kind-icon') ?? 'swatch'}/${glyph.getAttribute('data-fill') ?? ''}`,
     );
-  // The kind's glyph and the source's swatch, both tinted.
-  expect(glyphs(ours)).toEqual(['circle/tinted', 'circle/tinted']);
+  // The source's swatch and the kind's pictogram, both tinted.
+  expect(glyphs(ours)).toEqual(['swatch/tinted', 'person/tinted']);
   expect(ours).toHaveTextContent('Bullseye detections');
   expect(glyphs(motion)).toEqual([]);
 });
