@@ -51,7 +51,62 @@ import { StillImage } from '../search/StillImage';
 import { mockStillFetch } from '../search/mockStills';
 import { StillLoader, StillLoaderContext } from '../search/stills';
 import { formatClock } from '../time/boxTime';
+import { CameraHoverTable } from '../screens/settings/StorageOverview';
+import { cameraFootage } from '../screens/settings/storageSegments';
+import type { StreamEstimate } from '../api/types';
 import styles from './designSystem.module.css';
+
+function sampleStream(
+  cameraId: string,
+  stream: 'main' | 'sub',
+  usedBytes: number,
+  eventUsedBytes: number | null,
+): StreamEstimate {
+  return {
+    cameraId,
+    stream,
+    budgetBytes: usedBytes,
+    usedBytes,
+    bytesPerDay: null,
+    estimatedDays: null,
+    oldest: null,
+    settled: false,
+    eventUsedBytes,
+  };
+}
+
+/** The by-camera popover's sample: five cameras, the largest three shown, then the line to the rest. */
+const HOVER_SAMPLE = cameraFootage(
+  {
+    limitBytes: 4,
+    usedBytes: 2.15,
+    filesystemBytes: 4,
+    reachDays: null,
+    totalDays: 30,
+    limitedByFreeSpace: false,
+    strategy: 'space',
+    deletedCameras: [],
+    streams: (
+      [
+        ['dune', 0.8, 0.35, 0.08, 0.04],
+        ['yard', 0.4, 0.1, 0.03, null],
+        ['porch', 0.3, 0.1, null, null],
+        ['gantry', 0.2, 0.05, null, null],
+        ['gate', 0.1, 0.05, null, null],
+      ] as const
+    ).flatMap(([id, main, sub, high, low]) => [
+      sampleStream(id, 'main', main, high),
+      sampleStream(id, 'sub', sub, low),
+    ]),
+  },
+  new Map([
+    ['dune', 'Dune'],
+    ['yard', 'Yard'],
+    ['porch', 'Porch'],
+    ['gantry', 'Gantry'],
+    ['gate', 'Gate'],
+  ]),
+);
 
 /*
  * The design system as a page: every token read live from tokens.css and every component drawn
@@ -799,14 +854,26 @@ function Molecules() {
                   { key: 'events-high', value: 0.08, events: 'high' },
                   { key: 'events-low', value: 0.04, events: 'low' },
                 ],
-                note: 'events 0.1 TB (HQ 0.1 TB, LQ 0.0 TB)',
               },
               { key: 'yard', label: 'Yard', value: 0.5, color: 'var(--color-camera-2)' },
               { key: 'free', label: 'Free', value: 2, color: 'var(--color-usage-free)' },
             ]}
             format={(v) => `${v.toFixed(1)} TB`}
+            popover={
+              <CameraHoverTable
+                rows={HOVER_SAMPLE}
+                limit={3}
+                events
+                format={(v) => `${v.toFixed(1)} TB`}
+              />
+            }
           />
         </div>
+        <Collapsible title="Storage per camera (closed by default, remembered)">
+          <p className={styles.empty}>
+            A sortable table of every camera, as in Settings › Retention.
+          </p>
+        </Collapsible>
         <Collapsible title="Advanced">
           <p className={styles.empty}>Rows that most people never change.</p>
         </Collapsible>

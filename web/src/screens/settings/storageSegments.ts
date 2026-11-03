@@ -76,17 +76,64 @@ function cameraSegment(
   const parts: UsagePart[] = [{ key: 'regular', value: Math.max(0, value - events) }];
   if (eventsHigh !== null) parts.push({ key: 'events-high', value: eventsHigh, events: 'high' });
   if (eventsLow !== null) parts.push({ key: 'events-low', value: eventsLow, events: 'low' });
-  return {
-    ...base,
-    value,
-    parts,
-    // One quality kept says which; both give each size.
-    note:
-      qualities.length === 1
-        ? `events ${format(events)} (${qualities[0]?.[0] ?? ''})`
-        : `events ${format(events)} (${sizes})`,
-    detail: `${prefix}${split}. Events: ${sizes}`,
-  };
+  // The legend gives the name and the total only; the sizes are in the bar's name.
+  return { ...base, value, parts, detail: `${prefix}${split}. Events: ${sizes}` };
+}
+
+/** One camera's footage on the volume, as the hover table and the per-camera section show it. */
+export interface CameraFootageRow extends CameraFootage {
+  id: string;
+  /** "Bakery", or "Bakery (deleted)". */
+  label: string;
+  /** The name alone, without the deleted mark. */
+  name: string;
+  deleted: boolean;
+  /** Its colour on the bar: its own when the bar names it, the Others colour when not. */
+  color: string;
+  /** Its high and low quality together. */
+  total: number;
+  /** Its streams' own figures, for the days they hold and the oldest footage. */
+  mainStream: StreamEstimate | undefined;
+  subStream: StreamEstimate | undefined;
+}
+
+/**
+ * Each camera with footage on the volume, largest first (by id among equals). A camera keeps its
+ * colour by its place among all the cameras sorted by id; past the six the bar names, it wears the
+ * Others colour, as it does on the bar.
+ */
+export function cameraFootage(
+  storage: StorageHealth,
+  names: ReadonlyMap<string, string>,
+): CameraFootageRow[] {
+  const { streams } = storage;
+  const ids = [...new Set(streams.map((stream) => stream.cameraId))].sort();
+  return ids
+    .map((id, index) => {
+      const own = streams.filter((stream) => stream.cameraId === id);
+      const main = sum(own, 'main');
+      const sub = sum(own, 'sub');
+      const gone = deletedName(id, storage.deletedCameras);
+      return {
+        id,
+        index,
+        label: cameraLabel(id, names, storage.deletedCameras),
+        name: gone ?? names.get(id) ?? id,
+        deleted: gone !== undefined,
+        main,
+        sub,
+        eventsHigh: eventSum(own, 'main'),
+        eventsLow: eventSum(own, 'sub'),
+        total: main + sub,
+        mainStream: own.find((stream) => stream.stream === 'main'),
+        subStream: own.find((stream) => stream.stream === 'sub'),
+      };
+    })
+    .sort((a, b) => b.total - a.total || a.id.localeCompare(b.id))
+    .map(({ index, ...camera }, place) => ({
+      ...camera,
+      color: place < MAX_NAMED_CAMERAS ? cameraColor(index) : OTHERS,
+    }));
 }
 
 /**
@@ -134,31 +181,11 @@ export function storageSegments(storage: StorageHealth, options: SegmentOptions)
       color: 'var(--color-usage-recordings)',
     });
   } else if (options.view === 'camera') {
-    const ids = [...new Set(streams.map((stream) => stream.cameraId))].sort();
-    const cameras = ids
-      .map((id, index) => {
-        const own = streams.filter((stream) => stream.cameraId === id);
-        const main = sum(own, 'main');
-        const sub = sum(own, 'sub');
-        return {
-          id,
-          index,
-          main,
-          sub,
-          eventsHigh: eventSum(own, 'main'),
-          eventsLow: eventSum(own, 'sub'),
-          bytes: main + sub,
-        };
-      })
-      .sort((a, b) => b.bytes - a.bytes || a.id.localeCompare(b.id));
+    const cameras = cameraFootage(storage, options.names);
     for (const camera of cameras.slice(0, MAX_NAMED_CAMERAS)) {
       footage.push(
         cameraSegment(
-          {
-            key: `camera-${camera.id}`,
-            label: cameraLabel(camera.id, options.names, storage.deletedCameras),
-            color: cameraColor(camera.index),
-          },
+          { key: `camera-${camera.id}`, label: camera.label, color: camera.color },
           camera,
           options.format,
         ),

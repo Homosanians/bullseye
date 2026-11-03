@@ -1,5 +1,14 @@
-import { useId, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FocusEvent,
+  type ReactNode,
+} from 'react';
 import { cx } from './cx';
+import { Popover } from './Popover';
 import styles from './UsageBar.module.css';
 
 export interface UsageSegment {
@@ -10,7 +19,7 @@ export interface UsageSegment {
   color: string;
   /** Drawn hatched: space that is there but kept free on purpose. */
   hatched?: boolean;
-  /** More about the segment, read out and shown in the popover under its figure: a camera's high and low split. */
+  /** More about the segment, read out with the bar's name and shown in the popover under its figure: a camera's high and low split. */
   detail?: string;
   /**
    * Drawn striped in its colour: event footage an event mode keeps, of high or low
@@ -22,8 +31,6 @@ export interface UsageSegment {
    * camera's regular footage and its event footage. Their values add up to the segment's.
    */
   parts?: readonly UsagePart[];
-  /** Words after the figure in the legend and the bar's name: "events 12 GB (HQ 8 GB, LQ 4 GB)". */
-  note?: string;
 }
 
 /** One part of a segment, in the segment's colour. */
@@ -44,8 +51,16 @@ export interface UsageBarProps {
   format: (value: number) => string;
   /** Shown at the right end of the legend line: "Oldest recording: 7 hours ago". */
   legendEnd?: ReactNode;
+  /**
+   * What the popover shows under its title in place of the segments' list: the storage bar's
+   * table of cameras. It may hold a control (a line that goes to the whole list).
+   */
+  popover?: ReactNode;
   className?: string;
 }
+
+/** How long the popover stays after the pointer leaves, so it can cross to the popover (WCAG 1.4.13). */
+const CLOSE_DELAY_MS = 200;
 
 function eventsClass(events: 'high' | 'low' | undefined): string | undefined {
   return events === 'high'
@@ -55,38 +70,86 @@ function eventsClass(events: 'high' | 'low' | undefined): string | undefined {
       : undefined;
 }
 
+/** The dot of a segment: its colour, hatched or striped as the segment is. */
+export function UsageDot({
+  color,
+  hatched,
+  events,
+}: Pick<UsageSegment, 'color' | 'hatched' | 'events'>) {
+  return (
+    <span
+      data-swatch=""
+      className={cx(styles.dot, hatched && styles.hatched, eventsClass(events))}
+      style={{ '--segment': color } as CSSProperties}
+    />
+  );
+}
+
 /**
  * A full-width bar of segments in order (recordings, free, beyond the limit), a legend of
- * coloured dots and figures under it, and, while the bar is hovered or focused, a popover with
- * the same breakdown. The bar is a button (one tab stop) whose name says the whole breakdown;
- * it opens the popover on focus and toggles it on a press, and the popover repeats it for the eye.
+ * coloured dots with each name and figure under it, and, while the bar is hovered or focused, a
+ * popover with the same breakdown (or the caller's `popover`). The bar is a button (one tab stop)
+ * whose name says the whole breakdown; it opens the popover on focus and toggles it on a press.
+ * The popover is placed at the page's top level (`Popover`), so it never leaves the screen; it
+ * takes the pointer, and stays a moment after the pointer leaves so the pointer can reach it.
  */
-export function UsageBar({ label, segments, marker, format, legendEnd, className }: UsageBarProps) {
+export function UsageBar({
+  label,
+  segments,
+  marker,
+  format,
+  legendEnd,
+  popover,
+  className,
+}: UsageBarProps) {
   const popoverId = useId();
   const [open, setOpen] = useState(false);
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const total = segments.reduce((sum, segment) => sum + Math.max(0, segment.value), 0);
   const share = (value: number) => (total > 0 ? (Math.max(0, value) / total) * 100 : 0);
   const entries = [
     ...segments.map(
       (segment) =>
-        `${segment.label} ${format(segment.value)}${segment.note ? `, ${segment.note}` : ''}${segment.detail ? ` (${segment.detail})` : ''}`,
+        `${segment.label} ${format(segment.value)}${segment.detail ? ` (${segment.detail})` : ''}`,
     ),
     ...(marker ? [`${marker.label} ${format(marker.value)}`] : []),
   ];
 
+  useEffect(
+    () => () => {
+      clearTimeout(leaveTimer.current);
+    },
+    [],
+  );
+
+  /** Focus that leaves for something outside the bar and its popover closes it. */
+  const closeOnLeave = (event: FocusEvent) => {
+    const next = event.relatedTarget;
+    if (next instanceof Node && document.getElementById(popoverId)?.contains(next)) return;
+    if (next === anchor) return;
+    setOpen(false);
+  };
+
   return (
     <div className={cx(styles.usage, className)}>
-      {/* Pointer events only show the popover; the bar's name already carries its content. */}
+      {/* Pointer events only show the popover; the bar's name already carries its content. React
+          passes them through the portal, so the open popover counts as inside. */}
       <div
         className={styles.barWrap}
         onMouseEnter={() => {
+          clearTimeout(leaveTimer.current);
           setOpen(true);
         }}
         onMouseLeave={() => {
-          setOpen(false);
+          clearTimeout(leaveTimer.current);
+          leaveTimer.current = setTimeout(() => {
+            setOpen(false);
+          }, CLOSE_DELAY_MS);
         }}
       >
         <button
+          ref={setAnchor}
           type="button"
           aria-label={`${label}: ${entries.join(', ')}`}
           aria-expanded={open}
@@ -98,9 +161,7 @@ export function UsageBar({ label, segments, marker, format, legendEnd, className
           onFocus={() => {
             setOpen(true);
           }}
-          onBlur={() => {
-            setOpen(false);
-          }}
+          onBlur={closeOnLeave}
           onKeyDown={(event) => {
             if (event.key === 'Escape' && open) {
               // Closes the popover only: the view around it stays.
@@ -141,50 +202,52 @@ export function UsageBar({ label, segments, marker, format, legendEnd, className
             />
           )}
         </button>
-        <div
-          id={popoverId}
-          aria-hidden="true"
-          className={styles.popover}
-          data-open={open ? '' : undefined}
-        >
-          <div className={styles.popoverTitle}>{label}</div>
-          {segments.map((segment) => (
-            <div key={segment.key} className={styles.popoverRow}>
-              <span
-                className={cx(
-                  styles.dot,
-                  segment.hatched && styles.hatched,
-                  eventsClass(segment.events),
+        {open && (
+          <Popover
+            anchor={anchor}
+            id={popoverId}
+            placement="bottom"
+            className={styles.popover}
+            data-open=""
+            onBlur={closeOnLeave}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.stopPropagation();
+                setOpen(false);
+                anchor?.focus();
+              }
+            }}
+          >
+            <div className={styles.popoverTitle} aria-hidden="true">
+              {label}
+            </div>
+            {popover ?? (
+              <div className={styles.popoverList} aria-hidden="true">
+                {segments.map((segment) => (
+                  <div key={segment.key} className={styles.popoverRow}>
+                    <UsageDot {...segment} />
+                    <span>{segment.label}</span>
+                    <span className={styles.figure}>{format(segment.value)}</span>
+                    {segment.detail && <span className={styles.detail}>{segment.detail}</span>}
+                  </div>
+                ))}
+                {marker && (
+                  <div className={styles.popoverRow}>
+                    <span className={styles.markerKey} />
+                    <span>{marker.label}</span>
+                    <span className={styles.figure}>{format(marker.value)}</span>
+                  </div>
                 )}
-                style={{ '--segment': segment.color } as CSSProperties}
-              />
-              <span>{segment.label}</span>
-              <span className={styles.figure}>{format(segment.value)}</span>
-              {segment.detail && <span className={styles.detail}>{segment.detail}</span>}
-            </div>
-          ))}
-          {marker && (
-            <div className={styles.popoverRow}>
-              <span className={styles.markerKey} />
-              <span>{marker.label}</span>
-              <span className={styles.figure}>{format(marker.value)}</span>
-            </div>
-          )}
-        </div>
+              </div>
+            )}
+          </Popover>
+        )}
       </div>
       <ul className={styles.legend} aria-hidden="true">
         {segments.map((segment) => (
           <li key={segment.key}>
-            <span
-              className={cx(
-                styles.dot,
-                segment.hatched && styles.hatched,
-                eventsClass(segment.events),
-              )}
-              style={{ '--segment': segment.color } as CSSProperties}
-            />
+            <UsageDot {...segment} />
             {segment.label}: {format(segment.value)}
-            {segment.note && `, ${segment.note}`}
           </li>
         ))}
         {marker && (

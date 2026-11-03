@@ -453,9 +453,109 @@
   font-size: var(--font-size-sm);
 }
 
-/* A group of its own between two rows: with the rows' 8 px padding, --space-group above and below. */
-.historyTable {
-  padding: calc(var(--space-group) - var(--space-2)) var(--space-5);
+/*
+ * "Storage per camera": a collapsible group of its own under the storage bar.
+ * Its filter and its table are one group, --space-3 apart (two boxed controls); the table scrolls
+ * sideways only inside itself (Table's own box).
+ */
+.perCamera {
+  min-width: 0;
+}
+
+.perCameraBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.perCameraFilter {
+  max-width: var(--size-filter-sidebar);
+}
+
+/* The swatch (its colour on the bar), the name, and its tags on one line. */
+.perCameraName {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.perCameraLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.perCameraName .ownTag {
+  margin-left: 0;
+}
+
+/*
+ * The by-camera popover's table: the swatch and camera, then the figures,
+ * right-aligned in tabular numbers; small text, one --line-height-lg row per camera. The name
+ * gives way (ellipsis) before the figures do, so it fits a phone's width.
+ */
+.usageHoverTable {
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.usageHoverTable th,
+.usageHoverTable td {
+  height: var(--line-height-lg);
+  padding: 0 0 0 var(--space-3);
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.usageHoverTable th {
+  font-weight: var(--font-weight-bold);
+}
+
+.usageHoverTable td {
+  color: var(--color-text-primary);
+}
+
+.usageHoverTable .usageHoverName {
+  max-width: 160px;
+  padding-left: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  color: var(--color-text-secondary);
+}
+
+.usageHoverCamera {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.usageHoverLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The last line, to the whole list: a text link. */
+.usageHoverMore {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-accent);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.usageHoverMore:hover {
+  text-decoration: underline;
 }
 
 .ownTag {

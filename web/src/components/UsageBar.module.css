@@ -152,11 +152,8 @@
   background: var(--color-usage-marker);
 }
 
+/* The popover's look; `Popover` places it under the bar, inside the screen, never taller than the room. */
 .popover {
-  position: absolute;
-  z-index: var(--z-popup);
-  top: calc(100% + var(--space-1));
-  left: 50%;
   display: flex;
   flex-direction: column;
   gap: var(--space-row);
@@ -166,16 +163,19 @@
   border-radius: var(--radius-card);
   background: var(--color-surface-raised);
   box-shadow: var(--shadow-popover);
-  transform: translateX(-50%);
-  visibility: hidden;
-  opacity: 0;
-  transition: opacity var(--motion-fast) var(--ease-standard);
-  pointer-events: none;
+  animation: usage-popover-in var(--motion-fast) var(--ease-standard);
 }
 
-.popover[data-open] {
-  visibility: visible;
-  opacity: 1;
+@keyframes usage-popover-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.popoverList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
 }
 
 /* 8 px to the first row, with the popover's gap. */
@@ -202,6 +202,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .popover {
-    transition: none;
+    animation: none;
   }
 }
