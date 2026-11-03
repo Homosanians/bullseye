@@ -2,6 +2,8 @@ import { useRef } from 'react';
 import { Skeleton } from '../components/Skeleton';
 import { cx } from '../components/cx';
 import { formatClock } from '../time/boxTime';
+import type { PreviewClip } from './hoverPreview';
+import { PreviewVideo } from './PreviewVideo';
 import { stillTimeOf } from './stills';
 import { useStill } from './useStill';
 import styles from './StillImage.module.css';
@@ -24,6 +26,11 @@ export interface StillImageProps {
    * time right under the picture leaves it out (the Alert strip), with `false`.
    */
   timeChip?: boolean;
+  /**
+   * The event's clip while its hover preview plays (`useHoverPreview`): a muted loop over the
+   * picture, the still staying under it until its first frame. Only over a picture.
+   */
+  preview?: PreviewClip | null;
   className?: string;
 }
 
@@ -50,6 +57,7 @@ export function StillImage({
   still,
   words = clockWords,
   timeChip = true,
+  preview = null,
   className,
 }: StillImageProps) {
   const slot = useRef<HTMLSpanElement>(null);
@@ -72,6 +80,7 @@ export function StillImage({
           decoding="async"
           draggable={false}
         />
+        {preview !== null && <PreviewVideo clip={preview} />}
         {shown !== null && (
           // The time alone, in a chip at the bottom right; the whole sentence, with how far a
           // picture of another moment is, is its title and is said to a screen reader.

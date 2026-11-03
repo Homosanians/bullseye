@@ -7,6 +7,7 @@ import { kindLook } from '../../events/eventKinds';
 import { playFromMs } from '../../events/playFrom';
 import { StillImage } from '../../search/StillImage';
 import { growHandlers, hoverGrowth } from '../../search/hoverGrowth';
+import { useHoverPreview } from '../../search/useHoverPreview';
 import { useEventStill } from '../../search/useStill';
 import { dayHeading } from '../search/EventResults';
 import type { ZoneClock } from '../zoneClock';
@@ -275,6 +276,8 @@ function Row({
   onPlay: () => void;
 }) {
   const still = useEventStill(event);
+  // After a dwell, the grown picture loops the event's action.
+  const preview = useHoverPreview(event, { also: growHandlers });
   const look = kindLook(event.source, event.kind);
   const time = clock.clock(Date.parse(event.start));
   const camera = nameOf(cameraName, event);
@@ -288,7 +291,7 @@ function Row({
         data-testid="detection-row"
         aria-label={`${look.label}${each ? `, ${camera},` : ''} at ${time}, ${look.sourceLabel}. Play`}
         onClick={onPlay}
-        {...growHandlers}
+        {...preview.handlers}
       >
         {/* The picture shows the event's time (its chip); it grows as Search's do. */}
         <span className={cx(styles.detectionPicture, hoverGrowth.hoverGrowPicture)}>
@@ -297,6 +300,7 @@ function Row({
             time={time}
             still={still}
             words={(ms) => clock.clock(ms)}
+            preview={preview.clip}
           />
         </span>
         <span className={styles.words} aria-hidden="true">

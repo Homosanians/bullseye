@@ -209,8 +209,12 @@ export interface RecordedPlayerOptions {
    * lets that frame go with its own first picture.
    */
   holdingPicture?: boolean;
-  /** Other byte limits than BUFFER_BUDGET_BYTES and MAX_IN_HAND_BYTES, for tests. */
-  limits?: { bufferBytes?: number; inHandBytes?: number };
+  /**
+   * Other byte limits than BUFFER_BUDGET_BYTES and MAX_IN_HAND_BYTES, for tests; and how much is
+   * kept behind the playhead instead of KEEP_BEHIND_SECONDS (a looping preview keeps its whole
+   * clip, so that a loop seeks within the buffer). The byte budget still caps what is kept.
+   */
+  limits?: { bufferBytes?: number; inHandBytes?: number; keepBehindSeconds?: number };
 }
 
 /** The fastest a video element is asked to play: Chromium refuses a playbackRate above it. */
@@ -1359,7 +1363,9 @@ export class RecordedPlayer {
     // MIN_BEHIND_SECONDS, until what is held fits again.
     const first = ranges.start(0);
     const overBudget = bytesOf(run.inBuffer) > this.budget() * (1 - BUDGET_SLACK);
-    const keepFrom = overBudget ? at - MIN_BEHIND_SECONDS : at - KEEP_BEHIND_SECONDS;
+    const keepFrom = overBudget
+      ? at - MIN_BEHIND_SECONDS
+      : at - (this.options.limits?.keepBehindSeconds ?? KEEP_BEHIND_SECONDS);
     const cut = run.keyframes.filter((time) => time <= keepFrom).at(-1);
     const slack = overBudget ? 0 : TRIM_SLACK_SECONDS;
     if (cut !== undefined && cut - KEYFRAME_GUARD_SECONDS - first >= slack && cut > first) {

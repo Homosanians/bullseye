@@ -187,8 +187,13 @@ async function start() {
       mockLive.emitMockBoxEvent(event);
       return true;
     };
+    // ?recordings=wait keeps every recording on its way (it never answers), to see a player
+    // while it waits for its first picture (a hover preview's video over its still).
+    const recordingsWait = new URLSearchParams(window.location.search).get('recordings') === 'wait';
     mockFetchBytes = () =>
-      Promise.reject(new RecordingsUnavailable('The demo has no recordings to play.'));
+      recordingsWait
+        ? new Promise(() => undefined)
+        : Promise.reject(new RecordingsUnavailable('The demo has no recordings to play.'));
   }
 
   const root = document.getElementById('root');

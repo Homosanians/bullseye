@@ -19,6 +19,7 @@ import {
 } from '../../events/eventWords';
 import { EVENT_LEAD_IN_MS, playFromMs, skewWords } from '../../events/playFrom';
 import { StillImage } from '../../search/StillImage';
+import { useHoverPreview } from '../../search/useHoverPreview';
 import { useEventStill } from '../../search/useStill';
 import { EventPreview } from './EventPreview';
 import { PREVIEW_ID, usePreview } from './usePreview';
@@ -372,6 +373,9 @@ function EventsDialogPicture({
   onPlay: () => void;
 }) {
   const still = useEventStill(event);
+  // After a dwell of the pointer, or a long press, the picture loops the event's action (owner,
+  // 2026-11-03). It takes no focus (the button beside it is the Tab stop), so no keyboard preview.
+  const preview = useHoverPreview(event);
   const time = clock.clock(Date.parse(event.start));
   return (
     <button
@@ -380,12 +384,14 @@ function EventsDialogPicture({
       tabIndex={-1}
       aria-label={`${label} on ${cameraName} at ${time}. Play`}
       onClick={onPlay}
+      {...preview.handlers}
     >
       <StillImage
         cameraName={cameraName}
         time={time}
         still={still}
         words={(ms) => clock.clock(ms)}
+        preview={preview.clip}
         className={styles.eventsDialogStill}
       />
     </button>
