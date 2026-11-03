@@ -87,3 +87,19 @@ test('the level is the frame’s loudness, and loud input is clipped, not wrappe
   expect(Math.max(...pcm)).toBe(32767);
   expect(Math.min(...pcm)).toBe(-32768);
 });
+
+test('for AI noise removal the voice is resampled to 16 kHz and handed on unshaped, 256 samples at a time', async () => {
+  const { DENOISE_BATCH, createSampleBatcher } = await import('./talkWorklet.js');
+  const batches: Float32Array[] = [];
+  const push = createSampleBatcher(48000, DENOISE_BATCH, (batch) => batches.push(batch));
+  // 0.1 s at 48 kHz: 1600 samples at 16 kHz, six whole batches and some over.
+  for (const block of blocks(48000, 440, 0.1, 0.3)) push(block);
+
+  expect(DENOISE_BATCH).toBe(256);
+  expect(batches).toHaveLength(6);
+  for (const batch of batches) expect(batch).toHaveLength(256);
+  const peak = Math.max(...batches.flatMap((batch) => [...batch].map(Math.abs)));
+  // Not boosted, gated or compressed: the tone's own size, a little under it from the averaging.
+  expect(peak).toBeGreaterThan(0.28);
+  expect(peak).toBeLessThanOrEqual(0.3);
+});

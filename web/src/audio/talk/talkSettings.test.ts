@@ -12,10 +12,25 @@ afterEach(() => {
   resetTalkSettingsForTests();
 });
 
-test('with nothing stored, a talk uses the defaults: the browser processing on and a gentle compressor', () => {
+test('with nothing stored, a talk uses the defaults: the browser processing on and automatic loudness', () => {
   expect(talkSettings()).toEqual(TALK_DEFAULTS);
   expect(TALK_DEFAULTS.noiseSuppression && TALK_DEFAULTS.autoGainControl).toBe(true);
-  expect(TALK_DEFAULTS.voice.compressor.enabled).toBe(true);
+  expect(TALK_DEFAULTS.voice.mode).toBe('auto');
+});
+
+test('settings stored before loudness had a mode read as automatic; a manual choice is kept', () => {
+  // The voice settings as stored before loudness had a mode.
+  const older = Object.fromEntries(
+    Object.entries(TALK_DEFAULTS.voice).filter(([key]) => key !== 'mode'),
+  );
+
+  expect(readTalkSettings({ ...TALK_DEFAULTS, voice: older }).voice.mode).toBe('auto');
+  expect(
+    readTalkSettings({ ...TALK_DEFAULTS, voice: { ...older, mode: 'manual' } }).voice.mode,
+  ).toBe('manual');
+  expect(readTalkSettings({ ...TALK_DEFAULTS, voice: { ...older, mode: 'loud' } }).voice.mode).toBe(
+    'auto',
+  );
 });
 
 test('what is saved is kept in this browser and read back after a reload', () => {
@@ -53,4 +68,19 @@ test('a broken entry is the defaults, not an error', () => {
   window.localStorage.setItem('bullseye.talk.v1', '{not json');
 
   expect(talkSettings()).toEqual(TALK_DEFAULTS);
+});
+
+test('AI noise removal is off unless this browser turned it on', () => {
+  expect(TALK_DEFAULTS.aiNoiseRemoval).toBe(false);
+  expect(readTalkSettings({ aiNoiseRemoval: true }).aiNoiseRemoval).toBe(true);
+  expect(readTalkSettings({ aiNoiseRemoval: 'yes' }).aiNoiseRemoval).toBe(false);
+});
+
+test('AI noise removal’s strength is kept in range, its top being no limit', async () => {
+  const { TALK_LIMITS, noiseLimit } = await import('./talkSettings');
+  expect(TALK_DEFAULTS.aiNoiseLimitDb).toBe(TALK_LIMITS.aiNoiseLimitDb.max);
+  expect(noiseLimit(TALK_DEFAULTS)).toBeNull();
+  expect(readTalkSettings({ aiNoiseLimitDb: 2 }).aiNoiseLimitDb).toBe(6);
+  expect(readTalkSettings({ aiNoiseLimitDb: 99 }).aiNoiseLimitDb).toBe(30);
+  expect(noiseLimit(readTalkSettings({ aiNoiseLimitDb: 15 }))).toBe(15);
 });

@@ -65,6 +65,33 @@ public class StaticFilesTests
     }
 
     [Fact]
+    public async Task The_talk_denoiser_model_and_its_webassembly_are_served_with_their_types()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(options: options =>
+        {
+            Directory.CreateDirectory(Path.Combine(options.WebRoot, "assets"));
+            File.WriteAllBytes(Path.Combine(options.WebRoot, "assets", "gtcrn_simple-CtkP95pd.onnx"), [8, 1]);
+            File.WriteAllBytes(Path.Combine(options.WebRoot, "assets", "ort-wasm-simd-threaded-DcHrbrbl.wasm"), [0, 97, 115, 109]);
+            return options with
+            {
+                ProxyMode = true,
+                TrustedProxies = ["192.0.2.1"],
+                Hostnames = ["bullseye.test"],
+                BasePath = "/bullseye",
+            };
+        });
+        HttpClient proxy = host.NewBrowser(IPAddress.Parse("192.0.2.1"));
+
+        using HttpResponseMessage model = await proxy.GetAsync("bullseye/assets/gtcrn_simple-CtkP95pd.onnx");
+        using HttpResponseMessage wasm = await proxy.GetAsync("bullseye/assets/ort-wasm-simd-threaded-DcHrbrbl.wasm");
+
+        Assert.Equal(HttpStatusCode.OK, model.StatusCode);
+        Assert.Equal("application/octet-stream", model.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(HttpStatusCode.OK, wasm.StatusCode);
+        Assert.Equal("application/wasm", wasm.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
     public async Task A_hashed_bundle_under_assets_is_kept_for_a_year_and_never_asked_for_again()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync(options: options =>
