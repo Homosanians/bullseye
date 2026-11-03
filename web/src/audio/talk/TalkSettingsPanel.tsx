@@ -3,6 +3,7 @@ import { Button } from '../../components/Button';
 import { Group, Groups, Section } from '../../components/Grouping';
 import { InfoTip } from '../../components/InfoTip';
 import { SettingRow, SettingSubheading } from '../../components/SettingRow';
+import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
 import { Slider } from '../../components/Slider';
 import { Switch } from '../../components/Switch';
@@ -56,6 +57,12 @@ export function aiRunning(stats: DenoiseStats | null): string {
   const behind = stats.skipped > 0 ? `, ${String(stats.skipped)} skipped to keep up` : '';
   return `AI noise removal is on: ${each} ms of work for every 16 ms of voice${behind}.`;
 }
+
+/** Loudness: automatic (the default) or the manual boost and compressor. */
+const LOUDNESS_CHOICES = [
+  { value: 'auto' as const, label: 'Automatic' },
+  { value: 'manual' as const, label: 'Manual' },
+];
 
 /** The most of a test kept for playback: the last ten seconds. */
 const KEPT_FRAMES = 500;
@@ -400,7 +407,7 @@ export function TalkSettingsPanel({
       )}
     </>
   );
-  // Before the boost: the model cleans the voice as the microphone gives it.
+  // Before the loudness: the model cleans the voice as the microphone gives it.
   const ai = (
     <>
       {onOff(
@@ -436,6 +443,24 @@ export function TalkSettingsPanel({
           ? AI_FAILED
           : aiRunning(denoiseStats)}
     </p>
+  );
+  const manual = voice.mode === 'manual';
+  const loudnessChoice = (
+    <SegmentedControl
+      label="Loudness"
+      options={LOUDNESS_CHOICES}
+      value={voice.mode}
+      onChange={(mode) => {
+        saveVoice({ mode });
+      }}
+    />
+  );
+  const loudness = rows ? (
+    <SettingRow label="Loudness" labelFor="group" info={TALK_INFO.loudness}>
+      {loudnessChoice}
+    </SettingRow>
+  ) : (
+    loudnessChoice
   );
   const boost = slider(
     'Boost',
@@ -571,9 +596,10 @@ export function TalkSettingsPanel({
         {processing}
         <SettingSubheading>Voice</SettingSubheading>
         {ai}
-        {boost}
+        {loudness}
+        {manual && boost}
+        {manual && compressor}
         {gate}
-        {compressor}
         <SettingSubheading>Test</SettingSubheading>
         <SettingRow label="Level" labelFor="group" info={TALK_INFO.level} wide>
           {meterView}
@@ -595,9 +621,13 @@ export function TalkSettingsPanel({
       </Section>
       <Section title="Voice">
         <Group>{ai}</Group>
-        <Group>{boost}</Group>
+        <Group label="Loudness" info={<InfoTip about="Loudness">{TALK_INFO.loudness}</InfoTip>}>
+          {loudnessChoice}
+        </Group>
+        {/* Manual: the boost, then the compressor; automatic loudness needs neither. */}
+        {manual && <Group>{boost}</Group>}
+        {manual && <Group>{compressor}</Group>}
         <Group>{gate}</Group>
-        <Group>{compressor}</Group>
       </Section>
       <Section title="Test">
         <Group label="Level" info={<InfoTip about="Level">{TALK_INFO.level}</InfoTip>}>

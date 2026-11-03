@@ -1,5 +1,7 @@
 /** The (i) texts of the talk settings, shared by the panel and the settings search. */
 export const TALK_INFO = {
+  loudness:
+    'Automatic brings your voice to one loud level that stays clear of distortion, whatever the microphone gives: quiet speech up, shouting down, and the noise between words left as it is. Manual: set the boost and the compressor yourself.',
   noiseSuppression:
     "The browser's own: it takes out steady noise, and on some microphones quiet syllables with it. Try it off with the gate on.",
   echoCancellation:

@@ -211,16 +211,13 @@
   min-width: 0;
 }
 
-/* The panel's cards, one under the other in the page's card rhythm (16 px), with no margins. */
+/* The panel's cards, one under the other in the page's card rhythm (16 px), with no margins.
+   Their padding is SettingGroup's own, as on every settings card: never set here. */
 .panelForm {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-}
-
-/* In the 400 px panel the rows stack: label over control. */
-.panelForm :global(section) {
-  padding: var(--space-1) var(--space-4);
+  min-width: 0;
 }
 
 .toast {

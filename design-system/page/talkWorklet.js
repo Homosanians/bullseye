@@ -47,11 +47,12 @@ export function createResampler(inputRate) {
 /**
  * @typedef {{ enabled: boolean, thresholdDb: number }} GateSettings
  * @typedef {{ enabled: boolean, thresholdDb: number, ratio: number, gainDb: number }} CompressorSettings
- * @typedef {{ boostDb: number, gate: GateSettings, compressor: CompressorSettings }} VoiceSettings
+ * @typedef {{ mode: 'auto' | 'manual', boostDb: number, gate: GateSettings, compressor: CompressorSettings }} VoiceSettings
  */
 
 /** Shaping off: the voice is sent exactly as captured. @type {VoiceSettings} */
 export const VOICE_OFF = {
+  mode: 'manual',
   boostDb: 0,
   gate: { enabled: false, thresholdDb: -45 },
   compressor: { enabled: false, thresholdDb: -30, ratio: 3, gainDb: 10 },
@@ -71,6 +72,24 @@ const GATE_FLOOR_DB = -40;
 const KNEE_DB = 6;
 /** Above this the voice is bent smoothly towards full scale instead of being clipped. */
 const LIMIT_FROM = 0.9;
+/**
+ * Automatic loudness: where the voice's peaks are brought (loud, with room below full scale),
+ * how far it may be raised or lowered, how quiet a sound is too quiet to be speech (the gain then
+ * holds, so noise between words is not pumped up), and how fast the gain falls and rises.
+ */
+const AUTO_TARGET_DB = -12;
+const AUTO_MAX_DB = 30;
+const AUTO_MIN_DB = -12;
+const AUTO_SPEECH_DB = -55;
+/** How far below the voice's peak level a sound still counts as the voice, not a word's tail. */
+const AUTO_PRESENT_DB = 10;
+const AUTO_FOLLOW_RISE = 0.01;
+const AUTO_FOLLOW_FALL = 0.4;
+const AUTO_GAIN_DOWN = 0.05;
+const AUTO_GAIN_UP = 0.5;
+/** The peak limiter after automatic loudness: never past this, recovering in this time. */
+const PEAK_CEILING = 0.89;
+const PEAK_RELEASE = 0.08;
 
 /** @param {number} db */
 const dbToGain = (db) => 10 ** (db / 20);
@@ -85,11 +104,18 @@ const coefficient = (seconds, rate) => Math.exp(-1 / (seconds * rate));
 
 /** @param {VoiceSettings} settings */
 function isOff(settings) {
-  return settings.boostDb === 0 && !settings.gate.enabled && !settings.compressor.enabled;
+  return (
+    settings.mode !== 'auto' &&
+    settings.boostDb === 0 &&
+    !settings.gate.enabled &&
+    !settings.compressor.enabled
+  );
 }
 
 /**
- * The voice shaping of a talk, one sample at a time at `rate`: a boost, then a noise gate (closed
+ * The voice shaping of a talk, one sample at a time at `rate`. Automatic (`mode: 'auto'`): a noise
+ * gate if on, then automatic loudness (peaks brought to -12 dB, quiet noise left as it is) and a
+ * peak limiter. Manual: a boost, then a noise gate (closed
  * below its threshold, held open a moment after a word so its quiet end is kept), then a
  * compressor (above its threshold the level rises by 1/ratio, then its own gain raises the whole
  * voice, so quiet speech comes up), then a soft limit below full
@@ -107,6 +133,14 @@ export function createVoiceShaper(rate, initial) {
   const gateFall = coefficient(GATE_CLOSE, rate);
   const gateFloor = dbToGain(GATE_FLOOR_DB);
   const holdSamples = Math.round(GATE_HOLD * rate);
+  const autoRise = coefficient(AUTO_FOLLOW_RISE, rate);
+  const autoFall = coefficient(AUTO_FOLLOW_FALL, rate);
+  const autoDown = coefficient(AUTO_GAIN_DOWN, rate);
+  const autoUp = coefficient(AUTO_GAIN_UP, rate);
+  const peakRelease = coefficient(PEAK_RELEASE, rate);
+  let speech = 0;
+  let autoGainDb = 0;
+  let peakGain = 1;
   let level = 0;
   let open = false;
   let held = 0;
@@ -122,7 +156,8 @@ export function createVoiceShaper(rate, initial) {
     /** @param {number} sample */
     process(sample) {
       if (isOff(settings)) return sample;
-      let value = sample * boost;
+      const auto = settings.mode === 'auto';
+      let value = auto ? sample : sample * boost;
       const size = Math.abs(value);
       level = size > level ? rise * level + (1 - rise) * size : fall * level + (1 - fall) * size;
       const levelDb = gainToDb(level);
@@ -142,7 +177,27 @@ export function createVoiceShaper(rate, initial) {
         value *= gateGain;
       }
 
-      if (settings.compressor.enabled) {
+      if (auto) {
+        // The voice's peak level, slow to fall: the gain that takes it to the target, unless it is
+        // too quiet to be speech, where the gain holds. The gain falls fast and rises slowly.
+        speech =
+          size > speech
+            ? autoRise * speech + (1 - autoRise) * size
+            : autoFall * speech + (1 - autoFall) * size;
+        const speechDb = gainToDb(speech);
+        // Only while a sound is there (the fast level near the voice's, not the tail of a word).
+        if (levelDb > AUTO_SPEECH_DB && levelDb > speechDb - AUTO_PRESENT_DB) {
+          const wanted = Math.min(AUTO_MAX_DB, Math.max(AUTO_MIN_DB, AUTO_TARGET_DB - speechDb));
+          const speed = wanted < autoGainDb ? autoDown : autoUp;
+          autoGainDb = speed * autoGainDb + (1 - speed) * wanted;
+        }
+        value *= dbToGain(autoGainDb);
+        // A peak the slow gain has not caught yet (a sudden shout) is held under the ceiling at once.
+        const peak = Math.abs(value) * peakGain;
+        if (peak > PEAK_CEILING) peakGain = PEAK_CEILING / Math.abs(value);
+        else peakGain = peakRelease * peakGain + (1 - peakRelease) * 1;
+        value *= peakGain;
+      } else if (settings.compressor.enabled) {
         const { thresholdDb, ratio } = settings.compressor;
         const slope = 1 - 1 / Math.max(1, ratio);
         const over = levelDb - thresholdDb;

@@ -32,6 +32,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Loudness to Manual: the boost and the compressor are shown. */
+function chooseManual() {
+  fireEvent.click(screen.getByRole('radio', { name: 'Manual' }));
+}
+
 const MICS = [
   { kind: 'audioinput', deviceId: 'default', label: 'Default' },
   { kind: 'audioinput', deviceId: 'usb', label: 'USB headset' },
@@ -76,6 +81,7 @@ test('a test opens the chosen microphone with the browser processing as set', as
 test('the meter shows the level going in and going out, and a shaping change is heard at once', async () => {
   const mic = installFakeMicrophone({ devices: MICS });
   render(<TalkSettingsPanel />);
+  chooseManual();
   fireEvent.click(screen.getByRole('button', { name: TEST_MIC }));
   await waitFor(() => {
     expect(mic.nodes).toHaveLength(1);
@@ -172,6 +178,7 @@ test('reset brings back the defaults', () => {
 test('a processor’s own settings show only while it is on', () => {
   installFakeMicrophone({ devices: MICS });
   render(<TalkSettingsPanel />);
+  chooseManual();
 
   // The compressor is on by default, with its threshold, ratio and gain; the gate is off.
   expect(screen.getByRole('slider', { name: /Compressor gain/ })).toBeInTheDocument();
@@ -189,6 +196,7 @@ test('a processor’s own settings show only while it is on', () => {
 test('the compressor gain is its own setting', () => {
   installFakeMicrophone({ devices: MICS });
   render(<TalkSettingsPanel />);
+  chooseManual();
 
   fireEvent.change(screen.getByRole('slider', { name: /Compressor gain/ }), {
     target: { value: '4' },
@@ -196,6 +204,23 @@ test('the compressor gain is its own setting', () => {
 
   expect(talkSettings().voice.compressor.gainDb).toBe(4);
   expect(talkSettings().voice.boostDb).toBe(0);
+});
+
+test('automatic loudness is the default and needs no boost or compressor; Manual shows them', () => {
+  installFakeMicrophone({ devices: MICS });
+  render(<TalkSettingsPanel />);
+
+  expect(screen.getByRole('radio', { name: 'Automatic' })).toBeChecked();
+  expect(screen.queryByRole('slider', { name: /Boost/ })).toBeNull();
+  expect(screen.queryByRole('switch', { name: 'Compressor' })).toBeNull();
+  // The gate is about noise, not level: it is there in both.
+  expect(screen.getByRole('switch', { name: 'Noise gate' })).toBeInTheDocument();
+
+  chooseManual();
+
+  expect(talkSettings().voice.mode).toBe('manual');
+  expect(screen.getByRole('slider', { name: /Boost/ })).toBeInTheDocument();
+  expect(screen.getByRole('switch', { name: 'Compressor' })).toBeInTheDocument();
 });
 
 test('AI noise removal is off by default; on, it suggests the browser’s noise suppression off', () => {
@@ -278,7 +303,12 @@ test('with AI noise removal on, the voice goes worklet to worker, and the panel 
   vi.stubGlobal('Worker', FakeWorker);
   window.localStorage.setItem(
     'bullseye.talk.v1',
-    JSON.stringify({ ...TALK_DEFAULTS, aiNoiseRemoval: true }),
+    JSON.stringify({
+      ...TALK_DEFAULTS,
+      aiNoiseRemoval: true,
+      // Manual: the boost is shown, to change the shaping the worker now does.
+      voice: { ...TALK_DEFAULTS.voice, mode: 'manual' },
+    }),
   );
   render(<TalkSettingsPanel />);
   fireEvent.click(screen.getByRole('button', { name: TEST_MIC }));
@@ -288,7 +318,7 @@ test('with AI noise removal on, the voice goes worklet to worker, and the panel 
   const worker = FakeWorker.last as unknown as FakeWorker;
   expect(worker.options).toMatchObject({ type: 'module' });
   expect(mic.nodes[0]?.options).toMatchObject({ processorOptions: { denoise: true } });
-  expect(worker.posted[0]).toMatchObject({ start: { voice: TALK_DEFAULTS.voice } });
+  expect(worker.posted[0]).toMatchObject({ start: { voice: { mode: 'manual' } } });
   const toNode = vi.mocked(mic.nodes[0]?.port.postMessage);
   expect(toNode?.mock.calls[0]?.[0]).toHaveProperty('denoisePort');
 

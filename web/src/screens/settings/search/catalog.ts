@@ -328,7 +328,7 @@ function talkEntries(): CatalogEntry[] {
     ]),
     row('Echo cancellation', TALK_INFO.echoCancellation, ['echo', 'feedback']),
     row('Automatic gain', TALK_INFO.autoGainControl, ['agc', 'gain', 'level']),
-    // A processor's own rows show only while it is on: they are its switch's, revealed by it.
+    // AI noise removal reveals its strength.
     revealing(
       row('AI noise removal', TALK_INFO.aiNoiseRemoval, [
         'noise cancellation',
@@ -341,14 +341,20 @@ function talkEntries(): CatalogEntry[] {
       ]),
       ['Strength'],
     ),
-    row('Boost', TALK_INFO.boost, ['louder', 'quiet', 'gain', 'volume']),
+    // Manual reveals the boost and the compressor (with its own rows); the gate is there in both.
+    revealing(
+      row(
+        'Loudness',
+        TALK_INFO.loudness,
+        ['louder', 'quiet', 'volume', 'agc', 'level'],
+        ['Automatic', 'Manual'],
+      ),
+      ['Boost', 'Compressor', 'Compress above', 'Ratio', 'Compressor gain'],
+    ),
+    // A processor's own rows show only while it is on: they are its switch's, revealed by it.
     revealing(row('Noise gate', TALK_INFO.gate, ['gate', 'noise', 'threshold']), [
       'Gate opens above',
     ]),
-    revealing(
-      row('Compressor', TALK_INFO.compressor, ['compression', 'quiet', 'louder', 'dynamics']),
-      ['Compress above', 'Ratio', 'Compressor gain'],
-    ),
     row('Level', TALK_INFO.level, ['test', 'meter', 'playback']),
   ];
 }
