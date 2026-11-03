@@ -23,11 +23,12 @@ export const TALK_LIMITS = {
   gateThresholdDb: { min: -80, max: -20 },
   compressorThresholdDb: { min: -50, max: -10 },
   ratio: { min: 1, max: 10 },
+  compressorGainDb: { min: 0, max: 24 },
 } as const;
 
 /**
- * The browser's processing on, as before, and a gentle compressor that brings quiet syllables up
- * (about 10 dB below its -30 dB threshold); no boost and no gate.
+ * The browser's processing on, as before, and a gentle compressor (-30 dB, 3:1) whose 10 dB gain
+ * brings quiet syllables up; no boost and no gate.
  */
 export const TALK_DEFAULTS: TalkSettings = {
   microphoneId: null,
@@ -37,7 +38,7 @@ export const TALK_DEFAULTS: TalkSettings = {
   voice: {
     boostDb: 0,
     gate: { enabled: false, thresholdDb: -50 },
-    compressor: { enabled: true, thresholdDb: -30, ratio: 3 },
+    compressor: { enabled: true, thresholdDb: -30, ratio: 3, gainDb: 10 },
   },
 };
 
@@ -85,6 +86,7 @@ export function readTalkSettings(stored: unknown): TalkSettings {
           d.voice.compressor.thresholdDb,
         ),
         ratio: clamp(compressor.ratio, TALK_LIMITS.ratio, d.voice.compressor.ratio),
+        gainDb: clamp(compressor.gainDb, TALK_LIMITS.compressorGainDb, d.voice.compressor.gainDb),
       },
     },
   };
