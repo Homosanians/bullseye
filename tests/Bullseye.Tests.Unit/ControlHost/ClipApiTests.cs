@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Text.Json;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Cases;
@@ -379,6 +380,29 @@ public sealed class ClipApiTests
         using HttpResponseMessage response = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(10))}");
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_download_while_the_index_is_rebuilt_is_refused_as_indexing_not_cut_short_or_switched_to_sub()
+    {
+        // A partial list would make a file with older footage silently missing, and an empty main list would send the
+        // download to the sub stream: the clip waits for the index, and says why.
+        await using ControlHostFixture host = await CasesApiTests.HostAsync();
+        var asked = new List<Wire.SegmentsRequest>();
+        host.Media.Segments = request =>
+        {
+            asked.Add(request.Clone());
+            return new Wire.SegmentsReply { IndexIncomplete = true };
+        };
+
+        using HttpResponseMessage response = await host.Client.GetAsync($"api/v1/devices/gate/clip?{Query(Noon, Noon.AddSeconds(10))}");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.NotNull(response.Headers.RetryAfter);
+        using JsonDocument problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("urn:bullseye:problem:recordings-indexing", problem.RootElement.GetProperty("type").GetString());
+        Assert.Equal("Recordings are being indexed after a restart", problem.RootElement.GetProperty("title").GetString());
+        Assert.All(asked, request => Assert.Equal(Wire.StreamRole.Main, request.Role));
     }
 
     [Fact]

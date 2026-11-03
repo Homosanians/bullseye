@@ -137,7 +137,7 @@ public static class ClipApi
         {
             if (!response.HasStarted)
             {
-                return AdoptionApi.MediaDown("The footage could not be read. Try the download again in a moment.");
+                return AdoptionApi.MediaDown(context, error, "The footage could not be read. Try the download again in a moment.");
             }
 
             // Cut off after the first byte: the browser sees a download that did not finish.

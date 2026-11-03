@@ -20,6 +20,8 @@ import {
 } from '../video/recordedPlayer';
 import { Live } from './Live';
 import { HIDDEN_RELEASE_MS } from './playback';
+import { INDEXING_NOTE } from './recordingsIndexing';
+import { PROBLEM_RECORDINGS_INDEXING } from '../api/types';
 
 /*
  * The one-camera view in Playback: `#/live/<id>?at=<ms>`. The recorded player's own behaviour
@@ -65,11 +67,14 @@ const unavailable = () =>
 function renderRoute(
   fetchBytes: FetchBytes = unavailable,
   change?: (path: string, body: unknown) => unknown,
+  answer?: (path: string) => Response | undefined,
 ) {
   const sockets = fakeSockets();
   vi.stubGlobal('MediaSource', fakeSourceClass().Source);
   const box = createMockControlPlane(NOW);
   const fetch: typeof box.fetch = async (input, init) => {
+    const instead = answer?.(input);
+    if (instead) return instead;
     const response = await withoutFollow(box.fetch)(input, init);
     if (!change || !response.ok) return response;
     const body: unknown = await response.json();
@@ -125,6 +130,37 @@ test('an address with a moment opens Playback: the label, the pill and the contr
   });
   expect(opened('gate', 'main')).toHaveLength(0);
   expect(opened('gate', 'sub')).toHaveLength(0);
+});
+
+test('while the box says its list of segments may be incomplete, the tile says the recordings are being indexed', async () => {
+  window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
+  renderRoute(unavailable, (path, body) =>
+    path.includes('/segments') ? { ...(body as object), indexIncomplete: true } : body,
+  );
+
+  await screen.findByRole('heading', { level: 2, name: 'Gate' });
+  expect(await within(gate()).findByText(INDEXING_NOTE, { exact: false })).toBeInTheDocument();
+  expect(screen.queryByText(/does not answer/)).not.toBeInTheDocument();
+});
+
+test('a 503 recordings-indexing on the segments shows the indexing note, not an error', async () => {
+  window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
+  renderRoute(unavailable, undefined, (path) =>
+    path.includes('/segments')
+      ? new Response(
+          JSON.stringify({
+            type: PROBLEM_RECORDINGS_INDEXING,
+            title: 'Recordings are being indexed after a restart',
+            status: 503,
+          }),
+          { status: 503, headers: { 'Content-Type': 'application/problem+json' } },
+        )
+      : undefined,
+  );
+
+  await screen.findByRole('heading', { level: 2, name: 'Gate' });
+  expect(await within(gate()).findByText(INDEXING_NOTE, { exact: false })).toBeInTheDocument();
+  expect(screen.queryByText(/being indexed after a restart$/)).not.toBeInTheDocument();
 });
 
 test('a reload restores the mode: the same address, the same view', async () => {

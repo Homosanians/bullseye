@@ -305,6 +305,7 @@ public partial class MediaCoreContractShapeTests
           2 role StreamRole
           3 from_unix_ms int64
           4 to_unix_ms int64
+          5 accept_incomplete bool
         message Segment
           1 start_unix_ms int64
           2 duration_ms int64
@@ -316,6 +317,7 @@ public partial class MediaCoreContractShapeTests
           8 audio_expired_unix_ms optional int64
         message SegmentsReply
           1 segments repeated Segment
+          2 index_incomplete bool
         message PreviewRequest
           1 preview_id string
           2 user_name string

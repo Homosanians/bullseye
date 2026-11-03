@@ -60,6 +60,7 @@ import {
   isPtzCalibrationStart,
   isPtzCalibrationStep,
   isRecordedSegment,
+  isSegmentList,
   isSession,
   isSettings,
   isStreamTest,
@@ -158,6 +159,7 @@ import type {
   TrustCertificateRequest,
   ProblemDetails,
   RecordedSegment,
+  SegmentList,
   RenameDeviceRequest,
   ReplaceLoginRequest,
   RouteKey,
@@ -242,11 +244,14 @@ export interface ApiClient {
   ): Promise<TimeRange[]>;
   /** The oldest start and the newest end of each stream's footage. */
   getFootageExtent(deviceId: string): Promise<FootageExtent>;
-  /** Every segment that overlaps the range, oldest first. */
+  /**
+   * Every segment that overlaps the range, oldest first; `indexIncomplete` set while the recorder
+   * is still indexing its recordings after a restart (older ones may be missing).
+   */
   listSegments(
     deviceId: string,
     query: { stream: StreamRole; from: string; to: string },
-  ): Promise<RecordedSegment[]>;
+  ): Promise<SegmentList>;
   listDiscoveredCameras(): Promise<DiscoveredCamera[]>;
   /** Asks one address for a camera that discovery did not list. */
   probeCamera(request: ProbeCameraRequest): Promise<DiscoveredCamera>;
@@ -558,7 +563,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'PUT adoptions/{id}/streams/{role}/encoder': isEncoderApplied,
   'POST devices/{id}/certificate': isDevice,
   'GET devices/{id}/coverage': isCoverage,
-  'GET devices/{id}/segments': isListOf(isRecordedSegment),
+  'GET devices/{id}/segments': isSegmentList,
   'GET devices/{id}/audio': isCameraAudio,
   'POST devices/{id}/audio/refresh': isCameraAudio,
   'GET devices/{id}/streams/{role}/audio-encoder': isAudioEncoder,
@@ -879,7 +884,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     async listSegments(deviceId, query) {
       const answer = await call('GET devices/{id}/segments', deviceId, undefined, query);
-      return answer.items.map(withAudio);
+      const found: SegmentList = answer.items.map(withAudio);
+      if (answer.indexIncomplete === true) found.indexIncomplete = true;
+      return found;
     },
     async listDiscoveredCameras() {
       return (await call('GET discovery/cameras', null, undefined)).items;

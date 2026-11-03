@@ -7532,7 +7532,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListModelOfRecordedSegmentModel"
+                  "$ref": "#/components/schemas/SegmentListModel"
                 }
               }
             }
@@ -15345,6 +15345,24 @@
             "format": "int32"
           },
           "expired": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SegmentListModel": {
+        "required": [
+          "items",
+          "indexIncomplete"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordedSegmentModel"
+            }
+          },
+          "indexIncomplete": {
             "type": "boolean"
           }
         }

@@ -1285,7 +1285,7 @@ export function createMockControlPlane(
           });
         }
       }
-      return ok(200, { items });
+      return ok(200, { items, indexIncomplete: false });
     },
 
     // With multicast discovery off only what scans found is listed.

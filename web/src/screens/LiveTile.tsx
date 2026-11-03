@@ -1293,7 +1293,8 @@ export function LiveTile({
     ? playback.view.previewing === 'none'
       ? // Dragging the handle through a gap: the frame held, and nothing else to say.
         'No recording'
-      : [playback.view.note, recordingNote].filter(Boolean).join(' ') || null
+      : [playback.view.note, recordingNote, playback.view.indexingNote].filter(Boolean).join(' ') ||
+        null
     : gridRecording
       ? null
       : noteText;

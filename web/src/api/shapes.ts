@@ -147,6 +147,7 @@ import {
   type StreamProfile,
   type StreamTest,
   type StreamTestResult,
+  type SegmentListResponse,
   type TimeRange,
 } from './types';
 
@@ -397,6 +398,15 @@ export function isRecordedSegment(value: unknown): value is RecordedSegment {
     typeof value.open === 'boolean' &&
     // The server sends `audio` from Phase 1e Task 7; until then a missing key is no audio.
     (value.audio === undefined || isNullable(isSegmentAudio)(value.audio))
+  );
+}
+
+/** `GET devices/{id}/segments`. A box from before the flag sends none: the list is whole. */
+export function isSegmentList(value: unknown): value is SegmentListResponse {
+  return (
+    isListOf(isRecordedSegment)(value) &&
+    isRecord(value) &&
+    (value.indexIncomplete === undefined || typeof value.indexIncomplete === 'boolean')
   );
 }
 

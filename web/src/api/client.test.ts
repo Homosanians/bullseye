@@ -624,6 +624,31 @@ test('a segment answer without audio is read as no audio', async () => {
   expect(segment?.audio).toBeNull();
 });
 
+test('a segment list the box says may be incomplete is passed on as such, and a whole one is not', async () => {
+  const one = {
+    start: '2026-10-13T08:00:00.000Z',
+    durationMs: 60000,
+    sizeBytes: 1,
+    open: false,
+    audio: null,
+  };
+  const partial = await createApiClient({
+    fetch: serving(200, { items: [one], indexIncomplete: true }).fetch,
+  }).listSegments('a', { stream: 'main', ...RANGE });
+  const whole = await createApiClient({
+    fetch: serving(200, { items: [one], indexIncomplete: false }).fetch,
+  }).listSegments('a', { stream: 'main', ...RANGE });
+
+  expect(partial).toHaveLength(1);
+  expect(partial.indexIncomplete).toBe(true);
+  expect(whole.indexIncomplete).toBeUndefined();
+  await expect(
+    createApiClient({
+      fetch: serving(200, { items: [one], indexIncomplete: 'yes' }).fetch,
+    }).listSegments('a', { stream: 'main', ...RANGE }),
+  ).rejects.toBeInstanceOf(MalformedResponseError);
+});
+
 test('a segment that is not the promised shape is refused', async () => {
   const good = {
     start: '2026-10-13T08:00:00.000Z',

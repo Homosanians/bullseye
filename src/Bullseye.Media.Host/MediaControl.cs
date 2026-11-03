@@ -549,11 +549,13 @@ public sealed class MediaControl
 
     /// <summary>
     /// The segments of one stream that overlap the range, oldest first, the one being written included. While the index
-    /// does not yet account for everything on the volume there is no answer (<see cref="MediaCoreNotReadyException"/>),
-    /// never an empty one: the control plane gives a deleted camera's id out again on an empty answer.
+    /// does not yet account for everything on the volume, a caller that set <c>accept_incomplete</c> (playback) gets the
+    /// segments indexed so far with <c>index_incomplete</c> set; any other caller gets no answer
+    /// (<see cref="MediaCoreNotReadyException"/>), never an empty one: the control plane gives a deleted camera's id out
+    /// again on an empty answer.
     /// </summary>
     /// <exception cref="ArgumentException">The camera id, the role or the range cannot be used.</exception>
-    /// <exception cref="MediaCoreNotReadyException">This core keeps no index, or the index is not complete yet.</exception>
+    /// <exception cref="MediaCoreNotReadyException">This core keeps no index, or the index is not complete yet and a partial list was not accepted.</exception>
     public Wire.SegmentsReply Segments(Wire.SegmentsRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -563,12 +565,13 @@ public sealed class MediaControl
         }
 
         (SegmentIndex index, DateTimeOffset from, DateTimeOffset to) = Range(request.CameraId, request.FromUnixMs, request.ToUnixMs);
-        if (!index.IsComplete)
+        bool complete = index.IsComplete;
+        if (!complete && !request.AcceptIncomplete)
         {
             throw new MediaCoreNotReadyException("The index of the recordings does not yet account for everything on the volume; ask again later.");
         }
 
-        var reply = new Wire.SegmentsReply();
+        var reply = new Wire.SegmentsReply { IndexIncomplete = !complete };
         IReadOnlyDictionary<DateTimeOffset, SegmentAudioSummary> audio = index.AudioIn(request.CameraId, role, from, to);
         foreach (IndexedSegment segment in index.Segments(request.CameraId, role, from, to))
         {

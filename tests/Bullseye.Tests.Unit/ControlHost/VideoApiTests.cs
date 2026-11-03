@@ -129,8 +129,27 @@ public class VideoApiTests
             """{"streams":[{"role":"main","ranges":[{"start":"2026-10-13T08:00:00.000Z","end":"2026-10-13T08:00:05.000Z"},{"start":"2026-10-13T08:00:09.000Z","end":"2026-10-13T08:01:00.000Z"}]},{"role":"sub","ranges":[{"start":"2026-10-13T08:00:00.000Z","end":"2026-10-13T08:01:30.000Z"}]}],"drops":[{"role":"main","start":"2026-10-13T08:00:05.000Z","end":"2026-10-13T08:00:09.000Z","cause":"writerBehind"},{"role":"sub","start":"2026-10-13T08:00:01.000Z","end":"2026-10-13T08:00:01.250Z","cause":"loneKeyframe"},{"role":"main","start":"2026-10-13T08:01:10.000Z","end":"2026-10-13T08:01:11.000Z","cause":"writerBehind"}]}""",
             coverage.GetRawText());
         Assert.Equal(
-            """{"items":[{"start":"2026-10-13T08:00:00.250Z","durationMs":60000,"sizeBytes":4000000,"open":false,"audio":null},{"start":"2026-10-13T08:01:00.250Z","durationMs":12000,"sizeBytes":800000,"open":true,"audio":null}]}""",
+            """{"items":[{"start":"2026-10-13T08:00:00.250Z","durationMs":60000,"sizeBytes":4000000,"open":false,"audio":null},{"start":"2026-10-13T08:01:00.250Z","durationMs":12000,"sizeBytes":800000,"open":true,"audio":null}],"indexIncomplete":false}""",
             segments.GetRawText());
+    }
+
+    [Fact]
+    public async Task Playback_takes_the_segments_indexed_so_far_while_the_index_is_rebuilt_and_is_told_the_list_may_be_incomplete()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        long t0 = T0.ToUnixTimeMilliseconds();
+        Wire.SegmentsRequest? asked = null;
+        host.Media.Segments = request =>
+        {
+            asked = request;
+            return new Wire.SegmentsReply { IndexIncomplete = true, Segments = { new Wire.Segment { StartUnixMs = t0 + 250, DurationMs = 60_000, SizeBytes = 4_000_000 } } };
+        };
+
+        JsonElement segments = JsonDocument.Parse(await host.Client.GetStringAsync("api/v1/devices/gate/segments?stream=main&" + Range)).RootElement;
+
+        Assert.True(asked!.AcceptIncomplete);
+        Assert.True(segments.GetProperty("indexIncomplete").GetBoolean());
+        Assert.Equal(1, segments.GetProperty("items").GetArrayLength());
     }
 
     [Theory]

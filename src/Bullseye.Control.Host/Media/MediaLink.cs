@@ -891,6 +891,13 @@ public sealed class MediaLink : BackgroundService
             {
                 Wire.SegmentsReply main = await _media.ListSegmentsAsync(new Wire.SegmentsRequest { CameraId = id.Id, Role = Wire.StreamRole.Main, FromUnixMs = 0, ToUnixMs = until }, cancellation).ConfigureAwait(false);
                 Wire.SegmentsReply sub = await _media.ListSegmentsAsync(new Wire.SegmentsRequest { CameraId = id.Id, Role = Wire.StreamRole.Sub, FromUnixMs = 0, ToUnixMs = until }, cancellation).ConfigureAwait(false);
+                if (main.IndexIncomplete || sub.IndexIncomplete)
+                {
+                    // Never asked for (accept_incomplete stays unset), and kept out all the same: a list that may be
+                    // missing footage says nothing about this id, as a refusal does not. The ids wait for a whole index.
+                    return;
+                }
+
                 if (main.Segments.Count == 0 && sub.Segments.Count == 0 && _cameras.ReleaseRetiredId(id.Id))
                 {
                     ControlLog.RetiredIdReleased(_logger, id.Id);

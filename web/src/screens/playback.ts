@@ -16,7 +16,14 @@ import {
 } from 'react';
 import { useApi } from '../api/context';
 import { sessionLost } from '../api/sessionLost';
-import type { Coverage, Device, RecordedSegment, SegmentAudio, StreamRole } from '../api/types';
+import type {
+  Coverage,
+  Device,
+  RecordedSegment,
+  SegmentAudio,
+  SegmentList,
+  StreamRole,
+} from '../api/types';
 import { firstHeard } from '../audio/recordedFormat';
 import { FetchBytesContext } from '../video/context';
 import { PreviewSeeker } from '../video/previewSeeker';
@@ -35,6 +42,7 @@ import {
 import { useStillLoader } from '../search/stills';
 import { KeyframeWalk, WalkPictures, type WalkFootage } from '../video/keyframeWalk';
 import { causesIn, QUALITY_WORDS } from './timelineWords';
+import { isIndexingProblem, useRecordingsIndexing } from './recordingsIndexing';
 import type { ZoneClock } from './zoneClock';
 
 /** A hidden tab keeps its recording this long before it lets go of it. */
@@ -149,6 +157,11 @@ export interface PlaybackView {
   speed: PlaybackSpeed;
   /** Something the player did that was not asked for, in words. */
   note: string | null;
+  /**
+   * Said while the recorder is still indexing its recordings after a restart, so the lists of
+   * segments may be missing older footage (`recordingsIndexing.ts`); null otherwise.
+   */
+  indexingNote?: string | null;
   /** Plays from a moment; the address says so too. */
   seek: (timeMs: number) => void;
   togglePause: () => void;
@@ -297,6 +310,8 @@ export function usePlayback({
   });
   const [role, setRole] = useState<StreamRole>(wanted);
   const [note, setNote] = useState<string | null>(null);
+  const indexing = useRecordingsIndexing(api, deviceId, role);
+  const { heard: heardSegments, refused: indexingRefused } = indexing;
   const [speed, setSpeedState] = useState<PlaybackSpeed>(1);
 
   /** The player, the stream it plays and the sound it was made with (null: muted). */
@@ -592,11 +607,20 @@ export function usePlayback({
           holdingPicture: swapped,
           video: element,
           segments: async (fromMs, toMs) => {
-            const found = await api.listSegments(deviceId, {
-              stream: forRole,
-              from: new Date(fromMs).toISOString(),
-              to: new Date(toMs).toISOString(),
-            });
+            let found: SegmentList;
+            try {
+              found = await api.listSegments(deviceId, {
+                stream: forRole,
+                from: new Date(fromMs).toISOString(),
+                to: new Date(toMs).toISOString(),
+              });
+            } catch (error) {
+              // Still indexing after a restart: the note says so, and nothing here is known yet.
+              if (!isIndexingProblem(error)) throw error;
+              indexingRefused();
+              return [];
+            }
+            heardSegments(found);
             // What they hold of sound, for the speaker (`audio`), while this player is the one.
             if (player.current?.player === created) {
               for (const segment of found) listed.current.set(segment.start, segment);
@@ -750,6 +774,8 @@ export function usePlayback({
       enterWalk,
       fetchBytes,
       hearAt,
+      heardSegments,
+      indexingRefused,
       keyframes,
       noteText,
       pictureHold,
@@ -1058,6 +1084,7 @@ export function usePlayback({
     paused: shown.paused,
     speed,
     note,
+    indexingNote: indexing.note,
     seek,
     togglePause: () => {
       const walking = walk.current;

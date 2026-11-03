@@ -185,6 +185,11 @@ export const PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED =
 export const PROBLEM_CERTIFICATE_NOT_SHOWN = 'urn:bullseye:problem:certificate-not-shown';
 /** 503: the control plane is up and the media core does not answer. Recording may still run. */
 export const PROBLEM_MEDIA_UNAVAILABLE = 'urn:bullseye:problem:media-core-unavailable';
+/**
+ * 503: the recorder answers, and is still indexing its recordings after a restart; `Retry-After`
+ * says when to ask again. A clip, an export or a share waits for it; playback shows a quiet note.
+ */
+export const PROBLEM_RECORDINGS_INDEXING = 'urn:bullseye:problem:recordings-indexing';
 /** 415: the recording cannot be served in the asked audio format (a transcode not built yet, or `pass` of G.726). */
 export const PROBLEM_AUDIO_FORMAT_UNAVAILABLE = 'urn:bullseye:problem:audio-format-unavailable';
 /**
@@ -1051,6 +1056,19 @@ export interface RecordedSegment {
   /** Phase 1e: the audio the file holds; null when it holds none. */
   audio: SegmentAudio | null;
 }
+
+/** `GET devices/{id}/segments`: the segments, and whether the list may be missing older ones. */
+export interface SegmentListResponse extends ListResponse<RecordedSegment> {
+  /** True while the recorder is still indexing its recordings after a restart. */
+  indexIncomplete?: boolean;
+}
+
+/**
+ * What `listSegments` gives: the segments, oldest first. `indexIncomplete` is true while the
+ * recorder is still indexing its recordings after a restart (older ones may be missing); absent or
+ * false, the list is whole.
+ */
+export type SegmentList = RecordedSegment[] & { indexIncomplete?: boolean };
 
 // ---------- Phase 1e: audio ----------
 
@@ -2133,9 +2151,10 @@ export interface ApiRoutes {
   /**
    * Query: `stream` (`main` or `sub`), `from`, `to`, all required; the same range rules and
    * errors as coverage, except that the range is at most 8 days (the player asks for minutes).
-   * Every segment that overlaps the range, oldest first.
+   * Every segment that overlaps the range, oldest first. `indexIncomplete`: the recorder is still
+   * indexing its recordings after a restart, so older segments may be missing from the list.
    */
-  'GET devices/{id}/segments': Route<undefined, ListResponse<RecordedSegment>>;
+  'GET devices/{id}/segments': Route<undefined, SegmentListResponse>;
   /** Phase 1e. Needs 'ViewLive'. 404. */
   'GET devices/{id}/audio': Route<undefined, CameraAudio>;
   /** Phase 1e. Reads the camera again ('EditCamera'). 404. */

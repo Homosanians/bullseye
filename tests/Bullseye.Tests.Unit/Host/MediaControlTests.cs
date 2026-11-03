@@ -701,7 +701,25 @@ public sealed class MediaControlTests : IAsyncDisposable
         Assert.Throws<MediaCoreNotReadyException>(() => _control.Segments(asked));
 
         _index.AddMissing(_store);
-        Assert.Empty(_control.Segments(asked).Segments);
+        Wire.SegmentsReply complete = _control.Segments(asked);
+        Assert.Empty(complete.Segments);
+        Assert.False(complete.IndexIncomplete);
+    }
+
+    [Fact]
+    public void Segments_asked_for_by_playback_while_the_index_is_incomplete_are_those_indexed_so_far_and_say_so()
+    {
+        _index.Opened(new SegmentId("gate", StreamRole.Main, StartUtc), 100);
+        long from = StartUtc.ToUnixTimeMilliseconds();
+        var asked = new Wire.SegmentsRequest { CameraId = "gate", Role = Wire.StreamRole.Main, FromUnixMs = from, ToUnixMs = from + 60_000, AcceptIncomplete = true };
+        Assert.False(_index.IsComplete);
+
+        Wire.SegmentsReply partial = _control.Segments(asked);
+        Assert.Single(partial.Segments);
+        Assert.True(partial.IndexIncomplete);
+
+        _index.AddMissing(_store);
+        Assert.False(_control.Segments(asked).IndexIncomplete);
     }
 
     [Fact]

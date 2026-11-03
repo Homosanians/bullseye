@@ -198,7 +198,8 @@ public static class ZonesApi
             Wire.TimeRange range = footage.Ranges[^1];
             long from = Math.Max(range.StartUnixMs, range.EndUnixMs - (long)ClosedSegmentWindow.TotalMilliseconds);
             Wire.SegmentsReply segments = await media.ListSegmentsAsync(
-                new Wire.SegmentsRequest { CameraId = camera, Role = Wire.StreamRole.Sub, FromUnixMs = from, ToUnixMs = range.EndUnixMs },
+                // A picture to draw zones on: the newest closed segment the index holds is as good as any while it is rebuilt.
+                new Wire.SegmentsRequest { CameraId = camera, Role = Wire.StreamRole.Sub, FromUnixMs = from, ToUnixMs = range.EndUnixMs, AcceptIncomplete = true },
                 cancellation).ConfigureAwait(false);
             if (segments.Segments.Where(segment => !segment.Open).MaxBy(segment => segment.StartUnixMs) is { } closed)
             {

@@ -106,6 +106,25 @@ public static class AdoptionApi
     public static IResult MediaDown(string? detail = null) =>
         Problems.Of(StatusCodes.Status503ServiceUnavailable, Problems.MediaUnavailable, "The recorder process does not answer", detail ?? "Recording may still be running. Try again in a moment.");
 
+    /// <summary>How long a caller turned away while the recordings are indexed waits before it asks again, in seconds.</summary>
+    public const int IndexingRetrySeconds = 10;
+
+    /// <summary>
+    /// 503 <see cref="Problems.RecordingsIndexing"/> when the media core answered that its index is still being rebuilt, with
+    /// <c>Retry-After</c>; otherwise <see cref="MediaDown"/> with <paramref name="detail"/>.
+    /// </summary>
+    public static IResult MediaDown(HttpContext context, Exception error, string? detail = null)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (error is not MediaUnavailableException { RecordingsIndexing: true })
+        {
+            return MediaDown(detail);
+        }
+
+        context.Response.Headers.RetryAfter = IndexingRetrySeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return Problems.Of(StatusCodes.Status503ServiceUnavailable, Problems.RecordingsIndexing, "Recordings are being indexed after a restart", "Older footage appears as it is found. Try again in a moment.");
+    }
+
     private static IResult Missing() => Problems.Missing("The adoption");
 
     private static async Task<IResult> StartAsync(HttpContext context, DiscoveryCache cache, OnvifCameraReader reader, AdoptionService adoptions, CameraCertificates certificates, SettingsStore settings, HostResolver resolve, TimeProvider time, ILoggerFactory loggers)

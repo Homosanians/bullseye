@@ -28,6 +28,12 @@ public static class Problems
     public const string MediaUnavailable = "urn:bullseye:problem:media-core-unavailable";
 
     /// <summary>
+    /// 503: the recorder answers, and its index of the recordings is still being rebuilt after a restart, so a list of segments
+    /// may be missing footage; with <c>Retry-After</c>. Not <see cref="MediaUnavailable"/>, which is a recorder that does not answer.
+    /// </summary>
+    public const string RecordingsIndexing = "urn:bullseye:problem:recordings-indexing";
+
+    /// <summary>
     /// 422: the camera answered ONVIF but did not take the stream settings asked of it (a SOAP fault), gave
     /// them in a form this box cannot read, or has no ONVIF to set them with. The detail is in this box's words.
     /// </summary>
