@@ -522,6 +522,21 @@
 }
 
 /*
+ * Fit whole tiles (View options): the grid is exactly the room Live measured
+ * for it (`--live-fit-height`) and holds only the whole rows that fit, its tiles at most
+ * `--live-fit-tile` wide, centred both ways; the other cameras are on further pages. A swipe
+ * across turns the page, so the browser keeps only the pans up and down and the pinch.
+ */
+.liveGrid[data-fit] {
+  height: var(--live-fit-height);
+  grid-template-columns: repeat(var(--live-columns), minmax(0, var(--live-fit-tile)));
+  justify-content: center;
+  align-content: center;
+  overflow: hidden;
+  touch-action: pan-y pinch-zoom;
+}
+
+/*
  * The thumbnail card of the reference, 16:9: the shape of most sub streams. A stream of
  * another shape is letterboxed, never cropped.
  */
@@ -4517,6 +4532,14 @@ a.cardStorage:hover {
   display: flex;
   flex-direction: column;
   justify-content: center;
+}
+
+/*
+ * Fitting whole tiles, the grid itself is the screen's height and centres its rows: the wall's
+ * column starts at the top, so the grid's place never depends on its own height.
+ */
+.livePage[data-fullscreen][data-fit]:not(.liveStagedPage) .liveMain {
+  justify-content: flex-start;
 }
 
 /* Nothing moved for a while: no pointer, no overlay that only shows on a hover. */
