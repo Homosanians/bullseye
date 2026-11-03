@@ -30,7 +30,8 @@ public sealed class HttpTalkSenderTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
-        builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
+        // The simulator's own request limit (CameraSim Program.cs), which a talk's declared length is far past.
+        builder.WebHost.UseKestrel(kestrel => kestrel.Limits.MaxRequestBodySize = 1024 * 1024).UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
         _app = builder.Build();
         _app.Run(async context =>
@@ -53,6 +54,23 @@ public sealed class HttpTalkSenderTests : IAsyncLifetime
     private Task<HttpTalkSender> OpenAsync(CoreTalk talk) =>
         HttpTalkSender.OpenAsync(talk, HttpTalkSender.Handler(talk, mayConnectTo: null), TimeProvider.System, _log, "dahua-talk", CancellationToken.None);
 
+    /// <summary>
+    /// The speaker once it has played <paramref name="samples"/>, or after two seconds: a talk ends by closing the connection, so the camera
+    /// may still be reading the last frames when the sender is done.
+    /// </summary>
+    private async Task<SpeakerReading> HeardAsync(long samples)
+    {
+        DateTime until = DateTime.UtcNow.AddSeconds(2);
+        SpeakerReading reading = _camera.Speaker.Read();
+        while (reading.Samples < samples && DateTime.UtcNow < until)
+        {
+            await Task.Delay(10);
+            reading = _camera.Speaker.Read();
+        }
+
+        return reading;
+    }
+
     [Fact]
     public async Task A_tone_posted_to_the_audio_api_reaches_its_speaker_at_one_kilohertz()
     {
@@ -70,7 +88,7 @@ public sealed class HttpTalkSenderTests : IAsyncLifetime
             }
         }
 
-        SpeakerReading heard = _camera.Speaker.Read();
+        SpeakerReading heard = await HeardAsync(sent);
         Assert.Equal(sent, heard.Samples);
         Assert.InRange(heard.Power1k, 0.8 * TalkTone.Power, 1.2 * TalkTone.Power);
     }
@@ -90,7 +108,7 @@ public sealed class HttpTalkSenderTests : IAsyncLifetime
 
         // The camera's challenge first, then .NET's digest answer: never a basic login, never a login before the challenge.
         Assert.Equal(["none", "Digest", "none", "Digest"], _logins.ToArray());
-        Assert.Equal(160, _camera.Speaker.Read().Samples);
+        Assert.Equal(160, (await HeardAsync(160)).Samples);
         Assert.DoesNotContain(password, refused.Message, StringComparison.Ordinal);
         Assert.Contains(_log.Lines, line => line.Message.Contains("refused the voice (401)", StringComparison.Ordinal));
         Assert.All(_log.Lines, line =>

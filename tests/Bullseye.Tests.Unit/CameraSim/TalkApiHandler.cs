@@ -29,6 +29,7 @@ internal sealed class TalkApiHandler(HttpTalkResponder responder) : HttpMessageH
         context.Request.Path = uri.AbsolutePath;
         context.Request.QueryString = new QueryString(uri.Query);
         context.Request.Body = request.Content is null ? Stream.Null : await request.Content.ReadAsStreamAsync(cancellationToken);
+        context.Request.ContentLength = request.Content?.Headers.ContentLength;
         context.Request.Headers.Authorization = Digest(request.Method.Method, uri.PathAndQuery, responder.Camera.UserName, Password);
         using var answer = new MemoryStream();
         context.Response.Body = answer;

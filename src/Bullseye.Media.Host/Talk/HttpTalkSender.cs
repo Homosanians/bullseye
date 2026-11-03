@@ -8,7 +8,9 @@ namespace Bullseye.Media.Host.Talk;
 
 /// <summary>
 /// A maker's HTTP audio API as the way to a camera's speaker (Phase 1e, talk; D16): one POST to the talk profile's address whose body is
-/// the voice, sent as it is spoken (chunked), until the talk is over. The login is HTTP digest only, never basic, and is .NET's own
+/// the voice, sent as it is spoken, until the talk is over. The body is raw G.711 under a declared length (<see cref="DeclaredLength"/>)
+/// that is never reached, never chunked: a Dahua plays the body byte for byte, so a chunk's size line and line ends would reach the
+/// speaker as loud clicks fifty times a second and bury a speaking voice. The talk ends by closing the connection short of the length. The login is HTTP digest only, never basic, and is .NET's own
 /// (<see cref="SocketsHttpHandler.Credentials"/>). The body is asked for with <c>Expect: 100-continue</c>, so the camera's challenge comes
 /// before any of the voice is sent; a camera that does not wait loses the few frames of the first, refused, try. Nothing logged here holds
 /// the address or the login; the camera's answer is never read past its status.
@@ -21,6 +23,12 @@ public sealed class HttpTalkSender : IBackchannelSender
     /// goes out whole.
     /// </summary>
     public const int QueuedFrames = 8;
+
+    /// <summary>
+    /// The body's declared length, as these APIs are driven (Axis documents the same figure): about twenty minutes of G.711, far past the
+    /// minute a camera allows one talk.
+    /// </summary>
+    public const long DeclaredLength = 9_999_999;
 
     private readonly HttpClient _http;
     private readonly FrameContent _body;
@@ -197,7 +205,13 @@ public sealed class HttpTalkSender : IBackchannelSender
             using HttpResponseMessage answer = await _posting.WaitAsync(AnswerTimeout, _time).ConfigureAwait(false);
             ended = ((int)answer.StatusCode).ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
-        catch (Exception error) when (error is HttpRequestException or IOException or OperationCanceledException or TimeoutException)
+        catch (HttpRequestException)
+        {
+            // The body stops short of its declared length, which is how a talk ends: .NET says so, and the connection is closed. A
+            // connection that broke during the talk ends the same way and is logged the same.
+            ended = "closed";
+        }
+        catch (Exception error) when (error is IOException or OperationCanceledException or TimeoutException)
         {
             ended = error.GetType().Name;
         }
@@ -258,8 +272,8 @@ public sealed class HttpTalkSender : IBackchannelSender
 
         protected override bool TryComputeLength(out long length)
         {
-            length = 0;
-            return false;
+            length = DeclaredLength;
+            return true;
         }
     }
 }

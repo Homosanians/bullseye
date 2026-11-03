@@ -150,7 +150,7 @@ public static class SettingCatalog
         SettingPaths.PreferAudioCodecs, GlobalAndCamera, "codecs", "The audio codecs wanted of the camera, most wanted first: any of AAC, G711 and G726. At adoption and at each refresh of its audio, each stream whose audio is on is set to the first one it offers; audio is never turned on. Empty leaves the camera as it is.");
 
     public static SettingInfo TalkVolume { get; } = new(
-        SettingPaths.TalkVolume, GlobalAndCamera, "percent", "How loud your voice reaches the camera's speaker, 1 to 100 percent of what the browser captured. Lower it when the speaker distorts; the loudest peaks are softened either way.");
+        SettingPaths.TalkVolume, GlobalAndCamera, "percent", "How loud your voice reaches the camera's speaker, 1 to 100 percent of what the browser captured. Lower it for a speaker that is too loud.");
 
     public static SettingInfo AudioRetentionDays { get; } = new(
         SettingPaths.AudioRetentionDays, GlobalAndCamera, "days", "Removes the sound from older footage and keeps its picture: past this many days a segment's audio is overwritten in place. At most the video's retention; unset means the video's retention.");

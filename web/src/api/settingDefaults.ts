@@ -14,7 +14,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'recording.audio_retention_days': null,
   'camera.prefer.video_codecs': [],
   'camera.prefer.audio_codecs': [],
-  'audio.talk_volume': 50,
+  'audio.talk_volume': 100,
   'recording.segment_length': 60,
   'events.pre_roll': 5,
   'events.post_roll': 10,

@@ -8,8 +8,7 @@ namespace Bullseye.Media.Host.Talk;
 /// the camera's rate and codec out (G.711 A-law or µ-law, or 16-bit PCM in network order). Below 16 kHz the voice is smoothed first
 /// (a [1 2 1]/4 low-pass, which leaves speech and a 1 kHz tone as they are and halves what would fold back), then resampled by linear
 /// interpolation, the position carried from frame to frame so that nothing clicks at a frame's edge. Before all that each sample is
-/// scaled by the talk's volume (<c>audio.talk_volume</c>), and what is still above <see cref="PeakKnee"/> is softened towards full scale:
-/// the browser's gain brings speech near full scale, which a small camera speaker at its own full volume turns into loud mumbling.
+/// scaled by the talk's volume (<c>audio.talk_volume</c>); at 100 it is sent as captured.
 /// One per talk: it keeps state.
 /// </summary>
 public sealed class TalkEncoder
@@ -22,11 +21,6 @@ public sealed class TalkEncoder
 
     /// <summary>Bytes in one browser frame (D15): 640, with no header.</summary>
     public const int FrameBytes = FrameSamples * 2;
-
-    /// <summary>Half of full scale: below it a sample passes as the volume made it; above it, it bends smoothly towards full scale.</summary>
-    public const int PeakKnee = 16_384;
-
-    private const double FullScale = short.MaxValue;
 
     private readonly string _codec;
     private readonly bool _linear;
@@ -116,21 +110,6 @@ public sealed class TalkEncoder
         return codes;
     }
 
-    /// <summary>
-    /// The sample scaled by the volume, and above <see cref="PeakKnee"/> bent along a tanh towards full scale: as steep as a straight
-    /// line at the knee, so a voice that only touches it is not coloured, and never at full scale, so nothing is flattened.
-    /// </summary>
-    private short Shape(short sample)
-    {
-        double value = sample * _gain;
-        double size = Math.Abs(value);
-        if (size <= PeakKnee)
-        {
-            return (short)Math.Round(value);
-        }
-
-        double room = FullScale - PeakKnee;
-        double softened = PeakKnee + (room * Math.Tanh((size - PeakKnee) / room));
-        return (short)Math.Round(Math.CopySign(softened, value));
-    }
+    /// <summary>The sample scaled by the volume; a volume of at most 100 never takes it past full scale.</summary>
+    private short Shape(short sample) => _gain == 1 ? sample : (short)Math.Round(sample * _gain);
 }

@@ -306,7 +306,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['audio.talk_volume'] ?? null,
     unit: 'percent',
     description:
-      "How loud your voice reaches the camera's speaker, 1 to 100 percent of what the browser captured. Lower it when the speaker distorts; the loudest peaks are softened either way.",
+      "How loud your voice reaches the camera's speaker, 1 to 100 percent of what the browser captured. Lower it for a speaker that is too loud.",
     check: percent,
   },
   {
