@@ -7,7 +7,6 @@ const ALERTS = {
   eventsHidden: [],
   gridTimeline: false,
   otherStrip: false,
-  fitWhole: false,
 };
 
 /** The module as a page load sees it: nothing held yet, so the browser's storage is read anew. */
@@ -165,18 +164,9 @@ test('a phone’s docked grid timeline and strip over one camera are off until c
   expect((await load()).getLivePrefs()).toMatchObject({ gridTimeline: true, otherStrip: false });
 });
 
-test('fit whole tiles is off until chosen, kept by the browser, and followed from another tab', async () => {
-  const before = await load();
-  expect(before.getLivePrefs().fitWhole).toBe(false);
-  before.setLivePrefs({ fitWhole: true });
-  expect(window.localStorage.getItem('bullseye.liveFitWhole')).toBe('1');
-
-  const after = await load();
-  expect(after.getLivePrefs().fitWhole).toBe(true);
-  const { result } = renderHook(() => after.useLivePrefs());
-  act(() => {
-    window.localStorage.setItem('bullseye.liveFitWhole', '0');
-    window.dispatchEvent(new StorageEvent('storage', { key: 'bullseye.liveFitWhole' }));
-  });
-  expect(result.current[0].fitWhole).toBe(false);
+test('an old "Fit whole tiles" choice in storage is ignored: the grid always fills in whole rows', async () => {
+  window.localStorage.setItem('bullseye.liveFitWhole', '1');
+  const prefs = (await load()).getLivePrefs();
+  expect(prefs).not.toHaveProperty('fitWhole');
+  expect(prefs).toMatchObject(ALERTS);
 });

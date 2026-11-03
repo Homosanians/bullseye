@@ -37,7 +37,6 @@ export default defineConfig({
         '**/intelligencePhone.spec.ts',
         '**/zonesPhone.spec.ts',
         '**/eventTypesPhone.spec.ts',
-        '**/liveFitWholePhone.spec.ts',
       ],
     },
     // A phone: 390 x 844, a touch screen and a phone's user agent, over the screens of the app.
@@ -57,7 +56,6 @@ export default defineConfig({
         '**/intelligencePhone.spec.ts',
         '**/zonesPhone.spec.ts',
         '**/eventTypesPhone.spec.ts',
-        '**/liveFitWholePhone.spec.ts',
       ],
       use: {
         viewport: { width: 390, height: 844 },

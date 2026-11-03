@@ -522,22 +522,37 @@
 }
 
 /*
- * Fit whole tiles (View options): the grid holds only the whole rows that fit
- * the room Live measured (`--live-fit-height` is their height), its tiles at most
- * `--live-fit-tile` wide and centred across; the other cameras are on further pages. In full
- * screen `--live-fit-top` centres the rows and the page bar together. A swipe across turns the
- * page, so the browser keeps only the pans up and down and the pinch.
+ * Whole rows filling the screen: the grid is the room Live measured
+ * (`--live-room`), its rows (`--live-row-height`) split the height evenly and the columns the
+ * width, so no row is ever cut. The cells need not be 16:9: the picture is fitted inside by the
+ * tile's own rule (each camera's picture fit), never stretched by the grid. Too many cameras
+ * for one screen: the grid scrolls itself and comes to rest on whole rows.
  */
-.liveGrid[data-fit] {
-  height: var(--live-fit-height);
-  margin-top: var(--live-fit-top);
-  grid-template-columns: repeat(var(--live-columns), minmax(0, var(--live-fit-tile)));
-  justify-content: center;
-  align-content: center;
-  overflow: hidden;
-  touch-action: pan-y pinch-zoom;
+.liveGrid[data-whole-rows] {
+  height: var(--live-room);
+  grid-auto-rows: var(--live-row-height);
+  align-content: start;
 }
 
+.liveGrid[data-whole-rows] > li {
+  min-height: 0;
+}
+
+.liveGrid[data-whole-rows] > li > .tile {
+  height: 100%;
+  aspect-ratio: auto;
+}
+
+.liveGrid[data-whole-rows][data-scrolls] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: thin;
+}
+
+.liveGrid[data-whole-rows][data-scrolls] > li {
+  scroll-snap-align: start;
+}
 /*
  * The thumbnail card of the reference, 16:9: the shape of most sub streams. A stream of
  * another shape is letterboxed, never cropped.
@@ -4537,10 +4552,10 @@ a.cardStorage:hover {
 }
 
 /*
- * Fitting whole tiles, the grid itself is the screen's height and centres its rows: the wall's
- * column starts at the top, so the grid's place never depends on its own height.
+ * In whole rows the grid itself is the screen's height: the wall's column starts at the top, so
+ * the grid's place never depends on its own height.
  */
-.livePage[data-fullscreen][data-fit]:not(.liveStagedPage) .liveMain {
+.livePage[data-fullscreen][data-whole-rows]:not(.liveStagedPage) .liveMain {
   justify-content: flex-start;
 }
 

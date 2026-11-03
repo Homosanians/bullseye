@@ -35,8 +35,6 @@ import {
   FIT_INFO,
   FOLLOW_INFO,
   KEEP_SUB_OPEN_INFO,
-  FIT_WHOLE_INFO,
-  FIT_WHOLE_LABEL,
   LABEL_CHOICES,
 } from './liveOptions';
 import type { ChangeResult, GlobalLivePath, LiveSettings } from './liveQuality';
@@ -109,32 +107,6 @@ function KeepSubOpenRow() {
       />
       <span id={noteId} className="sr-only">
         {KEEP_SUB_OPEN_INFO}
-      </span>
-    </>
-  );
-}
-
-/**
- * "Fit whole tiles": the grid shows only whole tiles and pages the rest,
- * instead of scrolling. A choice of this browser, off by default: a big site scrolls.
- */
-function FitWholeRow() {
-  const [prefs, setPrefs] = useLivePrefs();
-  const noteId = useId();
-  return (
-    <>
-      <Switch
-        labelPlacement="start"
-        label={FIT_WHOLE_LABEL}
-        checked={prefs.fitWhole}
-        describedBy={noteId}
-        onChange={(checked) => {
-          setPrefs({ fitWhole: checked });
-        }}
-        after={<Info about={FIT_WHOLE_LABEL} text={FIT_WHOLE_INFO} />}
-      />
-      <span id={noteId} className="sr-only">
-        {FIT_WHOLE_INFO}
       </span>
     </>
   );
@@ -437,7 +409,6 @@ function Body({
         {/* The switches last, as one group: --space-row apart. */}
         <Group>
           {phoneUpright && <PhoneRows />}
-          <FitWholeRow />
           <KeepSubOpenRow />
         </Group>
       </Section>
