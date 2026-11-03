@@ -54,6 +54,9 @@ export function Popover({
     elements: { reference: anchor, floating: box },
     placement,
     strategy: 'fixed',
+    // Placed by top and left, never a transform: a transform would make the box the frame of every
+    // fixed child, and a Select's list inside it would be placed against the box, not the screen.
+    transform: false,
     whileElementsMounted: autoUpdate,
     middleware: [
       offset(POPOVER_GAP_PX),

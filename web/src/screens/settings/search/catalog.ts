@@ -314,6 +314,11 @@ function talkEntries(): CatalogEntry[] {
     ...(options === undefined ? {} : { options }),
     keywords: [...talk, ...keywords],
   });
+  const revealing = (entry: CatalogEntry, labels: string[]): CatalogEntry => ({
+    ...entry,
+    revealed: labels,
+    alsoPaths: labels.map((label) => `label:${label}`),
+  });
   return [
     row('Microphone', undefined, ['input', 'headset', 'device'], ['Browser default']),
     row('Noise suppression', TALK_INFO.noiseSuppression, [
@@ -331,11 +336,14 @@ function talkEntries(): CatalogEntry[] {
       'background noise',
     ]),
     row('Boost', TALK_INFO.boost, ['louder', 'quiet', 'gain', 'volume']),
-    row('Noise gate', TALK_INFO.gate, ['gate', 'noise', 'threshold']),
-    row('Gate opens above', undefined, ['gate', 'threshold']),
-    row('Compressor', TALK_INFO.compressor, ['compression', 'quiet', 'louder', 'dynamics']),
-    row('Compress above', undefined, ['compressor', 'threshold']),
-    row('Ratio', undefined, ['compressor', 'compression']),
+    // A processor's own rows show only while it is on: they are its switch's, revealed by it.
+    revealing(row('Noise gate', TALK_INFO.gate, ['gate', 'noise', 'threshold']), [
+      'Gate opens above',
+    ]),
+    revealing(
+      row('Compressor', TALK_INFO.compressor, ['compression', 'quiet', 'louder', 'dynamics']),
+      ['Compress above', 'Ratio', 'Compressor gain'],
+    ),
     row('Level', TALK_INFO.level, ['test', 'meter', 'playback']),
   ];
 }

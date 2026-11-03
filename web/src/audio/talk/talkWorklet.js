@@ -46,7 +46,7 @@ export function createResampler(inputRate) {
 
 /**
  * @typedef {{ enabled: boolean, thresholdDb: number }} GateSettings
- * @typedef {{ enabled: boolean, thresholdDb: number, ratio: number }} CompressorSettings
+ * @typedef {{ enabled: boolean, thresholdDb: number, ratio: number, gainDb: number }} CompressorSettings
  * @typedef {{ boostDb: number, gate: GateSettings, compressor: CompressorSettings }} VoiceSettings
  */
 
@@ -54,7 +54,7 @@ export function createResampler(inputRate) {
 export const VOICE_OFF = {
   boostDb: 0,
   gate: { enabled: false, thresholdDb: -45 },
-  compressor: { enabled: false, thresholdDb: -30, ratio: 3 },
+  compressor: { enabled: false, thresholdDb: -30, ratio: 3, gainDb: 10 },
 };
 
 /** How fast the level follower rises and falls, in seconds. */
@@ -91,8 +91,8 @@ function isOff(settings) {
 /**
  * The voice shaping of a talk, one sample at a time at `rate`: a boost, then a noise gate (closed
  * below its threshold, held open a moment after a word so its quiet end is kept), then a
- * compressor (above its threshold the level rises by 1/ratio, and the whole voice is raised by half
- * of what that takes off at full scale, so quiet speech comes up), then a soft limit below full
+ * compressor (above its threshold the level rises by 1/ratio, then its own gain raises the whole
+ * voice, so quiet speech comes up), then a soft limit below full
  * scale. With everything off it returns each sample untouched.
  *
  * @param {number} rate
@@ -150,8 +150,7 @@ export function createVoiceShaper(rate, initial) {
         if (over >= KNEE_DB / 2) reductionDb = slope * over;
         else if (over > -KNEE_DB / 2)
           reductionDb = (slope * (over + KNEE_DB / 2) ** 2) / (2 * KNEE_DB);
-        const makeupDb = (slope * -thresholdDb) / 2;
-        value *= dbToGain(makeupDb - reductionDb);
+        value *= dbToGain(settings.compressor.gainDb - reductionDb);
       }
 
       const magnitude = Math.abs(value);

@@ -49,7 +49,7 @@
   justify-content: center;
   padding: var(--space-1);
   border-radius: var(--radius-round);
-  background: var(--color-stage-raised);
+  background: var(--color-surface-inverse);
   color: var(--color-status-warning);
 }
 
@@ -57,8 +57,8 @@
   margin: 0;
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-control);
-  background: var(--color-stage-raised);
-  color: var(--color-stage-text);
+  background: var(--color-surface-inverse);
+  color: var(--color-text-on-inverse);
   font-size: var(--font-size-sm);
 }
 
@@ -78,10 +78,10 @@
   position: relative;
   width: var(--pad);
   height: var(--pad);
-  border: var(--border-width) solid var(--color-stage-text);
+  border: var(--border-width) solid var(--color-text-on-inverse);
   border-radius: var(--radius-round);
-  background: color-mix(in srgb, var(--color-stage-bar) 62%, transparent);
-  color: var(--color-stage-text);
+  background: color-mix(in srgb, var(--color-surface-inverse) 62%, transparent);
+  color: var(--color-text-on-inverse);
   cursor: grab;
   /* A finger on the pad is the pad's: it never scrolls the page or pans the picture. */
   touch-action: none;
@@ -104,7 +104,7 @@
 }
 
 .ptzPad:focus-visible {
-  outline: 2px solid var(--color-stage-focus);
+  outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }
 
@@ -132,25 +132,25 @@
 .ptzPadArrow[data-side='up'] {
   top: var(--space-1);
   left: calc(50% - 5px);
-  border-bottom-color: var(--color-stage-text);
+  border-bottom-color: var(--color-text-on-inverse);
 }
 
 .ptzPadArrow[data-side='down'] {
   bottom: var(--space-1);
   left: calc(50% - 5px);
-  border-top-color: var(--color-stage-text);
+  border-top-color: var(--color-text-on-inverse);
 }
 
 .ptzPadArrow[data-side='left'] {
   top: calc(50% - 5px);
   left: var(--space-1);
-  border-right-color: var(--color-stage-text);
+  border-right-color: var(--color-text-on-inverse);
 }
 
 .ptzPadArrow[data-side='right'] {
   top: calc(50% - 5px);
   right: var(--space-1);
-  border-left-color: var(--color-stage-text);
+  border-left-color: var(--color-text-on-inverse);
 }
 
 /* ---------- the button pad (ptz.pad = buttons): a cross and the lens pair; every target is 44 px or more ---------- */
@@ -167,8 +167,8 @@
   gap: var(--space-3);
   padding: var(--space-1);
   border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--color-stage-bar) 62%, transparent);
-  color: var(--color-stage-text);
+  background: color-mix(in srgb, var(--color-surface-inverse) 62%, transparent);
+  color: var(--color-text-on-inverse);
 }
 
 .ptzButtonPad:focus {
@@ -176,7 +176,7 @@
 }
 
 .ptzButtonPad:focus-visible {
-  outline: 2px solid var(--color-stage-focus);
+  outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }
 
@@ -208,7 +208,7 @@
   width: 8px;
   height: 8px;
   border-radius: var(--radius-round);
-  background: var(--color-stage-text);
+  background: var(--color-text-on-inverse);
   opacity: 0.4;
 }
 
@@ -227,8 +227,8 @@
   padding: 0;
   border: 0;
   border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--color-stage-bar) 40%, transparent);
-  color: var(--color-stage-text);
+  background: color-mix(in srgb, var(--color-surface-inverse) 40%, transparent);
+  color: var(--color-text-on-inverse);
   font: inherit;
   cursor: pointer;
   /* A finger on a button is the button's: it never scrolls the page or pans the picture. */
@@ -254,7 +254,7 @@
 }
 
 .ptzDir:hover:not(:disabled) {
-  background: var(--color-stage-hover);
+  background: var(--color-surface-inverse-soft);
 }
 
 .ptzDir:active:not(:disabled) {
@@ -266,7 +266,7 @@
 }
 
 .ptzDir:focus-visible {
-  outline: 2px solid var(--color-stage-focus);
+  outline: 2px solid var(--color-focus-ring);
   outline-offset: -2px;
 }
 
@@ -279,8 +279,8 @@
   gap: var(--space-1);
   padding: var(--space-1);
   border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--color-stage-bar) 62%, transparent);
-  color: var(--color-stage-text);
+  background: color-mix(in srgb, var(--color-surface-inverse) 62%, transparent);
+  color: var(--color-text-on-inverse);
 }
 
 .ptzLensLabel {
@@ -303,7 +303,7 @@
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--color-stage-text);
+  color: var(--color-text-on-inverse);
   font: inherit;
   cursor: pointer;
   touch-action: none;
@@ -313,14 +313,14 @@
 
 .ptzPresetsButton,
 .ptzWake {
-  background: color-mix(in srgb, var(--color-stage-bar) 62%, transparent);
+  background: color-mix(in srgb, var(--color-surface-inverse) 62%, transparent);
   touch-action: manipulation;
 }
 
 .ptzLens:hover:not(:disabled),
 .ptzPresetsButton:hover,
 .ptzWake:hover {
-  background: var(--color-stage-hover);
+  background: var(--color-surface-inverse-soft);
 }
 
 .ptzLens:disabled {
@@ -331,7 +331,7 @@
 .ptzLens:focus-visible,
 .ptzPresetsButton:focus-visible,
 .ptzWake:focus-visible {
-  outline: 2px solid var(--color-stage-focus);
+  outline: 2px solid var(--color-focus-ring);
   outline-offset: -2px;
 }
 
@@ -353,7 +353,7 @@
   margin: -22px 0 0 -22px;
   border: 2px solid var(--color-accent);
   border-radius: 50%;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-stage-bar) 60%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-surface-inverse) 60%, transparent);
   pointer-events: none;
   animation: ptz-target 900ms ease-out forwards;
 }

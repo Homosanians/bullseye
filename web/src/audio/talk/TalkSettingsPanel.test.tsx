@@ -115,11 +115,10 @@ test('another microphone during a test opens it again', async () => {
   expect(mic.tracks.every((track) => track.stop.mock.calls.length > 0)).toBe(true);
 });
 
-test('what was recorded can be played back; stopping the test stops the microphone', async () => {
+test('playback is offered once a test has recorded something; stopping the test stops the microphone', async () => {
   const mic = installFakeMicrophone({ devices: MICS });
   render(<TalkSettingsPanel />);
-  const play = screen.getByRole('button', { name: PLAY_PREVIEW });
-  expect(play).toBeDisabled();
+  expect(screen.queryByRole('button', { name: PLAY_PREVIEW })).toBeNull();
 
   fireEvent.click(screen.getByRole('button', { name: TEST_MIC }));
   await waitFor(() => {
@@ -130,7 +129,7 @@ test('what was recorded can be played back; stopping the test stops the micropho
   });
   fireEvent.click(screen.getByRole('button', { name: STOP_TEST }));
 
-  expect(play).toBeEnabled();
+  expect(screen.getByRole('button', { name: PLAY_PREVIEW })).toBeEnabled();
   expect(mic.tracks.every((track) => track.stop.mock.calls.length > 0)).toBe(true);
 });
 
@@ -167,6 +166,35 @@ test('reset brings back the defaults', () => {
   fireEvent.click(screen.getByRole('button', { name: RESET_TALK }));
 
   expect(talkSettings()).toEqual(TALK_DEFAULTS);
+});
+
+test('a processor’s own settings show only while it is on', () => {
+  installFakeMicrophone({ devices: MICS });
+  render(<TalkSettingsPanel />);
+
+  // The compressor is on by default, with its threshold, ratio and gain; the gate is off.
+  expect(screen.getByRole('slider', { name: /Compressor gain/ })).toBeInTheDocument();
+  expect(screen.queryByRole('slider', { name: /Gate opens above/ })).toBeNull();
+
+  fireEvent.click(screen.getByRole('switch', { name: 'Compressor' }));
+  fireEvent.click(screen.getByRole('switch', { name: 'Noise gate' }));
+
+  for (const name of [/Compress above/, /Ratio/, /Compressor gain/]) {
+    expect(screen.queryByRole('slider', { name })).toBeNull();
+  }
+  expect(screen.getByRole('slider', { name: /Gate opens above/ })).toBeInTheDocument();
+});
+
+test('the compressor gain is its own setting', () => {
+  installFakeMicrophone({ devices: MICS });
+  render(<TalkSettingsPanel />);
+
+  fireEvent.change(screen.getByRole('slider', { name: /Compressor gain/ }), {
+    target: { value: '4' },
+  });
+
+  expect(talkSettings().voice.compressor.gainDb).toBe(4);
+  expect(talkSettings().voice.boostDb).toBe(0);
 });
 
 test('AI noise removal is off by default; on, it suggests the browser’s noise suppression off', () => {

@@ -14,7 +14,7 @@
   aspect-ratio: 16 / 9;
   overflow: hidden;
   border-radius: var(--radius-control);
-  background: var(--color-stage);
+  background: var(--color-surface-inverse);
   /* Every press on the picture is the editor's: a drag never scrolls the page instead. */
   touch-action: none;
   user-select: none;

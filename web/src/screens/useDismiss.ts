@@ -34,6 +34,15 @@ export function useDismiss(
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
+      // An open list in the popup (a Select's) takes this Escape itself: the popup stays.
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.getAttribute('role') === 'combobox' &&
+        target.getAttribute('aria-expanded') === 'true'
+      ) {
+        return;
+      }
       // The Escape that closes a popup goes no further: the view around it must not leave.
       event.preventDefault();
       event.stopPropagation();

@@ -326,7 +326,6 @@ export function StageControls({
               <SegmentedControl
                 label="Picture quality"
                 variant="track"
-                onStage
                 options={[
                   { value: 'sub', label: 'LQ', ariaLabel: 'Low quality (sub stream)' },
                   { value: 'main', label: 'HQ', ariaLabel: 'High quality (main stream)' },
@@ -378,7 +377,6 @@ export function StageControls({
             <SegmentedControl
               label="Picture quality"
               variant="track"
-              onStage
               options={[
                 { value: 'sub', label: 'LQ', ariaLabel: 'Low quality (sub stream)' },
                 { value: 'main', label: 'HQ', ariaLabel: 'High quality (main stream)' },
