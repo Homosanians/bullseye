@@ -184,12 +184,14 @@ test('every picture says when it is from, and how far from the moment asked when
   // The keyframe is the moment asked, within a second: its time, no offset.
   expect(stillTimeOf(result, 10_900, words)).toEqual({
     atMs: 10_000,
+    shownMs: 10_000,
     offMs: null,
     sentence: 'Picture from t10000',
   });
   // Before the moment asked, and after it.
   expect(stillTimeOf(result, 12_000, words)).toEqual({
     atMs: 10_000,
+    shownMs: 10_000,
     offMs: -2_000,
     sentence: 'Picture from t10000, 2 sec before the event',
   });
@@ -198,10 +200,37 @@ test('every picture says when it is from, and how far from the moment asked when
   );
 });
 
+test("an event picture shows the event's time, and says how far from the event only when it is off", () => {
+  const words = (ms: number) => `t${String(ms)}`;
+  const picture = (keyframeAt: number) => ({ kind: 'picture' as const, url: 'blob:x', keyframeAt });
+  // Asked 2 s after the start (10 s), the keyframe on the moment asked: the event's time.
+  expect(stillTimeOf(picture(12_000), 12_000, words, 10_000)).toEqual({
+    atMs: 12_000,
+    shownMs: 10_000,
+    offMs: null,
+    sentence: 'Picture from t12000',
+  });
+  // A keyframe 5 s before the event: the chip still shows the event; the sentence says how far.
+  expect(stillTimeOf(picture(5_000), 12_000, words, 10_000)).toEqual({
+    atMs: 5_000,
+    shownMs: 10_000,
+    offMs: -7_000,
+    sentence: 'Picture from t5000, 5 sec before the event',
+  });
+  expect(stillTimeOf(picture(14_000), 12_000, words, 10_000)?.sentence).toBe(
+    'Picture from t14000, 4 sec after the event',
+  );
+  // Off from the moment asked, yet on the event's own second.
+  expect(stillTimeOf(picture(10_200), 12_000, words, 10_000)?.sentence).toBe(
+    'Picture from t10200, at the start of the event',
+  );
+});
+
 test('a picture that does not say its keyframe is of the moment asked', () => {
   const words = (ms: number) => `t${String(ms)}`;
   expect(stillTimeOf({ kind: 'picture', url: 'blob:x', keyframeAt: null }, 4_000, words)).toEqual({
     atMs: 4_000,
+    shownMs: 4_000,
     offMs: null,
     sentence: 'Picture from t4000',
   });

@@ -7,7 +7,7 @@ import { createMockControlPlane } from '../../api/mock';
 import type { BoxEventModel } from '../../api/types';
 import { LiveSocketContext } from '../../video/context';
 import { fakeSockets } from '../../video/fakes';
-import { MAX_QUERY_CAMERAS, useDayDetections } from './useDayDetections';
+import { MAX_QUERY_CAMERAS, useDetections } from './useDetections';
 
 const DAY = Date.parse('2026-10-13T00:00:00Z');
 const HOUR = 3_600_000;
@@ -66,15 +66,17 @@ function setup() {
 test('a page asked for another camera is dropped when it answers after the change', async () => {
   const { asks, wrapper } = setup();
   const { result, rerender } = renderHook(
-    ({ camera, from }: { camera: string; from: number }) =>
-      useDayDetections(camera, true, from, from + 24 * HOUR),
-    { wrapper, initialProps: { camera: 'gate', from: DAY } },
+    ({ camera }: { camera: string }) => useDetections(camera, true),
+    { wrapper, initialProps: { camera: 'gate' } },
   );
   await waitFor(() => {
     expect(asks).toHaveLength(1);
   });
+  // No day is asked for: the list pages back across days.
+  expect(asks[0]?.query.get('from')).toBeNull();
+  expect(asks[0]?.query.get('to')).toBeNull();
   // Another camera is chosen while the gate's page is on its way.
-  rerender({ camera: 'yard', from: DAY });
+  rerender({ camera: 'yard' });
   await waitFor(() => {
     expect(asks.some((ask) => ask.query.get('camera') === 'yard')).toBe(true);
   });
@@ -84,32 +86,22 @@ test('a page asked for another camera is dropped when it answers after the chang
   });
   expect(result.current.events).toEqual([]);
   expect(result.current.done).toBe(false);
-  // And another day: the yard's first page, answered late, is dropped as well.
+  // The yard's own page is listed, of any day, and says how far back it has read.
   const yard = asks.find((ask) => ask.query.get('camera') === 'yard');
-  rerender({ camera: 'yard', from: DAY - 24 * HOUR });
-  await waitFor(() => {
-    expect(asks.filter((ask) => ask.query.get('camera') === 'yard')).toHaveLength(2);
-  });
   await act(async () => {
-    yard?.answer([event('e2', 'yard', DAY + HOUR)]);
-    await Promise.resolve();
-  });
-  expect(result.current.events).toEqual([]);
-  // The day now shown is listed when its own page comes.
-  const last = asks.at(-1);
-  await act(async () => {
-    last?.answer([event('e3', 'yard', DAY - 2 * HOUR)]);
+    yard?.answer([event('e3', 'yard', DAY + HOUR), event('e2', 'yard', DAY - 30 * HOUR)]);
     await Promise.resolve();
   });
   await waitFor(() => {
-    expect(result.current.events.map((one) => one.id)).toEqual(['e3']);
+    expect(result.current.events.map((one) => one.id)).toEqual(['e3', 'e2']);
   });
+  expect(result.current.oldestMs).toBe(DAY - 30 * HOUR);
   expect(result.current.done).toBe(true);
 });
 
-test('a resync of the events socket reads the day again from its first page', async () => {
+test('a resync of the events socket reads the list again from its first page', async () => {
   const { asks, sockets, wrapper } = setup();
-  const { result } = renderHook(() => useDayDetections('gate', true, DAY, DAY + 24 * HOUR), {
+  const { result } = renderHook(() => useDetections('gate', true), {
     wrapper,
   });
   await waitFor(() => {
@@ -154,7 +146,7 @@ test('a resync of the events socket reads the day again from its first page', as
 
 test('a failed page is asked for again by more, and then listed', async () => {
   const { asks, wrapper } = setup();
-  const { result } = renderHook(() => useDayDetections('gate', true, DAY, DAY + 24 * HOUR), {
+  const { result } = renderHook(() => useDetections('gate', true), {
     wrapper,
   });
   await waitFor(() => {
@@ -188,7 +180,7 @@ test('a failed page is asked for again by more, and then listed', async () => {
 
 test("Bullseye's detections are listed beside the camera's, and its plain motion is not", async () => {
   const { asks, wrapper } = setup();
-  const { result } = renderHook(() => useDayDetections('gate', true, DAY, DAY + 24 * HOUR), {
+  const { result } = renderHook(() => useDetections('gate', true), {
     wrapper,
   });
   await waitFor(() => {
@@ -212,7 +204,7 @@ test("Bullseye's detections are listed beside the camera's, and its plain motion
 
 test('A Bullseye detection from the socket is listed at once, and its update replaces it', async () => {
   const { asks, sockets, wrapper } = setup();
-  const { result } = renderHook(() => useDayDetections('gate', true, DAY, DAY + 24 * HOUR), {
+  const { result } = renderHook(() => useDetections('gate', true), {
     wrapper,
   });
   await waitFor(() => {
@@ -263,8 +255,7 @@ test('A Bullseye detection from the socket is listed at once, and its update rep
 test("the grid's cameras are read in one paged ask, and the socket adds a shown camera's event only", async () => {
   const { asks, sockets, wrapper } = setup();
   const { result, rerender } = renderHook(
-    ({ cameras }: { cameras: readonly string[] }) =>
-      useDayDetections(cameras, true, DAY, DAY + 24 * HOUR),
+    ({ cameras }: { cameras: readonly string[] }) => useDetections(cameras, true),
     { wrapper, initialProps: { cameras: ['yard', 'gate'] } },
   );
   await waitFor(() => {
@@ -295,7 +286,7 @@ test("the grid's cameras are read in one paged ask, and the socket adds a shown 
 test('a grid of more cameras than one query names asks for all and keeps its own', async () => {
   const { asks, wrapper } = setup();
   const cameras = Array.from({ length: MAX_QUERY_CAMERAS + 1 }, (_, n) => `cam-${String(n)}`);
-  const { result } = renderHook(() => useDayDetections(cameras, true, DAY, DAY + 24 * HOUR), {
+  const { result } = renderHook(() => useDetections(cameras, true), {
     wrapper,
   });
   await waitFor(() => {
@@ -312,11 +303,10 @@ test('a grid of more cameras than one query names asks for all and keeps its own
   expect(result.current.failed).toBe(false);
 });
 
-test('a camera added to or taken from the grid reads the day again from its first page', async () => {
+test('a camera added to or taken from the grid reads the list again from its first page', async () => {
   const { asks, wrapper } = setup();
   const { result, rerender } = renderHook(
-    ({ cameras }: { cameras: readonly string[] }) =>
-      useDayDetections(cameras, true, DAY, DAY + 24 * HOUR),
+    ({ cameras }: { cameras: readonly string[] }) => useDetections(cameras, true),
     { wrapper, initialProps: { cameras: ['gate', 'yard'] } },
   );
   await waitFor(() => {
@@ -354,7 +344,7 @@ test('a camera added to or taken from the grid reads the day again from its firs
 
 test('a grid of no cameras asks for nothing and lists nothing', () => {
   const { asks, wrapper } = setup();
-  const { result } = renderHook(() => useDayDetections([], true, DAY, DAY + 24 * HOUR), {
+  const { result } = renderHook(() => useDetections([], true), {
     wrapper,
   });
   expect(asks).toHaveLength(0);

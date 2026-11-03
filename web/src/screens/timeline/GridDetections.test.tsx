@@ -9,7 +9,7 @@ import { EVENT_LEAD_IN_MS } from '../../events/playFrom';
 import { LiveSocketContext } from '../../video/context';
 import { fakeSockets } from '../../video/fakes';
 import { TimeScroller, type TimeScrollerProps } from '../TimeScroller';
-import { DETECTION_PAGE } from './useDayDetections';
+import { DETECTION_PAGE } from './useDetections';
 
 const NOW = Date.parse('2026-10-13T12:00:00Z');
 const MINUTE = 60_000;
@@ -156,7 +156,7 @@ test("a camera added to the grid while Detections is open rereads the list, and 
   await waitFor(() => {
     expect(rows()).toHaveLength(2);
   });
-  // The shed is added: the list reads the day again for the new set, with the shed's row.
+  // The shed is added: the list is read again for the new set, with the shed's row.
   showCameras(['gate', 'yard', 'shed']);
   await waitFor(() => {
     expect(rows()).toHaveLength(3);
@@ -172,7 +172,7 @@ test("a camera added to the grid while Detections is open rereads the list, and 
   expect(await menuKinds()).not.toContain('Cell motion');
 });
 
-test('the filter keeps a kind the list showed for that day and those cameras', async () => {
+test('the filter keeps a kind the list showed for those cameras', async () => {
   view([event('e1', 'gate', 30, 'onvif_profile_m', 'cell_motion'), event('e2', 'yard', 20)]);
   await openDetections();
   await waitFor(() => {
@@ -182,7 +182,7 @@ test('the filter keeps a kind the list showed for that day and those cameras', a
   expect(await menuKinds()).toContain('Cell motion');
 });
 
-test('the filter forgets the kinds the list showed when another day is shown', async () => {
+test("the filter keeps the kinds the list showed when another day is shown: the list is every day's", async () => {
   const { holdAt } = view([
     event('e1', 'gate', 30, 'onvif_profile_m', 'cell_motion'),
     event('e2', 'yard', 20),
@@ -193,9 +193,10 @@ test('the filter forgets the kinds the list showed when another day is shown', a
   });
   await userEvent.click(screen.getByRole('tab', { name: 'Timeline' }));
   expect(await menuKinds()).toContain('Cell motion');
-  // The grid is held two days back: that day's list has not shown the kind.
+  // The grid is held two days back: the list is the same one across days, so
+  // the kind it showed stays.
   holdAt(NOW - 2 * 24 * 60 * MINUTE);
-  expect(await menuKinds()).not.toContain('Cell motion');
+  expect(await menuKinds()).toContain('Cell motion');
 });
 
 const rows = () =>

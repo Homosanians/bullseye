@@ -108,15 +108,16 @@ export function useStill(
 
 /**
  * What an event's still is asked as: the address of its camera's still at `stillMomentOf`, and
- * that moment. Undefined for an event about no camera.
+ * that moment, and the event's start for its time chip. Undefined for an event about no camera.
  */
 export function useEventStill(event: {
   cameraId: string | null;
   start: string;
   end: string | null;
-}): { url: string; atMs: number } | undefined {
+}): { url: string; atMs: number; eventMs: number } | undefined {
   const api = useApi();
   if (event.cameraId === null) return undefined;
   const atMs = stillMomentOf(event);
-  return { url: api.footageStillUrl(event.cameraId, atMs), atMs };
+  // The picture's time chip shows the event's time.
+  return { url: api.footageStillUrl(event.cameraId, atMs), atMs, eventMs: Date.parse(event.start) };
 }
