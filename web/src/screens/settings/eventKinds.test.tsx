@@ -140,6 +140,26 @@ test('the Events page has one table: a group per camera source, the kinds seen a
   expect(within(card).getByText(/status reports .* are always recorded/)).toBeInTheDocument();
 });
 
+test("each kind's row leads with its glyph before its name, a source's group row with none", async () => {
+  renderSettings();
+  const card = await eventsCard();
+  const table = within(card).getByRole('group', { name: 'Event types' });
+  const rowOf = (name: string) => box(table, name).closest<HTMLElement>('[data-setting-row]');
+  const person = rowOf('Detect Person')?.querySelector('[data-kind-icon]');
+  expect(person).toHaveAttribute('data-kind-icon', 'person');
+  expect(person?.querySelector('svg.lucide-kind-person-walking')).not.toBeNull();
+  expect(rowOf('Detect Tamper')?.querySelector('[data-kind-icon]')).toHaveAttribute(
+    'data-kind-icon',
+    'tamper',
+  );
+  // Bullseye's plain motion is never drawn: its row keeps the glyph's room.
+  expect(rowOf('Detect Motion, Bullseye motion')?.querySelector('[data-kind-room]')).not.toBeNull();
+  // The groups (sources) have none.
+  for (const fold of within(table).getAllByRole('button', { name: /^Fold / })) {
+    expect(fold.parentElement?.querySelector('[data-kind-icon], [data-kind-room]')).toBeNull();
+  }
+});
+
 test('unticking one kind of a source that alerts on every kind writes its other kinds and keeps the rest of the list', async () => {
   const user = userEvent.setup();
   const { calls } = renderSettings();

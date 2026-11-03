@@ -3,6 +3,7 @@ import { useApi } from '../../api/context';
 import type { CameraEventPath } from '../../api/types';
 import { CheckboxTree, type CheckboxTreeItem } from '../../components/CheckboxTree';
 import { InfoTip } from '../../components/InfoTip';
+import { KindGlyphSlot } from '../../events/EventGlyph';
 import { RowHighlightContext, SettingMark, SettingResetButton } from '../../components/SettingRow';
 import {
   CAMERA_RECORD_SOURCES,
@@ -345,6 +346,8 @@ export function EventTypesTable({
       const shown = caption(scope, layer, pathOf(row), name, onOff);
       return {
         id: leafId(row),
+        // The kind's glyph before its name; a source's group row has none.
+        icon: <KindGlyphSlot source={row.source} kind={row.kind} />,
         label: (
           <>
             {shown.marked && <SettingMark />}

@@ -78,3 +78,31 @@
 .sourceSwatch[data-fill='tinted'] .sourceSwatchCircle {
   fill: color-mix(in srgb, var(--color-text-tertiary) var(--glyph-tint), transparent);
 }
+
+/* The room of a kind's glyph in a list row whose source is never drawn: 16 px, empty. */
+.kindGlyphRoom {
+  flex: none;
+  width: var(--space-4);
+}
+
+/*
+ * A kind's glyph on its picture: a badge at the top left on the translucent overlay, the glyph in
+ * the overlay's white whatever its tone (a tone has no sure contrast over a picture; white on the
+ * overlay keeps 3.9:1 even over a white one). The picture stays whole under it.
+ */
+.kindPictureBadge {
+  position: absolute;
+  top: var(--space-1);
+  left: var(--space-1);
+  display: inline-flex;
+  padding: var(--space-0-5);
+  border-radius: var(--radius-control);
+  background: var(--color-thumb-overlay);
+  backdrop-filter: blur(var(--blur-chrome));
+  pointer-events: none;
+}
+
+.kindPictureBadge .kindGlyph,
+.kindPictureBadge .kindGlyph[data-tone] {
+  --glyph-color: var(--color-text-on-overlay);
+}

@@ -159,6 +159,14 @@
   cursor: pointer;
 }
 
+/* A row's glyph and its label, on one line, the label cut short rather than the row growing. */
+.treeIconLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
 /* Words or a link in place of a box ("By zone"), centred under the header, on one line. */
 .treeCellText {
   align-items: center;

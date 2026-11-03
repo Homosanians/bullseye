@@ -1,5 +1,6 @@
 import { useMemo, type CSSProperties, type HTMLAttributes, type MouseEvent, type Ref } from 'react';
 import type { BoxEventModel } from '../../api/types';
+import { KindPictureBadge } from '../../events/EventGlyph';
 import { kindLook } from '../../events/eventKinds';
 import { playFromMs } from '../../events/playFrom';
 import { StillImage } from '../../search/StillImage';
@@ -231,6 +232,8 @@ function Thumb({
           preview={preview.clip}
           className={styles.pictureThumbStill}
         />
+        {/* The kind on its picture, at the top left. */}
+        <KindPictureBadge source={event.source} kind={event.kind} />
         {hidden > 0 && (
           <span className={styles.pictureMore} aria-hidden="true">
             +{hidden}

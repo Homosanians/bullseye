@@ -5,6 +5,7 @@ import { CheckboxTree, type CheckboxTreeItem } from '../../components/CheckboxTr
 import { Collapsible } from '../../components/Collapsible';
 import { CameraFilterGroup, FilterColumn } from '../../components/FilterColumn';
 import { Truncate } from '../../components/Truncate';
+import { KindGlyphSlot } from '../../events/EventGlyph';
 import {
   CAMERA_SOURCES,
   compareDetectionGroups,
@@ -244,6 +245,8 @@ export function SearchFilters({
         fold: 'open',
         children: group.leaves.map((leaf) => ({
           id: leaf.id,
+          // The kind's glyph before its name; the source's group has none.
+          icon: <KindGlyphSlot source={leaf.source} kind={kindOfType(leaf.types[0] ?? '')} />,
           label: <Truncate>{leaf.label}</Truncate>,
           title: leaf.label,
           // Read out with its group: "Person, Camera analytics".

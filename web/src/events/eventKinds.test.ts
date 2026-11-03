@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { DETECTOR_LABELS, PROFILE_M_KINDS, PROFILE_T_KINDS } from '../api/types';
-import { KIND_ICONS } from './EventGlyph';
+import { KIND_ICONS, Walking } from './EventGlyph';
 import { isDrawnSource, kindLook } from './eventKinds';
 
 const ROWS = [
@@ -81,4 +81,9 @@ test('An_unknown_kind_gets_the_neutral_mark_and_its_own_text', () => {
   expect(look.tone).toBe('neutral');
   expect(look.label).toBe('Cell motion');
   expect(look.fill).toBe('outlined');
+});
+
+test('A_person_is_our_own_walking_figure', () => {
+  expect(KIND_ICONS.person).toBe(Walking);
+  expect(KIND_ICONS[kindLook('server_analytics', 'person').icon]).toBe(Walking);
 });

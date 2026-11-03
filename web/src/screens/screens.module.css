@@ -3449,6 +3449,13 @@ a.cardStorage:hover {
   cursor: pointer;
 }
 
+/* The picture and the kind's badge on its corner. */
+.alertPictureFrame {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+
 .alertStill {
   width: 100%;
   border-radius: var(--radius-control);

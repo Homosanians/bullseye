@@ -196,6 +196,32 @@ test("a camera's Events group on a phone keeps its columns aligned inside the pa
   );
 });
 
+test("Settings › Events leads each kind's row with its glyph, a group row with none, and no row grows sideways at 360 px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto('./#/settings/events');
+  const table = page.getByRole('group', { name: 'Event types' });
+  const person = table.getByRole('checkbox', { name: 'Detect Person', exact: true });
+  await expect(person).toBeVisible();
+  const row = person.locator('xpath=ancestor::*[@data-setting-row][1]');
+  await expect(row.locator('[data-kind-icon="person"]')).toBeVisible();
+  // The source's group rows have none.
+  const fold = table.getByRole('button', { name: 'Fold Camera analytics' });
+  expect(await fold.locator('xpath=..').locator('[data-kind-icon]').count()).toBe(0);
+  // No row is wider than the table, nor the table than the screen.
+  const wide = await table
+    .locator('[data-setting-row]')
+    .evaluateAll((rows) => rows.filter((one) => one.scrollWidth > one.clientWidth + 1).length);
+  expect(wide).toBe(0);
+  expect(await table.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(
+    true,
+  );
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+});
+
 /** The pictogram each kind is drawn with (`web/src/events/eventKinds.ts`). */
 const KIND_ICON: Readonly<Record<string, string>> = {
   motion: 'motion',

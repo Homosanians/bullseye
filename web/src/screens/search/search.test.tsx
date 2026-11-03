@@ -186,6 +186,24 @@ test('the event types are detections only, one group for each source', async () 
   // The diagnostics are for Logs: the camera's status reports and the server's own events.
   expect(within(sheet).queryByRole('checkbox', { name: /CPU usage|Restart|Storage/ })).toBeNull();
   expect(within(sheet).queryByRole('checkbox', { name: /^(Server|Camera status)$/ })).toBeNull();
+  // Each kind leads with its glyph; a group (a source) has none, and
+  // Bullseye's plain motion, never drawn, keeps the glyph's room.
+  const kindOf = (name: string) =>
+    within(sheet)
+      .getByRole('checkbox', { name })
+      .closest('label')
+      ?.querySelector('[data-kind-icon]');
+  expect(kindOf('Person, Camera analytics')).toHaveAttribute('data-kind-icon', 'person');
+  expect(kindOf('Motion, Camera alarms')).toHaveAttribute('data-kind-icon', 'motion');
+  expect(
+    within(sheet)
+      .getByRole('checkbox', { name: 'Motion, Bullseye motion' })
+      .closest('label')
+      ?.querySelector('[data-kind-room]'),
+  ).not.toBeNull();
+  for (const group of groups) {
+    expect(group.closest('label')?.querySelector('[data-kind-icon], [data-kind-room]')).toBeNull();
+  }
 });
 
 test('an address that names a diagnostic drops it silently and searches what is left', async () => {

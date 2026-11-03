@@ -3,6 +3,7 @@ import type { BoxEventModel } from '../../api/types';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
+import { KindGlyphSlot } from '../../events/EventGlyph';
 import { kindLook } from '../../events/eventKinds';
 import { playFromMs } from '../../events/playFrom';
 import { StillImage } from '../../search/StillImage';
@@ -304,7 +305,11 @@ function Row({
           />
         </span>
         <span className={styles.words} aria-hidden="true">
-          <span className={styles.kind}>{look.label}</span>
+          {/* The kind's glyph before its name, as everywhere a kind is named. */}
+          <span className={styles.detectionKindLine}>
+            <KindGlyphSlot source={event.source} kind={event.kind} />
+            <span className={styles.kind}>{look.label}</span>
+          </span>
           {each && (
             <span className={styles.meta} data-testid="detection-camera">
               {camera}
