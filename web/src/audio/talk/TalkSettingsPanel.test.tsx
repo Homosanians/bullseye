@@ -15,6 +15,7 @@ import {
   TalkSettingsPanel,
 } from './TalkSettingsPanel';
 import { TALK_DEFAULTS, resetTalkSettingsForTests, talkSettings } from './talkSettings';
+import { resetDenoiseTalksForTests } from './denoise/denoiseTalks';
 
 /*
  * The talk settings panel over the fake microphone: the microphone code (micCapture.ts) runs for
@@ -24,6 +25,8 @@ import { TALK_DEFAULTS, resetTalkSettingsForTests, talkSettings } from './talkSe
 afterEach(() => {
   window.localStorage.clear();
   resetTalkSettingsForTests();
+  resetDenoiseTalksForTests();
+  FakeWorker.made = 0;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -210,6 +213,7 @@ test('a browser that cannot start the denoising worker tests, and talks, without
 /** A stand-in for the denoising worker: what it was sent, and a way to answer as it would. */
 class FakeWorker {
   static last: FakeWorker | null = null;
+  static made = 0;
   posted: unknown[] = [];
   terminated = false;
   onmessage: ((event: MessageEvent) => void) | null = null;
@@ -219,6 +223,7 @@ class FakeWorker {
     readonly options: WorkerOptions,
   ) {
     FakeWorker.last = this;
+    FakeWorker.made += 1;
   }
   postMessage(message: unknown) {
     this.posted.push(message);
@@ -226,8 +231,16 @@ class FakeWorker {
   terminate() {
     this.terminated = true;
   }
-  say(data: unknown) {
-    this.onmessage?.(new MessageEvent('message', { data }));
+  /** The number of the talk last started on this worker. */
+  get talk(): number {
+    const starts = this.posted.filter(
+      (message): message is { start: { talk: number } } =>
+        typeof message === 'object' && message !== null && 'start' in message,
+    );
+    return starts.at(-1)?.start.talk ?? 0;
+  }
+  say(data: object) {
+    this.onmessage?.(new MessageEvent('message', { data: { talk: this.talk, ...data } }));
   }
 }
 
@@ -243,7 +256,7 @@ test('with AI noise removal on, the voice goes worklet to worker, and the panel 
   await waitFor(() => {
     expect(mic.nodes).toHaveLength(1);
   });
-  const worker = FakeWorker.last as FakeWorker;
+  const worker = FakeWorker.last as unknown as FakeWorker;
   expect(worker.options).toMatchObject({ type: 'module' });
   expect(mic.nodes[0]?.options).toMatchObject({ processorOptions: { denoise: true } });
   expect(worker.posted[0]).toMatchObject({ start: { voice: TALK_DEFAULTS.voice } });
@@ -293,4 +306,35 @@ test('turning AI noise removal on during a test opens the microphone again', asy
     expect(mic.nodes).toHaveLength(2);
   });
   expect(mic.nodes[1]?.options).toMatchObject({ processorOptions: { denoise: true } });
+});
+
+test('the next test, like the next press of Hold to talk, keeps the worker and its loaded model', async () => {
+  const mic = installFakeMicrophone({ devices: MICS });
+  vi.stubGlobal('Worker', FakeWorker);
+  window.localStorage.setItem(
+    'bullseye.talk.v1',
+    JSON.stringify({ ...TALK_DEFAULTS, aiNoiseRemoval: true }),
+  );
+  render(<TalkSettingsPanel />);
+  fireEvent.click(screen.getByRole('button', { name: TEST_MIC }));
+  await waitFor(() => {
+    expect(mic.nodes).toHaveLength(1);
+  });
+  const worker = FakeWorker.last as unknown as FakeWorker;
+  const first = worker.talk;
+  fireEvent.click(screen.getByRole('button', { name: STOP_TEST }));
+  expect(worker.terminated).toBe(false);
+  expect(worker.posted.at(-1)).toEqual({ end: first });
+
+  fireEvent.click(screen.getByRole('button', { name: TEST_MIC }));
+  await waitFor(() => {
+    expect(mic.nodes).toHaveLength(2);
+  });
+  expect(FakeWorker.made).toBe(1);
+  expect(worker.posted.at(-1)).toMatchObject({ start: { talk: first + 1 } });
+  // What the first talk still had on its way is not shown in the second.
+  act(() => {
+    worker.onmessage?.(new MessageEvent('message', { data: { talk: first, denoise: 'failed' } }));
+  });
+  expect(screen.queryByText(AI_FAILED)).toBeNull();
 });

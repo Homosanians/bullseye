@@ -2,8 +2,8 @@
 import workletUrl from './talkWorklet.js?url&no-inline';
 import type { VoiceSettings } from './talkWorklet.js';
 import { TALK_DEFAULTS, type TalkSettings } from './talkSettings';
-import type { DenoiseMessage, DenoiseState } from './denoise/denoiseMessages';
-import { startDenoiseWorker } from './denoise/startDenoiseWorker';
+import type { DenoiseState } from './denoise/denoiseMessages';
+import { openDenoiseTalk, type DenoiseTalk } from './denoise/denoiseTalks';
 import type { DenoiseStats } from './denoise/denoiseStream';
 
 /**
@@ -88,7 +88,7 @@ export const startMicrophone: StartMicrophone = (
   let context: AudioContext | null = null;
   let source: MediaStreamAudioSourceNode | null = null;
   let node: AudioWorkletNode | null = null;
-  let denoiser: Worker | null = null;
+  let denoiser: DenoiseTalk | null = null;
   let voice = settings.voice;
 
   const release = () => {
@@ -99,7 +99,7 @@ export const startMicrophone: StartMicrophone = (
     node?.disconnect();
     source = null;
     node = null;
-    denoiser?.terminate();
+    denoiser?.end();
     denoiser = null;
     if (context && context.state !== 'closed') void context.close().catch(() => undefined);
     context = null;
@@ -150,30 +150,60 @@ export const startMicrophone: StartMicrophone = (
       return;
     }
     source = audio.createMediaStreamSource(stream);
-    // AI noise removal: a worker of its own, which the worklet hands the 16 kHz voice to and
-    // which shapes and frames it after the model. A browser that cannot start it talks without.
-    let worker: Worker | null = null;
+    const deliver = (data: {
+      frame: ArrayBuffer;
+      level: number;
+      input?: number;
+      gateOpen?: boolean;
+    }) => {
+      if (stopped()) return;
+      const { frame, level, input = level, gateOpen = true } = data;
+      onFrame(frame);
+      onLevel(level);
+      onMeter?.({ input, output: level, gateOpen });
+    };
+    // AI noise removal: the worklet hands the 16 kHz voice to the page's denoising worker, which
+    // shapes and frames it after the model. A browser that cannot start it talks without.
+    let channel: MessageChannel | null = null;
+    let talkNode: AudioWorkletNode | null = null;
     if (settings.aiNoiseRemoval) {
       try {
-        worker = startDenoiseWorker();
+        const opened = new MessageChannel();
+        denoiser = openDenoiseTalk(
+          opened.port2,
+          voice,
+          (message) => {
+            if (stopped()) return;
+            if ('frame' in message) deliver(message);
+            else if ('denoise' in message) onDenoise?.(message.denoise);
+            else onDenoiseStats?.(message.denoiseStats);
+          },
+          // The worker's script would not load (or broke): the worklet frames the voice itself.
+          () => {
+            denoiser = null;
+            talkNode?.port.postMessage({ undenoised: voice });
+            if (!stopped()) onDenoise?.('failed');
+          },
+        );
+        channel = opened;
       } catch {
         onDenoise?.('failed');
       }
     }
-    denoiser = worker;
     // One output, connected to the speakers and silent (the worklet writes zeros): a node that
     // reaches no destination may never be run (WebKit), and then no frame would go out.
-    const talkNode = new AudioWorkletNode(audio, 'bullseye-talk', {
+    talkNode = new AudioWorkletNode(audio, 'bullseye-talk', {
       numberOfInputs: 1,
       numberOfOutputs: 1,
       outputChannelCount: [1],
       channelCount: 1,
       channelCountMode: 'explicit',
       channelInterpretation: 'speakers',
-      processorOptions: { voice, denoise: worker !== null },
+      processorOptions: { voice, denoise: channel !== null },
     });
     node = talkNode;
-    const deliver = (
+    if (channel) talkNode.port.postMessage({ denoisePort: channel.port1 }, [channel.port1]);
+    talkNode.port.onmessage = (
       event: MessageEvent<{
         frame: ArrayBuffer;
         level: number;
@@ -181,33 +211,8 @@ export const startMicrophone: StartMicrophone = (
         gateOpen?: boolean;
       }>,
     ) => {
-      if (stopped()) return;
-      const { frame, level, input = level, gateOpen = true } = event.data;
-      onFrame(frame);
-      onLevel(level);
-      onMeter?.({ input, output: level, gateOpen });
+      deliver(event.data);
     };
-    if (worker) {
-      const running = worker;
-      const channel = new MessageChannel();
-      running.onmessage = (event: MessageEvent<DenoiseMessage>) => {
-        const { data } = event;
-        if ('frame' in data) deliver(event as MessageEvent<typeof data>);
-        else if (stopped()) return;
-        else if ('denoise' in data) onDenoise?.(data.denoise);
-        else onDenoiseStats?.(data.denoiseStats);
-      };
-      // The worker's script would not load (or broke): the worklet frames the voice itself.
-      running.onerror = () => {
-        running.terminate();
-        if (denoiser === running) denoiser = null;
-        talkNode.port.postMessage({ undenoised: voice });
-        if (!stopped()) onDenoise?.('failed');
-      };
-      running.postMessage({ start: { port: channel.port2, voice } }, [channel.port2]);
-      talkNode.port.postMessage({ denoisePort: channel.port1 }, [channel.port1]);
-    }
-    talkNode.port.onmessage = deliver;
     source.connect(talkNode);
     talkNode.connect(audio.destination);
   })();
@@ -224,7 +229,7 @@ export const startMicrophone: StartMicrophone = (
     },
     setVoice: (next) => {
       voice = next;
-      if (denoiser) denoiser.postMessage({ voice: next });
+      if (denoiser) denoiser.setVoice(next);
       else node?.port.postMessage({ voice: next });
     },
   };
