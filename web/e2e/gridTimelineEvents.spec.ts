@@ -24,13 +24,9 @@ test('the grid timeline marks the cameras’ alerts, and a mark opens its camera
   const label = (await marks(page).first().getAttribute('aria-label')) ?? '';
   expect(label).not.toBe('');
 
-  // The strip of pictures opens on the grid too.
-  await page.getByRole('button', { name: 'Show event pictures' }).click();
+  // The grid's standing scale always has its pictures, with no toggle.
   await expect(page.getByTestId('event-strip')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Hide event pictures' })).toHaveAttribute(
-    'aria-expanded',
-    'true',
-  );
+  await expect(page.getByRole('button', { name: /event pictures/ })).toHaveCount(0);
 
   // A mark's dialog names each event's camera, and its play opens that camera at the event.
   await marks(page).first().click();
