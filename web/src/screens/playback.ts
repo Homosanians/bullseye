@@ -42,7 +42,7 @@ import {
 import { useStillLoader } from '../search/stills';
 import { KeyframeWalk, WalkPictures, type WalkFootage } from '../video/keyframeWalk';
 import { causesIn, QUALITY_WORDS } from './timelineWords';
-import { isIndexingProblem, useRecordingsIndexing } from './recordingsIndexing';
+import { heardSegments, indexingRefused, isIndexingProblem } from './recordingsIndexing';
 import type { ZoneClock } from './zoneClock';
 
 /** A hidden tab keeps its recording this long before it lets go of it. */
@@ -157,11 +157,6 @@ export interface PlaybackView {
   speed: PlaybackSpeed;
   /** Something the player did that was not asked for, in words. */
   note: string | null;
-  /**
-   * Said while the recorder is still indexing its recordings after a restart, so the lists of
-   * segments may be missing older footage (`recordingsIndexing.ts`); null otherwise.
-   */
-  indexingNote?: string | null;
   /** Plays from a moment; the address says so too. */
   seek: (timeMs: number) => void;
   togglePause: () => void;
@@ -310,8 +305,6 @@ export function usePlayback({
   });
   const [role, setRole] = useState<StreamRole>(wanted);
   const [note, setNote] = useState<string | null>(null);
-  const indexing = useRecordingsIndexing(api, deviceId, role);
-  const { heard: heardSegments, refused: indexingRefused } = indexing;
   const [speed, setSpeedState] = useState<PlaybackSpeed>(1);
 
   /** The player, the stream it plays and the sound it was made with (null: muted). */
@@ -774,8 +767,6 @@ export function usePlayback({
       enterWalk,
       fetchBytes,
       hearAt,
-      heardSegments,
-      indexingRefused,
       keyframes,
       noteText,
       pictureHold,
@@ -1084,7 +1075,6 @@ export function usePlayback({
     paused: shown.paused,
     speed,
     note,
-    indexingNote: indexing.note,
     seek,
     togglePause: () => {
       const walking = walk.current;
