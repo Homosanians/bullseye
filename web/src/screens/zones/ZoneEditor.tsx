@@ -10,6 +10,7 @@ import { CompactRows, SettingGroup, SettingRow } from '../../components/SettingR
 import { Skeleton } from '../../components/Skeleton';
 import { Slider } from '../../components/Slider';
 import { Status } from '../../components/Status';
+import { STILL_TIMEOUT_MS, type StillResult } from '../../search/stills';
 import { useStill } from '../../search/useStill';
 import { caption, current, NumberSetting, OnOffSetting } from '../settings/fields';
 import { ScopeLoading, SectionForm } from '../settings/SectionForm';
@@ -25,6 +26,28 @@ import styles from './zones.module.css';
 /** The snapshot's width: the zones are drawn on the 640 px picture. */
 const SNAPSHOT_WIDTH = 640;
 
+/** How long the picture is waited for before the box says it did not come: two still timeouts. */
+export const ZONE_PICTURE_WAIT_MS = 2 * STILL_TIMEOUT_MS;
+
+export const PICTURE_LOADING = 'Loading the picture…';
+export const PICTURE_LATE = 'The picture did not come. Refresh to ask again.';
+
+/** The words over the picture box while it has no picture: loading, or why there is none. */
+export function pictureWords(still: StillResult | null, late: boolean): string {
+  if (still === null) return late ? PICTURE_LATE : PICTURE_LOADING;
+  if (still.kind === 'picture') return '';
+  switch (still.reason) {
+    case 'no-recording':
+      return 'Nothing recorded yet, so there is no picture.';
+    case 'not-yet':
+      return 'No picture recorded yet. Refresh in a minute.';
+    case 'busy':
+      return 'The box is busy. Refresh in a minute.';
+    default:
+      return 'The picture could not be read. Refresh to ask again.';
+  }
+}
+
 const WAKE_PATH = 'detection.motion_sensitivity';
 const MIN_BOX_PATH = 'detection.min_box_height';
 const PTZ_AWAY_PATH = 'detection.ptz_away_alerts';
@@ -32,6 +55,10 @@ const PTZ_AWAY_PATH = 'detection.ptz_away_alerts';
 const WAKE_LABEL = 'Wake sensitivity';
 const WAKE_INFO =
   'How little movement wakes the detector on this camera. Low: only large movement wakes it. High: small movement wakes it too, and it runs more often.';
+/** The wake sensitivity as read out: its value and which way is more sensitive. */
+export function wakeText(value: number): string {
+  return `${String(value)} of 100, higher wakes on smaller movement`;
+}
 const MIN_BOX_LABEL = 'Smallest object';
 const MIN_BOX_INFO =
   "Objects shorter than this share of the picture's height are ignored, in every zone that does not set its own. The usual reason to raise it: insects flying at the camera's infrared lights at night.";
@@ -41,6 +68,7 @@ const PTZ_AWAY_LABEL = 'Alert on the whole picture while away from home';
 function CameraValues({ scope, ptz }: { scope: SettingsScope; ptz: boolean }) {
   const stored = scope.stored(WAKE_PATH);
   const wake = current(scope, WAKE_PATH);
+  const wakeValue = typeof wake === 'number' ? wake : 1;
   return (
     <SettingGroup title="This camera">
       {stored && (
@@ -53,26 +81,23 @@ function CameraValues({ scope, ptz }: { scope: SettingsScope; ptz: boolean }) {
           {...caption(scope, 'camera', WAKE_PATH, WAKE_LABEL)}
         >
           {(ids) => (
-            <div className={styles.wakeSensitivity}>
-              <Slider
-                id={ids.controlId}
-                label={WAKE_LABEL}
-                layout="inline"
-                min={1}
-                max={100}
-                value={typeof wake === 'number' ? wake : 1}
-                aria-labelledby={ids.labelId}
-                aria-describedby={ids.describedBy}
-                aria-invalid={ids.invalid ? true : undefined}
-                onChange={(value) => {
-                  scope.setDraft(WAKE_PATH, { text: String(value), wire: value, complete: true });
-                }}
-              />
-              <div className={styles.wakeEnds} aria-hidden="true">
-                <span>Low</span>
-                <span>High</span>
-              </div>
-            </div>
+            // The track and its value only: the (i) says which way is more sensitive (owner,
+            // 2026-11-03), and the value's words say it to a screen reader.
+            <Slider
+              id={ids.controlId}
+              label={WAKE_LABEL}
+              layout="inline"
+              min={1}
+              max={100}
+              value={wakeValue}
+              aria-valuetext={wakeText(wakeValue)}
+              aria-labelledby={ids.labelId}
+              aria-describedby={ids.describedBy}
+              aria-invalid={ids.invalid ? true : undefined}
+              onChange={(value) => {
+                scope.setDraft(WAKE_PATH, { text: String(value), wire: value, complete: true });
+              }}
+            />
           )}
         </SettingRow>
       )}
@@ -147,6 +172,20 @@ export function ZoneEditor({ device, draft, scope, segmentSeconds }: ZoneEditorP
   if (pictureNow !== null && pictureNow !== lastPicture) setLastPicture(pictureNow);
   const picture = pictureNow ?? (still === null ? lastPicture : null);
   const home = useHomePicture({ deviceId: device.id, segmentSeconds, still, refresh });
+  // An ask that has not been answered in time says so, with Refresh in the card's head: the box
+  // never says "Loading" for good.
+  const [lateUrl, setLateUrl] = useState<string | null>(null);
+  const waiting = still === null;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => {
+      setLateUrl(url);
+    }, ZONE_PICTURE_WAIT_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [url, waiting]);
+  const late = waiting && lateUrl === url;
 
   // A chosen corner holds for one version of the list: Discard and Save (in the panel's save
   // bar) put the zones back or anew, and no corner stays chosen.
@@ -235,7 +274,7 @@ export function ZoneEditor({ device, draft, scope, segmentSeconds }: ZoneEditorP
                     }}
                     picture={picture}
                     alt={`The picture of ${device.name}`}
-                    empty={still === null ? 'Loading the picture…' : 'No picture yet'}
+                    empty={pictureWords(still, late)}
                     invalid={pointsError !== undefined}
                     describedBy={pointsError ? pointsId : undefined}
                   />

@@ -23,6 +23,13 @@ import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { formatClock } from '../../time/boxTime';
 import { CameraPanel } from '../settings/CameraPanel';
 import { useSettingsScope } from '../settings/useSettingsScope';
+import {
+  PICTURE_LATE,
+  PICTURE_LOADING,
+  pictureWords,
+  wakeText,
+  ZONE_PICTURE_WAIT_MS,
+} from './ZoneEditor';
 
 /*
  * The zone editor in a camera's side panel. The mocked box gives `gate` an alert zone "Gate"
@@ -531,10 +538,32 @@ test('a detecting camera without an alert zone says the whole picture alerts', a
   });
 });
 
+test('a picture that never comes ends its loading with words, on a camera with no home', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const silent = new StillLoader({ fetch: () => new Promise<never>(() => undefined) });
+  const { picture } = await openZones('yard', { stills: silent });
+  expect(within(picture).getByText(PICTURE_LOADING)).toBeInTheDocument();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ZONE_PICTURE_WAIT_MS);
+  });
+  expect(within(picture).getByText(PICTURE_LATE)).toBeInTheDocument();
+});
+
+test('a camera with no picture says why', async () => {
+  const { picture } = await openZones('gate');
+  expect(
+    await within(picture).findByText(pictureWords({ kind: 'none', reason: 'no-recording' }, false)),
+  ).toBeInTheDocument();
+});
+
 test('the wake sensitivity is the camera setting that wakes the detector', async () => {
   const { panel } = await openZones('gate');
   const slider = await within(panel).findByRole('slider', { name: 'Wake sensitivity' });
   expect(slider).toHaveValue('50');
+  // The track and its value only: no end captions; the direction is read out with the value.
+  expect(slider).toHaveAttribute('aria-valuetext', wakeText(50));
+  expect(within(panel).queryByText('Low', { exact: true })).toBeNull();
+  expect(within(panel).queryByText('High', { exact: true })).toBeNull();
   // The box motion's event sensitivity is not here.
   expect(within(panel).queryByText(/event sensitivity/i)).toBeNull();
 });
