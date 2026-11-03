@@ -59,6 +59,7 @@ import { mockStillFetch } from '../search/mockStills';
 import { StillLoader, StillLoaderContext } from '../search/stills';
 import { formatClock } from '../time/boxTime';
 import { CameraHoverTable } from '../screens/settings/StorageOverview';
+import { PageBar } from '../screens/live/PageBar';
 import { cameraFootage } from '../screens/settings/storageSegments';
 import type { StreamEstimate } from '../api/types';
 import styles from './designSystem.module.css';
@@ -1427,11 +1428,13 @@ function OptionsPattern() {
   const [dim, setDim] = useState(false);
   const [events, setEvents] = useState('alerts');
   const [cameraFilter, setCameraFilter] = useState<CameraFilter>({ chosen: [], none: false });
+  const [fitWhole, setFitWhole] = useState(true);
+  const [fitPage, setFitPage] = useState(1);
   return (
     <Block
       id="options"
       title="Options panel"
-      rule="A popover of choices (View options): sections with a quiet heading and a divider between them; labels 14 px; choices first, switches last as one group; words left, switch right. A list that a choice opens is a group inside its group, 12 px under the choice."
+      rule="A popover of choices (View options): sections with a quiet heading and a divider between them; labels 14 px; choices first, switches last as one group; words left, switch right. A list that a choice opens is a group inside its group, 12 px under the choice. With Fit whole tiles on, a grid of more cameras than fit has the page bar under its tiles."
     >
       <div className={styles.optionsPanel}>
         <h3 className={styles.optionsTitle}>View options</h3>
@@ -1478,6 +1481,14 @@ function OptionsPattern() {
                 />
               )}
             </Group>
+            <Group>
+              <Switch
+                labelPlacement="start"
+                label="Fit whole tiles"
+                checked={fitWhole}
+                onChange={setFitWhole}
+              />
+            </Group>
           </Section>
           <Section title="For everyone">
             <Group label="Labels">
@@ -1511,6 +1522,16 @@ function OptionsPattern() {
           </Section>
         </Groups>
       </div>
+      <PageBar
+        page={fitPage}
+        pages={3}
+        onPrevious={() => {
+          setFitPage((at) => Math.max(0, at - 1));
+        }}
+        onNext={() => {
+          setFitPage((at) => Math.min(2, at + 1));
+        }}
+      />
     </Block>
   );
 }

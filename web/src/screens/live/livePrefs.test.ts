@@ -2,7 +2,13 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 /** A fresh browser's other choices: Alerts of every camera, and on a phone neither the docked grid timeline nor the strip. */
-const ALERTS = { events: 'alerts', eventsHidden: [], gridTimeline: false, otherStrip: false };
+const ALERTS = {
+  events: 'alerts',
+  eventsHidden: [],
+  gridTimeline: false,
+  otherStrip: false,
+  fitWhole: false,
+};
 
 /** The module as a page load sees it: nothing held yet, so the browser's storage is read anew. */
 async function load() {
@@ -157,4 +163,20 @@ test('a phone’s docked grid timeline and strip over one camera are off until c
   expect(after.getLivePrefs()).toMatchObject({ gridTimeline: true, otherStrip: true });
   after.setLivePrefs({ otherStrip: false });
   expect((await load()).getLivePrefs()).toMatchObject({ gridTimeline: true, otherStrip: false });
+});
+
+test('fit whole tiles is off until chosen, kept by the browser, and followed from another tab', async () => {
+  const before = await load();
+  expect(before.getLivePrefs().fitWhole).toBe(false);
+  before.setLivePrefs({ fitWhole: true });
+  expect(window.localStorage.getItem('bullseye.liveFitWhole')).toBe('1');
+
+  const after = await load();
+  expect(after.getLivePrefs().fitWhole).toBe(true);
+  const { result } = renderHook(() => after.useLivePrefs());
+  act(() => {
+    window.localStorage.setItem('bullseye.liveFitWhole', '0');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'bullseye.liveFitWhole' }));
+  });
+  expect(result.current[0].fitWhole).toBe(false);
 });
