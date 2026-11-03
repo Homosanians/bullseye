@@ -71,7 +71,7 @@ const COLUMNS: readonly TableColumn<Device>[] = [
 const NO_LOGINS: ReadonlySet<string> = new Set();
 
 /** The Overview tab of a camera in Settings: its facts. */
-function CameraFacts({ device }: { device: Device }) {
+export function CameraFacts({ device }: { device: Device }) {
   const main = device.streams.find((stream) => stream.role === 'main');
   return (
     <KeyValueList

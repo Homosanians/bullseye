@@ -84,6 +84,11 @@ export interface StageControlsProps {
    * "⋯" on a phone held upright, where a ninth button in the row would not fit at 360 px.
    */
   talkSettings?: ReactNode;
+  /**
+   * "Camera settings" (admins, `CameraSettingsButton`): at the right end of a wide bar, next to full
+   * screen; in the tray of "⋯" on a phone held upright, which has no room.
+   */
+  settings?: ReactNode;
 }
 
 /**
@@ -154,6 +159,7 @@ export function StageControls({
   speaker,
   talk,
   talkSettings,
+  settings,
 }: StageControlsProps) {
   const clock = useZoneClock();
   const now = useNow();
@@ -334,6 +340,7 @@ export function StageControls({
                 onChange={quality.onChange}
               />
             )}
+            {settings}
           </StageOverflow>
         </div>
       </>
@@ -396,6 +403,7 @@ export function StageControls({
               <Icon icon={full ? Minimize : Maximize} />
             </button>
           )}
+          {settings}
         </StageOverflow>
       </div>
     </>

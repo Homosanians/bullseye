@@ -1,5 +1,6 @@
 import { Plus } from 'lucide-react';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useApi } from '../../api/context';
 import type { Device, PtzCapabilities } from '../../api/types';
 import { ActionLinks } from '../../components/ActionLinks';
@@ -21,6 +22,9 @@ import { removeCorner } from './polygon';
 import type { ZoneDraft } from './zoneDraft';
 import { HOME_NONE, useHomePicture } from './useHomePicture';
 import { ZoneForm } from './ZoneForm';
+import { ZoneStageContext } from './zoneStage';
+import { navigate } from '../../navigation';
+import { cameraSettingsHref } from '../liveAddress';
 import styles from './zones.module.css';
 
 /** The snapshot's width: the zones are drawn on the 640 px picture. */
@@ -28,6 +32,13 @@ const SNAPSHOT_WIDTH = 640;
 
 /** How long the picture is waited for before the box says it did not come: two still timeouts. */
 export const ZONE_PICTURE_WAIT_MS = 2 * STILL_TIMEOUT_MS;
+
+/** Over the big picture, while the still recorded at home stands in for the live view. */
+export const HOME_VIEW_NOTE = 'Showing the home view while you edit zones';
+/** Over the big picture of a PTZ camera before a picture was taken at home in this panel. */
+export const LAST_PICTURE_NOTE =
+  'Showing the last recorded picture: go home to edit on the home view';
+export const FULL_PICTURE = 'Edit on the full picture';
 
 export const PICTURE_LOADING = 'Loading the picture…';
 export const PICTURE_LATE = 'The picture did not come. Refresh to ask again.';
@@ -209,6 +220,40 @@ export function ZoneEditor({ device, draft, scope, segmentSeconds }: ZoneEditorP
     setCorner(null);
   };
 
+  // Over the camera view, the canvas is drawn on its big picture and not in the small box: the
+  // editor's state stays here, so both hosts are one editor.
+  const stage = useContext(ZoneStageContext);
+  const setEditing = stage?.setEditing;
+  useEffect(() => {
+    if (!setEditing) return;
+    setEditing(true);
+    return () => {
+      setEditing(false);
+    };
+  }, [setEditing]);
+  const big = stage?.host ?? null;
+  // Zones belong to the home view: a camera with a home position edits on its
+  // still, never on a live view the camera may have moved away; one without edits on live.
+  const onStill = ptz && hasHome;
+  const canvasFor = (overlay: boolean) => (
+    <PolygonCanvas
+      zones={draft.zones}
+      selected={draft.selected}
+      corner={corner}
+      onSelect={select}
+      onCorner={setCorner}
+      onPoints={(key, points) => {
+        draft.set(key, 'points', [...points]);
+      }}
+      picture={overlay && !onStill ? null : picture}
+      alt={`The picture of ${device.name}`}
+      empty={overlay && !onStill ? '' : pictureWords(still, late)}
+      invalid={pointsError !== undefined}
+      describedBy={pointsError ? pointsId : undefined}
+      overlay={overlay}
+    />
+  );
+
   return (
     <CompactRows value>
       <div className={settingsStyles.stack}>
@@ -244,6 +289,17 @@ export function ZoneEditor({ device, draft, scope, segmentSeconds }: ZoneEditorP
                 <Button variant="link" aria-label="Refresh the picture" onClick={refresh}>
                   Refresh
                 </Button>
+                {stage === null && (
+                  // The panel's picture stays small: the camera view draws the zones on all of it.
+                  <Button
+                    variant="link"
+                    onClick={() => {
+                      navigate(cameraSettingsHref(device.id, 'zones'));
+                    }}
+                  >
+                    {FULL_PICTURE}
+                  </Button>
+                )}
               </ActionLinks>
             }
           >
@@ -263,21 +319,19 @@ export function ZoneEditor({ device, draft, scope, segmentSeconds }: ZoneEditorP
                 <Skeleton className={styles.zonePictureSkeleton} />
               ) : (
                 <>
-                  <PolygonCanvas
-                    zones={draft.zones}
-                    selected={draft.selected}
-                    corner={corner}
-                    onSelect={select}
-                    onCorner={setCorner}
-                    onPoints={(key, points) => {
-                      draft.set(key, 'points', [...points]);
-                    }}
-                    picture={picture}
-                    alt={`The picture of ${device.name}`}
-                    empty={pictureWords(still, late)}
-                    invalid={pointsError !== undefined}
-                    describedBy={pointsError ? pointsId : undefined}
-                  />
+                  {big === null
+                    ? canvasFor(false)
+                    : createPortal(
+                        <>
+                          {canvasFor(true)}
+                          {onStill && (
+                            <p className={styles.zoneStageNote}>
+                              {home.taken ? HOME_VIEW_NOTE : LAST_PICTURE_NOTE}
+                            </p>
+                          )}
+                        </>,
+                        big,
+                      )}
                   {pointsError && (
                     <p id={pointsId} className={styles.zoneError}>
                       {pointsError}

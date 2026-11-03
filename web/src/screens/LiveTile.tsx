@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ReactNode,
   type RefObject,
 } from 'react';
 import { DEFAULT_FIT, QUALITY_SCALE, isZoomed, type PictureFit } from '../video/zoom';
@@ -58,6 +59,7 @@ import { ZoomBadge, ZoomMinimap } from './ZoomControl';
 import { liveHref } from './liveAddress';
 import { PtzCalibrationMark, PtzCalibrationPanel } from './ptz/PtzCalibrationPanel';
 import { PtzLayer } from './ptz/PtzLayer';
+import { ZoneStageHost, type ZoneStage } from './zones/zoneStage';
 import { usePtz } from './ptz/usePtz';
 import { usePtzCalibration } from './ptz/usePtzCalibration';
 import { DEFAULT_LABELS, isEngaged, labelView, useEngagement, type LabelMode } from './tileLabels';
@@ -230,6 +232,12 @@ export interface TileStage {
   onZoomedIn?: () => void;
   /** The address asks for the camera's click-to-move calibration (`?calibrate=ptz`, from its PTZ settings). */
   calibrate?: boolean;
+  /** "Camera settings" at the end of the live bar (admins only). */
+  settings?: ReactNode;
+  /** The camera's panel is open beside the view: in full screen the picture keeps clear of it. */
+  panelOpen?: boolean;
+  /** The zone editor's second host: while its Zones tab is open, the zones are drawn on this picture. */
+  zones?: ZoneStage;
 }
 
 /** What a tile can be doing: the stream's states, or not playing because of where the tile is. */
@@ -647,6 +655,9 @@ export function LiveTile({
   /** PTZ click to move: a single click or tap of the picture centres the camera (PTZ round 2). */
   const singleClick = useRef(false);
   const ptz = usePtz(deviceId, staged && !recording);
+  // The camera's zone editor, open in its panel: its canvas is drawn over this big picture.
+  const zoneStage = stage?.zones;
+  const zonesHere = staged && zoneStage?.editing === true;
   /** The video in front (of the two a hand-over plays), read again each time: the snapshot copies it, the calibration measures on it. */
   const frontVideo = useCallback(
     () =>
@@ -1365,6 +1376,7 @@ export function LiveTile({
       }
       data-showing={showingRole ?? undefined}
       data-device={deviceId}
+      data-panel={stage?.panelOpen ? '' : undefined}
       aria-labelledby={captionId}
     >
       {/*
@@ -1497,6 +1509,13 @@ export function LiveTile({
           />
         )}
       </div>
+      {zonesHere && (
+        <ZoneStageHost
+          store={zoomStore}
+          onHost={zoneStage.setHost}
+          className={styles.tilePicture}
+        />
+      )}
       {(staged || zoomable) && <ZoomMinimap store={zoomStore} compact={!staged} />}
       {zoomable && !staged && (
         <ZoomBadge store={zoomStore} name={name} lowQuality={lowQuality && stream === 'sub'} />
@@ -1652,6 +1671,7 @@ export function LiveTile({
             ) : undefined
           }
           talkSettings={speaking && canTalk ? <TalkSettingsButton /> : undefined}
+          settings={stage.settings}
           // A step back from live is a seek into Playback, as a moment picked on the scroller is.
           seekBack={
             stage.playback

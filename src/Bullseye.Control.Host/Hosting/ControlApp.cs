@@ -785,6 +785,10 @@ public static class ControlApp
             // The web app manifest is not a type the server knows; without this it is a 404.
             var types = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
             types.Mappings[".webmanifest"] = "application/manifest+json";
+            // Talk's AI noise removal: the model, and ONNX Runtime's WebAssembly, which a browser
+            // compiles as it downloads only when it comes as application/wasm.
+            types.Mappings[".onnx"] = "application/octet-stream";
+            types.Mappings[".wasm"] = "application/wasm";
             app.UseStaticFiles(new StaticFileOptions
             {
                 FileProvider = files,

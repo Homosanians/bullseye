@@ -264,11 +264,56 @@ export function createTalkFramer(inputRate, onFrame, voice = VOICE_OFF) {
   return push;
 }
 
+/** 16 ms at 16 kHz: the hop of AI noise removal (`denoise/spectrum.ts`), sent as one message. */
+export const DENOISE_BATCH = 256;
+
+/**
+ * For AI noise removal: the microphone resampled to 16 kHz and handed on unshaped, `size` samples
+ * at a time; the shaping and the framing are done after the model, in its worker.
+ *
+ * @param {number} inputRate
+ * @param {number} size
+ * @param {(samples: Float32Array) => void} onBatch
+ * @returns {(input: Float32Array) => void}
+ */
+export function createSampleBatcher(inputRate, size, onBatch) {
+  const resample = createResampler(inputRate);
+  let batch = new Float32Array(size);
+  let count = 0;
+  /** @param {number} sample */
+  const put = (sample) => {
+    batch[count] = sample;
+    count += 1;
+    if (count === size) {
+      const done = batch;
+      batch = new Float32Array(size);
+      count = 0;
+      onBatch(done);
+    }
+  };
+  return (input) => {
+    resample(input, put);
+  };
+}
+
+/** Batches kept while the worker's port is on its way: half a second, then the oldest go. */
+const WAITING_BATCHES = 32;
+
 if (typeof registerProcessor === 'function') {
   class TalkProcessor extends AudioWorkletProcessor {
-    /** @param {{ processorOptions?: { voice?: VoiceSettings } }} [options] */
+    /** @param {{ processorOptions?: { voice?: VoiceSettings, denoise?: boolean } }} [options] */
     constructor(options) {
       super();
+      const voice = options?.processorOptions?.voice ?? VOICE_OFF;
+      if (options?.processorOptions?.denoise) this.toWorker();
+      else this.framed(voice);
+    }
+
+    /**
+     * Shapes and frames the voice here, and sends the frames to the page.
+     * @param {VoiceSettings} voice
+     */
+    framed(voice) {
       this.push = createTalkFramer(
         sampleRate,
         (frame, level, info) => {
@@ -276,11 +321,42 @@ if (typeof registerProcessor === 'function') {
             frame,
           ]);
         },
-        options?.processorOptions?.voice ?? VOICE_OFF,
+        voice,
       );
       // New shaping from the page (the settings panel) takes effect at once.
       this.port.onmessage = (/** @type {MessageEvent<{ voice?: VoiceSettings }>} */ event) => {
         if (event.data?.voice) this.push.setVoice(event.data.voice);
+      };
+    }
+
+    /**
+     * AI noise removal: the voice goes to the denoising worker through a port of its own
+     * (micCapture.ts sends it), never through the page. Should the worker not start, the page
+     * says `undenoised` and the voice is shaped and framed here after all.
+     */
+    toWorker() {
+      /** @type {MessagePort | null} */
+      let worker = null;
+      /** @type {Float32Array[]} */
+      const waiting = [];
+      const push = createSampleBatcher(sampleRate, DENOISE_BATCH, (samples) => {
+        if (worker) worker.postMessage({ samples }, [samples.buffer]);
+        else {
+          waiting.push(samples);
+          if (waiting.length > WAITING_BATCHES) waiting.shift();
+        }
+      });
+      this.push = Object.assign(push, { setVoice: () => undefined });
+      this.port.onmessage = (
+        /** @type {MessageEvent<{ denoisePort?: MessagePort, undenoised?: VoiceSettings }>} */ event,
+      ) => {
+        if (event.data?.undenoised) {
+          this.framed(event.data.undenoised);
+          return;
+        }
+        if (!event.data?.denoisePort) return;
+        worker = event.data.denoisePort;
+        for (const samples of waiting.splice(0)) worker.postMessage({ samples }, [samples.buffer]);
       };
     }
 

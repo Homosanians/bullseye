@@ -18,11 +18,14 @@ import { PREVIEW_RATE, cameraPreview } from './talkPreview';
 import {
   TALK_DEFAULTS,
   TALK_LIMITS,
+  noiseLimit,
   saveTalkSettings,
   useTalkSettings,
   type TalkSettings,
 } from './talkSettings';
 import type { VoiceSettings } from './talkWorklet.js';
+import type { DenoiseState } from './denoise/denoiseMessages';
+import type { DenoiseStats } from './denoise/denoiseStream';
 import { TALK_INFO } from './talkWords';
 import styles from './TalkSettingsPanel.module.css';
 
@@ -35,6 +38,25 @@ export const PLAY_PREVIEW = 'Play as the camera hears it';
 export const RESET_TALK = 'Reset to defaults';
 export const TEST_REFUSED = 'The browser did not allow the microphone.';
 export const TEST_INSECURE = "Testing needs the box's secure address.";
+export const AI_NOISE_REMOVAL = 'AI noise removal';
+export const AI_STRENGTH = 'Strength';
+
+/** The strength as shown: how far it may turn the noise down, or Full at the top of the range. */
+export const strengthText = (limitDb: number) =>
+  limitDb >= TALK_LIMITS.aiNoiseLimitDb.max ? 'Full' : `Up to ${String(limitDb)} dB`;
+export const AI_WITH_BROWSER_SUPPRESSION =
+  "With AI noise removal on, turn the browser's noise suppression off: it can take quiet syllables with the noise.";
+export const AI_LOADING = 'AI noise removal is loading; the voice is sent without it meanwhile.';
+export const AI_FAILED =
+  'AI noise removal could not start in this browser; the voice is sent without it.';
+
+/** How AI noise removal keeps up, in the words of the panel. */
+export function aiRunning(stats: DenoiseStats | null): string {
+  if (!stats || stats.hops === 0) return 'AI noise removal is on.';
+  const each = stats.meanMs < 10 ? stats.meanMs.toFixed(1) : String(Math.round(stats.meanMs));
+  const behind = stats.skipped > 0 ? `, ${String(stats.skipped)} skipped to keep up` : '';
+  return `AI noise removal is on: ${each} ms of work for every 16 ms of voice${behind}.`;
+}
 
 /** Loudness: automatic (the default) or the manual boost and compressor. */
 const LOUDNESS_CHOICES = [
@@ -152,6 +174,8 @@ export function TalkSettingsPanel({
   const [recorded, setRecorded] = useState(0);
   const [problem, setProblem] = useState<string | null>(null);
   const [named, setNamed] = useState(0);
+  const [denoise, setDenoise] = useState<DenoiseState | null>(null);
+  const [denoiseStats, setDenoiseStats] = useState<DenoiseStats | null>(null);
   const microphones = useMicrophones(named);
   const capture = useRef<MicCapture | null>(null);
   const frames = useRef<ArrayBuffer[]>([]);
@@ -169,6 +193,8 @@ export function TalkSettingsPanel({
     capture.current = null;
     setTesting(false);
     setMeter(null);
+    setDenoise(null);
+    setDenoiseStats(null);
   }, []);
 
   const startTest = useCallback(
@@ -177,6 +203,8 @@ export function TalkSettingsPanel({
       setProblem(null);
       frames.current = [];
       setRecorded(0);
+      setDenoise(null);
+      setDenoiseStats(null);
       const running = start(
         {
           onFrame: (frame) => {
@@ -188,6 +216,8 @@ export function TalkSettingsPanel({
             setMeter(next);
             setRecorded(frames.current.length);
           },
+          onDenoise: setDenoise,
+          onDenoiseStats: setDenoiseStats,
         },
         with_,
       );
@@ -227,11 +257,14 @@ export function TalkSettingsPanel({
       was.microphoneId !== settings.microphoneId ||
       was.noiseSuppression !== settings.noiseSuppression ||
       was.echoCancellation !== settings.echoCancellation ||
-      was.autoGainControl !== settings.autoGainControl
+      was.autoGainControl !== settings.autoGainControl ||
+      was.aiNoiseRemoval !== settings.aiNoiseRemoval
     ) {
       startTest(settings);
-    } else if (was.voice !== settings.voice) {
-      capture.current.setVoice(settings.voice);
+    } else {
+      if (was.voice !== settings.voice) capture.current.setVoice(settings.voice);
+      if (was.aiNoiseLimitDb !== settings.aiNoiseLimitDb)
+        capture.current.setNoiseLimit(noiseLimit(settings));
     }
   }, [settings, startTest]);
 
@@ -373,6 +406,43 @@ export function TalkSettingsPanel({
         TALK_INFO.autoGainControl,
       )}
     </>
+  );
+  // Before the loudness: the model cleans the voice as the microphone gives it.
+  const ai = (
+    <>
+      {onOff(
+        AI_NOISE_REMOVAL,
+        settings.aiNoiseRemoval,
+        (on) => {
+          save({ aiNoiseRemoval: on });
+        },
+        TALK_INFO.aiNoiseRemoval,
+      )}
+      {settings.aiNoiseRemoval &&
+        slider(
+          AI_STRENGTH,
+          settings.aiNoiseLimitDb,
+          TALK_LIMITS.aiNoiseLimitDb,
+          3,
+          strengthText,
+          (value) => {
+            save({ aiNoiseLimitDb: value });
+          },
+          rows ? TALK_INFO.aiStrength : undefined,
+        )}
+      {settings.aiNoiseRemoval && settings.noiseSuppression && (
+        <p className={styles.note}>{AI_WITH_BROWSER_SUPPRESSION}</p>
+      )}
+    </>
+  );
+  const aiStatus = testing && denoise !== null && (
+    <p className={denoise === 'failed' ? styles.problem : styles.note} role="status">
+      {denoise === 'loading'
+        ? AI_LOADING
+        : denoise === 'failed'
+          ? AI_FAILED
+          : aiRunning(denoiseStats)}
+    </p>
   );
   const manual = voice.mode === 'manual';
   const loudnessChoice = (
@@ -525,6 +595,7 @@ export function TalkSettingsPanel({
         </SettingRow>
         {processing}
         <SettingSubheading>Voice</SettingSubheading>
+        {ai}
         {loudness}
         {manual && boost}
         {manual && compressor}
@@ -533,6 +604,7 @@ export function TalkSettingsPanel({
         <SettingRow label="Level" labelFor="group" info={TALK_INFO.level} wide>
           {meterView}
         </SettingRow>
+        {aiStatus}
         <div className={styles.rowsActions}>{actions}</div>
       </div>
     );
@@ -548,6 +620,7 @@ export function TalkSettingsPanel({
         <Group>{processing}</Group>
       </Section>
       <Section title="Voice">
+        <Group>{ai}</Group>
         <Group label="Loudness" info={<InfoTip about="Loudness">{TALK_INFO.loudness}</InfoTip>}>
           {loudnessChoice}
         </Group>
@@ -559,6 +632,7 @@ export function TalkSettingsPanel({
       <Section title="Test">
         <Group label="Level" info={<InfoTip about="Level">{TALK_INFO.level}</InfoTip>}>
           {meterView}
+          {aiStatus}
         </Group>
         <Group>{actions}</Group>
       </Section>
