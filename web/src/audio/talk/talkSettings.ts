@@ -18,6 +18,12 @@ export interface TalkSettings {
    * compressor (`denoise/`). Off by default: it loads about 15 MB the first time it is used.
    */
   aiNoiseRemoval: boolean;
+  /**
+   * Its strength: how far it may turn any part of the sound down, in dB
+   * (`denoise/reductionLimit.ts`). The top of the range, `TALK_LIMITS.aiNoiseLimitDb.max`, is no
+   * limit (`noiseLimit`): for a loud place.
+   */
+  aiNoiseLimitDb: number;
   /** The boost, gate and compressor applied before the voice is sent (`talkWorklet.js`). */
   voice: VoiceSettings;
 }
@@ -29,6 +35,7 @@ export const TALK_LIMITS = {
   compressorThresholdDb: { min: -50, max: -10 },
   ratio: { min: 1, max: 10 },
   compressorGainDb: { min: 0, max: 24 },
+  aiNoiseLimitDb: { min: 6, max: 30 },
 } as const;
 
 /**
@@ -41,6 +48,7 @@ export const TALK_DEFAULTS: TalkSettings = {
   echoCancellation: true,
   autoGainControl: true,
   aiNoiseRemoval: false,
+  aiNoiseLimitDb: 30,
   voice: {
     boostDb: 0,
     gate: { enabled: false, thresholdDb: -50 },
@@ -79,6 +87,7 @@ export function readTalkSettings(stored: unknown): TalkSettings {
     echoCancellation: flag(s.echoCancellation, d.echoCancellation),
     autoGainControl: flag(s.autoGainControl, d.autoGainControl),
     aiNoiseRemoval: flag(s.aiNoiseRemoval, d.aiNoiseRemoval),
+    aiNoiseLimitDb: clamp(s.aiNoiseLimitDb, TALK_LIMITS.aiNoiseLimitDb, d.aiNoiseLimitDb),
     voice: {
       boostDb: clamp(voice.boostDb, TALK_LIMITS.boostDb, d.voice.boostDb),
       gate: {
@@ -152,4 +161,9 @@ export function useTalkSettings(): TalkSettings {
 /** For tests: forget what was read, so the next read is from storage again. */
 export function resetTalkSettingsForTests(): void {
   current = null;
+}
+
+/** The strength of AI noise removal as the worker takes it: dB it may take out, or null, no limit. */
+export function noiseLimit(settings: TalkSettings): number | null {
+  return settings.aiNoiseLimitDb >= TALK_LIMITS.aiNoiseLimitDb.max ? null : settings.aiNoiseLimitDb;
 }

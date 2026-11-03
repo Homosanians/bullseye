@@ -16,6 +16,7 @@ export type DenoiseMessage = { talk: number } & (
 
 /** What the page tells the denoising worker. */
 export type DenoiseCommand =
-  | { start: { talk: number; port: MessagePort; voice: VoiceSettings } }
+  | { start: { talk: number; port: MessagePort; voice: VoiceSettings; limitDb: number | null } }
+  | { limitDb: number | null }
   | { voice: VoiceSettings }
   | { end: number };

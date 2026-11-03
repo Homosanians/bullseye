@@ -1,7 +1,7 @@
 // Never inlined: a worklet is loaded from this origin as a file, not from a data: address.
 import workletUrl from './talkWorklet.js?url&no-inline';
 import type { VoiceSettings } from './talkWorklet.js';
-import { TALK_DEFAULTS, type TalkSettings } from './talkSettings';
+import { TALK_DEFAULTS, noiseLimit, type TalkSettings } from './talkSettings';
 import type { DenoiseState } from './denoise/denoiseMessages';
 import { openDenoiseTalk, type DenoiseTalk } from './denoise/denoiseTalks';
 import type { DenoiseStats } from './denoise/denoiseStream';
@@ -45,6 +45,8 @@ export interface MicCapture {
   stop: () => void;
   /** New boost, gate and compressor, from the next sample (the panel's sliders while testing). */
   setVoice: (voice: VoiceSettings) => void;
+  /** AI noise removal's strength from the next frame (`noiseLimit`): dB it may take out, or null. */
+  setNoiseLimit: (limitDb: number | null) => void;
 }
 
 export type StartMicrophone = (handlers: MicHandlers, settings?: TalkSettings) => MicCapture;
@@ -111,6 +113,7 @@ export const startMicrophone: StartMicrophone = (
       ready: Promise.reject(new MicError('insecure')),
       stop: () => undefined,
       setVoice: () => undefined,
+      setNoiseLimit: () => undefined,
     };
   }
   try {
@@ -121,6 +124,7 @@ export const startMicrophone: StartMicrophone = (
       ready: Promise.reject(new MicError('refused')),
       stop: () => undefined,
       setVoice: () => undefined,
+      setNoiseLimit: () => undefined,
     };
   }
   const audio = context;
@@ -172,6 +176,7 @@ export const startMicrophone: StartMicrophone = (
         denoiser = openDenoiseTalk(
           opened.port2,
           voice,
+          noiseLimit(settings),
           (message) => {
             if (stopped()) return;
             if ('frame' in message) deliver(message);
@@ -231,6 +236,9 @@ export const startMicrophone: StartMicrophone = (
       voice = next;
       if (denoiser) denoiser.setVoice(next);
       else node?.port.postMessage({ voice: next });
+    },
+    setNoiseLimit: (next) => {
+      denoiser?.setLimit(next);
     },
   };
 };

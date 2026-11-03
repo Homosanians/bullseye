@@ -328,15 +328,20 @@ function talkEntries(): CatalogEntry[] {
     ]),
     row('Echo cancellation', TALK_INFO.echoCancellation, ['echo', 'feedback']),
     row('Automatic gain', TALK_INFO.autoGainControl, ['agc', 'gain', 'level']),
-    row('AI noise removal', TALK_INFO.aiNoiseRemoval, [
-      'noise cancellation',
-      'denoise',
-      'neural',
-      'gtcrn',
-      'background noise',
-    ]),
-    row('Boost', TALK_INFO.boost, ['louder', 'quiet', 'gain', 'volume']),
     // A processor's own rows show only while it is on: they are its switch's, revealed by it.
+    revealing(
+      row('AI noise removal', TALK_INFO.aiNoiseRemoval, [
+        'noise cancellation',
+        'denoise',
+        'neural',
+        'gtcrn',
+        'background noise',
+        'strength',
+        'loud',
+      ]),
+      ['Strength'],
+    ),
+    row('Boost', TALK_INFO.boost, ['louder', 'quiet', 'gain', 'volume']),
     revealing(row('Noise gate', TALK_INFO.gate, ['gate', 'noise', 'threshold']), [
       'Gate opens above',
     ]),

@@ -137,3 +137,26 @@ describe('createDenoiseStream', () => {
     expect(out).toHaveLength(HOP);
   });
 });
+
+describe('the strength limit', () => {
+  it('keeps what the model takes out within the limit, from the next frame on', async () => {
+    const { out, onSamples } = collect();
+    const stream = createDenoiseStream({ onSamples });
+    // A model that takes everything out.
+    stream.setModel({ run: (frame) => Promise.resolve(new Float32Array(frame.length)) });
+    const input = ramp(HOP * 6);
+    stream.push(input.subarray(0, HOP * 3));
+    await settle();
+    stream.setLimit(6);
+    stream.push(input.subarray(HOP * 3));
+    await settle();
+    const rms = (from: number, to: number) =>
+      Math.sqrt(out.slice(from, to).reduce((a, v) => a + v * v, 0) / (to - from));
+    const inRms = (from: number, to: number) =>
+      Math.sqrt([...input.subarray(from, to)].reduce((a, v) => a + v * v, 0) / (to - from));
+    expect(rms(HOP, HOP * 3)).toBe(0);
+    // Two hops after the limit came (one hop of delay, one of overlap): the input at -6 dB.
+    const ratio = rms(HOP * 5, HOP * 6) / inRms(HOP * 4, HOP * 5);
+    expect(20 * Math.log10(ratio)).toBeCloseTo(-6, 0);
+  });
+});

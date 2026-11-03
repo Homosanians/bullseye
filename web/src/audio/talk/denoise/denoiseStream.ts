@@ -1,3 +1,4 @@
+import { limitReduction } from './reductionLimit';
 import { HOP, createSpectrum } from './spectrum';
 
 /**
@@ -43,6 +44,7 @@ export function createDenoiseStream({
 }: DenoiseStreamOptions) {
   const spectrum = createSpectrum();
   let model: FrameModel = PASS_THROUGH;
+  let limitDb: number | null = null;
   let pending = new Float32Array(HOP);
   let filled = 0;
   const queue: Float32Array[] = [];
@@ -74,7 +76,11 @@ export function createDenoiseStream({
             const started = now();
             try {
               const result = model.run(frame);
-              cleaned = result instanceof Promise ? await result : result;
+              cleaned = limitReduction(
+                frame,
+                result instanceof Promise ? await result : result,
+                limitDb,
+              );
               record(now() - started);
             } catch (error) {
               model = PASS_THROUGH;
@@ -112,6 +118,10 @@ export function createDenoiseStream({
     /** The model from the next frame on. */
     setModel(next: FrameModel) {
       model = next;
+    },
+    /** How far the model may turn any part of the sound down, in dB, from the next frame; null: as far as it likes. */
+    setLimit(next: number | null) {
+      limitDb = next;
     },
     stats: (): DenoiseStats => ({ ...stats }),
     stop() {

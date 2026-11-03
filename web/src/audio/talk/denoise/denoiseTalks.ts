@@ -10,6 +10,7 @@ export type TalkMessage = Message<DenoiseMessage>;
 
 export interface DenoiseTalk {
   setVoice: (voice: VoiceSettings) => void;
+  setLimit: (limitDb: number | null) => void;
   end: () => void;
 }
 
@@ -53,6 +54,7 @@ function ensureWorker(): Worker {
 export function openDenoiseTalk(
   port: MessagePort,
   voice: VoiceSettings,
+  limitDb: number | null,
   onMessage: (message: TalkMessage) => void,
   onBroken: () => void,
 ): DenoiseTalk {
@@ -62,10 +64,13 @@ export function openDenoiseTalk(
   lastTalk += 1;
   const talk = lastTalk;
   talks.set(talk, { onMessage, onBroken });
-  send({ start: { talk, port, voice } }, [port]);
+  send({ start: { talk, port, voice, limitDb } }, [port]);
   return {
     setVoice: (next) => {
       if (talks.has(talk)) send({ voice: next });
+    },
+    setLimit: (next) => {
+      if (talks.has(talk)) send({ limitDb: next });
     },
     end: () => {
       if (!talks.delete(talk)) return;

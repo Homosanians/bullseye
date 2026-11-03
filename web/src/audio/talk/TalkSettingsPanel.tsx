@@ -17,6 +17,7 @@ import { PREVIEW_RATE, cameraPreview } from './talkPreview';
 import {
   TALK_DEFAULTS,
   TALK_LIMITS,
+  noiseLimit,
   saveTalkSettings,
   useTalkSettings,
   type TalkSettings,
@@ -37,6 +38,11 @@ export const RESET_TALK = 'Reset to defaults';
 export const TEST_REFUSED = 'The browser did not allow the microphone.';
 export const TEST_INSECURE = "Testing needs the box's secure address.";
 export const AI_NOISE_REMOVAL = 'AI noise removal';
+export const AI_STRENGTH = 'Strength';
+
+/** The strength as shown: how far it may turn the noise down, or Full at the top of the range. */
+export const strengthText = (limitDb: number) =>
+  limitDb >= TALK_LIMITS.aiNoiseLimitDb.max ? 'Full' : `Up to ${String(limitDb)} dB`;
 export const AI_WITH_BROWSER_SUPPRESSION =
   "With AI noise removal on, turn the browser's noise suppression off: it can take quiet syllables with the noise.";
 export const AI_LOADING = 'AI noise removal is loading; the voice is sent without it meanwhile.';
@@ -248,8 +254,10 @@ export function TalkSettingsPanel({
       was.aiNoiseRemoval !== settings.aiNoiseRemoval
     ) {
       startTest(settings);
-    } else if (was.voice !== settings.voice) {
-      capture.current.setVoice(settings.voice);
+    } else {
+      if (was.voice !== settings.voice) capture.current.setVoice(settings.voice);
+      if (was.aiNoiseLimitDb !== settings.aiNoiseLimitDb)
+        capture.current.setNoiseLimit(noiseLimit(settings));
     }
   }, [settings, startTest]);
 
@@ -403,6 +411,18 @@ export function TalkSettingsPanel({
         },
         TALK_INFO.aiNoiseRemoval,
       )}
+      {settings.aiNoiseRemoval &&
+        slider(
+          AI_STRENGTH,
+          settings.aiNoiseLimitDb,
+          TALK_LIMITS.aiNoiseLimitDb,
+          3,
+          strengthText,
+          (value) => {
+            save({ aiNoiseLimitDb: value });
+          },
+          rows ? TALK_INFO.aiStrength : undefined,
+        )}
       {settings.aiNoiseRemoval && settings.noiseSuppression && (
         <p className={styles.note}>{AI_WITH_BROWSER_SUPPRESSION}</p>
       )}

@@ -57,7 +57,7 @@ export function createDenoiseService({
   };
 
   return {
-    start(talk: number, port: VoicePort, voice: VoiceSettings) {
+    start(talk: number, port: VoicePort, voice: VoiceSettings, limitDb: number | null = null) {
       end();
       // The microphone's own level for the meter, over what came in since the last frame went out.
       let rawSquares = 0;
@@ -80,6 +80,7 @@ export function createDenoiseService({
           post({ talk, denoise: 'failed', reason: String(error) });
         },
       });
+      stream.setLimit(limitDb);
       port.onmessage = (event) => {
         const { samples } = event.data;
         if (!samples) return;
@@ -112,6 +113,9 @@ export function createDenoiseService({
     },
     setVoice(voice: VoiceSettings) {
       current?.framer.setVoice(voice);
+    },
+    setLimit(limitDb: number | null) {
+      current?.stream.setLimit(limitDb);
     },
     end(talk: number) {
       if (current?.talk === talk) end();

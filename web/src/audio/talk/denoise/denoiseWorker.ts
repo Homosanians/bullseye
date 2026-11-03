@@ -37,7 +37,9 @@ const service = createDenoiseService({
 
 self.onmessage = (event: MessageEvent<DenoiseCommand>) => {
   const { data } = event;
-  if ('start' in data) service.start(data.start.talk, data.start.port, data.start.voice);
+  if ('start' in data)
+    service.start(data.start.talk, data.start.port, data.start.voice, data.start.limitDb);
   else if ('voice' in data) service.setVoice(data.voice);
+  else if ('limitDb' in data) service.setLimit(data.limitDb);
   else service.end(data.end);
 };

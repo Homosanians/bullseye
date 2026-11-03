@@ -5,6 +5,7 @@ import {
   AI_FAILED,
   AI_LOADING,
   AI_NOISE_REMOVAL,
+  AI_STRENGTH,
   AI_WITH_BROWSER_SUPPRESSION,
   KEPT_HERE,
   PLAY_PREVIEW,
@@ -365,4 +366,28 @@ test('the next test, like the next press of Hold to talk, keeps the worker and i
     worker.onmessage?.(new MessageEvent('message', { data: { talk: first, denoise: 'failed' } }));
   });
   expect(screen.queryByText(AI_FAILED)).toBeNull();
+});
+
+test('the strength shows only with AI noise removal on, and a running test takes it at once', async () => {
+  const mic = installFakeMicrophone({ devices: MICS });
+  vi.stubGlobal('Worker', FakeWorker);
+  render(<TalkSettingsPanel />);
+  expect(screen.queryByRole('slider', { name: new RegExp(AI_STRENGTH) })).toBeNull();
+  fireEvent.click(screen.getByRole('switch', { name: AI_NOISE_REMOVAL }));
+  const strength = screen.getByRole('slider', { name: new RegExp(AI_STRENGTH) });
+  expect(strength).toHaveAttribute('aria-valuetext', 'Full');
+
+  fireEvent.click(screen.getByRole('button', { name: TEST_MIC }));
+  await waitFor(() => {
+    expect(mic.nodes).toHaveLength(1);
+  });
+  const worker = FakeWorker.last as unknown as FakeWorker;
+  expect(worker.posted.at(-1)).toMatchObject({ start: { limitDb: null } });
+
+  fireEvent.change(strength, { target: { value: '15' } });
+  expect(talkSettings().aiNoiseLimitDb).toBe(15);
+  expect(worker.posted.at(-1)).toEqual({ limitDb: 15 });
+  // The same microphone and worker go on: only the strength changed.
+  expect(mic.getUserMedia).toHaveBeenCalledTimes(1);
+  expect(FakeWorker.made).toBe(1);
 });
