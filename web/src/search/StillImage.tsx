@@ -1,6 +1,4 @@
-import { ClockFading } from 'lucide-react';
 import { useRef } from 'react';
-import { Icon } from '../components/Icon';
 import { Skeleton } from '../components/Skeleton';
 import { cx } from '../components/cx';
 import { formatClock } from '../time/boxTime';
@@ -14,10 +12,11 @@ export interface StillImageProps {
   /** The moment in words (`3:05:12 PM`), shown on the empty slot. */
   time: string;
   /**
-   * The still to ask for: its address (`footageStillUrl`) and the moment it was asked at
-   * (`stillMomentOf`). Without it the slot keeps its empty state.
+   * The still to ask for: its address (`footageStillUrl`), the moment it was asked at
+   * (`stillMomentOf`) and, for an event's picture, the event's start, which its time chip shows.
+   * Without it the slot keeps its empty state.
    */
-  still?: { url: string; atMs: number };
+  still?: { url: string; atMs: number; eventMs?: number };
   /** How the picture's moment is said in its time chip; the clock with seconds by default. */
   words?: (ms: number) => string;
   /**
@@ -39,8 +38,9 @@ const clockWords = (ms: number) => formatClock(ms, { seconds: true });
  * The slot of a result's picture: the box's JPEG of the moment once it is there; a skeleton while
  * it is on its way; and whenever there is none, the camera's name and the time at the picture's size, so that a list
  * never jumps. It shows no glyph and no codec message; only a moment with no recording says so.
- * Every picture shows its time in one chip at its bottom right, marked when the picture is of
- * another moment than the one asked; only `timeChip={false}` leaves it out.
+ * Every picture shows its time in one chip at its bottom right: an event's picture the event's time,
+ * any other its own, with no mark; a picture of another moment than the one asked says how far in
+ * the chip's title and to a screen reader. Only `timeChip={false}` leaves it out.
  * The picture names the camera and the time; the waiting slot is decorative (the row or the card
  * around it says the same in words).
  */
@@ -57,7 +57,7 @@ export function StillImage({
   const style = { aspectRatio: STILL_ASPECT_RATIO };
 
   if (result?.kind === 'picture' && still) {
-    const shown = timeChip ? stillTimeOf(result, still.atMs, words) : null;
+    const shown = timeChip ? stillTimeOf(result, still.atMs, words, still.eventMs) : null;
     return (
       <span
         ref={slot}
@@ -73,8 +73,8 @@ export function StillImage({
           draggable={false}
         />
         {shown !== null && (
-          // The time alone, in a chip at the bottom right, marked when it is of another moment; the
-          // whole sentence is its title and is said to a screen reader.
+          // The time alone, in a chip at the bottom right; the whole sentence, with how far a
+          // picture of another moment is, is its title and is said to a screen reader.
           <span
             className={styles.stillCaption}
             title={shown.sentence}
@@ -83,10 +83,7 @@ export function StillImage({
           >
             <span className="sr-only">{shown.sentence}</span>
             <span className={styles.stillTimeShown} aria-hidden="true">
-              {shown.offMs !== null && (
-                <Icon icon={ClockFading} size="xs" className={styles.stillTimeMark} />
-              )}
-              <span className={styles.stillTimeWords}>{words(shown.atMs)}</span>
+              <span className={styles.stillTimeWords}>{words(shown.shownMs)}</span>
             </span>
           </span>
         )}

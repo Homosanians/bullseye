@@ -24,7 +24,7 @@ export const STILLS_AHEAD = 100;
 export const STILL_TIMEOUT_MS = 8_000;
 /**
  * A picture whose keyframe is further than this from the moment asked is of another moment: its
- * time chip carries a mark and says how far.
+ * time chip's title and screen-reader words say how far (never a mark on the chip).
  */
 export const STILL_CAPTION_AFTER_MS = 1_000;
 /** The header that says which keyframe a still is of (Unix milliseconds). */
@@ -448,34 +448,48 @@ export class StillLoader {
   }
 }
 
-/** When a picture shown is from, as its time chip says it. */
+/** What a picture's time chip shows, and what its title and screen-reader words say. */
 export interface StillTime {
   /** The picture's moment: its keyframe, or the moment asked when the box did not say. */
   atMs: number;
+  /**
+   * The time in the chip: the event's own for an event's picture, the
+   * picture's moment for any other (a scrub position).
+   */
+  shownMs: number;
   /** How far the keyframe is from the moment asked, signed; null within `STILL_CAPTION_AFTER_MS`. */
   offMs: number | null;
-  /** "Picture from 3:05:10 PM", and ", 2 sec after the event" when it is of another moment. */
+  /**
+   * "Picture from 3:05:10 PM", and how far from the event when it is of another moment:
+   * ", 5 sec before the event" (from the event's start when it is known).
+   */
   sentence: string;
 }
 
-/** The time chip of a picture, or null when there is no picture. */
+/**
+ * The time chip of a picture, or null when there is no picture. `eventMs` is the start of the
+ * event the picture is of: the chip shows it, and an off picture says how far from it it is.
+ */
 export function stillTimeOf(
   result: StillResult | null,
   askedMs: number,
   words: (ms: number) => string,
+  eventMs?: number,
 ): StillTime | null {
   if (result?.kind !== 'picture') return null;
   const atMs = result.keyframeAt ?? askedMs;
+  const shownMs = eventMs ?? atMs;
   const off = atMs - askedMs;
   const offMs = Math.abs(off) > STILL_CAPTION_AFTER_MS ? off : null;
   const from = `Picture from ${words(atMs)}`;
-  if (offMs === null) return { atMs, offMs, sentence: from };
-  const seconds = Math.round(Math.abs(offMs) / 1000);
-  return {
-    atMs,
-    offMs,
-    sentence: `${from}, ${String(seconds)} sec ${offMs > 0 ? 'after' : 'before'} the event`,
-  };
+  if (offMs === null) return { atMs, shownMs, offMs, sentence: from };
+  const away = atMs - (eventMs ?? askedMs);
+  const seconds = Math.round(Math.abs(away) / 1000);
+  const how =
+    seconds === 0
+      ? 'at the start of the event'
+      : `${String(seconds)} sec ${away > 0 ? 'after' : 'before'} the event`;
+  return { atMs, shownMs, offMs, sentence: `${from}, ${how}` };
 }
 
 let shared: StillLoader | null = null;

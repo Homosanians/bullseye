@@ -982,8 +982,8 @@ const stillOf = (atMs: number) => ({
 });
 
 /**
- * `StillImage`: every picture shows its time in one chip at its bottom right; a picture of another
- * moment than asked marks it; only a screen with the time written under it leaves it out.
+ * `StillImage`: every picture shows its time in one chip at its bottom right (an event's picture
+ * the event's time, with no mark); only a screen with the time written under it leaves it out.
  */
 function StillSpecimen() {
   const loader = useMemo(() => new StillLoader({ fetch: mockStillFetch }), []);
@@ -996,8 +996,15 @@ function StillSpecimen() {
           <span className={styles.caption}>Its time, on every picture.</span>
         </div>
         <div className={styles.stack}>
-          <StillImage cameraName="Gate" time={time} still={stillOf(STILL_SPECIMEN_MS + 1_900)} />
-          <span className={styles.caption}>Of another moment: marked, and said in its title.</span>
+          <StillImage
+            cameraName="Gate"
+            time={time}
+            still={{ ...stillOf(STILL_SPECIMEN_MS + 1_900), eventMs: STILL_SPECIMEN_MS }}
+          />
+          <span className={styles.caption}>
+            An event&apos;s picture: the event&apos;s time, no mark; another moment is said in its
+            title.
+          </span>
         </div>
         <div className={styles.stack}>
           <StillImage
