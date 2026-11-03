@@ -621,7 +621,7 @@ export function DesignSystemPage() {
         <Block
           id="event-kinds"
           title="Event kinds"
-          rule="One conventional pictogram per kind, 16 px in the kind's tone (plain motion 14), never filled; its source's 8 px swatch at its foot: outlined for the camera's alarms, filled for its analytics, tinted for Bullseye's detections. Switch the theme to see both."
+          rule="One conventional pictogram per kind, 16 px in the kind's tone (plain motion 14), never filled, with nothing beside it: the source is said in words. Switch the theme to see both."
         >
           <KindSpecimen />
         </Block>
