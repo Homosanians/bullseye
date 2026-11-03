@@ -11,11 +11,17 @@ export function screenStep(top: number, pitch: number, screens: number, by: 1 | 
   return Math.max(0, Math.min(screens - 1, at + by)) * pitch;
 }
 
-/** True when the key is typed into a field, or a dialog has the keyboard. */
-function keyIsElsewhere(event: KeyboardEvent): boolean {
-  const target = event.target as HTMLElement | null;
+/**
+ * True unless the key is for the grid: the focus on the page itself or in the grid, not in a
+ * field, and no dialog open. Another scroller with the focus (a time scale) keeps its own keys.
+ */
+function keyIsElsewhere(event: KeyboardEvent, grid: HTMLElement): boolean {
+  const target = event.target;
+  const page = target === document.body || target === document.documentElement;
+  if (!page && !(target instanceof Node && grid.contains(target))) return true;
   if (
-    target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
+    target instanceof HTMLElement &&
+    target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
   ) {
     return true;
   }
@@ -25,7 +31,7 @@ function keyIsElsewhere(event: KeyboardEvent): boolean {
 /**
  * The Live grid moves a screen at a time (third pass: "it moves in steps but
  * animated … it snaps exactly to the even 2x2 screens"): one wheel notch or one swipe of a
- * touchpad over the grid, and PageDown or PageUp anywhere on the page, move it exactly one screen
+ * touchpad over the grid, and PageDown or PageUp with the focus on the page or in the grid, move it exactly one screen
  * (`pitch` px, of `screens`), animated. The browser's own snap (`scroll-snap-stop: always`) takes
  * a finger on a touch screen; the wheel is the grid's, since a browser may snap a short wheel
  * scroll back to where it was. Off while `pitch` is 0 or there is one screen.
@@ -65,7 +71,7 @@ export function useScreenSteps(
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'PageDown' && event.key !== 'PageUp') return;
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (keyIsElsewhere(event)) return;
+      if (keyIsElsewhere(event, grid)) return;
       event.preventDefault();
       step(event.key === 'PageDown' ? 1 : -1);
     };
