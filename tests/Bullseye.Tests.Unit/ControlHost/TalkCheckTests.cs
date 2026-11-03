@@ -108,13 +108,13 @@ public sealed class TalkCheckTests : IDisposable
         ControlHostFixture host = rig.Host;
         host.Media.HungProbes.Add("rtsp://192.0.2.10/main");
         host.Media.HungProbes.Add("rtsp://192.0.2.10/sub");
-        AutoAac audio = host.Services.GetRequiredService<AutoAac>();
+        CameraRefresh audio = host.Services.GetRequiredService<CameraRefresh>();
 
         Task adopted = audio.AdoptedAsync("gate", CancellationToken.None);
         Assert.True(SpinWait.SpinUntil(() => host.Media.ProbeCount == 1, TimeSpan.FromSeconds(10)), "the main stream was never probed");
         host.Time.Advance(TalkCheck.ProbeLimit);
         Assert.True(SpinWait.SpinUntil(() => host.Media.ProbeCount == 2, TimeSpan.FromSeconds(10)), "a hung main stream kept the sub stream from being probed");
-        host.Time.Advance(AutoAac.AdoptionLimit);
+        host.Time.Advance(CameraRefresh.AdoptionLimit);
         await adopted.WaitAsync(TimeSpan.FromSeconds(10));
 
         CameraAudioFacts facts = host.Services.GetRequiredService<CameraStore>().AudioFacts("gate")!;

@@ -21,6 +21,7 @@ import { Status } from '../../components/Status';
 import { ErrorAlert } from '../ErrorAlert';
 import { describeError } from '../errors';
 import { ENCODER_READ_FOR_MS } from '../encoderReading';
+import { pickWanted, wantedLine } from '../../api/wantedCodecs';
 import styles from './AudioEncoderCard.module.css';
 
 export const AAC_RECOMMENDED =
@@ -279,6 +280,8 @@ export interface AudioEncoderCardProps {
   role: StreamRole;
   /** Goes up with the panel's Refresh: the camera is read again. */
   reads?: number;
+  /** The camera's wanted audio codecs, most wanted first: the card says what they come to. */
+  wanted?: readonly string[];
 }
 
 /**
@@ -287,7 +290,7 @@ export interface AudioEncoderCardProps {
  * and not used, and "Turn on audio" for a stream that carries none where the camera allows it. A
  * stream of a camera with no audio input, and a user who may not tune streams, get no card.
  */
-export function AudioEncoderCard({ deviceId, role, reads = 0 }: AudioEncoderCardProps) {
+export function AudioEncoderCard({ deviceId, role, reads = 0, wanted }: AudioEncoderCardProps) {
   const { has } = usePermissions();
   const mayTune = has('editDeviceSettings');
   const tuner = useAudioEncoder(deviceId, role, mayTune, reads);
@@ -406,6 +409,19 @@ export function AudioEncoderCard({ deviceId, role, reads = 0 }: AudioEncoderCard
         </>
       }
     >
+      {wanted && (
+        <SettingNote>
+          Wanted audio codecs:{' '}
+          {wantedLine(
+            pickWanted(
+              wanted,
+              encoder.options.map((option) => option.encoding),
+              encoder.current?.encoding,
+            ),
+          )}
+          .
+        </SettingNote>
+      )}
       <SettingRow
         label="Encoding"
         labelFor="group"

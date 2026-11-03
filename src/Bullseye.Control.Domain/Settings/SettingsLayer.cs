@@ -26,8 +26,11 @@ public sealed record SettingsLayer
 
     public bool? Audio { get; init; }
 
-    /// <summary><c>audio.auto_aac</c>: switch a stream whose audio is on to AAC when the camera offers it.</summary>
-    public bool? AutoAac { get; init; }
+    /// <summary><c>camera.prefer.video_codecs</c>: the video codecs wanted of the camera, most wanted first (<see cref="WantedCodecs.Video"/>); empty leaves it as it is.</summary>
+    public IReadOnlyList<string>? PreferVideoCodecs { get; init; }
+
+    /// <summary><c>camera.prefer.audio_codecs</c>: the audio codecs wanted of the camera, most wanted first (<see cref="WantedCodecs.Audio"/>); empty leaves it as it is.</summary>
+    public IReadOnlyList<string>? PreferAudioCodecs { get; init; }
 
     /// <summary><c>audio.talk_volume</c>: how loud a talk reaches the camera's speaker, in percent of the captured voice.</summary>
     public double? TalkVolume { get; init; }
@@ -284,7 +287,11 @@ public sealed record EffectiveSettings
 
     public required bool Audio { get; init; }
 
-    public required bool AutoAac { get; init; }
+    /// <summary>The video codecs wanted of the camera, most wanted first; empty leaves it as it is.</summary>
+    public required IReadOnlyList<string> PreferVideoCodecs { get; init; }
+
+    /// <summary>The audio codecs wanted of the camera, most wanted first; empty leaves it as it is.</summary>
+    public required IReadOnlyList<string> PreferAudioCodecs { get; init; }
 
     /// <summary>How loud a talk reaches the camera's speaker, 1 to 100 percent of the captured voice.</summary>
     public required double TalkVolume { get; init; }
@@ -522,7 +529,8 @@ public sealed record EffectiveSettings
         Mode = Mode,
         Streams = Streams,
         Audio = Audio,
-        AutoAac = AutoAac,
+        PreferVideoCodecs = PreferVideoCodecs,
+        PreferAudioCodecs = PreferAudioCodecs,
         TalkVolume = TalkVolume,
         AudioRetentionDays = OptionalValue.From(AudioRetentionDays),
         SegmentLength = SegmentLength,
@@ -627,7 +635,8 @@ public static class BuiltInDefaults
         Mode = RecordingMode.Always,
         Streams = RecordedStreams.Both,
         Audio = false,
-        AutoAac = false,
+        PreferVideoCodecs = [],
+        PreferAudioCodecs = [],
 
         // Half the captured level: the browser's gain brings speech near full scale, which a small camera speaker at its own full
         // volume turns into loud mumbling.

@@ -5,6 +5,7 @@ import { Checkbox } from '../../components/Checkbox';
 import { InfoTip } from '../../components/InfoTip';
 import { NumberField } from '../../components/NumberField';
 import { RadioGroup } from '../../components/Radio';
+import { RankedList } from '../../components/RankedList';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
 import {
@@ -546,6 +547,65 @@ export function ChecklistSetting({
             choices={shown}
             ticked={ticked}
             onTick={set}
+          />
+        )}
+      </SettingRow>
+      {children}
+    </>
+  );
+}
+
+/**
+ * An ordered preference list (the wanted codecs): `RankedList` as the row's control,
+ * most wanted first. Empty, a value of its own, is said in `empty`'s words.
+ */
+export function RankedListSetting({
+  scope,
+  layer,
+  path,
+  label,
+  info,
+  badge,
+  choices,
+  empty,
+  children,
+}: FieldProps & { choices: readonly Choice[]; empty: string }) {
+  const stored = scope.stored(path);
+  if (!stored) return null;
+  const value = current(scope, path);
+  const values = Array.isArray(value) ? value.map(String) : [];
+  const format = (shown: SettingData | null) =>
+    Array.isArray(shown)
+      ? shown.length === 0
+        ? 'none'
+        : shown
+            .map(String)
+            .map((one) => choices.find((choice) => choice.value === one)?.label ?? one)
+            .join(', then ')
+      : describeValue(shown, stored.unit);
+  return (
+    <>
+      <SettingRow
+        label={label}
+        labelFor="group"
+        info={info ?? stored.description}
+        badge={badge}
+        path={path}
+        error={scope.errors[path]}
+        {...caption(scope, layer, path, label, format)}
+      >
+        {(ids) => (
+          <RankedList
+            label={label}
+            labelledBy={ids.labelId}
+            describedBy={ids.describedBy}
+            invalid={ids.invalid}
+            choices={choices}
+            values={values}
+            empty={empty}
+            onChange={(next) => {
+              scope.setDraft(path, { wire: next, complete: true });
+            }}
           />
         )}
       </SettingRow>

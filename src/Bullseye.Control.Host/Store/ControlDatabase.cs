@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 12;
+    public const int SchemaVersion = 13;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -395,6 +395,20 @@ public sealed class ControlDatabase : IDisposable
             revision = revision + 1
         WHERE json_valid(json)
             AND (json_type(json, '$."retention.alert_hq_days"') IS NOT NULL OR json_type(json, '$."retention.event_share"') IS NOT NULL);
+        """,
+
+        // 13: A project decision. The wanted audio codecs replace audio.auto_aac at every layer that stored it: on becomes ["AAC"]; a camera's
+        // own off becomes its own empty list, so a global on still does not reach it; a global off, or anything else, is dropped, so the
+        // layer inherits (the built-in value is empty). A touched layer takes a new revision.
+        """
+        UPDATE settings
+        SET json = CASE
+                WHEN json_type(json, '$."audio.auto_aac"') = 'true' THEN json_set(json_remove(json, '$."audio.auto_aac"'), '$."camera.prefer.audio_codecs"', json('["AAC"]'))
+                WHEN json_type(json, '$."audio.auto_aac"') = 'false' AND scope <> 'global' THEN json_set(json_remove(json, '$."audio.auto_aac"'), '$."camera.prefer.audio_codecs"', json('[]'))
+                ELSE json_remove(json, '$."audio.auto_aac"')
+            END,
+            revision = revision + 1
+        WHERE json_valid(json) AND json_type(json, '$."audio.auto_aac"') IS NOT NULL;
         """,
     ];
 

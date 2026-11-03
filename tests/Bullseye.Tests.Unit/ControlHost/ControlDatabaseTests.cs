@@ -537,6 +537,53 @@ public sealed class ControlDatabaseTests : IDisposable
     }
 
     [Fact]
+    public void Automatic_aac_becomes_the_wanted_audio_codecs_at_its_own_layer_and_the_old_key_is_dropped()
+    {
+        using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(12)]))
+        {
+            Run(old, """INSERT INTO settings (scope, json, updated_ms) VALUES ('global', '{"audio.auto_aac":true,"recording.audio":true}', 5);""");
+            Run(old, """INSERT INTO settings (scope, json, updated_ms, revision) VALUES ('camera:c1', '{"audio.auto_aac":false,"retention.total_days":14}', 6, 4);""");
+            Run(old, """INSERT INTO settings (scope, json, updated_ms) VALUES ('camera:c2', '{"audio.auto_aac":true}', 7);""");
+            Run(old, """INSERT INTO settings (scope, json, updated_ms) VALUES ('camera:c3', '{"audio.auto_aac":"sometimes"}', 7);""");
+            Run(old, """INSERT INTO settings (scope, json, updated_ms) VALUES ('camera:c4', '{"retention.total_days":3}', 8);""");
+        }
+
+        using ControlDatabase database = ControlDatabase.Open(DatabasePath);
+
+        string Json(string scope) => Scalar(database, $"SELECT json || '|' || revision FROM settings WHERE scope = '{scope}';")!;
+
+        // On is ["AAC"]; a camera's own off stays its own, as an empty list, so a global on does not reach it; anything else is dropped.
+        Assert.Equal("""{"recording.audio":true,"camera.prefer.audio_codecs":["AAC"]}|2""", Json("global"));
+        Assert.Equal("""{"retention.total_days":14,"camera.prefer.audio_codecs":[]}|5""", Json("camera:c1"));
+        Assert.Equal("""{"camera.prefer.audio_codecs":["AAC"]}|2""", Json("camera:c2"));
+        Assert.Equal("""{}|2""", Json("camera:c3"));
+        Assert.Equal("""{"retention.total_days":3}|1""", Json("camera:c4"));
+
+        // What is left reads back as settings, with nothing refused, and the camera that was off stays off under the global on.
+        var problems = new List<Bullseye.Control.Domain.Settings.SettingProblem>();
+        Bullseye.Control.Domain.Settings.SettingsLayer global = Bullseye.Control.Domain.Settings.SettingsCodec.Parse(
+            Scalar(database, "SELECT json FROM settings WHERE scope = 'global';")!, problems);
+        Bullseye.Control.Domain.Settings.SettingsLayer camera = Bullseye.Control.Domain.Settings.SettingsCodec.Parse(
+            Scalar(database, "SELECT json FROM settings WHERE scope = 'camera:c1';")!, problems);
+        Assert.Empty(problems);
+        Assert.Empty(Bullseye.Control.Domain.Settings.SettingsResolver.Resolve(Bullseye.Control.Domain.Settings.BuiltInDefaults.Settings, global, camera).Settings.PreferAudioCodecs);
+        Assert.Equal(["AAC"], Bullseye.Control.Domain.Settings.SettingsResolver.Resolve(Bullseye.Control.Domain.Settings.BuiltInDefaults.Settings, global, null).Settings.PreferAudioCodecs);
+    }
+
+    [Fact]
+    public void A_global_automatic_aac_that_was_off_leaves_the_wanted_audio_codecs_unset()
+    {
+        using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(12)]))
+        {
+            Run(old, """INSERT INTO settings (scope, json, updated_ms) VALUES ('global', '{"audio.auto_aac":false}', 5);""");
+        }
+
+        using ControlDatabase database = ControlDatabase.Open(DatabasePath);
+
+        Assert.Equal("{}|2", Scalar(database, "SELECT json || '|' || revision FROM settings WHERE scope = 'global';"));
+    }
+
+    [Fact]
     public void A_global_layer_whose_event_days_chose_fixed_days_before_the_strategy_existed_keeps_fixed_days()
     {
         using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(11)]))

@@ -49,7 +49,8 @@ public static class SettingsComparison
 
         // D3: the recorder reads it when its next segment opens; the session already receives the audio for live listeners.
         Live(SettingPaths.Audio, before.Audio == after.Audio);
-        Live(SettingPaths.AutoAac, before.AutoAac == after.AutoAac);
+        Live(SettingPaths.PreferVideoCodecs, before.PreferVideoCodecs.SequenceEqual(after.PreferVideoCodecs, StringComparer.Ordinal));
+        Live(SettingPaths.PreferAudioCodecs, before.PreferAudioCodecs.SequenceEqual(after.PreferAudioCodecs, StringComparer.Ordinal));
         Live(SettingPaths.TalkVolume, before.TalkVolume.Equals(after.TalkVolume));
 
         // D18: the retention executor reads it at its next pass.

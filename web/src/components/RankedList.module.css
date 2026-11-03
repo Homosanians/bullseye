@@ -1,0 +1,59 @@
+/* An ordered preference list: the listed values on control-height lines, 4 px apart, then the add field. */
+.rankedList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+  min-width: 0;
+  width: 100%;
+}
+
+.rankedItems {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rankedItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--size-control);
+  min-width: 0;
+}
+
+/* The place in the list, in tabular figures so the names line up. */
+.rankedPlace {
+  flex: none;
+  min-width: var(--space-4);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-tertiary-small);
+}
+
+.rankedName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-primary);
+}
+
+.rankedEmpty {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-control);
+  color: var(--color-text-secondary);
+}
+
+.rankedListInvalid .rankedName {
+  color: var(--color-text-danger);
+}
+
+.rankedAdd {
+  align-self: flex-start;
+}

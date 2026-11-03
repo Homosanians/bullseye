@@ -1,6 +1,7 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
+import { pickWanted, wantedLine } from '../api/wantedCodecs';
 import type {
   CodecOptions,
   DeviceStream,
@@ -525,10 +526,12 @@ interface CardProps {
   measured?: DeviceStream;
   /** Apply and Revert on the card (Settings); the wizard has its own buttons. */
   buttons: boolean;
+  /** The camera's wanted video codecs, most wanted first: the card says what they come to. */
+  wanted?: readonly string[];
 }
 
 /** One stream's card. */
-export function StreamTuneCard({ tuner, measured, buttons }: CardProps) {
+export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) {
   const { load, draft, set, problems, serverProblems, result } = tuner;
   const title = ROLE_TITLE[tuner.role];
   if (load.status === 'absent') return null;
@@ -644,6 +647,19 @@ export function StreamTuneCard({ tuner, measured, buttons }: CardProps) {
       }
     >
       {measuredLine && <SettingNote>Measured now: {measuredLine}.</SettingNote>}
+      {wanted && (
+        <SettingNote>
+          Wanted video codecs:{' '}
+          {wantedLine(
+            pickWanted(
+              wanted,
+              encoder.options.map((options) => options.encoding),
+              encoder.current?.encoding,
+            ),
+          )}
+          .
+        </SettingNote>
+      )}
       {encoder.shared && (
         <SettingNote>
           {`This setting is shared with the ${tuner.role === 'main' ? 'sub' : 'main'} stream on this camera: a change here changes both.`}
@@ -922,17 +938,41 @@ export interface StreamTunePanelProps {
   roles: readonly StreamRole[];
   /** The media core's measured streams, to show beside the settings. */
   measured?: readonly DeviceStream[];
+  /**
+   * The camera's wanted codecs, most wanted first: each stream says what they come
+   * to, and Refresh has the server apply them before the camera is read again.
+   */
+  wanted?: { video: readonly string[]; audio: readonly string[] };
+  /** Shown after the streams: the wanted camera settings group of a camera's panel. */
+  children?: ReactNode;
 }
 
 /** The camera panel's Streams tab: a card per stream, each with its own Apply and Revert. */
-export function StreamTunePanel({ owner, roles, measured }: StreamTunePanelProps) {
+export function StreamTunePanel({
+  owner,
+  roles,
+  measured,
+  wanted,
+  children,
+}: StreamTunePanelProps) {
+  const api = useApi();
   const main = useStreamEncoder(owner, 'main');
   const sub = useStreamEncoder(owner, 'sub', roles.includes('sub'));
   // Refresh reads the audio encoders again too.
   const [reads, setReads] = useState(0);
+  const [applying, setApplying] = useState(false);
   const tuners = roles.includes('sub') ? [main, sub] : [main];
-  const loading = tuners.some((tuner) => tuner.load.status === 'loading');
+  const loading = applying || tuners.some((tuner) => tuner.load.status === 'loading');
   const busy = tuners.some((tuner) => tuner.applying);
+  const readAgain = () => {
+    for (const tuner of tuners) tuner.refresh();
+    setReads((count) => count + 1);
+  };
+  // With wanted codecs, Refresh is the camera's refresh: the server applies them first.
+  const applyWanted =
+    'device' in owner && wanted && (wanted.video.length > 0 || wanted.audio.length > 0)
+      ? owner.device
+      : null;
   // The oldest reading shown: what Refresh brings up to date.
   const times = tuners.map((tuner) => tuner.readAt).filter((at): at is number => at !== null);
   const readAt = times.length > 0 ? Math.min(...times) : null;
@@ -951,8 +991,19 @@ export function StreamTunePanel({ owner, roles, measured }: StreamTunePanelProps
             variant="link"
             disabled={loading || busy}
             onClick={() => {
-              for (const tuner of tuners) tuner.refresh();
-              setReads((count) => count + 1);
+              if (applyWanted === null) {
+                readAgain();
+                return;
+              }
+              setApplying(true);
+              // A refusal leaves the camera as it was; the reads below show what it holds.
+              void api
+                .refreshCameraAudio(applyWanted)
+                .catch(() => undefined)
+                .finally(() => {
+                  setApplying(false);
+                  readAgain();
+                });
             }}
           >
             Refresh
@@ -964,12 +1015,19 @@ export function StreamTunePanel({ owner, roles, measured }: StreamTunePanelProps
               tuner={tuner}
               measured={measured?.find((stream) => stream.role === tuner.role)}
               buttons
+              {...(wanted ? { wanted: wanted.video } : {})}
             />
             {'device' in owner && tuner.load.status !== 'absent' && (
-              <AudioEncoderCard deviceId={owner.device} role={tuner.role} reads={reads} />
+              <AudioEncoderCard
+                deviceId={owner.device}
+                role={tuner.role}
+                reads={reads}
+                {...(wanted ? { wanted: wanted.audio } : {})}
+              />
             )}
           </Fragment>
         ))}
+        {children}
       </div>
     </CompactRows>
   );

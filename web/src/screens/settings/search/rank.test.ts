@@ -96,8 +96,11 @@ describe('realistic searches and typos', () => {
     ['weather forecast', []],
     ['ssd', ['storage.space']],
     ['quality split', ['retention.kept']],
-    // First the row named so; then Recording, whose automatic AAC help says what a camera's other apps get.
-    ['cameras get', ['retention.kept', 'recording.main']],
+    ['cameras get', ['retention.kept']],
+    // The wanted camera settings replaced the automatic AAC switch.
+    ['aac', ['cameras.wanted']],
+    ['codec', ['cameras.wanted']],
+    ['h.265', ['cameras.wanted']],
     ['the same history', ['retention.kept']],
     ['hard drive', ['storage.space']],
     ['tb', ['storage.space']],

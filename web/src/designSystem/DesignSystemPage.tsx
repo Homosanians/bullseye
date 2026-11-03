@@ -36,6 +36,7 @@ import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
 import { SettingGroup, SettingRow, SettingSubheading } from '../components/SettingRow';
 import { Checklist, SettingCell } from '../screens/settings/fields';
+import { RankedList } from '../components/RankedList';
 import { Severity } from '../components/Severity';
 import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import { Slider } from '../components/Slider';
@@ -1206,6 +1207,7 @@ function EventTypesPattern() {
 function SettingsPattern() {
   const [labels, setLabels] = useState<readonly string[]>(['person', 'vehicle']);
   const [wake, setWake] = useState<readonly string[]>(['motion']);
+  const [codecs, setCodecs] = useState<readonly string[]>(['H265', 'H264']);
   const [mode, setMode] = useState('always');
   const [audio, setAudio] = useState(true);
   const [days, setDays] = useState('30');
@@ -1293,6 +1295,26 @@ function SettingsPattern() {
                 if (choice === 'always') setWake(on ? ['always'] : ['motion']);
                 else setWake(on ? [...wake, choice] : wake.filter((one) => one !== choice));
               }}
+            />
+          )}
+        </SettingRow>
+        <SettingRow
+          label="Video codecs"
+          labelFor="group"
+          info="An ordered preference, most wanted first (RankedListSetting): add from the field, move up or down, remove. Empty is a value of its own."
+        >
+          {(ids) => (
+            <RankedList
+              label="Video codecs"
+              labelledBy={ids.labelId}
+              choices={[
+                { value: 'H265', label: 'H.265' },
+                { value: 'H264', label: 'H.264' },
+                { value: 'MJPEG', label: 'MJPEG' },
+              ]}
+              values={codecs}
+              empty="Leaves the camera as it is"
+              onChange={setCodecs}
             />
           )}
         </SettingRow>
