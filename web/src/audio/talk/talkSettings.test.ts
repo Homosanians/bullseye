@@ -69,3 +69,18 @@ test('a broken entry is the defaults, not an error', () => {
 
   expect(talkSettings()).toEqual(TALK_DEFAULTS);
 });
+
+test('AI noise removal is off unless this browser turned it on', () => {
+  expect(TALK_DEFAULTS.aiNoiseRemoval).toBe(false);
+  expect(readTalkSettings({ aiNoiseRemoval: true }).aiNoiseRemoval).toBe(true);
+  expect(readTalkSettings({ aiNoiseRemoval: 'yes' }).aiNoiseRemoval).toBe(false);
+});
+
+test('AI noise removal’s strength is kept in range, its top being no limit', async () => {
+  const { TALK_LIMITS, noiseLimit } = await import('./talkSettings');
+  expect(TALK_DEFAULTS.aiNoiseLimitDb).toBe(TALK_LIMITS.aiNoiseLimitDb.max);
+  expect(noiseLimit(TALK_DEFAULTS)).toBeNull();
+  expect(readTalkSettings({ aiNoiseLimitDb: 2 }).aiNoiseLimitDb).toBe(6);
+  expect(readTalkSettings({ aiNoiseLimitDb: 99 }).aiNoiseLimitDb).toBe(30);
+  expect(noiseLimit(readTalkSettings({ aiNoiseLimitDb: 15 }))).toBe(15);
+});

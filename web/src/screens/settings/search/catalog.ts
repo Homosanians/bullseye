@@ -328,6 +328,19 @@ function talkEntries(): CatalogEntry[] {
     ]),
     row('Echo cancellation', TALK_INFO.echoCancellation, ['echo', 'feedback']),
     row('Automatic gain', TALK_INFO.autoGainControl, ['agc', 'gain', 'level']),
+    // AI noise removal reveals its strength.
+    revealing(
+      row('AI noise removal', TALK_INFO.aiNoiseRemoval, [
+        'noise cancellation',
+        'denoise',
+        'neural',
+        'gtcrn',
+        'background noise',
+        'strength',
+        'loud',
+      ]),
+      ['Strength'],
+    ),
     // Manual reveals the boost and the compressor (with its own rows); the gate is there in both.
     revealing(
       row(
