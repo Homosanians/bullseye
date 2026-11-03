@@ -638,9 +638,8 @@ public static class BuiltInDefaults
         PreferVideoCodecs = [],
         PreferAudioCodecs = [],
 
-        // Half the captured level: the browser's gain brings speech near full scale, which a small camera speaker at its own full
-        // volume turns into loud mumbling.
-        TalkVolume = 50,
+        // The voice as captured: the browser's gain already evens microphones out.
+        TalkVolume = 100,
         SegmentLength = TimeSpan.FromSeconds(60),
         PreRoll = TimeSpan.FromSeconds(5),
         PostRoll = TimeSpan.FromSeconds(10),

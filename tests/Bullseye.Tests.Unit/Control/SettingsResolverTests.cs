@@ -207,7 +207,7 @@ public class SettingsResolverTests
         Assert.False(d.Audio);
         Assert.Empty(d.PreferVideoCodecs);
         Assert.Empty(d.PreferAudioCodecs);
-        Assert.Equal(50, d.TalkVolume);
+        Assert.Equal(100, d.TalkVolume);
         Assert.Null(d.AudioRetentionDays);
         Assert.Equal(Seconds(60), d.SegmentLength);
         Assert.Equal(SlowDiskPriority.ProtectLowQuality, d.SlowDiskPriority);

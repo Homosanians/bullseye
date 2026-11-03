@@ -6,7 +6,9 @@ namespace Bullseye.Tools.CameraSim.Onvif;
 /// The Dahua-shaped HTTP audio API of the simulator's <c>dahua-talk</c> camera (Phase 1e, talk; spike V10): on the camera's own port,
 /// <c>GET /cgi-bin/devAudioOutput.cgi?action=getCollect</c> answers <c>result=</c> and the number of audio outputs, and
 /// <c>POST /cgi-bin/audio.cgi?action=postAudio…</c> takes G.711 A-law in its body and plays it on <see cref="Speaker"/>. Both ask for the
-/// simulator's login as HTTP digest (<c>qop=auth</c>). Test-only.
+/// simulator's login as HTTP digest (<c>qop=auth</c>). Like the real camera, the talk body is raw G.711 under a declared length, read until
+/// the sender closes the connection; a chunked body is refused, because the real camera does not take the chunks apart and plays their
+/// size lines as loud clicks over the voice. Test-only.
 /// </summary>
 public sealed class HttpTalkResponder(SimulatedCamera camera)
 {
@@ -53,19 +55,33 @@ public sealed class HttpTalkResponder(SimulatedCamera camera)
             return;
         }
 
+        if (request.Headers.TransferEncoding.ToString().Contains("chunked", StringComparison.OrdinalIgnoreCase) || request.ContentLength is null)
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+
         byte[] buffer = new byte[4096];
         long total = 0;
         int count;
-        while ((count = await request.Body.ReadAsync(buffer, cancellation)) > 0)
+        try
         {
-            total += count;
-            if (total > MaxBodyBytes)
+            while ((count = await request.Body.ReadAsync(buffer, cancellation)) > 0)
             {
-                context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
-                return;
-            }
+                total += count;
+                if (total > MaxBodyBytes)
+                {
+                    context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+                    return;
+                }
 
-            Speaker.PlayALaw(buffer.AsSpan(0, count));
+                Speaker.PlayALaw(buffer.AsSpan(0, count));
+            }
+        }
+        catch (Exception error) when (error is BadHttpRequestException or IOException or OperationCanceledException)
+        {
+            // The sender closed before its declared length, which is how a talk ends: what came is played already.
+            return;
         }
 
         context.Response.ContentType = "text/plain";
