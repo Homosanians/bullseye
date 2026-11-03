@@ -328,14 +328,14 @@
   gap: var(--space-4);
 }
 
-/* A 96 px picture, light at one corner and dark at the other, under a kind's picture badge. */
+/* A 96 px picture, white at one corner and dark at the other in both themes, under a badge. */
 .kindSpecimenPicture {
   position: relative;
   flex: none;
   width: calc(4 * var(--size-chip));
   aspect-ratio: 16 / 9;
   border-radius: var(--radius-control);
-  background: linear-gradient(135deg, var(--color-surface-page), var(--color-surface-inverse));
+  background: linear-gradient(135deg, var(--color-text-on-overlay), var(--color-surface-inverse));
   box-shadow: inset 0 0 0 var(--border-width) var(--color-border-control);
 }
 

@@ -29,6 +29,39 @@ test.describe('a phone held upright', () => {
   });
 });
 
+test.describe('a phone 360 px wide', () => {
+  test.use({ viewport: { width: 360, height: 780 } });
+
+  test("each strip picture shows its kind's glyph at its top left, clear of the time chip", async ({
+    page,
+  }) => {
+    await page.goto('./?events=3000#/live/gate');
+    const thumb = page.getByTestId('event-thumb').first();
+    const badge = thumb.locator('[data-kind-badge]');
+    const chip = thumb.locator('[data-still-caption]');
+    await expect(badge.locator('[data-kind-icon]')).toBeVisible();
+    await expect(chip).toBeVisible();
+    const [b, c, t] = await Promise.all([
+      badge.boundingBox(),
+      chip.boundingBox(),
+      thumb.boundingBox(),
+    ]);
+    if (!b || !c || !t) throw new Error('no box');
+    // Clear of the chip, and inside its picture, at the top left.
+    const apart =
+      b.x + b.width <= c.x ||
+      c.x + c.width <= b.x ||
+      b.y + b.height <= c.y ||
+      c.y + c.height <= b.y;
+    expect(apart).toBe(true);
+    expect(b.x).toBeGreaterThanOrEqual(t.x);
+    expect(b.y).toBeGreaterThanOrEqual(t.y);
+    expect(b.x + b.width).toBeLessThan(t.x + t.width / 2);
+    expect(b.y + b.height).toBeLessThan(t.y + t.height / 2);
+    expect(await noSidewaysScroll(page)).toBe(true);
+  });
+});
+
 for (const { width, height } of [
   { width: 1280, height: 800 },
   { width: 1920, height: 1080 },
@@ -46,6 +79,8 @@ for (const { width, height } of [
       const rows = list.getByTestId('detection-row');
       await expect(rows.first()).toBeVisible();
       await expect(list.getByTestId('detection-day').first()).toBeVisible();
+      // The kind's line leads with its glyph.
+      await expect(rows.first().locator('[data-kind-icon]')).toBeVisible();
       // The second line is the source alone: no time, no dot.
       const words = rows.first().locator('[aria-hidden="true"]').last();
       await expect(words).not.toContainText('·');

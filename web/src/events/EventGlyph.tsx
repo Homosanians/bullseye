@@ -28,9 +28,9 @@ export const Walking = createLucideIcon({
   size: 24,
   node: [
     ['circle', { cx: '14', cy: '4', r: '2', key: 'head' }],
-    ['path', { d: 'M13 8l-2 6', key: 'torso' }],
-    ['path', { d: 'M8.5 12l4-2.5 3.5 3', key: 'arms' }],
-    ['path', { d: 'M7 21l2.5-3.5L11 14l3 3.5.5 3.5', key: 'legs' }],
+    ['path', { d: 'M13 8l-2.5 6.5', key: 'torso' }],
+    ['path', { d: 'M7 12.5l5.4-3 4.6 3.5', key: 'arms' }],
+    ['path', { d: 'M5.5 21 8 18l2.5-3.5 3 3.5 1.5 3.5', key: 'legs' }],
   ],
 });
 

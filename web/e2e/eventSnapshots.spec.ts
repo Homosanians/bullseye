@@ -67,7 +67,10 @@ test('the open strip lies right of the scale, each picture joined to its mark by
   await expect(strip.getByTestId('event-connector')).toHaveCount(count);
   // No icon on the lines.
   await expect(strip.getByTestId('event-connector-icon')).toHaveCount(0);
-  await expect(strip.locator('[data-kind-icon], [data-shape]')).toHaveCount(0);
+  // No mark's pill on a picture; its kind is a badge at its top left, one a picture.
+  await expect(strip.locator('[data-shape]')).toHaveCount(0);
+  await expect(strip.locator('[data-kind-badge] [data-kind-icon]')).toHaveCount(count);
+  await expect(strip.locator('[data-kind-icon]')).toHaveCount(count);
 
   const scale = await boxOf(page.getByRole('slider', { name: 'Time on the scale' }));
   const right = scale.x + scale.width;
