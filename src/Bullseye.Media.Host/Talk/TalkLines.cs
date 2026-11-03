@@ -45,15 +45,26 @@ public sealed class TalkLines(TalkSenderFactory open, TimeProvider time, ILogger
                 Password = talk.UserName is null ? null : talk.Password,
                 ReceiveAudio = false,
                 MayConnectTo = mayConnectTo(),
+                BackchannelCodec = (talk.Codec, talk.SampleRate),
             };
+            BackchannelSession session;
             try
             {
-                return await BackchannelSession.OpenAsync(options, time, logger, cancellation).ConfigureAwait(false);
+                session = await BackchannelSession.OpenAsync(options, time, logger, cancellation).ConfigureAwait(false);
             }
             catch (BackchannelUnavailableException error)
             {
                 throw new IOException("The camera's backchannel could not be opened.", error);
             }
+
+            if (!string.Equals(session.Track.Codec, talk.Codec, StringComparison.OrdinalIgnoreCase) || session.Track.ClockRate != talk.SampleRate)
+            {
+                // The camera no longer offers what the voice is encoded in: sent under another codec's number it would play as noise.
+                await session.DisposeAsync().ConfigureAwait(false);
+                throw new IOException($"The camera's backchannel no longer takes {talk.Codec} at {talk.SampleRate} Hz; check the camera's talk again.");
+            }
+
+            return session;
         };
     }
 

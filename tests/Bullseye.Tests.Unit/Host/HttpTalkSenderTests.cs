@@ -102,6 +102,10 @@ public sealed class HttpTalkSenderTests : IAsyncLifetime
         await using (sender)
         {
             await sender.SendAsync(new byte[160], CancellationToken.None);
+
+            // A talk hangs up by closing short of its declared length, which may cut what the camera has not read yet; a real line is
+            // held open seconds past the last frame, so the frame is let arrive first.
+            await HeardAsync(160);
         }
 
         IOException refused = await Assert.ThrowsAsync<IOException>(() => OpenAsync(Talk("not-the-password")));

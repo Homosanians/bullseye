@@ -12,8 +12,9 @@ public sealed record BackchannelRequest(string Method, bool AsksBackchannel, boo
 /// <summary>
 /// The RTSP side of the simulator's talk camera (Phase 1e, talk; spike V9: the pinned MediaMTX ignores the backchannel's <c>Require</c>
 /// header). A minimal RTSP server: a DESCRIBE that carries <c>Require: www.onvif.org/ver20/backchannel</c> is answered here, with cam1's
-/// video track and one <c>sendonly</c> PCMA/8000 audio track (the backchannel, as the camera writes it); its SETUP and PLAY are taken, and
-/// the RTP that then comes on the connection is decoded into <see cref="Speaker"/>. Any other session is passed on, from its DESCRIBE on,
+/// video track and one <c>sendonly</c> audio track (the backchannel, as the camera writes it) that offers L16/8000 first, then PCMA and
+/// PCMU, as a Dahua does; its SETUP and PLAY are taken, and the RTP that then comes on the connection is decoded into <see cref="Speaker"/>
+/// by its payload type, as a camera decodes it: a voice sent under another codec's number plays as noise here too. Any other session is passed on, from its DESCRIBE on,
 /// byte for byte to the RTSP server behind (<c>upstream</c>), so the talk camera's streams record as cam1's do. Every DESCRIBE, SETUP and
 /// PLAY asks for the simulator's digest login. Test-only.
 /// </summary>
@@ -55,8 +56,10 @@ public sealed class BackchannelResponder(string userName, string password, strin
         + "a=rtpmap:96 H264/90000\r\n"
         + "a=control:trackID=0\r\n"
         + "a=recvonly\r\n"
-        + "m=audio 0 RTP/AVP 8\r\n"
+        + "m=audio 0 RTP/AVP 97 8 0\r\n"
+        + "a=rtpmap:97 L16/8000\r\n"
         + "a=rtpmap:8 PCMA/8000\r\n"
+        + "a=rtpmap:0 PCMU/8000\r\n"
         + "a=control:trackID=1\r\n"
         + "a=sendonly\r\n";
 
@@ -194,7 +197,7 @@ public sealed class BackchannelResponder(string userName, string password, strin
         }
     }
 
-    /// <summary>Takes one RTP packet of the backchannel: PCMA (payload type 8) goes to the speaker; anything else is dropped.</summary>
+    /// <summary>Takes one RTP packet of the backchannel, decoded by its payload type: 8 PCMA, 0 PCMU, 97 L16 (network order); others dropped.</summary>
     private void PlayRtp(ReadOnlySpan<byte> packet)
     {
         if (packet.Length < 12 || (packet[0] >> 6) != 2)
@@ -209,9 +212,22 @@ public sealed class BackchannelResponder(string userName, string password, strin
         }
 
         int end = packet.Length - ((packet[0] & 0x20) != 0 ? packet[^1] : 0);
-        if ((packet[1] & 0x7F) == 8 && end > offset)
+        if (end <= offset)
         {
-            Speaker.PlayALaw(packet[offset..end]);
+            return;
+        }
+
+        switch (packet[1] & 0x7F)
+        {
+            case 8:
+                Speaker.PlayALaw(packet[offset..end]);
+                break;
+            case 0:
+                Speaker.PlayMuLaw(packet[offset..end]);
+                break;
+            case 97:
+                Speaker.PlayL16(packet[offset..end]);
+                break;
         }
     }
 
