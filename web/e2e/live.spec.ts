@@ -65,28 +65,37 @@ test('the described stream gets a media source of its own in this browser', asyn
   ).toBe(true);
 });
 
-test('three columns for ten cameras on Auto at 1440 px, tiles in 16:9, touching (seamless is the default)', async ({
+test('ten cameras on Auto at 1440 px fill the grid in whole rows, touching (seamless is the default)', async ({
   page,
 }) => {
   await page.goto('./');
-  const tiles = page.getByRole('list', { name: 'Cameras' }).getByRole('figure');
+  const grid = page.getByRole('list', { name: 'Cameras' });
+  const tiles = grid.getByRole('figure');
   await expect(tiles).toHaveCount(10);
+  await expect(grid).toHaveAttribute('data-whole-rows', '');
+  await expect(grid).not.toHaveAttribute('data-scrolls');
 
+  const columns = Number(
+    await grid.evaluate((list) => getComputedStyle(list).getPropertyValue('--live-columns')),
+  );
   const boxes = await tiles.evaluateAll((elements) =>
     elements.map((element) => {
       const { x, y, width, height } = element.getBoundingClientRect();
       return { x, y, width, height };
     }),
   );
-  const [first, second, , , fifth] = boxes;
-  if (!first || !second || !fifth) throw new Error('fewer tiles than expected');
+  const area = await grid.boundingBox();
+  const [first, second] = boxes;
+  const below = boxes[columns];
+  const last = boxes.at(-1);
+  if (!first || !second || !below || !last || !area) throw new Error('fewer tiles than expected');
 
-  expect(new Set(boxes.map((box) => Math.round(box.x))).size).toBe(3);
-  expect(first.width / first.height).toBeCloseTo(16 / 9, 1);
+  // Every camera on one screen, the rows filling the grid's height.
+  expect(new Set(boxes.map((box) => Math.round(box.x))).size).toBe(columns);
+  expect(last.y + last.height).toBeCloseTo(area.y + area.height, 0);
   expect(second.x - (first.x + first.width)).toBeCloseTo(0, 0);
-  expect(fifth.y - (first.y + first.height)).toBeCloseTo(0, 0);
+  expect(below.y - (first.y + first.height)).toBeCloseTo(0, 0);
 });
-
 test('a phone gets one column, and never a tile narrower than 200 px', async ({ page }) => {
   await page.setViewportSize({ width: 520, height: 900 });
   await page.goto('./');

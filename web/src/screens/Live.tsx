@@ -151,6 +151,8 @@ const SEEK_LANDED_MS = 1000;
 const noQuality = () => undefined;
 /** The grid in Playback holds no frame: it has no preview. */
 const NO_HOLD = new PictureHold();
+/** How long the grid's own scroll is put back while its rows settle after one camera or full screen. */
+const SCROLL_BACK_MS = 1000;
 
 /** Goes to another address of the app; the address is the router. */
 function go(hash: string): void {
@@ -164,6 +166,27 @@ function scrollerOf(element: Element | null): Element | null {
     if (overflowY === 'auto' || overflowY === 'scroll') return at;
   }
   return document.scrollingElement;
+}
+
+/** What scrolls the grid: the grid itself in whole rows too many for one screen, else its box. */
+function gridScrollerOf(list: HTMLElement | null): Element | null {
+  return list?.hasAttribute('data-scrolls') ? list : scrollerOf(list);
+}
+
+/**
+ * Puts the grid's scroll back on the way back from one camera: on the grid itself where `own`
+ * (whole rows too many for one screen), else on its box. Returns what to put back again while the
+ * grid's rows settle, for the grid's own scroll; null otherwise.
+ */
+function scrollGridBack(
+  list: HTMLElement | null,
+  top: number,
+  own: boolean,
+): { top: number; until: number } | null {
+  const scroller = own ? list : scrollerOf(list);
+  if (scroller === null) return null;
+  scroller.scrollTop = top;
+  return own ? { top, until: performance.now() + SCROLL_BACK_MS } : null;
 }
 
 /**
@@ -243,6 +266,14 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const openedHere = useRef(false);
   /** Where the grid was scrolled when a camera was opened. */
   const scrolledTo = useRef<number | null>(null);
+  /** True when that was the grid's own scroll (whole rows too many for one screen). */
+  const scrolledOwn = useRef(false);
+  /**
+   * The grid's own scroll to put back, for a moment, as its rows settle on the way back from one
+   * camera or full screen: the columns and the room come back a layout or two later, and a scroll
+   * set in between would snap to another row.
+   */
+  const gridScrollBack = useRef<{ top: number; until: number } | null>(null);
   /** The camera opened from the grid, where the scroll position was kept. */
   const openedFrom = useRef<string | null>(null);
   /** The camera picked from the thumbnails, whose place in the list takes the focus. */
@@ -749,8 +780,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
    * grid's timeline: the camera at its event, from live too).
    */
   const open = (device: Device, atMs?: number) => {
-    const scroller = scrollerOf(grid.current);
+    const scroller = gridScrollerOf(grid.current);
     scrolledTo.current = scroller?.scrollTop ?? null;
+    scrolledOwn.current = scroller !== null && scroller === grid.current;
     openedFrom.current = device.id;
     lastChosen.current = device.id;
     pickedHere.current = null;
@@ -916,9 +948,15 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     pickedHere.current = null;
     const back = lastChosen.current ?? was;
     lastChosen.current = null;
-    const scroller = scrollerOf(grid.current);
-    if (scroller && scrolledTo.current !== null) scroller.scrollTop = scrolledTo.current;
+    if (scrolledTo.current !== null) {
+      gridScrollBack.current = scrollGridBack(
+        grid.current,
+        scrolledTo.current,
+        scrolledOwn.current,
+      );
+    }
     scrolledTo.current = null;
+    scrolledOwn.current = false;
     const tile = [...(grid.current?.querySelectorAll<HTMLElement>('[data-device]') ?? [])].find(
       (figure) => figure.dataset.device === back,
     );
@@ -1036,8 +1074,12 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const wallSize = useBoxSize(page, wallOn && !stagedMode);
   const wasWall = useRef(false);
   /** The grid's scroll as the wall is asked for: the wall's own layout may move it before we look. */
+  /** The grid's own scroll in whole rows as the wall is asked for; put back once it scrolls again. */
+  const wallGridScroll = useRef<number | null>(null);
   const rememberScroll = () => {
     wallScroll.current = wallBoxOf(page.current)?.scrollTop ?? null;
+    const list = grid.current;
+    wallGridScroll.current = list?.hasAttribute('data-scrolls') ? list.scrollTop : null;
   };
   /** Ends the watch that puts the scroll back after full screen (its observer and its timer). */
   const stopSettling = useRef<(() => void) | null>(null);
@@ -1050,6 +1092,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   /** The browser refused full screen: the position taken for it is not waiting for an exit. */
   const forgetScroll = () => {
     wallScroll.current = null;
+    wallGridScroll.current = null;
   };
   useLayoutEffect(() => {
     const was = wasWall.current;
@@ -1168,6 +1211,28 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           gap: tileGap,
           minTile: minTileWidth(viewportWidth),
         });
+  // Back from full screen or one camera: the grid's own scroll as it was, put back again while the
+  // rows settle (the window's room, the grid's width and so its columns come back a layout later).
+  const rowsScroll = rows?.scrolls === true;
+  const rowsColumns = rows?.columns ?? 0;
+  const rowHeight = rows?.rowHeight ?? 0;
+  useLayoutEffect(() => {
+    if (!wallOn && wallGridScroll.current !== null) {
+      gridScrollBack.current = {
+        top: wallGridScroll.current,
+        until: performance.now() + SCROLL_BACK_MS,
+      };
+      wallGridScroll.current = null;
+    }
+    const back = gridScrollBack.current;
+    const list = grid.current;
+    if (back === null || list === null || wallOn || stagedMode || !rowsScroll) return;
+    if (performance.now() > back.until) {
+      gridScrollBack.current = null;
+      return;
+    }
+    list.scrollTop = back.top;
+  }, [wallOn, stagedMode, room, rowsScroll, rowsColumns, rowHeight]);
   const pausedAt = paused !== null && paused.id === stagedId ? paused.at : null;
 
   /** The thumbnails are one stop for the keyboard: the arrow keys, Home and End move in it. */

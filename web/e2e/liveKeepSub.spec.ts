@@ -32,9 +32,10 @@ const openOf = async (page: Page, stream: 'main' | 'sub') =>
   ).length;
 
 async function openLong(page: Page): Promise<Locator> {
+  // 32 cameras do not fit one screen: the grid scrolls itself, in whole rows.
   await page.goto('./?cameras=32#/live');
   await expect(page.getByRole('list', { name: 'Cameras' }).getByRole('figure')).toHaveCount(32);
-  const box = page.getByRole('list', { name: 'Cameras' }).locator('..');
+  const box = page.getByRole('list', { name: 'Cameras' });
   await expect
     .poll(() => box.evaluate((element) => element.scrollHeight - element.clientHeight))
     .toBeGreaterThan(200);
@@ -141,8 +142,15 @@ test("Live in the rail returns from one camera to the grid, with the grid's scro
   page,
 }) => {
   const box = await openLong(page);
-  await scrollTo(box, 100);
-  await expect.poll(() => box.evaluate((element) => element.scrollTop)).toBe(100);
+  // A row down: the grid comes to rest on whole rows.
+  const row = await box.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return Math.round(
+      parseFloat(style.getPropertyValue('--live-row-height')) + parseFloat(style.rowGap || '0'),
+    );
+  });
+  await scrollTo(box, row);
+  await expect.poll(() => box.evaluate((element) => element.scrollTop)).toBe(row);
 
   await page.getByRole('button', { name: 'Show Dune large' }).click();
   await expect(page).toHaveURL(/#\/live\/dune/);
@@ -152,7 +160,7 @@ test("Live in the rail returns from one camera to the grid, with the grid's scro
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Live' }).click();
   await expect(page).toHaveURL(/#\/live$/);
   await expect(page.getByRole('button', { name: 'Show Dune large' })).toBeVisible();
-  await expect.poll(() => box.evaluate((element) => element.scrollTop)).toBe(100);
+  await expect.poll(() => box.evaluate((element) => element.scrollTop)).toBe(row);
 });
 
 test('the one-camera picture does not move while the view loads', async ({ page }) => {

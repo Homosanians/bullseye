@@ -3,8 +3,8 @@ import { expect, test } from './fixtures';
 
 /*
  * One scroller on the desktop Live page (Phase 1b, task L0), in a real browser at 1440 x 900 on a
- * mocked box with 32 cameras, so that the grid is taller than the screen: only the grid's own box
- * scrolls. The page, the shell's screen area and the document stay where they are.
+ * mocked box with 32 cameras, so that they do not fit one screen: only the grid scrolls, itself,
+ * in whole rows. The page, the shell's screen area and the document stay where they are.
  *
  * The second scroller used to be the document: the screens' absolutely positioned `sr-only`
  * texts have the page as their containing block, `overflow: hidden` on the shell did not clip
@@ -16,8 +16,8 @@ test.use({ viewport: { width: 1440, height: 900 } });
 async function openLong(page: Page): Promise<Locator> {
   await page.goto('./?cameras=32#/live');
   await expect(page.getByRole('list', { name: 'Cameras' }).getByRole('figure')).toHaveCount(32);
-  // The grid's own box: the grid's parent.
-  const box = page.getByRole('list', { name: 'Cameras' }).locator('..');
+  // The grid scrolls itself, in whole rows.
+  const box = page.getByRole('list', { name: 'Cameras' });
   await expect
     .poll(() => box.evaluate((element) => element.scrollHeight - element.clientHeight))
     .toBeGreaterThan(200);
@@ -25,6 +25,15 @@ async function openLong(page: Page): Promise<Locator> {
 }
 
 /** The scroll positions of the box, the shell's screen area and the document. */
+/** One row and the gap under it: where the grid comes to rest. */
+const rowOf = (box: Locator) =>
+  box.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return (
+      parseFloat(style.getPropertyValue('--live-row-height')) + parseFloat(style.rowGap || '0')
+    );
+  });
+
 const positions = (page: Page, box: Locator) =>
   Promise.all([
     box.evaluate((element) => element.scrollTop),
@@ -95,30 +104,32 @@ test("the page frame is the screen's height", async ({ page }) => {
 
 test("coming back from one camera keeps the grid's scroll", async ({ page }) => {
   const box = await openLong(page);
-  await box.evaluate((element) => {
-    element.scrollTop = 100;
-  });
-  await expect.poll(async () => (await positions(page, box)).grid).toBe(100);
+  const row = Math.round(await rowOf(box));
+  await box.evaluate((element, top) => {
+    element.scrollTop = top;
+  }, row);
+  await expect.poll(async () => (await positions(page, box)).grid).toBe(row);
   await page.getByRole('button', { name: 'Show Dune large' }).click();
   await expect(page).toHaveURL(/#\/live\/dune/);
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL(/#\/live$/);
   await expect(page.getByRole('button', { name: 'Show Dune large' })).toBeVisible();
-  await expect.poll(async () => (await positions(page, box)).grid).toBe(100);
+  await expect.poll(async () => (await positions(page, box)).grid).toBe(row);
   expect(await positions(page, box)).toMatchObject({ screen: 0, documentTop: 0 });
 });
 
 test("leaving full screen keeps the grid's scroll", async ({ page }) => {
   const box = await openLong(page);
-  await box.evaluate((element) => {
-    element.scrollTop = 100;
-  });
-  await expect.poll(async () => (await positions(page, box)).grid).toBe(100);
+  const row = Math.round(await rowOf(box));
+  await box.evaluate((element, top) => {
+    element.scrollTop = top;
+  }, row);
+  await expect.poll(async () => (await positions(page, box)).grid).toBe(row);
   // The F key: the button is at the top of the box, and a click would scroll it into view.
   await page.keyboard.press('f');
   await expect(page.getByRole('button', { name: 'Exit full screen' })).toBeVisible();
   await page.getByRole('button', { name: 'Exit full screen' }).click();
   await expect(page.getByRole('button', { name: 'Full screen' })).toBeVisible();
-  await expect.poll(async () => (await positions(page, box)).grid).toBe(100);
+  await expect.poll(async () => (await positions(page, box)).grid).toBe(row);
   expect(await positions(page, box)).toMatchObject({ screen: 0, documentTop: 0 });
 });

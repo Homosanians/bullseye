@@ -547,7 +547,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scroll-snap-type: y mandatory;
-  scrollbar-width: thin;
+  scrollbar-gutter: stable;
 }
 
 .liveGrid[data-whole-rows][data-scrolls] > li {
