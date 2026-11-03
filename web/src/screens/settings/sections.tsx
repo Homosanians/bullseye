@@ -26,6 +26,8 @@ import { Table, type TableColumn } from '../../components/Table';
 import { TabPanel } from '../../components/Tabs';
 import { FlaskConical } from 'lucide-react';
 import { applyThemeChoice, useTheme, type ThemeChoice } from '../../theme';
+import { usePermissions } from '../../api/permissions';
+import { TalkSettingsPanel } from '../../audio/talk/TalkSettingsPanel';
 import { formatLastEvent } from '../format';
 import {
   EVENT_TYPES_TIP,
@@ -1080,6 +1082,7 @@ export function GeneralSection({ scope }: SectionProps) {
   return (
     <>
       <ThemeCard />
+      <TalkCard />
       <SectionForm scope={scope} name="General">
         <LiveViewCard scope={scope} />
         <GeneralPrivacyCard scope={scope} />
@@ -1173,6 +1176,21 @@ export function ThemeCard() {
           }}
         />
       </SettingRow>
+    </SettingGroup>
+  );
+}
+
+/**
+ * Settings › General › Talk: this browser's microphone and voice shaping for "Hold to talk", the
+ * same panel as the one beside the button. Kept in this browser, as the theme is; shown to those
+ * who may talk.
+ */
+export function TalkCard() {
+  const permissions = usePermissions();
+  if (!permissions.has('talk')) return null;
+  return (
+    <SettingGroup title="Talk">
+      <TalkSettingsPanel />
     </SettingGroup>
   );
 }

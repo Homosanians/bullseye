@@ -63,7 +63,8 @@ describe('realistic searches and typos', () => {
   test.each<[string, CardId, string]>([
     ['retension', 'retention.kept', 'retention.total_days'],
     ['how long are recordings kept', 'retention.kept', 'retention.total_days'],
-    ['micropone', 'recording.main', 'recording.audio'],
+    // Talk has a row named Microphone (the browser's input); recording sound is found by "audio".
+    ['micropone', 'general.talk', 'label:Microphone'],
     ['audoi', 'recording.main', 'recording.audio'],
     ['dark mode', 'general.theme', 'label:Theme'],
     ['jurisdiciton', 'general.privacy', 'privacy.jurisdiction'],

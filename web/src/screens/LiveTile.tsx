@@ -26,6 +26,7 @@ import { liveSoundOf } from '../audio/liveSound';
 import { recordedFormatFor } from '../audio/recordedFormat';
 import { SpeakerButton } from '../audio/SpeakerButton';
 import { TalkButton } from '../audio/talk/TalkButton';
+import { TalkSettingsButton } from '../audio/talk/TalkSettingsButton';
 import { usePermissions } from '../api/permissions';
 import { useCameraAudio } from '../audio/useCameraAudio';
 import { useTileAudio } from '../audio/useTileAudio';
@@ -1650,6 +1651,7 @@ export function LiveTile({
               <TalkButton deviceId={deviceId} announce={grid?.announce} onTalking={setTalking} />
             ) : undefined
           }
+          talkSettings={speaking && canTalk ? <TalkSettingsButton /> : undefined}
           // A step back from live is a seek into Playback, as a moment picked on the scroller is.
           seekBack={
             stage.playback

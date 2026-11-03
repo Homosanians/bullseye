@@ -1,6 +1,7 @@
 import { createContext } from 'react';
 import { FRAME_BYTES, TALK_RATE } from './talkWorklet.js';
 import { startMicrophone, type StartMicrophone } from './micCapture';
+import { talkSettings } from './talkSettings';
 
 /** The talk socket as the session uses it: the browser's `WebSocket`, or a test's fake. */
 export interface TalkSocketLike {
@@ -62,19 +63,23 @@ export function startTalk(
   let open = false;
   let dropped = 0;
 
-  const mic = deps.startMicrophone({
-    onFrame: (frame) => {
-      if (over || !open || !socket || frame.byteLength !== FRAME_BYTES) return;
-      if (socket.bufferedAmount > TALK_BACKLOG_BYTES) {
-        dropped += 1;
-        return;
-      }
-      socket.send(frame);
+  // This browser's microphone and shaping (talkSettings.ts), as they are at the press.
+  const mic = deps.startMicrophone(
+    {
+      onFrame: (frame) => {
+        if (over || !open || !socket || frame.byteLength !== FRAME_BYTES) return;
+        if (socket.bufferedAmount > TALK_BACKLOG_BYTES) {
+          dropped += 1;
+          return;
+        }
+        socket.send(frame);
+      },
+      onLevel: (level) => {
+        if (!over) handlers.onLevel(level);
+      },
     },
-    onLevel: (level) => {
-      if (!over) handlers.onLevel(level);
-    },
-  });
+    talkSettings(),
+  );
 
   const finish = (end: TalkEnd | null) => {
     if (over) return;

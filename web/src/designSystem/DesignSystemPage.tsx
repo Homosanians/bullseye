@@ -14,6 +14,7 @@ import {
   SlidersHorizontal,
   Video,
 } from 'lucide-react';
+import { TalkSettingsPanel } from '../audio/talk/TalkSettingsPanel';
 import { useMemo, useState, type ReactNode } from 'react';
 import { ActionLinks, StatusText } from '../components/ActionLinks';
 import { Badge } from '../components/Badge';
@@ -37,6 +38,7 @@ import { SearchField } from '../components/SearchField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
 import {
+  CompactRows,
   SettingGroup,
   SettingMark,
   SettingResetButton,
@@ -623,6 +625,7 @@ export function DesignSystemPage() {
         <SettingsTablePattern />
         <EventTypesPattern />
         <OptionsPattern />
+        <TalkPattern />
         <FeedbackPattern />
       </main>
     </div>
@@ -1564,6 +1567,22 @@ function OptionsPattern() {
             </Group>
           </Section>
         </Groups>
+      </div>
+    </Block>
+  );
+}
+
+function TalkPattern() {
+  return (
+    <Block
+      id="talk"
+      title="Talk settings"
+      rule="This browser's microphone and voice shaping, with a test that meters the voice and plays it back as the camera would get it. Compact setting rows in the live view's popover or a phone's sheet, full rows in Settings › General."
+    >
+      <div className={styles.stack}>
+        <CompactRows value>
+          <TalkSettingsPanel />
+        </CompactRows>
       </div>
     </Block>
   );

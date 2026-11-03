@@ -1,0 +1,15 @@
+/** The (i) texts of the talk settings, shared by the panel and the settings search. */
+export const TALK_INFO = {
+  noiseSuppression:
+    "The browser's own: it takes out steady noise, and on some microphones quiet syllables with it. Try it off with the gate on.",
+  echoCancellation:
+    "The browser's own: it keeps the camera's sound, played by this device, out of your voice.",
+  autoGainControl: "The browser's own: it evens out loud and quiet microphones, slowly.",
+  boost:
+    'Raises the whole voice before the gate and the compressor. Loud peaks are rounded off rather than clipped.',
+  gate: 'Turns the microphone down between words, so room noise is not sent. It stays open a moment after a word, so its quiet end is kept.',
+  compressor:
+    'Brings quiet and loud speech closer together and raises the result, so quiet syllables reach the camera.',
+  level:
+    'Speak as you would to the camera. Microphone is what the browser gives; Sent is what goes to the camera.',
+} as const;
