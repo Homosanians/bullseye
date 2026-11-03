@@ -573,8 +573,8 @@ button.cardBody:focus-visible {
   left: var(--space-2);
   padding: 0 var(--space-1);
   border-radius: var(--radius-control);
-  background: var(--color-surface-inverse);
-  color: var(--color-text-on-inverse);
+  background: var(--color-stage-bar);
+  color: var(--color-stage-text);
   font-size: var(--font-size-sm);
   opacity: 0.85;
 }
@@ -586,11 +586,11 @@ button.cardBody:focus-visible {
   width: 100%;
   aspect-ratio: 16 / 9;
   border-radius: var(--radius-control);
-  background: var(--color-surface-inverse);
+  background: var(--color-stage);
 }
 
 .playerNone {
-  background: var(--color-surface-control);
+  background: var(--color-stage);
 }
 
 /*
@@ -606,7 +606,7 @@ button.cardBody:focus-visible {
   width: 100%;
   height: 100%;
   border-radius: var(--radius-control);
-  background: var(--color-surface-inverse);
+  background: var(--color-stage);
   object-fit: contain;
   pointer-events: none;
   visibility: hidden;

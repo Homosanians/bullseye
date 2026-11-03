@@ -132,3 +132,60 @@ describe.each([
     }
   });
 });
+
+// The video stage is black in both themes: its tokens live in the base block only.
+describe('the video stage', () => {
+  const css = read('./tokens.css');
+  const stage = declaredNames(blockBody(css, ':root {')).filter((n) =>
+    n.startsWith('--color-stage'),
+  );
+  const light = darkTokens(':root {');
+  const systemDark = darkTokens(SYSTEM_DARK);
+  const explicitDark = darkTokens(EXPLICIT_DARK);
+
+  test('no dark block sets a stage colour, so the stage and its bar are the same in every theme', () => {
+    expect(stage).toEqual(expect.arrayContaining(['--color-stage', '--color-stage-bar']));
+    for (const opening of [SYSTEM_DARK, EXPLICIT_DARK])
+      expect(
+        declaredNames(blockBody(css, opening)).filter((n) => n.startsWith('--color-stage')),
+      ).toEqual([]);
+    for (const name of stage) {
+      expect(systemDark(name), name).toBe(light(name));
+      expect(explicitDark(name), name).toBe(light(name));
+    }
+  });
+
+  test('the stage and its bar are black or near-black, never a grey', () => {
+    for (const name of ['--color-stage', '--color-stage-bar'])
+      expect(luminance(light(name)), name).toBeLessThan(luminance('#1a1a1a'));
+  });
+
+  test('text on the stage passes 4.5 to 1, the LQ/HQ items too, and the focus ring 3 to 1', () => {
+    for (const surface of ['stage', 'stage-bar', 'stage-raised', 'stage-hover'])
+      expect(
+        contrast(light('--color-stage-text'), light(`--color-${surface}`)),
+        surface,
+      ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrast(light('--color-stage-text-secondary'), light('--color-stage-raised')),
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrast(light('--color-stage-text-accent'), light('--color-stage-hover')),
+    ).toBeGreaterThanOrEqual(4.5);
+    for (const surface of ['stage', 'stage-bar', 'stage-raised'])
+      expect(
+        contrast(light('--color-stage-focus'), light(`--color-${surface}`)),
+        surface,
+      ).toBeGreaterThanOrEqual(3);
+  });
+
+  test('the tile, the picture behind it and the stage bar are painted with the stage tokens', () => {
+    const screens = read('../screens/screens.module.css');
+    const background = (selector: string) =>
+      /background:\s*([^;]+);/.exec(blockBody(screens, `\n${selector} {`))?.[1]?.trim();
+    expect(background('.tile')).toBe('var(--color-stage)');
+    expect(background('.tileVideo[data-front]')).toBe('var(--color-stage)');
+    expect(background('.stageHold')).toBe('var(--color-stage)');
+    expect(background('.stageBar')).toBe('var(--color-stage-bar)');
+  });
+});
