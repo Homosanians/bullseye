@@ -6,11 +6,11 @@ import { Icon } from '../../components/Icon';
 import { EventGlyph } from '../../events/EventGlyph';
 import { isDrawnSource, kindLook } from '../../events/eventKinds';
 import { StillImage } from '../../search/StillImage';
+import { growHandlers, hoverGrowth } from '../../search/hoverGrowth';
 import { useEventStill } from '../../search/useStill';
 import { formatClock } from '../../time/boxTime';
 import { liveHref } from '../liveAddress';
 import { useDismiss } from '../useDismiss';
-import { fitGrowth } from './growFit';
 import {
   preRollOf,
   accessOf,
@@ -49,7 +49,7 @@ export function Slot({
         cameraName={cameraName}
         time={formatClock(hit.event.start, { seconds: true })}
         still={still}
-        className={styles.rowPicture}
+        className={cx(styles.rowPicture, hoverGrowth.hoverGrowPicture, hoverGrowth.hoverGrowSelf)}
       />
     );
   }
@@ -174,13 +174,9 @@ export function ResultRow({ hit, cameraName, onOpen, tag, fresh = false }: Resul
   const open = () => {
     onOpen(hit);
   };
-  // The picture is fitted to the list's visible box before it grows (see ResultCard).
-  const fit = (body: HTMLElement) => {
-    fitGrowth(body.querySelector<HTMLElement>('[data-still="picture"]'));
-  };
   return (
     <li
-      className={cx(styles.row, fresh && styles.fresh)}
+      className={cx(styles.row, hoverGrowth.hoverGrowLayer, fresh && styles.fresh)}
       data-event-id={hit.event.id}
       data-fresh={fresh || undefined}
     >
@@ -192,17 +188,10 @@ export function ResultRow({ hit, cameraName, onOpen, tag, fresh = false }: Resul
       ) : (
         <button
           type="button"
-          className={styles.rowBody}
+          // Its picture grows under the pointer, or with the focus, fitted to the list's visible box.
+          className={cx(styles.rowBody, hoverGrowth.hoverGrowFocusHost)}
           onClick={open}
-          onPointerEnter={(pointer) => {
-            fit(pointer.currentTarget);
-          }}
-          onFocus={(focus) => {
-            const body = focus.currentTarget;
-            requestAnimationFrame(() => {
-              fit(body);
-            });
-          }}
+          {...growHandlers}
         >
           <Slot hit={hit} access={access} cameraName={cameraName} />
           <Facts hit={hit} cameraName={cameraName} access={access} tag={tag} />

@@ -1,13 +1,12 @@
 import { Server, VideoOff } from 'lucide-react';
-import { useRef } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { EventGlyph } from '../../events/EventGlyph';
 import { isDrawnSource, kindLook } from '../../events/eventKinds';
 import { StillImage } from '../../search/StillImage';
+import { growHandlers, hoverGrowth } from '../../search/hoverGrowth';
 import { useEventStill } from '../../search/useStill';
 import { formatClock } from '../../time/boxTime';
-import { fitGrowth } from './growFit';
 import type { ResultProps } from './ResultRow';
 import { accessOf, durationWords, endedWords, kindWords, shortNoPlay } from './searchWords';
 import styles from './search.module.css';
@@ -21,15 +20,6 @@ export function ResultCard({ hit, cameraName, onOpen, tag, fresh = false }: Resu
   const { event, details } = hit;
   const access = accessOf(hit);
   const still = useEventStill(event);
-  const pictureRef = useRef<HTMLSpanElement>(null);
-  // Fitted to the list's visible box before it grows: as the pointer comes in, or once the focus
-  // has scrolled the card into view.
-  const fit = () => {
-    fitGrowth(pictureRef.current);
-  };
-  const fitOnFocus = () => {
-    requestAnimationFrame(fit);
-  };
   const look = isDrawnSource(event.source) ? kindLook(event.source, event.kind) : null;
   const start = Date.parse(event.start);
   const time = formatClock(start, { seconds: true });
@@ -47,7 +37,10 @@ export function ResultCard({ hit, cameraName, onOpen, tag, fresh = false }: Resu
     ...(note === null ? [] : [note]),
   ].join('. ');
   const picture = (
-    <span ref={pictureRef} className={styles.cardPicture}>
+    // It grows under the pointer or the focus, fitted to the list's visible box (`hoverGrowth`).
+    <span
+      className={cx(styles.cardPicture, hoverGrowth.hoverGrowPicture, hoverGrowth.hoverGrowResult)}
+    >
       {access === 'play' ? (
         <StillImage cameraName={cameraName} time={time} still={still} />
       ) : (
@@ -70,7 +63,7 @@ export function ResultCard({ hit, cameraName, onOpen, tag, fresh = false }: Resu
   );
   return (
     <li
-      className={cx(styles.card, fresh && styles.fresh)}
+      className={cx(styles.card, hoverGrowth.hoverGrowLayer, fresh && styles.fresh)}
       data-event-id={event.id}
       data-fresh={fresh || undefined}
     >
@@ -82,9 +75,8 @@ export function ResultCard({ hit, cameraName, onOpen, tag, fresh = false }: Resu
       ) : (
         <button
           type="button"
-          className={styles.cardBody}
-          onPointerEnter={fit}
-          onFocus={fitOnFocus}
+          className={cx(styles.cardBody, hoverGrowth.hoverGrowHost)}
+          {...growHandlers}
           onClick={() => {
             onOpen(hit);
           }}
