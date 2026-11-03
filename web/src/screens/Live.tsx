@@ -51,7 +51,15 @@ import { KeepRanking } from '../video/keepRanking';
 import { ViewOptions } from './ViewOptions';
 import { useNow } from './useNow';
 import { useZoneClock } from './useZoneClock';
-import { autoColumns, pageColumns, type ColumnsChoice } from './live/layout';
+import {
+  autoColumns,
+  fitWholeTiles,
+  minTileWidth,
+  pageColumns,
+  type ColumnsChoice,
+} from './live/layout';
+import { PageBar } from './live/PageBar';
+import { rowsHeight, useFitRoom, usePageTurns } from './live/useFitPages';
 import { GridTimelineDock } from './live/GridTimelineDock';
 import { AlertTypeChips, PhoneAlerts, TODAY_TICK_MS, useTodayAlerts } from './live/PhoneAlerts';
 import { useGridEventMarks } from './timeline/useGridEventMarks';
@@ -1138,6 +1146,56 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           landscapePhone: landscape,
           fullScreen: true,
         });
+  // Fit whole tiles (View options): the columns as above, and only the whole
+  // rows that fit the grid's room, in the window and in full screen; the other cameras on further
+  // pages. Not while one camera is large (its thumbnails are every camera) nor in the phone's
+  // compact block over the grid's timeline, which scrolls inside itself.
+  const fitWhole = livePrefs.fitWhole && !stagedMode && !phoneBlock && devices.length > 0;
+  const fitRoom = useFitRoom(
+    grid,
+    fitWhole,
+    `${String(wallOn)} ${String(gridMode)} ${layout.gridScroller}`,
+  );
+  const fit =
+    fitRoom === null || fitRoom === undefined
+      ? null
+      : fitWholeTiles({
+          box: fitRoom,
+          count: devices.length,
+          columns: wallOn ? wallColumnCount : columnCount,
+          gap: tileGap,
+          minTile: minTileWidth(viewportWidth),
+          barHeight: fitRoom.bar,
+        });
+  // The first camera of the page shown: a resize keeps it on the screen, and a camera opened large
+  // comes back on its page.
+  const [fitFirst, setFitFirst] = useState(0);
+  const [fitSeen, setFitSeen] = useState(stagedId);
+  if (fitSeen !== stagedId) {
+    setFitSeen(stagedId);
+    const at = devices.findIndex((device) => device.id === stagedId);
+    if (at >= 0) setFitFirst(at);
+  }
+  const fitPage = fit === null ? 0 : Math.min(Math.floor(fitFirst / fit.perPage), fit.pages - 1);
+  const pageStart = fit === null ? 0 : fitPage * fit.perPage;
+  // Not measured yet (the first layout): no tile, so that none of a later page mounts.
+  const shownDevices =
+    fitWhole && fitRoom === undefined
+      ? []
+      : fit === null
+        ? devices
+        : devices.slice(pageStart, pageStart + fit.perPage);
+  // The tiles' rows, at the top of the room in the window with the page bar right under them;
+  // in full screen the rows and the bar are centred on the screen together.
+  const fitTile = fit === null ? 0 : Math.floor(fit.tileWidth);
+  const fitRows = fit === null ? 0 : Math.min(fit.height, rowsHeight(fit.rows, fitTile, tileGap));
+  const fitTop = fit !== null && wallOn ? Math.floor((fit.height - fitRows) / 2) : 0;
+  const turnPage = (by: 1 | -1) => {
+    if (fit === null) return;
+    const to = Math.max(0, Math.min(fit.pages - 1, fitPage + by));
+    setFitFirst(to * fit.perPage);
+  };
+  usePageTurns(grid, fit !== null && fit.pages > 1, turnPage);
   const pausedAt = paused !== null && paused.id === stagedId ? paused.at : null;
 
   /** The thumbnails are one stop for the keyboard: the arrow keys, Home and End move in it. */
@@ -1201,6 +1259,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       // A phone held upright with the grid's timeline: the cameras a compact block over its scale
       // (not on the full screen wall, which keeps its own layout).
       data-phone-grid={phoneBlock ? '' : undefined}
+      // Fit whole tiles: the grid takes the room it has and pages, nothing scrolls.
+      data-fit={fitWhole ? '' : undefined}
     >
       {!stagedMode && (
         <SystemCards
@@ -1373,13 +1433,22 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                 }
                 aria-label="Cameras"
                 tabIndex={-1}
+                data-fit={fit === null ? undefined : ''}
                 style={
-                  {
-                    '--live-columns': wallOn && !stagedMode ? wallColumnCount : columnCount,
-                  } as CSSProperties
+                  fit === null
+                    ? ({
+                        '--live-columns': wallOn && !stagedMode ? wallColumnCount : columnCount,
+                      } as CSSProperties)
+                    : ({
+                        '--live-columns': fit.columns,
+                        '--live-fit-tile': `${String(fitTile)}px`,
+                        '--live-fit-height': `${String(fitRows)}px`,
+                        '--live-fit-top': `${String(fitTop)}px`,
+                      } as CSSProperties)
                 }
               >
-                {devices.map((device, index) => {
+                {shownDevices.map((device, shownAt) => {
+                  const index = pageStart + shownAt;
                   const roles = device.streams.map((stream) => stream.role);
                   // The live quality setting decides, and the viewer's own choice for the moment
                   // wins (liveQuality.ts). A camera with one stream plays what there is. A
@@ -1625,6 +1694,18 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
               </ul>
             </LiveGridContext>
           </StageMenuSlotContext>
+        )}
+        {fit !== null && fit.pages > 1 && (
+          <PageBar
+            page={fitPage}
+            pages={fit.pages}
+            onPrevious={() => {
+              turnPage(-1);
+            }}
+            onNext={() => {
+              turnPage(1);
+            }}
+          />
         )}
         {gridMode && devices.length > 0 && (
           <div className={styles.gridBar}>
