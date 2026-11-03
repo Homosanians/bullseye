@@ -43,7 +43,8 @@ function below(node: Element): number {
 /** The grid's width and the height it may take without anything scrolling; null before layout. */
 export function measureFitBox(list: HTMLElement): { width: number; height: number } | null {
   const scroller = scrollerOf(list);
-  const top = list.getBoundingClientRect().top;
+  // The grid's own top margin (the fit's centring in full screen) is room, not what lies above.
+  const top = list.getBoundingClientRect().top - px(getComputedStyle(list).marginTop);
   // Where the grid starts in the scrolled content, and how high the visible part of it is.
   const start =
     scroller === null

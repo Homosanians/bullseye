@@ -16,14 +16,16 @@ const tokenPx = (element: HTMLElement, name: string) => {
 /**
  * Measures the grid's room for "Fit whole tiles" (`measureFitBox`) as it mounts, on every resize
  * of the grid's column or of what scrolls it, and whenever `layout` (what is drawn around the
- * grid: full screen, Playback, the cards) changes.
+ * grid: full screen, Playback, the cards) changes. Undefined until the first measure (in the
+ * layout effect, before the first paint): the grid then draws no tile yet, so that no camera of a
+ * later page mounts and asks for its stream. Null where there is nothing to measure.
  */
 export function useFitRoom(
   list: RefObject<HTMLElement | null>,
   enabled: boolean,
   layout: string,
-): FitRoom | null {
-  const [room, setRoom] = useState<FitRoom | null>(null);
+): FitRoom | null | undefined {
+  const [room, setRoom] = useState<FitRoom | null | undefined>(undefined);
   useLayoutEffect(() => {
     const target = list.current;
     if (!enabled || !target) return undefined;
@@ -61,6 +63,11 @@ export function useFitRoom(
     };
   }, [list, enabled, layout]);
   return enabled ? room : null;
+}
+
+/** Rows of `rows` tiles `tileWidth` px wide (16:9) with `gap` between them, in whole px. */
+export function rowsHeight(rows: number, tileWidth: number, gap: number): number {
+  return Math.ceil(rows * ((tileWidth * 9) / 16) + (rows - 1) * gap);
 }
 
 /** A wheel this long after the last one is the same turn of it: one page per turn. */

@@ -1,5 +1,5 @@
 import { WithTopBar } from '../test/withTopBar';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { parseRoute } from '../App';
@@ -83,9 +83,10 @@ async function renderLive() {
     fetch: createMockControlPlane(Date.now(), { cameras: 8 }).fetch,
   });
   vi.stubGlobal('MediaSource', fakeSourceClass().Source);
+  const sockets = fakeSockets();
   const view = render(
     <ApiContext value={client}>
-      <LiveSocketContext value={fakeSockets().create}>
+      <LiveSocketContext value={sockets.create}>
         <WithTopBar>
           <LiveRoute />
         </WithTopBar>
@@ -94,7 +95,7 @@ async function renderLive() {
   );
   const grid = await screen.findByRole('list', { name: 'Cameras' });
   await within(grid).findAllByRole('figure');
-  return { grid, page: view.container.firstElementChild as HTMLElement };
+  return { grid, page: view.container.firstElementChild as HTMLElement, sockets };
 }
 
 const figures = (grid: HTMLElement) => within(grid).getAllByRole('figure');
@@ -110,13 +111,22 @@ test('off, the grid shows every camera and has no pages', async () => {
 test('on, 8 cameras in 3 columns of 240 px in 700 px show 2 whole rows, not 2.9, the rest on page 2', async () => {
   room.height = 700;
   setLivePrefs({ fitWhole: true });
-  const { grid, page } = await renderLive();
+  const { grid, page, sockets } = await renderLive();
   expect(page).toHaveAttribute('data-fit');
   expect(grid).toHaveAttribute('data-fit');
   expect(figures(grid)).toHaveLength(6);
+  // The cameras of the other page were never mounted: none of them asked for its stream.
+  const shown = new Set(figures(grid).map((figure) => figure.getAttribute('data-device') ?? ''));
+  const streamed = () =>
+    sockets.opened.flatMap((socket) => /devices\/([^/]+)\/live\//.exec(socket.url)?.[1] ?? []);
+  await waitFor(() => {
+    expect(new Set(streamed())).toEqual(shown);
+  });
+  expect(streamed().filter((id) => !shown.has(id))).toEqual([]);
   expect(grid.style.getPropertyValue('--live-columns')).toBe('3');
-  // The tiles' room: the screen less the page bar's.
-  expect(grid.style.getPropertyValue('--live-fit-height')).toBe('660px');
+  // Two rows of 426 x 240 px at the top of the window, the page bar right under them.
+  expect(grid.style.getPropertyValue('--live-fit-height')).toBe('480px');
+  expect(grid.style.getPropertyValue('--live-fit-top')).toBe('0px');
   const bar = screen.getByRole('navigation', { name: 'Camera pages' });
   expect(bar).toHaveTextContent('Page 1 of 2');
 
@@ -146,7 +156,9 @@ test('on, in full screen at 1280 x 720 on Auto, the 8 cameras are one page of wh
   // The wall's 3 columns of 240 px high: 3 whole rows, room for the 8 cameras.
   expect(grid.style.getPropertyValue('--live-columns')).toBe('3');
   expect(figures(grid)).toHaveLength(8);
-  expect(grid.style.getPropertyValue('--live-fit-height')).toBe('720px');
+  // 3 rows of 426 x 239.6 px fill the screen; what is left is centred: nothing.
+  expect(grid.style.getPropertyValue('--live-fit-height')).toBe('719px');
+  expect(grid.style.getPropertyValue('--live-fit-top')).toBe('0px');
   expect(screen.queryByRole('navigation', { name: 'Camera pages' })).not.toBeInTheDocument();
 
   // A smaller screen pages instead of cutting a row.

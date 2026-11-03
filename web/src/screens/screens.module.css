@@ -522,13 +522,15 @@
 }
 
 /*
- * Fit whole tiles (View options): the grid is exactly the room Live measured
- * for it (`--live-fit-height`) and holds only the whole rows that fit, its tiles at most
- * `--live-fit-tile` wide, centred both ways; the other cameras are on further pages. A swipe
- * across turns the page, so the browser keeps only the pans up and down and the pinch.
+ * Fit whole tiles (View options): the grid holds only the whole rows that fit
+ * the room Live measured (`--live-fit-height` is their height), its tiles at most
+ * `--live-fit-tile` wide and centred across; the other cameras are on further pages. In full
+ * screen `--live-fit-top` centres the rows and the page bar together. A swipe across turns the
+ * page, so the browser keeps only the pans up and down and the pinch.
  */
 .liveGrid[data-fit] {
   height: var(--live-fit-height);
+  margin-top: var(--live-fit-top);
   grid-template-columns: repeat(var(--live-columns), minmax(0, var(--live-fit-tile)));
   justify-content: center;
   align-content: center;

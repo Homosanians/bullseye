@@ -59,7 +59,7 @@ import {
   type ColumnsChoice,
 } from './live/layout';
 import { PageBar } from './live/PageBar';
-import { useFitRoom, usePageTurns } from './live/useFitPages';
+import { rowsHeight, useFitRoom, usePageTurns } from './live/useFitPages';
 import { GridTimelineDock } from './live/GridTimelineDock';
 import { AlertTypeChips, PhoneAlerts, TODAY_TICK_MS, useTodayAlerts } from './live/PhoneAlerts';
 import { useGridEventMarks } from './timeline/useGridEventMarks';
@@ -1157,7 +1157,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     `${String(wallOn)} ${String(gridMode)} ${layout.gridScroller}`,
   );
   const fit =
-    fitRoom === null
+    fitRoom === null || fitRoom === undefined
       ? null
       : fitWholeTiles({
           box: fitRoom,
@@ -1178,7 +1178,18 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   }
   const fitPage = fit === null ? 0 : Math.min(Math.floor(fitFirst / fit.perPage), fit.pages - 1);
   const pageStart = fit === null ? 0 : fitPage * fit.perPage;
-  const shownDevices = fit === null ? devices : devices.slice(pageStart, pageStart + fit.perPage);
+  // Not measured yet (the first layout): no tile, so that none of a later page mounts.
+  const shownDevices =
+    fitWhole && fitRoom === undefined
+      ? []
+      : fit === null
+        ? devices
+        : devices.slice(pageStart, pageStart + fit.perPage);
+  // The tiles' rows, at the top of the room in the window with the page bar right under them;
+  // in full screen the rows and the bar are centred on the screen together.
+  const fitTile = fit === null ? 0 : Math.floor(fit.tileWidth);
+  const fitRows = fit === null ? 0 : Math.min(fit.height, rowsHeight(fit.rows, fitTile, tileGap));
+  const fitTop = fit !== null && wallOn ? Math.floor((fit.height - fitRows) / 2) : 0;
   const turnPage = (by: 1 | -1) => {
     if (fit === null) return;
     const to = Math.max(0, Math.min(fit.pages - 1, fitPage + by));
@@ -1430,8 +1441,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                       } as CSSProperties)
                     : ({
                         '--live-columns': fit.columns,
-                        '--live-fit-tile': `${String(Math.floor(fit.tileWidth))}px`,
-                        '--live-fit-height': `${String(fit.height)}px`,
+                        '--live-fit-tile': `${String(fitTile)}px`,
+                        '--live-fit-height': `${String(fitRows)}px`,
+                        '--live-fit-top': `${String(fitTop)}px`,
                       } as CSSProperties)
                 }
               >
