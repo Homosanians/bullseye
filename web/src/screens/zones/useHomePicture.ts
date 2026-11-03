@@ -38,7 +38,7 @@ export function homeTaken(keyframeAt: number): string {
 type After = { boxAt: number } | { newerThan: number | null };
 
 type State =
-  | { phase: 'idle'; message: string | null }
+  | { phase: 'idle'; message: string | null; taken?: boolean }
   | { phase: 'moving' }
   /** Asked again until `until` (this browser's clock: only a duration is measured with it). */
   | { phase: 'waiting'; after: After; until: number; note: string | null };
@@ -51,6 +51,8 @@ export interface HomePicture {
   /** How it ended: the picture's time, or why there is none. */
   message: string | null;
   go: () => void;
+  /** True once a picture recorded at home is shown (the last wait ended with one). */
+  taken: boolean;
 }
 
 /**
@@ -167,7 +169,7 @@ export function useHomePicture({
         ? [homeTaken(keyframeAt), state.note].filter(Boolean).join(' ')
         : HOME_NOT_YET;
       const timer = setTimeout(() => {
-        setState({ phase: 'idle', message });
+        setState({ phase: 'idle', message, taken: atHome });
       }, 0);
       return () => {
         clearTimeout(timer);
@@ -183,6 +185,7 @@ export function useHomePicture({
     busy: state.phase !== 'idle',
     progress: state.phase === 'idle' ? null : homeTaking(waitSeconds),
     message: state.phase === 'idle' ? state.message : null,
+    taken: state.phase === 'idle' && state.taken === true,
     go,
   };
 }

@@ -25,7 +25,7 @@ import type { ScreenProps } from './areas';
 import { describeError } from './errors';
 import { focusIsFree } from './focusFree';
 import { rememberCamera } from './lastCamera';
-import { atIn, calibrateIn, liveHref, openedIn } from './liveAddress';
+import { atIn, calibrateIn, liveHref, openedIn, withSettings } from './liveAddress';
 import { usePermissions } from '../api/permissions';
 import { preparesMain, streamFor, useLiveSettings } from './liveQuality';
 import { LiveTile } from './LiveTile';
@@ -64,6 +64,7 @@ import { GridTimelineDock } from './live/GridTimelineDock';
 import { AlertTypeChips, PhoneAlerts, TODAY_TICK_MS, useTodayAlerts } from './live/PhoneAlerts';
 import { useGridEventMarks } from './timeline/useGridEventMarks';
 import { StageMenuSlotContext } from './timeline/stageMenuSlot';
+import { useCameraSettings } from './live/LiveCameraSettings';
 import { LiveHeader } from './live/LiveHeader';
 import { liveLayout } from './live/phoneLayout';
 import { useLivePrefs } from './live/livePrefs';
@@ -376,6 +377,26 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     opened === null ? null : (devices.find((device) => device.id === opened) ?? null);
   const unknown = opened !== null && load.status === 'ready' && openedDevice === null;
   const stagedId = openedDevice?.id ?? null;
+  const page = useRef<HTMLDivElement>(null);
+  const cameraNames = useMemo(
+    () =>
+      new Map(
+        (load.status === 'ready' ? load.devices : []).map((device) => [device.id, device.name]),
+      ),
+    [load],
+  );
+  // The camera's settings over the view (admins), their tab in the address (`?settings=zones`).
+  const cameraSettings = useCameraSettings({
+    path,
+    device: openedDevice,
+    names: cameraNames,
+    page,
+  });
+  /** The open tab, for the address writes of Playback and live: the panel stays through them. */
+  const panelTab = useRef(cameraSettings.tab);
+  useEffect(() => {
+    panelTab.current = cameraSettings.tab;
+  });
   const stagedAt = stagedId === null ? null : addressAt;
 
   // The grid in Playback (Task 68): `#/live?at=<ms>`. One shared clock drives every tile's
@@ -515,9 +536,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
         playbackPushed.current = true;
         playbackTouched.current = true;
         setAnnouncement(`${openedDevice?.name ?? stagedId}: playback.`);
-        go(liveHref(stagedId, atMs));
+        go(withSettings(liveHref(stagedId, atMs), panelTab.current));
       } else {
-        window.location.replace(liveHref(stagedId, atMs));
+        window.location.replace(withSettings(liveHref(stagedId, atMs), panelTab.current));
       }
     },
   });
@@ -658,7 +679,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       playbackPushed.current = false;
       window.history.back();
     } else {
-      window.location.replace(liveHref(stagedId ?? undefined));
+      window.location.replace(withSettings(liveHref(stagedId ?? undefined), panelTab.current));
     }
   };
 
@@ -830,7 +851,11 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     pendingSeek.current = null;
     // The camera left keeps the moment it had reached in its own entry (no event: the screen is
     // not to seek again), so that Back comes to it there.
-    window.history.replaceState(window.history.state, '', liveHref(stagedId, moment));
+    window.history.replaceState(
+      window.history.state,
+      '',
+      withSettings(liveHref(stagedId, moment), panelTab.current),
+    );
     go(liveHref(device.id, moment));
   };
   const close = () => {
@@ -857,7 +882,11 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       playbackPushed.current = false;
       if (playback.paused) gridClock.pause();
       else gridClock.resume();
-      window.history.replaceState(window.history.state, '', liveHref(stagedId, moment));
+      window.history.replaceState(
+        window.history.state,
+        '',
+        withSettings(liveHref(stagedId, moment), panelTab.current),
+      );
       go(liveHref(undefined, moment));
       return;
     }
@@ -879,7 +908,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault();
-        close();
+        // The camera's panel is the innermost layer: Escape closes it first.
+        if (cameraSettings.tab !== null) cameraSettings.requestClose();
+        else close();
       }
     };
     document.addEventListener('keydown', onKey);
@@ -1030,7 +1061,6 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   );
   // Today's Alerts and their type filter: the chips in the header's "⋯", the strip in the page.
   const todayAlerts = useTodayAlerts(alertMarks, todayFromMs);
-  const page = useRef<HTMLDivElement>(null);
   // One camera full screen on a phone (its own button): the controls over the picture fade as sideways.
   const [stageFull, setStageFull] = useState(false);
   useEffect(() => {
@@ -1292,6 +1322,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       }
       data-idle={idle ? '' : undefined}
       data-fullscreen={wallOn ? '' : undefined}
+      // The camera's settings are open beside the picture, which narrows for them.
+      data-panel={cameraSettings.tab !== null ? '' : undefined}
       // Other cameras on the bottom (View options): the wide layout only. Stacked, they are a
       // strip under the picture anyway; a phone held sideways leaves them out.
       data-thumbs={
@@ -1693,6 +1725,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                                 recordedRef,
                                 // The camera's PTZ settings opened this view to calibrate click to move (live only).
                                 calibrate: calibrating && addressAt === null,
+                                settings: cameraSettings.button,
+                                panelOpen: cameraSettings.tab !== null,
+                                zones: cameraSettings.zoneStage,
                                 // Zoomed in past 1.5× on auto: the main stream, the point of
                                 // zooming. A hand-over like the LQ/HQ button's, once; low keeps sub.
                                 onZoomedIn: () => {
@@ -1772,6 +1807,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           </div>
         )}
       </div>
+      {cameraSettings.panel}
     </div>
   );
 }

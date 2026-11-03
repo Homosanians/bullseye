@@ -1715,6 +1715,45 @@ a.cardStorage:hover {
   left: calc(var(--size-rail) + var(--live-scroller) + 2 * var(--live-gap));
 }
 
+/*
+ * Camera settings open over the one-camera view. Side by side, the panel is
+ * docked on the right and the picture keeps the rest of the screen, the room of the other cameras
+ * and the scroller included (they come back when it closes). Stacked, the panel is a sheet that
+ * rises to the foot of the picture.
+ */
+.livePanelHost {
+  display: contents;
+}
+
+@media (min-width: 1024px), (min-width: 600px) and (orientation: landscape) {
+  .liveStagedPage[data-panel] .tileStaged {
+    right: var(--size-side-panel);
+    bottom: 0;
+    left: var(--size-rail);
+    /* The picture is in the list of cameras, which steps aside: it stays. */
+    visibility: visible;
+  }
+
+  .liveStagedPage[data-panel] .liveMain,
+  .liveStagedPage[data-panel] .scroller {
+    visibility: hidden;
+  }
+}
+
+@media (max-width: 599px), (max-width: 1023px) and (orientation: portrait) {
+  .liveStagedPage[data-panel] {
+    --panel-sheet-top: calc(var(--shell-top) + var(--stage-top, 0px) + var(--stage-height));
+  }
+}
+
+/* In the picture's full screen the panel lies over its right side: the picture keeps clear of it. */
+.tileStaged[data-panel]:fullscreen .tilePicture,
+.tileStaged[data-panel]:fullscreen .stageBar,
+.tileStaged[data-panel][data-full] .tilePicture,
+.tileStaged[data-panel][data-full] .stageBar {
+  right: var(--size-side-panel);
+}
+
 .thumbList {
   display: flex;
   flex-direction: column;

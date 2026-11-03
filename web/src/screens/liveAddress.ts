@@ -55,3 +55,35 @@ export function atIn(path: string): number | null {
   const ms = Number(value);
   return Number.isSafeInteger(ms) ? ms : null;
 }
+
+/** The tabs of a camera's panel that an address can open (`CameraPanelTab`). */
+const PANEL_TABS = ['overview', 'settings', 'streams', 'zones'] as const;
+export type LivePanelTab = (typeof PANEL_TABS)[number];
+
+/**
+ * The camera's settings over its one-camera view, on `tab` (`?settings=zones`): deep-linkable, and
+ * opened as a step of the history, so that Back closes it. Devices' "Edit on the full picture"
+ * opens the Zones tab.
+ */
+export function cameraSettingsHref(deviceId: string, tab: LivePanelTab, atMs?: number): string {
+  return withSettings(liveHref(deviceId, atMs), tab);
+}
+
+/** An address of the live area with the camera's settings open on `tab`, or without them for null. */
+export function withSettings(href: string, tab: LivePanelTab | null): string {
+  const at = href.indexOf('?');
+  const base = at < 0 ? href : href.slice(0, at);
+  const query = new URLSearchParams(at < 0 ? '' : href.slice(at + 1));
+  query.delete('settings');
+  if (tab !== null) query.set('settings', tab);
+  const text = query.toString();
+  return text === '' ? base : `${base}?${text}`;
+}
+
+/** The tab of the camera's settings a path opens (`?settings=<tab>`), or null when they are shut. */
+export function settingsIn(path: string): LivePanelTab | null {
+  const at = path.indexOf('?');
+  if (at < 0) return null;
+  const value = new URLSearchParams(path.slice(at + 1)).get('settings');
+  return PANEL_TABS.find((tab) => tab === value) ?? null;
+}

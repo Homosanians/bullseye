@@ -39,7 +39,7 @@ const OWN_KEYS =
   'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="slider"], ' +
   '[role="menu"], [role="menuitem"], [role="menuitemradio"], [role="listbox"], [role="option"], ' +
   '[role="combobox"], [role="radio"], [role="radiogroup"], [role="textbox"], [role="dialog"], ' +
-  'dialog, [data-current], [data-open]';
+  'dialog, [data-current], [data-open], [data-own-keys]';
 
 /** Things a Space acts on by itself. */
 const PRESSED_BY_SPACE = 'button, a[href], summary, [role="button"], [role="switch"], [role="tab"]';
