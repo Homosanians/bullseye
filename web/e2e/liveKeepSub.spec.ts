@@ -142,24 +142,29 @@ test("Live in the rail returns from one camera to the grid, with the grid's scro
   page,
 }) => {
   const box = await openLong(page);
-  // A row down: the grid comes to rest on whole rows.
+  // A screen down: the grid comes to rest on screens of whole rows.
   const row = await box.evaluate((element) => {
     const style = getComputedStyle(element);
     return Math.round(
-      parseFloat(style.getPropertyValue('--live-row-height')) + parseFloat(style.rowGap || '0'),
+      (parseFloat(style.getPropertyValue('--live-row-height')) + parseFloat(style.rowGap || '0')) *
+        Number(element.dataset.rowsPerScreen ?? '1'),
     );
   });
   await scrollTo(box, row);
   await expect.poll(() => box.evaluate((element) => element.scrollTop)).toBe(row);
 
-  await page.getByRole('button', { name: 'Show Dune large' }).click();
-  await expect(page).toHaveURL(/#\/live\/dune/);
+  // The first camera of the second screen, shown now: a click on one out of view would scroll to it.
+  const cell = box.locator(':scope > li[data-screen-start]').nth(1);
+  const device = await cell.locator('figure').getAttribute('data-device');
+  const open = cell.getByRole('button', { name: /^Show .+ large$/ });
+  await open.click();
+  await expect(page).toHaveURL(new RegExp(`#/live/${String(device)}$`));
   // No button on the picture: the rail's Live item is the way back.
   await expect(page.getByRole('button', { name: 'Back to all cameras' })).toHaveCount(0);
 
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Live' }).click();
   await expect(page).toHaveURL(/#\/live$/);
-  await expect(page.getByRole('button', { name: 'Show Dune large' })).toBeVisible();
+  await expect(open).toBeVisible();
   await expect.poll(() => box.evaluate((element) => element.scrollTop)).toBe(row);
 });
 
