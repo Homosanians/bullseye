@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { findFlaws } from './flaws';
 import { SCREENS, openMoreControls, type Screen } from './layout';
@@ -29,6 +30,23 @@ const GRID_SCALE = new Set([
   '#/live (Playback, paused)',
   '#/live (View options)',
 ]);
+
+/** A tab of a camera's panel, open and loaded. */
+function panelTab(camera: string, name: string, tab: string): Screen {
+  const panel = (page: Page) =>
+    page.getByRole('dialog', { name }).or(page.getByRole('complementary', { name })).first();
+  return {
+    hash: `#/devices/${camera} (${tab})`,
+    ready: (page) => panel(page).getByRole('tab', { name: tab, selected: true }),
+    opens: async (page) => {
+      await page.goto(`./#/devices/${camera}`);
+      await panel(page).getByRole('tab', { name: tab }).click();
+      await expect(panel(page).locator('[data-testid^="skeleton"]')).toHaveCount(0, {
+        timeout: 15_000,
+      });
+    },
+  };
+}
 
 /** Playback bars, playing and paused: states that are not a screen of their own in SCREENS. */
 const EXTRA: readonly Screen[] = [
@@ -90,6 +108,10 @@ const EXTRA: readonly Screen[] = [
       }
     },
   },
+  // A camera's panel, each tab past the first (in SCREENS), and a PTZ camera's Zones: a dialog on
+  // a narrow screen and a side panel on a wide one.
+  ...(['Settings', 'Streams', 'Zones'] as const).map((tab) => panelTab('gate', 'Gate', tab)),
+  panelTab('yard', 'Yard', 'Zones'),
   {
     hash: '#/live (View options)',
     ready: (page) => page.getByRole('dialog', { name: 'View options' }),
