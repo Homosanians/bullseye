@@ -146,22 +146,28 @@ export function EventMarks({
   /**
    * The events the window opened with, and those that joined their fold since. The window is
    * this set, not a mark: a new event redraws the fold under a new key, and the scale moves in
-   * live, and the window stays open through both, holding what has joined.
+   * live, and the window stays open through both, holding what has joined. Only an event new
+   * since it opened joins (`known` is every event there was then): an older one that a mark at the
+   * scale's foot folds in as the scale moves is not of this fold.
    */
-  const [open, setOpen] = useState<ReadonlySet<string> | null>(null);
+  const [open, setOpen] = useState<{
+    ids: ReadonlySet<string>;
+    known: ReadonlySet<string>;
+  } | null>(null);
   /** The mark of the open fold as it is drawn now: the window sits by it, and it toggles it. */
   const anchor = useRef<HTMLElement | null>(null);
   const holdAnchor = useCallback((node: HTMLElement | null) => {
     anchor.current = node;
   }, []);
   const isOpen = (mark: FoldedMark) =>
-    open !== null && mark.events.some((event) => open.has(event.id));
+    open !== null && mark.events.some((event) => open.ids.has(event.id));
   if (open !== null) {
-    const grown = new Set(open);
+    const grown = new Set(open.ids);
     for (const mark of marks) {
-      if (isOpen(mark)) for (const event of mark.events) grown.add(event.id);
+      if (!isOpen(mark)) continue;
+      for (const event of mark.events) if (!open.known.has(event.id)) grown.add(event.id);
     }
-    if (grown.size > open.size) setOpen(grown);
+    if (grown.size > open.ids.size) setOpen({ ids: grown, known: open.known });
   }
   /** The mark under a mouse, and the mark with the focus: their icons are lit. */
   const [pointed, setPointed] = useState<string | null>(null);
@@ -171,7 +177,7 @@ export function EventMarks({
     setSeenKey(closeKey);
     if (open !== null) setOpen(null);
   }
-  const shown = open === null ? [] : events.filter((event) => open.has(event.id));
+  const shown = open === null ? [] : events.filter((event) => open.ids.has(event.id));
   const skew = useClockSkew(shown[0]?.cameraId ?? null);
 
   return (
@@ -269,7 +275,10 @@ export function EventMarks({
                     return;
                   }
                   anchor.current = event.currentTarget;
-                  setOpen(new Set(mark.events.map((one) => one.id)));
+                  setOpen({
+                    ids: new Set(mark.events.map((one) => one.id)),
+                    known: new Set(events.map((one) => one.id)),
+                  });
                 }}
               >
                 {/* Every mark is one pill of one size: a single event's glyph, or a fold's count

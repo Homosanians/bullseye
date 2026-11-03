@@ -1071,6 +1071,13 @@ export function TimeScroller({
   );
   /** When the wheel last moved the scale. */
   const [wheeledAt, setWheeledAt] = useState(0);
+  /** How many times the scale was moved by hand: each move closes the events window. */
+  const [handMoves, setHandMoves] = useState(0);
+  /** The scale moved by hand (the wheel, a pan, a flick, a pinch, the scroll bar). */
+  const movedByHand = (at: number) => {
+    setWheeledAt(at);
+    setHandMoves((count) => count + 1);
+  };
 
   const cellTime = useTime(playback?.time);
   const playbackAt = playback === null ? null : (cellTime ?? playback.at);
@@ -1692,7 +1699,7 @@ export function TimeScroller({
       const wanted = from + (momentumDistance(velocity, elapsed) / here.height) * span;
       const next = clampWindow(wanted, span, here.bounds);
       settleTop(next, followsNow);
-      setWheeledAt(here.now);
+      movedByHand(here.now);
       if (!flickMoves(momentumSpeed(velocity, elapsed)) || next !== wanted) {
         setPanning(false);
         return;
@@ -1787,7 +1794,7 @@ export function TimeScroller({
         }, WHEEL_SETTLE_MS);
         moving.set({ idle });
         runZoom(moving);
-        setWheeledAt(here.now);
+        movedByHand(here.now);
         return;
       }
       // The glide of the wheel before goes on from where it is drawn, toward the new target.
@@ -1809,7 +1816,7 @@ export function TimeScroller({
         here.bounds,
       );
       glideTo(target, gliding?.followsNow ?? here.live);
-      setWheeledAt(here.now);
+      movedByHand(here.now);
     };
     const pictures = strip.current;
     node.addEventListener('wheel', onWheel, { passive: false });
@@ -2019,7 +2026,7 @@ export function TimeScroller({
         const next = zoomAround(at, g.anchorMs, middle, here.height, here.bounds);
         setShownZoom(next.zoom);
         settleTop(next.topMs, here.live);
-        setWheeledAt(here.now);
+        movedByHand(here.now);
         return;
       }
       if (g?.kind === 'handle' && g.id === event.pointerId) {
@@ -2038,7 +2045,7 @@ export function TimeScroller({
         g.lastTop = next;
         g.velocity.add(frameClock(), along);
         settleTop(next, live);
-        setWheeledAt(now);
+        movedByHand(now);
         return;
       }
       if (g?.kind === 'pending' && g.id === event.pointerId) {
@@ -2071,7 +2078,7 @@ export function TimeScroller({
         };
         setPanning(true);
         settleTop(next, live);
-        setWheeledAt(now);
+        movedByHand(now);
         return;
       }
       if (g !== null || event.pointerType === 'touch') return;
@@ -2437,10 +2444,9 @@ export function TimeScroller({
                 now={now}
                 clock={clock}
                 cameraName={naming}
-                // Only a move by hand (the wheel, a pan, a flick, a pinch, the scroll bar: each
-                // stamps `wheeledAt`) or a new zoom closes the events window; the scale following
-                // now or the picture by itself never does.
-                closeKey={`${String(zoom)}|${String(wheeledAt)}`}
+                // Only a move by hand (`movedByHand`) or a new zoom closes the events window; the
+                // scale following now or the picture by itself never does.
+                closeKey={`${String(zoom)}|${String(handMoves)}`}
                 onPlay={playEvent}
                 leadInMs={leadInMs}
                 scale={scale}
@@ -2486,7 +2492,7 @@ export function TimeScroller({
                     onScroll={(next) => {
                       stopMotion();
                       setTop(next);
-                      setWheeledAt(now);
+                      movedByHand(now);
                     }}
                     onPreview={onPreview}
                     onPreviewCancel={onPreviewCancel}

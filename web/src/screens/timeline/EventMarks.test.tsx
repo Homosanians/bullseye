@@ -976,3 +976,15 @@ test('The_events_window_grows_with_a_new_event_of_its_fold_and_its_mark_still_cl
   await userEvent.click(mark);
   expect(screen.queryByRole('dialog')).toBeNull();
 });
+
+test('The_events_window_closes_each_time_the_scale_is_moved_by_hand', async () => {
+  scroller({ answer: pair });
+  rects();
+  for (let time = 0; time < 2; time += 1) {
+    fireEvent.click(await foldMark());
+    expect(screen.getByRole('dialog', { name: '2 camera events' })).toBeInTheDocument();
+    // The wheel, in the same second as the last one: still a move by hand.
+    fireEvent.wheel(slider(), { deltaY: 10 });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  }
+});
