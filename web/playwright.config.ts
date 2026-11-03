@@ -36,6 +36,7 @@ export default defineConfig({
         '**/offlineBandsPhone.spec.ts',
         '**/intelligencePhone.spec.ts',
         '**/zonesPhone.spec.ts',
+        '**/zonesFullPicturePhone.spec.ts',
         '**/eventTypesPhone.spec.ts',
       ],
     },
@@ -55,6 +56,7 @@ export default defineConfig({
         '**/offlineBandsPhone.spec.ts',
         '**/intelligencePhone.spec.ts',
         '**/zonesPhone.spec.ts',
+        '**/zonesFullPicturePhone.spec.ts',
         '**/eventTypesPhone.spec.ts',
       ],
       use: {

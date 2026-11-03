@@ -203,6 +203,54 @@
   color: var(--color-text-accent);
 }
 
+/*
+ * The zones on the big picture of the one-camera view: a box in the place of
+ * the picture region, and in it the frame where the video is drawn. The canvas fills that frame;
+ * the video shows through it, or the home still is drawn in it.
+ */
+.zoneStage {
+  z-index: 2;
+  pointer-events: none;
+}
+
+.zoneStageFrame {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+}
+
+.zoneCanvasOverlay {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  aspect-ratio: auto;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* A camera with a home position waits for its still: the moved live view is never shown under the zones. */
+.zoneCanvasOverlay[data-covered] {
+  background: var(--color-surface-inverse);
+}
+
+/* The quiet note over the big picture while its home still stands in for the moved live view. */
+.zoneStageNote {
+  position: absolute;
+  top: var(--space-2);
+  left: 50%;
+  z-index: 1;
+  max-width: calc(100% - 2 * var(--space-2));
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-thumb-overlay);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-on-overlay);
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
 /* The week: a column of day names, then 24 hours that share what is left of the width. */
 .weekGrid {
   display: flex;

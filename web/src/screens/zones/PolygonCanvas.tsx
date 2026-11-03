@@ -42,6 +42,12 @@ export interface PolygonCanvasProps {
   empty: string;
   describedBy?: string;
   invalid?: boolean;
+  /**
+   * Drawn over the big picture of the camera view: it fills the frame it is given (the video's
+   * drawn frame) and shows the video through it, unless it has a picture to show or (`empty`)
+   * words saying why there is none, which cover the video.
+   */
+  overlay?: boolean;
 }
 
 interface Drag {
@@ -79,6 +85,7 @@ export function PolygonCanvas({
   empty,
   describedBy,
   invalid = false,
+  overlay = false,
 }: PolygonCanvasProps) {
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -240,15 +247,21 @@ export function PolygonCanvas({
       role="group"
       aria-label="Zones on the picture"
       aria-describedby={describedBy}
-      className={cx(styles.zoneCanvas, invalid && styles.zoneCanvasInvalid)}
-      style={aspect === null ? undefined : { aspectRatio: String(aspect) }}
+      className={cx(
+        styles.zoneCanvas,
+        overlay && styles.zoneCanvasOverlay,
+        invalid && styles.zoneCanvasInvalid,
+      )}
+      style={aspect === null || overlay ? undefined : { aspectRatio: String(aspect) }}
+      // Over the big picture with no picture of its own to show, and words instead: it covers the video.
+      data-covered={overlay && picture === null && empty !== '' ? '' : undefined}
       onContextMenu={(event) => {
         // A finger held on a corner removes it; the browser's menu would take the press.
         event.preventDefault();
       }}
     >
       {picture === null ? (
-        <span className={styles.zoneEmpty}>{empty}</span>
+        (!overlay || empty !== '') && <span className={styles.zoneEmpty}>{empty}</span>
       ) : (
         <img
           className={styles.zonePicture}

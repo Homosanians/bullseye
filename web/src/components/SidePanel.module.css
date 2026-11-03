@@ -37,6 +37,29 @@
   height: auto;
 }
 
+/* In a full screen the panel lies in it (the camera view's picture): from its top edge. */
+:fullscreen .docked {
+  top: 0;
+}
+
+/*
+ * Sheet: docked at the bottom edge, the whole width, as a BottomSheet looks (a phone's camera
+ * view). The page over it stays usable; the screen that hosts it can say where its top is
+ * (`--panel-sheet-top`, under the camera's picture), else it is at most the sheet's height.
+ */
+.panelSheet {
+  top: var(--panel-sheet-top, auto);
+  left: 0;
+  z-index: var(--z-panel);
+  width: 100%;
+  max-height: var(--size-sheet-max);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-left: 0;
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-modal);
+}
+
 /* The title takes the focus on open; a ring there reads as a box, the panel is the context. */
 .title:focus {
   outline: 0;

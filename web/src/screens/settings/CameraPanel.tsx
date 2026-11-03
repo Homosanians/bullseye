@@ -128,6 +128,11 @@ export interface CameraPanelProps {
   overview: ReactNode;
   /** The tab it opens on: Overview unless a link asks for another (the Intelligence page's advice opens Streams). */
   initialTab?: CameraPanelTab;
+  /** The open tab, when the page holds it (the camera view keeps it in its address). */
+  tab?: CameraPanelTab;
+  onTabChange?: (tab: CameraPanelTab) => void;
+  /** Rising from the bottom edge, the page above it usable (`SidePanel` `sheet`): a phone's camera view. */
+  sheet?: boolean;
 }
 
 /**
@@ -146,9 +151,17 @@ export function CameraPanel({
   onDirty,
   overview,
   initialTab = 'overview',
+  tab: heldTab,
+  onTabChange,
+  sheet = false,
 }: CameraPanelProps) {
   const api = useApi();
-  const [tab, setTab] = useState<CameraPanelTab>(initialTab);
+  const [ownTab, setOwnTab] = useState<CameraPanelTab>(initialTab);
+  const tab = heldTab ?? ownTab;
+  const setTab = (next: CameraPanelTab) => {
+    setOwnTab(next);
+    onTabChange?.(next);
+  };
   // The panel says a save itself (on a phone the page behind it is inert, so the page toast would
   // not be read out). The time makes each save's text new, so a second save is announced too.
   const [savedText, setSavedText] = useState<string | null>(null);
@@ -224,7 +237,7 @@ export function CameraPanel({
   return (
     <SidePanel
       title={device.name}
-      mode={modal ? 'modal' : 'docked'}
+      mode={sheet ? 'sheet' : modal ? 'modal' : 'docked'}
       dirty={unsaved > 0}
       onClose={onClose}
       scope="camera"

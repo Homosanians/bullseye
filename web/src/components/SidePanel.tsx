@@ -18,9 +18,11 @@ export interface SidePanelProps<Tab extends string> {
   /**
    * `docked` (default): beside the page, which stays usable (choosing another row swaps the
    * panel's content); a named complementary region. `modal`: over the page, which is inert
-   * behind a scrim (phones, create forms).
+   * behind a scrim (phones, create forms). `sheet`: docked, but rising from the bottom edge at the
+   * whole width, BottomSheet's look, with the page above it usable (a phone's camera view, whose
+   * picture stays in reach over it).
    */
-  mode?: 'docked' | 'modal';
+  mode?: 'docked' | 'modal' | 'sheet';
   /** The panel holds unsaved edits: closing it asks first. */
   dirty?: boolean;
   /** Icon tabs under the title (overview, settings, …). Without them the panel has one view. */
@@ -138,7 +140,7 @@ function ModalPanel(props: FrameProps & { scope?: string }) {
 }
 
 /** The docked panel: beside the page, which stays usable. */
-function DockedPanel(props: FrameProps & { scope?: string }) {
+function DockedPanel(props: FrameProps & { scope?: string; sheet?: boolean }) {
   const panel = useRef<HTMLElement>(null);
   // A layout effect: the title has the focus in the commit that shows the panel, before the first paint.
   useLayoutEffect(() => {
@@ -152,7 +154,7 @@ function DockedPanel(props: FrameProps & { scope?: string }) {
     <aside
       ref={panel}
       aria-labelledby={props.titleId}
-      className={cx(styles.panel, styles.docked)}
+      className={cx(styles.panel, styles.docked, props.sheet && styles.panelSheet)}
       data-scope={props.scope}
       onKeyDown={(event) => {
         // Only an Escape inside the panel's own page part: a dialog or tip it opened is portalled
@@ -216,7 +218,11 @@ export function SidePanel<Tab extends string>({
 
   return (
     <>
-      {mode === 'modal' ? <ModalPanel {...frame} /> : <DockedPanel {...frame} />}
+      {mode === 'modal' ? (
+        <ModalPanel {...frame} />
+      ) : (
+        <DockedPanel {...frame} sheet={mode === 'sheet'} />
+      )}
       {asking && (
         <ConfirmDialog
           title={`Discard changes to ${title}?`}
