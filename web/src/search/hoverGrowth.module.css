@@ -1,0 +1,84 @@
+/*
+ * An event's picture under the pointer, or with the focus on its result, grows to be looked at
+ * closely, over its neighbours, and shrinks back when they leave (the Detections
+ * rows too). One rule for Search's cards and rows and the Detections rows.
+ *
+ * - `hoverGrowPicture`: what grows, a picture (`StillImage`) or a box holding one with its chips.
+ *   It grows by `--scale-picture-grow`; with `hoverGrowResult`, a card's large picture, by
+ *   `--scale-result-grow`. Only a picture grows, never a waiting slot or a box with no picture.
+ * - `hoverGrowHost`: the result (its button) whose hover or focus grows the picture inside it.
+ *   `hoverGrowFocusHost` is one whose focus only does; then the picture grows under the pointer
+ *   by itself (`hoverGrowSelf`), as a search row's small picture does.
+ * - `hoverGrowLayer`: the list item: it goes over the others while its picture is grown (above a
+ *   sticky day heading, like a popover; below a row's More menu), and keeps that while it shrinks.
+ *
+ * A list scrolls, and a grown picture must neither be cut off by its edges nor make it scroll: as
+ * the pointer or the focus comes in, `growHandlers` (`fitGrowth`) sets the picture's
+ * `transform-origin` so that it grows away from the edge it is near, and `--grow-fit`, a smaller
+ * scale, when the list's visible box cannot hold the full size. A tap on a touch screen does not
+ * leave it grown: the hover is only where there is one.
+ */
+.hoverGrowPicture:is([data-still='picture'], :has([data-still='picture'])) {
+  --grow: var(--scale-picture-grow);
+
+  border-radius: var(--radius-control);
+  transition:
+    transform var(--motion-hover-grow) ease,
+    box-shadow var(--motion-hover-grow) ease;
+}
+
+.hoverGrowPicture.hoverGrowResult:is([data-still='picture'], :has([data-still='picture'])) {
+  --grow: var(--scale-result-grow);
+}
+
+/*
+ * The item stays raised while its picture shrinks back: it drops its stacking only after, and a
+ * list that skips drawing items off the screen (`content-visibility`) skips it only after too.
+ */
+.hoverGrowLayer {
+  transition:
+    z-index 0s linear var(--motion-hover-grow),
+    content-visibility 0s linear var(--motion-hover-grow);
+  transition-behavior: allow-discrete;
+}
+
+@media (hover: hover) {
+  .hoverGrowHost:hover .hoverGrowPicture:is([data-still='picture'], :has([data-still='picture'])),
+  .hoverGrowPicture.hoverGrowSelf[data-still='picture']:hover {
+    box-shadow: var(--shadow-popover);
+    transform: scale(var(--grow-fit, var(--grow)));
+  }
+
+  .hoverGrowLayer:has(.hoverGrowHost:hover .hoverGrowPicture[data-still='picture']),
+  .hoverGrowLayer:has(.hoverGrowHost:hover .hoverGrowPicture [data-still='picture']),
+  .hoverGrowLayer:has(.hoverGrowSelf[data-still='picture']:hover) {
+    z-index: 3;
+    transition-delay: 0s;
+  }
+}
+
+/* The grown picture covers its result's focus ring: it takes the ring. */
+:is(.hoverGrowHost, .hoverGrowFocusHost):focus-visible
+  .hoverGrowPicture:is([data-still='picture'], :has([data-still='picture'])) {
+  box-shadow: var(--shadow-popover);
+  outline: 2px solid var(--color-focus-ring);
+  transform: scale(var(--grow-fit, var(--grow)));
+}
+
+.hoverGrowLayer:has(
+  :is(.hoverGrowHost, .hoverGrowFocusHost):focus-visible .hoverGrowPicture[data-still='picture']
+),
+.hoverGrowLayer:has(
+  :is(.hoverGrowHost, .hoverGrowFocusHost):focus-visible .hoverGrowPicture [data-still='picture']
+) {
+  z-index: 3;
+  transition-delay: 0s;
+}
+
+/* No motion asked for: the picture is at its size in one step. */
+@media (prefers-reduced-motion: reduce) {
+  .hoverGrowPicture:is([data-still='picture'], :has([data-still='picture'])),
+  .hoverGrowLayer {
+    transition: none;
+  }
+}

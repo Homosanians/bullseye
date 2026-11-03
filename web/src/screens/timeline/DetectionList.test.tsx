@@ -9,8 +9,14 @@ import type { BoxEventModel } from '../../api/types';
 import { STILL_AT_HEADER, StillLoader, StillLoaderContext } from '../../search/stills';
 import { LiveSocketContext } from '../../video/context';
 import { fakeSockets } from '../../video/fakes';
+import { fitGrowth } from '../../search/growFit';
 import { TimeScroller } from '../TimeScroller';
-import { DETECTION_PAGE } from './useDayDetections';
+import { DETECTION_PAGE } from './useDetections';
+
+vi.mock('../../search/growFit', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../search/growFit')>()),
+  fitGrowth: vi.fn(),
+}));
 
 const NOW = Date.parse('2026-10-13T12:00:00Z');
 const MINUTE = 60_000;
@@ -185,7 +191,7 @@ function scrollToEnd() {
 const rows = () =>
   within(screen.getByRole('list', { name: 'Detections' })).getAllByTestId('detection-row');
 
-test('the Detections tab shows the first page of the day, newest first, for the day alone', async () => {
+test('the Detections tab shows the first page, newest first, of every day: paged by count, never cut per day', async () => {
   const { asked } = scroller(day(120));
   await openDetections();
   await waitFor(() => {
@@ -194,13 +200,13 @@ test('the Detections tab shows the first page of the day, newest first, for the 
   const first = asked[0];
   expect(first?.get('camera')).toBe('gate');
   expect(first?.get('before')).toBeNull();
-  // The day itself is asked for, with no span either side of it.
-  expect(
-    Date.parse(first?.get('to') ?? '') - Date.parse(first?.get('from') ?? ''),
-  ).toBeLessThanOrEqual(24 * 60 * MINUTE);
+  // No day is asked for: the list runs on across days, a page of events at a time.
+  expect(first?.get('from')).toBeNull();
+  expect(first?.get('to')).toBeNull();
+  expect(first?.get('limit')).toBe(String(DETECTION_PAGE));
   // Newest first: the one a minute ago heads the list.
   expect(rows()[0]).toHaveAccessibleName(/^Person at /);
-  expect(screen.queryByText(/No more|End of the day/)).toBeNull();
+  expect(screen.queryByText(/No earlier detections/)).toBeNull();
 });
 
 test('scrolling to the end of the list loads the next page below the last one read', async () => {
@@ -217,7 +223,7 @@ test('scrolling to the end of the list loads the next page below the last one re
   expect(asked[1]?.get('before')).toBe('e00071');
 });
 
-test('at the end of the day the list says so, and asks for nothing more', async () => {
+test('at the end of the detections the list says so, and asks for nothing more', async () => {
   const { asked } = scroller(day(120));
   await openDetections();
   await waitFor(() => {
@@ -228,22 +234,22 @@ test('at the end of the day the list says so, and asks for nothing more', async 
     expect(rows()).toHaveLength(2 * DETECTION_PAGE);
   });
   scrollToEnd();
-  await screen.findByText("End of the day's detections.");
+  await screen.findByText('No earlier detections');
   expect(rows()).toHaveLength(120);
   // Nothing watches the end any more.
   const end = screen.getByTestId('detection-list-end');
   expect([...FakeObserver.all].some((one) => one.element === end)).toBe(false);
   expect(asked).toHaveLength(3);
-  expect(screen.queryByText('No detections on this day.')).toBeNull();
+  expect(screen.queryByText('No detections yet.')).toBeNull();
 });
 
-test('a day without detections says so once it is read', async () => {
+test('a camera without detections says so once it is read', async () => {
   scroller([]);
   await openDetections();
-  expect(await screen.findByText('No detections on this day.')).toBeInTheDocument();
+  expect(await screen.findByText('No detections yet.')).toBeInTheDocument();
   expect(screen.queryByTestId('skeleton-group')).toBeNull();
   expect(screen.queryByRole('list', { name: 'Detections' })).toBeNull();
-  expect(screen.queryByText(/End of the day/)).toBeNull();
+  expect(screen.queryByText(/No earlier detections/)).toBeNull();
 });
 
 test('a busy day lists its detections, never with a "too many" note or the empty line', async () => {
@@ -253,7 +259,7 @@ test('a busy day lists its detections, never with a "too many" note or the empty
     expect(rows()).toHaveLength(DETECTION_PAGE);
   });
   expect(screen.queryByText(/Too many/)).toBeNull();
-  expect(screen.queryByText('No detections on this day.')).toBeNull();
+  expect(screen.queryByText('No detections yet.')).toBeNull();
 });
 
 test('the event filter holds across pages, and a page it hides entirely is followed by the next', async () => {
@@ -278,10 +284,10 @@ test('the event filter holds across pages, and a page it hides entirely is follo
     expect(rows()).toHaveLength(20);
   });
   for (const row of rows()) expect(row).toHaveAccessibleName(/^Vehicle at /);
-  await screen.findByText("End of the day's detections.");
+  await screen.findByText('No earlier detections');
 });
 
-test('closing the tab while a page is on its way and opening it again reads the day afresh', async () => {
+test('closing the tab while a page is on its way and opening it again reads the list afresh', async () => {
   scroller(day(120), { holdFirstNext: true });
   await openDetections();
   await waitFor(() => {
@@ -300,7 +306,7 @@ test('closing the tab while a page is on its way and opening it again reads the 
     expect(rows()).toHaveLength(2 * DETECTION_PAGE);
   });
   scrollToEnd();
-  await screen.findByText("End of the day's detections.");
+  await screen.findByText('No earlier detections');
 });
 
 test('a Load more button loads the next page without scrolling, for a keyboard or a screen reader', async () => {
@@ -315,7 +321,7 @@ test('a Load more button loads the next page without scrolling, for a keyboard o
   });
   expect(asked[1]?.get('before')).toBe('e00071');
   await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
-  await screen.findByText("End of the day's detections.");
+  await screen.findByText('No earlier detections');
   // At the end there is nothing more to load.
   expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
 });
@@ -324,11 +330,149 @@ test('a page that failed says so, and Try again loads it', async () => {
   scroller(day(30), { failFirst: true });
   await openDetections();
   expect(await screen.findByText('Detections could not be loaded.')).toBeInTheDocument();
-  expect(screen.queryByText('No detections on this day.')).toBeNull();
+  expect(screen.queryByText('No detections yet.')).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
   await waitFor(() => {
     expect(rows()).toHaveLength(30);
   });
   expect(screen.queryByText('Detections could not be loaded.')).toBeNull();
-  await screen.findByText("End of the day's detections.");
+  await screen.findByText('No earlier detections');
+});
+
+/** Events of the gate at these moments, ids sorting as their starts do. */
+function at(...starts: number[]): BoxEventModel[] {
+  return [...starts]
+    .sort((a, b) => a - b)
+    .map((start, index) => ({
+      id: `e${String(index + 1).padStart(5, '0')}`,
+      source: 'onvif_profile_m',
+      kind: 'person',
+      cameraId: 'gate',
+      severity: 'info',
+      start: new Date(start).toISOString(),
+      end: new Date(start + 30_000).toISOString(),
+      message: 'Gate: event',
+    }));
+}
+
+const DAY = 24 * 60 * MINUTE;
+
+/** The list's day labels, top to bottom. */
+const labels = () => screen.getAllByTestId('detection-day').map((label) => label.textContent);
+
+test("just after midnight yesterday's detections are listed under their day's label", async () => {
+  // 00:10, with nothing yet today and three detections last evening.
+  const midnight = Date.parse('2026-10-13T00:00:00Z');
+  vi.setSystemTime(midnight + 10 * MINUTE);
+  scroller(at(midnight - 10 * MINUTE, midnight - 30 * MINUTE, midnight - 90 * MINUTE));
+  await openDetections();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(3);
+  });
+  expect(labels()).toEqual(['Yesterday']);
+  expect(screen.queryByText(/No detections/)).toBeNull();
+});
+
+test('a day label heads each day, newest first, and the list runs on across days', async () => {
+  scroller(at(NOW - 5 * MINUTE, NOW - 10 * MINUTE, NOW - DAY, NOW - 2 * DAY - MINUTE));
+  await openDetections();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(4);
+  });
+  expect(labels()).toEqual(['Today', 'Yesterday', 'Sun 11 Oct']);
+  await screen.findByText('No earlier detections');
+});
+
+test('scrolling to the end loads earlier days, a page of events at a time, and ends with the end row', async () => {
+  // A hundred and twenty events, an hour apart: five days.
+  const { asked } = scroller(
+    at(...Array.from({ length: 120 }, (_, index) => NOW - (index + 1) * 60 * MINUTE)),
+  );
+  await openDetections();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(DETECTION_PAGE);
+  });
+  scrollToEnd();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(2 * DETECTION_PAGE);
+  });
+  scrollToEnd();
+  await screen.findByText('No earlier detections');
+  expect(rows()).toHaveLength(120);
+  expect(labels()).toHaveLength(6);
+  for (const query of asked) expect(query.get('from')).toBeNull();
+});
+
+/** Where the list was scrolled to: the elements `scrollIntoView` was called on. */
+function watchScrolls(): Element[] {
+  const scrolled: Element[] = [];
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolled.push(this);
+  };
+  return scrolled;
+}
+
+async function pickDay(value: string) {
+  await userEvent.click(screen.getByRole('button', { name: /Choose a day/ }));
+  const day = document.querySelector<HTMLElement>(`[data-date="${value}"]`);
+  if (!day) throw new Error(`no day ${value} in the calendar`);
+  await userEvent.click(day);
+}
+
+test("the date picker scrolls the list to that day's label, loading the pages before it", async () => {
+  const scrolled = watchScrolls();
+  // Thirty a day for four days: the 11th is on the second page.
+  const starts = [0, 1, 2, 3].flatMap((back) =>
+    Array.from({ length: 30 }, (_, index) => NOW - back * DAY - (index + 1) * MINUTE),
+  );
+  const { asked } = scroller(at(...starts));
+  await openDetections();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(DETECTION_PAGE);
+  });
+  await pickDay('2026-10-11');
+  await waitFor(() => {
+    expect(scrolled.at(-1)).toHaveTextContent('Sun 11 Oct');
+  });
+  expect(scrolled.at(-1)).toHaveAttribute('data-testid', 'detection-day');
+  // The list is not cut to the day: the days around it stay.
+  expect(labels()).toEqual(expect.arrayContaining(['Today', 'Yesterday', 'Sun 11 Oct']));
+  expect(asked.length).toBeGreaterThanOrEqual(2);
+});
+
+test('a picked day without detections says so in its place in the list', async () => {
+  const scrolled = watchScrolls();
+  scroller(at(NOW - 5 * MINUTE, NOW - 2 * DAY));
+  await openDetections();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(2);
+  });
+  await pickDay('2026-10-12');
+  const empty = await screen.findByText('No detections yesterday');
+  await waitFor(() => {
+    expect(scrolled.at(-1)).toBe(empty);
+  });
+  // Between today and the 11th.
+  const items = [
+    ...screen
+      .getByTestId('detection-list')
+      .querySelectorAll('[data-testid="detection-day"], [data-testid="detection-day-empty"]'),
+  ].map((one) => one.textContent);
+  expect(items).toEqual(['Today', 'No detections yesterday', 'Sun 11 Oct']);
+});
+
+test("a row's picture grows by the shared rule: fitted to the list as the pointer comes in", async () => {
+  scroller(day(2));
+  await openDetections();
+  await waitFor(() => {
+    expect(rows()).toHaveLength(2);
+  });
+  const row = rows()[0] as HTMLElement;
+  expect(row).toHaveClass('hoverGrowHost');
+  expect(row.closest('li')).toHaveClass('hoverGrowLayer');
+  vi.mocked(fitGrowth).mockClear();
+  await userEvent.hover(row);
+  const picture = vi.mocked(fitGrowth).mock.calls.at(-1)?.[0];
+  expect(picture).toHaveClass('hoverGrowPicture');
+  expect(row).toContainElement(picture ?? null);
 });

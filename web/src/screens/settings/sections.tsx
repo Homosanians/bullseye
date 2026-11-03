@@ -35,6 +35,7 @@ import {
 import { AutomaticRetentionRows } from './RetentionAutomatic';
 import { EVENT_FOOTAGE_PATHS, EventFootageRows } from './RetentionEvents';
 import { StorageOverview } from './StorageOverview';
+import { StoragePerCamera } from './StoragePerCamera';
 import { formatBytes as formatSize } from '../dashboardFacts';
 import { footageOlderThan } from './retentionPreview';
 import { TALK_VOLUME_INFO } from './talkText';
@@ -962,6 +963,10 @@ export function RetentionCard({ scope, health = null }: SectionProps & { health?
         <div className={styles.overviewRow}>
           <StorageOverview storage={health.storage} format={formatSize} />
         </div>
+      )}
+      {/* Each camera's figures, under either strategy: the whole list the bar's popover leaves out. */}
+      {health?.storage && health.storage.streams.length > 0 && (
+        <StoragePerCamera storage={health.storage} />
       )}
       {strategy === 'space' ? (
         <>

@@ -1,4 +1,5 @@
-/* The Detections tab of one camera's time panel: a scrolling list of its events, newest first. */
+/* The Detections tab of one camera's time panel: a scrolling list of its events, newest first,
+   across days, a label heading each day. */
 /* The width of a row's picture, and of its skeleton. */
 .list {
   --detection-still-width: 96px;
@@ -21,7 +22,7 @@
   list-style: none;
 }
 
-/* A row: the picture at the left, the kind and under it the time and source. */
+/* A row: the picture at the left (its chip holds the time), the kind and under it the source. */
 .row {
   display: flex;
   align-items: center;
@@ -46,10 +47,37 @@
   outline-offset: -2px;
 }
 
-.still {
+/* The picture, which grows under the pointer or the focus by the shared rule
+   (`search/hoverGrowth.module.css`), fitted inside the list's visible box. */
+.detectionPicture {
+  position: relative;
+  display: block;
   flex: none;
   width: var(--detection-still-width);
   border-radius: var(--radius-control);
+}
+
+/* A day's label: "Today", "Yesterday", "Sun 1 Nov", kept at the top while its rows scroll, as
+   Search's day headings are; a grown picture goes over it. */
+.detectionDay {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--color-surface-raised);
+}
+
+.detectionDayLabel {
+  margin: 0;
+  padding: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-sm);
+}
+
+/* A picked day with no detection, in its place among the days. */
+.detectionDayEmpty {
+  list-style: none;
 }
 
 .words {

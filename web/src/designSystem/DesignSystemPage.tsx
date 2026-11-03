@@ -52,7 +52,62 @@ import { StillImage } from '../search/StillImage';
 import { mockStillFetch } from '../search/mockStills';
 import { StillLoader, StillLoaderContext } from '../search/stills';
 import { formatClock } from '../time/boxTime';
+import { CameraHoverTable } from '../screens/settings/StorageOverview';
+import { cameraFootage } from '../screens/settings/storageSegments';
+import type { StreamEstimate } from '../api/types';
 import styles from './designSystem.module.css';
+
+function sampleStream(
+  cameraId: string,
+  stream: 'main' | 'sub',
+  usedBytes: number,
+  eventUsedBytes: number | null,
+): StreamEstimate {
+  return {
+    cameraId,
+    stream,
+    budgetBytes: usedBytes,
+    usedBytes,
+    bytesPerDay: null,
+    estimatedDays: null,
+    oldest: null,
+    settled: false,
+    eventUsedBytes,
+  };
+}
+
+/** The by-camera popover's sample: five cameras, the largest three shown, then the line to the rest. */
+const HOVER_SAMPLE = cameraFootage(
+  {
+    limitBytes: 4,
+    usedBytes: 2.15,
+    filesystemBytes: 4,
+    reachDays: null,
+    totalDays: 30,
+    limitedByFreeSpace: false,
+    strategy: 'space',
+    deletedCameras: [],
+    streams: (
+      [
+        ['dune', 0.8, 0.35, 0.08, 0.04],
+        ['yard', 0.4, 0.1, 0.03, null],
+        ['porch', 0.3, 0.1, null, null],
+        ['gantry', 0.2, 0.05, null, null],
+        ['gate', 0.1, 0.05, null, null],
+      ] as const
+    ).flatMap(([id, main, sub, high, low]) => [
+      sampleStream(id, 'main', main, high),
+      sampleStream(id, 'sub', sub, low),
+    ]),
+  },
+  new Map([
+    ['dune', 'Dune'],
+    ['yard', 'Yard'],
+    ['porch', 'Porch'],
+    ['gantry', 'Gantry'],
+    ['gate', 'Gate'],
+  ]),
+);
 
 /*
  * The design system as a page: every token read live from tokens.css and every component drawn
@@ -800,14 +855,26 @@ function Molecules() {
                   { key: 'events-high', value: 0.08, events: 'high' },
                   { key: 'events-low', value: 0.04, events: 'low' },
                 ],
-                note: 'events 0.1 TB (HQ 0.1 TB, LQ 0.0 TB)',
               },
               { key: 'yard', label: 'Yard', value: 0.5, color: 'var(--color-camera-2)' },
               { key: 'free', label: 'Free', value: 2, color: 'var(--color-usage-free)' },
             ]}
             format={(v) => `${v.toFixed(1)} TB`}
+            popover={
+              <CameraHoverTable
+                rows={HOVER_SAMPLE}
+                limit={3}
+                events
+                format={(v) => `${v.toFixed(1)} TB`}
+              />
+            }
           />
         </div>
+        <Collapsible title="Storage per camera (closed by default, remembered)">
+          <p className={styles.empty}>
+            A sortable table of every camera, as in Settings › Retention.
+          </p>
+        </Collapsible>
         <Collapsible title="Advanced">
           <p className={styles.empty}>Rows that most people never change.</p>
         </Collapsible>
@@ -983,8 +1050,8 @@ const stillOf = (atMs: number) => ({
 });
 
 /**
- * `StillImage`: every picture shows its time in one chip at its bottom right; a picture of another
- * moment than asked marks it; only a screen with the time written under it leaves it out.
+ * `StillImage`: every picture shows its time in one chip at its bottom right (an event's picture
+ * the event's time, with no mark); only a screen with the time written under it leaves it out.
  */
 function StillSpecimen() {
   const loader = useMemo(() => new StillLoader({ fetch: mockStillFetch }), []);
@@ -997,8 +1064,15 @@ function StillSpecimen() {
           <span className={styles.caption}>Its time, on every picture.</span>
         </div>
         <div className={styles.stack}>
-          <StillImage cameraName="Gate" time={time} still={stillOf(STILL_SPECIMEN_MS + 1_900)} />
-          <span className={styles.caption}>Of another moment: marked, and said in its title.</span>
+          <StillImage
+            cameraName="Gate"
+            time={time}
+            still={{ ...stillOf(STILL_SPECIMEN_MS + 1_900), eventMs: STILL_SPECIMEN_MS }}
+          />
+          <span className={styles.caption}>
+            An event&apos;s picture: the event&apos;s time, no mark; another moment is said in its
+            title.
+          </span>
         </div>
         <div className={styles.stack}>
           <StillImage
