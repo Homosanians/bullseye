@@ -54,3 +54,9 @@ test('a broken entry is the defaults, not an error', () => {
 
   expect(talkSettings()).toEqual(TALK_DEFAULTS);
 });
+
+test('AI noise removal is off unless this browser turned it on', () => {
+  expect(TALK_DEFAULTS.aiNoiseRemoval).toBe(false);
+  expect(readTalkSettings({ aiNoiseRemoval: true }).aiNoiseRemoval).toBe(true);
+  expect(readTalkSettings({ aiNoiseRemoval: 'yes' }).aiNoiseRemoval).toBe(false);
+});

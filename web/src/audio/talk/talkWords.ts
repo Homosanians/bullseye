@@ -4,6 +4,8 @@ export const TALK_INFO = {
     "The browser's own: it takes out steady noise, and on some microphones quiet syllables with it. Try it off with the gate on.",
   echoCancellation:
     "The browser's own: it keeps the camera's sound, played by this device, out of your voice.",
+  aiNoiseRemoval:
+    "A small neural network in this browser takes out noise and keeps quiet syllables. It loads about 15 MB the first time and delays the voice by about 30 ms. With it on, turn the browser's noise suppression off.",
   autoGainControl: "The browser's own: it evens out loud and quiet microphones, slowly.",
   boost:
     'Raises the whole voice before the gate and the compressor. Loud peaks are rounded off rather than clipped.',

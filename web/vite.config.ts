@@ -10,6 +10,9 @@ export default defineConfig({
   // Relative asset paths, so the build works under any base path behind a reverse proxy.
   base: './',
   plugins: [react()],
+  // The talk's denoising worker loads ONNX Runtime only once it runs (src/audio/talk/denoise):
+  // a worker that imports on demand has to be a module.
+  worker: { format: 'es' },
   // Dev server only: set BULLSEYE_API_PROXY=http://127.0.0.1:PORT to use a running box (see README).
   server: { proxy: apiProxy(process.env.BULLSEYE_API_PROXY) },
   test: {

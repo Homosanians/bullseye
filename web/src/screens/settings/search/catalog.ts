@@ -323,6 +323,13 @@ function talkEntries(): CatalogEntry[] {
     ]),
     row('Echo cancellation', TALK_INFO.echoCancellation, ['echo', 'feedback']),
     row('Automatic gain', TALK_INFO.autoGainControl, ['agc', 'gain', 'level']),
+    row('AI noise removal', TALK_INFO.aiNoiseRemoval, [
+      'noise cancellation',
+      'denoise',
+      'neural',
+      'gtcrn',
+      'background noise',
+    ]),
     row('Boost', TALK_INFO.boost, ['louder', 'quiet', 'gain', 'volume']),
     row('Noise gate', TALK_INFO.gate, ['gate', 'noise', 'threshold']),
     row('Gate opens above', undefined, ['gate', 'threshold']),

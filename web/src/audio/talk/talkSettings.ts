@@ -13,6 +13,11 @@ export interface TalkSettings {
   noiseSuppression: boolean;
   echoCancellation: boolean;
   autoGainControl: boolean;
+  /**
+   * AI noise removal: GTCRN, a small neural denoiser run in this browser before the boost, gate and
+   * compressor (`denoise/`). Off by default: it loads about 15 MB the first time it is used.
+   */
+  aiNoiseRemoval: boolean;
   /** The boost, gate and compressor applied before the voice is sent (`talkWorklet.js`). */
   voice: VoiceSettings;
 }
@@ -34,6 +39,7 @@ export const TALK_DEFAULTS: TalkSettings = {
   noiseSuppression: true,
   echoCancellation: true,
   autoGainControl: true,
+  aiNoiseRemoval: false,
   voice: {
     boostDb: 0,
     gate: { enabled: false, thresholdDb: -50 },
@@ -71,6 +77,7 @@ export function readTalkSettings(stored: unknown): TalkSettings {
     noiseSuppression: flag(s.noiseSuppression, d.noiseSuppression),
     echoCancellation: flag(s.echoCancellation, d.echoCancellation),
     autoGainControl: flag(s.autoGainControl, d.autoGainControl),
+    aiNoiseRemoval: flag(s.aiNoiseRemoval, d.aiNoiseRemoval),
     voice: {
       boostDb: clamp(voice.boostDb, TALK_LIMITS.boostDb, d.voice.boostDb),
       gate: {

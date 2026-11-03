@@ -21,6 +21,15 @@ export default defineConfig({
   base: './',
   publicDir: false,
   plugins: [react(), classicScript()],
+  // No AI noise removal on the page: it would copy ONNX Runtime's 14 MB in beside it.
+  resolve: {
+    alias: [
+      {
+        find: /^\.\/denoise\/startDenoiseWorker$/,
+        replacement: resolve(import.meta.dirname, 'src/audio/talk/denoise/noDenoiseWorker.ts'),
+      },
+    ],
+  },
   build: {
     outDir: resolve(import.meta.dirname, '../design-system'),
     emptyOutDir: false,
