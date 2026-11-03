@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace Bullseye.Tools.CameraSim.Onvif;
 
@@ -59,6 +60,12 @@ public sealed class HttpTalkResponder(SimulatedCamera camera)
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             return;
+        }
+
+        // The declared length is far past the simulator's request limit, and is never reached: a minute is counted below instead.
+        if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+        {
+            limit.MaxRequestBodySize = null;
         }
 
         byte[] buffer = new byte[4096];

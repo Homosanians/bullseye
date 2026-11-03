@@ -30,7 +30,8 @@ public sealed class HttpTalkSenderTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
-        builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
+        // The simulator's own request limit (CameraSim Program.cs), which a talk's declared length is far past.
+        builder.WebHost.UseKestrel(kestrel => kestrel.Limits.MaxRequestBodySize = 1024 * 1024).UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
         _app = builder.Build();
         _app.Run(async context =>
