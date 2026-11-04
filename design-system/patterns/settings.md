@@ -6,6 +6,7 @@ Owner rulings, verbatim and dated. Read before touching any settings screen, for
 
 Space says what belongs together. Controls that belong to one setting or one topic sit close; separate groups sit clearly further apart, so a reader sees the groups before reading a word.
 
+- **A setting row is its control and 4 px above and below** (`--size-setting-row`: 40 px; 52 on touch, where the control is 44). The phone's settings menu items and a collapsible's header take the same height.
 - **One group, tight: `--space-row` (4 px).** A group is the controls of one setting or topic: a label and its control, a control and its note, a checkbox and the slider it turns on, a switch and its note, a list of related switches. Two switches that belong together sit on their 32 px lines 4 px apart.
 - **A group inside a group: 12 px under the control that opens it** (the camera search "too close to other input above"). A list that a choice opens (the cameras under "Timeline events: Alerts") is a `Group` inside the choice's `Group`; `Grouping.module.css` puts it `--space-3` under the choice, not the 4 px of a label and its control. Two boxed controls are never 4 px apart.
 - **Between groups, apart: `--space-group` (20 px).** A setting with its own label ("Labels", "Picture", "Live quality") is a group of its own, and so is a switch that is about something else. The gap between groups is always clearly larger than the gap inside one: never the same gap for both, and never a larger gap inside a group than around it.
