@@ -98,6 +98,9 @@ public static class SettingPaths
     public const string HardwareDecode = "analysis.hw_decode";
     public const string DetectionModel = "detection.model";
     public const string NotificationBreakTime = "notifications.break_time";
+    public const string Plates = "analysis.plates";
+    public const string PlateMinConfidence = "plates.min_confidence";
+    public const string PlateMinHeight = "plates.min_height";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -371,6 +374,16 @@ public static class SettingCatalog
     public static SettingInfo NotificationBreakTime { get; } = new(
         SettingPaths.NotificationBreakTime, GlobalAndCamera, "seconds", "After a push about a camera, the next push about it waits this long; what comes in between is counted into it. Tamper and the box's own notices are never held. 0 to 3600; 0 is off.");
 
+    // Licence plates (1f, D10): the plates module's switch and the reader's thresholds, global with a per-camera override.
+    public static SettingInfo Plates { get; } = new(
+        SettingPaths.Plates, GlobalAndCamera, "on/off", "Read the licence plates of vehicles from the camera's recorded main stream; off unless switched on. The switch is kept now and starts reading when the plate reader arrives in an update.");
+
+    public static SettingInfo PlateMinConfidence { get; } = new(
+        SettingPaths.PlateMinConfidence, GlobalAndCamera, "score", "How sure the plate reader must be of a read before it can alert, 0.5 to 0.99. A read below it is kept as a low-confidence read and never alerts.");
+
+    public static SettingInfo PlateMinHeight { get; } = new(
+        SettingPaths.PlateMinHeight, GlobalAndCamera, "pixels", "Plates shorter than this many pixels on the main stream's picture are not read, 8 to 200.");
+
     public static SettingInfo HardwareDecode { get; } = new(
         SettingPaths.HardwareDecode, GlobalOnly, "decoder", "How the box decodes video for detection: auto (VA-API when it works, else software), software or vaapi.");
 
@@ -467,6 +480,9 @@ public static class SettingCatalog
         HardwareDecode,
         DetectionModel,
         NotificationBreakTime,
+        Plates,
+        PlateMinConfidence,
+        PlateMinHeight,
     ];
 }
 

@@ -16,6 +16,7 @@ using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Cases;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Network;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Objects;
@@ -96,6 +97,9 @@ public static class ControlApp
         // A stop that fits the container's: Docker's 10 s default, beside the media core's 9 s.
         builder.Services.Configure<HostOptions>(host => host.ShutdownTimeout = ShutdownTimeout);
         builder.Services.AddSingleton(TimeProvider.System);
+
+        // The modules, read and checked now, so a bad manifest refuses the start rather than a request.
+        builder.Services.AddSingleton(ModuleRegistry.Builtin());
         builder.Services.AddSingleton(_ => new Meter(new MeterOptions(MeterName)));
         builder.Services.AddSingleton(_ => ControlDatabase.Open(Path.Combine(options.DataDirectory, ControlDatabase.FileName)));
         builder.Services.AddSingleton(_ => CameraKey(options));
@@ -842,6 +846,7 @@ public static class ControlApp
 
         app.UseRouting();
         app.UseSessionGate();
+        app.UseModuleGate();
         if (options.ExposeOpenApi)
         {
             app.MapOpenApi("openapi/{documentName}.json");
@@ -881,6 +886,7 @@ public static class ControlApp
         SharedApi.Map(api);
         ClipApi.Map(api);
         TimeApi.Map(api);
+        ModulesApi.Map(api);
 
         // Whatever under api/ matches no route is a problem in JSON, never the web app's page;
         // also a path with a dot in it, and a version that does not exist.

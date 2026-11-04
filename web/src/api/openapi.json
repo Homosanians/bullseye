@@ -9755,6 +9755,49 @@
         }
       }
     },
+    "/api/v1/modules": {
+      "get": {
+        "tags": [
+          "Modules"
+        ],
+        "operationId": "GetModules",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ModuleModel"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/notifications/rules": {
       "get": {
         "tags": [
@@ -14145,6 +14188,158 @@
           }
         }
       },
+      "ModuleBudgetModel": {
+        "required": [
+          "memoryMiB",
+          "cpuShare",
+          "gpuSecondsPerHour"
+        ],
+        "type": "object",
+        "properties": {
+          "memoryMiB": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "cpuShare": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "gpuSecondsPerHour": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "ModuleModel": {
+        "required": [
+          "id",
+          "version",
+          "name",
+          "on",
+          "onCameras",
+          "licensed",
+          "state",
+          "worker",
+          "budget",
+          "measured",
+          "backlog",
+          "switch",
+          "settings",
+          "screens",
+          "searchFilters",
+          "eventKinds",
+          "apiPrefix"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "onCameras": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "licensed": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string"
+          },
+          "worker": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "budget": {
+            "$ref": "#/components/schemas/ModuleBudgetModel"
+          },
+          "measured": {
+            "type": "boolean"
+          },
+          "backlog": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "switch": {
+            "type": "string"
+          },
+          "settings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "screens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleScreenModel"
+            }
+          },
+          "searchFilters": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "eventKinds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "apiPrefix": {
+            "type": "string"
+          }
+        }
+      },
+      "ModuleScreenModel": {
+        "required": [
+          "id",
+          "route",
+          "menu"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "route": {
+            "type": "string"
+          },
+          "menu": {
+            "type": "string"
+          }
+        }
+      },
       "NetworkChecksModel": {
         "required": [
           "checks"
@@ -16999,6 +17194,9 @@
     },
     {
       "name": "Time"
+    },
+    {
+      "name": "Modules"
     },
     {
       "name": "Notifications"

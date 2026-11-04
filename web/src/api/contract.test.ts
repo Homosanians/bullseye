@@ -31,6 +31,8 @@ const API_ONLY: readonly string[] = [
   'GET health/ready',
   // Where a camera with no PullPoint posts its Basic Notifications (Task 36): the camera calls it, not this app.
   'POST camera-events/{subscriptionId}',
+  // Phase 1f, Task 2 serves the module list; Task 3 adds it to this app's route map, its guard and its mock, and removes this line.
+  'GET modules',
 ];
 
 /**

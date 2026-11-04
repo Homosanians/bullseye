@@ -218,6 +218,12 @@ public static class Problems
     /// </summary>
     public const string ClockSyncOff = "urn:bullseye:problem:clock-sync-off";
 
+    /// <summary>
+    /// 409: a write to a module's API while the module is off on every camera, or its licence is not granted. Its reads
+    /// and its delete-all route still answer: the data is kept until deleted. The <c>module</c> extension names the module.
+    /// </summary>
+    public const string ModuleOff = "urn:bullseye:problem:module-off";
+
     /// <summary>5xx: something failed on the server. Nothing about it is in the answer; the log has the type and the stack.</summary>
     public const string Internal = "urn:bullseye:problem:internal-error";
 

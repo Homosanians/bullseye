@@ -38,6 +38,7 @@
     <ProjectReference Include="..\..\src\Bullseye.Media.Host\Bullseye.Media.Host.csproj" />
     <ProjectReference Include="..\..\tools\GapCheck\GapCheck.csproj" />
     <ProjectReference Include="..\..\tools\PlateFixtures\PlateFixtures.csproj" />
+    <ProjectReference Include="..\..\tools\Tier2Spike\Tier2Spike.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Diagnostics\Bullseye.Diagnostics.csproj" />
     <ProjectReference Include="..\..\src\Bullseye.Control.Onvif\Bullseye.Control.Onvif.csproj" />
     <ProjectReference Include="..\..\tools\CameraProbe\CameraProbe.csproj" />

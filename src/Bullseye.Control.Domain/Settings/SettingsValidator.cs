@@ -110,6 +110,16 @@ public static class SettingLimits
 
     /// <summary>The longest model name <c>detection.model</c> takes.</summary>
     public const int MaxModelNameLength = 64;
+
+    /// <summary><c>plates.min_confidence</c>: 0.5 to 0.99; a read below it is kept and never alerts.</summary>
+    public const double MinPlateConfidence = 0.5;
+
+    public const double MaxPlateConfidence = 0.99;
+
+    /// <summary><c>plates.min_height</c>: 8 to 200 pixels of plate height on the main stream's picture.</summary>
+    public const int MinPlateHeight = 8;
+
+    public const int MaxPlateHeight = 200;
 }
 
 /// <summary>
@@ -336,6 +346,11 @@ public static class SettingsValidator
         check.ModelName(layer.DetectionModel);
         check.Level(SettingCatalog.NotificationBreakTime, layer.NotificationBreakTime is not null);
         check.Range(SettingPaths.NotificationBreakTime, layer.NotificationBreakTime, TimeSpan.Zero, SettingLimits.MaxNotificationBreak);
+        check.Level(SettingCatalog.Plates, layer.Plates is not null);
+        check.Level(SettingCatalog.PlateMinConfidence, layer.PlateMinConfidence is not null);
+        check.Number(SettingPaths.PlateMinConfidence, layer.PlateMinConfidence, SettingLimits.MinPlateConfidence, SettingLimits.MaxPlateConfidence, string.Empty);
+        check.Level(SettingCatalog.PlateMinHeight, layer.PlateMinHeight is not null);
+        check.Whole(SettingPaths.PlateMinHeight, layer.PlateMinHeight, SettingLimits.MinPlateHeight, SettingLimits.MaxPlateHeight, " pixels");
 
         // Each kind that is switched on or off is a setting of its own, refused at a mode like any other the mode may not change. A layer
         // holds a bounded number of them: every entry is parsed with every read of the settings.

@@ -135,6 +135,11 @@ public static class SettingsComparison
         // The dispatcher reads it with each event.
         Live(SettingPaths.NotificationBreakTime, before.NotificationBreakTime == after.NotificationBreakTime);
 
+        // Plates are read by the tier-2 queue, which reads them with each job.
+        Live(SettingPaths.Plates, before.Plates == after.Plates);
+        Live(SettingPaths.PlateMinConfidence, before.PlateMinConfidence == after.PlateMinConfidence);
+        Live(SettingPaths.PlateMinHeight, before.PlateMinHeight == after.PlateMinHeight);
+
         // One change per kind switched on or off; a kind no layer names has its default (EventRecordPaths.DefaultOf), so naming it with that value changes nothing.
         foreach (string path in before.EventRecording.Keys.Union(after.EventRecording.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {
