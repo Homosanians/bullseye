@@ -808,8 +808,19 @@ public sealed class AccountStore
             return (true, sessions);
         });
         EndedOnPurpose(ended, EndedByDeletion);
+        if (deleted)
+        {
+            UserDeleted?.Invoke(userId);
+        }
+
         return deleted;
     }
+
+    /// <summary>
+    /// Raised after a user is deleted, with their id: what another database keeps of them goes too (1d Task 15d: their reviewed marks;
+    /// their wrong-detection marks stay, the dataset being the box's).
+    /// </summary>
+    public event Action<string>? UserDeleted;
 
     /// <summary>
     /// Makes an invite for a user: a random 256-bit token, stored only as its SHA-256, good for

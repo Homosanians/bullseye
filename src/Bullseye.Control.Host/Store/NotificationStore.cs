@@ -226,6 +226,26 @@ public sealed class NotificationStore(ControlDatabase database)
         return command.ExecuteScalar() as string;
     }
 
+    /// <summary>The states of a user's deliveries about an event, every phase and channel: what "Why is this here?" says of the push.</summary>
+    public IReadOnlyList<string> StatesOf(string eventId, string userId)
+    {
+        ArgumentNullException.ThrowIfNull(eventId);
+        ArgumentNullException.ThrowIfNull(userId);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT state FROM deliveries WHERE event_id = $event AND user_id = $user;";
+        command.Parameters.AddWithValue("$event", eventId);
+        command.Parameters.AddWithValue("$user", userId);
+        var states = new List<string>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            states.Add(reader.GetString(0));
+        }
+
+        return states;
+    }
+
     private static void Bind(SqliteCommand command, string eventId, string phase, string userId, string channel)
     {
         command.Parameters.AddWithValue("$event", eventId);

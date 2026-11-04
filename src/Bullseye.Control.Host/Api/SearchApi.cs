@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Serialization;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Search;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Hosting;
@@ -37,9 +38,14 @@ public static class SearchApi
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 
-    private static async Task<IResult> SearchEventsAsync(HttpContext context, EventSearch search, SettingsStore settings, string? from, string? to, string[]? camera, string[]? source, string[]? type, string? before, string? limit)
+    // The leave-out, label and zone parameters are the one filter, read from the query as one (FeedApi.QueryFilter); named here so
+    // the document lists them.
+    private static async Task<IResult> SearchEventsAsync(
+        HttpContext context, EventSearch search, SettingsStore settings, CameraStore cameraStore, ZoneStore zones,
+        string? from, string? to, string[]? camera, string[]? source, string[]? type, string? before, string? limit,
+        string[]? notCamera, string[]? zone, string[]? notZone, string[]? label, string[]? notLabel, string[]? notSource)
     {
-        List<FieldError> errors = [];
+        (FeedFilter feedFilter, List<FieldError> errors) = FeedApi.QueryFilter(context.Request, FeedApi.ListParameters);
         DateTimeOffset? start = EventsApi.Time(from, "from", errors);
         DateTimeOffset? end = EventsApi.Time(to, "to", errors);
         if (start is { } s && end is { } e && e <= s)
@@ -110,7 +116,10 @@ public static class SearchApi
             return Problems.NoSession();
         }
 
-        var filter = new EventFilter(start, end, cameras, sources, types, string.IsNullOrEmpty(before) ? null : before, count);
+        var filter = new EventFilter(start, end, cameras, sources, types, string.IsNullOrEmpty(before) ? null : before, count)
+        {
+            Narrow = feedFilter.Resolve(FeedApi.ZonesOf(cameraStore, zones)),
+        };
         EventSearchResult result = await search.RunAsync(viewer, filter, context.RequestAborted).ConfigureAwait(false);
         context.Response.Headers["Server-Timing"] = string.Create(CultureInfo.InvariantCulture, $"search;dur={result.Took.TotalMilliseconds:0.#}");
         // The clip window of each result is its camera's pre-roll and post-roll, read once for the page.
