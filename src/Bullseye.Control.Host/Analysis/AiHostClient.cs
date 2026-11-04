@@ -205,6 +205,13 @@ public sealed class AiHostClient : IAiHost, IAsyncDisposable
                 backoff = NextBackoff(backoff);
                 continue;
             }
+            catch (Exception) when (cancellation.IsCancellationRequested)
+            {
+                // The watcher stopped while the call was failing: that ends the watch as a cancellation, whatever the call said.
+                call?.Dispose();
+                link.Dispose();
+                throw new OperationCanceledException(cancellation);
+            }
 
             Volatile.Write(ref _connected, 1);
             Connected?.Invoke();

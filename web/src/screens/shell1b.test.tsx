@@ -167,6 +167,7 @@ test('an admin sees every 1b section in settings; the ones not built yet say the
     'Storage & Retention',
     'Cameras',
     'Intelligence',
+    'Events',
     'Time',
     'Notifications',
     'Users & Access',
