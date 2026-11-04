@@ -13,6 +13,7 @@ import {
 } from '../../search/stills';
 import { LiveSocketContext } from '../../video/context';
 import { fakeSockets } from '../../video/fakes';
+import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { TimeScroller } from '../TimeScroller';
 import { LONG_PRESS_MS, PREVIEW_DELAY_MS } from './usePreview';
 
@@ -77,7 +78,7 @@ function event(
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
 
-function scroller(events: BoxEventModel[], preRollSeconds = 8) {
+function scroller(events: BoxEventModel[], preRollSeconds = 8, leadInSeconds = 7) {
   const onPlayAt = vi.fn();
   const sockets = fakeSockets();
   const box = createMockControlPlane(NOW);
@@ -103,20 +104,24 @@ function scroller(events: BoxEventModel[], preRollSeconds = 8) {
       blob: () => Promise.resolve(new Blob(['jpeg'])),
     });
   };
+  // The box's lead-in reaches the page in the session (`me.playback`), the same for every user.
+  const me = { ...ADMIN_ME, playback: { eventLeadInSeconds: leadInSeconds } };
   const view = render(
-    <ApiContext value={createApiClient({ fetch })}>
-      <LiveSocketContext value={sockets.create}>
-        <StillLoaderContext value={new StillLoader({ fetch: stillFetch })}>
-          <TimeScroller
-            deviceId="gate"
-            eventMarks
-            cameraName="Gate"
-            onPlayAt={onPlayAt}
-            onLive={vi.fn()}
-          />
-        </StillLoaderContext>
-      </LiveSocketContext>
-    </ApiContext>,
+    <AsAdmin me={me}>
+      <ApiContext value={createApiClient({ fetch })}>
+        <LiveSocketContext value={sockets.create}>
+          <StillLoaderContext value={new StillLoader({ fetch: stillFetch })}>
+            <TimeScroller
+              deviceId="gate"
+              eventMarks
+              cameraName="Gate"
+              onPlayAt={onPlayAt}
+              onLive={vi.fn()}
+            />
+          </StillLoaderContext>
+        </LiveSocketContext>
+      </ApiContext>
+    </AsAdmin>,
   );
   return { ...view, onPlayAt, stills };
 }
@@ -127,7 +132,7 @@ async function rest(ms: number) {
   });
 }
 
-test('hovering a mark shows its picture, kind, time and length, and a press on it plays from the pre roll', async () => {
+test('hovering a mark shows its picture, kind, time and length, and a press on it plays from the lead-in, not the pre-roll', async () => {
   const { onPlayAt, stills } = scroller([event('a', 20)]);
   const [mark] = await screen.findAllByTestId('event-mark');
   if (!mark) throw new Error('no mark');
@@ -150,10 +155,10 @@ test('hovering a mark shows its picture, kind, time and length, and a press on i
   expect(stills).toEqual([
     `api/v1/devices/gate/footage/still?at=${String(start + 2000)}&stream=sub`,
   ]);
-  // The camera's pre-roll is 8 s here: it plays from 8 s before the start.
+  // The camera's pre-roll is 8 s and the box's lead-in 7 s here: it plays from 7 s before the start.
   await waitFor(async () => {
     await userEvent.click(within(preview).getByRole('button', { name: /^Play Person at / }));
-    expect(onPlayAt).toHaveBeenCalledWith(start - 8000);
+    expect(onPlayAt).toHaveBeenCalledWith(start - 7000);
   });
   expect(screen.queryByTestId('event-preview')).toBeNull();
 });
@@ -276,11 +281,11 @@ test("one camera's standing strip is always open and hides what would overlap be
   // A press plays the earliest of them, from its pre-roll.
   await waitFor(async () => {
     await userEvent.click(crowded);
-    expect(onPlayAt).toHaveBeenLastCalledWith(NOW - 22 * MINUTE - 8000);
+    expect(onPlayAt).toHaveBeenLastCalledWith(NOW - 22 * MINUTE - 7000);
   });
 });
 
-test('the Detections tab lists the camera newest first across days, and a press plays from the pre roll', async () => {
+test('the Detections tab lists the camera newest first across days, and a press plays from the lead-in, not the pre-roll', async () => {
   const { onPlayAt } = scroller([
     event('a', 40),
     event('b', 20, { kind: 'vehicle' }),
@@ -308,7 +313,7 @@ test('the Detections tab lists the camera newest first across days, and a press 
   const second = rows[1];
   if (!second) throw new Error('no row');
   await userEvent.click(second);
-  expect(onPlayAt).toHaveBeenLastCalledWith(NOW - 40 * MINUTE - 8000);
+  expect(onPlayAt).toHaveBeenLastCalledWith(NOW - 40 * MINUTE - 7000);
   await userEvent.click(screen.getByRole('tab', { name: 'Timeline' }));
   expect(screen.getByRole('slider', { name: 'Time on the scale' })).toBeInTheDocument();
 });

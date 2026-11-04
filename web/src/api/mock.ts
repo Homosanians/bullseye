@@ -686,6 +686,10 @@ export function createMockControlPlane(
     },
     recordsEvent: (cameraId, source, kind) =>
       settingsStore.cameraValue(cameraId, `events.record.${source}.${kind}`) !== false,
+    eventLeadInSeconds: () => {
+      const seconds = settingsStore.globalValue('playback.event_lead_in');
+      return typeof seconds === 'number' ? seconds : 3;
+    },
     ...(options.as === undefined ? {} : { as: options.as }),
   });
 
