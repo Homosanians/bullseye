@@ -210,6 +210,7 @@ public sealed class LogDatabase : IDisposable
             alert_id TEXT NOT NULL, user_id TEXT NOT NULL, reviewed_ms INTEGER NOT NULL,
             PRIMARY KEY (alert_id, user_id)) WITHOUT ROWID;
         CREATE INDEX alert_marks_by_user ON alert_marks (user_id);
+        CREATE INDEX alert_matches_by_priority ON alert_matches (priority, id);  -- the feed: urgent first, then newest
         DROP TABLE wrong_detections;
         CREATE TABLE wrong_detections (
             id TEXT PRIMARY KEY,                  -- GlobalIds (D30)

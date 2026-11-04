@@ -43,12 +43,14 @@ public sealed record FeedGroupModel(string RuleId, string Name, int Count, int U
 
 /// <summary>
 /// A page of the feed. <paramref name="Next"/> is the id to give as <c>before</c>, left out at the end. <paramref name="Groups"/> is given
-/// for alerts on the first page only (no <c>before</c>).
+/// for alerts on the first page only (no <c>before</c>), counted over the newest 10,000 rows the filter keeps; <paramref name="GroupsCapped"/>
+/// is true when there were that many, and the counts are then "at least".
 /// </summary>
 public sealed record FeedPageModel(
     IReadOnlyList<FeedRowModel> Items,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Next,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<FeedGroupModel>? Groups);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<FeedGroupModel>? Groups,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? GroupsCapped = null);
 
 /// <summary>The user's unreviewed alerts, up to 999; <paramref name="More"/> past it ("999+").</summary>
 public sealed record UnreviewedCountModel(int Count, bool More);
@@ -303,10 +305,17 @@ public static class FeedApi
 
         FeedQuery query = Query(viewer, cameras, zones, filter, reviewed == "unreviewed", start, end, string.IsNullOrEmpty(before) ? null : before, count);
         (IReadOnlyList<FeedRow> rows, string? next) = feed.Page(asked!.Value, query);
-        IReadOnlyList<FeedGroupModel>? groups = asked == FeedShow.Alerts && query.Before is null
-            ? [.. feed.Groups(query).Select(group => new FeedGroupModel(group.RuleId, rules.Find(group.RuleId)?.Name ?? group.Name, group.Count, group.Unreviewed))]
-            : null;
-        return Results.Ok(new FeedPageModel([.. rows.Select(Model)], next, groups));
+        if (asked != FeedShow.Alerts || query.Before is not null)
+        {
+            return Results.Ok(new FeedPageModel([.. rows.Select(Model)], next, null));
+        }
+
+        (IReadOnlyList<FeedGroup> counted, bool capped) = feed.Groups(query);
+        return Results.Ok(new FeedPageModel(
+            [.. rows.Select(Model)],
+            next,
+            [.. counted.Select(group => new FeedGroupModel(group.RuleId, rules.Find(group.RuleId)?.Name ?? group.Name, group.Count, group.Unreviewed))],
+            capped ? true : null));
     }
 
     private static FeedQuery Query(Principal viewer, CameraStore cameras, ZoneStore zones, FeedFilter filter, bool unreviewed, DateTimeOffset? from, DateTimeOffset? to, string? before, int limit) =>

@@ -2586,6 +2586,7 @@ export interface FeedPage {
   items: FeedRow[];
   next?: string;
   groups?: FeedGroup[];
+  groupsCapped?: boolean; // the groups counted the newest 10,000 rows: their counts are "at least"
 }
 export interface UnreviewedCount {
   count: number;

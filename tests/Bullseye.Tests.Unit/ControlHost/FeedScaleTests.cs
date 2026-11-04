@@ -1,0 +1,109 @@
+using System.Diagnostics;
+using Bullseye.Control.Domain.Alerts;
+using Bullseye.Control.Host.Store;
+using Microsoft.Data.Sqlite;
+using Xunit.Abstractions;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>
+/// The feed's merge gate (1d Task 15d): 1 M objects and 50 k alert rows, and a feed page within its budget. It seeds for a while, so it
+/// runs only when asked: <c>BULLSEYE_FEED_SCALE=1 dotnet test tests/Bullseye.Tests.Unit --filter FeedScaleTests</c>.
+/// </summary>
+public sealed class FeedScaleTests(ITestOutputHelper output) : IDisposable
+{
+    private const int Objects = 1_000_000;
+    private const int Alerts = 50_000;
+    private const int Cameras = 16;
+
+    /// <summary>A page of the feed on the box: the same budget as a search page.</summary>
+    private static readonly TimeSpan Budget = TimeSpan.FromMilliseconds(250);
+
+    private readonly LogsHarness _harness = new();
+
+    public void Dispose() => _harness.Dispose();
+
+    [Fact]
+    public void A_feed_page_over_a_million_objects_and_fifty_thousand_alerts_answers_within_its_budget()
+    {
+        if (Environment.GetEnvironmentVariable("BULLSEYE_FEED_SCALE") != "1")
+        {
+            return;
+        }
+
+        Seed();
+        var feed = new FeedStore(_harness.Database);
+        var street = new FeedFilter(RuleConditions.Any with { Zones = new Pick<ZonePick>([], [ZonePick.ById("z-street-3")]) }, Pick.Any<string>(), null);
+        string[] someCameras = [.. Enumerable.Range(0, Cameras / 2).Select(n => $"cam{n}")];
+        FeedQuery Query(FeedFilter filter, bool unreviewed = false, IReadOnlyList<string>? cameras = null) =>
+            new("ann", cameras, filter.Resolve([]), filter.Rules, filter.Priority, unreviewed, null, null, null, 50);
+
+        (string Name, Action Run)[] reads =
+        [
+            ("alerts, first page", () => feed.Page(FeedShow.Alerts, Query(FeedFilter.Any))),
+            ("alerts, groups", () => feed.Groups(Query(FeedFilter.Any))),
+            ("alerts, groups leaving out a zone", () => feed.Groups(Query(street))),
+            ("alerts, mark all ids", () => feed.AlertIds(Query(FeedFilter.Any, unreviewed: true), DateTimeOffset.MaxValue, 10_000)),
+            ("alerts, leave out a zone", () => feed.Page(FeedShow.Alerts, Query(street))),
+            ("alerts, unreviewed with 25 k marks", () => feed.Page(FeedShow.Alerts, Query(FeedFilter.Any, unreviewed: true))),
+            ("alerts, half the cameras", () => feed.Page(FeedShow.Alerts, Query(FeedFilter.Any, cameras: someCameras))),
+            ("detections, leave out a zone", () => feed.Page(FeedShow.Detections, Query(street))),
+            ("unreviewed count", () => feed.Unreviewed("ann", someCameras)),
+        ];
+        var slow = new List<string>();
+        foreach ((string name, Action run) in reads)
+        {
+            run();
+            var watch = Stopwatch.StartNew();
+            run();
+            watch.Stop();
+            output.WriteLine($"{name}: {watch.Elapsed.TotalMilliseconds:0.0} ms");
+            if (watch.Elapsed > Budget)
+            {
+                slow.Add(name);
+            }
+        }
+
+        Assert.Empty(slow);
+    }
+
+    private void Seed()
+    {
+        _harness.Database.Write((connection, transaction) =>
+        {
+            Run(connection, transaction, $"""
+                WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < {Objects - 1})
+                INSERT INTO events (id, source, kind, camera_id, severity, start_ms, end_ms, message, data, updated_ms)
+                SELECT printf('%012x%016x', 1700000000000 + i * 1000, i), 'server_analytics', 'person', 'cam' || (i % {Cameras}), 'info',
+                       1700000000000 + i * 1000, 1700000000000 + i * 1000 + 5000, 'Detector: person', json_object(), 1 FROM n;
+                """);
+            Run(connection, transaction, $"""
+                WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < {Objects - 1})
+                INSERT INTO objects (id, camera_id, source, label, start_ms, end_ms, zones_entered, max_score, event_id, review_item_id, updated_ms)
+                SELECT printf('%012x%020x', 1700000000000 + i * 1000, i), 'cam' || (i % {Cameras}), 'server_analytics',
+                       CASE i % 3 WHEN 0 THEN 'person' WHEN 1 THEN 'vehicle' ELSE 'animal' END,
+                       1700000000000 + i * 1000, 1700000000000 + i * 1000 + 5000,
+                       CASE i % 4 WHEN 0 THEN '["z-street-' || (i % {Cameras}) || '"]' WHEN 1 THEN '["z-drive"]' ELSE '[]' END,
+                       0.9, printf('%012x%016x', 1700000000000 + i * 1000, i), 'item' || (i / 4), 1 FROM n;
+                """);
+            Run(connection, transaction, $"""
+                WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < {Alerts - 1})
+                INSERT INTO alert_matches (id, rule_id, rule_name, priority, camera_id, event_id, object_id, review_item_id, start_ms, end_ms, trigger, zones, updated_ms)
+                SELECT printf('%012x%020x', 1700000000000 + i * 20000, i), 'r' || (i % 8), 'Rule ' || (i % 8), CASE WHEN i % 50 = 0 THEN 'urgent' ELSE 'normal' END,
+                       'cam' || ((i * 20) % {Cameras}), printf('%012x%016x', 1700000000000 + i * 20000, i * 20), printf('%012x%020x', 1700000000000 + i * 20000, i * 20),
+                       'item' || (i * 5), 1700000000000 + i * 20000, 1700000000000 + i * 20000 + 5000, 'enters', '[]', 1 FROM n;
+                """);
+            Run(connection, transaction, $"INSERT INTO alert_marks (alert_id, user_id, reviewed_ms) SELECT id, 'ann', 1 FROM alert_matches WHERE id < printf('%012x', 1700000000000 + {Alerts / 2} * 20000);");
+            return 0;
+        });
+    }
+
+    private static void Run(SqliteConnection connection, SqliteTransaction transaction, string sql)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        command.CommandTimeout = 0;
+        command.ExecuteNonQuery();
+    }
+}

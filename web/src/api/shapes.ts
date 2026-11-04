@@ -1954,7 +1954,9 @@ export const isFeedPage = (value: unknown): value is FeedPage =>
   Array.isArray(value.items) &&
   value.items.every(isFeedRow) &&
   isOptionalString(value.next) &&
-  (value.groups === undefined || (Array.isArray(value.groups) && value.groups.every(isFeedGroup)));
+  (value.groups === undefined ||
+    (Array.isArray(value.groups) && value.groups.every(isFeedGroup))) &&
+  (value.groupsCapped === undefined || isBoolean(value.groupsCapped));
 
 export const isUnreviewedCount = (value: unknown): value is UnreviewedCount =>
   isRecord(value) && isNumber(value.count) && isBoolean(value.more);

@@ -98,7 +98,7 @@ public sealed class LogDatabaseTests
         Assert.Equal(
             [
                 "alert_marks", "alert_marks_by_user",
-                "alert_matches", "alert_matches_by_camera", "alert_matches_by_event", "alert_matches_by_rule", "alert_matches_by_time",
+                "alert_matches", "alert_matches_by_camera", "alert_matches_by_event", "alert_matches_by_priority", "alert_matches_by_rule", "alert_matches_by_time",
                 "audit", "audit_by_action", "audit_by_actor", "audit_by_actor_id", "audit_by_time",
                 "events", "events_by_camera", "events_by_camera_type", "events_by_type", "events_kinds", "events_open",
                 "meta",

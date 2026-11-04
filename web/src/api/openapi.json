@@ -17359,6 +17359,12 @@
             "items": {
               "$ref": "#/components/schemas/FeedGroupModel"
             }
+          },
+          "groupsCapped": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },

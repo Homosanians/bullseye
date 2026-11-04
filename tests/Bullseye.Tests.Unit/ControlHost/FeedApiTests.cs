@@ -293,6 +293,40 @@ public sealed class FeedApiTests
     }
 
     [Fact]
+    public async Task The_intelligence_page_counts_the_dataset_and_only_an_admin_clears_it()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string row = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(1)));
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsync($"{Feed}/{row}/false-alarm", null)).StatusCode);
+        HttpClient vic = host.NewBrowser(IPAddress.Parse("192.0.2.32"));
+        await ScopedUser.ViewOnly("vic", "gate").SignInAsync(host, vic);
+
+        static async Task<int> CountAsync(HttpClient client) =>
+            JsonDocument.Parse(await client.GetStringAsync("api/v1/intelligence")).RootElement.GetProperty("wrongDetections").GetProperty("count").GetInt32();
+
+        Assert.Equal(1, await CountAsync(host.Client));
+        Assert.Equal(HttpStatusCode.Forbidden, (await vic.DeleteAsync("api/v1/intelligence/wrong-detections")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync("api/v1/intelligence/wrong-detections")).StatusCode);
+        Assert.Equal(0, await CountAsync(host.Client));
+    }
+
+    [Fact]
+    public async Task A_deleted_user_s_reviewed_marks_go_with_them_and_their_false_alarms_stay()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string row = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(1)));
+        HttpClient cora = host.NewBrowser(IPAddress.Parse("192.0.2.34"));
+        string id = await ScopedUser.Custom("cora", Bullseye.Control.Domain.Access.Permissions.Live | Bullseye.Control.Domain.Access.Permissions.Playback, "gate").SignInAsync(host, cora);
+        Assert.Equal(HttpStatusCode.OK, (await cora.PostAsync($"{Feed}/{row}/false-alarm", null)).StatusCode);
+        Assert.Equal([row], host.Services.GetRequiredService<AlertMarkStore>().MarkedOf(id, [row]));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"api/v1/users/{id}")).StatusCode);
+
+        Assert.Empty(host.Services.GetRequiredService<AlertMarkStore>().MarkedOf(id, [row]));
+        Assert.Equal(1, host.Services.GetRequiredService<WrongDetectionStore>().Size().Count);
+    }
+
+    [Fact]
     public async Task A_refused_query_names_its_parameter()
     {
         await using ControlHostFixture host = await HostAsync();

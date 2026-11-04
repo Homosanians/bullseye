@@ -75,6 +75,9 @@ public sealed class FeedStore(LogDatabase database)
     /// <summary>The most a count says before it says "more".</summary>
     public const int CountCap = 999;
 
+    /// <summary>The most alert rows the groups of a page count.</summary>
+    public const int GroupCap = 10_000;
+
     private const string AlertColumns = """
         m.id, m.camera_id, m.start_ms, m.end_ms, m.event_id, m.object_id, m.review_item_id, COALESCE(o.source, e.source, ''), e.kind, o.label,
         o.max_score, m.zones, m.rule_id, m.rule_name, m.priority, m.trigger, m.pushed,
@@ -113,7 +116,7 @@ public sealed class FeedStore(LogDatabase database)
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
         string where = AlertWhere(command, query with { To = query.To is { } to && to < before ? to : before, Before = null }, null);
-        command.CommandText = $"SELECT m.id FROM alert_matches m LEFT JOIN events e ON e.id = m.event_id LEFT JOIN objects o ON o.id = m.object_id WHERE {where} ORDER BY m.id DESC LIMIT $cap;";
+        command.CommandText = $"SELECT m.id FROM alert_matches m {Joins(query.Filter)} WHERE {where} ORDER BY m.id DESC LIMIT $cap;";
         command.Parameters.AddWithValue("$user", query.UserId);
         command.Parameters.AddWithValue("$cap", cap);
         var ids = new List<string>();
@@ -126,19 +129,25 @@ public sealed class FeedStore(LogDatabase database)
         return ids;
     }
 
-    /// <summary>The alert rows per rule as filtered (the rule and priority asked are not applied: the groups are the choices), with the user's unreviewed.</summary>
-    public IReadOnlyList<FeedGroup> Groups(FeedQuery query)
+    /// <summary>
+    /// The alert rows per rule as filtered (the rule and priority asked are not applied: the groups are the choices), with the user's
+    /// unreviewed, counted over the newest <see cref="GroupCap"/> rows the filter keeps: <c>Capped</c> when there were more, and the counts
+    /// are then of those rows. The cap bounds the page's cost on a box with years of alerts.
+    /// </summary>
+    public (IReadOnlyList<FeedGroup> Groups, bool Capped) Groups(FeedQuery query)
     {
         ArgumentNullException.ThrowIfNull(query);
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
         string where = AlertWhere(command, query with { Rules = Pick.Any<string>(), Priority = null, UnreviewedOnly = false, Before = null }, null);
         command.CommandText = $"""
-            SELECT m.rule_id, MAX(m.rule_name), COUNT(*), SUM(NOT EXISTS (SELECT 1 FROM alert_marks k WHERE k.alert_id = m.id AND k.user_id = $user))
-            FROM alert_matches m LEFT JOIN events e ON e.id = m.event_id LEFT JOIN objects o ON o.id = m.object_id
-            WHERE {where} GROUP BY m.rule_id ORDER BY MAX(m.id) DESC;
+            SELECT rule_id, MAX(rule_name), COUNT(*), SUM(unreviewed) FROM (
+                SELECT m.id, m.rule_id, m.rule_name, NOT EXISTS (SELECT 1 FROM alert_marks k WHERE k.alert_id = m.id AND k.user_id = $user) AS unreviewed
+                FROM alert_matches m {Joins(query.Filter)} WHERE {where} ORDER BY m.id DESC LIMIT $cap)
+            GROUP BY rule_id ORDER BY MAX(id) DESC;
             """;
         command.Parameters.AddWithValue("$user", query.UserId);
+        command.Parameters.AddWithValue("$cap", GroupCap);
         var groups = new List<FeedGroup>();
         using SqliteDataReader reader = command.ExecuteReader();
         while (reader.Read())
@@ -146,7 +155,8 @@ public sealed class FeedStore(LogDatabase database)
             groups.Add(new FeedGroup(reader.GetString(0), reader.GetString(1), reader.GetInt32(2), reader.GetInt32(3)));
         }
 
-        return groups;
+        // Counts that reach the cap are "at least": the rows past it were not read.
+        return (groups, groups.Sum(group => group.Count) >= GroupCap);
     }
 
     /// <summary>The user's unreviewed alert rows, up to <see cref="CountCap"/>; <c>More</c> past it.</summary>
@@ -201,6 +211,18 @@ public sealed class FeedStore(LogDatabase database)
         }
 
         return (rows, rows.Count >= query.Limit ? rows[^1].Id : null);
+    }
+
+    /// <summary>
+    /// The joins a count over the alert rows needs: the object for its label and source, the event for its source and kind; none when the
+    /// filter asks none of them, so a count reads <c>alert_matches</c> alone. ("In zone" reads the objects in its own subquery.)
+    /// </summary>
+    private static string Joins(ResolvedFilter filter)
+    {
+        static bool Asked(Pick<string> pick) => pick.Include.Count > 0 || pick.LeaveOut.Count > 0;
+        bool source = Asked(filter.Sources);
+        return (Asked(filter.Labels) || source ? "LEFT JOIN objects o ON o.id = m.object_id " : string.Empty)
+            + (Asked(filter.Kinds) || source ? "LEFT JOIN events e ON e.id = m.event_id " : string.Empty);
     }
 
     private Priority? PriorityOfRow(string id)
