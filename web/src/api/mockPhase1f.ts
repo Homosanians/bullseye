@@ -1,0 +1,422 @@
+/*
+ * The mock's Phase 1f routes: the modules, the tier-2 backlog, licence plates (reads, lists and
+ * vehicles) and re-index jobs. Kept apart from mock.ts as mockPhase1j.ts is, and served from
+ * memory: what is saved here stays until the page reloads.
+ *
+ * A module is on where its switch setting is on (1f D2): globally or for any camera, read from the
+ * mock's own settings, so saving `analysis.plates` turns plates on here as on the box. While a
+ * module is off, a write to its API answers 409 `PROBLEM_MODULE_OFF`; its reads always answer.
+ * A test can add modules of its own (`extraModules`), such as a faces module that is on.
+ *
+ * The seed (all made up, in no real format: no real plate is ever in git): two reads on `gate`,
+ * "ZZ 1001" (on the list "Staff", the vehicle "Grey van") and "QA 2002"; one list, "Staff".
+ */
+import {
+  PHASE_1F_ROUTES,
+  PROBLEM_FORBIDDEN,
+  PROBLEM_MODULE_OFF,
+  PROBLEM_NOT_FOUND,
+  PROBLEM_VALIDATION,
+  type ApiRoutes,
+  type FieldError,
+  type ModuleInfo,
+  type PlateList,
+  type PlateListMember,
+  type PlateRead,
+  type ProblemDetails,
+  type ReindexJob,
+  type Tier2Backlog,
+  type Vehicle,
+} from './types';
+
+export type Answer<Body> =
+  | { kind: 'ok'; status: 200 | 201 | 202 | 204; body: Body }
+  | { kind: 'problem'; problem: ProblemDetails };
+
+export type Phase1fHandlers = {
+  [Key in (typeof PHASE_1F_ROUTES)[number]]: (
+    request: ApiRoutes[Key]['request'],
+    id: string,
+    query: URLSearchParams,
+  ) => Answer<ApiRoutes[Key]['response']>;
+};
+
+const ok = <Body>(status: 200 | 201 | 202, body: Body): Answer<Body> => ({
+  kind: 'ok',
+  status,
+  body,
+});
+const noContent: Answer<undefined> = { kind: 'ok', status: 204, body: undefined };
+const problem = (status: number, title: string, extra: Partial<ProblemDetails> = {}) =>
+  ({
+    kind: 'problem',
+    problem: { type: 'about:blank', title, status, ...extra },
+  }) satisfies Answer<never>;
+const invalid = (errors: FieldError[]) =>
+  problem(422, 'Some fields are not valid', { type: PROBLEM_VALIDATION, errors });
+const notFound = (what = 'Not found') => problem(404, what, { type: PROBLEM_NOT_FOUND });
+const forbidden = () => problem(403, 'You may not do this', { type: PROBLEM_FORBIDDEN });
+
+export interface Phase1fEnv {
+  /** The mock's clock, in Unix milliseconds. */
+  now: number;
+  /** The ids of the cameras of the box. */
+  cameraIds(): string[];
+  /** Whether the signed-in user may see the camera's recordings (a module's data is read with them). */
+  mayPlayBack(cameraId: string): boolean;
+  /** Whether the signed-in user is an administrator. */
+  isAdmin(): boolean;
+  /** A setting's global value, and a camera's effective value. */
+  globalValue(path: string): unknown;
+  cameraValue(cameraId: string, path: string): unknown;
+  /** Modules a test adds, answered as they are given. */
+  extraModules?: readonly ModuleInfo[];
+}
+
+export interface Phase1f {
+  handlers: Phase1fHandlers;
+}
+
+/** The plates module as `GET modules` lists it, with the manifest's fields (`manifests/plates.json`). */
+export const PLATES_MODULE: Omit<ModuleInfo, 'on' | 'onCameras' | 'state'> = {
+  id: 'plates',
+  version: '1.0.0',
+  name: 'Licence plates',
+  licensed: true,
+  worker: null,
+  budget: { memoryMiB: 0, cpuShare: 0, gpuSecondsPerHour: 0 },
+  measured: false,
+  backlog: null,
+  switch: 'analysis.plates',
+  settings: ['analysis.plates', 'plates.min_confidence', 'plates.min_height'],
+  screens: [{ id: 'plates', route: '/plates', menu: 'main' }],
+  searchFilters: ['plate_text', 'plate_list'],
+  eventKinds: ['server_analytics.plate'],
+  apiPrefix: '/api/v1/plates',
+};
+
+const NAME_MAX = 64;
+const TEXT_MAX = 16;
+
+export function createMockPhase1f(env: Phase1fEnv): Phase1f {
+  const iso = (offsetMs: number) => new Date(env.now + offsetMs).toISOString();
+  let nextId = 1;
+  const newId = (prefix: string) => `${prefix}-${String(nextId++)}`;
+
+  const lists = new Map<string, { id: string; name: string; members: string[] }>([
+    ['list-staff', { id: 'list-staff', name: 'Staff', members: ['vehicle-van'] }],
+  ]);
+  const vehicles = new Map<string, { id: string; name: string; texts: string[] }>([
+    ['vehicle-van', { id: 'vehicle-van', name: 'Grey van', texts: ['ZZ1001'] }],
+  ]);
+  const reads: Omit<PlateRead, 'lists' | 'vehicle' | 'cropUrl' | 'contextUrl'>[] = [
+    {
+      id: 'read-1',
+      objectId: 'object-plate-1',
+      camera: 'gate',
+      at: iso(-5 * 60_000),
+      text: 'ZZ1001',
+      confidence: 0.96,
+    },
+    {
+      id: 'read-2',
+      objectId: 'object-plate-2',
+      camera: 'gate',
+      at: iso(-40 * 60_000),
+      text: 'QA2002',
+      confidence: 0.71,
+    },
+  ];
+  const jobs = new Map<string, ReindexJob>();
+
+  /** Upper case, letters and digits only: how plate texts are compared (1f Q4, simplified). */
+  const fold = (text: string) => text.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const vehicleOf = (text: string) =>
+    [...vehicles.values()].find((vehicle) => vehicle.texts.some((one) => fold(one) === fold(text)));
+  const listsOf = (vehicleId: string | undefined) =>
+    vehicleId === undefined
+      ? []
+      : [...lists.values()]
+          .filter((list) => list.members.includes(vehicleId))
+          .map((list) => ({ id: list.id, name: list.name }));
+
+  const isOn = (value: unknown) => value === true;
+  function moduleOf(base: typeof PLATES_MODULE): ModuleInfo {
+    const cameras = env.cameraIds();
+    const onCameras = cameras.filter((camera) => isOn(env.cameraValue(camera, base.switch)));
+    const on = isOn(env.globalValue(base.switch)) || onCameras.length > 0;
+    return {
+      ...base,
+      on,
+      onCameras: onCameras.filter((camera) => env.mayPlayBack(camera)),
+      state: on && base.licensed ? 'on' : 'off',
+    };
+  }
+  const modules = () => [moduleOf(PLATES_MODULE), ...(env.extraModules ?? [])];
+  const platesOn = () => moduleOf(PLATES_MODULE).on;
+
+  /** The refusal of a write to the plates' API: admins only, and only while plates are on. */
+  function refuseWrite(): Answer<never> | null {
+    if (!env.isAdmin()) return forbidden();
+    if (!platesOn()) {
+      return problem(409, 'Licence plates is off', {
+        type: PROBLEM_MODULE_OFF,
+        detail: 'Switch Licence plates on for a camera to change its data.',
+      });
+    }
+    return null;
+  }
+
+  const nameErrors = (name: unknown): FieldError[] =>
+    typeof name !== 'string' || name.trim() === '' || name.length > NAME_MAX
+      ? [{ path: 'name', message: `Give it a name of at most ${String(NAME_MAX)} characters.` }]
+      : [];
+  const textErrors = (texts: unknown): FieldError[] =>
+    !Array.isArray(texts) ||
+    texts.some((text) => typeof text !== 'string' || fold(text) === '' || text.length > TEXT_MAX)
+      ? [{ path: 'texts', message: 'Each plate needs letters or digits, at most 16 characters.' }]
+      : [];
+
+  const asList = (list: { id: string; name: string; members: string[] }): PlateList => ({
+    id: list.id,
+    name: list.name,
+    memberCount: list.members.length,
+    ruleId: null,
+  });
+  const asVehicle = (vehicle: { id: string; name: string; texts: string[] }): Vehicle => ({
+    ...vehicle,
+    texts: [...vehicle.texts],
+    lists: listsOf(vehicle.id),
+  });
+  const asMember = (vehicle: { id: string; name: string; texts: string[] }): PlateListMember => ({
+    identityId: vehicle.id,
+    name: vehicle.name,
+    texts: [...vehicle.texts],
+  });
+  const asRead = (read: (typeof reads)[number]): PlateRead => {
+    const vehicle = vehicleOf(read.text);
+    return {
+      ...read,
+      lists: listsOf(vehicle?.id),
+      vehicle: vehicle ? { id: vehicle.id, name: vehicle.name } : null,
+      cropUrl: `api/v1/plates/reads/${read.id}/crop`,
+      contextUrl: `api/v1/plates/reads/${read.id}/context`,
+    };
+  };
+  /** `?` is one character and `*` any run, over the folded text (1f D9; the edit-distance match is the server's). */
+  const matches = (pattern: string, text: string) => {
+    const source = pattern
+      .toUpperCase()
+      .replace(/[^A-Z0-9?*]/g, '')
+      .replace(/\?/g, '.')
+      .replace(/\*/g, '.*');
+    return source === '' || new RegExp(`^${source}$`).test(fold(text));
+  };
+
+  const backlog = (): Tier2Backlog => ({
+    rows: env
+      .cameraIds()
+      .filter((camera) => isOn(env.cameraValue(camera, PLATES_MODULE.switch)))
+      .map((camera) => ({
+        camera,
+        module: 'plates',
+        queued: { alert: 0, detection: 2, catchup: 0, reindex: 0 },
+        oldestAt: iso(-90_000),
+        skippedFootageGone: 0,
+        usedSeconds: 12,
+        capSeconds: null,
+      })),
+    hour: { usedSeconds: 12, capSeconds: 600 },
+    tonight: { from: '01:00', to: '06:00', budgetSeconds: 3600, usedSeconds: 0 },
+  });
+
+  const handlers: Phase1fHandlers = {
+    'GET modules': () => ok(200, modules()),
+
+    'DELETE modules/{id}/data': (_request, id, query) => {
+      if (!env.isAdmin()) return forbidden();
+      if (!modules().some((module) => module.id === id))
+        return notFound('The module was not found');
+      if (query.get('confirm') !== id) {
+        return invalid([{ path: 'confirm', message: "Confirm with the module's id." }]);
+      }
+      if (id === 'plates') {
+        reads.length = 0;
+        vehicles.clear();
+        for (const list of lists.values()) list.members = [];
+      }
+      return noContent;
+    },
+
+    'GET tier2/backlog': () => (env.isAdmin() ? ok(200, backlog()) : forbidden()),
+
+    'GET plates/reads': (_request, _id, query) => {
+      const camera = query.get('camera');
+      const text = query.get('text');
+      const list = query.get('list');
+      const from = query.get('from');
+      const to = query.get('to');
+      const items = reads
+        .filter((read) => env.mayPlayBack(read.camera))
+        .filter((read) => camera === null || read.camera === camera)
+        .filter((read) => from === null || read.at >= from)
+        .filter((read) => to === null || read.at < to)
+        .filter((read) => text === null || matches(text, read.text))
+        .map(asRead)
+        .filter((read) => list === null || read.lists.some((one) => one.id === list))
+        .toSorted((a, b) => b.at.localeCompare(a.at));
+      return ok(200, { items, next: null });
+    },
+
+    'GET plates/lists': () => ok(200, { items: [...lists.values()].map(asList) }),
+
+    'POST plates/lists': (request) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const errors = nameErrors(request.name);
+      if (errors.length > 0) return invalid(errors);
+      const list = { id: newId('list'), name: request.name.trim(), members: [] };
+      lists.set(list.id, list);
+      return ok(201, asList(list));
+    },
+
+    'PUT plates/lists/{id}': (request, id) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const list = lists.get(id);
+      if (!list) return notFound('The list was not found');
+      const errors = nameErrors(request.name);
+      if (errors.length > 0) return invalid(errors);
+      list.name = request.name.trim();
+      return ok(200, asList(list));
+    },
+
+    'DELETE plates/lists/{id}': (_request, id) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      return lists.delete(id) ? noContent : notFound('The list was not found');
+    },
+
+    'GET plates/lists/{id}/members': (_request, id) => {
+      const list = lists.get(id);
+      if (!list) return notFound('The list was not found');
+      const items = list.members.flatMap((member) => {
+        const vehicle = vehicles.get(member);
+        return vehicle ? [asMember(vehicle)] : [];
+      });
+      return ok(200, { items });
+    },
+
+    'POST plates/lists/{id}/members': (request, id) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const list = lists.get(id);
+      if (!list) return notFound('The list was not found');
+      let text: string;
+      let vehicleName: string | undefined;
+      if ('readId' in request) {
+        const read = reads.find((one) => one.id === request.readId);
+        if (!read) return invalid([{ path: 'readId', message: 'The read was not found.' }]);
+        text = read.text;
+      } else {
+        const errors = textErrors([request.text]);
+        if (errors.length > 0)
+          return invalid([{ path: 'text', message: errors[0]?.message ?? '' }]);
+        text = request.text;
+        vehicleName = request.vehicleName;
+      }
+      // The vehicle whose plate folds to the same text, or a new one (1f D13).
+      let vehicle = vehicleOf(text);
+      if (!vehicle) {
+        vehicle = { id: newId('vehicle'), name: vehicleName?.trim() || fold(text), texts: [text] };
+        vehicles.set(vehicle.id, vehicle);
+      }
+      if (!list.members.includes(vehicle.id)) list.members.push(vehicle.id);
+      return ok(201, asMember(vehicle));
+    },
+
+    'DELETE plates/lists/{id}/members/{identityId}': (_request, id, query) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const list = lists.get(id);
+      // The router hands a route's second parameter over in the query, under its name.
+      const member = query.get('identityId') ?? '';
+      if (!list?.members.includes(member)) return notFound('The member was not found');
+      list.members = list.members.filter((one) => one !== member);
+      return noContent;
+    },
+
+    'GET plates/vehicles': () => ok(200, { items: [...vehicles.values()].map(asVehicle) }),
+
+    'POST plates/vehicles': (request) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const errors = [...nameErrors(request.name), ...textErrors(request.texts)];
+      if (errors.length > 0) return invalid(errors);
+      const vehicle = {
+        id: newId('vehicle'),
+        name: request.name.trim(),
+        texts: [...request.texts],
+      };
+      vehicles.set(vehicle.id, vehicle);
+      return ok(201, asVehicle(vehicle));
+    },
+
+    'PUT plates/vehicles/{id}': (request, id) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const vehicle = vehicles.get(id);
+      if (!vehicle) return notFound('The vehicle was not found');
+      const errors = [...nameErrors(request.name), ...textErrors(request.texts)];
+      if (errors.length > 0) return invalid(errors);
+      vehicle.name = request.name.trim();
+      vehicle.texts = [...request.texts];
+      return ok(200, asVehicle(vehicle));
+    },
+
+    'DELETE plates/vehicles/{id}': (_request, id) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      if (!vehicles.delete(id)) return notFound('The vehicle was not found');
+      for (const list of lists.values()) list.members = list.members.filter((one) => one !== id);
+      return noContent;
+    },
+
+    'POST reindex': (request) => {
+      if (!env.isAdmin()) return forbidden();
+      const errors: FieldError[] = [];
+      if (!env.cameraIds().includes(request.camera)) {
+        errors.push({ path: 'camera', message: 'The camera was not found.' });
+      }
+      if (!modules().some((module) => module.id === request.module)) {
+        errors.push({ path: 'module', message: 'The module was not found.' });
+      }
+      if (!(Date.parse(request.from) < Date.parse(request.to))) {
+        errors.push({ path: 'to', message: 'The range must end after it starts.' });
+      }
+      if (errors.length > 0) return invalid(errors);
+      const job: ReindexJob = {
+        ...request,
+        id: newId('reindex'),
+        state: 'queued',
+        objectsDone: 0,
+        objectsTotal: 0,
+        footageGone: 0,
+        startedAt: null,
+        finishedAt: null,
+      };
+      jobs.set(job.id, job);
+      return ok(202, job);
+    },
+
+    'GET reindex/{id}': (_request, id) => {
+      if (!env.isAdmin()) return forbidden();
+      const job = jobs.get(id);
+      return job ? ok(200, job) : notFound('The job was not found');
+    },
+
+    'GET reindex': () => (env.isAdmin() ? ok(200, { items: [...jobs.values()] }) : forbidden()),
+  };
+
+  return { handlers };
+}

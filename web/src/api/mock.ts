@@ -11,6 +11,7 @@ import { createMockEncoders } from './mockEncoders';
 import { mockStreamStats } from './mockStats';
 import { createMockPhase1b } from './mockPhase1b';
 import { createMockPhase1j } from './mockPhase1j';
+import { createMockPhase1f } from './mockPhase1f';
 import { createMockPhase1c } from './mockPhase1c';
 import { createMockPhase1d } from './mockPhase1d';
 import { createMockSystem } from './mockSystem';
@@ -62,6 +63,7 @@ import {
   type StreamEstimate,
   type StreamRole,
   type StreamTestResult,
+  type ModuleInfo,
 } from './types';
 
 /** How long a camera just adopted shows as connecting in the mock. */
@@ -580,6 +582,8 @@ export interface MockOptions {
    * box then shows times the way the browser does until the Time page changes them.
    */
   timeDefaults?: { zone: string; clockFormat: '24h' | '12h'; dateFormat: 'dmy' | 'mdy' | 'ymd' };
+  /** Modules beyond plates, answered by `GET modules` as given (a faces module that is on). */
+  modules?: readonly ModuleInfo[];
 }
 
 export function createMockControlPlane(
@@ -1073,9 +1077,21 @@ export function createMockControlPlane(
     userName: (userId) => phase1b.userName(userId),
   });
 
+  /** The Phase 1f routes: the modules, the tier-2 backlog, plates and re-index. */
+  const phase1f = createMockPhase1f({
+    now,
+    cameraIds: () => devices.map((device) => device.id),
+    mayPlayBack: (cameraId) => phase1b.mayPlayBack(cameraId),
+    isAdmin: () => phase1b.me().isAdmin,
+    globalValue: (path) => settingsStore.globalValue(path),
+    cameraValue: (cameraId, path) => settingsStore.cameraValue(cameraId, path),
+    ...(options.modules ? { extraModules: options.modules } : {}),
+  });
+
   const handlers: MockHandlers = {
     ...phase1b.handlers,
     ...phase1j.handlers,
+    ...phase1f.handlers,
     ...phase1c.handlers,
     ...phase1d.handlers,
     ...phase1e.handlers,

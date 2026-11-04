@@ -22,6 +22,8 @@ public class ModulesApiTests
         app.MapDelete("api/v1/plates/probe", () => Results.Ok()).RequireAccess(AccessAction.UseApp);
         app.MapDelete("api/v1/plates/data", () => Results.NoContent()).RequireAccess(AccessAction.UseApp).AnswersWhileModuleOff();
         app.MapPost("api/v1/platesx/probe", () => Results.Ok()).RequireAccess(AccessAction.UseApp);
+        app.MapPost("api/v1/plates/admin", () => Results.Ok()).RequireAccess(AccessAction.ChangeSystemSettings);
+        app.MapPost("api/v1/plates/cameras/{id}", () => Results.Ok()).RequireCameraAccess(AccessAction.EditCamera);
     }
 
     private static Task<ControlHostFixture> Start() => ControlHostFixture.StartAsync(null, withAdmin: true, https: false, routes: PlatesRoutes);
@@ -74,6 +76,29 @@ public class ModulesApiTests
         using HttpResponseMessage posted = await nobody.PostAsync("api/v1/plates/probe", null);
 
         Assert.Equal(HttpStatusCode.Unauthorized, posted.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_user_without_the_routes_permission_is_refused_403_before_the_module_is_asked()
+    {
+        await using ControlHostFixture host = await Start();
+        MediaLinkTests.AddCamera(host, "gate");
+        MediaLinkTests.AddCamera(host, "drive");
+        await host.SignInAsync();
+        HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.65"));
+        await ScopedUser.ViewOnly("vera", "gate").SignInAsync(host, viewer);
+
+        using HttpResponseMessage viewerWrite = await viewer.PostAsync("api/v1/plates/admin", null);
+        using HttpResponseMessage viewerCamera = await viewer.PostAsync("api/v1/plates/cameras/gate", null);
+        using HttpResponseMessage viewerHidden = await viewer.PostAsync("api/v1/plates/cameras/drive", null);
+        using HttpResponseMessage adminWrite = await host.Client.PostAsync("api/v1/plates/admin", null);
+        using HttpResponseMessage adminCamera = await host.Client.PostAsync("api/v1/plates/cameras/gate", null);
+
+        Assert.Equal(HttpStatusCode.Forbidden, viewerWrite.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, viewerCamera.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, viewerHidden.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, adminWrite.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, adminCamera.StatusCode);
     }
 
     [Fact]

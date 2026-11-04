@@ -167,6 +167,24 @@ import {
   type StreamTestResult,
   type SegmentListResponse,
   type TimeRange,
+  MODULE_MENUS,
+  MODULE_STATES,
+  REINDEX_STATES,
+  TIER2_CLASSES,
+  type ModuleInfo,
+  type PlateList,
+  type PlateListMember,
+  type PlateListMembersResponse,
+  type PlateListRef,
+  type PlateListsResponse,
+  type PlateRead,
+  type PlateReadsPage,
+  type ReindexJob,
+  type ReindexJobsResponse,
+  type Tier2Backlog,
+  type Tier2BacklogRow,
+  type Vehicle,
+  type VehiclesResponse,
 } from './types';
 
 export type Guard<Value> = (value: unknown) => value is Value;
@@ -2001,3 +2019,166 @@ export const isFeedView = (value: unknown): value is FeedView =>
 
 export const isFeedViewList = (value: unknown): value is FeedView[] =>
   Array.isArray(value) && value.every(isFeedView);
+// ---------- Phase 1f ----------
+
+const isTexts = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every(isString);
+
+function isModuleInfo(value: unknown): value is ModuleInfo {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.version) &&
+    isString(value.name) &&
+    typeof value.on === 'boolean' &&
+    isTexts(value.onCameras) &&
+    typeof value.licensed === 'boolean' &&
+    isOneOf(MODULE_STATES, value.state) &&
+    isNullable(isString)(value.worker) &&
+    isRecord(value.budget) &&
+    isNumber(value.budget.memoryMiB) &&
+    isNumber(value.budget.cpuShare) &&
+    isNumber(value.budget.gpuSecondsPerHour) &&
+    typeof value.measured === 'boolean' &&
+    isNullable(isNumber)(value.backlog) &&
+    isString(value.switch) &&
+    isTexts(value.settings) &&
+    Array.isArray(value.screens) &&
+    value.screens.every(
+      (screen) =>
+        isRecord(screen) &&
+        isString(screen.id) &&
+        isString(screen.route) &&
+        isOneOf(MODULE_MENUS, screen.menu),
+    ) &&
+    isTexts(value.searchFilters) &&
+    isTexts(value.eventKinds) &&
+    isString(value.apiPrefix)
+  );
+}
+
+export function isModuleList(value: unknown): value is ModuleInfo[] {
+  return Array.isArray(value) && value.every(isModuleInfo);
+}
+
+function isTier2BacklogRow(value: unknown): value is Tier2BacklogRow {
+  return (
+    isRecord(value) &&
+    isString(value.camera) &&
+    isString(value.module) &&
+    isRecord(value.queued) &&
+    TIER2_CLASSES.every((name) => isNumber((value.queued as Record<string, unknown>)[name])) &&
+    isNullable(isIso)(value.oldestAt) &&
+    isNumber(value.skippedFootageGone) &&
+    isNumber(value.usedSeconds) &&
+    isNullable(isNumber)(value.capSeconds)
+  );
+}
+
+export function isTier2Backlog(value: unknown): value is Tier2Backlog {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.rows) &&
+    value.rows.every(isTier2BacklogRow) &&
+    isRecord(value.hour) &&
+    isNumber(value.hour.usedSeconds) &&
+    isNumber(value.hour.capSeconds) &&
+    isRecord(value.tonight) &&
+    isString(value.tonight.from) &&
+    isString(value.tonight.to) &&
+    isNumber(value.tonight.budgetSeconds) &&
+    isNumber(value.tonight.usedSeconds)
+  );
+}
+
+const isNamedRef = (value: unknown): value is PlateListRef =>
+  isRecord(value) && isString(value.id) && isString(value.name);
+
+function isPlateRead(value: unknown): value is PlateRead {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.objectId) &&
+    isString(value.camera) &&
+    isIso(value.at) &&
+    isString(value.text) &&
+    isNumber(value.confidence) &&
+    Array.isArray(value.lists) &&
+    value.lists.every(isNamedRef) &&
+    isNullable(isNamedRef)(value.vehicle) &&
+    isString(value.cropUrl) &&
+    isString(value.contextUrl)
+  );
+}
+
+export function isPlateReadsPage(value: unknown): value is PlateReadsPage {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.items) &&
+    value.items.every(isPlateRead) &&
+    isNullable(isString)(value.next)
+  );
+}
+
+export function isPlateList(value: unknown): value is PlateList {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.name) &&
+    isNumber(value.memberCount) &&
+    isNullable(isString)(value.ruleId)
+  );
+}
+
+export function isPlateListsResponse(value: unknown): value is PlateListsResponse {
+  return isRecord(value) && Array.isArray(value.items) && value.items.every(isPlateList);
+}
+
+export function isPlateListMember(value: unknown): value is PlateListMember {
+  return (
+    isRecord(value) &&
+    isString(value.identityId) &&
+    isNullable(isString)(value.name) &&
+    isTexts(value.texts)
+  );
+}
+
+export function isPlateListMembersResponse(value: unknown): value is PlateListMembersResponse {
+  return isRecord(value) && Array.isArray(value.items) && value.items.every(isPlateListMember);
+}
+
+export function isVehicle(value: unknown): value is Vehicle {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.name) &&
+    isTexts(value.texts) &&
+    Array.isArray(value.lists) &&
+    value.lists.every(isNamedRef)
+  );
+}
+
+export function isVehiclesResponse(value: unknown): value is VehiclesResponse {
+  return isRecord(value) && Array.isArray(value.items) && value.items.every(isVehicle);
+}
+
+export function isReindexJob(value: unknown): value is ReindexJob {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.camera) &&
+    isString(value.module) &&
+    isIso(value.from) &&
+    isIso(value.to) &&
+    isOneOf(REINDEX_STATES, value.state) &&
+    isNumber(value.objectsDone) &&
+    isNumber(value.objectsTotal) &&
+    isNumber(value.footageGone) &&
+    isNullable(isIso)(value.startedAt) &&
+    isNullable(isIso)(value.finishedAt)
+  );
+}
+
+export function isReindexJobsResponse(value: unknown): value is ReindexJobsResponse {
+  return isRecord(value) && Array.isArray(value.items) && value.items.every(isReindexJob);
+}

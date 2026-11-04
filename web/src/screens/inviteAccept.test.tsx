@@ -9,10 +9,12 @@ import { InviteAccept } from './InviteAccept';
 afterEach(() => {
   cleanup();
   window.location.hash = '';
+  sessionStorage.clear();
 });
 
 beforeEach(() => {
   window.location.hash = '';
+  sessionStorage.clear();
 });
 
 /** The mocked box with an invited user; the token is read from the link the box made. */
@@ -158,4 +160,21 @@ test('the invite token leaves the address bar', async () => {
   expect(requests.filter((request) => request.startsWith('POST api/v1/invites/'))).toHaveLength(
     requests.length,
   );
+});
+
+test('a reload of the invite page still finds the invite, though the address dropped the token', async () => {
+  const box = createMockControlPlane(Date.now(), {});
+  window.location.hash = await inviteFor(box, 'Cleo');
+  renderInvite(box);
+  expect(
+    await screen.findByText('Welcome, Cleo. Choose a password for Bullseye.'),
+  ).toBeInTheDocument();
+  expect(window.location.hash).toBe('#/invite');
+
+  // The reload: the page is drawn again from the bare address.
+  cleanup();
+  renderInvite(box);
+  expect(
+    await screen.findByText('Welcome, Cleo. Choose a password for Bullseye.'),
+  ).toBeInTheDocument();
 });

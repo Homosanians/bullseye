@@ -86,6 +86,7 @@ import {
   type Layer,
 } from './fields';
 import { SectionForm, type SettingPlace } from './SectionForm';
+import { MODULE_PATHS } from './ModulesCard';
 import { moveModeChoices } from './ptzMoveModes';
 import { TIME_PATHS } from './TimeSection';
 import {
@@ -311,10 +312,8 @@ export function RecordingRows({
         scope={scope}
         layer={layer}
         path="recording.audio"
-        label="Audio"
+        label="Record audio"
         info="Footage recorded before this was switched on has no sound."
-        look="checkbox"
-        checkboxLabel="Record audio"
       />
       <AudioRetentionRow scope={scope} layer={layer} strategy={how} />
       <NumberSetting
@@ -1826,5 +1825,6 @@ export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
     ...DETECTION_PATHS.filter((path) => !(EVENTS_PATHS as readonly string[]).includes(path)),
     MODEL_PATH,
     ...FACE_PATHS,
+    ...MODULE_PATHS,
   ],
 };

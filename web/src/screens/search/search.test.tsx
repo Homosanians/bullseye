@@ -195,12 +195,7 @@ test('the event types are detections only, one group for each source', async () 
       ?.querySelector('[data-kind-icon]');
   expect(kindOf('Person, Camera analytics')).toHaveAttribute('data-kind-icon', 'person');
   expect(kindOf('Motion, Camera alarms')).toHaveAttribute('data-kind-icon', 'motion');
-  expect(
-    within(sheet)
-      .getByRole('checkbox', { name: 'Motion, Bullseye motion' })
-      .closest('label')
-      ?.querySelector('[data-kind-room]'),
-  ).not.toBeNull();
+  expect(kindOf('Motion, Bullseye motion')).toHaveAttribute('data-kind-icon', 'motion');
   for (const group of groups) {
     expect(group.closest('label')?.querySelector('[data-kind-icon], [data-kind-room]')).toBeNull();
   }

@@ -178,9 +178,9 @@ test('on Recording the rows keep a 48 px rhythm, controls sit on their labels, a
   expect(rows.length).toBeGreaterThan(4);
   for (const height of rows) expect(height).toBeLessThanOrEqual(48);
 
-  // A 20 px checkbox is centred on its label's line.
-  const audio = await form.getByRole('checkbox', { name: 'Record audio' }).boundingBox();
-  const label = await form.getByText('Audio', { exact: true }).boundingBox();
+  // A switch is centred on its label's line.
+  const audio = await form.getByRole('switch', { name: 'Record audio' }).boundingBox();
+  const label = await form.getByText('Record audio', { exact: true }).first().boundingBox();
   expect(audio && label).toBeTruthy();
   if (audio && label) {
     expect(Math.abs(audio.y + audio.height / 2 - (label.y + label.height / 2))).toBeLessThanOrEqual(

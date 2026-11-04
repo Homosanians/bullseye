@@ -18,6 +18,7 @@ import { NotFound } from './screens/NotFound';
 import { HealthIndicator } from './screens/HealthIndicator';
 import { isSearchShortcut, requestSearch } from './screens/settings/search/shortcut';
 import { MoreAccount } from './screens/MoreAccount';
+import { modulesOn, useModules } from './modules/useModules';
 import { UserMenu } from './screens/UserMenu';
 
 /*
@@ -47,9 +48,14 @@ function subscribeToHash(onChange: () => void) {
   };
 }
 
+/** Whether the user may open the area: they hold what it needs, and its module (if any) is on. */
+function opens(area: Area, me: Me | null, on: ReadonlySet<string>): boolean {
+  return meets(me, area.needs) && (area.module === undefined || on.has(area.module));
+}
+
 /** The rail's items for a group: the areas the user may open. */
-function toRailItems(group: Area['group'], me: Me | null): RailItem[] {
-  return AREAS.filter((area) => area.group === group && meets(me, area.needs)).map((area) => ({
+function toRailItems(group: Area['group'], me: Me | null, on: ReadonlySet<string>): RailItem[] {
+  return AREAS.filter((area) => area.group === group && opens(area, me, on)).map((area) => ({
     id: area.id,
     label: area.label,
     icon: area.icon,
@@ -114,10 +120,12 @@ export function App({
   // The gallery has a route but no rail entry.
   const showGallery = Gallery !== null && areaId === 'gallery';
   const me = session.me;
+  const modules = useModules();
+  const on = useMemo(() => modulesOn(modules), [modules]);
   // The rail, the bottom bar and More list only what the user may open.
   const { mainItems, footerItems, barItems, moreItems } = useMemo(() => {
-    const main = toRailItems('main', me);
-    const footer = toRailItems('footer', me);
+    const main = toRailItems('main', me, on);
+    const footer = toRailItems('footer', me, on);
     const all = [...main, ...footer];
     return {
       mainItems: main,
@@ -125,13 +133,13 @@ export function App({
       barItems: BAR_AREA_IDS.flatMap((id) => all.filter((item) => item.id === id)),
       moreItems: all.filter((item) => !BAR_AREA_IDS.includes(item.id)),
     };
-  }, [me]);
+  }, [me, on]);
   const found = showGallery
     ? undefined
     : (AREAS.find((candidate) => candidate.id === areaId) ??
       AREAS.find((candidate) => candidate.id === DEFAULT_AREA_ID));
   // An area the user may not open is a page that is not there: a typed address does not reveal it.
-  const refused = found !== undefined && !meets(me, found.needs);
+  const refused = found !== undefined && !opens(found, me, on);
   const area = refused ? undefined : found;
   // The one-camera view in Playback (`?at=`) is the Recordings place, though its address is the live area's.
   const activeId =

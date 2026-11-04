@@ -859,6 +859,34 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     description: 'The order of day, month and year in dates.',
     check: oneOf(['dmy', 'mdy', 'ymd']),
   },
+  // Licence plates (1f Task 2): the module's switch and the reader's two thresholds.
+  {
+    path: 'analysis.plates',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['analysis.plates'] ?? null,
+    unit: 'on/off',
+    description:
+      "Read the licence plates of vehicles from the camera's recorded main stream; off unless switched on. The switch is kept now and starts reading when the plate reader arrives in an update.",
+    check: onOff,
+  },
+  {
+    path: 'plates.min_confidence',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['plates.min_confidence'] ?? null,
+    unit: 'score',
+    description:
+      'How sure the plate reader must be of a read before it can alert, 0.5 to 0.99. A read below it is kept as a low-confidence read and never alerts.',
+    check: between(0.5, 0.99, false),
+  },
+  {
+    path: 'plates.min_height',
+    levels: BOTH,
+    fallback: SETTING_DEFAULTS['plates.min_height'] ?? null,
+    unit: 'pixels',
+    description:
+      "Plates shorter than this many pixels on the main stream's picture are not read, 8 to 200.",
+    check: between(8, 200, true),
+  },
 ];
 
 /** The server's words for a public address it would refuse (`SettingsValidator`), never repeating the value. */

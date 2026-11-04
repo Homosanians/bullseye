@@ -1,5 +1,6 @@
 import {
   Activity,
+  Car,
   Cctv,
   ClipboardList,
   FolderOpen,
@@ -40,6 +41,11 @@ export interface Area {
   screen: ComponentType<ScreenProps>;
   /** What the user must hold to see the area in the rail and open it; `admin` is an administrator. */
   needs?: Permission | 'admin';
+  /**
+   * The module whose screen it is: the area is in the rail and opens only while the
+   * module is on; while it is off its address is a page that is not there.
+   */
+  module?: string;
 }
 
 /**
@@ -57,6 +63,15 @@ export const AREAS: readonly Area[] = [
     needs: 'playback',
   },
   { id: 'search', label: 'Search', icon: ScanSearch, group: 'main', screen: Search },
+  // The plates module's screen (manifest `plates`, route `/plates`); the screen itself is 1f Task 17.
+  {
+    id: 'plates',
+    label: 'Plates',
+    icon: Car,
+    group: 'main',
+    screen: Placeholder,
+    module: 'plates',
+  },
   { id: 'rules', label: 'Rules', icon: Workflow, group: 'main', screen: Placeholder },
   { id: 'devices', label: 'Devices', icon: Cctv, group: 'main', screen: Devices },
   {

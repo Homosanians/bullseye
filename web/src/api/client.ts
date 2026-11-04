@@ -63,6 +63,17 @@ import {
   isLiveOrder,
   isLiveView,
   isLiveViewsResponse,
+  isModuleList,
+  isPlateList,
+  isPlateListMember,
+  isPlateListMembersResponse,
+  isPlateListsResponse,
+  isPlateReadsPage,
+  isReindexJob,
+  isReindexJobsResponse,
+  isTier2Backlog,
+  isVehicle,
+  isVehiclesResponse,
   isPtzAction,
   isPtzCapabilities,
   isPtzDeleted,
@@ -130,6 +141,18 @@ import type {
   LiveView,
   LiveViewsResponse,
   SaveLiveViewRequest,
+  AddPlateListMemberRequest,
+  ModuleInfo,
+  PlateList,
+  PlateListMember,
+  PlateReadsPage,
+  PlateReadsQuery,
+  ReindexJob,
+  SavePlateListRequest,
+  SaveVehicleRequest,
+  StartReindexRequest,
+  Tier2Backlog,
+  Vehicle,
   MailServer,
   MailServerRequest,
   NetworkFacts,
@@ -588,6 +611,29 @@ export interface ApiClient {
   orderFeedViews(ids: string[]): Promise<FeedView[]>;
   /** The System page's figures for the range; with `since` (Unix ms) only the series points after it. Needs `ChangeSystemSettings`. */
   getSystemMetrics(range: MetricsRange, since?: number): Promise<SystemMetrics>;
+
+  // ---------- Phase 1f ----------
+
+  /** Every module and whether it is on. A module's switch is its setting: save it with `updateSettings`. */
+  listModules(): Promise<ModuleInfo[]>;
+  /** Admin: deletes everything a module made; answers while the module is off. */
+  deleteModuleData(moduleId: string): Promise<void>;
+  getTier2Backlog(): Promise<Tier2Backlog>;
+  listPlateReads(query?: PlateReadsQuery): Promise<PlateReadsPage>;
+  listPlateLists(): Promise<PlateList[]>;
+  createPlateList(request: SavePlateListRequest): Promise<PlateList>;
+  savePlateList(listId: string, request: SavePlateListRequest): Promise<PlateList>;
+  deletePlateList(listId: string): Promise<void>;
+  listPlateListMembers(listId: string): Promise<PlateListMember[]>;
+  addPlateListMember(listId: string, request: AddPlateListMemberRequest): Promise<PlateListMember>;
+  removePlateListMember(listId: string, identityId: string): Promise<void>;
+  listVehicles(): Promise<Vehicle[]>;
+  createVehicle(request: SaveVehicleRequest): Promise<Vehicle>;
+  saveVehicle(vehicleId: string, request: SaveVehicleRequest): Promise<Vehicle>;
+  deleteVehicle(vehicleId: string): Promise<void>;
+  startReindex(request: StartReindexRequest): Promise<ReindexJob>;
+  getReindex(jobId: string): Promise<ReindexJob>;
+  listReindex(): Promise<ReindexJob[]>;
 }
 
 /**
@@ -764,6 +810,24 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'PUT live-views/{viewId}': isLiveView,
   'DELETE live-views/{viewId}': null,
   'PUT live-views/order': isLiveOrder,
+  'GET modules': isModuleList,
+  'DELETE modules/{id}/data': null,
+  'GET tier2/backlog': isTier2Backlog,
+  'GET plates/reads': isPlateReadsPage,
+  'GET plates/lists': isPlateListsResponse,
+  'POST plates/lists': isPlateList,
+  'PUT plates/lists/{id}': isPlateList,
+  'DELETE plates/lists/{id}': null,
+  'GET plates/lists/{id}/members': isPlateListMembersResponse,
+  'POST plates/lists/{id}/members': isPlateListMember,
+  'DELETE plates/lists/{id}/members/{identityId}': null,
+  'GET plates/vehicles': isVehiclesResponse,
+  'POST plates/vehicles': isVehicle,
+  'PUT plates/vehicles/{id}': isVehicle,
+  'DELETE plates/vehicles/{id}': null,
+  'POST reindex': isReindexJob,
+  'GET reindex/{id}': isReindexJob,
+  'GET reindex': isReindexJobsResponse,
 };
 
 /** A 403 that says the password must be changed first: the session is as good as lost for the app, which must ask who is signed in again. */
@@ -1579,6 +1643,66 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       const query = new URLSearchParams({ range });
       if (since !== undefined) query.set('since', String(Math.trunc(since)));
       return call('GET system/metrics', null, undefined, query);
+    },
+    listModules() {
+      return call('GET modules', null, undefined);
+    },
+    deleteModuleData(moduleId) {
+      return call('DELETE modules/{id}/data', moduleId, undefined, { confirm: moduleId });
+    },
+    getTier2Backlog() {
+      return call('GET tier2/backlog', null, undefined);
+    },
+    listPlateReads(query = {}) {
+      return call('GET plates/reads', null, undefined, queryOf(query));
+    },
+    async listPlateLists() {
+      return (await call('GET plates/lists', null, undefined)).items;
+    },
+    createPlateList(request) {
+      return call('POST plates/lists', null, request);
+    },
+    savePlateList(listId, request) {
+      return call('PUT plates/lists/{id}', listId, request);
+    },
+    deletePlateList(listId) {
+      return call('DELETE plates/lists/{id}', listId, undefined);
+    },
+    async listPlateListMembers(listId) {
+      return (await call('GET plates/lists/{id}/members', listId, undefined)).items;
+    },
+    addPlateListMember(listId, request) {
+      return call('POST plates/lists/{id}/members', listId, request);
+    },
+    removePlateListMember(listId, identityId) {
+      return call(
+        'DELETE plates/lists/{id}/members/{identityId}',
+        listId,
+        undefined,
+        undefined,
+        identityId,
+      );
+    },
+    async listVehicles() {
+      return (await call('GET plates/vehicles', null, undefined)).items;
+    },
+    createVehicle(request) {
+      return call('POST plates/vehicles', null, request);
+    },
+    saveVehicle(vehicleId, request) {
+      return call('PUT plates/vehicles/{id}', vehicleId, request);
+    },
+    deleteVehicle(vehicleId) {
+      return call('DELETE plates/vehicles/{id}', vehicleId, undefined);
+    },
+    startReindex(request) {
+      return call('POST reindex', null, request);
+    },
+    getReindex(jobId) {
+      return call('GET reindex/{id}', jobId, undefined);
+    },
+    async listReindex() {
+      return (await call('GET reindex', null, undefined)).items;
     },
   };
 }
