@@ -6,7 +6,7 @@ import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import type { DeviceStream, StreamRole } from '../../api/types';
 import { AsAdmin } from '../../test/asAdmin';
-import { RecordedPlayer } from '../../video/recordedPlayer';
+import { RecordedPlayer, type RecordedPlayerOptions } from '../../video/recordedPlayer';
 import { FILL_WORDS } from '../holeFill';
 import { forgetRecordedChoices, recordedChoice } from '../recordedQuality';
 import { ClipPlayer } from './QuickPlayer';
@@ -43,6 +43,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 function renderPlayer(options: { downloadStream?: StreamRole; span?: boolean } = {}) {
@@ -361,5 +362,42 @@ test('a burst of drag moves runs one preview seek at a time and lands on the las
   lift(FROM + 45_500);
   await waitFor(() => {
     expect(seek).toHaveBeenLastCalledWith(FROM + 45_500);
+  });
+});
+
+test("the clip player has Playback's speaker: muted at first, and pressed it plays the recorded sound", async () => {
+  // The seek lists the footage's segments, as the player does, and the picture stands in the
+  // mocked Gate's last minute with sound (the box's now is the window's start), so the view
+  // learns its sound.
+  const sounds: unknown[] = [];
+  seek.mockImplementation(async function (this: RecordedPlayer, timeMs: number) {
+    const options = (this as unknown as { options: RecordedPlayerOptions }).options;
+    sounds.push(options.audio ?? null);
+    await options.segments(timeMs - 120_000, timeMs + 60_000);
+  });
+  vi.spyOn(RecordedPlayer.prototype, 'pictureTimeMs', 'get').mockReturnValue(FROM - 80_000);
+  // A browser that plays the picture and its sound in one buffer.
+  vi.stubGlobal('MediaSource', { isTypeSupported: () => true });
+  const { user } = renderPlayer();
+  const bar = screen.getByRole('toolbar', { name: 'Player' });
+  // The mocked Gate keeps sound in its footage: the speaker comes once the listing says so.
+  const speaker = await within(bar).findByRole('button', { name: 'Turn sound on' });
+  expect(speaker).toBeEnabled();
+  const video = screen.getByLabelText('Recording of Gate');
+  if (!(video instanceof HTMLVideoElement)) throw new Error('no video');
+  expect(video.muted).toBe(true);
+  await user.click(speaker);
+  expect(await within(bar).findByRole('button', { name: 'Turn sound off' })).toBeInTheDocument();
+  await waitFor(() => {
+    expect(video.muted).toBe(false);
+  });
+  // Muted, the player asked for no sound; with it on, a new player asks for the recorded audio.
+  expect(sounds[0]).toBeNull();
+  await waitFor(() => {
+    expect(sounds.at(-1)).not.toBeNull();
+  });
+  await user.click(within(bar).getByRole('button', { name: 'Turn sound off' }));
+  await waitFor(() => {
+    expect(video.muted).toBe(true);
   });
 });
