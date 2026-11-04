@@ -55,12 +55,14 @@ test.describe('on a phone', () => {
     await expect(form.getByRole('button', { name: /^Time zone/ })).toBeVisible();
     await fontsReady(page);
     await noSidewaysScroll(page);
-    for (const control of [
-      form.getByRole('button', { name: /^Time zone/ }),
-      form.locator('label', { hasText: /^Sync from the server$/ }),
-    ]) {
+    // A control is 44 px on touch; a tick's row is a list row, 36 px, the whole row the target
+    // (layout.md).
+    for (const [control, least] of [
+      [form.getByRole('button', { name: /^Time zone/ }), 44],
+      [form.locator('label', { hasText: /^Sync from the server$/ }), 36],
+    ] as const) {
       const box = await settledBox(control);
-      expect(box.height).toBeGreaterThanOrEqual(44 - 1);
+      expect(box.height).toBeGreaterThanOrEqual(least - 1);
     }
     await form.getByRole('button', { name: /^Time zone/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Time zone' });

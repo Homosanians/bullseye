@@ -11,8 +11,9 @@ test('on a 360 px phone the card carries the badge, the tap opens its tip, and n
 }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto('./');
-  // The cards are behind a button on a phone.
-  await page.getByRole('button', { name: 'System status' }).click();
+  // The cards are behind "System status" in the header's "⋯" on a phone.
+  await page.getByRole('button', { name: 'More Live options' }).click();
+  await page.getByRole('button', { name: 'System status', exact: true }).click();
   await page
     .getByRole('complementary', { name: 'System status' })
     .getByRole('link', { name: '1 With alerts' })

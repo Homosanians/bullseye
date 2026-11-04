@@ -49,6 +49,8 @@ async function audit(page: Page): Promise<Finding[]> {
       let previous: Element | null = null;
       for (const child of container.children) {
         if ((child as HTMLElement).offsetHeight === 0) continue;
+        // Out of the flow (an empty live region, base.css): it takes no room and no gap.
+        if (['absolute', 'fixed'].includes(getComputedStyle(child).position)) continue;
         if (child.tagName === 'P' && !child.hasAttribute('data-setting-note')) {
           found.push({ where, problem: `bare <p> "${child.textContent.slice(0, 30)}"` });
         }

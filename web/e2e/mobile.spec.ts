@@ -423,7 +423,7 @@ test('the reset of a setting stays on the label line, takes no height, and is a 
   await expect(reset).toBeVisible();
   await expectBoxKept(row, before, 'row box');
 
-  const label = await boxOf(row.locator('label'));
+  const label = await boxOf(row.getByText('Pre-roll', { exact: true }));
   const mark = await boxOf(reset);
   // On the label line, not under the control.
   expect(Math.abs(mark.y + mark.height / 2 - (label.y + label.height / 2))).toBeLessThan(8);
@@ -514,6 +514,11 @@ test('on a touch screen every button, link and field on the main screens is at l
     await expect(ready()).toBeVisible();
     const small = await page.evaluate(() => {
       const found: string[] = [];
+      // A row of a tick or a radio is a list row, 36 px on touch, the whole row the target
+      // (layout.md); every other target is 44.
+      const tickRow = parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue('--size-list-row'),
+      );
       const targets = document.querySelectorAll(
         'button, a[href], input:not([type="hidden"]), select, [role="slider"]',
       );
@@ -535,7 +540,14 @@ test('on a touch screen every button, link and field on the main screens is at l
         // A grid tile's name on a phone is one line of its label: the whole
         // tile is the target that opens the camera.
         if (element instanceof HTMLAnchorElement && element.closest('figcaption')) continue;
-        if (reach.height < 43.5 || (reach.width < 43.5 && element.textContent === '')) {
+        // A drawn box or dot (a segmented control's radio is a hidden 1 px input: 44 px).
+        const tick =
+          element instanceof HTMLInputElement &&
+          (element.type === 'checkbox' || element.type === 'radio') &&
+          target.tagName === 'LABEL' &&
+          box.width > 4;
+        const least = tick ? tickRow - 0.5 : 43.5;
+        if (reach.height < least || (reach.width < 43.5 && element.textContent === '')) {
           found.push(
             `${element.tagName.toLowerCase()} "${(element.getAttribute('aria-label') ?? element.textContent).trim().slice(0, 30)}" ${Math.round(reach.width)}x${Math.round(reach.height)}`,
           );
@@ -632,7 +644,7 @@ test('in Playback a long press on a step or the speed opens its menu above, and 
   const speedsBox = await speeds.boundingBox();
   if (!speedsBox) throw new Error('no box');
   expect(speedsBox.x + speedsBox.width).toBeLessThanOrEqual(view.width);
-  await speeds.getByRole('menuitemradio', { name: '8×' }).tap();
+  await speeds.getByRole('menuitemradio', { name: '8×', exact: true }).tap();
   await expect(bar.getByRole('button', { name: 'Playback speed, 8×' })).toBeVisible();
 });
 
@@ -774,7 +786,7 @@ test.describe('a phone held sideways', () => {
     await expect(menu).toBeVisible();
 
     // The row is the top thing at its own centre: nothing (the scroller) is drawn over it.
-    const two = menu.getByRole('menuitemradio', { name: '2×' });
+    const two = menu.getByRole('menuitemradio', { name: '2×', exact: true });
     const covered = await two.evaluate((row) => {
       const box = row.getBoundingClientRect();
       const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);

@@ -139,10 +139,27 @@ test('adopts a camera through the modal, after a wrong password', async ({ page 
   // A camera just added is connecting, in blue; it becomes online (green) when it receives.
   const barn = table.getByRole('row', { name: /Barn/ });
   await expect(barn.locator('[data-tone="info"]')).toHaveCount(1);
-  await expect(barn.getByText('Connecting')).toHaveCSS('color', 'rgb(0, 98, 224)');
-  await expect(barn.getByText('Online')).toHaveCSS('color', 'rgb(42, 122, 63)', {
-    timeout: 20_000,
-  });
+  // The words take the text colours of their tones, which keep AA contrast (README rule 12).
+  const textColour = (token: string) =>
+    page.evaluate((name) => {
+      const probe = document.createElement('span');
+      probe.style.color = `var(${name})`;
+      document.body.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    }, token);
+  await expect(barn.getByText('Connecting')).toHaveCSS(
+    'color',
+    await textColour('--color-text-accent'),
+  );
+  await expect(barn.getByText('Online')).toHaveCSS(
+    'color',
+    await textColour('--color-text-success'),
+    {
+      timeout: 20_000,
+    },
+  );
   await expect(barn.locator('[data-tone="success"]')).toHaveCount(1);
 
   // And discovery no longer offers it.
