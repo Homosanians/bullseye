@@ -627,7 +627,11 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
     const zoneOut = query.getAll('notZone');
     const zones = row.zones.flatMap(names).map((zone) => zone.toLowerCase());
     const priority = query.get('priority');
+    const from = query.get('from');
+    const to = query.get('to');
     return (
+      (from === null || Date.parse(row.start) >= Date.parse(from)) &&
+      (to === null || Date.parse(row.start) < Date.parse(to)) &&
       pick('camera', row.cameraId) &&
       pick('label', row.label) &&
       pick('source', row.source) &&
