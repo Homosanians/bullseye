@@ -262,13 +262,21 @@ test("one camera's standing strip is always open and hides what would overlap be
   expect(connectors).toHaveLength(2);
   expect(within(strip).queryByTestId('event-connector-icon')).toBeNull();
   // No mark's pill in the strip once its pictures have come (a loading skeleton has a shape), and
-  // no kind badge: one event, or several of one kind, have their kind on the scale's mark already
-  //.
+  // a kind badge only where the scale does not show the kind: the three folded into one count pill
+  // carry it; 40 minutes ago, alone, has its mark's.
   await waitFor(() => {
     expect(strip.querySelectorAll('[data-shape]')).toHaveLength(0);
   });
-  expect(strip.querySelectorAll('[data-kind-badge]')).toHaveLength(0);
-  expect(strip.querySelectorAll('[data-kind-icon]')).toHaveLength(0);
+  const [crowdedThumb, aloneThumb] = thumbs.sort((a, b) =>
+    a.hasAttribute('data-hidden') === b.hasAttribute('data-hidden')
+      ? 0
+      : a.hasAttribute('data-hidden')
+        ? -1
+        : 1,
+  );
+  expect(crowdedThumb?.querySelectorAll('[data-kind-badge] [data-kind-icon]')).toHaveLength(1);
+  expect(aloneThumb?.querySelector('[data-kind-badge]')).toBeNull();
+  expect(strip.querySelectorAll('[data-kind-icon]')).toHaveLength(1);
   // Ten pixels a minute, 12 px of room: 40 minutes ago, level with its mark, a pixel of room
   // either side of the line.
   expect(connectors.map((one) => one.style.top)).toContain(`${String(40 * 10 + 12 - 1)}px`);
@@ -284,31 +292,37 @@ test("one camera's standing strip is always open and hides what would overlap be
   });
 });
 
-test('a strip picture carries a kind badge only where it stands for events of different kinds', async () => {
-  // 22 and 21 minutes ago share a picture (+1) and differ in kind; 40 is alone; 60 and 59 share
-  // one of a single kind.
+test('a strip picture carries a kind badge only where the scale does not show the kind', async () => {
+  // Ten pixels a minute; marks within 44 px fold into a count pill, pictures within 58 px share one.
   scroller([
-    event('a', 22),
-    event('b', 21, { kind: 'vehicle' }),
-    event('c', 40),
-    event('d', 60, { kind: 'vehicle' }),
-    event('e', 59, { kind: 'vehicle' }),
+    // Alone: its mark shows the kind.
+    event('a', 5),
+    // Same kind, 5 minutes apart: two marks of their own, one picture (+1): the marks show it.
+    event('b', 20, { kind: 'vehicle' }),
+    event('c', 25, { kind: 'vehicle' }),
+    // Same kind, a minute apart: one count pill, a number on the scale.
+    event('d', 35),
+    event('e', 36),
+    // Kinds mixed in one count pill.
+    event('f', 51),
+    event('g', 50, { kind: 'vehicle' }),
   ]);
   await screen.findAllByTestId('event-mark');
   const strip = screen.getByRole('group', { name: 'Event pictures' });
   const thumbs = await within(strip).findAllByTestId('event-thumb');
-  expect(thumbs).toHaveLength(3);
-  const badged = thumbs.filter((thumb) => thumb.querySelector('[data-kind-badge]') !== null);
-  expect(badged).toHaveLength(1);
-  const [mixed] = badged;
-  if (!mixed) throw new Error('no badge');
-  // The mixed "+1" shows the kind of the event its picture is from: the earliest, a person.
-  expect(mixed).toHaveAccessibleName(/^Person at .*, and 1 more event here\. Play$/);
-  expect(mixed.querySelector('[data-kind-badge] [data-kind-icon]')).not.toBeNull();
-  const alone = thumbs.find((thumb) => !thumb.hasAttribute('data-hidden'));
-  const sameKind = thumbs.find((thumb) => thumb !== mixed && thumb.hasAttribute('data-hidden'));
-  expect(alone?.querySelector('[data-kind-badge]')).toBeNull();
-  expect(sameKind?.querySelector('[data-kind-badge]')).toBeNull();
+  expect(thumbs).toHaveLength(4);
+  // Newest first, down the strip: alone, same kind apart, same kind folded, kinds mixed.
+  const ordered = [...thumbs].sort(
+    (a, b) => Number.parseFloat(a.style.top) - Number.parseFloat(b.style.top),
+  );
+  expect(ordered.map((thumb) => thumb.querySelector('[data-kind-badge]') !== null)).toEqual([
+    false,
+    false,
+    true,
+    true,
+  ]);
+  // The mixed one shows the kind of the event its picture is from: the earliest, the person.
+  expect(ordered[3]).toHaveAccessibleName(/^Person at .*, and 1 more event here. Play$/);
 });
 
 test('the Detections tab lists the camera newest first across days, and a press plays from the lead-in, not the pre-roll', async () => {
