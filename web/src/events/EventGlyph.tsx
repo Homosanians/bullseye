@@ -138,10 +138,15 @@ export function SourceGlyph({ source, small = false }: { source: string; small?:
 
 /**
  * A kind's glyph where a list names the kind (a Detections row, an event type's row, a filter's
- * kind): the camera's alarms and analytics and Bullseye's detections have one; a source that is
- * never drawn (Bullseye's plain motion) keeps the glyph's room, so the names stay in line.
+ * kind): the camera's alarms and analytics, Bullseye's detections and Bullseye's motion have one;
+ * any other source keeps the glyph's room, so the names stay in line.
  */
 export function KindGlyphSlot({ source, kind }: { source: string; kind: string }) {
+  // Bullseye's plain motion is no timeline mark, but a list names it like any kind, so it has the
+  // motion pictogram there.
+  if (source === 'server_motion') {
+    return <EventGlyph look={{ ...kindLook(source, kind), icon: 'motion', tone: 'muted' }} />;
+  }
   if (!isDrawnSource(source)) {
     return <span aria-hidden="true" className={styles.kindGlyphRoom} data-kind-room="" />;
   }
