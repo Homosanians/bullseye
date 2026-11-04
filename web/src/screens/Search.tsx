@@ -15,6 +15,8 @@ import { BottomSheet } from '../components/BottomSheet';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { Icon } from '../components/Icon';
+import { FEED_CHOICES } from '../feed/feedChoice';
+import type { FeedShow } from '../api/types';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
 import { useMediaQuery } from '../components/useMediaQuery';
@@ -288,6 +290,15 @@ export function Search({ path }: ScreenProps) {
               } else {
                 setState({ ...state, range: event.target.value as RangePreset });
               }
+            }}
+          />
+          <SegmentedControl<FeedShow>
+            label="Show"
+            variant="track"
+            options={FEED_CHOICES}
+            value={state.show ?? 'all'}
+            onChange={(show) => {
+              setState({ ...state, show });
             }}
           />
           {!desktop && (
