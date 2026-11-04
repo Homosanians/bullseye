@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Block 1f, Task 1: the tier-2 spike's bench. It runs the real recorder and segment store at a camera's pace and
+    measures when a frame becomes readable from the open segment (V1). Its findings are the 1f spike notes.
+    Kept so the same figures can be taken on the box; no host references it.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Bullseye.Tools.Tier2Spike</RootNamespace>
+    <AssemblyName>tier2spike</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- A bench: it prints with Console and reads the clock on purpose. -->
+    <NoWarn>$(NoWarn);CA1303;CA1305;CA2007;CA1031;CA5394</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Bullseye.Media.Domain/Bullseye.Media.Domain.csproj" />
+    <ProjectReference Include="../../src/Bullseye.Media.Mp4/Bullseye.Media.Mp4.csproj" />
+    <ProjectReference Include="../../src/Bullseye.Media.Recording/Bullseye.Media.Recording.csproj" />
+    <ProjectReference Include="../../src/Bullseye.Media.Storage/Bullseye.Media.Storage.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="README.md" />
+  </ItemGroup>
+</Project>

@@ -32,5 +32,7 @@
     <Project Path="tools/CameraProbe/CameraProbe.csproj" />
     <Project Path="tools/CameraSim/Onvif/CameraSim.Onvif.csproj" />
     <Project Path="tools/GapCheck/GapCheck.csproj" />
+    <Project Path="tools/PlateFixtures/PlateFixtures.csproj" />
+    <Project Path="tools/Tier2Spike/Tier2Spike.csproj" />
   </Folder>
 </Solution>
