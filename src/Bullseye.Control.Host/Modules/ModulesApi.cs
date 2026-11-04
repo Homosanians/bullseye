@@ -17,7 +17,8 @@ public sealed record ModuleScreenModel(string Id, string Route, string Menu);
 
 /// <summary>
 /// One module as the web app sees it. <paramref name="On"/> is on globally or for any camera (D2), and
-/// <paramref name="OnCameras"/> names the cameras it is on for that the user may see. <paramref name="State"/> is <c>on</c> or
+/// <paramref name="OnCameras"/> names the cameras it is on for whose recordings the user may see (a module's data is read with
+/// ViewRecordings, as plate reads are). <paramref name="State"/> is <c>on</c> or
 /// <c>off</c> (later also <c>failed</c>, <c>needs_models</c> and <c>no_worker</c>). <paramref name="Worker"/> is the worker it is
 /// placed on and <paramref name="Backlog"/> its queued tier-2 jobs: null until worker placement and the tier-2 queue exist.
 /// The switch is set through the settings API, at the path its <paramref name="Switch"/> names; there is no second way.
@@ -56,7 +57,7 @@ public static class ModulesApi
             Principal viewer = context.Principal()!;
             string[] all = [.. cameras.List().Select(camera => camera.Id)];
             var view = new StoredSettingsView(settings.Snapshot());
-            return Results.Ok(Build(registry, view, all, id => AccessControl.Decide(viewer, AccessAction.ViewLive, id).Allowed));
+            return Results.Ok(Build(registry, view, all, id => AccessControl.Decide(viewer, AccessAction.ViewRecordings, id).Allowed));
         })
         .WithName("GetModules").WithTags("Modules")
         .RequireAccess(AccessAction.UseApp)

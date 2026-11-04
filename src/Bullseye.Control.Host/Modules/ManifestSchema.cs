@@ -197,11 +197,18 @@ public sealed class ManifestSchema
         }
 
         if (schema.TryGetProperty("pattern", out JsonElement pattern)
-            && !Regex.IsMatch(text, pattern.GetString()!, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)))
+            && !Regex.IsMatch(text, Ecma(pattern.GetString()!), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)))
         {
             problems.Add($"{path} must match {pattern.GetString()}.");
         }
     }
+
+    /// <summary>
+    /// A schema's closing <c>$</c> as JSON Schema means it: the end of the text. In .NET it also matches before a last line feed,
+    /// which would let <c>"plates\n"</c> through.
+    /// </summary>
+    private static string Ecma(string pattern) =>
+        pattern.EndsWith('$') && !pattern.EndsWith(@"\$", StringComparison.Ordinal) ? pattern[..^1] + @"\z" : pattern;
 
     private static void CheckNumber(JsonElement schema, double number, string path, List<string> problems)
     {

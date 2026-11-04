@@ -59,6 +59,20 @@ public class ModuleManifestTests
     }
 
     [Fact]
+    public void A_pattern_takes_no_line_feed_after_the_text()
+    {
+        JsonObject manifest = Plates();
+        manifest["id"] = "plates\n";
+        manifest["api"]!["prefix"] = "/api/v1/plates\n";
+
+        using JsonDocument document = JsonDocument.Parse(manifest.ToJsonString());
+        IReadOnlyList<string> problems = Schema.Check(document.RootElement);
+
+        Assert.Contains(problems, problem => problem.StartsWith("$.id must match", StringComparison.Ordinal));
+        Assert.Contains(problems, problem => problem.StartsWith("$.api.prefix must match", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void A_schema_with_a_keyword_the_check_does_not_read_is_refused()
     {
         Assert.Throws<InvalidOperationException>(() => new ManifestSchema("""{ "type": "object", "oneOf": [] }"""));
