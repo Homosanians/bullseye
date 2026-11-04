@@ -9,6 +9,7 @@ import {
   type SyntheticEvent,
 } from 'react';
 import { useApi } from '../../api/context';
+import { usePermissions } from '../../api/permissions';
 import { ApiError } from '../../api/client';
 import {
   PROBLEM_PTZ_PRESET_IN_USE,
@@ -328,6 +329,8 @@ export function PtzPresets({
 }) {
   const api = useApi();
   const { deviceId, offer, blocked } = control;
+  /** Saving, renaming, rewriting and deleting presets and setting home change the camera's setup: edit rights only. */
+  const mayEdit = usePermissions().has('editDeviceSettings');
   const [presets, setPresetsState] = useState<PtzPreset[] | null>(() =>
     readCachedPresets(control.deviceId),
   );
@@ -547,20 +550,20 @@ export function PtzPresets({
   const inSlots = offer?.saveStorage === 'camera';
   /** Rewrite is offered where saving is, for a preset the camera still has; home is set with its own button. */
   const rewritable = (preset: PtzPreset) =>
-    offer?.savePreset === true && !preset.missing && preset.key !== 'pos:home';
+    mayEdit && offer?.savePreset === true && !preset.missing && preset.key !== 'pos:home';
   /** The slot column is as wide as the longest slot (capped), so the names line up; none when no preset has a slot. */
   const slotWidth = Math.min(
     10,
     Math.max(0, ...(presets ?? []).map((preset) => preset.token?.length ?? 0)),
   );
 
-  const canAdd = offer?.savePreset === true && !adding;
+  const canAdd = mayEdit && offer?.savePreset === true && !adding;
   const startAdding = () => {
     setMessage(null);
     focusAfter.current = null;
     setAdding(true);
   };
-  const homeSettable = control.caps?.home.settable === true;
+  const homeSettable = mayEdit && control.caps?.home.settable === true;
 
   return (
     <>
@@ -634,7 +637,7 @@ export function PtzPresets({
             }}
           />
         )}
-        {control.caps !== null && !offer?.savePreset && (
+        {mayEdit && control.caps !== null && !offer?.savePreset && (
           <p className={styles.ptzHint}>{whyNoSaving(control.caps)}</p>
         )}
         {loadError !== null && (
@@ -700,64 +703,66 @@ export function PtzPresets({
                 </button>
                 {preset.isHome && <Badge variant="subtle">Home</Badge>}
                 {preset.missing && <Badge variant="subtle">Missing</Badge>}
-                <div
-                  role="group"
-                  aria-label={`Actions for ${preset.name}`}
-                  className={styles.ptzPresetTools}
-                >
-                  <Button
-                    variant="text"
-                    icon
-                    aria-label={`Rename ${preset.name}`}
-                    title={`Rename ${preset.name}`}
-                    onClick={() => {
-                      setDialog({ kind: 'rename', preset });
-                    }}
+                {mayEdit && (
+                  <div
+                    role="group"
+                    aria-label={`Actions for ${preset.name}`}
+                    className={styles.ptzPresetTools}
                   >
-                    <Icon icon={Pencil} size="sm" />
-                  </Button>
-                  {rewritable(preset) && (
                     <Button
                       variant="text"
                       icon
-                      aria-label={`Rewrite ${preset.name}`}
-                      title={`Rewrite ${preset.name}: save where the camera points now over it`}
-                      disabled={blocked || pending}
+                      aria-label={`Rename ${preset.name}`}
+                      title={`Rename ${preset.name}`}
                       onClick={() => {
-                        setDialog({ kind: 'rewrite', preset, uses: null });
+                        setDialog({ kind: 'rename', preset });
                       }}
                     >
-                      <Icon icon={Save} size="sm" />
+                      <Icon icon={Pencil} size="sm" />
                     </Button>
-                  )}
-                  <Button
-                    variant="text"
-                    icon
-                    aria-label={`Delete preset ${preset.name}`}
-                    title={
-                      cameraKeeps(preset)
-                        ? whyNoDeleting(control.caps)
-                        : `Delete preset ${preset.name}`
-                    }
-                    // Off, not gone, and still focusable: its reason is the line under the list.
-                    aria-disabled={cameraKeeps(preset) || undefined}
-                    aria-describedby={cameraKeeps(preset) ? noDeleteId : undefined}
-                    className={cameraKeeps(preset) ? styles.ptzDeleteOff : undefined}
-                    disabled={blocked || pending}
-                    onClick={() => {
-                      if (cameraKeeps(preset)) return;
-                      setDialog({ kind: 'delete', preset, uses: null });
-                    }}
-                  >
-                    <Icon icon={Trash2} size="sm" />
-                  </Button>
-                </div>
+                    {rewritable(preset) && (
+                      <Button
+                        variant="text"
+                        icon
+                        aria-label={`Rewrite ${preset.name}`}
+                        title={`Rewrite ${preset.name}: save where the camera points now over it`}
+                        disabled={blocked || pending}
+                        onClick={() => {
+                          setDialog({ kind: 'rewrite', preset, uses: null });
+                        }}
+                      >
+                        <Icon icon={Save} size="sm" />
+                      </Button>
+                    )}
+                    <Button
+                      variant="text"
+                      icon
+                      aria-label={`Delete preset ${preset.name}`}
+                      title={
+                        cameraKeeps(preset)
+                          ? whyNoDeleting(control.caps)
+                          : `Delete preset ${preset.name}`
+                      }
+                      // Off, not gone, and still focusable: its reason is the line under the list.
+                      aria-disabled={cameraKeeps(preset) || undefined}
+                      aria-describedby={cameraKeeps(preset) ? noDeleteId : undefined}
+                      className={cameraKeeps(preset) ? styles.ptzDeleteOff : undefined}
+                      disabled={blocked || pending}
+                      onClick={() => {
+                        if (cameraKeeps(preset)) return;
+                        setDialog({ kind: 'delete', preset, uses: null });
+                      }}
+                    >
+                      <Icon icon={Trash2} size="sm" />
+                    </Button>
+                  </div>
+                )}
               </li>
             ))}
           </ul>
         )}
 
-        {presets?.some(cameraKeeps) === true && (
+        {mayEdit && presets?.some(cameraKeeps) === true && (
           <p id={noDeleteId} className={styles.ptzHint}>
             {whyNoDeleting(control.caps)}
           </p>

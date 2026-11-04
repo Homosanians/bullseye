@@ -97,7 +97,7 @@ import { useDetections } from './timeline/useDetections';
 import { useEventMarks, useMarkFilter, type EventMarks as MarkSet } from './timeline/useEventMarks';
 import { DetectionList } from './timeline/DetectionList';
 import { EventStrip, STRIP_THUMB_PX, thumbAlongPx, useStripPictures } from './timeline/EventStrip';
-import { usePreRoll } from './timeline/usePreRoll';
+import { useEventLeadIn } from '../events/playFrom';
 import { useGridEventMarks } from './timeline/useGridEventMarks';
 import { useOfflineBands } from './timeline/useOfflineBands';
 import { layoutBands, OfflineBandFills, OfflineBandLabels } from './timeline/OfflineBands';
@@ -1201,8 +1201,8 @@ export function TimeScroller({
     () => cameraEvents.filter(markFilter.shows),
     [cameraEvents, markFilter.shows],
   );
-  // An event plays from its start less the camera's own pre-roll, as search plays it.
-  const leadInMs = usePreRoll(deviceId, singleMarks);
+  // An event plays from its start less the box's lead-in, the same for every user.
+  const leadInMs = useEventLeadIn();
   /** Who the marks name: the one camera, or on the grid each event's own. */
   const naming: CameraNaming =
     gridMarks === null

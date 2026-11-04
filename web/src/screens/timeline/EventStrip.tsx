@@ -207,8 +207,11 @@ function Thumb({
           preview={preview.clip}
           className={styles.pictureThumbStill}
         />
-        {/* The kind on its picture, at the top left. */}
-        <KindPictureBadge source={event.source} kind={event.kind} />
+        {/*
+         * The kind on its picture, at the top left, only where the picture stands for events of
+         * more than one kind: otherwise its mark on the scale already says it.
+         */}
+        {thumb.mixed && <KindPictureBadge source={event.source} kind={event.kind} />}
         {hidden > 0 && (
           <span className={styles.pictureMore} aria-hidden="true">
             +{hidden}

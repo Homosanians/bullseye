@@ -27,6 +27,7 @@ the server refuses a set that misses one.
 ```text
 Live
 ├── Talk
+├── Move the camera (PTZ)
 ├── Playback
 │   ├── Playback download
 │   └── Delete footage
@@ -36,6 +37,10 @@ Live
 
 - **Live:** watch live video.
 - **Talk:** talk through a camera that has a speaker. See [Sound](./sound.md#talking-through-a-camera). Admins and editors have it by default.
+- **Move the camera (PTZ):** pan, tilt and zoom a PTZ camera, and go to its presets and home, on the
+  cameras the user may watch. Full has it; View only and Live only do not, and an admin may tick it
+  for anyone. Saving, renaming and deleting presets and setting home need **Edit device settings**.
+  Admins and users who could edit device settings before the update were given it.
 - **Playback:** watch recordings, use Search, and make [cases](./cases.md).
 - **Playback download:** download clips and cases, and create share links.
 - **Delete footage:** reserved. Nothing in this version deletes footage by hand; the permission is

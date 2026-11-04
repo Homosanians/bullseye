@@ -136,6 +136,7 @@ public static class SettingsResolver
             PlateMinHeight = pass.Value(SettingCatalog.PlateMinHeight, layer => layer.PlateMinHeight, defaults.PlateMinHeight),
             Armed = pass.Value(SettingCatalog.Armed, layer => layer.Armed, defaults.Armed),
             ArmSchedule = pass.Reference(SettingCatalog.ArmSchedule, layer => layer.ArmSchedule, defaults.ArmSchedule),
+            EventLeadIn = pass.Value(SettingCatalog.EventLeadIn, layer => layer.EventLeadIn, defaults.EventLeadIn),
             EventRecording = pass.Entries(SettingCatalog.EventRecord, layer => layer.EventRecording, defaults.EventRecording),
         };
 

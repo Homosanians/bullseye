@@ -14,11 +14,14 @@ import {
   PROBLEM_PTZ_BUSY,
   PROBLEM_PTZ_PRESET_IN_USE,
   PROBLEM_PTZ_SLOT_TAKEN,
+  PERMISSIONS,
+  type Me,
   type PtzCapabilities,
   type PtzHome,
   type PtzOffer,
   type PtzPreset,
 } from '../api/types';
+import { ADMIN_ME, AsAdmin } from '../test/asAdmin';
 import { twoCameras } from '../test/twoCameras';
 import { FetchBytesContext, LiveSocketContext } from '../video/context';
 import { fakeSockets, fakeSourceClass } from '../video/fakes';
@@ -80,6 +83,7 @@ async function renderPtz(
   id: string,
   shape: (client: ApiClient, box: MockControlPlane) => void | Promise<void> = () => undefined,
   at?: number,
+  me: Me = ADMIN_ME,
 ): Promise<Rendered> {
   window.location.hash = liveHref(id, at);
   const box = createMockControlPlane();
@@ -87,15 +91,17 @@ async function renderPtz(
   await shape(client, box);
   vi.stubGlobal('MediaSource', fakeSourceClass().Source);
   render(
-    <ApiContext value={client}>
-      <LiveSocketContext value={fakeSockets().create}>
-        <FetchBytesContext
-          value={() => Promise.reject(new RecordingsUnavailable('The demo has no recordings.'))}
-        >
-          <LiveRoute />
-        </FetchBytesContext>
-      </LiveSocketContext>
-    </ApiContext>,
+    <AsAdmin me={me}>
+      <ApiContext value={client}>
+        <LiveSocketContext value={fakeSockets().create}>
+          <FetchBytesContext
+            value={() => Promise.reject(new RecordingsUnavailable('The demo has no recordings.'))}
+          >
+            <LiveRoute />
+          </FetchBytesContext>
+        </LiveSocketContext>
+      </ApiContext>
+    </AsAdmin>,
   );
   await screen.findByRole('heading', { level: 2 }, LATE);
   return { client, box };
@@ -186,6 +192,52 @@ test('a user who may not control the camera sees nothing of PTZ', async () => {
   });
   expect(ptzButton()).toBeNull();
   expect(screen.queryByRole('button', { name: 'Presets' })).toBeNull();
+});
+
+/** A user who is no admin, holding `permissions`. */
+function userWith(permissions: Me['permissions']): Me {
+  return { ...ADMIN_ME, isAdmin: false, level: 'custom', permissions };
+}
+
+test('a user without the ptz permission sees nothing of PTZ, and the camera is not asked', async () => {
+  let asked = 0;
+  await renderPtz(
+    'yard',
+    (client) => {
+      const real = client.getPtzCapabilities.bind(client);
+      vi.spyOn(client, 'getPtzCapabilities').mockImplementation((id) => {
+        asked += 1;
+        return real(id);
+      });
+    },
+    undefined,
+    userWith(PERMISSIONS.filter((permission) => permission !== 'ptz')),
+  );
+  await screen.findByRole('toolbar', { name: 'Controls of Yard' }, LATE);
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(ptzButton()).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Presets' })).toBeNull();
+  expect(asked).toBe(0);
+});
+
+test('with ptz but no edit rights the presets window goes to presets and changes none', async () => {
+  await renderPtz(
+    'yard',
+    async (c) => {
+      await c.testPtz('yard', true);
+    },
+    undefined,
+    userWith(['live', 'playback', 'playbackDownload', 'ptz']),
+  );
+  await showPtz();
+  const panel = await screen.findByTestId('ptz-panel');
+  const door = (await within(panel).findByText('Door')).closest('button');
+  expect(door).toHaveAttribute('title', expect.stringMatching(/^Go to Door/));
+  expect(within(panel).queryByRole('group', { name: 'Actions for Door' })).toBeNull();
+  expect(within(panel).queryByRole('button', { name: /Add preset/ })).toBeNull();
+  expect(within(panel).queryByText('Set the current position as home')).toBeNull();
 });
 
 test('a camera that only moves gets the pad and nothing else', async () => {

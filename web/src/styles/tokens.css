@@ -218,7 +218,7 @@
   --size-settings-menu: 248px;            /* second-level menu column */
   --size-settings-label: 300px;           /* label column of a setting row */
   --size-settings-content: 880px;         /* widest content column */
-  --size-setting-row: 48px;               /* a setting row: 32 px control and 8 px above and below */
+  --size-setting-row: calc(var(--size-control) + 2 * var(--space-1)); /* a setting row: its control and 4 px above and below (40; 52 on touch) */
   --size-menu-item: 40px;                 /* settings menu item; a row of the Presets menu */
   --size-menu-min: 192px;                 /* least width of a bar menu of named items, Presets */
   --size-side-panel: 400px;               /* right side panel */

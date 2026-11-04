@@ -144,6 +144,9 @@ public static class SettingsComparison
         Live(SettingPaths.Armed, before.Armed == after.Armed);
         Live(SettingPaths.ArmSchedule, SameSequence(before.ArmSchedule, after.ArmSchedule));
 
+        // The lead-in is read with each session answer.
+        Live(SettingPaths.EventLeadIn, before.EventLeadIn == after.EventLeadIn);
+
         // One change per kind switched on or off; a kind no layer names has its default (EventRecordPaths.DefaultOf), so naming it with that value changes nothing.
         foreach (string path in before.EventRecording.Keys.Union(after.EventRecording.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {

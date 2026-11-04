@@ -32,11 +32,19 @@ test.describe('a phone held upright', () => {
 test.describe('a phone 360 px wide', () => {
   test.use({ viewport: { width: 360, height: 780 } });
 
-  test("each strip picture shows its kind's glyph at its top left, clear of the time chip", async ({
+  test("a strip picture shows its kind's glyph only for mixed kinds, at its top left, clear of the time chip", async ({
     page,
   }) => {
     await page.goto('./?events=3000#/live/gate');
-    const thumb = page.getByTestId('event-thumb').first();
+    const thumbs = page.getByTestId('event-thumb');
+    await expect(thumbs.first()).toBeVisible();
+    // A picture of one event has no badge: its mark on the scale shows the kind.
+    await expect(
+      thumbs.and(page.locator(':not([data-hidden])')).locator('[data-kind-badge]'),
+    ).toHaveCount(0);
+    // A badge is only ever on a "+N" (one of mixed kinds).
+    const thumb = thumbs.filter({ has: page.locator('[data-kind-badge]') }).first();
+    await expect(thumb).toHaveAttribute('data-hidden', /\d/);
     const badge = thumb.locator('[data-kind-badge]');
     const chip = thumb.locator('[data-still-caption]');
     await expect(badge.locator('[data-kind-icon]')).toBeVisible();
