@@ -18,6 +18,8 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { ActionLinks, StatusText } from '../components/ActionLinks';
 import { Badge } from '../components/Badge';
 import { Button, useConfirmation } from '../components/Button';
+import { CopyButton } from '../components/CopyButton';
+import { NameChip } from '../components/NameChip';
 import { Callout } from '../components/Callout';
 import { Card } from '../components/Card';
 import { Checkbox } from '../components/Checkbox';
@@ -241,6 +243,7 @@ const SPACES = [
   '--space-6',
   '--space-8',
   '--space-10',
+  '--space-under-title',
 ] as const;
 const SIZES = [
   '--size-control-sm',
@@ -461,7 +464,7 @@ export function DesignSystemPage() {
         <Block
           id="spacing"
           title="Spacing and grouping"
-          rule="4 px base. Inside a group --space-row (4); between groups --space-group (20); a section heading 8 over its first group. Screens set no margins of their own."
+          rule="4 px base. Inside a group --space-row (4); between groups --space-group (20); a section heading 8 over its first group; a dialog's content --space-under-title under its title. Screens set no margins of their own."
         >
           {SPACES.map((name) => (
             <div key={name} className={styles.scaleRow}>
@@ -688,6 +691,23 @@ function Atoms() {
             Save
           </Button>
           <span className={styles.caption}>The last one: press it.</span>
+        </div>
+      </div>
+      <Sub>Copy</Sub>
+      <div className={styles.panel}>
+        <div className={styles.row}>
+          <CopyButton
+            variant="primary"
+            text="https://192.0.2.10/#/invite/example"
+            aria-label="Copy invite link"
+          />
+          <CopyButton icon variant="text" text="3F:1A:9C" aria-label="Copy fingerprint" />
+          <span>
+            Pass this link on to <NameChip name="Ann Lee" />.
+          </span>
+          <span className={styles.caption}>
+            Press them: a check and Copied in place for a moment, at the same width.
+          </span>
         </div>
       </div>
       <Sub>Fields</Sub>

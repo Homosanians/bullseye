@@ -182,7 +182,7 @@ test('Copy puts the values on the clipboard as text', async () => {
   const text = String((writeText.mock.calls as unknown as string[][])[0]?.[0]);
   expect(text).toContain('received fps: 20.00');
   expect(text).toContain('stream: HQ (main), live');
-  expect(screen.getByText('Copied.')).toBeTruthy();
+  expect(screen.getByText('Copied', { selector: '[role="status"]' })).toBeTruthy();
 });
 
 test('a hidden tab is not asked for, and shows again with an asking at once', async () => {

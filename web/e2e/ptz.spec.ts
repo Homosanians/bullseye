@@ -193,6 +193,17 @@ test('a camera that was not tested has no Home button', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Go to the home position' })).toHaveCount(0);
 });
 
+test('a View only user, without the PTZ permission, has no PTZ controls and asks the camera nothing', async ({
+  page,
+}) => {
+  // ?as=view signs the mocked box in as Ann, View only on every camera.
+  await page.goto('./?as=view#/live/yard');
+  await expect(page.getByRole('button', { name: 'Full screen' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'PTZ', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Presets' })).toHaveCount(0);
+  expect(await sent(page)).toEqual([]);
+});
+
 // ---------- the Presets menu, the docked window, and delete ----------
 
 test('resting the pointer on Presets opens a menu above it, and a click on an item goes to the preset', async ({

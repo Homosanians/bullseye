@@ -4,6 +4,7 @@ import { kindLabel } from '../../../events/eventWords';
 import { parseEventRecordPath } from '../../../api/eventRecordPaths';
 import { choiceText, describeValue } from '../fields';
 import { DIM_INFO, FIT_INFO, FOLLOW_INFO, LABELS_INFO } from '../../liveOptions';
+import { EVENT_LEAD_IN_INFO, EVENT_LEAD_IN_LABEL } from '../eventLeadInText';
 import { TALK_VOLUME_INFO } from '../talkText';
 import { WANTED_AUDIO_INFO, WANTED_VIDEO_INFO } from '../wantedText';
 import {
@@ -485,6 +486,13 @@ export const CATALOG: readonly CatalogEntry[] = [
     card: 'recording.main',
     label: 'Post-roll',
     keywords: ['postroll', 'post-roll', 'after event', 'seconds after', 'padding', 'tail'],
+  },
+  {
+    key: 'playback.event_lead_in',
+    card: 'recording.main',
+    label: EVENT_LEAD_IN_LABEL,
+    help: EVENT_LEAD_IN_INFO,
+    keywords: ['lead in', 'lead-in', 'play from', 'event start', 'seconds before', 'open event'],
   },
   {
     key: 'recording.segment_length',

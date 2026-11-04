@@ -9,6 +9,7 @@ import type { Me, UserCreated } from '../../api/types';
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { chooseOption } from '../../test/chooseOption';
 import { Settings } from '../Settings';
+import { NOTE_DELETE } from './PermissionTree';
 import { UsersSection } from './UsersSection';
 
 beforeEach(() => {
@@ -103,9 +104,10 @@ test('choosing custom reveals the permission tree, and ticking playback download
   expect(box(tree, 'Playback download').checked).toBe(true);
   expect(box(tree, 'Playback').checked).toBe(true);
   expect(box(tree, 'Live').checked).toBe(true);
+  // A permission whose feature comes later says so behind its (i), never as text beside it.
   expect(
-    within(tree).getByText('Used when deleting footage arrives in a later version.'),
-  ).toBeVisible();
+    within(tree).getByRole('button', { name: 'More about Delete footage' }),
+  ).toHaveAccessibleDescription(NOTE_DELETE);
 });
 
 test('the permission tree shows talk under live and ticking it ticks live', async () => {
@@ -123,6 +125,29 @@ test('the permission tree shows talk under live and ticking it ticks live', asyn
   expect(box(tree, 'Live').checked).toBe(true);
   expect(box(tree, 'Playback').checked).toBe(false);
   expect(box(tree, 'Edit device settings').checked).toBe(false);
+});
+
+test('the permission tree has a move-the-camera row under live; view only leaves it off, and an admin may tick it', async () => {
+  renderUsers();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('radio', { name: 'View only' }));
+  await user.click(within(form).getByRole('radio', { name: 'Custom' }));
+  const tree = within(form).getByRole('group', { name: 'Permissions' });
+  expect(box(tree, 'Move the camera (PTZ)').checked).toBe(false);
+
+  await user.click(box(tree, 'Move the camera (PTZ)'));
+  expect(box(tree, 'Move the camera (PTZ)').checked).toBe(true);
+  expect(box(tree, 'Edit device settings').checked).toBe(false);
+
+  await user.click(box(tree, 'Live'));
+  expect(box(tree, 'Move the camera (PTZ)').checked).toBe(false);
+
+  await user.click(within(form).getByRole('radio', { name: 'Full' }));
+  await user.click(within(form).getByRole('radio', { name: 'Custom' }));
+  expect(
+    box(within(form).getByRole('group', { name: 'Permissions' }), 'Move the camera (PTZ)').checked,
+  ).toBe(true);
 });
 
 test('choosing view only or live only never gives talk, and full does', async () => {
@@ -160,6 +185,7 @@ test('clearing live clears every permission under it', async () => {
     'Edit device settings',
     'Remove device',
     'Talk through the camera',
+    'Move the camera (PTZ)',
   ]) {
     expect(box(tree, name).checked, name).toBe(false);
   }
@@ -216,9 +242,11 @@ test('creating a user with an invite shows the link once with a copy button', as
   // The box could not send it by e-mail, so the dialog does not say it did.
   expect(within(dialog).queryByText(/also sent/)).not.toBeInTheDocument();
 
-  await user.click(within(dialog).getByRole('button', { name: 'Copy' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Copy invite link' }));
   expect(writeText).toHaveBeenCalledWith(link);
-  expect(await within(dialog).findByText('Copied.')).toBeInTheDocument();
+  expect(
+    await within(dialog).findByText('Copied', { selector: '[role="status"]' }),
+  ).toBeInTheDocument();
 
   // Closed, it is gone, and the app never asked for an address with the token in it.
   await user.click(within(dialog).getByRole('button', { name: 'Done' }));
@@ -298,9 +326,7 @@ test('sending an invite to someone who is active says it resets their password',
   const { requests } = renderUsers();
   const user = userEvent.setup();
   const form = await openRow(user, 'Ann');
-  await user.click(
-    within(form).getByRole('button', { name: 'Send an invite to reset the password' }),
-  );
+  await user.click(within(form).getByRole('button', { name: 'Send reset link' }));
   const ask = await screen.findByRole('dialog', { name: 'Send an invite to reset the password' });
   expect(within(ask).getByText(/works as a password reset/)).toBeInTheDocument();
   expect(requests).not.toContain('POST api/v1/users/ann/invite');
@@ -314,7 +340,7 @@ test('setting a password says that the person must change it at first sign-in', 
   const { requests } = renderUsers();
   const user = userEvent.setup();
   const form = await openRow(user, 'Ann');
-  await user.click(within(form).getByRole('button', { name: 'Set a password' }));
+  await user.click(within(form).getByRole('button', { name: 'Set password' }));
   const dialog = await screen.findByRole('dialog', { name: 'Set a password for Ann' });
   expect(
     within(dialog).getByText(/must change this password when they first sign in/),
@@ -481,7 +507,7 @@ test('you cannot reset your own password from your panel, nor delete yourself', 
   renderUsers();
   const user = userEvent.setup();
   const form = await openRow(user, 'Admin');
-  expect(within(form).queryByRole('button', { name: 'Set a password' })).not.toBeInTheDocument();
+  expect(within(form).queryByRole('button', { name: 'Set password' })).not.toBeInTheDocument();
   expect(within(form).queryByRole('button', { name: /Send an invite/ })).not.toBeInTheDocument();
   expect(within(form).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
 });

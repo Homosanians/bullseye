@@ -1,6 +1,6 @@
 import { CheckboxTree, type CheckboxTreeItem } from '../../components/CheckboxTree';
+import { InfoTip } from '../../components/InfoTip';
 import type { AccessLevel, Permission } from '../../api/types';
-import styles from './users.module.css';
 
 export const LEVEL_LABEL: Readonly<Record<AccessLevel, string>> = {
   full: 'Full',
@@ -19,6 +19,7 @@ export const PRESETS: Readonly<Record<Exclude<AccessLevel, 'custom'>, readonly P
     'editDeviceSettings',
     'removeDevice',
     'talk',
+    'ptz',
   ],
   viewOnly: ['live', 'playback', 'playbackDownload'],
   liveOnly: ['live'],
@@ -32,7 +33,8 @@ export const LEVEL_HELP: Readonly<Record<AccessLevel, string>> = {
   custom: 'Choose what this person may do.',
 };
 
-const NOTE_DELETE = 'Used when deleting footage arrives in a later version.';
+/** Behind the row's (i), never beside it: every row of the tree keeps one height (patterns/settings.md). */
+export const NOTE_DELETE = 'Comes with deleting footage in a later version.';
 
 const ITEMS: readonly CheckboxTreeItem[] = [
   {
@@ -47,7 +49,7 @@ const ITEMS: readonly CheckboxTreeItem[] = [
           {
             id: 'deleteFootage',
             label: 'Delete footage',
-            after: <span className={styles.treeNote}>{NOTE_DELETE}</span>,
+            after: <InfoTip about="Delete footage">{NOTE_DELETE}</InfoTip>,
           },
         ],
       },
@@ -57,6 +59,8 @@ const ITEMS: readonly CheckboxTreeItem[] = [
         children: [{ id: 'removeDevice', label: 'Remove device' }],
       },
       { id: 'talk', label: 'Talk through the camera' },
+      // A plain row, one height like the others: View only leaves it off, an admin may tick it.
+      { id: 'ptz', label: 'Move the camera (PTZ)' },
     ],
   },
 ];

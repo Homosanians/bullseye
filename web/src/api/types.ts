@@ -1391,6 +1391,7 @@ export const PERMISSIONS = [
   'editDeviceSettings',
   'removeDevice',
   'talk',
+  'ptz',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const ACCESS_LEVELS = ['full', 'viewOnly', 'liveOnly', 'custom'] as const;
@@ -1478,6 +1479,11 @@ export interface Me {
   isAdmin: boolean;
   /** Makes the app show the change-password screen before anything else. */
   mustChangePassword: boolean;
+  /**
+   * The box's playback values every user follows (add-only; an older box leaves it out): `eventLeadInSeconds` is
+   * `playback.event_lead_in`, how many seconds before its start opening an event plays from.
+   */
+  playback?: { eventLeadInSeconds: number };
 }
 
 export const USER_STATUSES = ['active', 'invited', 'disabled'] as const;

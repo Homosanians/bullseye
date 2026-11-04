@@ -18322,6 +18322,32 @@
           },
           "mustChangePassword": {
             "type": "boolean"
+          },
+          "playback": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MePlaybackModel"
+              }
+            ]
+          }
+        }
+      },
+      "MePlaybackModel": {
+        "required": [
+          "eventLeadInSeconds"
+        ],
+        "type": "object",
+        "properties": {
+          "eventLeadInSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

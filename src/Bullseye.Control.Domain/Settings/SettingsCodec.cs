@@ -125,6 +125,7 @@ public static class SettingsCodec
         new Plain<int>(SettingPaths.PlateMinHeight, layer => layer.PlateMinHeight, (layer, value) => layer with { PlateMinHeight = value }, Kinds.Int, settings => settings.PlateMinHeight),
         new Plain<bool>(SettingPaths.Armed, layer => layer.Armed, (layer, value) => layer with { Armed = value }, Kinds.Boolean, settings => settings.Armed),
         new Reference<IReadOnlyList<string>>(SettingPaths.ArmSchedule, layer => layer.ArmSchedule, (layer, value) => layer with { ArmSchedule = value }, Kinds.RuleIds, settings => settings.ArmSchedule),
+        new Plain<TimeSpan>(SettingPaths.EventLeadIn, layer => layer.EventLeadIn, (layer, value) => layer with { EventLeadIn = value }, Kinds.Seconds, settings => settings.EventLeadIn),
     ];
 
     private static readonly Dictionary<string, Binding> ByPath = Bindings.ToDictionary(binding => binding.Path, StringComparer.Ordinal);

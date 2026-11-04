@@ -22,7 +22,7 @@ test('a fingerprint is shown as four lines of eight pairs and the Copy button co
 
   const { container } = render(<CertificateFacts certificate={MOCK_CAMERA_CERTIFICATE} />);
 
-  const lines = [...container.querySelectorAll('dd span[aria-hidden="true"]')].map(
+  const lines = [...container.querySelectorAll('[role="img"] > span')].map(
     (line) => line.textContent,
   );
   expect(lines).toHaveLength(4);
@@ -57,7 +57,7 @@ test('with no clipboard the fingerprint is selected for a manual copy and the pa
   render(<CertificateFacts certificate={MOCK_CAMERA_CERTIFICATE} />);
   await user.click(screen.getByRole('button', { name: 'Copy SHA-256 fingerprint' }));
 
-  expect(await screen.findByRole('status')).toHaveTextContent('Copy failed — select and copy');
+  expect(await screen.findByRole('status')).toHaveTextContent('Select and copy');
   // The lines are blocks, so a browser puts a line break between them; the pairs are all there.
   expect(window.getSelection()?.toString().replace(/[\s:]/g, '')).toBe(whole.replaceAll(':', ''));
 });
@@ -69,5 +69,5 @@ test('a rejected write says so and selects the fingerprint', async () => {
   render(<CertificateFacts certificate={MOCK_CAMERA_CERTIFICATE} />);
   await user.click(screen.getByRole('button', { name: 'Copy SHA-256 fingerprint' }));
 
-  expect(await screen.findByRole('status')).toHaveTextContent('Copy failed — select and copy');
+  expect(await screen.findByRole('status')).toHaveTextContent('Select and copy');
 });

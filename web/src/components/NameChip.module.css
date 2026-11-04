@@ -1,0 +1,37 @@
+/*
+ * A name in running text, as inline code: the chip surface, the control radius, the text's own
+ * size and weight. It wraps inside a narrow sentence rather than overflow it.
+ */
+.nameChip {
+  display: inline-flex;
+  max-width: 100%;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-chip);
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: inherit;
+  vertical-align: baseline;
+  cursor: pointer;
+}
+
+/*
+ * A finger's target without a taller line: on touch the chip's hit area reaches --size-touch
+ * high, beyond its drawn box (the sentence keeps its line height).
+ */
+@media (pointer: coarse) {
+  .nameChip {
+    position: relative;
+  }
+
+  .nameChip::after {
+    position: absolute;
+    inset: calc((var(--line-height-md) - var(--size-touch)) / 2) 0;
+    content: '';
+  }
+}
+
+.nameChipText {
+  overflow-wrap: anywhere;
+}
