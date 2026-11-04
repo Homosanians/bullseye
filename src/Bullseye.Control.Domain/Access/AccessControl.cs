@@ -16,7 +16,10 @@ public enum AccessAction
     /// <summary>Set a camera stream's encoder over ONVIF (codec, resolution, frame rate, bitrate): admins only, for a camera being adopted too.</summary>
     TuneStream,
 
-    /// <summary>Move a camera, go to its presets, save and remove them, set its home: admins, and editors with the camera in their edit scope. Viewers may not.</summary>
+    /// <summary>
+    /// Change a camera's PTZ setup: save, rename, rewrite and remove its presets, set its home, calibrate its view: admins, and editors
+    /// with the camera in their edit scope. Viewers may not. Moving is <see cref="MovePtz"/>.
+    /// </summary>
     ControlPtz,
 
     /// <summary>Run the PTZ self-test, which moves the camera and writes a test preset to it: admins only, for the cameras in their scope.</summary>
@@ -36,6 +39,12 @@ public enum AccessAction
 
     /// <summary>Talk through a camera's speaker: needs the Talk permission (and Live) and the camera in view or edit scope, like live view. No role gate: the permission decides.</summary>
     Talk,
+
+    /// <summary>
+    /// Move a camera (pan, tilt, zoom, focus), read its PTZ and presets, and go to a preset or home: needs the Ptz permission (and Live)
+    /// and the camera in view or edit scope, like live view. No role gate: the permission decides.
+    /// </summary>
+    MovePtz,
 }
 
 /// <summary>Why a decision came out as it did. Goes to the audit log with the decision.</summary>
@@ -120,7 +129,8 @@ public static class AccessControl
             or AccessAction.DeleteFootage
             or AccessAction.ControlPtz
             or AccessAction.TestPtz
-            or AccessAction.Talk;
+            or AccessAction.Talk
+            or AccessAction.MovePtz;
 
     /// <summary>The permission an action needs of a non-admin owner, or None when it needs none.</summary>
     private static Permissions Needed(AccessAction action) => action switch
@@ -132,6 +142,7 @@ public static class AccessControl
         AccessAction.EditCamera or AccessAction.AddCamera or AccessAction.ControlPtz => Permissions.EditDeviceSettings,
         AccessAction.DeleteCamera => Permissions.RemoveDevice,
         AccessAction.Talk => Permissions.Talk,
+        AccessAction.MovePtz => Permissions.Ptz,
         _ => Permissions.None,
     };
 
@@ -318,6 +329,7 @@ public static class AccessControl
             case AccessAction.Export:
             case AccessAction.ViewEvents:
             case AccessAction.Talk:
+            case AccessAction.MovePtz:
                 // Whoever may edit a camera may always view it.
                 if (!inView && !inEdit)
                 {

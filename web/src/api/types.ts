@@ -1391,6 +1391,7 @@ export const PERMISSIONS = [
   'editDeviceSettings',
   'removeDevice',
   'talk',
+  'ptz',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const ACCESS_LEVELS = ['full', 'viewOnly', 'liveOnly', 'custom'] as const;

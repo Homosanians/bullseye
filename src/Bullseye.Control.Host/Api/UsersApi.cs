@@ -555,6 +555,7 @@ public static class UsersApi
         Permissions.EditDeviceSettings => "Edit device settings",
         Permissions.RemoveDevice => "Remove device",
         Permissions.Talk => "Talk through the camera",
+        Permissions.Ptz => "Move the camera (PTZ)",
         _ => throw new ArgumentOutOfRangeException(nameof(permission), permission, "Not a single permission."),
     };
 
