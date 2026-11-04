@@ -412,7 +412,7 @@
   color: var(--color-text-danger);
 }
 
-/* The 24 px round avatar of the top bar, as a button. */
+/* The top bar's account button: the user's 24 px avatar (components/Avatar), the whole button. */
 .avatarButton {
   display: block;
   width: var(--space-6);
@@ -420,7 +420,7 @@
   padding: 0;
   border: 0;
   border-radius: var(--radius-round);
-  background: var(--color-border-control);
+  background: none;
   cursor: pointer;
 }
 
