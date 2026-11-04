@@ -8,6 +8,7 @@ import {
 } from '../../api/types';
 import { StatusText } from '../../components/ActionLinks';
 import { Button } from '../../components/Button';
+import { CopyButton } from '../../components/CopyButton';
 import { Select } from '../../components/Select';
 import { Status } from '../../components/Status';
 import { TextInput } from '../../components/TextInput';
@@ -93,27 +94,6 @@ export function SharePanel({ caseId, shares, canShare, onShares }: SharePanelPro
     }
   }
 
-  async function copy() {
-    if (!made) return;
-    try {
-      await navigator.clipboard.writeText(made.link);
-      setSaid('Copied.');
-      return;
-    } catch {
-      // Over plain HTTP the page has no clipboard: select the link and ask the browser to copy it.
-    }
-    field.current?.focus();
-    field.current?.select();
-    let copied = false;
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      copied = document.execCommand('copy');
-    } catch {
-      copied = false;
-    }
-    setSaid(copied ? 'Copied.' : 'The link is selected. Copy it with your keyboard or hold it.');
-  }
-
   return (
     <div className={styles.sharePanel}>
       {canShare ? (
@@ -163,9 +143,12 @@ export function SharePanel({ caseId, shares, canShare, onShares }: SharePanelPro
             }}
           />
           <div className={styles.madeActions}>
-            <Button variant="primary" onClick={() => void copy()}>
-              Copy
-            </Button>
+            <CopyButton
+              variant="primary"
+              text={made.link}
+              target={field}
+              aria-label="Copy share link"
+            />
             <Button
               onClick={() => {
                 setMade(null);

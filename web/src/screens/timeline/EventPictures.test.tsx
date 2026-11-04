@@ -13,6 +13,7 @@ import {
 } from '../../search/stills';
 import { LiveSocketContext } from '../../video/context';
 import { fakeSockets } from '../../video/fakes';
+import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { TimeScroller } from '../TimeScroller';
 import { LONG_PRESS_MS, PREVIEW_DELAY_MS } from './usePreview';
 
@@ -77,7 +78,7 @@ function event(
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
 
-function scroller(events: BoxEventModel[], preRollSeconds = 8) {
+function scroller(events: BoxEventModel[], preRollSeconds = 8, leadInSeconds = 7) {
   const onPlayAt = vi.fn();
   const sockets = fakeSockets();
   const box = createMockControlPlane(NOW);
@@ -103,20 +104,24 @@ function scroller(events: BoxEventModel[], preRollSeconds = 8) {
       blob: () => Promise.resolve(new Blob(['jpeg'])),
     });
   };
+  // The box's lead-in reaches the page in the session (`me.playback`), the same for every user.
+  const me = { ...ADMIN_ME, playback: { eventLeadInSeconds: leadInSeconds } };
   const view = render(
-    <ApiContext value={createApiClient({ fetch })}>
-      <LiveSocketContext value={sockets.create}>
-        <StillLoaderContext value={new StillLoader({ fetch: stillFetch })}>
-          <TimeScroller
-            deviceId="gate"
-            eventMarks
-            cameraName="Gate"
-            onPlayAt={onPlayAt}
-            onLive={vi.fn()}
-          />
-        </StillLoaderContext>
-      </LiveSocketContext>
-    </ApiContext>,
+    <AsAdmin me={me}>
+      <ApiContext value={createApiClient({ fetch })}>
+        <LiveSocketContext value={sockets.create}>
+          <StillLoaderContext value={new StillLoader({ fetch: stillFetch })}>
+            <TimeScroller
+              deviceId="gate"
+              eventMarks
+              cameraName="Gate"
+              onPlayAt={onPlayAt}
+              onLive={vi.fn()}
+            />
+          </StillLoaderContext>
+        </LiveSocketContext>
+      </ApiContext>
+    </AsAdmin>,
   );
   return { ...view, onPlayAt, stills };
 }
@@ -127,7 +132,7 @@ async function rest(ms: number) {
   });
 }
 
-test('hovering a mark shows its picture, kind, time and length, and a press on it plays from the pre roll', async () => {
+test('hovering a mark shows its picture, kind, time and length, and a press on it plays from the lead-in, not the pre-roll', async () => {
   const { onPlayAt, stills } = scroller([event('a', 20)]);
   const [mark] = await screen.findAllByTestId('event-mark');
   if (!mark) throw new Error('no mark');
@@ -150,10 +155,10 @@ test('hovering a mark shows its picture, kind, time and length, and a press on i
   expect(stills).toEqual([
     `api/v1/devices/gate/footage/still?at=${String(start + 2000)}&stream=sub`,
   ]);
-  // The camera's pre-roll is 8 s here: it plays from 8 s before the start.
+  // The camera's pre-roll is 8 s and the box's lead-in 7 s here: it plays from 7 s before the start.
   await waitFor(async () => {
     await userEvent.click(within(preview).getByRole('button', { name: /^Play Person at / }));
-    expect(onPlayAt).toHaveBeenCalledWith(start - 8000);
+    expect(onPlayAt).toHaveBeenCalledWith(start - 7000);
   });
   expect(screen.queryByTestId('event-preview')).toBeNull();
 });
@@ -256,15 +261,14 @@ test("one camera's standing strip is always open and hides what would overlap be
   const connectors = within(strip).getAllByTestId('event-connector');
   expect(connectors).toHaveLength(2);
   expect(within(strip).queryByTestId('event-connector-icon')).toBeNull();
-  // No mark's pill in the strip once its pictures have come (a loading skeleton has a shape); each
-  // picture has its kind's glyph in a badge of its own.
+  // No mark's pill in the strip once its pictures have come (a loading skeleton has a shape), and
+  // no kind badge: one event, or several of one kind, have their kind on the scale's mark already
+  //.
   await waitFor(() => {
     expect(strip.querySelectorAll('[data-shape]')).toHaveLength(0);
   });
-  for (const thumb of thumbs) {
-    expect(thumb.querySelectorAll('[data-kind-badge] [data-kind-icon]')).toHaveLength(1);
-  }
-  expect(strip.querySelectorAll('[data-kind-icon]')).toHaveLength(thumbs.length);
+  expect(strip.querySelectorAll('[data-kind-badge]')).toHaveLength(0);
+  expect(strip.querySelectorAll('[data-kind-icon]')).toHaveLength(0);
   // Ten pixels a minute, 12 px of room: 40 minutes ago, level with its mark, a pixel of room
   // either side of the line.
   expect(connectors.map((one) => one.style.top)).toContain(`${String(40 * 10 + 12 - 1)}px`);
@@ -276,11 +280,38 @@ test("one camera's standing strip is always open and hides what would overlap be
   // A press plays the earliest of them, from its pre-roll.
   await waitFor(async () => {
     await userEvent.click(crowded);
-    expect(onPlayAt).toHaveBeenLastCalledWith(NOW - 22 * MINUTE - 8000);
+    expect(onPlayAt).toHaveBeenLastCalledWith(NOW - 22 * MINUTE - 7000);
   });
 });
 
-test('the Detections tab lists the camera newest first across days, and a press plays from the pre roll', async () => {
+test('a strip picture carries a kind badge only where it stands for events of different kinds', async () => {
+  // 22 and 21 minutes ago share a picture (+1) and differ in kind; 40 is alone; 60 and 59 share
+  // one of a single kind.
+  scroller([
+    event('a', 22),
+    event('b', 21, { kind: 'vehicle' }),
+    event('c', 40),
+    event('d', 60, { kind: 'vehicle' }),
+    event('e', 59, { kind: 'vehicle' }),
+  ]);
+  await screen.findAllByTestId('event-mark');
+  const strip = screen.getByRole('group', { name: 'Event pictures' });
+  const thumbs = await within(strip).findAllByTestId('event-thumb');
+  expect(thumbs).toHaveLength(3);
+  const badged = thumbs.filter((thumb) => thumb.querySelector('[data-kind-badge]') !== null);
+  expect(badged).toHaveLength(1);
+  const [mixed] = badged;
+  if (!mixed) throw new Error('no badge');
+  // The mixed "+1" shows the kind of the event its picture is from: the earliest, a person.
+  expect(mixed).toHaveAccessibleName(/^Person at .*, and 1 more event here\. Play$/);
+  expect(mixed.querySelector('[data-kind-badge] [data-kind-icon]')).not.toBeNull();
+  const alone = thumbs.find((thumb) => !thumb.hasAttribute('data-hidden'));
+  const sameKind = thumbs.find((thumb) => thumb !== mixed && thumb.hasAttribute('data-hidden'));
+  expect(alone?.querySelector('[data-kind-badge]')).toBeNull();
+  expect(sameKind?.querySelector('[data-kind-badge]')).toBeNull();
+});
+
+test('the Detections tab lists the camera newest first across days, and a press plays from the lead-in, not the pre-roll', async () => {
   const { onPlayAt } = scroller([
     event('a', 40),
     event('b', 20, { kind: 'vehicle' }),
@@ -308,7 +339,7 @@ test('the Detections tab lists the camera newest first across days, and a press 
   const second = rows[1];
   if (!second) throw new Error('no row');
   await userEvent.click(second);
-  expect(onPlayAt).toHaveBeenLastCalledWith(NOW - 40 * MINUTE - 8000);
+  expect(onPlayAt).toHaveBeenLastCalledWith(NOW - 40 * MINUTE - 7000);
   await userEvent.click(screen.getByRole('tab', { name: 'Timeline' }));
   expect(screen.getByRole('slider', { name: 'Time on the scale' })).toBeInTheDocument();
 });

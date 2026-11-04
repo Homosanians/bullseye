@@ -1067,7 +1067,9 @@ export function isMe(value: unknown): value is Me {
     isOneOf(ACCESS_LEVELS, value.level) &&
     isPermissions(value.permissions) &&
     isBoolean(value.isAdmin) &&
-    isBoolean(value.mustChangePassword)
+    isBoolean(value.mustChangePassword) &&
+    (value.playback === undefined ||
+      (isRecord(value.playback) && isNumber(value.playback.eventLeadInSeconds)))
   );
 }
 

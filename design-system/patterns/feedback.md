@@ -9,6 +9,7 @@ How the app answers an action. Quiet, where the eye already is, and gone when it
 | A settings layer (pages, a camera panel) | The sticky save bar ("N unsaved changes", Discard, Save; patterns/settings.md "Save model"). On success the bar goes and one toast says "Settings saved" (in Devices, with the camera's name as its row) | A line under the form |
 | A card with its own Save (mail server, notification rules) | The button: `Button confirmed` with `useConfirmation().confirm('Saved')` shows a check and "Saved" for `CONFIRMATION_MS`, then its label again | A "Saved." paragraph |
 | A one-shot action button (Sync now, Send test) | The same `confirmed` word on its button ("Synced"); a result that carries information ("A test e-mail was sent to your address.") stays as one quiet line beside the actions | |
+| A copy of shown text (a link, a fingerprint, a name) | `CopyButton` / `NameChip`: the control itself shows a check and "Copied" for `CONFIRMATION_MS` at the same width, then its content again; without a clipboard, "Select and copy" there and the text selected | A "Copied." line under the actions |
 | A field saved on blur (case notes) | Nothing visible; a failure is said under the field and the typing stays | |
 
 - Every confirmation is also said: a `Status` (polite live region). When the button or the toast shows it, the `Status` gets `className="sr-only"`.

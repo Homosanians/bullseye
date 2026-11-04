@@ -1,6 +1,6 @@
 /*
- * A setting row: a 300 px label column and the control column, 48 px of rhythm (a 32 px control
- * with 8 px above and below). The label's line is the control's height, so a one-line label sits
+ * A setting row: a 300 px label column and the control column, 40 px of rhythm (a 32 px control
+ * with 4 px above and below; 52 on touch). The label's line is the control's height, so a one-line label sits
  * on the control's centre line, however tall the control column grows.
  */
 .row {
@@ -9,7 +9,7 @@
   column-gap: var(--space-6);
   align-items: start;
   min-height: var(--size-setting-row);
-  padding: var(--space-2) 0;
+  padding: var(--space-1) 0;
 }
 
 .label {

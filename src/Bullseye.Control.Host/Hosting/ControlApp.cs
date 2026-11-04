@@ -952,6 +952,9 @@ public static class ControlApp
             // Phase 1e: existing Full and editor sets gain Talk, once, each with an audit note (queued until the writer starts).
             TalkAudit.GrantToExistingUsers(accounts, app.Services.GetRequiredService<IAuditLog>());
 
+            // Then admins and editors gain Ptz, once, the same way: after Talk, whose grant matches stored sets exactly.
+            PtzGrant.GrantToExistingUsers(accounts, app.Services.GetRequiredService<IAuditLog>());
+
             // 1d Task 15d: the reviewed marks of users deleted while the log database was not told go now.
             AlertMarkStore marks = app.Services.GetRequiredService<AlertMarkStore>();
             accounts.UserDeleted += marks.ForgetUser;

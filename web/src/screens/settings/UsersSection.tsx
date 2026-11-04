@@ -10,9 +10,10 @@ import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Icon } from '../../components/Icon';
 import { InfoTip } from '../../components/InfoTip';
+import { CopyButton } from '../../components/CopyButton';
 import { Modal, ModalActions } from '../../components/Modal';
+import { NameChip } from '../../components/NameChip';
 import { SettingNote } from '../../components/SettingRow';
-import { Status } from '../../components/Status';
 import { Table, type TableColumn } from '../../components/Table';
 import { TextInput } from '../../components/TextInput';
 import { formatDateTime } from '../../time/boxTime';
@@ -63,36 +64,13 @@ interface ShownInvite {
  */
 function InviteDialog({ shown, onClose }: { shown: ShownInvite; onClose: () => void }) {
   const field = useRef<HTMLInputElement>(null);
-  const [said, setSaid] = useState<string | null>(null);
   const { invite, userName, email } = shown;
-
-  async function copy() {
-    const input = field.current;
-    try {
-      await navigator.clipboard.writeText(invite.link);
-      setSaid('Copied.');
-      return;
-    } catch {
-      // A page opened over plain HTTP has no clipboard: select the link and ask the browser to copy it.
-    }
-    input?.focus();
-    input?.select();
-    let copied = false;
-    try {
-      // The only way to copy over plain HTTP, where the page has no clipboard.
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      copied = document.execCommand('copy');
-    } catch {
-      copied = false;
-    }
-    setSaid(copied ? 'Copied.' : 'The link is selected. Copy it with your keyboard or hold it.');
-  }
 
   return (
     <Modal title="Invite link" onClose={onClose}>
       <p>
-        Pass this link on to {userName}. They open it to choose a password. It works once, until{' '}
-        {expires(invite.expiresAt)}.
+        Pass this link on to <NameChip name={userName} />. They open it to choose a password. It
+        works once, until {expires(invite.expiresAt)}.
       </p>
       <TextInput
         ref={field}
@@ -105,11 +83,13 @@ function InviteDialog({ shown, onClose }: { shown: ShownInvite; onClose: () => v
         }}
       />
       <div className={styles.dialogActions}>
-        <Button variant="primary" onClick={() => void copy()}>
-          Copy
-        </Button>
+        <CopyButton
+          variant="primary"
+          text={invite.link}
+          target={field}
+          aria-label="Copy invite link"
+        />
       </div>
-      <Status>{said}</Status>
       {invite.emailed && email && <p>It was also sent to {email}.</p>}
       {!invite.emailed && invite.emailNotice && <p>{invite.emailNotice}</p>}
       <p className={styles.hint}>This link is shown only now. A new invite makes a new link.</p>

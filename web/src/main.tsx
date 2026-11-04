@@ -59,7 +59,9 @@ async function start() {
       120,
       Number(new URLSearchParams(window.location.search).get('cameras') ?? 0) || 0,
     );
-    const liveOnly = new URLSearchParams(window.location.search).get('as') === 'live';
+    // ?as=view signs it in as a View only user on every camera, who may not move a PTZ camera.
+    const asWho = new URLSearchParams(window.location.search).get('as');
+    const signedInAs = asWho === 'live' || asWho === 'view' ? asWho : null;
     // ?events=<n> fills the demo's 30 days with n events (up to 100 000), to try a busy box.
     const eventCount = Math.min(
       100_000,
@@ -67,7 +69,7 @@ async function start() {
     );
     const box = (await import('./api/mock')).createMockControlPlane(Date.now(), {
       ...(fixedDays ? { retentionStrategy: 'days' as const } : {}),
-      ...(liveOnly ? { as: 'live' as const } : {}),
+      ...(signedInAs !== null ? { as: signedInAs } : {}),
       // ?cameras=<n> gives the demo box n cameras: more than its 10 for a grid taller than the
       // screen, fewer for a small grid.
       ...(cameraCount > 0 ? { cameras: cameraCount } : {}),
@@ -78,7 +80,9 @@ async function start() {
     });
     // ?mustChange=1 has the signed-in user change their password first, to see that screen.
     if (new URLSearchParams(window.location.search).get('mustChange') === '1') {
-      box.requirePasswordChange(liveOnly ? 'ben' : 'you');
+      box.requirePasswordChange(
+        signedInAs === 'live' ? 'ben' : signedInAs === 'view' ? 'ann' : 'you',
+      );
     }
     // The demo box has one camera whose login cannot be opened, as after a key file was replaced,
     // so the Devices screen and the health indicator show that case.

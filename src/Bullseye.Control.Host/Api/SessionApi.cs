@@ -21,13 +21,17 @@ public static class SessionApi
     /// </summary>
     public const int MaxCredentialsBytes = 4 * 1024;
 
+    /// <summary>The box's <c>playback.event_lead_in</c>, which every user's session carries.</summary>
+    private static TimeSpan EventLeadIn(HttpContext context) =>
+        context.RequestServices.GetRequiredService<SettingsStore>().ResolveGlobal().Settings.EventLeadIn;
+
     public static void Map(RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
         RouteGroupBuilder session = api.MapGroup(string.Empty).WithTags("Session");
 
         session.MapGet("session", (HttpContext context, AccountStore accounts) =>
-            context.SignedInUser() is { } user ? SessionModel.SignedIn(user)
+            context.SignedInUser() is { } user ? SessionModel.SignedIn(user, EventLeadIn(context))
             : accounts.AnyUser() ? SessionModel.SignedOut
             : SessionModel.Setup)
             .AllowWithoutSession()
@@ -140,7 +144,7 @@ public static class SessionApi
         context.Record(context.AuditAs(user, AuditActions.SignIn, $"{user.Name} signed in."));
         SessionTokens tokens = accounts.OpenSessionFromBrowser(user.Id, browserToken: null);
         SessionMiddleware.SetCookies(context, tokens.SessionToken, tokens.BrowserToken);
-        return Results.Ok(SessionModel.SignedIn(user));
+        return Results.Ok(SessionModel.SignedIn(user, EventLeadIn(context)));
     }
 
     private static async Task<IResult> ChangePasswordAsync(HttpContext context, AccountStore accounts, SignInService signIn, ILoggerFactory loggers)
@@ -238,7 +242,7 @@ public static class SessionApi
             ControlLog.SignedIn(logger, result.User!.Name, source);
             context.Record(context.AuditAs(result.User, AuditActions.SignIn, $"{result.User.Name} signed in."));
             SessionMiddleware.SetCookies(context, result.SessionToken!, result.BrowserToken!);
-            return Results.Ok(SessionModel.SignedIn(result.User));
+            return Results.Ok(SessionModel.SignedIn(result.User, EventLeadIn(context)));
         }
 
         if (previous is not null)

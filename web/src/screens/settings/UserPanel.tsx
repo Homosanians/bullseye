@@ -17,6 +17,7 @@ import { ActionLinks } from '../../components/ActionLinks';
 import { Button } from '../../components/Button';
 import { ConfirmAction } from '../../components/ConfirmDialog';
 import { Modal, ModalActions } from '../../components/Modal';
+import { NameChip } from '../../components/NameChip';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { SidePanel } from '../../components/SidePanel';
 import { TextInput } from '../../components/TextInput';
@@ -122,11 +123,19 @@ function SetPasswordDialog({ user, onClose }: { user: UserSummary; onClose: () =
   }
 
   return (
-    <Modal title={`Set a password for ${user.name}`} onClose={onClose}>
+    <Modal
+      title={
+        <>
+          Set a password for <NameChip name={user.name} />
+        </>
+      }
+      onClose={onClose}
+    >
       {done ? (
         <>
           <p role="status">
-            The password is set. {user.name} must choose a new one the first time they sign in.
+            The password is set. <NameChip name={user.name} /> must choose a new one the first time
+            they sign in.
           </p>
           <ModalActions>
             <Button variant="primary" block onClick={onClose}>
@@ -421,7 +430,8 @@ export function UserPanel({
             <ActionLinks label="Actions" className={styles.actions}>
               {!user.isYou && (invited || user.status === 'active') && (
                 <ConfirmAction
-                  label={invited ? 'Send a new invite' : 'Send an invite to reset the password'}
+                  label={invited ? 'Resend invite' : 'Send reset link'}
+                  title={invited ? 'Send a new invite' : 'Send an invite to reset the password'}
                   confirmLabel="Send invite"
                   onConfirm={() => {
                     void act(async () => {
@@ -443,7 +453,7 @@ export function UserPanel({
                     setSettingPassword(true);
                   }}
                 >
-                  Set a password
+                  Set password
                 </Button>
               )}
               {disabled ? (

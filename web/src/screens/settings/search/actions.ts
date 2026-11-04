@@ -123,7 +123,7 @@ export const SEARCH_ACTIONS: readonly SearchAction[] = [
     id: 'password',
     label: 'Set a password',
     place: 'Users & Access',
-    where: 'Choose a person, then Set a password. They must change it the first time they sign in.',
+    where: 'Choose a person, then Set password. They must change it the first time they sign in.',
     keywords: ['reset password', 'first password', 'must change', 'change password'],
     href: users,
   },
