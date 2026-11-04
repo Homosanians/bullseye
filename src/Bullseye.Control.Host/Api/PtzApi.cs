@@ -175,8 +175,9 @@ public sealed record PtzSelfTestModel(PtzCapabilitiesModel Capabilities, IReadOn
 
 /// <summary>
 /// Moving a camera, its presets, its home and the PTZ self-test (Task 65, spec "PTZ"). Every route is under <c>devices/{id}/ptz/</c>, needs a
-/// session, and is a camera action: <see cref="AccessAction.ControlPtz"/> for admins and for editors with the camera in their edit scope,
-/// <see cref="AccessAction.TestPtz"/> (admins) for the self-test. Every write goes through the PTZ lock (409 <c>ptz-busy</c>).
+/// session, and is a camera action: <see cref="AccessAction.MovePtz"/> (the Ptz permission, on a camera in view) to read the PTZ and the
+/// presets, move, and go to a preset or home; <see cref="AccessAction.ControlPtz"/> (admins, and editors with the camera in their edit scope)
+/// to save, rename, rewrite and delete presets, set home and calibrate; <see cref="AccessAction.TestPtz"/> (admins) for the self-test. Every write goes through the PTZ lock (409 <c>ptz-busy</c>).
 /// </summary>
 public static class PtzApi
 {
@@ -200,21 +201,22 @@ public static class PtzApi
 
         api.MapGet("devices/{id}/ptz/capabilities", CapabilitiesAsync)
             .WithName("GetDevicePtzCapabilities").WithTags("PTZ")
-            .RequireAccess(AccessAction.ControlPtz)
+            .RequireAccess(AccessAction.MovePtz)
             .Produces<PtzCapabilitiesModel>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
-        Write(api.MapPost("devices/{id}/ptz/move", MoveAsync), "MoveDevicePtz").TakesJson<PtzMoveRequest>();
-        Write(api.MapPost("devices/{id}/ptz/stop", StopAsync), "StopDevicePtz");
-        Write(api.MapPost("devices/{id}/ptz/center", CenterAsync), "CenterDevicePtz").TakesJson<PtzCenterRequest>();
-        Write(api.MapPost("devices/{id}/ptz/zoom", ZoomAsync), "ZoomDevicePtz").TakesJson<PtzZoomRequest>();
-        Write(api.MapPost("devices/{id}/ptz/nudge", NudgeAsync), "NudgeDevicePtz").TakesJson<PtzNudgeRequest>();
+        // Moving and going somewhere need the Ptz permission; changing the presets and home stays with editing the camera.
+        Move(api.MapPost("devices/{id}/ptz/move", MoveAsync), "MoveDevicePtz").TakesJson<PtzMoveRequest>();
+        Move(api.MapPost("devices/{id}/ptz/stop", StopAsync), "StopDevicePtz");
+        Move(api.MapPost("devices/{id}/ptz/center", CenterAsync), "CenterDevicePtz").TakesJson<PtzCenterRequest>();
+        Move(api.MapPost("devices/{id}/ptz/zoom", ZoomAsync), "ZoomDevicePtz").TakesJson<PtzZoomRequest>();
+        Move(api.MapPost("devices/{id}/ptz/nudge", NudgeAsync), "NudgeDevicePtz").TakesJson<PtzNudgeRequest>();
 
         api.MapGet("devices/{id}/ptz/presets", PresetsAsync)
             .WithName("ListDevicePtzPresets").WithTags("PTZ")
-            .RequireAccess(AccessAction.ControlPtz)
+            .RequireAccess(AccessAction.MovePtz)
             .Produces<PtzPresetsModel>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
@@ -244,8 +246,8 @@ public static class PtzApi
 
         // Saves this view over a preset, keeping its key and name. In use: 409 ptz-preset-in-use with its uses, as a delete.
         Write<PtzRewrittenModel>(api.MapPost("devices/{id}/ptz/presets/{key}/rewrite", RewriteAsync), "RewriteDevicePtzPreset");
-        Write(api.MapPost("devices/{id}/ptz/presets/{key}/go", GoToPresetAsync), "GoToDevicePtzPreset");
-        Write(api.MapPost("devices/{id}/ptz/home/go", GoHomeAsync), "GoDevicePtzHome");
+        Move(api.MapPost("devices/{id}/ptz/presets/{key}/go", GoToPresetAsync), "GoToDevicePtzPreset");
+        Move(api.MapPost("devices/{id}/ptz/home/go", GoHomeAsync), "GoDevicePtzHome");
         Write(api.MapPost("devices/{id}/ptz/home/set", SetHomeAsync), "SetDevicePtzHome");
 
         // The view calibration: the shares of the absolute ranges the widest picture spans, for the absolute move mode.
@@ -279,20 +281,24 @@ public static class PtzApi
         + "A command that a stop or a newer command of the same person took over answers 200 with superseded true; one that ran past its own limit is 504 camera-unreachable. "
         + "503 ptz-unavailable: the camera's PTZ loop is being made again.";
 
-    private static RouteHandlerBuilder Write(RouteHandlerBuilder route, string name) => Write(route, name, success => success.Produces<PtzActionModel>());
+    /// <summary>A PTZ write that only moves the camera (<see cref="AccessAction.MovePtz"/>).</summary>
+    private static RouteHandlerBuilder Move(RouteHandlerBuilder route, string name) => Write(route, name, AccessAction.MovePtz, success => success.Produces<PtzActionModel>());
+
+    /// <summary>A PTZ write that changes the camera's setup (<see cref="AccessAction.ControlPtz"/>).</summary>
+    private static RouteHandlerBuilder Write(RouteHandlerBuilder route, string name) => Write(route, name, AccessAction.ControlPtz, success => success.Produces<PtzActionModel>());
 
     /// <summary>A PTZ write whose answer is a <typeparamref name="TResponse"/>, not an action's.</summary>
-    private static RouteHandlerBuilder Write<TResponse>(RouteHandlerBuilder route, string name) => Write(route, name, success => success.Produces<TResponse>());
+    private static RouteHandlerBuilder Write<TResponse>(RouteHandlerBuilder route, string name) => Write(route, name, AccessAction.ControlPtz, success => success.Produces<TResponse>());
 
     /// <summary>A PTZ write that answers <paramref name="status"/> with no body.</summary>
-    private static RouteHandlerBuilder Write(RouteHandlerBuilder route, string name, int status) => Write(route, name, success => success.Produces(status));
+    private static RouteHandlerBuilder Write(RouteHandlerBuilder route, string name, int status) => Write(route, name, AccessAction.ControlPtz, success => success.Produces(status));
 
-    private static RouteHandlerBuilder Write(RouteHandlerBuilder route, string name, Func<RouteHandlerBuilder, RouteHandlerBuilder> success) => success(route
+    private static RouteHandlerBuilder Write(RouteHandlerBuilder route, string name, AccessAction action, Func<RouteHandlerBuilder, RouteHandlerBuilder> success) => success(route
         .WithMetadata(ClientHeaderDoc)
         .WithDescription(WriteContract)
         .ProducesProblem(StatusCodes.Status504GatewayTimeout)
         .WithName(name).WithTags("PTZ")
-        .RequireAccess(AccessAction.ControlPtz))
+        .RequireAccess(action))
         .ProducesProblem(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status409Conflict)
         .ProducesProblem(StatusCodes.Status413PayloadTooLarge)

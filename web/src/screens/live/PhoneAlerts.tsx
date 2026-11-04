@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { BoxEventModel } from '../../api/types';
 import { EventGlyph, KindPictureBadge } from '../../events/EventGlyph';
 import { kindLook } from '../../events/eventKinds';
-import { playFromMs } from '../../events/playFrom';
+import { playFromMs, useEventLeadIn } from '../../events/playFrom';
 import { StillImage } from '../../search/StillImage';
 import { useEventStill } from '../../search/useStill';
 import screens from '../screens.module.css';
@@ -160,6 +160,7 @@ function AlertPicture({
   onOpen: (cameraId: string, atMs: number) => void;
 }) {
   const still = useEventStill(event);
+  const leadInMs = useEventLeadIn();
   const startMs = Date.parse(event.start);
   const time = clock.clock(startMs);
   const look = kindLook(event.source, event.kind);
@@ -172,7 +173,7 @@ function AlertPicture({
         aria-label={`${look.label}, ${cameraName}, ${time}. Open ${cameraName} at this time`}
         disabled={cameraId === null}
         onClick={() => {
-          if (cameraId !== null) onOpen(cameraId, Math.round(playFromMs(startMs)));
+          if (cameraId !== null) onOpen(cameraId, Math.round(playFromMs(startMs, leadInMs)));
         }}
       >
         {/* The kind on its picture, at the top left, as on the strip's. */}

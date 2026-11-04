@@ -17,7 +17,13 @@ public enum Permissions
 
     /// <summary>Talk through a camera's speaker (Phase 1e, slice 2). Needs Live.</summary>
     Talk = 64,
-    All = Live | Playback | PlaybackDownload | DeleteFootage | EditDeviceSettings | RemoveDevice | Talk,
+
+    /// <summary>
+    /// Move the camera: pan, tilt, zoom, focus, and go to a preset or home. Needs Live. Saving, renaming and
+    /// deleting presets, setting home and the self-test stay with <see cref="EditDeviceSettings"/>: they change the camera's setup.
+    /// </summary>
+    Ptz = 128,
+    All = Live | Playback | PlaybackDownload | DeleteFootage | EditDeviceSettings | RemoveDevice | Talk | Ptz,
 }
 
 /// <summary>The presets the user picks, and Custom for any other set.</summary>
@@ -41,6 +47,7 @@ public static class PermissionRules
         Permissions.EditDeviceSettings,
         Permissions.RemoveDevice,
         Permissions.Talk,
+        Permissions.Ptz,
     ];
 
     private static readonly string[] Names =
@@ -52,6 +59,7 @@ public static class PermissionRules
         "editDeviceSettings",
         "removeDevice",
         "talk",
+        "ptz",
     ];
 
     /// <summary>The one permission a single permission needs, or None for Live.</summary>
@@ -63,6 +71,7 @@ public static class PermissionRules
         Permissions.EditDeviceSettings => Permissions.Live,
         Permissions.RemoveDevice => Permissions.EditDeviceSettings,
         Permissions.Talk => Permissions.Live,
+        Permissions.Ptz => Permissions.Live,
         _ => Permissions.None,
     };
 
@@ -98,7 +107,7 @@ public static class PermissionRules
         return true;
     }
 
-    /// <summary>Full: All, Talk included. ViewOnly and LiveOnly never hold Talk. ViewOnly: Live | Playback | PlaybackDownload. LiveOnly: Live. Custom: ArgumentException.</summary>
+    /// <summary>Full: All, Talk and Ptz included. ViewOnly and LiveOnly never hold Talk or Ptz (an admin may tick Ptz for a user). ViewOnly: Live | Playback | PlaybackDownload. LiveOnly: Live. Custom: ArgumentException.</summary>
     public static Permissions Preset(AccessLevel level) => level switch
     {
         AccessLevel.Full => Permissions.All,
@@ -115,11 +124,17 @@ public static class PermissionRules
     public const Permissions EditorBeforeTalk =
         Permissions.Live | Permissions.Playback | Permissions.PlaybackDownload | Permissions.EditDeviceSettings;
 
-    /// <summary>What a user of a role holds when nobody states a set: Phase 1's rights, and Talk for admins and editors (Q3).</summary>
+    /// <summary>Every permission before <see cref="Permissions.Ptz"/> was added: what a stored Full set was then.</summary>
+    public const Permissions AllBeforePtz = AllBeforeTalk | Permissions.Talk;
+
+    /// <summary>
+    /// What a user of a role holds when nobody states a set: Phase 1's rights, Talk for admins and editors (Q3), and Ptz for
+    /// them too, since they could move cameras before it was a permission of its own.
+    /// </summary>
     public static Permissions DefaultFor(Role role) => role switch
     {
         Role.Admin => Permissions.All,
-        Role.Editor => EditorBeforeTalk | Permissions.Talk,
+        Role.Editor => EditorBeforeTalk | Permissions.Talk | Permissions.Ptz,
         Role.Viewer => Preset(AccessLevel.ViewOnly),
         _ => Permissions.None,
     };
@@ -147,7 +162,7 @@ public static class PermissionRules
         return set == Preset(AccessLevel.LiveOnly) ? AccessLevel.LiveOnly : AccessLevel.Custom;
     }
 
-    /// <summary>The wire names: "live", "playback", "playbackDownload", "deleteFootage", "editDeviceSettings", "removeDevice", "talk".</summary>
+    /// <summary>The wire names: "live", "playback", "playbackDownload", "deleteFootage", "editDeviceSettings", "removeDevice", "talk", "ptz".</summary>
     public static string WireName(Permissions permission)
     {
         int i = Array.IndexOf(Singles, permission);

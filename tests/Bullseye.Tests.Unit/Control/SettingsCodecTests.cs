@@ -99,6 +99,7 @@ public class SettingsCodecTests
         [SettingPaths.PlateMinHeight] = "30",
         [SettingPaths.Armed] = "false",
         [SettingPaths.ArmSchedule] = """["111111100000000000000011","111111100000000000000011","111111100000000000000011","111111100000000000000011","111111100000000000000011","000000000000000000000000","000000000000000000000000"]""",
+        [SettingPaths.EventLeadIn] = "7",
     };
 
     private static readonly string[] OptionalPaths = [SettingPaths.AudioRetentionDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];

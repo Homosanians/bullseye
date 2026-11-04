@@ -194,10 +194,10 @@ public class PtzApiTests
     // ---- access
 
     [Fact]
-    public async Task A_viewer_may_do_nothing_with_a_cameras_ptz()
+    public async Task A_viewer_without_the_ptz_permission_may_do_nothing_with_a_cameras_ptz()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
-        BecomeRole(rig.Host, "Viewer");
+        BecomeRole(rig.Host, "Viewer", "live,playback,playbackDownload");
 
         Assert.Equal(HttpStatusCode.Forbidden, (await rig.Client.GetAsync(Base + "capabilities")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await rig.Client.GetAsync(Base + "presets")).StatusCode);
@@ -212,6 +212,30 @@ public class PtzApiTests
     }
 
     [Fact]
+    public async Task A_viewer_with_the_ptz_permission_may_move_and_go_to_a_preset_but_not_change_the_presets_or_home()
+    {
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
+        BecomeRole(rig.Host, "Viewer", "live,playback,playbackDownload,ptz");
+
+        Assert.Equal(HttpStatusCode.OK, (await rig.Client.GetAsync(Base + "capabilities")).StatusCode);
+        using HttpResponseMessage listed = await rig.Client.GetAsync(Base + "presets");
+        Assert.Equal(HttpStatusCode.OK, listed.StatusCode);
+        string key = (await JsonAsync(listed)).GetProperty("presets")[0].GetProperty("key").GetString()!;
+        Assert.Equal(HttpStatusCode.OK, (await rig.Client.PostAsJsonAsync(Base + "move", new { pan = 0.2 })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await rig.Client.PostAsync(Base + "stop", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await rig.Client.PostAsync(Base + $"presets/{key}/go", null)).StatusCode);
+
+        foreach (string path in new[] { "presets", "home/set", "self-test", $"presets/{key}/rewrite", "calibration/start" })
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await rig.Client.PostAsJsonAsync(Base + path, new { name = "Gate", consent = true })).StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await rig.Client.DeleteAsync(Base + $"presets/{key}")).StatusCode);
+        using var patch = new HttpRequestMessage(HttpMethod.Patch, Base + $"presets/{key}") { Content = JsonContent.Create(new { name = "x" }) };
+        Assert.Equal(HttpStatusCode.Forbidden, (await rig.Client.SendAsync(patch)).StatusCode);
+    }
+
+    [Fact]
     public async Task An_editor_may_move_a_camera_but_not_test_it()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
@@ -222,28 +246,43 @@ public class PtzApiTests
     }
 
     [Fact]
-    public async Task Every_ptz_route_states_the_control_action_and_only_the_test_states_the_admin_one()
+    public async Task Every_ptz_route_states_the_move_the_setup_or_the_test_action()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
         RouteEndpoint[] routes = [.. rig.Host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().Where(endpoint => (endpoint.RoutePattern.RawText ?? string.Empty).Contains("/ptz/", StringComparison.Ordinal))];
+        string[] moves = ["/capabilities", "/move", "/stop", "/center", "/zoom", "/nudge", "/go"];
 
         // Fifteen (with the preset rewrite), and the four of the view calibration (start, step, point, end).
         Assert.Equal(19, routes.Length);
+        var viewer = new User("v", Role.Viewer, CameraScope.All, CameraScope.All) { Permissions = PermissionRules.Preset(AccessLevel.ViewOnly) };
         foreach (RouteEndpoint route in routes)
         {
+            string pattern = route.RoutePattern.RawText!;
             AccessAction action = route.Metadata.GetMetadata<Access.ActionMetadata>()!.Action;
-            Assert.Equal(route.RoutePattern.RawText!.EndsWith("/self-test", StringComparison.Ordinal) ? AccessAction.TestPtz : AccessAction.ControlPtz, action);
-            Assert.False(AccessControl.Decide(new Principal(new User("v", Role.Viewer, CameraScope.All, CameraScope.All)), action, "gate").Allowed);
-            Assert.False(AccessControl.Decide(new Principal(new User("e", Role.Editor, CameraScope.All, CameraScope.None)), action, "gate").Allowed);
+            bool listing = pattern.EndsWith("/presets", StringComparison.Ordinal) && route.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains("GET");
+            AccessAction expected = pattern.EndsWith("/self-test", StringComparison.Ordinal) ? AccessAction.TestPtz
+                : listing || moves.Any(end => pattern.EndsWith(end, StringComparison.Ordinal)) ? AccessAction.MovePtz
+                : AccessAction.ControlPtz;
+            Assert.Equal(expected, action);
+            Assert.False(AccessControl.Decide(new Principal(viewer), action, "gate").Allowed);
+            // An editor who sees the camera but may not edit it moves it, and changes nothing of its setup.
+            Assert.Equal(action == AccessAction.MovePtz, AccessControl.Decide(new Principal(new User("e", Role.Editor, CameraScope.All, CameraScope.None)), action, "gate").Allowed);
         }
     }
 
-    private static void BecomeRole(ControlHostFixture host, string role)
+    private static void BecomeRole(ControlHostFixture host, string role, string? permissions = null)
     {
         using Microsoft.Data.Sqlite.SqliteConnection connection = host.Services.GetRequiredService<ControlDatabase>().Connect();
         using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "UPDATE users SET role = $role, edit_scope = '{\"kind\":\"allExcept\",\"cameras\":[]}';";
+        command.CommandText = permissions is null
+            ? "UPDATE users SET role = $role, edit_scope = '{\"kind\":\"allExcept\",\"cameras\":[]}';"
+            : "UPDATE users SET role = $role, permissions = $permissions, view_scope = '{\"kind\":\"allExcept\",\"cameras\":[]}', edit_scope = '{\"kind\":\"noneExcept\",\"cameras\":[]}';";
         command.Parameters.AddWithValue("$role", role);
+        if (permissions is not null)
+        {
+            command.Parameters.AddWithValue("$permissions", permissions);
+        }
+
         command.ExecuteNonQuery();
     }
 
@@ -532,7 +571,7 @@ public class PtzApiTests
     public async Task A_viewer_may_not_nudge()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
-        BecomeRole(rig.Host, "Viewer");
+        BecomeRole(rig.Host, "Viewer", "live,playback,playbackDownload");
 
         using HttpResponseMessage response = await rig.Client.PostAsJsonAsync(Base + "nudge", new { pan = 1 });
 

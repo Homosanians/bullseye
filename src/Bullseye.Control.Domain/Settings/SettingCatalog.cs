@@ -103,6 +103,7 @@ public static class SettingPaths
     public const string PlateMinHeight = "plates.min_height";
     public const string Armed = "alerts.armed";
     public const string ArmSchedule = "alerts.arm_schedule";
+    public const string EventLeadIn = "playback.event_lead_in";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -393,6 +394,11 @@ public static class SettingCatalog
     public static SettingInfo ArmSchedule { get; } = new(
         SettingPaths.ArmSchedule, GlobalOnly, "week", "When the box arms by itself: seven strings of 24 hours, Monday first, 1 for armed, on the box's clock; unset is no schedule.");
 
+    // The event lead-in ("3 s for everyone"): one value for every user,
+    // given to each in the session, since only admins read the settings.
+    public static SettingInfo EventLeadIn { get; } = new(
+        SettingPaths.EventLeadIn, GlobalOnly, "seconds", "Opening an event plays from this many seconds before it starts, for everyone: a mark, a detection, a picture, an alert or a search result. A clip or an export keeps the camera's pre-roll. 0 to 30.");
+
     public static SettingInfo HardwareDecode { get; } = new(
         SettingPaths.HardwareDecode, GlobalOnly, "decoder", "How the box decodes video for detection: auto (VA-API when it works, else software), software or vaapi.");
 
@@ -494,6 +500,7 @@ public static class SettingCatalog
         PlateMinHeight,
         Armed,
         ArmSchedule,
+        EventLeadIn,
     ];
 }
 

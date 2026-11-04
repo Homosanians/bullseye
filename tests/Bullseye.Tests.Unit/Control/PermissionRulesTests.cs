@@ -122,7 +122,7 @@ public class PermissionRulesTests
     {
         Assert.Equal(Permissions.All, User.Admin("a").Permissions);
         Assert.Equal(
-            Permissions.Live | Permissions.Playback | Permissions.PlaybackDownload | Permissions.EditDeviceSettings | Permissions.Talk,
+            Permissions.Live | Permissions.Playback | Permissions.PlaybackDownload | Permissions.EditDeviceSettings | Permissions.Talk | Permissions.Ptz,
             User.Editor("e", CameraScope.All, CameraScope.All).Permissions);
         Assert.Equal(PermissionRules.Preset(AccessLevel.ViewOnly), User.Viewer("v", CameraScope.All).Permissions);
         Assert.Equal(Permissions.None, PermissionRules.DefaultFor((Role)99));

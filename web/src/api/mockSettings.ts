@@ -887,6 +887,15 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       "Plates shorter than this many pixels on the main stream's picture are not read, 8 to 200.",
     check: between(8, 200, true),
   },
+  {
+    path: 'playback.event_lead_in',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['playback.event_lead_in'] ?? null,
+    unit: 'seconds',
+    description:
+      "Opening an event plays from this many seconds before it starts, for everyone: a mark, a detection, a picture, an alert or a search result. A clip or an export keeps the camera's pre-roll. 0 to 30.",
+    check: seconds(0, 30),
+  },
 ];
 
 /** The server's words for a public address it would refuse (`SettingsValidator`), never repeating the value. */
