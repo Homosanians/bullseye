@@ -6,7 +6,7 @@ import { expect, test } from './fixtures';
  * is level with its mark, so its line runs straight across; nothing lies over a picture; and a pan
  * only moves the pictures, which come and go at the strip's edge like a list's items. On a phone
  * held upright (375 x 812) and on a desktop, over the mocked box (Gate: its events and the short
- * "Stopped" band two hours ago).
+ * "Server restarting" band two hours ago).
  */
 
 const MINUTE = 60_000;
@@ -152,7 +152,7 @@ for (const [label, size] of [
     }) => {
       await page.goto(`./#/live/gate?at=${String(Date.now() - 115 * MINUTE)}`);
       await expect(
-        page.getByTestId('offline-band-label').filter({ hasText: 'Stopped' }),
+        page.getByTestId('offline-band-label').filter({ hasText: 'Server restarting' }),
       ).toBeVisible();
       await expect(page.getByTestId('event-thumb').first()).toBeVisible();
       await settled(page);

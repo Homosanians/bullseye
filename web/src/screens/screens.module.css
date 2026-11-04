@@ -2307,7 +2307,7 @@ a.cardStorage:hover {
  * lies under the scroller (the other cameras on the bottom). Across, a grown picture still reaches
  * over the picture shown large.
  */
-.scroller:not([data-horizontal]) {
+.scroller {
   overflow-y: clip;
 }
 

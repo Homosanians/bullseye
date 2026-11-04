@@ -17,14 +17,11 @@ test("the bands' gray is drawn only inside the scroller's track row", () => {
   expect(bands).toMatch(/\.offlineBandLayer\s*\{[^}]*inset:\s*0;[^}]*overflow:\s*hidden;/);
 });
 
-test('a standing scroller clips what it draws along its length', () => {
-  const standing = rules.find((rule) => rule.selector === '.scroller:not([data-horizontal])');
-  expect(standing?.body).toMatch(/overflow-y:\s*clip;/);
-});
-
-test('a scroller on its side makes room for its open pictures', () => {
-  const open = rules.find((rule) =>
-    rule.selector.includes('.liveStagedPage:has(.scroller[data-horizontal][data-strip])'),
+test('the scroller, which always stands, clips what it draws along its length', () => {
+  const clips = rules.filter(
+    (rule) => rule.selector === '.scroller' && /overflow-y:\s*clip;/.test(rule.body),
   );
-  expect(open?.body).toMatch(/--scroller-height:\s*calc\(\s*var\(--size-scroller-bar\)\s*\+/);
+  expect(clips).toHaveLength(1);
+  // No scroller lies on its side any more.
+  expect(css).not.toMatch(/data-horizontal/);
 });

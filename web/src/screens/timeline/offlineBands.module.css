@@ -31,7 +31,8 @@
 
   position: absolute;
   /* Over the marks' layer (1); under the playhead and the phone's gap chip (2, later). Placed clear
-     of the pictures, so it never lies over one. It takes no press. */
+     of the pictures, so it never lies over one. A press or the pointer on it opens the gap's details
+    ; it is no gesture of the scale. */
   z-index: 2;
   padding: 0 var(--space-1);
   border-radius: var(--radius-round);
@@ -41,7 +42,7 @@
   font-weight: var(--font-weight-bold);
   line-height: var(--line-height-sm);
   white-space: nowrap;
-  pointer-events: none;
+  pointer-events: auto;
 }
 
 .offlineBandLabel[data-side='pictures'] {
