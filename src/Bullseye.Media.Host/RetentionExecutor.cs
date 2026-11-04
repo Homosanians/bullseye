@@ -488,6 +488,9 @@ public sealed class RetentionExecutor : IDisposable
         private long? _capacityLimit;
         private bool _marginCapped;
         private bool _limitCapped;
+
+        /// <summary>True when the location cannot hold the reserve and the margin even with all footage gone: it has no room for footage.</summary>
+        private bool _noRoom;
         private long? _configuredBytes;
         private bool _unreadable;
         private bool _spaceSkipped;
@@ -551,11 +554,15 @@ public sealed class RetentionExecutor : IDisposable
             else if (_capacity is not null)
             {
                 HostLog.RetentionReserveUnreachable(owner._logger, _capacity.Value);
+                _noRoom = true;
             }
 
             // Both figures have the same margin off, so this is the planner's own test of the filesystem figure against the limit.
             _limitCapped = _configuredLimit is { } wanted && _capacityLimit is { } holds && holds < wanted;
             SayCapped(configured);
+
+            // No room at all is a limit the location cannot hold too, which settings warn of (the spec); the limit used stays as configured.
+            _limitCapped |= _noRoom && _configuredLimit is not null;
 
             _camerasBefore = [.. owner._index.ClosedStreams().Select(stream => stream.CameraId)];
         }
@@ -661,7 +668,11 @@ public sealed class RetentionExecutor : IDisposable
 
             owner._passes.Add(1, new KeyValuePair<string, object?>("outcome", "done"));
             (IReadOnlyList<StreamBudget> budgets, IReadOnlyList<string> shortHistory) = SpaceFigures();
-            return new RetentionReport(now, _deleted, _deletedBytes, _failures, Limit, used, _capacity, _alerts, _unreadable)
+            // A location with no room says so whatever the rounds raised, and its room is nothing, never less.
+            IReadOnlyList<RetentionAlert> alerts = _noRoom && _limitCapped && !_alerts.Any(alert => alert.Kind == RetentionAlertKind.LimitUnreachable)
+                ? [.. _alerts, new RetentionAlert(RetentionAlertKind.LimitUnreachable, "storage.space_limit_bytes")]
+                : _alerts;
+            return new RetentionReport(now, _deleted, _deletedBytes, _failures, Limit, used, _capacity is { } room ? Math.Max(0, room) : null, alerts, _unreadable)
             {
                 Strategy = policy.Strategy,
                 Streams = budgets,
