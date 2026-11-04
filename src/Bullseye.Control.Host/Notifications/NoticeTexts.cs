@@ -1,10 +1,10 @@
 using System.Globalization;
 using Bullseye.Control.Domain.Alerts;
-using AlertRule = Bullseye.Control.Domain.Analysis.AlertRule;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
+using AlertRule = Bullseye.Control.Domain.Analysis.AlertRule;
 
 namespace Bullseye.Control.Host.Notifications;
 

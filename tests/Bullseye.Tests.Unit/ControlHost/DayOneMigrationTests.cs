@@ -47,7 +47,8 @@ public sealed class DayOneMigrationTests
                 host.Services.GetRequiredService<AlertRuleStore>(),
                 host.Services.GetRequiredService<AlertRuleInputs>(),
                 host.Time,
-                Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance) { NewId = ids };
+                Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance)
+            { NewId = ids };
 
     [Fact]
     public async Task It_runs_once()

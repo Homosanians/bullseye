@@ -304,7 +304,11 @@ test('the notification defaults are those of D7 and D26, in their groups', async
 
   const { rules, cameras } = await client.getNotificationRules();
 
-  expect(rules.map((rule) => rule.trigger)).toEqual([...NOTIFICATION_TRIGGERS]);
+  expect(rules.map((rule) => rule.trigger)).toEqual([
+    ...NOTIFICATION_TRIGGERS,
+    'alert_rule.rule-gate',
+    'alert_rule.rule-anywhere',
+  ]);
   const on = rules.filter((rule) => rule.push || rule.email).map((rule) => rule.trigger);
   expect(on).toEqual([
     'camera_offline',
@@ -322,7 +326,15 @@ test('the notification defaults are those of D7 and D26, in their groups', async
     'server_analytics.person',
     'server_analytics.vehicle',
     'server_analytics.animal',
+    'alert_rule.rule-gate',
+    'alert_rule.rule-anywhere',
   ]);
+  // Each alert rule's row: its own group, named by the rule, on as day one made it.
+  expect(rules.find((rule) => rule.trigger === 'alert_rule.rule-gate')).toMatchObject({
+    group: 'alert_rules',
+    name: 'Gate',
+    push: true,
+  });
   // Bullseye's own detector alerts: a group of their own, push on, as the server's defaults.
   expect(rules.find((rule) => rule.trigger === 'server_analytics.person')).toMatchObject({
     group: 'server_analytics',

@@ -271,7 +271,22 @@ const DEFAULT_ON: Readonly<Record<string, { push: boolean; email: boolean }>> = 
   'server_analytics.animal': { push: true, email: false },
 };
 
+/**
+ * The demo box's alert rules as day one made them: one from the Gate's alert zone,
+ * and "Objects anywhere" for the cameras with none. Each has a row of the matrix, on as the
+ * detector rows they came from were; the built-in camera events rule has none.
+ */
+export const MOCK_ALERT_RULES: readonly { id: string; name: string }[] = [
+  { id: 'rule-gate', name: 'Gate' },
+  { id: 'rule-anywhere', name: 'Objects anywhere' },
+];
+
+const ALERT_RULE_TRIGGERS: readonly NotificationTrigger[] = MOCK_ALERT_RULES.map(
+  (rule) => `alert_rule.${rule.id}` as const,
+);
+
 function groupOf(trigger: NotificationTrigger): NotificationRule['group'] {
+  if (trigger.startsWith('alert_rule.')) return 'alert_rules';
   if (trigger === 'camera_offline' || trigger === 'camera_online') return 'cameras';
   if (trigger.startsWith('onvif_profile_t.')) return 'onvif_profile_t';
   if (trigger.startsWith('onvif_profile_m.')) return 'onvif_profile_m';
@@ -281,7 +296,9 @@ function groupOf(trigger: NotificationTrigger): NotificationRule['group'] {
 
 /** D7 and D26: admins get the system rows; everyone else gets `camera_offline` by push, plus the camera-event rows. */
 function defaultChoice(trigger: NotificationTrigger, isAdmin: boolean) {
-  const on = DEFAULT_ON[trigger] ?? { push: false, email: false };
+  const on = ALERT_RULE_TRIGGERS.includes(trigger)
+    ? { push: true, email: false }
+    : (DEFAULT_ON[trigger] ?? { push: false, email: false });
   if (!isAdmin && (trigger === 'recorder_unreachable' || trigger === 'bullseye_offline'))
     return { push: false, email: false };
   if (isAdmin || groupOf(trigger) !== 'cameras') return { ...on };
@@ -845,17 +862,23 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       pushAvailable ? null : NOTICE_PUSH,
       emailAvailable ? null : !mail.configured ? NOTICE_MAIL : NOTICE_NO_ADDRESS,
     ].filter((reason) => reason !== null);
-    const rules: NotificationRule[] = NOTIFICATION_TRIGGERS.filter(
-      (trigger) => admin || !ADMIN_ONLY_TRIGGERS.includes(trigger),
-    ).map((trigger) => ({
-      trigger,
-      group: groupOf(trigger),
-      ...(own?.get(trigger) ?? defaultChoice(trigger, admin)),
-      pushAvailable,
-      emailAvailable,
-      unavailableReason: reasons.length === 0 ? null : reasons.join(' '),
-      ...reachOf(trigger),
-    }));
+    const triggers: readonly NotificationTrigger[] = [
+      ...NOTIFICATION_TRIGGERS,
+      ...ALERT_RULE_TRIGGERS,
+    ];
+    const rules: NotificationRule[] = triggers
+      .filter((trigger) => admin || !ADMIN_ONLY_TRIGGERS.includes(trigger))
+      .map((trigger) => ({
+        trigger,
+        group: groupOf(trigger),
+        ...(own?.get(trigger) ?? defaultChoice(trigger, admin)),
+        pushAvailable,
+        emailAvailable,
+        unavailableReason: reasons.length === 0 ? null : reasons.join(' '),
+        // An alert rule's row is not one event type: like the box's own rows, it has no reach to tell.
+        ...(trigger.startsWith('alert_rule.') ? reachOf('camera_offline') : reachOf(trigger)),
+        name: MOCK_ALERT_RULES.find((rule) => `alert_rule.${rule.id}` === trigger)?.name ?? null,
+      }));
     return { rules, cameras: scopes.get(currentId) ?? ALL_CAMERAS };
   }
 
@@ -1318,7 +1341,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     'GET notifications/rules': () => ok(200, rulesView()),
 
     'PUT notifications/rules': (request) => {
-      const known: readonly string[] = NOTIFICATION_TRIGGERS;
+      const known: readonly string[] = [...NOTIFICATION_TRIGGERS, ...ALERT_RULE_TRIGGERS];
       const errors: FieldError[] = [];
       for (const rule of request.rules) {
         if (!known.includes(rule.trigger)) {

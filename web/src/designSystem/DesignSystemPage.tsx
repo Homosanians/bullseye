@@ -64,6 +64,7 @@ import { DRAWN_SOURCES, kindLook, knownKinds } from '../events/eventKinds';
 import { sourceDrawn } from '../events/eventWords';
 import { CameraHoverTable } from '../screens/settings/StorageOverview';
 import { cameraFootage } from '../screens/settings/storageSegments';
+import notifyStyles from '../screens/settings/notifications.module.css';
 import type { StreamEstimate } from '../api/types';
 import styles from './designSystem.module.css';
 
@@ -609,6 +610,7 @@ export function DesignSystemPage() {
         <SettingsPattern />
         <SettingsTablePattern />
         <EventTypesPattern />
+        <NotificationMatrixPattern />
         <OptionsPattern />
         <TalkPattern />
         <FeedbackPattern />
@@ -1334,6 +1336,81 @@ function EventTypesPattern() {
             },
           ]}
         />
+      </SettingGroup>
+    </Block>
+  );
+}
+
+/** The notification matrix's rows: alert rules by name first, then the built-in rule's camera kinds. */
+function NotificationMatrixPattern() {
+  const [on, setOn] = useState<ReadonlySet<string>>(
+    new Set(['Gate', 'Objects anywhere', 'Tamper']),
+  );
+  const sections = [
+    { title: 'Alert rules', note: null, rows: ['Gate', 'Objects anywhere'] },
+    { title: 'Camera alarms', note: 'Camera events ticked Alert', rows: ['Motion', 'Tamper'] },
+  ] as const;
+  return (
+    <Block
+      id="notification-matrix"
+      title="Notification matrix"
+      rule="Alert rules first, a row per rule by its name in the rules' order; then the camera's own rows by kind, each section with the built-in rule's name under its title. Bullseye's detector rows are not shown. A bell for push, an envelope for e-mail."
+    >
+      <SettingGroup title="What to notify">
+        {sections.map((section) => (
+          <section
+            key={section.title}
+            aria-label={section.title}
+            className={notifyStyles.matrixGroup}
+          >
+            <div className={notifyStyles.matrixHead}>
+              <div className={notifyStyles.matrixHeading}>
+                <h4 className={notifyStyles.matrixTitle}>{section.title}</h4>
+                {section.note !== null && (
+                  <span className={notifyStyles.matrixNote}>{section.note}</span>
+                )}
+              </div>
+              <div className={notifyStyles.channels} aria-hidden="true">
+                <span>Push</span>
+                <span>E-mail</span>
+              </div>
+            </div>
+            <ul className={notifyStyles.rows}>
+              {section.rows.map((row) => (
+                <li key={row} className={notifyStyles.rule}>
+                  <span className={notifyStyles.ruleText}>
+                    <span className={notifyStyles.ruleLabel}>{row}</span>
+                  </span>
+                  <span className={notifyStyles.toggles}>
+                    <button
+                      type="button"
+                      className={notifyStyles.toggle}
+                      aria-pressed={on.has(row)}
+                      aria-label={`Push for ${row}`}
+                      onClick={() => {
+                        setOn((now) => {
+                          const next = new Set(now);
+                          if (!next.delete(row)) next.add(row);
+                          return next;
+                        });
+                      }}
+                    >
+                      <Icon icon={Bell} />
+                    </button>
+                    <button
+                      type="button"
+                      className={notifyStyles.toggle}
+                      aria-pressed={false}
+                      aria-label={`E-mail for ${row}`}
+                    >
+                      <Icon icon={Mail} />
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
       </SettingGroup>
     </Block>
   );

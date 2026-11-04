@@ -1450,7 +1450,17 @@ export const NOTIFICATION_TRIGGERS = [
   'onvif_profile_m.intrusion',
   ...DETECTOR_ALERT_TRIGGERS,
 ] as const;
-export type NotificationTrigger = (typeof NOTIFICATION_TRIGGERS)[number];
+/**
+ * An alert rule's row: `alert_rule.<id>`, one per rule that is not built in, named by
+ * the rule's `name`. The built-in rule "Camera events ticked Alert" has no row of its own: its
+ * kinds keep their camera-event rows.
+ */
+export type AlertRuleTrigger = `alert_rule.${string}`;
+export type NotificationTrigger = (typeof NOTIFICATION_TRIGGERS)[number] | AlertRuleTrigger;
+/** True for an alert rule's row. */
+export function isAlertRuleTrigger(trigger: string): trigger is AlertRuleTrigger {
+  return trigger.startsWith('alert_rule.') && trigger.length > 'alert_rule.'.length;
+}
 export type EventSeverity = 'info' | 'warning' | 'error';
 export const EVENT_SEVERITIES = ['info', 'warning', 'error'] as const;
 
@@ -1634,10 +1644,13 @@ export const NOTIFICATION_GROUPS = [
   'onvif_profile_t',
   'onvif_profile_m',
   'server_analytics',
+  'alert_rules',
 ] as const;
 export interface NotificationRule {
   trigger: NotificationTrigger;
   group: (typeof NOTIFICATION_GROUPS)[number];
+  /** An alert rule's row: the rule's name. Absent or null for every other row. */
+  name?: string | null;
   push: boolean;
   email: boolean;
   pushAvailable: boolean;
@@ -2409,6 +2422,8 @@ export interface Zone {
   schedule: WeekSchedule | null; // alert zones; null = always
   minBoxHeight: number | null; // percent; null = the camera's value (D27)
   color: string; // a token name from the design system
+  /** In an answer: the alert rule made from an alert zone; null or absent otherwise. */
+  ruleId?: string | null;
 }
 /** 7 strings of 24 '0'/'1', Monday first, hours in the box's time zone. */
 export type WeekSchedule = string[];
