@@ -84,6 +84,36 @@ public sealed class StaysFlowTests
     }
 
     [Fact]
+    public async Task A_car_parked_in_the_zone_that_drives_off_does_not_fire_enters()
+    {
+        // It was seen standing there: leaving is no entry. Driving back in afterwards is.
+        await using AlertWalk walk = await AlertWalk.StartAsync();
+        var car = new Walker(walk, 1, "vehicle");
+        DateTimeOffset inAt = walk.Host.Time.GetUtcNow();
+        await walk.WalkAsync(car.Confirmed(0.5f, 0.7f, entered: [AlertWalk.DriveZone], new Visit(AlertWalk.DriveZone, inAt)));
+        for (int i = 0; i < 10; i++)
+        {
+            walk.Host.Time.Advance(Step);
+            await walk.WalkAsync(car.Updated(0.5f + (i % 2 * 0.004f), 0.7f, entered: [], new Visit(AlertWalk.DriveZone, inAt)));
+        }
+
+        walk.Host.Time.Advance(Step);
+        await walk.WalkAsync(car.Updated(0.5f, 0.8f, entered: [], new Visit(AlertWalk.DriveZone, inAt)));
+        walk.Host.Time.Advance(Step);
+        DateTimeOffset outAt = walk.Host.Time.GetUtcNow();
+        await walk.WalkAsync(car.Updated(0.5f, 0.95f, entered: [], new Visit(AlertWalk.DriveZone, inAt, outAt)));
+        Assert.Empty(walk.Push.Calls);
+        Assert.Empty(car.Matches());
+
+        // Back into the drive, moving: that is an entry.
+        walk.Host.Time.Advance(TimeSpan.FromSeconds(6));
+        DateTimeOffset backAt = walk.Host.Time.GetUtcNow();
+        await walk.WalkAsync(car.Updated(0.5f, 0.8f, entered: [AlertWalk.DriveZone], new Visit(AlertWalk.DriveZone, inAt, outAt), new Visit(AlertWalk.DriveZone, backAt)));
+        Assert.Equal((MatchTriggers.Enters, backAt), (Assert.Single(car.Matches()).Trigger, car.Matches()[0].Start));
+        Assert.Single(walk.Push.Calls);
+    }
+
+    [Fact]
     public async Task Stays_fires_once_per_visit_after_n_seconds()
     {
         await using AlertWalk walk = await AlertWalk.StartAsync();

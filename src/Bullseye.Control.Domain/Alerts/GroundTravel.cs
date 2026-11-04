@@ -51,8 +51,18 @@ public static class GroundTravel
         return points;
     }
 
+    /// <summary>
+    /// How soon after its confirmation an object must move to count as first seen moving (Enters fires for one "first seen there
+    /// moving"): two of the AI host's updates (<c>CameraPipeline.UpdateEvery</c>, 2 s). One that stands longer and then moves off was seen
+    /// standing: the zones it leaves from are no entry.
+    /// </summary>
+    public static readonly TimeSpan FirstSeenMovingWithin = TimeSpan.FromSeconds(4);
+
     /// <summary>Whether any of <paramref name="points"/> later than <paramref name="from"/> lies <see cref="MovedDistance"/> or more from it.</summary>
-    public static bool Moved(GroundPoint from, IEnumerable<GroundPoint> points)
+    public static bool Moved(GroundPoint from, IEnumerable<GroundPoint> points) => FirstMove(from, points) is not null;
+
+    /// <summary>The first of <paramref name="points"/> later than <paramref name="from"/> that lies <see cref="MovedDistance"/> or more from it; null when none does.</summary>
+    public static GroundPoint? FirstMove(GroundPoint from, IEnumerable<GroundPoint> points)
     {
         ArgumentNullException.ThrowIfNull(points);
         foreach (GroundPoint point in points)
@@ -60,10 +70,13 @@ public static class GroundTravel
             float dx = point.X - from.X, dy = point.Y - from.Y;
             if (point.Ms > from.Ms && (dx * dx) + (dy * dy) >= MovedDistance * MovedDistance)
             {
-                return true;
+                return point;
             }
         }
 
-        return false;
+        return null;
     }
+
+    /// <summary>Whether a move to <paramref name="to"/> from <paramref name="from"/> came within <see cref="FirstSeenMovingWithin"/>.</summary>
+    public static bool SoonAfter(GroundPoint from, GroundPoint to) => to.Ms - (long)from.Ms <= FirstSeenMovingWithin.TotalMilliseconds;
 }

@@ -246,6 +246,12 @@ internal sealed class ControlHostFixture : IAsyncDisposable
             builder.Services.Remove(bestFrames);
         }
 
+        // Likewise the stays rules' clock (every second, 1d Task 15c): the tests of the stays rules run its pass themselves.
+        foreach (ServiceDescriptor stays in builder.Services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationFactory is Func<IServiceProvider, Bullseye.Control.Host.Alerts.StaysSweep>).ToList())
+        {
+            builder.Services.Remove(stays);
+        }
+
         // The fake media core, before the caller's services, so a test can swap in another.
         builder.Services.RemoveAll<IMediaCore>();
         builder.Services.AddSingleton<IMediaCore>(new FakeMediaCore());

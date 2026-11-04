@@ -484,8 +484,8 @@ public sealed class AnalysisResultsIngest : IDisposable
         {
             // Before the end: the alert is an update of the open event. The track is seen for the first time, confirmed: the rules without
             // zones match at the first step it moves, which is this one when its path cannot tell.
-            bool startedMoving = Follow(stored, change, made: true);
-            Alert(stored, change, firstSeen: startedMoving);
+            bool seenMoving = Follow(stored, change, made: true);
+            Alert(stored, change, firstSeen: seenMoving);
             KeepAwake(stored, change);
         }
 
@@ -519,11 +519,11 @@ public sealed class AnalysisResultsIngest : IDisposable
             changed = changed with { End = EndOf(change, existing.Start), EndReason = ObjectStore.EndedByEvent };
         }
 
-        bool startedMoving = Follow(existing, change, made: false);
+        bool seenMoving = Follow(existing, change, made: false);
         if (Same(changed, existing))
         {
             // Nothing new, the best frame included: no row and no file is written. A zone entered again, or a move away, can still alert.
-            Alert(existing, change, startedMoving);
+            Alert(existing, change, seenMoving);
             KeepAwake(existing, change);
             return;
         }
@@ -537,7 +537,7 @@ public sealed class AnalysisResultsIngest : IDisposable
         if (stored is not null)
         {
             // Before the end: the alert is an update of the open event.
-            Alert(stored, change, startedMoving);
+            Alert(stored, change, seenMoving);
             KeepAwake(stored, change);
         }
 
@@ -561,8 +561,8 @@ public sealed class AnalysisResultsIngest : IDisposable
     /// most one push per track, from the first push-on rule they opted into (one push per tracked object). The event keeps
     /// its first alert under the zone's names (<see cref="AlertData.Zone"/>), as before the rules.
     /// <para>
-    /// Enters is for a moving object only (1d Task 15c): at the step an object starts moving (<paramref name="firstSeen"/>), the zones it is
-    /// inside count as entered, so one first seen standing in a zone matches once it moves, and never while it stands.
+    /// Enters is for a moving object only (1d Task 15c). At the step it is first seen moving (<paramref name="firstSeen"/>, soon after its
+    /// confirmation) the zones it is inside count as entered; one that stood first never matches for the zones it stood in.
     /// </para>
     /// </summary>
     private void Alert(ObjectRow row, TrackChange change, bool firstSeen = false)
@@ -661,7 +661,8 @@ public sealed class AnalysisResultsIngest : IDisposable
     /// out time; the AI host sends them all each time). Moving is the ground point's travel of <see cref="GroundTravel.MovedDistance"/> from
     /// where it was confirmed, read from this change's path only, and once moving it stays so, as the AI host's own test. A path that cannot
     /// be read counts as moving from the start, as before Task 15c; an object first met after a restart counts from this change's first
-    /// point. Returns whether the object starts moving at this step.
+    /// point. Returns whether the object is first seen moving at this step: it starts moving within
+    /// <see cref="GroundTravel.FirstSeenMovingWithin"/> of its confirmation (a car that stood and then drives off is not).
     /// </summary>
     private bool Follow(ObjectRow row, TrackChange change, bool made)
     {
@@ -685,13 +686,16 @@ public sealed class AnalysisResultsIngest : IDisposable
             {
                 // An ended change whose confirmation was lost, or an object first met after a restart: its first point is all there is.
                 followed.From = points[0];
-                followed.Moving = GroundTravel.Moved(points[0], points);
-                started = made && followed.Moving;
+                GroundPoint? move = GroundTravel.FirstMove(points[0], points);
+                followed.Moving = move is not null;
+                started = made && move is { } to && GroundTravel.SoonAfter(points[0], to);
             }
         }
-        else if (!followed.Moving && followed.From is { } from && GroundTravel.Moved(from, points))
+        else if (!followed.Moving && followed.From is { } from && GroundTravel.FirstMove(from, points) is { } move)
         {
-            followed.Moving = started = true;
+            // Seen moving only if it moved soon after it was confirmed: a car that stood in the drive and then leaves was seen standing.
+            followed.Moving = true;
+            started = GroundTravel.SoonAfter(from, move);
         }
 
         followed.Inside =
