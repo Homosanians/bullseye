@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
@@ -177,4 +179,21 @@ test('returns focus to the control that opened it', async () => {
 
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Add camera' })).toHaveFocus();
+});
+
+/*
+ * The space is the
+ * Modal's own, from one token, on a wide screen and in the phone sheet, so every dialog gets it.
+ */
+test('the content starts --space-under-title below the title, on every width', () => {
+  const read = (path: string) =>
+    readFileSync(resolve(import.meta.dirname, path), 'utf8').replaceAll('\r\n', '\n');
+  const css = read('./Modal.module.css');
+  expect(read('../styles/tokens.css')).toMatch(/--space-under-title: var\(--space-\d\);/);
+  const wide = /\n\.title \{[^}]*\}/.exec(css)?.[0] ?? '';
+  expect(wide).toContain('margin-bottom: var(--space-under-title);');
+  const phone = /\n {2}\.title \{[^}]*\}/.exec(css)?.[0] ?? '';
+  expect(phone).toContain('margin: 0 calc(-1 * var(--space-4)) var(--space-under-title);');
+  // The phone sheet is a flex column, which does not collapse margins: a first child adds none.
+  expect(css).toMatch(/\.modal > \.title \+ \* \{\s*margin-top: 0;\s*\}/);
 });

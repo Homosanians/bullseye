@@ -1,0 +1,40 @@
+/* The faces of a copy control share one cell: the wider one sets the width, so nothing moves. */
+.copyFaces {
+  display: inline-grid;
+  min-width: 0;
+}
+
+.copyFace {
+  display: inline-flex;
+  grid-area: 1 / 1;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* The resting face is only transparent while another shows: it still names the control. */
+.copyRestHidden {
+  opacity: 0;
+}
+
+.copyHidden {
+  visibility: hidden;
+}
+
+/* As a button's "✓ Saved" (Button.module.css): a short fade in. */
+.copyShown {
+  animation: copy-face-in var(--motion-base) var(--ease-out);
+}
+
+@keyframes copy-face-in {
+  from {
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .copyShown {
+    animation: none;
+  }
+}

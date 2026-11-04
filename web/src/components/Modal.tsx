@@ -7,7 +7,8 @@ import styles from './Modal.module.css';
 import { useFocusTrap } from './useFocusTrap';
 
 export interface ModalProps {
-  title: string;
+  /** Words, or words with a `NameChip` when the title names a person ("Set a password for …"). */
+  title: ReactNode;
   /** Called on Escape, on the close button and on a press on the scrim. */
   onClose: () => void;
   /**
