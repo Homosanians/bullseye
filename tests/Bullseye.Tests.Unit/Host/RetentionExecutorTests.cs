@@ -18,7 +18,7 @@ namespace Bullseye.Tests.Unit.Host;
 /// The retention executor against a real index and a store in memory. Every row's size is its file's size, so a row
 /// and its file agree unless a test makes them disagree. Sizes are in units of a thousand bytes.
 /// </summary>
-public sealed class RetentionExecutorTests : IDisposable
+public sealed partial class RetentionExecutorTests : IDisposable
 {
     private const long U = 1_000;
     private static readonly DateTimeOffset Now = new(2026, 10, 13, 12, 0, 0, TimeSpan.Zero);
