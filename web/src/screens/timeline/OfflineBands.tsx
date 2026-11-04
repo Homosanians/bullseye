@@ -1,5 +1,7 @@
 import type { CSSProperties } from 'react';
 import { positionOf, spanOf, type ScaleView } from '../timeScale';
+import { InfoTip } from '../../components/InfoTip';
+import type { GapDetail } from './gapBands';
 import { clipBands, labelTop, type OfflineBand } from './useOfflineBands';
 import styles from './offlineBands.module.css';
 
@@ -212,6 +214,7 @@ export function OfflineBandLabels({
   chip,
   timeLabels = [],
   pictures = [],
+  timeWords,
 }: {
   layout: readonly BandLayout[];
   height: number;
@@ -223,6 +226,8 @@ export function OfflineBandLabels({
   pictures?: readonly Span[];
   /** The playhead on a standing scale, and whether a gap's chip beside it shares the words' column. */
   chip: { atPx: number; flip: boolean; chip?: boolean } | null;
+  /** A moment's time of day, for the gap's details (`clock.minute`); without it the words are plain. */
+  timeWords?: (ms: number) => string;
 }) {
   const labelPx = BAND_LABEL_PX;
   const avoid =
@@ -281,12 +286,47 @@ export function OfflineBandLabels({
             data-side={wordsSide}
             data-row={row ? '' : undefined}
             style={{ top: along + inset }}
+            onPointerDown={stopPress}
           >
-            {piece.label}
+            <GapWords band={piece.band} label={piece.label} timeWords={timeWords} />
           </span>
         );
       })}
     </>
+  );
+}
+
+/** A press on a band's words opens its details: it is not the scale's gesture. */
+const stopPress = (event: { stopPropagation: () => void }) => {
+  event.stopPropagation();
+};
+
+/** One line of a gap's details: its time (a span, or one minute) and what happened. */
+export function detailLine(detail: GapDetail, timeWords: (ms: number) => string): string {
+  const from = timeWords(detail.startMs);
+  const to = timeWords(detail.endMs);
+  return `${from === to ? from : `${from}–${to}`} ${detail.words}`;
+}
+
+/**
+ * A gap's one label (several stacked "feels wrong"), which opens the list of
+ * what happened in the gap, with times, on hover, focus or a tap (`InfoTip`).
+ */
+function GapWords({
+  band,
+  label,
+  timeWords,
+}: {
+  band: OfflineBand;
+  label: string;
+  timeWords: ((ms: number) => string) | undefined;
+}) {
+  const details = band.details ?? [];
+  if (timeWords === undefined || details.length === 0) return <>{label}</>;
+  return (
+    <InfoTip about={label} text={label} buttonLabel={`${label}. What happened`}>
+      {details.map((detail) => detailLine(detail, timeWords)).join(' · ')}
+    </InfoTip>
   );
 }
 
@@ -302,6 +342,7 @@ export function OfflineBands({
   chip = null,
   timeLabels = [],
   pictures = [],
+  timeWords,
 }: {
   bands: readonly OfflineBand[];
   footage: { startMs: number; endMs: number }[];
@@ -313,6 +354,7 @@ export function OfflineBands({
   chip?: { atPx: number; flip: boolean } | null;
   timeLabels?: readonly number[];
   pictures?: readonly Span[];
+  timeWords?: (ms: number) => string;
 }) {
   const layout = layoutBands(bands, footage, known, view, height);
   return (
@@ -326,6 +368,7 @@ export function OfflineBands({
         chip={chip}
         timeLabels={timeLabels}
         pictures={pictures}
+        {...(timeWords === undefined ? {} : { timeWords })}
       />
     </>
   );

@@ -110,6 +110,16 @@
   padding: 0;
 }
 
+/* Words instead of the (i): the surrounding text's colour, size and weight (`text`). */
+.text {
+  width: auto;
+  height: auto;
+  border-radius: inherit;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+
 @media (pointer: coarse) {
   .badge {
     width: auto;
@@ -119,6 +129,14 @@
 
   .badgeCompact {
     width: var(--size-control);
+  }
+
+  /* The words keep their line; the target grows to 44 px over the lines around them. */
+  .text {
+    width: auto;
+    height: auto;
+    min-height: var(--size-control);
+    margin: calc((var(--line-height-sm) - var(--size-control)) / 2) 0;
   }
 }
 
