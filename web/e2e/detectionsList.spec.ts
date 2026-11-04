@@ -2,10 +2,10 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 /*
- * The Detections list and the event pictures: a picture's chip is the time
+ * The Feed's list and the event pictures: a picture's chip is the time
  * alone, with no mark; a row's second line is its source; a row's picture grows under the pointer
  * as Search's do and stays inside the list; the list runs on across days under day labels. Over
- * the mocked box, on a phone held upright (which has no Detections tab: its strip's pictures) and
+ * the mocked box, on a phone held upright (which has no Feed tab: its strip's pictures) and
  * on desktops.
  */
 
@@ -74,11 +74,18 @@ for (const { width, height } of [
     }) => {
       await page.goto('./?events=3000#/live/gate');
       const time = panel(page);
-      await time.getByRole('tab', { name: 'Detections' }).click();
-      const list = time.getByTestId('detection-list');
-      const rows = list.getByTestId('detection-row');
+      await time.getByRole('tab', { name: 'Feed' }).click();
+      // The Feed opens on Alerts; Detections is one pick away.
+      await expect(time.getByRole('list', { name: 'Alerts' })).toBeVisible();
+      await time.getByRole('combobox', { name: 'Show' }).click();
+      await page.getByRole('option', { name: 'Detections' }).click();
+      // The pointer leaves the list the menu was over: no row is grown at rest.
+      await page.mouse.move(0, 0);
+      const list = time.getByTestId('feed-list');
+      await expect(list.getByRole('list', { name: 'Detections' })).toBeVisible();
+      const rows = list.getByTestId('feed-row');
       await expect(rows.first()).toBeVisible();
-      await expect(list.getByTestId('detection-day').first()).toBeVisible();
+      await expect(list.getByTestId('feed-day').first()).toBeVisible();
       // The kind's line leads with its glyph.
       await expect(rows.first().locator('[data-kind-icon]')).toBeVisible();
       // The second line is the source alone: no time, no dot.

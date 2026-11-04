@@ -357,7 +357,10 @@ test('the mock marks an alert reviewed and False alarm undoes back to unreviewed
   const { client } = box();
   await client.signIn({ username: 'admin', password: MOCK_ADMIN_PASSWORD });
   const before = await client.getUnreviewedCount();
-  const row = (await client.getFeed('alerts', {}, { limit: 1 })).items[0];
+  // A stored item's alert: the demo's camera events are listed too, but only stored alerts are marked.
+  const row = (await client.getFeed('alerts', {}, { limit: 100 })).items.find(
+    (one) => one.reviewItemId !== null,
+  );
   if (row === undefined) throw new Error('expected an alert');
 
   await client.setAlertReviewed(row.id, true);

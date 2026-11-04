@@ -296,7 +296,6 @@ function Row({
   const alert = row.show === 'alert';
   const urgent = row.priority === 'urgent';
   const lasted = durationWords(row);
-  const facts = [each ? camera : null, lasted].filter((part): part is string => part !== null);
   const spoken = [
     look.label,
     alert ? row.ruleName : look.sourceLabel,
@@ -342,7 +341,13 @@ function Row({
           ) : (
             <span className={styles.feedMeta}>{look.sourceLabel}</span>
           )}
-          {facts.length > 0 && <span className={styles.feedMeta}>{facts.join(' · ')}</span>}
+          {(each || lasted !== null) && (
+            <span className={styles.feedMeta}>
+              {each && <span data-testid="feed-camera">{camera}</span>}
+              {each && lasted !== null && ' · '}
+              {lasted}
+            </span>
+          )}
         </span>
       </button>
       {alert && <RowMenu row={row} onWhy={onWhy} onMute={onMute} />}

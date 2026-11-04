@@ -200,6 +200,8 @@ const isDate = (date: string) =>
 export function createMockPhase1c(env: Phase1cEnv): {
   handlers: Phase1cHandlers;
   hold: (event: BoxEventModel) => void;
+  /** The demo's camera events, newest first: the feed lists them too. */
+  events: () => BoxEventModel[];
 } {
   const { now } = env;
   const events = makeEvents(now, env.eventCount);
@@ -400,5 +402,5 @@ export function createMockPhase1c(env: Phase1cEnv): {
     events.splice(at < 0 ? events.length : at, 0, stored);
   };
 
-  return { handlers, hold };
+  return { handlers, hold, events: () => events.map((stored) => stored.event) };
 }

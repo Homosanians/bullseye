@@ -48,6 +48,7 @@ import {
   RULE_STAYS_MAX_SECONDS,
   RULE_STAYS_MIN_SECONDS,
   type AlertRule,
+  type BoxEventModel,
   type AlertRuleDraft,
   type ApiRoutes,
   type ArmedState,
@@ -93,6 +94,10 @@ export interface Phase1dEnv {
   userId(): string;
   /** Whether the box has this camera. */
   hasCamera(cameraId: string): boolean;
+  /** The demo's camera events: the feed lists them as events, detections and built-in alerts. */
+  cameraEvents?: () => readonly BoxEventModel[];
+  /** Whether the camera's events of this type are ticked Alert (the built-in rule's condition). */
+  countsEvent?: (cameraId: string, source: string, kind: string) => boolean;
 }
 
 const DAY_MS = 86_400_000;
@@ -924,8 +929,51 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
             zones: [...rest.zones],
           };
         });
+      // The demo's camera events too: every one under All events, the camera's analytics of a
+      // detector label under Detections, and the types ticked Alert as the built-in rule's alerts.
+      const builtin = rules.find((rule) => rule.builtin !== null);
+      const eventRows = (env.cameraEvents?.() ?? []).flatMap((event): FeedRow[] => {
+        const cameraId = event.cameraId;
+        if (cameraId === null || !env.maySeeCamera(cameraId)) return [];
+        const kept =
+          show === 'all' ||
+          (show === 'detections'
+            ? event.source === 'onvif_profile_m' &&
+              (DETECTOR_LABELS as readonly string[]).includes(event.kind)
+            : builtin !== undefined &&
+              env.countsEvent?.(cameraId, event.source, event.kind) === true);
+        if (!kept) return [];
+        const base: FeedRow = {
+          id: `event-row-${event.id}`,
+          show: show === 'alerts' ? 'alert' : show === 'all' ? 'event' : 'detection',
+          cameraId,
+          start: event.start,
+          end: event.end,
+          eventId: event.id,
+          objectId: null,
+          reviewItemId: null,
+          source: event.source,
+          kind: event.kind,
+          label: null,
+          score: null,
+          zones: [],
+        };
+        return show === 'alerts' && builtin !== undefined
+          ? [
+              {
+                ...base,
+                ruleId: builtin.id,
+                ruleName: builtin.name,
+                priority: builtin.priority,
+                trigger: 'enters',
+                pushed: builtin.push,
+                reviewed: mine.has(base.id),
+              },
+            ]
+          : [base];
+      });
       // Urgent first, then newest; the cursor is a place in that order, found before the filter.
-      const ordered = [...visibleRows].sort(
+      const ordered = [...visibleRows, ...eventRows].sort(
         (a, b) =>
           Number(b.priority === 'urgent') - Number(a.priority === 'urgent') ||
           b.start.localeCompare(a.start),

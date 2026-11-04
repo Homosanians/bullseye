@@ -123,6 +123,11 @@ export function useFeedMarks(
     [api, show, asked, key],
   );
 
+  // Off, the range is forgotten: turned on again, the marks are read afresh.
+  useEffect(() => {
+    if (!on) range.current = null;
+  }, [on]);
+
   // Once the view has rested, as the coverage's; a range already read is not read again.
   useEffect(() => {
     if (!on) return;
