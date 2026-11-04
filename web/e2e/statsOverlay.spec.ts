@@ -75,8 +75,10 @@ test.describe('on a desktop', () => {
     await page.keyboard.press('Shift+D');
     const panel = page.getByTestId('stats-overlay');
     await expect(panel.getByText('Received fps')).toBeVisible();
-    await panel.getByRole('button', { name: 'Copy' }).click();
-    await expect(panel.getByText('Copied.')).toBeVisible();
+    const copy = panel.getByRole('button', { name: 'Copy' });
+    await copy.click();
+    // The button itself says it, with a check, for a moment (CopyFace).
+    await expect(copy.locator('svg')).toBeVisible();
     const text = await page.evaluate(() => navigator.clipboard.readText());
     expect(text).toContain('received fps:');
     expect(text).toContain('stream: ');

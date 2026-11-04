@@ -104,27 +104,10 @@
   border: 0;
 }
 
-/* "Delete footage" and its note: the note under the box, not beside it. */
-
-li:has(> span > .treeNote) > span {
-  display: flex;
-  flex-wrap: wrap;
-}
-
-.treeNote {
-  flex-basis: 100%;
-  padding-left: calc(var(--size-check) + var(--space-2));
-  color: var(--color-text-tertiary-small);
-  font-size: var(--font-size-sm);
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
-}
-
-/* A phone's finger: the links of the panel are as tall as a tap target. */
+/*
+ * A phone's finger: the links of the panel (`.actions`, an ActionLinks row that keeps its own
+ * spacing) are as tall as a tap target.
+ */
 @media (pointer: coarse), (max-width: 599px) {
   .actions button,
   .tapLink {

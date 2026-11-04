@@ -5,7 +5,9 @@ import type { StreamAudioStats, StreamRole, StreamStats } from '../api/types';
 import { serverSoundRows, soundRows, type SoundReading, type StatRow } from '../audio/audioStats';
 import { PHONE_QUERY } from '../breakpoints';
 import { BottomSheet } from '../components/BottomSheet';
+import { COPY_WORDS, CopyFace, useCopy } from '../components/CopyButton';
 import { Icon } from '../components/Icon';
+import { Status } from '../components/Status';
 import { useMediaQuery } from '../components/useMediaQuery';
 import { NetworkTally, VideoProbe, type VideoReading } from '../video/statsProbe';
 import { useStageKeys, type StageMode } from './stageKeys';
@@ -259,7 +261,6 @@ export function StatsOverlay(props: StatsOverlayProps) {
   const api = useApi();
   const phone = useMediaQuery(PHONE_QUERY);
   const [figures, setFigures] = useState<Figures>(NOTHING);
-  const [copied, setCopied] = useState<string | null>(null);
   const latest = useRef(props);
   const shown = useRef<Figures>(NOTHING);
   useEffect(() => {
@@ -394,7 +395,7 @@ export function StatsOverlay(props: StatsOverlayProps) {
     };
   }, [api, deviceId, role, pollMs]);
 
-  const copy = useCallback(() => {
+  const readings = useCallback(() => {
     const { sound, serverSound } = shown.current;
     const server =
       serverSound === null ? null : serverSoundRows(serverSound.audio, serverSound.role);
@@ -402,7 +403,7 @@ export function StatsOverlay(props: StatsOverlayProps) {
       ...(sound === null ? [] : soundRows(sound)),
       ...(server === null ? [] : [...server.fromCamera, ...server.toBrowsers]),
     ].map(([label, value]) => `${label.toLowerCase()}: ${value}`);
-    const text = [
+    return [
       copyText({
         role,
         recording,
@@ -412,27 +413,14 @@ export function StatsOverlay(props: StatsOverlayProps) {
       }),
       ...(audioLines.length === 0 ? [] : ['-- audio', ...audioLines]),
     ].join('\n');
-    const done = (note: string) => {
-      setCopied(note);
-    };
-    try {
-      void navigator.clipboard.writeText(text).then(
-        () => {
-          done('Copied.');
-        },
-        () => {
-          done('Could not copy.');
-        },
-      );
-    } catch {
-      done('Could not copy.');
-    }
   }, [role, recording]);
+  // The shared copy feedback (CopyButton) in the overlay's own button, which stays dark over video.
+  const { result: copied, copy } = useCopy(readings);
 
   const actions = (
     <span className={styles.actions}>
-      <button type="button" className={styles.action} onClick={copy}>
-        Copy
+      <button type="button" className={styles.action} onClick={() => void copy()}>
+        <CopyFace result={copied}>Copy</CopyFace>
       </button>
       {!phone && (
         <button type="button" className={styles.action} onClick={onClose}>
@@ -441,11 +429,7 @@ export function StatsOverlay(props: StatsOverlayProps) {
       )}
     </span>
   );
-  const status = (
-    <p className={styles.note} role="status">
-      {copied}
-    </p>
-  );
+  const status = <Status className="sr-only">{copied === null ? null : COPY_WORDS[copied]}</Status>;
 
   if (phone) {
     return (

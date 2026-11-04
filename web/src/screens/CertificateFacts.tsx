@@ -1,8 +1,6 @@
-import { Copy } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef } from 'react';
 import type { CameraCertificate } from '../api/types';
-import { Icon } from '../components/Icon';
-import { Status } from '../components/Status';
+import { CopyButton } from '../components/CopyButton';
 import { formatDay } from './format';
 import styles from './screens.module.css';
 
@@ -15,21 +13,6 @@ export function fingerprintLines(sha256: string): string[] {
 }
 
 const day = formatDay;
-
-/** How long the answer of the Copy button stays. */
-const FEEDBACK_MS = 2000;
-
-/** True when the text went to the clipboard. A page on plain HTTP has no clipboard at all. */
-async function copyText(text: string): Promise<boolean> {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    if (!navigator.clipboard?.writeText) return false;
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * A camera's HTTPS certificate as the box saw it: the SHA-256 fingerprint, grouped
@@ -47,32 +30,6 @@ export function CertificateFacts({
   const lines = fingerprintLines(certificate.sha256);
   const whole = lines.join(':');
   const text = useRef<HTMLSpanElement>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (timer.current !== null) clearTimeout(timer.current);
-    },
-    [],
-  );
-
-  function copy() {
-    void copyText(whole).then((copied) => {
-      if (!copied && text.current) {
-        // No clipboard: the fingerprint is selected, so that Ctrl+C copies it.
-        const range = document.createRange();
-        range.selectNodeContents(text.current);
-        const selection = window.getSelection();
-        selection?.removeAllRanges();
-        selection?.addRange(range);
-      }
-      setFeedback(copied ? 'Copied' : 'Copy failed — select and copy');
-      if (timer.current !== null) clearTimeout(timer.current);
-      timer.current = setTimeout(() => {
-        setFeedback(null);
-      }, FEEDBACK_MS);
-    });
-  }
 
   return (
     <dl className={`${styles.certificate} ${styles.textSm}`}>
@@ -90,18 +47,14 @@ export function CertificateFacts({
             </span>
           ))}
         </span>
-        <button
-          type="button"
-          className={styles.copyButton}
+        <CopyButton
+          icon
+          variant="text"
+          text={whole}
+          target={text}
           aria-label={`Copy ${label}`}
-          title="Copy"
-          onClick={copy}
-        >
-          <Icon icon={Copy} />
-        </button>
-      </dd>
-      <dd className={styles.certificateWide}>
-        <Status className={styles.copyNote}>{feedback}</Status>
+          className={styles.fingerprintCopy}
+        />
       </dd>
       <dt>Subject</dt>
       <dd>{certificate.subject === '' ? 'None given' : certificate.subject}</dd>

@@ -909,39 +909,15 @@
   white-space: pre;
 }
 
-.copyButton {
-  display: flex;
+/* Where the fingerprint's CopyButton sits: at the end of its first line. */
+.fingerprintCopy {
   flex: none;
-  align-items: center;
-  justify-content: center;
-  width: var(--size-control);
-  height: var(--size-control);
   margin: calc(-1 * var(--space-1)) 0 0 auto;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--color-text-tertiary);
-  cursor: pointer;
-}
-
-.copyButton:hover {
-  color: var(--color-text-primary);
 }
 
 /* The fingerprint takes the whole width of the box: its label sits above it. */
 .certificateWide {
   grid-column: 1 / -1;
-}
-
-/* The answer of Copy; an empty live region takes no room. */
-.copyNote {
-  margin: 0;
-  color: var(--color-text-secondary);
-}
-
-.copyNote:empty {
-  display: none;
 }
 
 .certificateDays {

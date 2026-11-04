@@ -119,6 +119,7 @@
   /* Grouping and spacing (README): what belongs together sits close, what does not sits apart. */
   --space-row: var(--space-1);            /* between the controls of one group: a label and its control, a switch and its note, related switches */
   --space-group: var(--space-5);          /* between two groups; a named section adds a divider and its heading */
+  --space-under-title: var(--space-4);    /* a dialog's title to its first line of content (Modal), as an intro sits under a heading */
 
   /* ---------- Radii ---------- */
   --radius-control: 4px;                  /* inputs, buttons, checkboxes, tiles, cards, modal, thumbnails */

@@ -80,9 +80,129 @@ test('custom permissions: playback download ticks playback and live, and clearin
   await expect(tree.getByRole('checkbox', { name: 'Live', exact: true })).toBeChecked();
   await tree.getByRole('checkbox', { name: 'Live', exact: true }).uncheck();
   await expect(tree.getByRole('checkbox', { name: 'Playback download' })).not.toBeChecked();
-  await expect(
-    tree.getByText('Used when deleting footage arrives in a later version.'),
-  ).toBeVisible();
+  await expect(tree.getByRole('button', { name: 'More about Delete footage' })).toBeVisible();
+  await expectRowsOneHeight(tree);
+});
+
+/**
+ * Every row of the permission tree is one tick row high: what a permission waits for is behind
+ * its (i), never a line beside it. Any row added later is measured too.
+ */
+async function expectRowsOneHeight(tree: Locator) {
+  const heights = await tree.getByRole('checkbox').evaluateAll((boxes) =>
+    boxes.map((box) => {
+      const row = box.closest('li')?.firstElementChild;
+      return Math.round(row?.getBoundingClientRect().height ?? 0);
+    }),
+  );
+  expect(heights.length).toBeGreaterThan(5);
+  expect(new Set(heights).size, `row heights ${heights.join(', ')}`).toBe(1);
+}
+
+/** The links of a person's panel sit on one line. */
+async function expectOneRow(actions: Locator, count: number) {
+  const tops = await actions
+    .getByRole('button')
+    .evaluateAll((links) => links.map((link) => Math.round(link.getBoundingClientRect().top)));
+  expect(tops).toHaveLength(count);
+  const widths = await actions.evaluate((row) => [
+    Math.round(row.getBoundingClientRect().width),
+    ...Array.from(row.children).map((item) => Math.round(item.getBoundingClientRect().width)),
+  ]);
+  expect(new Set(tops).size, `link tops ${tops.join(', ')}; widths ${widths.join(', ')}`).toBe(1);
+}
+
+test.describe('at 1280 px', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("a person's four actions sit on one row of the docked panel, for an active and an invited user", async ({
+    page,
+  }) => {
+    await openUsers(page);
+    await fontsReady(page);
+    await page.getByRole('button', { name: /^Ann/ }).click();
+    const ann = page.getByRole('complementary', { name: 'Ann' });
+    await expect(ann.getByRole('button', { name: 'Send reset link' })).toBeVisible();
+    await expectOneRow(ann.getByRole('group', { name: 'Actions' }), 4);
+    await ann.getByRole('button', { name: 'Close' }).first().click();
+
+    await page.getByRole('button', { name: 'Add user' }).click();
+    await page
+      .getByRole('form', { name: 'New user' })
+      .getByRole('textbox', { name: 'Name' })
+      .fill('Cleo');
+    await page.getByRole('button', { name: 'Add and invite' }).click();
+    await page
+      .getByRole('dialog', { name: 'Invite link' })
+      .getByRole('button', { name: 'Done' })
+      .click();
+    await page.getByRole('button', { name: /^Cleo/ }).click();
+    const cleo = page.getByRole('complementary', { name: 'Cleo' });
+    await expect(cleo.getByRole('button', { name: 'Resend invite' })).toBeVisible();
+    await expectOneRow(cleo.getByRole('group', { name: 'Actions' }), 4);
+  });
+
+  test('the invite dialog copies in its button: a check and "Copied", then Copy, at one width', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openUsers(page);
+    await page.getByRole('button', { name: 'Add user' }).click();
+    await page
+      .getByRole('form', { name: 'New user' })
+      .getByRole('textbox', { name: 'Name' })
+      .fill('Cleo');
+    await page.getByRole('button', { name: 'Add and invite' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Invite link' });
+    // The name in the sentence is a chip, and the text starts under the title, not against it.
+    await expect(dialog.getByRole('button', { name: 'Cleo', exact: true })).toHaveAttribute(
+      'data-name-chip',
+      '',
+    );
+    const title = await dialog.getByRole('heading').boundingBox();
+    const intro = await dialog.locator('p').first().boundingBox();
+    expect((intro?.y ?? 0) - ((title?.y ?? 0) + (title?.height ?? 0))).toBeGreaterThanOrEqual(15);
+
+    const copy = dialog.getByRole('button', { name: 'Copy invite link' });
+    const tick = copy.locator('svg');
+    const before = await copy.boundingBox();
+    await expect(tick).toBeHidden();
+    await copy.click();
+    await expect(tick).toBeVisible();
+    expect(await copy.boundingBox()).toEqual(before);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('/#/invite/');
+    await expect(tick).toBeHidden({ timeout: 4000 });
+  });
+});
+
+test.describe('at 360 px', () => {
+  test.use({ viewport: { width: 360, height: 760 }, hasTouch: true });
+
+  test("a person's panel, its permissions and the invite dialog do not scroll sideways", async ({
+    page,
+  }) => {
+    await page.goto('./#/settings/users');
+    await page.getByRole('button', { name: /^Ann/ }).click();
+    const panel = page.getByRole('dialog', { name: 'Ann' });
+    await panel.getByRole('radio', { name: 'Custom' }).check({ force: true });
+    const tree = panel.getByRole('group', { name: 'Permissions' });
+    await expectRowsOneHeight(tree);
+    await expectNoSidewaysScroll(page);
+    await panel.getByRole('button', { name: 'Send reset link' }).click();
+    await page
+      .getByRole('dialog', { name: 'Send an invite to reset the password' })
+      .getByRole('button', { name: 'Send invite' })
+      .click();
+    const invite = page.getByRole('dialog', { name: 'Invite link' });
+    await expect(invite).toBeVisible();
+    const box = await invite.boundingBox();
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(360);
+    expect(
+      await invite.evaluate((node) => node.scrollWidth - node.clientWidth),
+    ).toBeLessThanOrEqual(0);
+    await expectNoSidewaysScroll(page);
+  });
 });
 
 test("the last admin's panel explains why it cannot be demoted", async ({ page }) => {
@@ -179,7 +299,7 @@ test.describe('on a phone', () => {
       dialog.getByRole('group', { name: 'Actions' }).getByRole('button'),
       'an action',
     );
-    await dialog.getByRole('button', { name: 'Send an invite to reset the password' }).click();
+    await dialog.getByRole('button', { name: 'Send reset link' }).click();
     await page
       .getByRole('dialog', { name: 'Send an invite to reset the password' })
       .getByRole('button', { name: 'Send invite' })
@@ -188,7 +308,8 @@ test.describe('on a phone', () => {
     await expect(invite).toBeVisible();
     const box = await invite.boundingBox();
     expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(375);
-    await expectTall(invite.getByRole('button'), 'an invite button');
+    // A name chip in the sentence is not measured: it keeps the line's height, its target is taller.
+    await expectTall(invite.locator('button:not([data-name-chip])'), 'an invite button');
   });
 
   test('the invite page fits a phone', async ({ page }) => {
