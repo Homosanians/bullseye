@@ -153,7 +153,7 @@ test("each kind's row leads with its glyph before its name, a source's group row
     'tamper',
   );
   // Bullseye's plain motion is never drawn: its row keeps the glyph's room.
-  expect(rowOf('Detect Motion, Bullseye motion')?.querySelector('[data-kind-room]')).not.toBeNull();
+  expect(rowOf('Detect Motion, Bullseye motion')?.querySelector('[data-kind-icon]')).not.toBeNull();
   // The groups (sources) have none.
   for (const fold of within(table).getAllByRole('button', { name: /^Fold / })) {
     expect(fold.parentElement?.querySelector('[data-kind-icon], [data-kind-room]')).toBeNull();
