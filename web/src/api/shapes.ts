@@ -25,6 +25,7 @@ import {
   MAIL_SECURITIES,
   NOTIFICATION_GROUPS,
   NOTIFICATION_TRIGGERS,
+  isAlertRuleTrigger,
   PERMISSIONS,
   USER_STATUSES,
   HEALTH_STATUSES,
@@ -1128,8 +1129,10 @@ export function isAuditEntry(value: unknown): value is AuditEntryModel {
 function isNotificationRule(value: unknown): value is NotificationRule {
   return (
     isRecord(value) &&
-    isOneOf(NOTIFICATION_TRIGGERS, value.trigger) &&
+    (isOneOf(NOTIFICATION_TRIGGERS, value.trigger) ||
+      (isString(value.trigger) && isAlertRuleTrigger(value.trigger))) &&
     isOneOf(NOTIFICATION_GROUPS, value.group) &&
+    (value.name === undefined || isNullable(isString)(value.name)) &&
     isBoolean(value.push) &&
     isBoolean(value.email) &&
     isBoolean(value.pushAvailable) &&

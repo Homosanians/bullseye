@@ -169,8 +169,8 @@ test('The_matrix_has_the_groups_of_Search_and_motion_is_off', async () => {
   const headings = screen
     .getAllByRole('heading', { level: 4 })
     .map((heading) => heading.textContent);
-  // The groups of Search, in its order: the camera's alarms, its analytics, Bullseye's own detections, and Server.
-  expect(headings).toEqual(['Camera alarms', 'Camera analytics', 'Bullseye detections', 'Server']);
+  // The alert rules first, then the groups of Search, in its order: the camera's alarms, its analytics, and Server.
+  expect(headings).toEqual(['Alert rules', 'Camera alarms', 'Camera analytics', 'Server']);
 
   // Plain motion is off, and is not an Alert by default, which its row says. Each source holds its own kinds.
   expect(motion).toHaveAttribute('aria-pressed', 'false');
@@ -214,25 +214,28 @@ test('Turning_a_row_on_saves_the_trigger_with_its_source_and_kind', async () => 
   expect(body.rules.some((rule) => rule.trigger === 'motion')).toBe(false);
 });
 
-test('Bullseye detections are rows of their own, which a user can switch off and save', async () => {
+test('the matrix shows a row per alert rule by its name', async () => {
   const harness = setup();
   await addDevice(harness.api);
   const user = userEvent.setup();
   show(<NotificationMatrixCard />, harness);
 
-  // Never folded into the camera's rows: our person and the camera's person are two rows in two sections.
-  const ours = await screen.findByRole('region', { name: 'Bullseye detections' });
-  const person = within(ours).getByRole('button', { name: 'Push for Person' });
-  expect(within(ours).getByRole('button', { name: 'Push for Vehicle' })).toBeVisible();
-  expect(within(ours).getByRole('button', { name: 'Push for Animal' })).toBeVisible();
-  const analytics = screen.getByRole('region', { name: 'Camera analytics' });
-  expect(within(analytics).getByRole('button', { name: 'Push for Person' })).not.toBe(person);
+  // A row per alert rule, by its name, in the rules' order; the detector's own rows are not shown.
+  const rules = await screen.findByRole('region', { name: 'Alert rules' });
+  const gate = within(rules).getByRole('button', { name: 'Push for Gate' });
+  expect(
+    within(rules)
+      .getAllByRole('button', { name: /^Push for / })
+      .map((button) => button.getAttribute('aria-label')),
+  ).toEqual(['Push for Gate', 'Push for Objects anywhere']);
+  expect(screen.queryByRole('region', { name: 'Bullseye detections' })).toBeNull();
+  expect(screen.queryByText(/alert zone/)).toBeNull();
   await waitFor(() => {
-    expect(person).toBeEnabled();
+    expect(gate).toBeEnabled();
   });
-  expect(person).toHaveAttribute('aria-pressed', 'true');
+  expect(gate).toHaveAttribute('aria-pressed', 'true');
 
-  await user.click(person);
+  await user.click(gate);
   await user.click(screen.getByRole('button', { name: 'Save' }));
 
   await waitFor(() => {
@@ -242,10 +245,25 @@ test('Bullseye detections are rows of their own, which a user can switch off and
   const body = JSON.parse(line.slice(line.indexOf('{'))) as {
     rules: { trigger: string; push: boolean }[];
   };
-  expect(body.rules.find((rule) => rule.trigger === 'server_analytics.person')?.push).toBe(false);
-  expect(body.rules.find((rule) => rule.trigger === 'onvif_profile_m.person')?.push).toBe(true);
+  expect(body.rules.find((rule) => rule.trigger === 'alert_rule.rule-gate')?.push).toBe(false);
+  // The detector's own rows are not sent, and stay as they were, for the alerts made before the rules.
+  expect(body.rules.some((rule) => rule.trigger.startsWith('server_analytics.'))).toBe(false);
   const saved = await harness.api.getNotificationRules();
-  expect(saved.rules.find((rule) => rule.trigger === 'server_analytics.person')?.push).toBe(false);
+  expect(saved.rules.find((rule) => rule.trigger === 'alert_rule.rule-gate')?.push).toBe(false);
+  expect(saved.rules.find((rule) => rule.trigger === 'server_analytics.person')?.push).toBe(true);
+});
+
+test('the camera events rule shows its kinds under it', async () => {
+  show(<NotificationMatrixCard />, setup());
+
+  // The camera's own rows push through the built-in rule "Camera events ticked Alert", by kind.
+  const alarms = await screen.findByRole('region', { name: 'Camera alarms' });
+  const analytics = screen.getByRole('region', { name: 'Camera analytics' });
+  expect(within(alarms).getByText('Camera events ticked Alert')).toBeVisible();
+  expect(within(analytics).getByText('Camera events ticked Alert')).toBeVisible();
+  expect(within(alarms).getByRole('button', { name: 'Push for Tamper' })).toBeVisible();
+  const rules = screen.getByRole('region', { name: 'Alert rules' });
+  expect(within(rules).queryByRole('button', { name: /Camera events ticked Alert/ })).toBeNull();
 });
 
 const NOT_DETECTED = 'Not detected: turn on in Events › Event types';

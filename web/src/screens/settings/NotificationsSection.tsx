@@ -8,6 +8,7 @@ import {
   type NotificationRules,
   type NotificationTrigger,
   type PushDevice,
+  isAlertRuleTrigger,
 } from '../../api/types';
 import { Button, useConfirmation } from '../../components/Button';
 import { cx } from '../../components/cx';
@@ -27,7 +28,6 @@ import {
   type PushState,
 } from '../../push/pushSetup';
 import {
-  detectionGroupOf,
   detectionGroupWords,
   SERVER_GROUP,
   compareKinds,
@@ -285,14 +285,23 @@ const triggerKind = (trigger: NotificationTrigger) => ({
   kind: trigger.includes('.') ? trigger.slice(trigger.indexOf('.') + 1) : trigger,
 });
 
-function ruleLabel(trigger: NotificationTrigger): string {
+/** A row's words; an alert rule's row is the rule's name. */
+function ruleLabel(rule: Pick<NotificationRule, 'trigger' | 'name'>): string {
+  const { trigger } = rule;
+  if (isAlertRuleTrigger(trigger)) return rule.name ?? 'Alert rule';
   const dot = trigger.indexOf('.');
   return dot < 0
     ? (SERVER_RULE_LABEL[trigger] ?? kindLabel(trigger))
     : kindLabel(trigger.slice(dot + 1));
 }
 
-const RULE_TIP: Readonly<Record<NotificationTrigger, string>> = {
+/** The (i) of an alert rule's row: what makes it push. */
+const ALERT_RULE_TIP = 'Bullseye pushes when a detection matches this alert rule.';
+
+/** The built-in rule the camera's own rows belong to: its kinds are ticked Alert. */
+export const CAMERA_EVENTS_RULE = 'Camera events ticked Alert';
+
+const RULE_TIP: Readonly<Partial<Record<NotificationTrigger, string>>> = {
   camera_offline: 'A camera has sent nothing for longer than the offline time.',
   camera_online: 'A camera that was offline sends again.',
   recorder_unreachable: 'The part of Bullseye that records stops answering.',
@@ -308,33 +317,35 @@ const RULE_TIP: Readonly<Record<NotificationTrigger, string>> = {
   'onvif_profile_m.plate': 'The camera says it reads a number plate.',
   'onvif_profile_m.line_cross': 'Something crosses a line drawn on the camera.',
   'onvif_profile_m.intrusion': 'Something enters an area drawn on the camera.',
-  'server_analytics.person': "Bullseye sees a person enter one of the camera's alert zones.",
-  'server_analytics.vehicle': "Bullseye sees a vehicle enter one of the camera's alert zones.",
-  'server_analytics.animal': "Bullseye sees an animal enter one of the camera's alert zones.",
 };
 
 /**
- * The sections of the matrix, the groups of Search: Camera alarms and Camera analytics (one source
- * each, never merged, every row one alarm type of that source), Bullseye detections (the alerts of
- * Bullseye's own detector, a source of their own, never folded into the camera's rows) and Server
- * (cameras going offline, the recorder, the storage). A camera's status reports are never offered:
- * they are not alarms.
+ * The sections of the matrix: Alert rules (a row per rule, by its name, in the rules' order;
+ * a project decision), then the camera's own rows, which the built-in rule "Camera events ticked Alert"
+ * pushes by kind: Camera alarms and Camera analytics (one source each, never merged, every row
+ * one alarm type of that source), and Server (cameras going offline, the recorder, the storage).
+ * Bullseye's detector rows (`server_analytics.<label>`) are not shown: the alert rules made from
+ * them push now, and they are kept, unchanged, for the alerts made before. A camera's status
+ * reports are never offered: they are not alarms.
  */
-const SECTIONS: readonly { id: string; title: string; groups: readonly string[] }[] = [
+const SECTIONS: readonly {
+  id: string;
+  title: string;
+  groups: readonly string[];
+  note?: string;
+}[] = [
+  { id: 'alert_rules', title: 'Alert rules', groups: ['alert_rules'] },
   {
     id: 'onvif_profile_t',
     title: detectionGroupWords('onvif_profile_t'),
     groups: ['onvif_profile_t'],
+    note: CAMERA_EVENTS_RULE,
   },
   {
     id: 'onvif_profile_m',
     title: detectionGroupWords('onvif_profile_m'),
     groups: ['onvif_profile_m'],
-  },
-  {
-    id: 'server_analytics',
-    title: detectionGroupWords(detectionGroupOf('server_analytics')),
-    groups: ['server_analytics'],
+    note: CAMERA_EVENTS_RULE,
   },
   { id: SERVER_GROUP, title: groupWords(SERVER_GROUP), groups: ['cameras', 'system'] },
 ];
@@ -392,7 +403,7 @@ interface RuleToggleProps {
 }
 
 function RuleToggle({ rule, channel, onChange }: RuleToggleProps) {
-  const label = ruleLabel(rule.trigger);
+  const label = ruleLabel(rule);
   const on = rule[channel];
   const available = channel === 'push' ? rule.pushAvailable : rule.emailAvailable;
   const name = channel === 'push' ? 'Push' : 'E-mail';
@@ -489,7 +500,13 @@ export function NotificationMatrixCard({ scope }: { scope?: SettingsScope }) {
   }, [api]);
 
   const shown = useMemo(
-    () => rules.filter((rule) => isAdmin || !ADMIN_ONLY_RULES.includes(rule.trigger)),
+    // The detector's own rows are not shown nor sent: the box keeps them as they are.
+    () =>
+      rules.filter(
+        (rule) =>
+          rule.group !== 'server_analytics' &&
+          (isAdmin || !ADMIN_ONLY_RULES.includes(rule.trigger)),
+      ),
     [rules, isAdmin],
   );
   const dirty =
@@ -542,10 +559,12 @@ export function NotificationMatrixCard({ scope }: { scope?: SettingsScope }) {
     >
       {saved === null && error === null && <p className={styles.empty}>Loading…</p>}
       {SECTIONS.map((section) => {
-        // In the one kind order of Search, the timeline legend and Logs.
-        const inGroup = section.groups
-          .flatMap((group) => shown.filter((rule) => rule.group === group))
-          .sort((a, b) => compareKinds(triggerKind(a.trigger), triggerKind(b.trigger)));
+        // In the one kind order of Search, the timeline legend and Logs; alert rules in their own order.
+        const inGroup = section.groups.flatMap((group) =>
+          shown.filter((rule) => rule.group === group),
+        );
+        if (section.id !== 'alert_rules')
+          inGroup.sort((a, b) => compareKinds(triggerKind(a.trigger), triggerKind(b.trigger)));
         if (inGroup.length === 0) return null;
         const titleId = `notify-group-${section.id}`;
         return (
@@ -555,6 +574,9 @@ export function NotificationMatrixCard({ scope }: { scope?: SettingsScope }) {
                 <h4 id={titleId} className={styles.matrixTitle}>
                   {section.title}
                 </h4>
+                {section.note !== undefined && (
+                  <span className={styles.matrixNote}>{section.note}</span>
+                )}
               </div>
               <div className={styles.channels} aria-hidden="true">
                 <span>Push</span>
@@ -563,7 +585,7 @@ export function NotificationMatrixCard({ scope }: { scope?: SettingsScope }) {
             </div>
             <ul className={styles.rows}>
               {inGroup.map((rule) => {
-                const label = ruleLabel(rule.trigger);
+                const label = ruleLabel(rule);
                 const unavailable = !rule.pushAvailable || !rule.emailAvailable;
                 return (
                   <li key={rule.trigger} className={styles.rule}>
@@ -571,7 +593,9 @@ export function NotificationMatrixCard({ scope }: { scope?: SettingsScope }) {
                       <span className={styles.ruleLabel}>
                         {label}
                         <InfoTip about={label} align="start">
-                          {RULE_TIP[rule.trigger]}
+                          {isAlertRuleTrigger(rule.trigger)
+                            ? ALERT_RULE_TIP
+                            : (RULE_TIP[rule.trigger] ?? '')}
                           {unavailable && rule.unavailableReason !== null
                             ? ` ${rule.unavailableReason}`
                             : ''}

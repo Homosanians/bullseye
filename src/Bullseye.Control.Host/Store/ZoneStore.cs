@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Hosting;
 using Microsoft.Data.Sqlite;
 
@@ -11,7 +12,8 @@ namespace Bullseye.Control.Host.Store;
 /// list <see cref="ZoneRules"/> has checked. A camera's removal deletes its zones (<see cref="CameraStore.Delete"/>). Nothing here is
 /// secret. May be used from several threads at once.
 /// </summary>
-public sealed class ZoneStore(ControlDatabase database, TimeProvider time, ILogger logger)
+/// <param name="shim">The alert rules' write-through (1d Task 15a), run in each save's transaction; null: the rules are not followed.</param>
+public sealed class ZoneStore(ControlDatabase database, TimeProvider time, ILogger logger, ZoneRuleShim? shim = null)
 {
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
@@ -21,9 +23,15 @@ public sealed class ZoneStore(ControlDatabase database, TimeProvider time, ILogg
     public IReadOnlyList<Zone> List(string cameraId)
     {
         ArgumentNullException.ThrowIfNull(cameraId);
-        var zones = new List<Zone>();
         using SqliteConnection connection = database.Connect();
+        return List(connection, null, cameraId);
+    }
+
+    private List<Zone> List(SqliteConnection connection, SqliteTransaction? transaction, string cameraId)
+    {
+        var zones = new List<Zone>();
         using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = $"SELECT {Columns} FROM zones WHERE camera_id = $camera ORDER BY rowid;";
         command.Parameters.AddWithValue("$camera", cameraId);
         using SqliteDataReader reader = command.ExecuteReader();
@@ -83,6 +91,7 @@ public sealed class ZoneStore(ControlDatabase database, TimeProvider time, ILogg
                 }
             }
 
+            List<Zone> before = shim is null ? [] : List(connection, transaction, cameraId);
             using (SqliteCommand clear = connection.CreateCommand())
             {
                 clear.Transaction = transaction;
@@ -112,6 +121,7 @@ public sealed class ZoneStore(ControlDatabase database, TimeProvider time, ILogg
                 insert.ExecuteNonQuery();
             }
 
+            shim?.Follow(connection, transaction, cameraId, before, zones);
             return true;
         });
 

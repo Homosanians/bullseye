@@ -95,7 +95,8 @@ internal static class OpenSegment
                     break;
                 }
             }
-        }) { IsBackground = true };
+        })
+        { IsBackground = true };
         reader.Start();
 
         var random = new Random(1);

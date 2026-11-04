@@ -97,6 +97,7 @@ public sealed class LogDatabaseTests
 
         Assert.Equal(
             [
+                "alert_matches", "alert_matches_by_camera", "alert_matches_by_event", "alert_matches_by_rule", "alert_matches_by_time",
                 "audit", "audit_by_action", "audit_by_actor", "audit_by_actor_id", "audit_by_time",
                 "events", "events_by_camera", "events_by_camera_type", "events_by_type", "events_kinds", "events_open",
                 "meta",
@@ -107,7 +108,7 @@ public sealed class LogDatabaseTests
                 "wrong_detections",
             ],
             names);
-        Assert.Equal(6, LogDatabase.SchemaVersion);
+        Assert.Equal(7, LogDatabase.SchemaVersion);
     }
 
     [Fact]
@@ -206,8 +207,8 @@ public sealed class LogDatabaseTests
 
         using LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance);
 
-        Assert.Equal(6, LogDatabase.SchemaVersion);
-        Assert.Equal("6", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal(7, LogDatabase.SchemaVersion);
+        Assert.Equal("7", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal(
             ["review_marks", "wrong_detections"],
             Names(database, "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('review_marks', 'wrong_detections') ORDER BY name;"));

@@ -866,6 +866,18 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "The detector's {Label} on {Camera} alerted in zone {Zone}")]
     public static partial void DetectorAlerted(ILogger logger, string camera, string label, string zone);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "The detector's {Label} on {Camera} matched alert rule {Rule} ({Trigger})")]
+    public static partial void AlertRuleMatched(ILogger logger, string camera, string label, string rule, string trigger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Alert rules, day one: {Rules} rules made from {Zones} alert zones, {Rows} matrix rows written")]
+    public static partial void AlertRulesDayOne(ILogger logger, int rules, int zones, int rows);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Alert rules, day one, failed ({ErrorType}); nothing was changed, and the next start tries again")]
+    public static partial void AlertRulesDayOneFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The zones of {Camera} changed their alert rules: {Made} made, {Changed} changed, {Removed} removed")]
+    public static partial void AlertRulesFollowedZones(ILogger logger, string camera, int made, int changed, int removed);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "A camera event of {Camera} could not wake its detector ({ErrorType}); the event's next renewal tries again, and this is logged once a minute at most for each camera")]
     public static partial void DetectorWakeFailed(ILogger logger, string camera, string errorType);
 }

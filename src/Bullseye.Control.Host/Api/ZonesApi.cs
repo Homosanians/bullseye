@@ -21,7 +21,9 @@ public sealed record ZonePointModel(double X, double Y);
 /// <c>motion_mask</c>; <paramref name="Labels"/> (person, vehicle, animal) and <paramref name="Schedule"/> (7 strings of 24
 /// <c>0</c>/<c>1</c>, Monday first, in the box's time zone; null is always) belong to an alert zone; <paramref name="MinBoxHeight"/>
 /// is percent of the picture's height, null for the camera's <c>detection.min_box_height</c>; <paramref name="Color"/> names a
-/// colour token. A zone sent without an id, or with one this camera's zones do not have, is given a new id.
+/// colour token. A zone sent without an id, or with one this camera's zones do not have, is given a new id. <paramref name="RuleId"/>,
+/// in an answer only: the alert rule made from an alert zone, which its labels and schedule are written through to until the
+/// Rules tab ships; null for any other zone, or when the rule was edited to name other zones.
 /// </summary>
 public sealed record ZoneModel(
     string Id,
@@ -31,7 +33,8 @@ public sealed record ZoneModel(
     IReadOnlyList<string> Labels,
     IReadOnlyList<string>? Schedule,
     double? MinBoxHeight,
-    string Color);
+    string Color,
+    string? RuleId = null);
 
 /// <summary>A corner of a zone as sent: both coordinates are needed, so one left out is refused on its point rather than read as 0.</summary>
 public sealed record ZonePointRequest(double? X, double? Y);
@@ -104,7 +107,7 @@ public static class ZonesApi
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
     }
 
-    private static IResult List(string id, ZoneStore zones) => Results.Ok(zones.List(id).Select(Model).ToList());
+    private static IResult List(string id, ZoneStore zones, HttpContext context) => Results.Ok(Models(zones.List(id), context));
 
     private static async Task<IResult> PutAsync(string id, HttpContext context, ZoneStore zones, CameraStore cameras, TimeProvider time, ILoggerFactory loggers)
     {
@@ -130,7 +133,7 @@ public static class ZonesApi
         ControlLog.ZonesSaved(logger, id, check.Zones.Count, points);
         string camera = cameras.Find(id)?.Name ?? id;
         context.Record(AuditActions.SettingsChanged, string.Create(CultureInfo.InvariantCulture, $"{context.SignedInUser()?.Name ?? "A user"} changed the zones of {camera}: {check.Zones.Count} zones."), id);
-        return Results.Ok(zones.List(id).Select(Model).ToList());
+        return Results.Ok(Models(zones.List(id), context));
     }
 
     /// <summary>
@@ -217,7 +220,19 @@ public static class ZonesApi
         return null;
     }
 
-    private static ZoneModel Model(Zone zone) => new(
+    /// <summary>The zones as answered, each alert zone with the rule made from it that still names it alone (the write-through's).</summary>
+    private static List<ZoneModel> Models(IReadOnlyList<Zone> zones, HttpContext context)
+    {
+        IReadOnlyList<Domain.Alerts.AlertRule> rules = context.RequestServices.GetService<AlertRuleStore>()?.List() ?? [];
+        return
+        [
+            .. zones.Select(zone => Model(zone, zone.Kind == ZoneKind.Alert
+                ? rules.FirstOrDefault(rule => rule.FromZoneId == zone.Id && rule.Conditions.Zones.Include is [{ Id: { } id }] && id == zone.Id)?.Id
+                : null)),
+        ];
+    }
+
+    private static ZoneModel Model(Zone zone, string? ruleId) => new(
         zone.Id,
         zone.Name,
         ZoneRules.NameOf(zone.Kind),
@@ -225,7 +240,8 @@ public static class ZonesApi
         zone.Labels,
         zone.Schedule?.Days,
         zone.MinBoxHeight,
-        zone.Color);
+        zone.Color,
+        ruleId);
 
     /// <summary>A zone as sent, with whatever is missing left null for the rules to name.</summary>
     private static ZoneDraft? Draft(ZoneRequest? model) => model is null

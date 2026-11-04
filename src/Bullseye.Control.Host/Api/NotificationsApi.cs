@@ -9,7 +9,8 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Control.Host.Api;
 
 /// <summary>One row of the signed-in user's matrix as the API gives it.</summary>
-/// <param name="Group"><c>system</c>, <c>cameras</c>, <c>onvif_profile_t</c>, <c>onvif_profile_m</c> or <c>server_analytics</c> (our detector's alerts).</param>
+/// <param name="Group"><c>system</c>, <c>cameras</c>, <c>onvif_profile_t</c>, <c>onvif_profile_m</c>, <c>server_analytics</c> (our detector's own rows,
+/// which events alerted before the alert rules still read) or <c>alert_rules</c> (one row per alert rule).</param>
 /// <param name="PushAvailable">False when the user has no way to be pushed to; <paramref name="UnavailableReason"/> says why.</param>
 /// <param name="UnavailableReason">Plain words about what is missing; null when both channels can reach the user.</param>
 /// <param name="RecordedOff">True for a camera-event row whose type is not detected (<c>events.record.*</c>) on any camera the user may see: such a type makes no event, so nothing can be notified about it. With no such camera, the global settings decide. False for every other row.</param>
@@ -17,6 +18,7 @@ namespace Bullseye.Control.Host.Api;
 /// <param name="Cameras">How many cameras the user may see: what <paramref name="RecordedOffCameras"/> and <paramref name="AlertOffCameras"/> count out of. 0 for a row that is not a camera event.</param>
 /// <param name="RecordedOffCameras">Of those cameras, how many do not detect the type (their own setting or the global one they follow).</param>
 /// <param name="AlertOffCameras">Of those cameras, how many detect the type but do not make it an Alert.</param>
+/// <param name="Name">An alert rule's row (<c>alert_rule.&lt;id&gt;</c>, group <c>alert_rules</c>): the rule's name; null for every other row.</param>
 public sealed record NotificationRuleModel(
     string Trigger,
     string Group,
@@ -29,7 +31,8 @@ public sealed record NotificationRuleModel(
     bool AlertOff,
     int Cameras,
     int RecordedOffCameras,
-    int AlertOffCameras);
+    int AlertOffCameras,
+    string? Name = null);
 
 /// <summary>The answer of <c>GET</c> and <c>PUT notifications/rules</c>.</summary>
 public sealed record NotificationRulesModel(IReadOnlyList<NotificationRuleModel> Rules, CameraScopeModel Cameras);
@@ -118,9 +121,10 @@ public static class NotificationsApi
         }
         else
         {
+            HashSet<string> known = [.. NotificationTriggers.All, .. store.Rules(user.Id, isAdmin).Select(row => row.Trigger)];
             foreach (NotificationRuleRequest row in request.Rules)
             {
-                if (row?.Trigger is null || !NotificationTriggers.All.Contains(row.Trigger))
+                if (row?.Trigger is null || !known.Contains(row.Trigger))
                 {
                     errors.Add(new FieldError("rules", "A rule names a notification that does not exist."));
                 }
@@ -156,7 +160,7 @@ public static class NotificationsApi
 
         // The rows not sent keep what they are now. Only the rows that differ from the defaults are stored, so that a row the user
         // never changed follows the defaults of a later release. A user keeps no row they are not listed for.
-        Dictionary<string, RuleSetting> defaults = NotificationRules.Defaults(isAdmin).ToDictionary(rule => rule.Trigger, StringComparer.Ordinal);
+        Dictionary<string, RuleSetting> defaults = store.Defaults(user.Id, isAdmin).ToDictionary(rule => rule.Trigger, StringComparer.Ordinal);
         RuleSetting[] changed =
         [
             .. store.Rules(user.Id, isAdmin)
@@ -238,6 +242,8 @@ public static class NotificationsApi
         SettingsStore? settings = context.RequestServices.GetService<SettingsStore>();
         EffectiveSettings global = settings?.ResolveGlobal().Settings ?? BuiltInDefaults.Settings;
         EffectiveSettings[] seen = [.. VisibleCameras(context).Select(camera => settings?.Resolve(camera).Settings ?? global)];
+        Dictionary<string, string> names = (context.RequestServices.GetService<AlertRuleStore>()?.List() ?? [])
+            .ToDictionary(rule => rule.MatrixTrigger, rule => rule.Name, StringComparer.Ordinal);
 
         return new NotificationRulesModel(
             [
@@ -248,7 +254,7 @@ public static class NotificationsApi
                         Reach reach = ReachOf(rule.Trigger, seen, global);
                         return new NotificationRuleModel(
                             rule.Trigger, GroupOf(rule.Trigger), rule.Push, rule.Email, pushReason is null, emailReason is null, reason,
-                            reach.RecordedOff, reach.AlertOff, reach.Cameras, reach.RecordedOffCameras, reach.AlertOffCameras);
+                            reach.RecordedOff, reach.AlertOff, reach.Cameras, reach.RecordedOffCameras, reach.AlertOffCameras, names.GetValueOrDefault(rule.Trigger));
                     }),
             ],
             UserWire.ScopeOf(store.Cameras(user.Id)));

@@ -59,8 +59,21 @@ public static class NotificationTriggers
         .. DetectorLabels.All.Select(label => Join(AnalysisSources.ServerAnalytics, label)),
     ];
 
-    /// <summary>True for a trigger about one camera: the first two and every camera-event trigger.</summary>
-    public static bool IsAboutACamera(string trigger) => trigger is CameraOffline or CameraOnline || CameraEventTriggers.Contains(trigger);
+    /// <summary>The group of the alert rules' rows.</summary>
+    public const string AlertRulesGroup = "alert_rules";
+
+    /// <summary>True for a trigger about one camera: the first two, every camera-event trigger and every alert rule's row.</summary>
+    public static bool IsAboutACamera(string trigger) => trigger is CameraOffline or CameraOnline || CameraEventTriggers.Contains(trigger) || IsAlertRule(trigger);
+
+    /// <summary>True for an alert rule's row, <c>alert_rule.&lt;id&gt;</c>.</summary>
+    public static bool IsAlertRule(string? trigger) =>
+        trigger is not null && trigger.Length > Alerts.AlertRule.TriggerPrefix.Length && trigger.StartsWith(Alerts.AlertRule.TriggerPrefix, StringComparison.Ordinal);
+
+    /// <summary>The row of the alert rule of this id.</summary>
+    public static string ForAlertRule(string ruleId) => Alerts.AlertRule.TriggerPrefix + ruleId;
+
+    /// <summary>The id of the alert rule a row is of; null for any other row.</summary>
+    public static string? AlertRuleOf(string trigger) => IsAlertRule(trigger) ? trigger[Alerts.AlertRule.TriggerPrefix.Length..] : null;
 
     /// <summary>True for a camera-event trigger, <c>&lt;source&gt;.&lt;kind&gt;</c>, our detector's alerts included.</summary>
     public static bool IsCameraEvent(string trigger) => CameraEventTriggers.Contains(trigger);
@@ -72,11 +85,14 @@ public static class NotificationTriggers
     /// True for a trigger the break between pushes about one camera holds (<c>notifications.break_time</c>): every camera event, our
     /// detector's alerts included, except tamper. The box's own notices (a camera offline, storage, the recorder) are never held.
     /// </summary>
-    public static bool IsHeldByTheBreak(string trigger) => IsCameraEvent(trigger) && !IsTamper(trigger);
+    public static bool IsHeldByTheBreak(string trigger) => (IsCameraEvent(trigger) || IsAlertRule(trigger)) && !IsTamper(trigger);
 
-    /// <summary>True for an alert of our detector, <c>server_analytics.&lt;label&gt;</c>: made by the alert rule, never by a camera.</summary>
+    /// <summary>
+    /// True for an alert of our detector: an alert rule's row, or the detector's own row of an event alerted before the rules,
+    /// <c>server_analytics.&lt;label&gt;</c>. Made by the alert rules, never by a camera.
+    /// </summary>
     public static bool IsDetectorAlert(string trigger) =>
-        CameraEventTriggers.Contains(trigger) && trigger.StartsWith(AnalysisSources.ServerAnalytics + ".", StringComparison.Ordinal);
+        IsAlertRule(trigger) || CameraEventTriggers.Contains(trigger) && trigger.StartsWith(AnalysisSources.ServerAnalytics + ".", StringComparison.Ordinal);
 
     /// <summary>
     /// The group a trigger is listed under: <c>system</c>, <c>cameras</c>, or the event source (<c>onvif_profile_t</c>, <c>onvif_profile_m</c>,
@@ -85,6 +101,11 @@ public static class NotificationTriggers
     public static string GroupOf(string trigger)
     {
         ArgumentNullException.ThrowIfNull(trigger);
+        if (IsAlertRule(trigger))
+        {
+            return AlertRulesGroup;
+        }
+
         if (IsDetectorAlert(trigger))
         {
             return AnalysisSources.ServerAnalytics;
@@ -159,7 +180,15 @@ public static class NotificationRules
         BoxEvent e = change.Event;
         if (e.Source == AnalysisSources.ServerAnalytics)
         {
-            // Our detector's events notify only through the alert rule: the one update that sets the alert.
+            // Our detector's events notify only through the alert rules: each update that brings a push-on rule's match. An
+            // event alerted before the rules existed holds only its zone's alert, which gives the detector's own row.
+            if (e.Data.TryGetValue(AlertData.Rule, out string? rule))
+            {
+                return change.Phase == EventPhase.Updated && e.CameraId is not null && rule.Length > 0 && change.NewFacts.Contains(AlertData.Match)
+                    ? NotificationTriggers.ForAlertRule(rule)
+                    : null;
+            }
+
             return change.Phase == EventPhase.Updated && e.CameraId is not null && e.Data.ContainsKey(AlertData.Zone) && change.NewFacts.Contains(AlertData.Zone)
                 ? NotificationTriggers.ForCameraEvent(e.Source, e.Kind)
                 : null;
@@ -270,7 +299,9 @@ public sealed class NoticeCoalescer
     /// <param name="now">The time of the offer.</param>
     /// <param name="breakTime">The camera's break between pushes; zero (the default) is no break.</param>
     /// <returns>Send with the numbers folded into it, or Hold.</returns>
-    public CoalesceDecision Offer(string userId, string trigger, string? cameraId, DateTimeOffset now, TimeSpan breakTime = default)
+    /// <param name="breakScope">Null for the camera's break; an alert rule's id for that rule's own cooldown, a break of its own per user,
+    /// camera and rule.</param>
+    public CoalesceDecision Offer(string userId, string trigger, string? cameraId, DateTimeOffset now, TimeSpan breakTime = default, string? breakScope = null)
     {
         ArgumentNullException.ThrowIfNull(userId);
         ArgumentNullException.ThrowIfNull(trigger);
@@ -282,10 +313,11 @@ public sealed class NoticeCoalescer
             Slot? pause = null;
             if (cameraId is not null && NotificationTriggers.IsHeldByTheBreak(trigger))
             {
-                if (!_breaks.TryGetValue((userId, cameraId), out pause))
+                string breakKey = breakScope is null ? cameraId : cameraId + "\u0001" + breakScope;
+                if (!_breaks.TryGetValue((userId, breakKey), out pause))
                 {
                     pause = new Slot();
-                    _breaks[(userId, cameraId)] = pause;
+                    _breaks[(userId, breakKey)] = pause;
                 }
 
                 if (breakTime > TimeSpan.Zero && pause.LastSent is { } started && now - started < breakTime && now >= started)
@@ -302,7 +334,7 @@ public sealed class NoticeCoalescer
                 _slots[key] = slot;
             }
 
-            string bucket = userId + (NotificationTriggers.IsCameraEvent(trigger) ? "\u0001events" : "\u0001box");
+            string bucket = userId + (NotificationTriggers.IsCameraEvent(trigger) || NotificationTriggers.IsAlertRule(trigger) ? "\u0001events" : "\u0001box");
             Queue<DateTimeOffset> sent = SentBy(bucket);
             while (sent.Count > 0 && now - sent.Peek() >= Hour)
             {
