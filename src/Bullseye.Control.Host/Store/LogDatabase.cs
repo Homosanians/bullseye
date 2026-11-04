@@ -175,6 +175,31 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX objects_open_detector ON objects (camera_id, track_id) WHERE end_ms IS NULL AND source = 'server_analytics';
         ALTER TABLE objects ADD COLUMN ptz_away INTEGER NOT NULL DEFAULT 0;   -- D26
         """,
+
+        // Every match of an alert rule, one row per tracked object and rule (one per visit for Stays, or per camera event and
+        // rule), with the rule's name and priority copied so a row reads the same after its rule is edited or deleted. Rows go with their
+        // events in the events purge, through alert_matches_by_event.
+        """
+        CREATE TABLE alert_matches (
+            id TEXT PRIMARY KEY,                 -- GlobalIds (D30)
+            rule_id TEXT NOT NULL, rule_name TEXT NOT NULL, priority TEXT NOT NULL,
+            camera_id TEXT NOT NULL,
+            event_id TEXT NOT NULL,              -- the server_analytics event, or the camera's event
+            object_id TEXT,                      -- null for a camera event
+            review_item_id TEXT,
+            start_ms INTEGER NOT NULL,           -- the match: entering, or the Stays moment
+            end_ms INTEGER,                      -- the object's end
+            trigger TEXT NOT NULL CHECK (trigger IN ('enters', 'stays', 'event', 'whole_frame', 'no_zone')),
+            zones TEXT NOT NULL DEFAULT '[]',    -- zone ids that matched
+            visit_ms INTEGER NOT NULL DEFAULT 0, -- Stays: the visit's in time; 0 for every other trigger
+            pushed INTEGER NOT NULL DEFAULT 0,   -- some user was pushed for this row
+            updated_ms INTEGER NOT NULL,
+            UNIQUE (rule_id, event_id, visit_ms)) WITHOUT ROWID;
+        CREATE INDEX alert_matches_by_time ON alert_matches (start_ms, id);
+        CREATE INDEX alert_matches_by_camera ON alert_matches (camera_id, start_ms);
+        CREATE INDEX alert_matches_by_rule ON alert_matches (rule_id, start_ms);
+        CREATE INDEX alert_matches_by_event ON alert_matches (event_id);
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

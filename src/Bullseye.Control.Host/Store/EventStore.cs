@@ -340,6 +340,20 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         for (int at = 0; at < eventIds.Count; at += ObjectBatch)
         {
             int count = Math.Min(ObjectBatch, eventIds.Count - at);
+
+            // The alert rules' matches of the events go with them, through alert_matches_by_event.
+            using (SqliteCommand matches = connection.CreateCommand())
+            {
+                matches.Transaction = transaction;
+                matches.CommandText = $"DELETE FROM alert_matches WHERE event_id IN ({Names("$e", count)});";
+                for (int n = 0; n < count; n++)
+                {
+                    matches.Parameters.AddWithValue($"$e{n}", eventIds[at + n]);
+                }
+
+                matches.ExecuteNonQuery();
+            }
+
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = ObjectsDelete(count);

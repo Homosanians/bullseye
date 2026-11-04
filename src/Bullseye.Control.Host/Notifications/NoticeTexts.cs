@@ -1,4 +1,6 @@
 using System.Globalization;
+using Bullseye.Control.Domain.Alerts;
+using AlertRule = Bullseye.Control.Domain.Analysis.AlertRule;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Notifications;
@@ -45,7 +47,7 @@ public static class NoticeTexts
             NotificationTriggers.RecorderUnreachable => ("The recorder is not answering", $"Since {Clock(e.StartUtc, zone, clock)}. Recording may still be running.", "#/live", e.StartUtc),
             NotificationTriggers.StorageProblem => ("Storage needs attention", e.Message, "#/settings/storage", e.StartUtc),
             NotificationTriggers.BullseyeOffline => ("Bullseye was down", $"{Clock(e.StartUtc, zone, clock)}–{Clock(end, zone, clock)}: {OutageWhy(e)}.", "#/live", end),
-            _ when NotificationTriggers.IsDetectorAlert(trigger) => DetectorAlert(e, cameraName, zone, clock),
+            _ when NotificationTriggers.IsDetectorAlert(trigger) => DetectorAlert(trigger, e, cameraName, zone, clock),
             _ when NotificationTriggers.IsCameraEvent(trigger) => CameraEvent(trigger, e, cameraName, zone, clock),
             _ => throw new ArgumentOutOfRangeException(nameof(trigger)),
         };
@@ -56,7 +58,7 @@ public static class NoticeTexts
         }
 
         var notice = new Notice(e.Id, NoticeTexts.PhaseName(phase), trigger, e.CameraId, title, body, path, at);
-        return NotificationTriggers.IsDetectorAlert(trigger) ? notice with { Alert = AlertOf(e, cameraName) } : notice;
+        return NotificationTriggers.IsDetectorAlert(trigger) ? notice with { Alert = AlertOf(trigger, e, cameraName) } : notice;
     }
 
     /// <summary>The address of an object's best frame, relative to the app, as the web app asks for it (<c>GET objects/{id}/best-frame</c>).</summary>
@@ -79,6 +81,29 @@ public static class NoticeTexts
 
     // "Person at the Gate": the label and the zone's name, the camera and the time of the entry in the body. The whole frame of a camera away
     // from home names no zone, nor does that of a camera with no alert zone yet, which was never away.
+    // An alert rule's push names what its own match found: "Person at the Gate, Dune"; an urgent rule's is marked so.
+    private static (string Title, string Body, string Path, DateTimeOffset At) DetectorAlert(string trigger, BoxEvent e, string cameraName, TimeZoneInfo zone, ClockFormat clock)
+    {
+        if (!NotificationTriggers.IsAlertRule(trigger) || !e.Data.TryGetValue(AlertData.RuleTrigger, out string? how))
+        {
+            return DetectorAlert(e, cameraName, zone, clock);
+        }
+
+        DateTimeOffset at = e.Data.TryGetValue(AlertData.RuleAt, out string? text) && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset when)
+            ? when
+            : e.StartUtc;
+        string label = Capitalised(e.Kind);
+        string urgent = e.Data.GetValueOrDefault(AlertData.Priority) == "urgent" ? "Urgent: " : string.Empty;
+        string zones = e.Data.GetValueOrDefault(AlertData.RuleZoneNames) ?? string.Empty;
+        (string title, string body) = how switch
+        {
+            MatchTriggers.WholeFrame => ($"{label} seen", $"{cameraName}, {Clock(at, zone, clock)}, while the camera was away from its home view."),
+            _ when zones.Length == 0 => ($"{label} seen", $"{cameraName}, {Clock(at, zone, clock)}."),
+            _ => ($"{label} at {zones}", $"{cameraName}, {Clock(at, zone, clock)}."),
+        };
+        return (urgent + title, body, $"#/devices/{e.CameraId}", at);
+    }
+
     private static (string Title, string Body, string Path, DateTimeOffset At) DetectorAlert(BoxEvent e, string cameraName, TimeZoneInfo zone, ClockFormat clock)
     {
         DateTimeOffset at = AlertAt(e);
@@ -95,8 +120,10 @@ public static class NoticeTexts
             : ($"{label} at {zoneName}", $"{cameraName}, {Clock(at, zone, clock)}.", $"#/devices/{e.CameraId}", at);
     }
 
-    private static AlertFacts AlertOf(BoxEvent e, string cameraName) =>
-        new(cameraName, e.Kind, e.Data.GetValueOrDefault(AlertData.Zone) == AlertRule.WholeFrame ? string.Empty : e.Data.GetValueOrDefault(AlertData.ZoneName) ?? string.Empty);
+    private static AlertFacts AlertOf(string trigger, BoxEvent e, string cameraName) =>
+        NotificationTriggers.IsAlertRule(trigger) && e.Data.TryGetValue(AlertData.RuleZoneNames, out string? zones)
+            ? new(cameraName, e.Kind, zones)
+            : new(cameraName, e.Kind, e.Data.GetValueOrDefault(AlertData.Zone) == AlertRule.WholeFrame ? string.Empty : e.Data.GetValueOrDefault(AlertData.ZoneName) ?? string.Empty);
 
     private static DateTimeOffset AlertAt(BoxEvent e) =>
         e.Data.TryGetValue(AlertData.At, out string? text) && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset at) ? at : e.StartUtc;

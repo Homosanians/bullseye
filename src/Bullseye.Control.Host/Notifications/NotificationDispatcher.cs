@@ -1,5 +1,6 @@
 using System.Diagnostics.Metrics;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Notifications;
@@ -68,6 +69,12 @@ public sealed class NotificationDispatcher : BackgroundService
     /// <summary>Whether a camera event's still can be made now; null: notices carry no picture.</summary>
     private readonly IStillReadiness? _stills;
 
+    /// <summary>The alert rules: a rule's cooldown, and whether the built-in camera events rule is on; null: no rule is known.</summary>
+    private readonly AlertRuleStore? _rules;
+
+    /// <summary>Where a camera event's match of the built-in rule is kept, and a match marked pushed; null: matches are not kept.</summary>
+    private readonly AlertMatchStore? _matches;
+
     /// <summary>
     /// The longest a notice waits to learn whether its still is ready: past it, it goes without a picture. The answer is the
     /// media core's place of a keyframe, which is quick; the notice is never held back for longer than this.
@@ -85,9 +92,13 @@ public sealed class NotificationDispatcher : BackgroundService
         TimeProvider time,
         ILoggerFactory loggers,
         Meter meter,
-        IStillReadiness? stills = null)
+        IStillReadiness? stills = null,
+        AlertRuleStore? rules = null,
+        AlertMatchStore? matches = null)
     {
         _stills = stills;
+        _rules = rules;
+        _matches = matches;
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(accounts);
@@ -147,13 +158,17 @@ public sealed class NotificationDispatcher : BackgroundService
         BoxEvent e = change.Event;
         string phase = NoticeTexts.PhaseName(change.Phase);
 
+        // A camera event that alerts is a match of the built-in camera events rule, a row of the Alerts feed; a detector's
+        // match was kept by the ingest. Either is marked pushed once a notice of it reaches someone.
+        string? matchId = NotificationTriggers.IsAlertRule(trigger) ? e.Data.GetValueOrDefault(AlertData.Match) : CameraEventMatch(trigger, e);
+
         // Built before any row is taken in the delivery log: a failure here strands nothing in "sending".
         Notice baseNotice = await BuildNoticeAsync(trigger, e, change.Phase, cancellation).ConfigureAwait(false);
 
-        // The camera's break between pushes, the camera's own or the global one; read once for the event, not per user.
-        TimeSpan breakTime = e.CameraId is { } breakCamera && NotificationTriggers.IsHeldByTheBreak(trigger)
-            ? _settings.Resolve(breakCamera).Settings.NotificationBreakTime
-            : TimeSpan.Zero;
+        // The break between pushes: an alert rule's own cooldown, per user, camera and rule, when it has one; else the camera's break,
+        // the camera's own or the global one. Read once for the event, not per user.
+        (TimeSpan breakTime, string? breakScope) = BreakOf(trigger, e.CameraId);
+        bool pushed = false;
         foreach (UserRecord user in _accounts.ListUsers())
         {
             cancellation.ThrowIfCancellationRequested();
@@ -179,7 +194,7 @@ public sealed class NotificationDispatcher : BackgroundService
                 continue;
             }
 
-            CoalesceDecision decision = _coalescer.Offer(user.Id, trigger, e.CameraId, _time.GetUtcNow(), breakTime);
+            CoalesceDecision decision = _coalescer.Offer(user.Id, trigger, e.CameraId, _time.GetUtcNow(), breakTime, breakScope);
             if (!decision.Send)
             {
                 foreach (INotificationChannel channel in taken)
@@ -209,9 +224,63 @@ public sealed class NotificationDispatcher : BackgroundService
             Notice notice = NoticeTexts.WithHeld(baseNotice, decision.Folded, decision.HeldInBreak, CameraName(e.CameraId));
             foreach (INotificationChannel channel in taken)
             {
-                await DeliverAsync(user, channel, notice, previousAttempts: 0, cancellation).ConfigureAwait(false);
+                pushed |= await DeliverAsync(user, channel, notice, previousAttempts: 0, cancellation).ConfigureAwait(false);
             }
         }
+
+        if (pushed && matchId is not null)
+        {
+            _matches?.MarkPushed(matchId);
+        }
+    }
+
+    /// <summary>
+    /// The row of the built-in camera events rule for a camera event that alerts (1d question 6), kept once per event; its id, or null for
+    /// any other trigger, or when matches are not kept.
+    /// </summary>
+    private string? CameraEventMatch(string trigger, BoxEvent e)
+    {
+        if (_matches is null || _rules is null || e.CameraId is not { } camera || !NotificationTriggers.IsCameraEvent(trigger)
+            || NotificationTriggers.IsDetectorAlert(trigger) || BuiltinCameraEvents() is not { } rule)
+        {
+            return null;
+        }
+
+        string? id = _matches.Add(rule.Id, rule.Name, AlertRuleStore.PriorityName(rule.Priority), camera, e.Id, null, null, e.StartUtc, MatchTriggers.Event, []);
+        return id ?? _matches.ForEvent(e.Id).FirstOrDefault(row => row.RuleId == rule.Id)?.Id;
+    }
+
+    /// <summary>The built-in camera events rule; null when it is not there (day one has not run), which counts as on.</summary>
+    private Domain.Alerts.AlertRule? BuiltinCameraEvents() => _rules?.List().FirstOrDefault(rule => rule.Builtin == BuiltinRules.CameraEvents);
+
+    /// <summary>The break that holds a notice of this trigger about this camera, and the scope of its slot (an alert rule's own cooldown).</summary>
+    private (TimeSpan Break, string? Scope) BreakOf(string trigger, string? cameraId)
+    {
+        if (cameraId is null || !NotificationTriggers.IsHeldByTheBreak(trigger))
+        {
+            return (TimeSpan.Zero, null);
+        }
+
+        if (NotificationTriggers.AlertRuleOf(trigger) is { } ruleId && _rules?.Find(ruleId) is { Cooldown: { } cooldown })
+        {
+            return (cooldown, ruleId);
+        }
+
+        return (_settings.Resolve(cameraId).Settings.NotificationBreakTime, null);
+    }
+
+    /// <summary>
+    /// The trigger a retry repeats. An event that several push-on rules matched holds the latest of them; the user's delivery row was taken
+    /// for the first of them they opted into, which is asked again (<see cref="AlertData.Rules"/>, in push order).
+    /// </summary>
+    private string? RetriedTrigger(UserRecord user, string latest, BoxEvent e)
+    {
+        if (!NotificationTriggers.IsAlertRule(latest) || e.Data.GetValueOrDefault(AlertData.Rules) is not { Length: > 0 } list)
+        {
+            return latest;
+        }
+
+        return list.Split(',').Select(NotificationTriggers.ForAlertRule).FirstOrDefault(trigger => Wants(user, trigger, e.CameraId, out _)) ?? latest;
     }
 
     /// <summary>Sends the retries whose time has come. The timer calls this every <see cref="DueInterval"/>; a test may too.</summary>
@@ -225,8 +294,9 @@ public sealed class NotificationDispatcher : BackgroundService
                 || !_channels.TryGetValue(due.Channel, out INotificationChannel? channel)
                 || _events.Find(due.EventId) is not { } e
                 // A retry repeats the change its delivery row was taken for: what that change brought is in the event now.
-                || NotificationRules.TriggerOf(new EventChange(e, phase) { NewFacts = [.. e.Data.Keys] }) is not { } trigger
+                || NotificationRules.TriggerOf(new EventChange(e, phase) { NewFacts = [.. e.Data.Keys] }) is not { } latest
                 || !MayAlert(e)
+                || RetriedTrigger(user, latest, e) is not { } trigger
                 || !Wants(user, trigger, e.CameraId, out RuleSetting? rule)
                 || !IsOn(rule!, channel.Name)
                 || channel.UnavailableReason(user) is not null)
@@ -240,7 +310,7 @@ public sealed class NotificationDispatcher : BackgroundService
             // while building the words leaves the row pending.
             Notice notice = await BuildNoticeAsync(trigger, e, phase, cancellation).ConfigureAwait(false);
             _store.FinishDelivery(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Sending, null);
-            await DeliverAsync(user, channel, notice, due.Attempts, cancellation).ConfigureAwait(false);
+            _ = await DeliverAsync(user, channel, notice, due.Attempts, cancellation).ConfigureAwait(false);
         }
     }
 
@@ -296,9 +366,10 @@ public sealed class NotificationDispatcher : BackgroundService
         }
 
         EffectiveSettings settings = e.CameraId is { } camera ? _settings.Resolve(camera).Settings : _settings.ResolveGlobal().Settings;
-        if (CameraEventSources.IsKnown(e.Source) && !CameraEventGate.MayAlert(e.Source, e.Kind, settings.DetectionEnabled))
+        if (CameraEventSources.IsKnown(e.Source))
         {
-            return false;
+            // The built-in rule "Camera events ticked Alert" (1d question 6): the same answers as the gate and the counted list.
+            return BuiltinCameraEvents()?.Enabled != false && AlertRules.MatchesCameraEvent(e.Source, e.Kind, settings);
         }
 
         return CameraEventReach.MayAlert(settings, e.Source, e.Kind);
@@ -386,7 +457,8 @@ public sealed class NotificationDispatcher : BackgroundService
         }
     }
 
-    private async Task DeliverAsync(UserRecord user, INotificationChannel channel, Notice notice, int previousAttempts, CancellationToken cancellation)
+    /// <returns>True when the channel took the notice.</returns>
+    private async Task<bool> DeliverAsync(UserRecord user, INotificationChannel channel, Notice notice, int previousAttempts, CancellationToken cancellation)
     {
         string camera = notice.CameraId ?? "-";
         DeliveryOutcome outcome;
@@ -403,7 +475,7 @@ public sealed class NotificationDispatcher : BackgroundService
         {
             // The host is stopping, not the channel failing: the row stays "sending" and the next start sets it aside
             // (the send may have gone, so it is never repeated).
-            return;
+            return false;
         }
 #pragma warning disable CA1031 // A channel that throws is a send that did not go; only the kind of exception is kept.
         catch (Exception error)
@@ -437,5 +509,7 @@ public sealed class NotificationDispatcher : BackgroundService
                 ControlLog.NotificationGivenUp(_logger, channel.Name, notice.Trigger, camera, attempts);
                 break;
         }
+
+        return outcome == DeliveryOutcome.Sent;
     }
 }

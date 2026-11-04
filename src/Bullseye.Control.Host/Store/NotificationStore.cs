@@ -36,22 +36,46 @@ public sealed class NotificationStore(ControlDatabase database)
     public static readonly TimeSpan PendingLifetime = TimeSpan.FromHours(1);
 
     /// <summary>The user's matrix: the stored rows, and the defaults for every trigger with none. One row per trigger of this release.</summary>
-    public IReadOnlyList<RuleSetting> Rules(string userId, bool isAdmin)
+    /// <remarks>
+    /// After the fixed rows, one row per alert rule that is not built in, <c>alert_rule.&lt;id&gt;</c>, in the rules' order.
+    /// A user with no row of a rule has the push and e-mail of its <see cref="Domain.Alerts.AlertRule.MatrixFrom"/> rows (a rule made from
+    /// today's zones keeps the pushes they sent), and none for a rule made new.
+    /// </remarks>
+    public IReadOnlyList<RuleSetting> Rules(string userId, bool isAdmin) => Read(userId, isAdmin).Rules;
+
+    /// <summary>What the user's matrix is with no row stored: the fixed defaults, and each alert rule's (see <see cref="Rules"/>).</summary>
+    public IReadOnlyList<RuleSetting> Defaults(string userId, bool isAdmin) => Read(userId, isAdmin).Defaults;
+
+    private (IReadOnlyList<RuleSetting> Rules, IReadOnlyList<RuleSetting> Defaults) Read(string userId, bool isAdmin)
     {
         ArgumentNullException.ThrowIfNull(userId);
         var stored = new Dictionary<string, RuleSetting>(StringComparer.Ordinal);
         using SqliteConnection connection = database.Connect();
-        using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "SELECT trigger, push, email FROM notification_rules WHERE user_id = $user;";
-        command.Parameters.AddWithValue("$user", userId);
-        using SqliteDataReader reader = command.ExecuteReader();
-        while (reader.Read())
+        using (SqliteCommand command = connection.CreateCommand())
         {
-            string trigger = reader.GetString(0);
-            stored[trigger] = new RuleSetting(trigger, reader.GetInt64(1) != 0, reader.GetInt64(2) != 0);
+            command.CommandText = "SELECT trigger, push, email FROM notification_rules WHERE user_id = $user;";
+            command.Parameters.AddWithValue("$user", userId);
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                string trigger = reader.GetString(0);
+                stored[trigger] = new RuleSetting(trigger, reader.GetInt64(1) != 0, reader.GetInt64(2) != 0);
+            }
         }
 
-        return [.. NotificationRules.Defaults(isAdmin).Select(fallback => stored.GetValueOrDefault(fallback.Trigger) ?? fallback)];
+        IReadOnlyList<RuleSetting> fixedDefaults = NotificationRules.Defaults(isAdmin);
+        var rows = fixedDefaults.Select(fallback => stored.GetValueOrDefault(fallback.Trigger) ?? fallback).ToList();
+        var defaults = fixedDefaults.ToList();
+        Dictionary<string, RuleSetting> effective = rows.ToDictionary(row => row.Trigger, StringComparer.Ordinal);
+        foreach (Domain.Alerts.AlertRule rule in AlertRuleStore.List(connection, null).Where(rule => rule.Builtin is null))
+        {
+            RuleSetting[] from = [.. rule.MatrixFrom.Select(trigger => effective.GetValueOrDefault(trigger)).OfType<RuleSetting>()];
+            var fallback = new RuleSetting(rule.MatrixTrigger, from.Any(row => row.Push), from.Any(row => row.Email));
+            defaults.Add(fallback);
+            rows.Add(stored.GetValueOrDefault(rule.MatrixTrigger) ?? fallback);
+        }
+
+        return (rows, defaults);
     }
 
     /// <summary>The cameras the user wants to hear about; every camera when they have not said. Only ever narrows what the user may see.</summary>

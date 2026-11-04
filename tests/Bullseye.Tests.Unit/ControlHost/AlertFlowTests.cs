@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Bullseye.Contracts.Ai;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Notifications;
@@ -12,6 +13,7 @@ using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
 using Google.Protobuf;
 using Microsoft.Extensions.DependencyInjection;
+using AlertRule = Bullseye.Control.Domain.Analysis.AlertRule;
 using Zone = Bullseye.Control.Domain.Analysis.Zone;
 
 namespace Bullseye.Tests.Unit.ControlHost;
@@ -35,7 +37,7 @@ public sealed class AlertFlowTests
             walk.Track("ended", 1, ended: true));
 
         FakeNotificationChannel.Call call = Assert.Single(walk.Push.Calls);
-        Assert.Equal(("server_analytics.person", "gate", "updated"), (call.Notice.Trigger, call.Notice.CameraId, call.Notice.Phase));
+        Assert.Equal((walk.RuleTrigger(AlertWalk.GateZone), "gate", "updated"), (call.Notice.Trigger, call.Notice.CameraId, call.Notice.Phase));
         Assert.Equal("Person at the Gate", call.Notice.Title);
         Assert.Equal(ObjectStore.Alert, walk.SeverityOf(1));
         BoxEvent e = walk.EventOf(1);
@@ -50,7 +52,7 @@ public sealed class AlertFlowTests
         AccountStore accounts = walk.Host.Services.GetRequiredService<AccountStore>();
         string admin = accounts.ListUsers().Single(user => user.Role == Role.Admin).Id;
         UserRecord vera = accounts.CreateUser(new NewUser("Vera", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
-        walk.Host.Services.GetRequiredService<NotificationStore>().Save(admin, [new RuleSetting("server_analytics.person", Push: false, Email: false)], CameraScope.All);
+        walk.Host.Services.GetRequiredService<NotificationStore>().Save(admin, [new RuleSetting(walk.RuleTrigger(AlertWalk.GateZone), Push: false, Email: false)], CameraScope.All);
 
         await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone]));
 
@@ -299,7 +301,7 @@ public sealed class AlertFlowTests
             walk.Track("ended", 1, ended: true, ptzAway: true));
 
         FakeNotificationChannel.Call call = Assert.Single(walk.Push.Calls);
-        Assert.Equal(("server_analytics.person", "Person seen"), (call.Notice.Trigger, call.Notice.Title));
+        Assert.Equal((walk.RuleTrigger(AlertWalk.GateZone), "Person seen"), (call.Notice.Trigger, call.Notice.Title));
         Assert.EndsWith("while the camera was away from its home view.", call.Notice.Body, StringComparison.Ordinal);
         Assert.Equal(AlertRule.WholeFrame, walk.EventOf(1).Data[AlertData.Zone]);
         Assert.Equal(ObjectStore.Alert, walk.SeverityOf(1));
@@ -350,7 +352,7 @@ public sealed class AlertFlowTests
         Assert.Null(walk.Host.Services.GetRequiredService<ObjectStore>().ByTrack("gate", walk.TrackId(1), walk.ObjectOf(2).Start));
         Assert.Single(walk.Host.Services.GetRequiredService<ObjectStore>().OpenDetector());
         Assert.Equal(["vehicle"], walk.Host.Events.List(new EventQuery(null, null, AnalysisSources.ServerAnalytics, null, null, null, 10)).Select(e => e.Kind));
-        Assert.Equal(["server_analytics.vehicle"], walk.Push.Calls.Select(call => call.Notice.Trigger));
+        Assert.Equal([walk.RuleTrigger(AlertWalk.DriveZone)], walk.Push.Calls.Select(call => call.Notice.Trigger));
         Assert.Equal(ObjectStore.Alert, walk.SeverityOf(2));
     }
 
@@ -397,7 +399,7 @@ public sealed class AlertFlowTests
 
         await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone]));
 
-        Assert.Equal(["server_analytics.person"], walk.Push.Calls.Select(call => call.Notice.Trigger));
+        Assert.Equal([walk.RuleTrigger(AlertWalk.GateZone)], walk.Push.Calls.Select(call => call.Notice.Trigger));
     }
 
     [Fact]
@@ -427,7 +429,7 @@ public sealed class AlertFlowTests
             walk.Track("ended", 1, ended: true));
 
         FakeNotificationChannel.Call call = Assert.Single(walk.Push.Calls);
-        Assert.Equal(("server_analytics.person", "Person seen"), (call.Notice.Trigger, call.Notice.Title));
+        Assert.Equal((walk.AnywhereTrigger, "Person seen"), (call.Notice.Trigger, call.Notice.Title));
         Assert.DoesNotContain("home view", call.Notice.Body, StringComparison.Ordinal);
         Assert.Equal(AlertRule.WholeFrame, walk.EventOf(1).Data[AlertData.Zone]);
         Assert.Equal(ObjectStore.Alert, walk.SeverityOf(1));
@@ -480,24 +482,29 @@ public sealed class AlertFlowTests
     }
 
     [Fact]
-    public async Task Adding_an_alert_zone_ends_the_whole_frame_alerts_and_only_zone_entries_alert()
+    public async Task Adding_an_alert_zone_keeps_the_camera_in_objects_anywhere_and_its_zone_matches_too()
     {
+        // A project decision and 1d question 2: "Objects anywhere" lists the camera and keeps it when a zone is drawn later,
+        // where PR 27 ended the whole picture's alerts at the first alert zone.
         await using AlertWalk walk = await AlertWalk.StartAsync(alertZones: false);
         await walk.WalkAsync(walk.Track("confirmed", 1), walk.Track("ended", 1, ended: true));
         Assert.Single(walk.Push.Calls);
 
-        // An alert zone for vehicles only: any alert zone ends the whole frame's alerts, not only one that lists the label.
         ZonePoint[] square = [new(0.2, 0.5), new(0.8, 0.5), new(0.8, 1), new(0.2, 1)];
         Assert.True(walk.Host.Services.GetRequiredService<ZoneStore>().Replace("gate",
             [new Zone(AlertWalk.DriveZone, "Drive", ZoneKind.Alert, square, ["vehicle"], null, null, "zone-2")]));
         walk.Host.Time.Advance(TimeSpan.FromMinutes(10));
         await walk.WalkAsync(walk.Track("confirmed", 2), walk.Track("ended", 2, ended: true));
-        Assert.Single(walk.Push.Calls);
+        Assert.Equal(2, walk.Push.Calls.Count);
 
+        // A vehicle seen, then entering Drive: two rows of the feed, one push.
         walk.Host.Time.Advance(TimeSpan.FromMinutes(10));
         await walk.WalkAsync(walk.Track("confirmed", 3, label: "vehicle"), walk.Track("updated", 3, label: "vehicle", entered: [AlertWalk.DriveZone]));
-        Assert.Equal(2, walk.Push.Calls.Count);
-        Assert.Equal(AlertWalk.DriveZone, walk.EventOf(3).Data[AlertData.Zone]);
+        Assert.Equal(3, walk.Push.Calls.Count);
+        Assert.Equal(walk.AnywhereTrigger, walk.Push.Calls[^1].Notice.Trigger);
+        Assert.Equal(AlertRule.WholeFrame, walk.EventOf(3).Data[AlertData.Zone]);
+        IReadOnlyList<AlertMatchRow> rows = walk.Host.Services.GetRequiredService<AlertMatchStore>().ForEvent(walk.EventOf(3).Id);
+        Assert.Equal([(MatchTriggers.Enters, false), (MatchTriggers.NoZone, true)], rows.Select(row => (row.Trigger, row.Pushed)).Order());
     }
 
     [Fact]
@@ -579,6 +586,14 @@ internal sealed class AlertWalk : IAsyncDisposable
             new CameraSecret("u", "p", new Uri("rtsp://192.0.2.50/live"), null));
 
     public string TrackId(int n) => $"{_site}:{AnalysisResultsIngestTests.S1}:{n}";
+
+    /// <summary>The matrix row of the alert rule made from this alert zone: what that zone's alerts push by.</summary>
+    public string RuleTrigger(string zoneId) =>
+        Host.Services.GetRequiredService<AlertRuleStore>().List().Single(rule => rule.FromZoneId == zoneId).MatrixTrigger;
+
+    /// <summary>The matrix row of the rule "Objects anywhere": what a camera's whole-picture alerts push by while it has no alert zone.</summary>
+    public string AnywhereTrigger =>
+        Host.Services.GetRequiredService<AlertRuleStore>().List().Single(Bullseye.Control.Host.Alerts.ZoneRuleShim.IsObjectsAnywhere).MatrixTrigger;
 
     /// <summary>Saves the gate's layer again with these event types switched on or off.</summary>
     public void Switch(params (string Path, bool On)[] kinds) => Save(_layer with { EventRecording = kinds.ToDictionary(kind => kind.Path, kind => kind.On, StringComparer.Ordinal) });

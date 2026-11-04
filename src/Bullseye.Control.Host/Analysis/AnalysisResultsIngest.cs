@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using Bullseye.Contracts.Ai;
+using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Host.Events;
@@ -8,6 +9,9 @@ using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 using Bullseye.Security;
 using Microsoft.Data.Sqlite;
+using AlertRule = Bullseye.Control.Domain.Analysis.AlertRule;
+using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
+using Zone = Bullseye.Control.Domain.Analysis.Zone;
 
 namespace Bullseye.Control.Host.Analysis;
 
@@ -69,16 +73,19 @@ public sealed class AnalysisResultsIngest : IDisposable
 
     private readonly Func<string, CameraAlerting?>? _alerting;
     private readonly SettingsStore? _settings;
+    private readonly AlertMatchStore? _matches;
 
     // Which of our kinds each camera's settings record, read again only after a save; used under _gate only.
     private readonly Dictionary<string, CameraEventRecording> _recording = new(StringComparer.Ordinal);
 
     /// <param name="alerting">What the alert rule needs of a camera, read when a change could alert; null: nothing alerts.</param>
     /// <param name="settings">Where each camera's switches of our kinds are read; null: every kind has its default.</param>
+    /// <param name="matches">Where the alert rules' matches are kept; null: nothing alerts.</param>
     public AnalysisResultsIngest(ObjectStore objects, OpenEvents events, BestFrameStore frames, IAiHost ai, string siteId, TimeProvider time, ILoggerFactory loggers,
-        Func<string, CameraAlerting?>? alerting = null, SettingsStore? settings = null)
+        Func<string, CameraAlerting?>? alerting = null, SettingsStore? settings = null, AlertMatchStore? matches = null)
     {
         _alerting = alerting;
+        _matches = matches;
         _settings = settings;
         _objects = objects ?? throw new ArgumentNullException(nameof(objects));
         _events = events ?? throw new ArgumentNullException(nameof(events));
@@ -397,6 +404,7 @@ public sealed class AnalysisResultsIngest : IDisposable
         if (ended)
         {
             _events.Close(AnalysisSources.ServerAnalytics, change.Label, camera, change.TrackId, end);
+            EndMatches(e.Id, end);
             if (stored is not null)
             {
                 _objects.LinkSameMoment(stored);
@@ -444,6 +452,7 @@ public sealed class AnalysisResultsIngest : IDisposable
         if (ended)
         {
             _events.Close(AnalysisSources.ServerAnalytics, existing.Label, existing.CameraId, change.TrackId, changed.End);
+            EndMatches(existing.EventId, changed.End);
             if (stored is not null)
             {
                 _objects.LinkSameMoment(stored);
@@ -452,13 +461,12 @@ public sealed class AnalysisResultsIngest : IDisposable
     }
 
     /// <summary>
-    /// Asks the alert rule about the change (D10, D26): the first alert zone entered whose label and schedule hold, or, on a PTZ
-    /// camera away from home with <c>detection.ptz_away_alerts</c> on, the whole frame when some alert zone lists the label. The first fire
-    /// makes the review item an alert and writes the alert into the track's open event, as an update the dispatcher sends through the
-    /// matrix. One push per track, not per zone: its event keeps the first alert, so a zone entered again or a replay
-    /// sends nothing more, and a later alert zone of the same track is recorded on its object (<c>zones_entered</c>, shown with its review
-    /// item) and does not push again. A camera with the detector on and no alert zone yet alerts for the whole frame too, when a track of a
-    /// label in <c>detection.labels</c> is first seen; its first alert zone ends that, read again at each track.
+    /// Asks the alert rules about the change (D10, D26; <see cref="AlertRules.Match"/>). Each rule matched for the first time
+    /// for this object becomes a row of <c>alert_matches</c> (Enters is once per object and rule, so a zone entered again or a replay adds
+    /// nothing), and the first makes the review item an alert. Each new match of a rule with push on writes one update of the track's open
+    /// event, in push order (urgent first), which the dispatcher sends through that rule's matrix row; the delivery log lets each user have at
+    /// most one push per track, from the first push-on rule they opted into (one push per tracked object). The event keeps
+    /// its first alert under the zone's names (<see cref="AlertData.Zone"/>), as before the rules.
     /// </summary>
     private void Alert(ObjectRow row, TrackChange change, bool firstSeen = false)
     {
@@ -473,55 +481,70 @@ public sealed class AnalysisResultsIngest : IDisposable
             return;
         }
 
-        if (_events.Find(AnalysisSources.ServerAnalytics, row.Label, row.CameraId, change.TrackId) is not { } e || e.Data.ContainsKey(AlertData.Zone)
+        if (_matches is null || _events.Find(AnalysisSources.ServerAnalytics, row.Label, row.CameraId, change.TrackId) is not { } e
             || _alerting(row.CameraId) is not { } setup)
         {
             return;
         }
 
-        (string Id, string Name, DateTimeOffset At, bool NoAlertZone)? fired = null;
-        foreach (string entered in change.EnteredNow)
-        {
-            DateTimeOffset at = change.Zones.LastOrDefault(visit => visit.ZoneId == entered) is { InUnixMs: > 0 } visit
+        DateTimeOffset now = _time.GetUtcNow();
+        ZoneEntry[] entered =
+        [
+            .. change.EnteredNow.Select(zone => new ZoneEntry(zone, change.Zones.LastOrDefault(visit => visit.ZoneId == zone) is { InUnixMs: > 0 } visit
                 ? DateTimeOffset.FromUnixTimeMilliseconds(visit.InUnixMs)
-                : _time.GetUtcNow();
-            if (setup.Zones.FirstOrDefault(zone => zone.Id == entered) is { } zone && AlertRule.Fires(row.Label, zone, at, setup.BoxZone))
+                : now)),
+        ];
+        var facts = new ObjectFacts(row.CameraId, row.Source, row.Label, row.MaxScore ?? change.MaxScore, entered, firstSeen, change.PtzAway);
+        foreach (RuleMatch match in AlertRules.Match(facts, setup.Rules, setup.Zones, now, setup.BoxZone))
+        {
+            Rule rule = match.Rule;
+            string priority = AlertRuleStore.PriorityName(rule.Priority);
+            if (_matches.Add(rule.Id, rule.Name, priority, row.CameraId, e.Id, row.Id, item, match.At, match.Trigger, [.. match.Zones.Select(zone => zone.Id)])
+                is not { } matchId)
             {
-                fired = (zone.Id, zone.Name, at, false);
-                break;
+                // Matched already: Enters is once per object and rule, so a zone entered again or a replay adds nothing.
+                continue;
             }
-        }
 
-        if (fired is null && change.PtzAway && setup.PtzAwayAlerts && AlertRule.FiresForTheWholeFrame(row.Label, setup.Zones))
-        {
-            fired = (AlertRule.WholeFrame, string.Empty, _time.GetUtcNow(), false);
-        }
+            _objects.MakeAlert(item);
+            ControlLog.AlertRuleMatched(_logger, row.CameraId, row.Label, rule.Id, match.Trigger);
+            if (!rule.Push)
+            {
+                continue;
+            }
 
-        if (fired is null && firstSeen && AlertRule.FiresWithoutAlertZones(row.Label, setup.Zones, setup.DetectionEnabled, setup.DetectionLabels))
-        {
-            fired = (AlertRule.WholeFrame, string.Empty, _time.GetUtcNow(), true);
-        }
+            string at = match.At.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
+            string pushed = e.Data.GetValueOrDefault(AlertData.Rules) is { Length: > 0 } before ? before + "," + rule.Id : rule.Id;
+            var data = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [AlertData.Rule] = rule.Id,
+                [AlertData.RuleName] = rule.Name,
+                [AlertData.Priority] = priority,
+                [AlertData.Match] = matchId,
+                [AlertData.RuleZoneNames] = string.Join(", ", match.Zones.Select(zone => zone.Name)),
+                [AlertData.RuleTrigger] = match.Trigger,
+                [AlertData.RuleAt] = at,
+                [AlertData.Rules] = pushed,
+                [AlertData.ObjectId] = row.Id,
+            };
+            if (!e.Data.ContainsKey(AlertData.Zone))
+            {
+                // The event's first alert, under the names of the alert zones: what an older reader, and the review item, show.
+                Zone? first = match.Zones.Count > 0 ? match.Zones[0] : null;
+                data[AlertData.Zone] = first?.Id ?? AlertRule.WholeFrame;
+                data[AlertData.ZoneName] = first?.Name ?? string.Empty;
+                data[AlertData.At] = at;
+                if (match.Trigger == MatchTriggers.NoZone)
+                {
+                    data[AlertData.NoAlertZone] = "true";
+                }
 
-        if (fired is not { } alert)
-        {
-            return;
-        }
+                ControlLog.DetectorAlerted(_logger, row.CameraId, row.Label, data[AlertData.Zone]);
+            }
 
-        _objects.MakeAlert(item);
-        var data = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            [AlertData.Zone] = alert.Id,
-            [AlertData.ZoneName] = alert.Name,
-            [AlertData.At] = alert.At.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
-            [AlertData.ObjectId] = row.Id,
-        };
-        if (alert.NoAlertZone)
-        {
-            data[AlertData.NoAlertZone] = "true";
+            // One update per push-on match, in push order: the dispatcher sends each user at most one per track.
+            e = _events.Mark(AnalysisSources.ServerAnalytics, row.Label, row.CameraId, change.TrackId, data) ?? e;
         }
-
-        _events.Mark(AnalysisSources.ServerAnalytics, row.Label, row.CameraId, change.TrackId, data);
-        ControlLog.DetectorAlerted(_logger, row.CameraId, row.Label, alert.Id);
     }
 
     /// <summary>Whether the camera's settings record this kind of ours: its switch, or the default (<see cref="CameraEventRecording"/>).</summary>
@@ -534,6 +557,15 @@ public sealed class AnalysisResultsIngest : IDisposable
         }
 
         return recording.Records(source, kind);
+    }
+
+    /// <summary>Gives the alert rules' rows of the object's event its end: a car at the gate is one row with its duration.</summary>
+    private void EndMatches(string? eventId, DateTimeOffset? end)
+    {
+        if (_matches is not null && eventId is not null && end is { } at)
+        {
+            _matches.End(eventId, at);
+        }
     }
 
     /// <summary>Ends every open object of ours whose track is of an older start of the AI host, at its last update, and our motion events.</summary>
@@ -555,6 +587,8 @@ public sealed class AnalysisResultsIngest : IDisposable
             {
                 _events.Close(AnalysisSources.ServerAnalytics, open.Label, open.CameraId, key, end);
             }
+
+            EndMatches(open.EventId, end);
 
             if (stored is not null)
             {

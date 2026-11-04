@@ -67,4 +67,32 @@ public static class AlertData
 
     /// <summary>The object whose best frame the alert shows.</summary>
     public const string ObjectId = "alertObject";
+
+    /// <summary>
+    /// The alert rule of the latest push-on match, written with each such match as one update. An event holding it notifies
+    /// through <c>alert_rule.&lt;id&gt;</c>; one alerted before the rules holds only <see cref="Zone"/> and keeps its detector row. The keys
+    /// above keep the event's first alert, as before.
+    /// </summary>
+    public const string Rule = "alertRule";
+
+    /// <summary>The rule's name at the match.</summary>
+    public const string RuleName = "alertRuleName";
+
+    /// <summary>The rule's priority at the match: <c>normal</c> or <c>urgent</c>.</summary>
+    public const string Priority = "alertPriority";
+
+    /// <summary>The match's row in <c>alert_matches</c>; new with every push-on match, so its update is a trigger.</summary>
+    public const string Match = "alertMatch";
+
+    /// <summary>The names of the zones the rule matched in, joined with ", "; empty for the whole picture.</summary>
+    public const string RuleZoneNames = "alertRuleZoneNames";
+
+    /// <summary>How the rule matched (<c>enters</c>, <c>whole_frame</c>, <c>no_zone</c>).</summary>
+    public const string RuleTrigger = "alertRuleTrigger";
+
+    /// <summary>When the rule matched, round-trip ("O") format.</summary>
+    public const string RuleAt = "alertRuleAt";
+
+    /// <summary>Every push-on rule matched so far, in push order, joined with ","; a retry picks the first the user opted into.</summary>
+    public const string Rules = "alertRules";
 }
