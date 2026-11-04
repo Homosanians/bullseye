@@ -51,6 +51,7 @@ import {
 } from './fields';
 import styles from './intelligence.module.css';
 import settingStyles from './settings.module.css';
+import { ModulesCard } from './ModulesCard';
 import { SaveBar, SectionForm } from './SectionForm';
 import { SECTION_PATHS, SETTING_PLACES } from './sections';
 import { ownsPath, useSettingsScope, type SettingsScope } from './useSettingsScope';
@@ -951,6 +952,7 @@ export function IntelligenceSection({
       <SectionForm scope={scope} name="Intelligence">
         <ModelCard scope={scope} status={status} />
         <DetectionCard scope={scope} />
+        <ModulesCard scope={scope} />
       </SectionForm>
       <LoadCard status={status} />
       {rows.length === 0 ? (

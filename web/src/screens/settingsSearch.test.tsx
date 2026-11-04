@@ -7,7 +7,7 @@ import { ApiContext, useApi } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
 import { MOCK_SETTINGS } from '../api/mockSettings';
 import { settingDefault } from '../api/settingDefaults';
-import type { SettingData, Settings as SettingsAnswer } from '../api/types';
+import type { ModuleInfo, SettingData, Settings as SettingsAnswer } from '../api/types';
 import { kindLabel } from '../events/eventWords';
 import { applyThemeChoice } from '../theme';
 import { SECTIONS, Settings, STORAGE_TABS } from './Settings';
@@ -59,6 +59,8 @@ const REVEALING: Readonly<Record<string, SettingData>> = {
   'clock.sync': 'ntp',
   // Bullseye's motion events, which reveal the motion event sensitivity.
   'events.record.server_motion.motion': true,
+  // The plates module on, which draws its own rows under its switch.
+  'analysis.plates': true,
 };
 
 /** The event footage rows the share hides: the event days, which only the days mode reveals. */
@@ -66,6 +68,11 @@ const REVEALING_DAYS: Readonly<Record<string, SettingData>> = {
   ...REVEALING,
   'retention.event_mode': 'days',
 };
+/**
+ * The entries a page draws here: all but the faces module's, which the box does not have until 1h
+ * (`faceRecognition.test.tsx` draws its row with a faces module that is on).
+ */
+const DRAWN = CATALOG.filter((entry) => entry.module !== 'faces');
 const DAYS_ONLY = new Set(['retention.event_hq_days', 'retention.event_lq_days']);
 
 function renderSettings(
@@ -81,6 +88,15 @@ function renderSettings(
     const method = init?.method ?? 'GET';
     calls.push(`${method} ${input} ${typeof init?.body === 'string' ? init.body : ''}`.trim());
     const answer = await box.fetch(input, init);
+    // A module switched on by the values is on in the module list too.
+    if (method === 'GET' && input.replace(/^api\/v1\//, '') === 'modules' && values) {
+      const modules = (await answer.json()) as ModuleInfo[];
+      return json(
+        modules.map((module) =>
+          values[module.switch] === true ? { ...module, on: true, state: 'on' } : module,
+        ),
+      );
+    }
     if (
       (!values && !unreadable) ||
       method !== 'GET' ||
@@ -726,8 +742,10 @@ describe('the index covers every row', () => {
     }
   }
 
-  test('face recognition is not offered while it does not work yet', async () => {
-    expect(CATALOG.some((entry) => entry.key === 'analysis.face_recognition')).toBe(false);
+  test('face recognition is not offered while the box has no faces module that is on', async () => {
+    expect(CATALOG.find((entry) => entry.key === 'analysis.face_recognition')?.module).toBe(
+      'faces',
+    );
     window.location.hash = '#/settings?q=face recognition';
     renderSettings();
     const found = await results();
@@ -758,7 +776,7 @@ describe('the index covers every row', () => {
     renderSettings(REVEALING_DAYS);
     for (const row of await renderedRows()) check(row, seen);
     // And nothing in the index that no page draws.
-    expect(CATALOG.map((entry) => entry.key).filter((key) => !seen.has(key))).toEqual([]);
+    expect(DRAWN.map((entry) => entry.key).filter((key) => !seen.has(key))).toEqual([]);
   }, 60_000);
 
   /** One card alone, as the results draw it, on the global layer. */
@@ -797,11 +815,11 @@ describe('the index covers every row', () => {
         drawn.add(entryOf(key)?.key ?? key);
       }
     }
-    const filed = new Set(CATALOG.filter((entry) => entry.card === id).map((entry) => entry.key));
+    const filed = new Set(DRAWN.filter((entry) => entry.card === id).map((entry) => entry.key));
     expect(drawn).toEqual(filed);
   });
 
-  test.each(CATALOG.map((entry) => [entry.label, entry] as const))(
+  test.each(DRAWN.map((entry) => [entry.label, entry] as const))(
     'searching "%s" shows its card with its row lit',
     async (label, entry) => {
       window.location.hash = `#/settings?q=${encodeURIComponent(label)}`;

@@ -611,6 +611,7 @@ export function DesignSystemPage() {
         <SettingsTablePattern />
         <EventTypesPattern />
         <NotificationMatrixPattern />
+        <ModulesPattern />
         <OptionsPattern />
         <TalkPattern />
         <FeedbackPattern />
@@ -1534,6 +1535,35 @@ function SettingsPattern() {
         <SettingRow label="Days kept" note="High quality ≈ 4.3 days">
           <NumberField label="Days kept" hideLabel value={days} onChange={setDays} unit="days" />
         </SettingRow>
+      </SettingGroup>
+    </Block>
+  );
+}
+
+function ModulesPattern() {
+  const [plates, setPlates] = useState(true);
+  const [confidence, setConfidence] = useState('90');
+  return (
+    <Block
+      id="modules"
+      title="Modules"
+      rule="A module's screens, menu entries, search filters and settings exist only while it is on. Its switch is the one row that stays: the Modules card on Intelligence, with what the switch does not say under it. Its own rows sit under the switch while it is on; off, they are not drawn, not disabled."
+    >
+      <SettingGroup title="Modules">
+        <SettingRow label="Licence plates" note={plates ? undefined : 'On for 2 cameras'}>
+          <Switch label="Licence plates" hideLabel checked={plates} onChange={setPlates} />
+        </SettingRow>
+        {plates && (
+          <SettingRow label="Minimum confidence">
+            <NumberField
+              label="Minimum confidence"
+              hideLabel
+              value={confidence}
+              onChange={setConfidence}
+              unit="%"
+            />
+          </SettingRow>
+        )}
       </SettingGroup>
     </Block>
   );

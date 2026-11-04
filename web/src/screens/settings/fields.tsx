@@ -341,7 +341,19 @@ export function ChoiceSetting({
 }
 
 /** An on/off setting: a pill switch, named by its row (design-system `components.md`: on/off that acts at once or in settings). */
-export function OnOffSetting({ scope, layer, path, label, info, badge, children }: FieldProps) {
+export function OnOffSetting({
+  scope,
+  layer,
+  path,
+  label,
+  info,
+  badge,
+  note,
+  children,
+}: FieldProps & {
+  /** A short live value under the switch (a module's state: "On for 2 cameras"), never help text. */
+  note?: ReactNode;
+}) {
   const stored = scope.stored(path);
   if (!stored) return null;
   const on = current(scope, path) === true;
@@ -357,6 +369,7 @@ export function OnOffSetting({ scope, layer, path, label, info, badge, children 
         badge={badge}
         path={path}
         error={scope.errors[path]}
+        note={note}
         {...caption(scope, layer, path, label)}
       >
         {(ids) => (

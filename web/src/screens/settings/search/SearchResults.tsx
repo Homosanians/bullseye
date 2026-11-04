@@ -13,6 +13,8 @@ import { TimeBoxCard, TimeCamerasCard } from '../TimeSection';
 import { DetectionCard, IntelligenceModelCard } from '../Intelligence';
 import { isAdminOnlyHref } from '../sectionList';
 import { MailServerCard } from '../MailServerCard';
+import { ModulesCard } from '../ModulesCard';
+import { modulesOn, useModules } from '../../../modules/useModules';
 import { BreakTimeCard, OfflineAfterCard, PushDevicesCard } from '../NotificationsSection';
 import {
   CertificatesCard,
@@ -79,17 +81,19 @@ export function useSettingsSearch(text: string, scope: SettingsScope): SettingsS
     [scope.settings],
   );
   const { isAdmin } = usePermissions();
+  const modules = useModules();
+  const on = useMemo(() => modulesOn(modules), [modules]);
   // A section for administrators is not in the page of anyone else, so its cards are not found either.
   const index = useMemo(
     () =>
       loaded
-        ? buildIndex({ stored }, { themeLabel: THEME_WORDS[choice], paths }).filter(
+        ? buildIndex({ stored }, { themeLabel: THEME_WORDS[choice], paths, modulesOn: on }).filter(
             (row) =>
               isAdmin ||
               (!isAdminOnlyHref(SEARCH_CARDS[row.card].href) && !SEARCH_CARDS[row.card].adminOnly),
           )
         : [],
-    [loaded, stored, choice, isAdmin, paths],
+    [loaded, stored, choice, isAdmin, paths, on],
   );
   const fresh = useMemo(() => {
     const query = parseQuery(text);
@@ -192,6 +196,8 @@ export function CardView({
       return <IntelligenceModelCard scope={scope} />;
     case 'intelligence.detection':
       return <DetectionCard scope={scope} />;
+    case 'intelligence.modules':
+      return <ModulesCard scope={scope} />;
     case 'notifications.device':
       return <PushDevicesCard />;
     case 'notifications.offline':
