@@ -12,17 +12,21 @@ public sealed record SessionModel(string State, string? UserName, MeModel? Me = 
 
     public static SessionModel SignedOut { get; } = new("signedOut", null);
 
-    public static SessionModel SignedIn(UserRecord user)
+    /// <summary>The session of <paramref name="user"/>, with the box's playback values every user follows (<paramref name="eventLeadIn"/>).</summary>
+    public static SessionModel SignedIn(UserRecord user, TimeSpan eventLeadIn)
     {
         ArgumentNullException.ThrowIfNull(user);
-        return new("signedIn", user.Name, MeModel.Of(user));
+        return new("signedIn", user.Name, MeModel.Of(user, eventLeadIn));
     }
 }
 
-/// <summary>The signed-in user as the web app needs them. <c>Permissions</c> lists every permission held, all six for an admin.</summary>
-public sealed record MeModel(string Id, string Name, string? Email, string Level, IReadOnlyList<string> Permissions, bool IsAdmin, bool MustChangePassword)
+/// <summary>
+/// The signed-in user as the web app needs them. <c>Permissions</c> lists every permission held, all of them for an admin.
+/// <paramref name="Playback"/> (add-only) carries the global playback values every user follows, since only admins may read the settings.
+/// </summary>
+public sealed record MeModel(string Id, string Name, string? Email, string Level, IReadOnlyList<string> Permissions, bool IsAdmin, bool MustChangePassword, MePlaybackModel? Playback = null)
 {
-    public static MeModel Of(UserRecord user)
+    public static MeModel Of(UserRecord user, TimeSpan eventLeadIn)
     {
         ArgumentNullException.ThrowIfNull(user);
         return new(
@@ -32,9 +36,16 @@ public sealed record MeModel(string Id, string Name, string? Email, string Level
             UserWire.LevelText(user.Level),
             PermissionRules.WireNames(user.Role == Role.Admin ? Domain.Access.Permissions.All : user.Permissions),
             user.Role == Role.Admin,
-            user.MustChangePassword);
+            user.MustChangePassword,
+            new MePlaybackModel((int)Math.Round(eventLeadIn.TotalSeconds, MidpointRounding.AwayFromZero)));
     }
 }
+
+/// <summary>
+/// The playback values of the box that every user follows: <paramref name="EventLeadInSeconds"/> is <c>playback.event_lead_in</c>, how many seconds
+/// before its start opening an event plays from.
+/// </summary>
+public sealed record MePlaybackModel(int EventLeadInSeconds);
 
 /// <summary>A camera scope on the wire: <c>kind</c> is <c>allExcept</c> or <c>noneExcept</c>.</summary>
 public sealed record CameraScopeModel(string? Kind, IReadOnlyList<string>? Cameras);

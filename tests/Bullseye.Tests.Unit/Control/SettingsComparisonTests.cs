@@ -95,6 +95,7 @@ public class SettingsComparisonTests
         [SettingPaths.PlateMinHeight] = s => s with { PlateMinHeight = 30 },
         [SettingPaths.Armed] = s => s with { Armed = false },
         [SettingPaths.ArmSchedule] = s => s with { ArmSchedule = [.. Enumerable.Repeat(new string('1', 24), 7)] },
+        [SettingPaths.EventLeadIn] = s => s with { EventLeadIn = TimeSpan.FromSeconds(7) },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];

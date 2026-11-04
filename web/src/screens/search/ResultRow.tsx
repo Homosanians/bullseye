@@ -4,6 +4,7 @@ import type { EventHit } from '../../api/types';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { EventGlyph } from '../../events/EventGlyph';
+import { playFromMs, useEventLeadIn } from '../../events/playFrom';
 import { isDrawnSource, kindLook } from '../../events/eventKinds';
 import type { PreviewClip } from '../../search/hoverPreview';
 import { StillImage } from '../../search/StillImage';
@@ -14,7 +15,6 @@ import { formatClock } from '../../time/boxTime';
 import { liveHref } from '../liveAddress';
 import { useDismiss } from '../useDismiss';
 import {
-  preRollOf,
   accessOf,
   durationWords,
   endedWords,
@@ -130,6 +130,8 @@ function roomBelow(element: HTMLElement): number {
 /** The "More" menu of a row: what else can be done with a result. */
 function More({ hit, name }: { hit: EventHit; name: string }) {
   const [open, setOpen] = useState(false);
+  // "Open in timeline" plays from the box's lead-in, as every way into an event does.
+  const leadInMs = useEventLeadIn();
   // Near the end of the scrolling list the menu would be cut off below: it opens above its button then.
   const [above, setAbove] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
@@ -163,7 +165,7 @@ function More({ hit, name }: { hit: EventHit; name: string }) {
             <a
               role="menuitem"
               className={styles.menuItem}
-              href={liveHref(event.cameraId, Date.parse(event.start) - preRollOf(hit))}
+              href={liveHref(event.cameraId, playFromMs(Date.parse(event.start), leadInMs))}
             >
               Open in timeline
             </a>

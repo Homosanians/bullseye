@@ -97,7 +97,7 @@ public static class TalkAudit
         IReadOnlyList<UserRecord> granted = accounts.GrantTalkOnce();
         foreach (UserRecord user in granted)
         {
-            string which = user.Role == Role.Admin || user.Permissions == Permissions.All ? "every set that held every permission" : "the editor's default set";
+            string which = user.Role == Role.Admin || user.Permissions.HasFlag(PermissionRules.AllBeforePtz) ? "every set that held every permission" : "the editor's default set";
             audit.Write(new AuditEntry(
                 AuditActions.UserChanged,
                 "done",

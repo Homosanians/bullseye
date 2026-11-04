@@ -41,6 +41,7 @@ import { StorageOverview } from './StorageOverview';
 import { StoragePerCamera } from './StoragePerCamera';
 import { formatBytes as formatSize } from '../dashboardFacts';
 import { footageOlderThan } from './retentionPreview';
+import { EVENT_LEAD_IN_INFO, EVENT_LEAD_IN_LABEL, EVENT_LEAD_IN_PATH } from './eventLeadInText';
 import { TALK_VOLUME_INFO } from './talkText';
 import {
   WANTED_AUDIO_INFO,
@@ -154,6 +155,7 @@ export const RECORDING_PATHS = [
   'audio.talk_volume',
   'events.pre_roll',
   'events.post_roll',
+  'playback.event_lead_in',
   'recording.segment_length',
   'events.max_duration',
   'streams.main.silence_timeout',
@@ -369,6 +371,16 @@ export function RecordingMainCard({ scope }: SectionProps) {
   return (
     <SettingGroup>
       <RecordingRows scope={scope} layer="global" />
+      <NumberSetting
+        scope={scope}
+        layer="global"
+        path={EVENT_LEAD_IN_PATH}
+        label={EVENT_LEAD_IN_LABEL}
+        info={EVENT_LEAD_IN_INFO}
+        unit="s"
+        min={0}
+        max={30}
+      />
       <DurationSetting
         scope={scope}
         layer="global"
@@ -1729,6 +1741,7 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'audio.talk_volume': { label: 'Talk volume', ...RECORDING_WHERE },
   'events.pre_roll': { label: 'Pre-roll', ...RECORDING_WHERE },
   'events.post_roll': { label: 'Post-roll', ...RECORDING_WHERE },
+  [EVENT_LEAD_IN_PATH]: { label: EVENT_LEAD_IN_LABEL, ...RECORDING_WHERE },
   'events.max_duration': { label: 'Longest event', ...RECORDING_WHERE },
   'recording.segment_length': { label: 'Segment length', ...RECORDING_WHERE },
   'events.counted': { label: 'Event types: Alert', ...EVENTS_WHERE },

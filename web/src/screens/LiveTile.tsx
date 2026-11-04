@@ -654,7 +654,9 @@ export function LiveTile({
   >(null);
   /** PTZ click to move: a single click or tap of the picture centres the camera (PTZ round 2). */
   const singleClick = useRef(false);
-  const ptz = usePtz(deviceId, staged && !recording);
+  // The PTZ controls only for a user who may move the camera: nothing is read or shown for anyone else.
+  const mayMovePtz = usePermissions().has('ptz');
+  const ptz = usePtz(deviceId, staged && !recording && mayMovePtz);
   // The camera's zone editor, open in its panel: its canvas is drawn over this big picture.
   const zoneStage = stage?.zones;
   const zonesHere = staged && zoneStage?.editing === true;
