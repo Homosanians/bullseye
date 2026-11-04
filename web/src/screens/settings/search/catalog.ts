@@ -54,7 +54,13 @@ import {
   WAKE_CHOICES,
   WAKE_INFO,
 } from '../DetectionSettings';
-import { FACE_RECOGNITION_AVAILABLE } from '../features';
+import {
+  PLATE_CONFIDENCE_LABEL,
+  PLATE_CONFIDENCE_PATH,
+  PLATE_HEIGHT_LABEL,
+  PLATE_HEIGHT_PATH,
+  PLATES_LABEL,
+} from '../ModulesCard';
 import type { SettingsScope } from '../useSettingsScope';
 import { words } from './match';
 import type { IndexedRow } from './rank';
@@ -87,6 +93,7 @@ export const CARD_IDS = [
   'cameras.wanted',
   'intelligence.model',
   'intelligence.detection',
+  'intelligence.modules',
   'events.types',
   'time.box',
   'time.cameras',
@@ -213,6 +220,12 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     title: 'Detection',
     href: `${settings}/intelligence`,
   },
+  'intelligence.modules': {
+    id: 'intelligence.modules',
+    page: ['Intelligence'],
+    title: 'Modules',
+    href: `${settings}/intelligence`,
+  },
   'time.box': { id: 'time.box', page: ['Time'], title: 'Server time', href: `${settings}/time` },
   'time.cameras': {
     id: 'time.cameras',
@@ -287,6 +300,11 @@ export interface CatalogEntry {
   needs?: string;
   /** The row's choices come from the box (the AI host's model list), so the index cannot hold their words. */
   optionsFromBox?: true;
+  /**
+   * The module the row belongs to: while it is off the row is not drawn and a search
+   * does not find it. A module's switch row is drawn while the box has the module, and found while it is on.
+   */
+  module?: string;
   /**
    * The key is a family's prefix and `*` (`events.record.*`): the page draws a row for each path of
    * it the server lists, labelled by its kind, and the index files each of them under this entry.
@@ -1023,18 +1041,48 @@ export const CATALOG: readonly CatalogEntry[] = [
     label: DETECTION_LABELS['detection.ptz_away_alerts'],
     keywords: ['ptz', 'away from home', 'patrol', 'zones paused'],
   },
-  // Offered only once face recognition works; hidden, a search does not find it.
-  ...(FACE_RECOGNITION_AVAILABLE
-    ? [
-        {
-          key: FACE_PATH,
-          card: 'intelligence.detection' as const,
-          label: FACE_LABEL,
-          help: FACE_INFO,
-          keywords: ['faces', 'people', 'identify', 'recognise', 'biometric', 'labs', 'ai'],
-        },
-      ]
-    : []),
+  // Drawn and found only while the faces module is on (1h brings it).
+  {
+    key: FACE_PATH,
+    card: 'intelligence.detection',
+    label: FACE_LABEL,
+    help: FACE_INFO,
+    keywords: ['faces', 'people', 'identify', 'recognise', 'biometric', 'labs', 'ai'],
+    module: 'faces',
+  },
+  // ---------- Intelligence › Modules: found only while their module is on ----------
+  {
+    key: 'analysis.plates',
+    card: 'intelligence.modules',
+    label: PLATES_LABEL,
+    keywords: [
+      'plates',
+      'licence plate',
+      'license plate',
+      'number plate',
+      'anpr',
+      'alpr',
+      'lpr',
+      'module',
+    ],
+    module: 'plates',
+  },
+  {
+    key: PLATE_CONFIDENCE_PATH,
+    card: 'intelligence.modules',
+    label: PLATE_CONFIDENCE_LABEL,
+    keywords: ['plates', 'plate reader', 'confidence', 'misreads', 'threshold', 'ocr'],
+    parent: 'analysis.plates',
+    module: 'plates',
+  },
+  {
+    key: PLATE_HEIGHT_PATH,
+    card: 'intelligence.modules',
+    label: PLATE_HEIGHT_LABEL,
+    keywords: ['plates', 'plate size', 'small plates', 'pixels', 'distance'],
+    parent: 'analysis.plates',
+    module: 'plates',
+  },
   // ---------- Events ----------
   {
     key: 'detection.motion_event_sensitivity',
@@ -1355,6 +1403,8 @@ export interface IndexInputs {
   themeLabel: string;
   /** Every path the server lists, for the families (`events.record.*`) whose rows are its paths. */
   paths?: readonly string[];
+  /** The modules that are on; an entry of another module is not in the index. */
+  modulesOn?: ReadonlySet<string>;
 }
 
 /** The words of some texts; a hyphenated word is also there joined up: "pre-roll" → "preroll". */
@@ -1389,6 +1439,7 @@ function valueText(entry: CatalogEntry, scope: SavedSettings, inputs: IndexInput
  */
 export function buildIndex(scope: SavedSettings, inputs: IndexInputs): IndexedRow<CardId>[] {
   return CATALOG.flatMap((entry): IndexedRow<CardId>[] => {
+    if (entry.module !== undefined && !inputs.modulesOn?.has(entry.module)) return [];
     if (entry.family) {
       // A row per listed path of the family, found by its kind's words and the family's own.
       const card = SEARCH_CARDS[entry.card];

@@ -1,6 +1,6 @@
 import { FlaskConical } from 'lucide-react';
 import { Badge } from '../../components/Badge';
-import { FACE_RECOGNITION_AVAILABLE } from './features';
+import { useModuleOn } from '../../modules/useModules';
 import { ChecklistSetting, NumberSetting, OnOffSetting, type Layer } from './fields';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -33,8 +33,8 @@ export const FACE_LABEL = 'Face recognition';
 
 export const FACE_INFO = 'Off unless switched on. Each camera can switch it on or off for itself.';
 
-/** The paths the global Detection card edits beyond detection's own: face recognition, once it works. */
-export const FACE_PATHS: readonly string[] = FACE_RECOGNITION_AVAILABLE ? [FACE_PATH] : [];
+/** The paths the global Detection card edits beyond detection's own: face recognition, drawn while its module is on. */
+export const FACE_PATHS: readonly string[] = [FACE_PATH];
 
 /** The model row's label, shared with the search index. */
 export const MODEL_LABEL = 'Detector model';
@@ -182,11 +182,12 @@ export function DetectionRows({
 
 /**
  * The face recognition row, for the global Detection card and a camera's Detection group. It is
- * drawn only once face recognition works (`FACE_RECOGNITION_AVAILABLE`); until then the stored
+ * drawn only while the faces module is on (it arrives in 1h); until then the stored
  * value is kept as it is.
  */
 export function FaceRecognitionRow({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
-  if (!FACE_RECOGNITION_AVAILABLE) return null;
+  const on = useModuleOn('faces');
+  if (!on) return null;
   // When this is switched on, the row must carry the jurisdiction warning beside it: recognising
   // faces is biometric processing, which the jurisdiction preset (General › privacy) may restrict.
   return (

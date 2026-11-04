@@ -44,7 +44,14 @@ test('a write while plates are off answers module-off, and its reads still answe
 });
 
 test('a test can add a module of its own', async () => {
-  const faces = { ...PLATES_MODULE, id: 'faces', name: 'Faces', on: true, onCameras: [], state: 'on' as const };
+  const faces = {
+    ...PLATES_MODULE,
+    id: 'faces',
+    name: 'Faces',
+    on: true,
+    onCameras: [],
+    state: 'on' as const,
+  };
   const api = box({ modules: [faces] });
   expect((await api.listModules()).map((module) => [module.id, module.on])).toEqual([
     ['plates', false],

@@ -350,8 +350,11 @@ export function OnOffSetting({
   badge,
   look = 'switch',
   checkboxLabel,
+  note,
   children,
 }: FieldProps & {
+  /** A short live value under the switch (a module's state: "On for 2 cameras"), never help text. */
+  note?: ReactNode;
   look?: 'switch' | 'checkbox';
   /** A word beside the checkbox; without it the checkbox is named by the row's label. */
   checkboxLabel?: string;
@@ -371,6 +374,7 @@ export function OnOffSetting({
         badge={badge}
         path={path}
         error={scope.errors[path]}
+        note={note}
         {...caption(scope, layer, path, label)}
       >
         {(ids) =>

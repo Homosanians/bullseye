@@ -205,10 +205,11 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
   };
   /** `?` is one character and `*` any run, over the folded text (1f D9; the edit-distance match is the server's). */
   const matches = (pattern: string, text: string) => {
-    const source = [...pattern.toUpperCase()]
-      .filter((mark) => /[A-Z0-9?*]/.test(mark))
-      .map((mark) => (mark === '?' ? '.' : mark === '*' ? '.*' : mark))
-      .join('');
+    const source = pattern
+      .toUpperCase()
+      .replace(/[^A-Z0-9?*]/g, '')
+      .replace(/\?/g, '.')
+      .replace(/\*/g, '.*');
     return source === '' || new RegExp(`^${source}$`).test(fold(text));
   };
 
@@ -234,7 +235,8 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
 
     'DELETE modules/{id}/data': (_request, id, query) => {
       if (!env.isAdmin()) return forbidden();
-      if (!modules().some((module) => module.id === id)) return notFound('The module was not found');
+      if (!modules().some((module) => module.id === id))
+        return notFound('The module was not found');
       if (query.get('confirm') !== id) {
         return invalid([{ path: 'confirm', message: "Confirm with the module's id." }]);
       }
@@ -318,7 +320,8 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
         text = read.text;
       } else {
         const errors = textErrors([request.text]);
-        if (errors.length > 0) return invalid([{ path: 'text', message: errors[0]?.message ?? '' }]);
+        if (errors.length > 0)
+          return invalid([{ path: 'text', message: errors[0]?.message ?? '' }]);
         text = request.text;
         vehicleName = request.vehicleName;
       }
@@ -350,7 +353,11 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       if (refused) return refused;
       const errors = [...nameErrors(request.name), ...textErrors(request.texts)];
       if (errors.length > 0) return invalid(errors);
-      const vehicle = { id: newId('vehicle'), name: request.name.trim(), texts: [...request.texts] };
+      const vehicle = {
+        id: newId('vehicle'),
+        name: request.name.trim(),
+        texts: [...request.texts],
+      };
       vehicles.set(vehicle.id, vehicle);
       return ok(201, asVehicle(vehicle));
     },

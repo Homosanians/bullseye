@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
+import { settingsSaved } from '../../modules/useModules';
 import {
   PROBLEM_SETTINGS_CHANGED,
   PROBLEM_SETTINGS_UNREADABLE,
@@ -198,10 +199,12 @@ export function useSettingsScope({
     setNotice(null);
     update(request).then(
       (answer) => {
+        const sent = new Set([...Object.keys(change.values ?? {}), ...(change.inherit ?? [])]);
+        // A module's switch is a setting: its screens and settings come or go with the save.
+        settingsSaved(sent);
         if (!mounted.current) return;
         setPending(false);
         setSettings(answer);
-        const sent = new Set([...Object.keys(change.values ?? {}), ...(change.inherit ?? [])]);
         setDraftState((was) =>
           Object.fromEntries(Object.entries(was).filter(([path]) => !sent.has(path))),
         );
