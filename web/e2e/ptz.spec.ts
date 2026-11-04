@@ -15,7 +15,13 @@ const moves = async (page: Page) =>
 
 async function showPtz(page: Page) {
   await page.goto('./#/live/yard');
-  await page.getByRole('button', { name: 'PTZ', exact: true }).click();
+  const ptz = page.getByRole('button', { name: 'PTZ', exact: true });
+  await expect(page.getByRole('button', { name: 'Full screen' })).toBeVisible();
+  // On a phone held upright PTZ is in the bar's "⋯" tray (StageOverflow).
+  if (!(await ptz.isVisible())) {
+    await page.locator('button[aria-label="More controls"]:visible').first().click();
+  }
+  await ptz.click();
   await expect(page.getByRole('application', { name: 'PTZ pad' })).toBeVisible();
 }
 
@@ -267,10 +273,10 @@ test('the presets window is docked on the left and leaves the middle of the pict
     a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
   expect(apart(at, pad)).toBe(true);
   expect(apart(at, button)).toBe(true);
-  // It stands on the controls' real height, measured: just above the overlay, not a guess.
+  // As tall as its content, never down into the PTZ controls (patterns/live-timeline.md, The
+  // Presets panel): it ends above the overlay, measured.
   const overlay = await settledBox(page.getByTestId('ptz-overlay'));
   expect(at.y + at.height).toBeLessThanOrEqual(overlay.y);
-  expect(overlay.y - (at.y + at.height)).toBeLessThan(24);
   // The point in the middle of the picture is the picture's: neither the window nor the controls.
   const middle = await page.evaluate(
     ({ x, y }) => {
@@ -323,11 +329,11 @@ test('a double-click on the picture where the docked window stands does not cent
   await showPtz(page);
   const picture = await settledBox(page.getByRole('group', { name: /^Picture of Yard/ }));
   const panel = await settledBox(page.getByTestId('ptz-panel'));
-  // The window's footprint is on purpose: a point 300 px in from the left edge is the window's, not the picture's.
-  const x = picture.x + 300;
-  const y = picture.y + 120;
-  expect(x).toBeGreaterThan(panel.x);
-  expect(x).toBeLessThan(panel.x + panel.width);
+  // A point in the window's footprint, over the picture, is the window's, not the picture's.
+  const x = panel.x + panel.width / 2;
+  const y = panel.y + panel.height / 2;
+  expect(x).toBeLessThan(picture.x + picture.width);
+  expect(y).toBeLessThan(picture.y + picture.height);
   await page.mouse.dblclick(x, y);
   await page.waitForTimeout(500);
   expect((await sent(page)).some((line) => line.startsWith('POST center'))).toBe(false);

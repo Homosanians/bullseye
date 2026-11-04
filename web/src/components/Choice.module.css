@@ -74,7 +74,22 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+  max-width: 100%;
   white-space: nowrap;
+}
+
+/* Wider than its row (a long model name in a narrow column), its words wrap; the (i) stays after them. */
+.optionWithInfo > .choice {
+  height: auto;
+  min-width: 0;
+  min-height: var(--size-check);
+  white-space: normal;
+}
+
+@media (pointer: coarse) {
+  .optionWithInfo > .choice {
+    min-height: var(--size-list-row);
+  }
 }
 
 /* The mixed state: a short accent bar. */

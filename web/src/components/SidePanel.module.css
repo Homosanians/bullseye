@@ -111,8 +111,8 @@
     right: var(--space-1);
     align-items: center;
     justify-content: center;
-    width: var(--size-list-row);
-    height: var(--size-list-row);
+    width: var(--size-control);
+    height: var(--size-control);
   }
 }
 

@@ -9,6 +9,8 @@ import { expect, test } from './fixtures';
  */
 
 const TARGET = 44;
+/** A tick's row is a list row on touch, the whole row the target (layout.md). */
+const TICK_ROW = 36;
 
 async function openUsers(page: Page) {
   await page.goto('./#/settings/users');
@@ -112,13 +114,13 @@ test.describe('on a phone', () => {
   test.use({ viewport: { width: 375, height: 812 }, hasTouch: true });
 
   /** Every target is as tall as a finger. */
-  async function expectTall(targets: Locator, what: string) {
+  async function expectTall(targets: Locator, what: string, least = TARGET) {
     const count = await targets.count();
     expect(count, `${what}: nothing to measure`).toBeGreaterThan(0);
     for (let at = 0; at < count; at++) {
       const box = await targets.nth(at).boundingBox();
       expect(box?.height ?? 0, `${what} #${at.toString()} is too short`).toBeGreaterThanOrEqual(
-        TARGET - 1,
+        least - 1,
       );
     }
   }
@@ -141,7 +143,7 @@ test.describe('on a phone', () => {
     await expectTall(form.locator('label:has(input[type="radio"])'), 'a choice');
     await expectTall(form.getByRole('textbox'), 'a field');
     await form.getByRole('radio', { name: 'Custom' }).check({ force: true });
-    await expectTall(form.locator('label:has(input[type="checkbox"])'), 'a permission');
+    await expectTall(form.locator('label:has(input[type="checkbox"])'), 'a permission', TICK_ROW);
     // The cameras they may watch: the add list and a chip's remove button.
     const scope = form.getByRole('group', { name: 'Cameras they may watch' });
     await scope.getByRole('radio', { name: 'Only' }).check({ force: true });

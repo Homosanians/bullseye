@@ -305,7 +305,7 @@ for (const size of SIZES) {
       const menu = page.getByRole('menu', { name: 'Playback speed' });
       await expect(menu).toBeVisible();
       await expect(menu.getByRole('menuitemradio')).toHaveText(['1×', '2×', '4×', '8×']);
-      await expect(menu.getByRole('menuitemradio', { name: '1×' })).toHaveAttribute(
+      await expect(menu.getByRole('menuitemradio', { name: '1×', exact: true })).toHaveAttribute(
         'aria-checked',
         'true',
       );
@@ -313,7 +313,7 @@ for (const size of SIZES) {
       if (!menuBox) throw new Error('no box');
       expect(menuBox.x).toBeGreaterThanOrEqual(0);
       expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(size.width);
-      await menu.getByRole('menuitemradio', { name: '4×' }).tap();
+      await menu.getByRole('menuitemradio', { name: '4×', exact: true }).tap();
       await expect(menu).toHaveCount(0);
       await expect(controls.getByRole('button', { name: 'Playback speed, 4×' })).toHaveText('4×');
 
@@ -324,7 +324,7 @@ for (const size of SIZES) {
       await expect(slow).toHaveText('1×');
       await slow.tap();
       await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveCount(0);
-      await menu.getByRole('menuitemradio', { name: '1×' }).tap();
+      await menu.getByRole('menuitemradio', { name: '1×', exact: true }).tap();
       await expect(controls.getByRole('button', { name: 'Playback speed, 1×' })).toBeVisible();
       expect(new Set((await rowOf()).map((each) => each.middle)).size).toBe(1);
 
@@ -580,12 +580,15 @@ for (const size of SIZES) {
       await controls.getByRole('button', { name: /^Event marks/ }).tap();
       const menu = page.getByRole('dialog', { name: 'Event marks' });
       await expect(menu).toBeVisible();
-      // "Show all" unticked takes every mark off the scale; ticked, they come back.
+      // Each source is a group of its own with its "Show all" (camera events and Bullseye's
+      // detections are never one category): both unticked take every mark off the scale; ticked,
+      // they come back.
       const all = menu.getByRole('checkbox', { name: 'Show all' });
-      await all.tap();
+      await expect(all).toHaveCount(2);
+      for (const group of await all.all()) await group.tap();
       await expect(menu).toBeVisible();
       await expect(marks).toHaveCount(0);
-      await all.tap();
+      for (const group of await all.all()) await group.tap();
       await expect.poll(() => marks.count()).toBe(before);
     });
 
@@ -796,7 +799,7 @@ for (const size of SIZES) {
       await bar.getByRole('button', { name: 'Playback speed, 1×' }).tap();
       const speeds = page.getByRole('menu', { name: 'Playback speed' });
       await expect(speeds.getByRole('menuitemradio')).toHaveText(['1×', '2×', '4×', '8×']);
-      await speeds.getByRole('menuitemradio', { name: '2×' }).tap();
+      await speeds.getByRole('menuitemradio', { name: '2×', exact: true }).tap();
       await expect(bar.getByRole('button', { name: 'Playback speed, 2×' })).toBeVisible();
 
       // A tap at a tile's centre opens that camera at the grid's moment.

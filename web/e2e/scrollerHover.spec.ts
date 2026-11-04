@@ -75,10 +75,15 @@ test('while coverage is slow the track is a skeleton, and the real track replace
   // It breathes, and it is not the accent.
   const look = await skeleton.evaluate((element) => {
     const style = getComputedStyle(element);
-    return { animation: style.animationName, duration: style.animationDuration };
+    const token = getComputedStyle(document.documentElement)
+      .getPropertyValue('--motion-skeleton')
+      .trim();
+    return { animation: style.animationName, duration: style.animationDuration, token };
   });
   expect(look.animation).toMatch(/scroller-breathe/);
-  expect(look.duration).toBe('1.2s');
+  // One skeleton sweep, the token's (patterns/feedback.md): never a number of its own.
+  expect(look.token).not.toBe('');
+  expect(look.duration).toBe(look.token);
 
   await expect(page.getByTestId('track').first()).toBeVisible({ timeout: 10_000 });
   await expect(page.getByTestId('skeleton')).toHaveCount(0);

@@ -60,7 +60,11 @@ export const SCREENS: readonly Screen[] = [
     hash: '#/logs/audit',
     ready: (page) => page.getByRole('tab', { name: 'Audit', selected: true }),
   },
-  { hash: '#/system', ready: (page) => page.getByRole('table', { name: 'Cameras' }) },
+  {
+    hash: '#/system',
+    // A table from 600 px, cards under it (patterns/system.md, Per width): either has the cameras.
+    ready: (page) => page.getByRole('region', { name: 'Cameras' }).getByText('Front door').first(),
+  },
   // The public pages: no sign-in, no frame.
   {
     hash: '#/share/example-token',
