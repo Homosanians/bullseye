@@ -239,6 +239,29 @@ def e2e(folder, det, ocr):
             print(f"  conf>={t}: kept {len(kept)}, correct {sum(p[1] for p in kept)} ({sum(p[1] for p in kept) / len(kept):.3f})")
 
 
+def detectors(folder):
+    """Recall at IoU 0.5 and 0.3 by nominal plate height, and the detector box height against the nominal height."""
+    data = list(load_fx(folder))
+    for name, (p, size, kind) in DETECTORS.items():
+        run = session(f"{M}/{p}", 4)
+        h5, h3, by, ratio = 0, 0, {}, {}
+        for text, h, img, box in data:
+            d = detect(run, kind, size, img)
+            best = max(d, key=lambda q: iou(q, box)) if d else None
+            v = iou(best, box) if best else 0
+            h5 += v >= 0.5
+            h3 += v >= 0.3
+            b = by.setdefault(bucket(h), [0, 0, 0])
+            b[0] += v >= 0.5
+            b[1] += v >= 0.3
+            b[2] += 1
+            if v >= 0.3:
+                ratio.setdefault(bucket(h), []).append((best[3] - best[1]) / h)
+        print(f"{name}: recall@0.5 {h5 / len(data):.3f}, @0.3 {h3 / len(data):.3f}; by height (0.5/0.3/n) "
+              + ", ".join(f"{k} {v[0]}/{v[1]}/{v[2]}" for k, v in sorted(by.items()))
+              + "; box/nominal height median " + ", ".join(f"{k} {np.median(v):.2f}" for k, v in sorted(ratio.items())), flush=True)
+
+
 def timeit(fn, x, n=100, warm=10):
     for _ in range(warm):
         fn(x)
@@ -312,6 +335,8 @@ if __name__ == "__main__":
     mode = sys.argv[1]
     if mode == "accuracy":
         accuracy(sys.argv[2])
+    elif mode == "detectors":
+        detectors(sys.argv[2])
     elif mode == "e2e":
         e2e(sys.argv[2], sys.argv[3], sys.argv[4])
     elif mode == "speed":

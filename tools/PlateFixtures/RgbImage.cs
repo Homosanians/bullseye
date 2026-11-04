@@ -1,6 +1,6 @@
 namespace Bullseye.Tools.PlateFixtures;
 
-/// <summary>An 8-bit RGB picture, rows top to bottom, no padding. The drawing is plain arithmetic, so it is the same on every platform.</summary>
+/// <summary>An 8-bit RGB picture, rows top to bottom, no padding. The drawing is plain arithmetic, with no font or graphics library.</summary>
 public sealed class RgbImage
 {
     public RgbImage(int width, int height)

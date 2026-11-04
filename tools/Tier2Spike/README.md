@@ -33,6 +33,7 @@ folder and named by `EXTRA_PATH`. Models come from a git-ignored folder mounted 
 | Script | What it measures |
 | --- | --- |
 | `plates_bench.py accuracy <plates dir>` | V3: each plate detector's recall (IoU 0.5) and each OCR's exact and per-character accuracy on the ground-truth crops, by plate height |
+| `plates_bench.py detectors <plates dir>` | Detector recall at IoU 0.5 and 0.3 by plate height, and the detector box height against the nominal plate height |
 | `plates_bench.py e2e <plates dir> <detector> <ocr>` | Detector box into OCR: exact, folded (Q4), and the share of reads kept and right at each confidence |
 | `plates_bench.py speed` | V3: ms per inference, ONNX Runtime CPU with 1 and 4 threads, OpenVINO CPU |
 | `plates_bench.py rss <model> [ort\|ov]` | V4: resident memory before, loaded, after unload and after `malloc_trim` |

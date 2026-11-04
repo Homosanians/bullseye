@@ -2,7 +2,8 @@ namespace Bullseye.Tools.PlateFixtures;
 
 /// <summary>
 /// Renders synthetic plates in made-up formats onto synthetic vehicle pictures. Everything comes from one seed: the same
-/// seed and index give the same picture, byte for byte, on any platform (System.Random with a seed and plain arithmetic).
+/// seed and index give the same picture, byte for byte, on the same runtime (System.Random with a seed and plain arithmetic;
+/// other platforms are expected to agree but that is not tested).
 /// </summary>
 public static class PlateRenderer
 {

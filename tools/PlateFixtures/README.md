@@ -2,7 +2,7 @@
 
 Synthetic licence plates for tests and the tier-2 bench (block 1f). **No real plate is ever in git**: every plate here is
 a made-up format (`LDL DLDL`, `DDLLL DD`, `LLD DDDL`; L a letter, D a digit) in a stroke font defined in code
-(`StrokeFont`), so no font file or font licence is involved and every platform draws the same pixels. Same seed, same
+(`StrokeFont`), so no font file or font licence is involved and no graphics library draws the pixels. Same seed, same
 bytes (`Same_seed_renders_the_same_plates`).
 
 | Command | Output |
