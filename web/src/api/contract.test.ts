@@ -31,8 +31,6 @@ const API_ONLY: readonly string[] = [
   'GET health/ready',
   // Where a camera with no PullPoint posts its Basic Notifications (Task 36): the camera calls it, not this app.
   'POST camera-events/{subscriptionId}',
-  // Phase 1f, Task 2 serves the module list; Task 3 adds it to this app's route map, its guard and its mock, and removes this line.
-  'GET modules',
 ];
 
 /**
@@ -59,6 +57,27 @@ const NOT_YET_SERVED: readonly string[] = [
   'PUT live-views/{viewId}',
   'DELETE live-views/{viewId}',
   'PUT live-views/order',
+  // Phase 1f: the module's delete-all (Task 13), the tier-2 backlog (Task 9), the plates' reads,
+  // pictures, lists and vehicles (Tasks 12 and 13) and the re-index job (Task 15).
+  'DELETE modules/{id}/data',
+  'GET tier2/backlog',
+  'GET plates/reads',
+  'GET plates/reads/{id}/crop',
+  'GET plates/reads/{id}/context',
+  'GET plates/lists',
+  'POST plates/lists',
+  'PUT plates/lists/{id}',
+  'DELETE plates/lists/{id}',
+  'GET plates/lists/{id}/members',
+  'POST plates/lists/{id}/members',
+  'DELETE plates/lists/{id}/members/{identityId}',
+  'GET plates/vehicles',
+  'POST plates/vehicles',
+  'PUT plates/vehicles/{id}',
+  'DELETE plates/vehicles/{id}',
+  'POST reindex',
+  'GET reindex/{id}',
+  'GET reindex',
 ];
 
 const known: readonly string[] = [...ROUTES, ...MEDIA_ROUTES];

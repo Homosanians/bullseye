@@ -2429,6 +2429,39 @@ export interface ApiRoutes {
   'DELETE live-views/{viewId}': Route<undefined, undefined>;
   /** A literal path: it never reaches `PUT live-views/{viewId}`. */
   'PUT live-views/order': Route<SaveLiveOrderRequest, { order: string[] }>;
+  /**
+   * Phase 1f. Every module and whether it is on, for every signed-in user. A module's switch is
+   * its setting (`switch`), saved through `PATCH settings` or a camera's settings.
+   */
+  'GET modules': Route<undefined, ModuleInfo[]>;
+  /**
+   * Admin, audited: deletes everything the module made (its reads, crops, lists' members it
+   * made). Answers while the module is off. Query `confirm`: the module's id again. 204.
+   */
+  'DELETE modules/{id}/data': Route<undefined, undefined>;
+  /** Admin. The tier-2 backlog per camera and module, the hour's use and tonight's budget. */
+  'GET tier2/backlog': Route<undefined, Tier2Backlog>;
+  /** `PlateReadsQuery`; only the cameras whose recordings the caller may see. */
+  'GET plates/reads': Route<undefined, PlateReadsPage>;
+  'GET plates/lists': Route<undefined, PlateListsResponse>;
+  /** Admin. 201; 422 `PROBLEM_VALIDATION`; 409 `PROBLEM_MODULE_OFF` while plates are off. */
+  'POST plates/lists': Route<SavePlateListRequest, PlateList>;
+  'PUT plates/lists/{id}': Route<SavePlateListRequest, PlateList>;
+  'DELETE plates/lists/{id}': Route<undefined, undefined>;
+  'GET plates/lists/{id}/members': Route<undefined, PlateListMembersResponse>;
+  /** Admin. Finds the vehicle whose plate text folds to the same text, or makes one (1f D13). 201. */
+  'POST plates/lists/{id}/members': Route<AddPlateListMemberRequest, PlateListMember>;
+  'DELETE plates/lists/{id}/members/{identityId}': Route<undefined, undefined>;
+  'GET plates/vehicles': Route<undefined, VehiclesResponse>;
+  /** Admin. 201; 422 `PROBLEM_VALIDATION`. */
+  'POST plates/vehicles': Route<SaveVehicleRequest, Vehicle>;
+  'PUT plates/vehicles/{id}': Route<SaveVehicleRequest, Vehicle>;
+  /** Admin, audited. */
+  'DELETE plates/vehicles/{id}': Route<undefined, undefined>;
+  /** Admin. 202 with the job; 422 `PROBLEM_VALIDATION` for a range or module that is not there. */
+  'POST reindex': Route<StartReindexRequest, ReindexJob>;
+  'GET reindex/{id}': Route<undefined, ReindexJob>;
+  'GET reindex': Route<undefined, ReindexJobsResponse>;
 }
 
 // ---------- Phase 1d: zones, the review feed and intelligence ----------
@@ -2953,6 +2986,28 @@ export const PHASE_1E_ROUTES = [
   'PUT devices/{id}/streams/{role}/audio-encoder',
 ] as const satisfies readonly RouteKey[];
 
+/** The routes Phase 1f adds (the plate pictures are media routes, below). */
+export const PHASE_1F_ROUTES = [
+  'GET modules',
+  'DELETE modules/{id}/data',
+  'GET tier2/backlog',
+  'GET plates/reads',
+  'GET plates/lists',
+  'POST plates/lists',
+  'PUT plates/lists/{id}',
+  'DELETE plates/lists/{id}',
+  'GET plates/lists/{id}/members',
+  'POST plates/lists/{id}/members',
+  'DELETE plates/lists/{id}/members/{identityId}',
+  'GET plates/vehicles',
+  'POST plates/vehicles',
+  'PUT plates/vehicles/{id}',
+  'DELETE plates/vehicles/{id}',
+  'POST reindex',
+  'GET reindex/{id}',
+  'GET reindex',
+] as const satisfies readonly RouteKey[];
+
 export const ROUTES = [
   ...PHASE_1_ROUTES,
   ...PHASE_1B_ROUTES,
@@ -2961,6 +3016,7 @@ export const ROUTES = [
   ...PHASE_1E_ROUTES,
   ...PHASE_1J_ROUTES,
   ...SYSTEM_ROUTES,
+  ...PHASE_1F_ROUTES,
 ] as const satisfies readonly RouteKey[];
 
 // Fails to compile when a route is in ApiRoutes and not in ROUTES.
@@ -3006,4 +3062,223 @@ export const MEDIA_ROUTES = [
   'GET devices/{id}/snapshot',
   // The server's local CA as DER, for a phone to install: no session, 404 with the user's own certificate.
   'GET network/ca.crt',
+  // Phase 1f: a plate read's pictures as JPEG, the plate and the vehicle (ViewRecordings on its camera; 404 when gone).
+  'GET plates/reads/{id}/crop',
+  'GET plates/reads/{id}/context',
 ] as const;
+
+// ---------- Phase 1f: modules, the tier-2 queue, licence plates and re-index ----------
+
+/**
+ * A module's state: `on` or `off` today; `failed`, `needs_models` and `no_worker`
+ * come with worker placement and the model library (1f Tasks 5, 11 and 19).
+ */
+export type ModuleStateName = 'on' | 'off' | 'failed' | 'needs_models' | 'no_worker';
+export const MODULE_STATES: readonly ModuleStateName[] = [
+  'on',
+  'off',
+  'failed',
+  'needs_models',
+  'no_worker',
+];
+
+/** Where a module's screen has its menu entry: the rail (`main`), Settings, or nowhere. */
+export type ModuleMenu = 'main' | 'settings' | 'none';
+export const MODULE_MENUS: readonly ModuleMenu[] = ['main', 'settings', 'none'];
+
+/** A module's declared resources: estimates until its `measured` is true (1f D6b). */
+export interface ModuleBudget {
+  memoryMiB: number;
+  cpuShare: number;
+  gpuSecondsPerHour: number;
+}
+
+/** A screen a module adds: its id, its route (`/plates`) and where its menu entry goes. */
+export interface ModuleScreen {
+  id: string;
+  route: string;
+  menu: ModuleMenu;
+}
+
+/**
+ * One module (`GET modules`, 1f D1 to D3). `on` is on globally or for any camera; `onCameras` the
+ * cameras it is on for whose recordings the caller may see. The switch is the setting `switch`
+ * names, set through the settings API; there is no second way. `worker` and `backlog` are null
+ * until worker placement and the tier-2 queue exist. Its screens, search filters, event kinds and
+ * settings exist in this app only while it is on.
+ */
+export interface ModuleInfo {
+  id: string;
+  version: string;
+  name: string;
+  on: boolean;
+  onCameras: string[];
+  licensed: boolean;
+  state: ModuleStateName;
+  worker: string | null;
+  budget: ModuleBudget;
+  measured: boolean;
+  backlog: number | null;
+  switch: string;
+  settings: string[];
+  screens: ModuleScreen[];
+  searchFilters: string[];
+  eventKinds: string[];
+  apiPrefix: string;
+}
+
+/** A tier-2 job's class, in the order the scheduler takes them (1f D5); `alert` is never held. */
+export type Tier2Class = 'alert' | 'detection' | 'catchup' | 'reindex';
+export const TIER2_CLASSES: readonly Tier2Class[] = ['alert', 'detection', 'catchup', 'reindex'];
+
+/** One camera and module of the tier-2 backlog. */
+export interface Tier2BacklogRow {
+  camera: string;
+  module: string;
+  /** Jobs waiting, by class. */
+  queued: Record<Tier2Class, number>;
+  /** When the oldest waiting job was queued; null when none waits. */
+  oldestAt: string | null;
+  /** Jobs dropped because their footage would be gone first (1f D7). */
+  skippedFootageGone: number;
+  /** Accelerator seconds this camera used in the rolling hour, and its own cap (null: the box's). */
+  usedSeconds: number;
+  capSeconds: number | null;
+}
+
+/**
+ * `GET tier2/backlog` (1f Task 9): the backlog per camera and module, the rolling hour's use
+ * against the box's cap (`analysis.tier2_hourly_seconds`), and tonight's extra budget.
+ */
+export interface Tier2Backlog {
+  rows: Tier2BacklogRow[];
+  hour: { usedSeconds: number; capSeconds: number };
+  /** Box-local times (`analysis.overnight_from`, `analysis.overnight_to`) and the night's seconds. */
+  tonight: { from: string; to: string; budgetSeconds: number; usedSeconds: number };
+}
+
+/** A list a plate read or a vehicle is on, by name. */
+export interface PlateListRef {
+  id: string;
+  name: string;
+}
+
+/** A known vehicle (an identity of kind `plate`, 1f D13), by name. */
+export interface VehicleRef {
+  id: string;
+  name: string;
+}
+
+/**
+ * One plate read (1f D11). The text is in full: the caller has ViewRecordings on its camera.
+ * `cropUrl` is the plate's picture and `contextUrl` the vehicle's (JPEG).
+ */
+export interface PlateRead {
+  id: string;
+  objectId: string;
+  camera: string;
+  at: string;
+  text: string;
+  confidence: number;
+  lists: PlateListRef[];
+  vehicle: VehicleRef | null;
+  cropUrl: string;
+  contextUrl: string;
+}
+
+/**
+ * `GET plates/reads`: newest first. Query: `camera`, `from`, `to`, `text` (`?` one character, `*`
+ * any run; without a wildcard also reads within one edit, 1f D9), `list`, `cursor`.
+ */
+export interface PlateReadsPage {
+  items: PlateRead[];
+  next: string | null;
+}
+
+/** The query of `GET plates/reads`; every field is optional. */
+export interface PlateReadsQuery {
+  camera?: string;
+  from?: string;
+  to?: string;
+  text?: string;
+  list?: string;
+  cursor?: string;
+}
+
+/** A plate list ("Blacklist", "VIP", "Staff"), and the alert rule that pushes for it, if any (1f Q1). */
+export interface PlateList {
+  id: string;
+  name: string;
+  memberCount: number;
+  ruleId: string | null;
+}
+
+export interface SavePlateListRequest {
+  name: string;
+}
+
+export interface PlateListsResponse {
+  items: PlateList[];
+}
+
+/** A member of a list: a known vehicle and its plate texts. */
+export interface PlateListMember {
+  identityId: string;
+  name: string | null;
+  texts: string[];
+}
+
+export interface PlateListMembersResponse {
+  items: PlateListMember[];
+}
+
+/** Adds a read's vehicle, or a plate text (with a name for a new vehicle), to a list (1f D13). */
+export type AddPlateListMemberRequest = { readId: string } | { text: string; vehicleName?: string };
+
+/** A known vehicle: its name, its plate texts and the lists it is on. */
+export interface Vehicle {
+  id: string;
+  name: string;
+  texts: string[];
+  lists: PlateListRef[];
+}
+
+export interface SaveVehicleRequest {
+  name: string;
+  texts: string[];
+}
+
+export interface VehiclesResponse {
+  items: Vehicle[];
+}
+
+/** A re-index job's state (1f D15). */
+export type ReindexState = 'queued' | 'running' | 'done' | 'failed';
+export const REINDEX_STATES: readonly ReindexState[] = ['queued', 'running', 'done', 'failed'];
+
+/** `POST reindex` (admin): run the current model of `module` over a camera's hours again. */
+export interface StartReindexRequest {
+  camera: string;
+  from: string;
+  to: string;
+  module: string;
+}
+
+/** One re-index job: objects done of the total, and those whose footage was gone (kept as they were). */
+export interface ReindexJob {
+  id: string;
+  camera: string;
+  module: string;
+  from: string;
+  to: string;
+  state: ReindexState;
+  objectsDone: number;
+  objectsTotal: number;
+  footageGone: number;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface ReindexJobsResponse {
+  items: ReindexJob[];
+}
