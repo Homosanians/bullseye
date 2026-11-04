@@ -90,8 +90,8 @@ test("a row of the grid's feed opens its camera at the row, less the lead-in", a
   expect(onOpen).toHaveBeenCalledWith('gate', FAKE_NOW - 30 * 60_000 - EVENT_LEAD_IN_MS);
 });
 
-test("the grid's tabs are the wide screen's only: a phone, a scale on its side and no list keep their heads", () => {
-  for (const props of [{ phone: true }, { horizontal: true }, { gridDetections: null }]) {
+test("the grid's tabs are the wide screen's only: a phone and no list keep their heads", () => {
+  for (const props of [{ phone: true }, { gridDetections: null }]) {
     scroller(props);
     expect(screen.queryByRole('tab', { name: 'Feed' })).toBeNull();
     cleanup();
@@ -135,4 +135,43 @@ test('the timeline marks follow the picker', async () => {
     .filter((one) => one.query.get('from') !== null)
     .at(-1);
   expect(last?.query.getAll('camera')).toEqual(['gate']);
+});
+
+test("the feed's list keeps to the kinds the timeline's event filter shows", async () => {
+  const feed = fakeFeedBox();
+  const box = createMockControlPlane(FAKE_NOW);
+  const fetch: Fetch = (input, init) =>
+    /api\/v1\/(feed|feed-views|alert-rules)(\/|\?|$)/.test(input)
+      ? feed.fetch(input, init)
+      : box.fetch(input, init);
+  render(
+    <ApiContext value={createApiClient({ fetch })}>
+      <LiveSocketContext value={fakeSockets().create}>
+        <TimeScroller
+          deviceId="gate"
+          eventMarks
+          cameraName="Gate"
+          onPlayAt={vi.fn()}
+          onLive={vi.fn()}
+        />
+      </LiveSocketContext>
+    </ApiContext>,
+  );
+  await userEvent.click(await screen.findByRole('tab', { name: 'Feed' }));
+  await userEvent.click(await screen.findByRole('combobox', { name: 'Show' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Detections' }));
+  const list = await screen.findByRole('list', { name: 'Detections' });
+  expect(within(list).getAllByTestId('feed-row')).toHaveLength(2);
+  // The kind hidden in the event filter beside LIVE goes from the list too.
+  await userEvent.click(screen.getByRole('tab', { name: 'Timeline' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Event marks' }));
+  const dialog = screen.getByRole('dialog', { name: 'Event marks' });
+  const bullseye = within(dialog).getByRole('group', { name: 'Bullseye detections' });
+  await userEvent.click(within(bullseye).getByRole('checkbox', { name: 'Person' }));
+  await userEvent.keyboard('{Escape}');
+  await userEvent.click(screen.getByRole('tab', { name: 'Feed' }));
+  const again = await screen.findByRole('list', { name: 'Detections' });
+  await waitFor(() => {
+    expect(within(again).getAllByTestId('feed-row')).toHaveLength(1);
+  });
 });

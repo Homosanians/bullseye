@@ -63,6 +63,7 @@ export function useFeed(
   const current = held.key === key ? held : fresh(key);
   if (held.key !== key) setHeld(current);
   const ticket = useRef(0);
+  const refreshTicket = useRef(0);
 
   const read = useCallback(
     (before: string | undefined) => {
@@ -92,6 +93,42 @@ export function useFeed(
     [api, show, asked, key],
   );
 
+  /**
+   * The first page again (a new event on the socket): its rows go in at their place, the rows held
+   * already are replaced, and the later pages read stay with their cursor.
+   */
+  const refresh = useCallback(() => {
+    const mine = ++refreshTicket.current;
+    api.getFeed(show, asked, { limit: FEED_PAGE }).then(
+      (page) => {
+        if (mine !== refreshTicket.current) return;
+        setHeld((last) => {
+          if (last.key !== key) return last;
+          if (last.rows.length === 0) {
+            return {
+              ...last,
+              rows: page.items,
+              groups: page.groups ?? [],
+              before: page.next ?? null,
+            };
+          }
+          const top = new Set(page.items.map((row) => row.id));
+          const rest = last.rows.filter((row) => !top.has(row.id));
+          return {
+            ...last,
+            rows: [...page.items, ...rest],
+            groups: page.groups ?? last.groups,
+            // Pages below the first were read: their cursor stands. Only the first: the new one's.
+            before: last.rows.length > page.items.length ? last.before : (page.next ?? null),
+          };
+        });
+      },
+      () => {
+        // A refresh that failed leaves the list as it is; the next new event asks again.
+      },
+    );
+  }, [api, show, asked, key]);
+
   // The first page as soon as the list is open, and again for another choice or filter.
   useEffect(() => {
     if (enabled) read(undefined);
@@ -105,10 +142,10 @@ export function useFeed(
       if (timer.current !== null) return;
       timer.current = setTimeout(() => {
         timer.current = null;
-        read(undefined);
+        refresh();
       }, FEED_REFRESH_MS);
     },
-    [inScope, read],
+    [inScope, refresh],
   );
   const onResync = useCallback(() => {
     read(undefined);
@@ -130,7 +167,11 @@ export function useFeed(
   }, [current.loading, current.before, current.rows, read, key]);
 
   return {
-    rows: enabled ? current.rows : [],
+    rows: enabled
+      ? inScope === null
+        ? current.rows
+        : current.rows.filter((row) => row.cameraId !== null && inScope.has(row.cameraId))
+      : [],
     groups: enabled ? current.groups : [],
     loading: enabled && current.loading,
     done: enabled && current.before === null && !current.failed,

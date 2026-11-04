@@ -43,6 +43,9 @@ export function durationWords(row: Pick<FeedRow, 'start' | 'end'>): string | nul
 
 const NO_PICK: RulePick = { include: [], leaveOut: [] };
 
+/** The most entries one list of the filter names (`AlertRuleRules.MaxEntries`). */
+export const SCOPE_MOST = 64;
+
 /**
  * The filter asked of the server for a set of cameras (one camera's panel, the grid's tiles): the
  * sheet's cameras chosen among them, or all of them, and its leave-out list as it is.
@@ -55,7 +58,8 @@ export function scopedFilter(filter: FeedFilter, cameras: readonly string[] | nu
   return {
     ...filter,
     cameras: {
-      include: chosen.length > 0 ? chosen : [...cameras],
+      // More cameras than one list may name (the server's 64): every camera, kept to these here.
+      include: chosen.length > 0 ? chosen : cameras.length > SCOPE_MOST ? [] : [...cameras],
       leaveOut: pick.leaveOut,
     },
   };

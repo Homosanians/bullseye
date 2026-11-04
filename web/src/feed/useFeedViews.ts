@@ -5,6 +5,8 @@ import type { FeedFilter, FeedView } from '../api/types';
 export interface FeedViews {
   /** The user's own views, in their order; empty before the first reading. */
   views: readonly FeedView[];
+  /** The views have been read (or could not be): a view not among them is gone. */
+  loaded: boolean;
   /** Saves the filter as a new view; the view as kept. Throws the server's refusal (a name taken, a 21st). */
   save: (name: string, filter: FeedFilter) => Promise<FeedView>;
   rename: (view: FeedView, name: string) => Promise<FeedView>;
@@ -17,16 +19,21 @@ export interface FeedViews {
 export function useFeedViews(enabled: boolean): FeedViews {
   const api = useApi();
   const [views, setViews] = useState<readonly FeedView[]>([]);
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     if (!enabled) return;
     let live = true;
     api.listFeedViews().then(
       (list) => {
-        if (live) setViews(list);
+        if (live) {
+          setViews(list);
+          setLoaded(true);
+        }
       },
       () => {
         // No views: the picker offers Alerts, Detections and All events.
+        if (live) setLoaded(true);
       },
     );
     return () => {
@@ -62,5 +69,5 @@ export function useFeedViews(enabled: boolean): FeedViews {
     },
     [api],
   );
-  return { views, save, rename, update, remove };
+  return { views, loaded, save, rename, update, remove };
 }

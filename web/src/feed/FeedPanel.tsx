@@ -1,5 +1,5 @@
 import { Ellipsis, SlidersHorizontal } from 'lucide-react';
-import { useCallback, useId, useRef, useState, type SubmitEvent } from 'react';
+import { useCallback, useId, useMemo, useRef, useState, type SubmitEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useApi } from '../api/context';
 import type { AlertWhy, BoxEventModel, FeedRow } from '../api/types';
@@ -64,6 +64,8 @@ export interface FeedPanelProps {
   enabled: boolean;
   /** On a phone: the picker is chips. */
   chips?: boolean;
+  /** The kinds the timeline's event filter shows: the list keeps to them. */
+  shows?: (event: Pick<BoxEventModel, 'source' | 'kind'>) => boolean;
 }
 
 /**
@@ -82,9 +84,15 @@ export function FeedPanel({
   day,
   enabled,
   chips = false,
+  shows,
 }: FeedPanelProps) {
   const api = useApi();
   const feed = useFeed(state.show, state.filter, cameraIds, enabled);
+  // The list keeps to the kinds the timeline's event filter shows.
+  const shownRows = useMemo(
+    () => (shows === undefined ? feed.rows : feed.rows.filter((row) => shows(rowEvent(row)))),
+    [feed.rows, shows],
+  );
   const [sheet, setSheet] = useState(false);
   const [why, setWhy] = useState<{ row: FeedRow; answer: AlertWhy | null; failed: boolean } | null>(
     null,
@@ -152,7 +160,7 @@ export function FeedPanel({
       </div>
       <FeedList
         show={state.show}
-        rows={feed.rows}
+        rows={shownRows}
         cameraName={cameraName}
         clock={clock}
         leadInMs={leadInMs}

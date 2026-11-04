@@ -2595,6 +2595,7 @@ export function TimeScroller({
             now={now}
             day={listDay}
             enabled={listing}
+            shows={markFilter.shows}
           />
         </TabPanel>
       )}

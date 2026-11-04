@@ -8,6 +8,7 @@ import {
   type EventMarks,
 } from '../screens/timeline/useEventMarks';
 import { useEventStream } from '../screens/logsData';
+import { drawsMark, useEventKinds } from '../events/useKindClasses';
 import { filterFor, rowEvents, scopedFilter } from './feedRows';
 import { FEED_REFRESH_MS } from './useFeed';
 
@@ -165,7 +166,18 @@ export function useFeedMarks(
     [],
   );
 
-  const events = useMemo(() => (on ? rowEvents(current.rows) : []), [on, current.rows]);
+  // Kept to the cameras asked for (a scope wider than one list names asks for every camera); on
+  // All events, without the camera's status reports, as the marks of events always were.
+  const { classes } = useEventKinds(on && show === 'all');
+  const events = useMemo(
+    () =>
+      on
+        ? rowEvents(
+            current.rows.filter((row) => row.cameraId !== null && inScope.has(row.cameraId)),
+          ).filter((event) => show !== 'all' || drawsMark(classes, event))
+        : [],
+    [on, current.rows, inScope, show, classes],
+  );
   if (!on) return { events, tooMany: false, failed: false, loaded: null };
   return { events, tooMany: current.tooMany, failed: current.failed, loaded: current.loaded };
 }

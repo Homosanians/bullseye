@@ -31,7 +31,7 @@ export function useFeedState(enabled: boolean): FeedState {
   const viewId = viewIdOf(choice);
   const view = viewId === null ? null : (views.views.find((one) => one.id === viewId) ?? null);
   // A view that is gone (deleted elsewhere) is Alerts again, once the views are read.
-  const gone = viewId !== null && view === null && views.views.length > 0;
+  const gone = viewId !== null && view === null && views.loaded;
   const shownChoice: FeedChoice = gone ? 'alerts' : choice;
   const [held, setHeld] = useState<{ choice: FeedChoice; filter: FeedFilter | null }>({
     choice,
