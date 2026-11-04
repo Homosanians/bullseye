@@ -13,10 +13,38 @@ import styles from './screens.module.css';
 
 const NOT_VALID = 'This invite has expired or was already used. Ask your admin for a new one.';
 
+/** Where this tab keeps the token once the address has dropped it: a reload or a second load finds it. */
+const KEPT = 'bullseye.invite';
+
 /** The token of `#/invite/<token>`; empty when the address has none. */
 function tokenOf(hash: string): string {
   const parts = hash.replace(/^#\/?/, '').split('?')[0]?.split('/') ?? [];
   return parts[0] === 'invite' ? decodeURIComponent(parts[1] ?? '') : '';
+}
+
+/**
+ * The token from the address, kept for this tab; without one in the address, the one this tab kept. The address
+ * loses the token (it stays out of the history), so without this a reload said the invite had expired.
+ */
+function readToken(hash: string): string {
+  const fromAddress = tokenOf(hash);
+  try {
+    if (fromAddress !== '') {
+      sessionStorage.setItem(KEPT, fromAddress);
+      return fromAddress;
+    }
+    return sessionStorage.getItem(KEPT) ?? '';
+  } catch {
+    return fromAddress;
+  }
+}
+
+function forgetToken() {
+  try {
+    sessionStorage.removeItem(KEPT);
+  } catch {
+    // Nothing was kept.
+  }
 }
 
 type Inspected = { state: 'loading' } | { state: 'invalid' } | { state: 'valid'; name: string };
@@ -30,7 +58,7 @@ type Inspected = { state: 'loading' } | { state: 'invalid' } | { state: 'valid';
  */
 export function InviteAccept() {
   const api = useApi();
-  const [token] = useState(() => tokenOf(window.location.hash));
+  const [token] = useState(() => readToken(window.location.hash));
   const [inspected, setInspected] = useState<Inspected>(
     token === '' ? { state: 'invalid' } : { state: 'loading' },
   );
@@ -84,11 +112,13 @@ export function InviteAccept() {
     setFailures({});
     api.acceptInvite(token, typed).then(
       () => {
+        forgetToken();
         navigate('#/live');
       },
       (error: unknown) => {
         setPending(false);
         if (error instanceof ApiError && error.problem.type === PROBLEM_INVITE_NOT_VALID) {
+          forgetToken();
           setInspected({ state: 'invalid' });
         } else if (error instanceof ApiError && error.problem.type === PROBLEM_VALIDATION) {
           const first = error.problem.errors?.[0]?.message;
