@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "plates",
+  "version": "1.0.0",
+  "name": "Licence plates",
+  "signing": "bullseye",
+  "licence": { "flag": "plates", "kind": "free" },
+  "switch": { "setting": "analysis.plates", "scopes": ["global", "camera"] },
+  "settings": ["analysis.plates", "plates.min_confidence", "plates.min_height"],
+  "screens": [{ "id": "plates", "route": "/plates", "menu": "main" }],
+  "searchFilters": ["plate_text", "plate_list"],
+  "eventKinds": ["server_analytics.plate"],
+  "api": { "prefix": "/api/v1/plates" },
+  "tables": [
+    { "database": "logs", "table": "enrichments", "shared": true },
+    { "database": "control", "table": "identities", "shared": true },
+    { "database": "control", "table": "identity_members", "shared": true },
+    { "database": "control", "table": "lists", "shared": true },
+    { "database": "control", "table": "list_members", "shared": true }
+  ],
+  "models": ["plate_detect", "plate_ocr"],
+  "budget": { "memoryMiB": 0, "cpuShare": 0, "gpuSecondsPerHour": 0, "measured": false },
+  "placement": { "requires": ["cpu"], "prefers": ["intel_gpu", "nvidia"] },
+  "permissions": [{ "name": "footage.read", "level": "sensitive" }]
+}

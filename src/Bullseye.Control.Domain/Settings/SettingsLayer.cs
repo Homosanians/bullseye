@@ -267,6 +267,15 @@ public sealed record SettingsLayer
     /// <summary><c>notifications.break_time</c>: after a push about a camera, how long the next one about it waits; zero is off.</summary>
     public TimeSpan? NotificationBreakTime { get; init; }
 
+    /// <summary><c>analysis.plates</c>: the licence plates module's switch.</summary>
+    public bool? Plates { get; init; }
+
+    /// <summary><c>plates.min_confidence</c>: 0.5 to 0.99.</summary>
+    public double? PlateMinConfidence { get; init; }
+
+    /// <summary><c>plates.min_height</c>: pixels of plate height on the main stream, 8 to 200.</summary>
+    public int? PlateMinHeight { get; init; }
+
     /// <summary>
     /// <c>events.record.&lt;source&gt;.&lt;kind&gt;</c> (<see cref="EventRecordPaths"/>): the kinds this layer switches on or off, by path.
     /// Unlike a list setting, the entries layer one by one: a camera that sets motion still inherits every other kind. Null or
@@ -466,6 +475,13 @@ public sealed record EffectiveSettings
 
     public required TimeSpan NotificationBreakTime { get; init; }
 
+    public required bool Plates { get; init; }
+
+    public required double PlateMinConfidence { get; init; }
+
+    /// <summary>Pixels of plate height on the main stream's picture.</summary>
+    public required int PlateMinHeight { get; init; }
+
     /// <summary>
     /// The kinds some layer switches on or off, by <see cref="EventRecordPaths"/> path, with every layer applied entry by entry. A kind
     /// that is not here has its default: on, except those of <see cref="Events.DetectOffByDefault"/> (<see cref="RecordsEvent"/>).
@@ -611,6 +627,9 @@ public sealed record EffectiveSettings
         HardwareDecode = HardwareDecode,
         DetectionModel = DetectionModel,
         NotificationBreakTime = NotificationBreakTime,
+        Plates = Plates,
+        PlateMinConfidence = PlateMinConfidence,
+        PlateMinHeight = PlateMinHeight,
         EventRecording = EventRecording.Count > 0 ? EventRecording : null,
     };
 }
@@ -735,5 +754,10 @@ public static class BuiltInDefaults
 
         // A minute between pushes about one camera, across its triggers.
         NotificationBreakTime = TimeSpan.FromSeconds(60),
+
+        // Licence plates (1f): off; the reader's thresholds are the 1f spike's starting values.
+        Plates = false,
+        PlateMinConfidence = 0.9,
+        PlateMinHeight = 24,
     };
 }

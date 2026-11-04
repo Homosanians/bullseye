@@ -131,6 +131,9 @@ public static class SettingsResolver
             HardwareDecode = pass.Value(SettingCatalog.HardwareDecode, layer => layer.HardwareDecode, defaults.HardwareDecode),
             DetectionModel = pass.Reference(SettingCatalog.DetectionModel, layer => layer.DetectionModel, defaults.DetectionModel) ?? defaults.DetectionModel,
             NotificationBreakTime = pass.Value(SettingCatalog.NotificationBreakTime, layer => layer.NotificationBreakTime, defaults.NotificationBreakTime),
+            Plates = pass.Value(SettingCatalog.Plates, layer => layer.Plates, defaults.Plates),
+            PlateMinConfidence = pass.Value(SettingCatalog.PlateMinConfidence, layer => layer.PlateMinConfidence, defaults.PlateMinConfidence),
+            PlateMinHeight = pass.Value(SettingCatalog.PlateMinHeight, layer => layer.PlateMinHeight, defaults.PlateMinHeight),
             EventRecording = pass.Entries(SettingCatalog.EventRecord, layer => layer.EventRecording, defaults.EventRecording),
         };
 

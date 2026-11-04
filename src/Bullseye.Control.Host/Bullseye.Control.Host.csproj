@@ -17,6 +17,10 @@
   <ItemGroup>
     <EmbeddedResource Include="Events\topic-map.json" LogicalName="topic-map.json" />
     <EmbeddedResource Include="Talk\talk-profiles.json" LogicalName="talk-profiles.json" />
+    <!-- The module manifest schema (a contract, kept with the others) and the manifests of the first-party modules. -->
+    <EmbeddedResource Include="..\Bullseye.Contracts\module.schema.json" LogicalName="module.schema.json" />
+    <Content Remove="Modules\manifests\*.json" />
+    <EmbeddedResource Include="Modules\manifests\*.json" LogicalName="modules/%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Bullseye.Tests.Unit" />

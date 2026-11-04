@@ -94,6 +94,10 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'detection.min_box_height': 3,
   'detection.ptz_away_alerts': false,
   'detection.model': 'yolo26n',
+  // Licence plates: off until switched on; the reader's thresholds as the server ships them.
+  'analysis.plates': false,
+  'plates.min_confidence': 0.9,
+  'plates.min_height': 24,
 };
 
 /** The default of a setting, or undefined for a setting this copy does not know. */

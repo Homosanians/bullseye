@@ -129,6 +129,9 @@ public class SettingsResolverTests
         new(SettingCatalog.HardwareDecode, (l, n) => l with { HardwareDecode = n == 2 ? HardwareDecodeMode.Software : HardwareDecodeMode.Vaapi }, s => s.HardwareDecode, n => n == 2 ? HardwareDecodeMode.Software : HardwareDecodeMode.Vaapi),
         new(SettingCatalog.DetectionModel, (l, n) => l with { DetectionModel = $"model-{n}" }, s => s.DetectionModel, n => $"model-{n}"),
         new(SettingCatalog.NotificationBreakTime, (l, n) => l with { NotificationBreakTime = Seconds(60 + n) }, s => s.NotificationBreakTime, n => Seconds(60 + n)),
+        new(SettingCatalog.Plates, (l, n) => l with { Plates = n != 2 }, s => s.Plates, n => n != 2),
+        new(SettingCatalog.PlateMinConfidence, (l, n) => l with { PlateMinConfidence = 0.8 + (n * 0.01) }, s => s.PlateMinConfidence, n => 0.8 + (n * 0.01)),
+        new(SettingCatalog.PlateMinHeight, (l, n) => l with { PlateMinHeight = 20 + n }, s => s.PlateMinHeight, n => 20 + n),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
 
     public static TheoryData<string, bool, bool, bool> EveryLayerCombination

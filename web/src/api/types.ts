@@ -263,6 +263,8 @@ export const PROBLEM_STILL_TOO_LARGE = 'urn:bullseye:problem:still-too-large';
 export const PROBLEM_STILL_NOT_YET = 'urn:bullseye:problem:still-not-yet';
 /** 503: the picture could not be made (the ffmpeg run failed or passed its time limit). */
 export const PROBLEM_STILL_UNAVAILABLE = 'urn:bullseye:problem:still-unavailable';
+/** 409: a write to a module's API while the module is off (or not licensed); its reads and its delete-all still answer. */
+export const PROBLEM_MODULE_OFF = 'urn:bullseye:problem:module-off';
 
 // ---------- Session ----------
 

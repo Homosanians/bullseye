@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:bullseye:module-manifest:1",
+  "title": "Bullseye module manifest, schema 1",
+  "description": "One module of Bullseye, first-party or a plugin: everything about it that is not code. A later field comes with schema 2, never by changing one here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "id", "version", "name", "signing", "licence", "switch", "settings", "screens", "searchFilters", "eventKinds", "api", "tables", "models", "budget", "placement", "permissions"],
+  "properties": {
+    "schema": { "description": "The manifest's schema version.", "const": 1 },
+    "id": { "description": "The module's id, unique on the box.", "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" },
+    "version": { "description": "The module's version, major.minor.patch.", "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
+    "name": { "description": "The module's name as people read it.", "type": "string", "minLength": 1, "maxLength": 64 },
+    "signing": { "description": "Who signed the module.", "enum": ["bullseye", "partner", "community", "unsigned"] },
+    "licence": {
+      "description": "The licence flag the module needs; today every flag is granted.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["flag", "kind"],
+      "properties": {
+        "flag": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" },
+        "kind": { "enum": ["free", "paid", "trial"] }
+      }
+    },
+    "switch": {
+      "description": "The on/off setting that switches the module on, and the layers it may be set at.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["setting", "scopes"],
+      "properties": {
+        "setting": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$" },
+        "scopes": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["global", "camera"] } }
+      }
+    },
+    "settings": {
+      "description": "The setting paths the module owns, its switch among them.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$" }
+    },
+    "screens": {
+      "description": "The screens the module adds, each with its route and where its menu entry goes.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "route", "menu"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$" },
+          "route": { "type": "string", "pattern": "^/[a-z0-9/_-]*$" },
+          "menu": { "enum": ["main", "settings", "none"] }
+        }
+      }
+    },
+    "searchFilters": {
+      "description": "The Search filters the module adds.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" }
+    },
+    "eventKinds": {
+      "description": "The event kinds the module makes, as source.kind.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*\\.[a-z0-9_./-]+$" }
+    },
+    "api": {
+      "description": "The module's own section of the API: every route under the prefix is the module's.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prefix"],
+      "properties": {
+        "prefix": { "type": "string", "pattern": "^/api/v1/[a-z][a-z0-9-]{0,31}$" }
+      }
+    },
+    "tables": {
+      "description": "The tables the module writes. A shared table has a module column, and the module's rows are the ones that name it.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["database", "table", "shared"],
+        "properties": {
+          "database": { "enum": ["control", "logs"] },
+          "table": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+          "shared": { "type": "boolean" }
+        }
+      }
+    },
+    "models": {
+      "description": "The model registry tasks the module needs.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" }
+    },
+    "budget": {
+      "description": "The module's declared resources: estimates until measured.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["memoryMiB", "cpuShare", "gpuSecondsPerHour", "measured"],
+      "properties": {
+        "memoryMiB": { "type": "number", "minimum": 0 },
+        "cpuShare": { "type": "number", "minimum": 0, "maximum": 1 },
+        "gpuSecondsPerHour": { "type": "number", "minimum": 0, "maximum": 3600 },
+        "measured": { "type": "boolean" }
+      }
+    },
+    "placement": {
+      "description": "The hardware a worker must have to run the module, and the hardware it runs better on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requires", "prefers"],
+      "properties": {
+        "requires": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["cpu", "intel_gpu", "nvidia"] } },
+        "prefers": { "type": "array", "uniqueItems": true, "items": { "enum": ["cpu", "intel_gpu", "nvidia"] } }
+      }
+    },
+    "permissions": {
+      "description": "What the module may touch, by name, each at its level.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "level"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*$" },
+          "level": { "enum": ["normal", "sensitive", "privileged"] }
+        }
+      }
+    }
+  }
+}

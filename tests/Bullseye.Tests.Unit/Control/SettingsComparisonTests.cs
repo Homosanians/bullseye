@@ -90,6 +90,9 @@ public class SettingsComparisonTests
         [SettingPaths.HardwareDecode] = s => s with { HardwareDecode = HardwareDecodeMode.Vaapi },
         [SettingPaths.DetectionModel] = s => s with { DetectionModel = "dfine-n" },
         [SettingPaths.NotificationBreakTime] = s => s with { NotificationBreakTime = TimeSpan.FromSeconds(120) },
+        [SettingPaths.Plates] = s => s with { Plates = true },
+        [SettingPaths.PlateMinConfidence] = s => s with { PlateMinConfidence = 0.8 },
+        [SettingPaths.PlateMinHeight] = s => s with { PlateMinHeight = 30 },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];
