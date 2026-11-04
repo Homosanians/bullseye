@@ -340,22 +340,8 @@ export function ChoiceSetting({
   );
 }
 
-/** An on/off setting: a pill switch (default) or a checkbox. */
-export function OnOffSetting({
-  scope,
-  layer,
-  path,
-  label,
-  info,
-  badge,
-  look = 'switch',
-  checkboxLabel,
-  children,
-}: FieldProps & {
-  look?: 'switch' | 'checkbox';
-  /** A word beside the checkbox; without it the checkbox is named by the row's label. */
-  checkboxLabel?: string;
-}) {
+/** An on/off setting: a pill switch, named by its row (design-system `components.md`: on/off that acts at once or in settings). */
+export function OnOffSetting({ scope, layer, path, label, info, badge, children }: FieldProps) {
   const stored = scope.stored(path);
   if (!stored) return null;
   const on = current(scope, path) === true;
@@ -366,36 +352,23 @@ export function OnOffSetting({
     <>
       <SettingRow
         label={label}
-        labelFor={look === 'checkbox' && !checkboxLabel ? 'field' : 'group'}
+        labelFor="group"
         info={info ?? stored.description}
         badge={badge}
         path={path}
         error={scope.errors[path]}
         {...caption(scope, layer, path, label)}
       >
-        {(ids) =>
-          look === 'switch' ? (
-            <Switch
-              label={label}
-              hideLabel
-              checked={on}
-              invalid={ids.invalid}
-              describedBy={ids.describedBy}
-              onChange={set}
-            />
-          ) : (
-            <Checkbox
-              id={checkboxLabel ? undefined : ids.controlId}
-              label={checkboxLabel ?? ''}
-              checked={on}
-              invalid={ids.invalid}
-              describedBy={ids.describedBy}
-              onChange={(event) => {
-                set(event.target.checked);
-              }}
-            />
-          )
-        }
+        {(ids) => (
+          <Switch
+            label={label}
+            hideLabel
+            checked={on}
+            invalid={ids.invalid}
+            describedBy={ids.describedBy}
+            onChange={set}
+          />
+        )}
       </SettingRow>
       {on && children}
     </>

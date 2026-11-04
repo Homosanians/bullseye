@@ -195,8 +195,6 @@ export function FaceRecognitionRow({ scope, layer }: { scope: SettingsScope; lay
       layer={layer}
       path={FACE_PATH}
       label={FACE_LABEL}
-      look="checkbox"
-      {...(layer === 'camera' ? { checkboxLabel: 'Recognize faces on this camera' } : {})}
       badge={<Badge icon={FlaskConical}>Labs</Badge>}
       info={FACE_INFO}
     />
