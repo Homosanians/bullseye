@@ -200,6 +200,26 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX alert_matches_by_rule ON alert_matches (rule_id, start_ms);
         CREATE INDEX alert_matches_by_event ON alert_matches (event_id);
         """,
+
+        // A project decision, 1d Task 15d: the reviewed mark keys on the Alerts feed's row, not on the review item, and a wrong detection names the
+        // row it was marked from. Both old tables were never written (no store wrote them), so they are dropped and made again empty.
+        // Marks go with their rows in the events purge; a wrong detection keeps its own copy of the objects, so it outlives them (D29).
+        """
+        DROP TABLE review_marks;
+        CREATE TABLE alert_marks (
+            alert_id TEXT NOT NULL, user_id TEXT NOT NULL, reviewed_ms INTEGER NOT NULL,
+            PRIMARY KEY (alert_id, user_id)) WITHOUT ROWID;
+        CREATE INDEX alert_marks_by_user ON alert_marks (user_id);
+        CREATE INDEX alert_matches_by_priority ON alert_matches (priority, id);  -- the feed: urgent first, then newest
+        DROP TABLE wrong_detections;
+        CREATE TABLE wrong_detections (
+            id TEXT PRIMARY KEY,                  -- GlobalIds (D30)
+            review_item_id TEXT NOT NULL, alert_id TEXT, user_id TEXT NOT NULL, camera_id TEXT NOT NULL,
+            marked_ms INTEGER NOT NULL,
+            objects TEXT NOT NULL,                -- JSON: id, label, sub_label, max_score, best box, model, model_version, best_frame_at_ms
+            UNIQUE (review_item_id, user_id)) WITHOUT ROWID;
+        CREATE INDEX wrong_detections_by_alert ON wrong_detections (alert_id) WHERE alert_id IS NOT NULL;
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

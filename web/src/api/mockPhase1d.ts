@@ -21,8 +21,19 @@
  * - intelligence is for administrators (`ManageSystem`): the host runs on `openvino-gpu`, `gantry`
  *   sheds 120 frames an hour, `yard` is a PTZ camera that is looking away, and `shed` is off.
  */
+import { feedFilterQuery } from './client';
 import {
   DETECTOR_LABELS,
+  FEED_DEFAULT_LIMIT,
+  FEED_MARK_MAX,
+  FEED_MAX_LIMIT,
+  FEED_SHOWS,
+  FEED_UNREVIEWED_CAP,
+  FEED_VIEW_NAME_MAX,
+  FEED_VIEWS_MAX,
+  type FeedRow,
+  type FeedView,
+  type FeedViewDraft,
   PHASE_1D_ROUTES,
   REVIEW_DEFAULT_LIMIT,
   REVIEW_MARK_MAX,
@@ -554,6 +565,96 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
     };
   };
 
+  // The Alerts feed: an alert row per object of each alert item, under the rules in
+  // turn (the built-in rule apart); a detection row per object; every event the same rows.
+  const ruled = rules.filter((rule) => rule.builtin === null);
+  const feedRows: FeedRow[] = stored.flatMap((entry, at) =>
+    entry.objects.map((object, n): FeedRow => {
+      const rule = ruled[(at + n) % ruled.length] as AlertRule;
+      return {
+        id: `feed-${object.id}`,
+        show: 'alert',
+        cameraId: object.camera,
+        start: object.start,
+        end: object.end,
+        eventId: `event-${object.id}`,
+        objectId: object.id,
+        reviewItemId: entry.item.id,
+        source: object.source,
+        kind: object.label,
+        label: object.label,
+        score: object.maxScore,
+        zones: object.zones.map((zone) => zone.zone),
+        ruleId: rule.id,
+        ruleName: rule.name,
+        priority: rule.priority,
+        trigger: 'enters',
+        pushed: rule.push,
+        bestFrame: object.bestFrame === null ? undefined : `objects/${object.id}/best-frame`,
+      };
+    }),
+  );
+  const alertIds = new Set(
+    stored.filter((entry) => entry.item.severity === 'alert').map((entry) => entry.item.id),
+  );
+  const alerts = feedRows.filter(
+    (row) => row.reviewItemId !== null && alertIds.has(row.reviewItemId),
+  );
+  const alertById = new Map(alerts.map((row) => [row.id, row]));
+  const feedReviewed = new Map<string, Set<string>>();
+  const views = new Map<string, FeedView[]>();
+  let nextView = 1;
+  const viewsOf = () => {
+    const own = views.get(env.userId()) ?? [];
+    views.set(env.userId(), own);
+    return own;
+  };
+  const seenAlert = (id: string): FeedRow | undefined => {
+    const row = alertById.get(id);
+    return row?.cameraId && env.maySeeCamera(row.cameraId) ? row : undefined;
+  };
+  const passes = (row: FeedRow, query: URLSearchParams) => {
+    const pick = (name: string, value: string | null | undefined) => {
+      const include = query.getAll(name);
+      const leaveOut = query.getAll(`not${name.charAt(0).toUpperCase()}${name.slice(1)}`);
+      return (
+        (include.length === 0 || (value != null && include.includes(value))) &&
+        (value == null || !leaveOut.includes(value))
+      );
+    };
+    const names = (zone: string) => [zone, `name:${zoneName(zone)}`];
+    const zoneIn = query.getAll('zone');
+    const zoneOut = query.getAll('notZone');
+    const zones = row.zones.flatMap(names).map((zone) => zone.toLowerCase());
+    const priority = query.get('priority');
+    return (
+      pick('camera', row.cameraId) &&
+      pick('label', row.label) &&
+      pick('source', row.source) &&
+      pick('kind', row.kind) &&
+      pick('rule', row.ruleId) &&
+      (zoneIn.length === 0 || zoneIn.some((zone) => zones.includes(zone.toLowerCase()))) &&
+      !zoneOut.some((zone) => zones.includes(zone.toLowerCase())) &&
+      (priority === null || row.priority === priority)
+    );
+  };
+  const zoneName = (id: string) =>
+    [...zones.values()].flat().find((zone) => zone.id === id)?.name ?? id;
+  const viewErrors = (draft: FeedViewDraft, others: FeedView[]): FieldError[] => {
+    const name = typeof draft.name === 'string' ? draft.name : '';
+    if (name.trim().length === 0 || name.length > FEED_VIEW_NAME_MAX || name.trim() !== name) {
+      return [{ path: 'name', message: `Must be 1 to ${String(FEED_VIEW_NAME_MAX)} characters.` }];
+    }
+    if (others.some((view) => view.name.toLowerCase() === name.toLowerCase())) {
+      return [{ path: 'name', message: 'Another of your views has this name.' }];
+    }
+    const priority: unknown = draft.filter?.priority;
+    if (priority != null && priority !== 'normal' && priority !== 'urgent') {
+      return [{ path: 'filter.priority', message: 'Choose normal or urgent.' }];
+    }
+    return [];
+  };
+
   const handlers: Phase1dHandlers = {
     'GET devices/{id}/zones': (_request, id) => {
       if (!env.hasCamera(id)) return notFound('No such camera');
@@ -780,6 +881,230 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
       if (!rules.some((rule) => rule.id === id)) return missingRule();
       mutes.get(env.userId())?.delete(id);
       return noContent;
+    },
+    'GET feed': (_request, _id, query) => {
+      const show = query.get('show') ?? 'alerts';
+      const reviewedState = query.get('reviewed') ?? 'all';
+      const limit = Number(query.get('limit') ?? FEED_DEFAULT_LIMIT);
+      const errors: FieldError[] = [];
+      if (!(FEED_SHOWS as readonly string[]).includes(show)) {
+        errors.push({ path: 'show', message: 'Choose alerts, detections or all.' });
+      }
+      if (reviewedState !== 'all' && reviewedState !== 'unreviewed') {
+        errors.push({ path: 'reviewed', message: 'Choose unreviewed or all.' });
+      }
+      if (!Number.isInteger(limit) || limit < 1 || limit > FEED_MAX_LIMIT) {
+        errors.push({
+          path: 'limit',
+          message: `Must be a whole number from 1 to ${String(FEED_MAX_LIMIT)}.`,
+        });
+      }
+      if (errors.length > 0) return invalid('The query cannot be used', errors);
+      const mine = feedReviewed.get(env.userId()) ?? new Set<string>();
+      const visibleRows = (show === 'alerts' ? alerts : feedRows)
+        .filter((row) => row.cameraId !== null && env.maySeeCamera(row.cameraId))
+        .map((row): FeedRow => {
+          if (show === 'alerts')
+            return { ...row, zones: [...row.zones], reviewed: mine.has(row.id) };
+          // A detection or an event names no rule.
+          const rest: FeedRow = { ...row };
+          delete rest.ruleId;
+          delete rest.ruleName;
+          delete rest.priority;
+          delete rest.trigger;
+          delete rest.pushed;
+          return {
+            ...rest,
+            id: rest.objectId ?? rest.id,
+            show: show === 'all' ? 'event' : 'detection',
+            zones: [...rest.zones],
+          };
+        });
+      // Urgent first, then newest; the cursor is a place in that order, found before the filter.
+      const ordered = [...visibleRows].sort(
+        (a, b) =>
+          Number(b.priority === 'urgent') - Number(a.priority === 'urgent') ||
+          b.start.localeCompare(a.start),
+      );
+      const before = query.get('before');
+      const at = before === null ? -1 : ordered.findIndex((row) => row.id === before);
+      const kept = ordered.filter((row) => passes(row, query));
+      const rest = (at < 0 ? ordered : ordered.slice(at + 1)).filter(
+        (row) => passes(row, query) && (reviewedState === 'all' || row.reviewed !== true),
+      );
+      const items = rest.slice(0, limit);
+      const groups =
+        show === 'alerts' && before === null
+          ? [...new Set(kept.map((row) => row.ruleId ?? ''))].map((ruleId) => {
+              const of = kept.filter((row) => row.ruleId === ruleId);
+              return {
+                ruleId,
+                name: rules.find((rule) => rule.id === ruleId)?.name ?? of[0]?.ruleName ?? '',
+                count: of.length,
+                unreviewed: of.filter((row) => row.reviewed !== true).length,
+              };
+            })
+          : undefined;
+      return ok(200, {
+        items,
+        ...(rest.length > limit ? { next: items[items.length - 1]?.id } : {}),
+        ...(groups ? { groups } : {}),
+      });
+    },
+    'GET feed/unreviewed-count': () => {
+      const mine = feedReviewed.get(env.userId()) ?? new Set<string>();
+      const count = alerts.filter(
+        (row) => row.cameraId !== null && env.maySeeCamera(row.cameraId) && !mine.has(row.id),
+      ).length;
+      return ok(200, {
+        count: Math.min(count, FEED_UNREVIEWED_CAP),
+        more: count > FEED_UNREVIEWED_CAP,
+      });
+    },
+    'POST feed/reviewed': (request) => {
+      const mine = feedReviewed.get(env.userId()) ?? new Set<string>();
+      feedReviewed.set(env.userId(), mine);
+      const ids = request.ids;
+      if ((ids === undefined) === (request.before === undefined)) {
+        return invalid('The request cannot be used', [
+          { path: 'ids', message: 'Give the ids, or a time before which every row is marked.' },
+        ]);
+      }
+      if (ids !== undefined && ids.length > FEED_MARK_MAX) {
+        return invalid('The ids cannot be used', [
+          { path: 'ids', message: `At most ${String(FEED_MARK_MAX)} ids.` },
+        ]);
+      }
+      const query = request.filter ? feedFilterQuery(request.filter) : new URLSearchParams();
+      const chosen =
+        ids !== undefined
+          ? ids.filter((id) => seenAlert(id) !== undefined)
+          : alerts
+              .filter(
+                (row) =>
+                  row.cameraId !== null &&
+                  env.maySeeCamera(row.cameraId) &&
+                  row.start < (request.before ?? '') &&
+                  passes(row, query),
+              )
+              .map((row) => row.id);
+      const fresh = [...new Set(chosen)].filter((id) => !mine.has(id));
+      fresh.forEach((id) => mine.add(id));
+      return ok(200, { marked: fresh.length });
+    },
+    'PUT feed/{alertId}/reviewed': (_request, id) => {
+      if (!seenAlert(id)) return notFound('The alert was not found');
+      const mine = feedReviewed.get(env.userId()) ?? new Set<string>();
+      mine.add(id);
+      feedReviewed.set(env.userId(), mine);
+      return noContent;
+    },
+    'DELETE feed/{alertId}/reviewed': (_request, id) => {
+      if (!seenAlert(id)) return notFound('The alert was not found');
+      feedReviewed.get(env.userId())?.delete(id);
+      return noContent;
+    },
+    'POST feed/{alertId}/false-alarm': (_request, id) => {
+      const row = seenAlert(id);
+      if (!row?.cameraId) return notFound('The alert was not found');
+      if (!env.mayPlayBack(row.cameraId)) return forbidden();
+      const mine = feedReviewed.get(env.userId()) ?? new Set<string>();
+      mine.add(id);
+      feedReviewed.set(env.userId(), mine);
+      const recorded = row.reviewItemId !== null && row.source === 'server_analytics';
+      if (recorded && row.reviewItemId !== null) marksOf(wrong).add(row.reviewItemId);
+      return ok(200, { reviewed: true, recorded });
+    },
+    'DELETE feed/{alertId}/false-alarm': (_request, id) => {
+      const row = seenAlert(id);
+      if (!row?.cameraId) return notFound('The alert was not found');
+      if (!env.mayPlayBack(row.cameraId)) return forbidden();
+      feedReviewed.get(env.userId())?.delete(id);
+      if (row.reviewItemId !== null) marksOf(wrong).delete(row.reviewItemId);
+      return noContent;
+    },
+    'GET feed/{alertId}/why': (_request, id) => {
+      const row = seenAlert(id);
+      if (!row) return notFound('The alert was not found');
+      const rule = rules.find((one) => one.id === row.ruleId);
+      return ok(200, {
+        alertId: row.id,
+        ruleId: row.ruleId ?? '',
+        ruleName: rule?.name ?? row.ruleName ?? '',
+        ruleExists: rule !== undefined,
+        ...(rule ? { conditions: rule.summary } : {}),
+        priority: row.priority ?? 'normal',
+        matched: {
+          zones: row.zones.map((zone) => ({ id: zone, name: zoneName(zone) })),
+          label: row.label,
+          score: row.score,
+          trigger: row.trigger ?? 'enters',
+          scheduled: rule?.schedule != null,
+        },
+        push: rule?.push
+          ? { state: 'pushed', reasons: [] }
+          : { state: 'not-sent', reasons: [rule ? 'push-off' : 'rule-deleted'] },
+      });
+    },
+    'GET feed-views': () => ok(200, structuredClone(viewsOf())),
+    'POST feed-views': (request) => {
+      const own = viewsOf();
+      if (own.length >= FEED_VIEWS_MAX) {
+        return invalid('The view cannot be used', [
+          { path: 'name', message: `At most ${String(FEED_VIEWS_MAX)} views.` },
+        ]);
+      }
+      const errors = viewErrors(request, own);
+      if (errors.length > 0) return invalid('The view cannot be used', errors);
+      const view: FeedView = {
+        id: `view-${String(nextView++)}`,
+        name: request.name,
+        filter: structuredClone(request.filter ?? {}),
+        position: own.length,
+      };
+      own.push(view);
+      return ok(201, structuredClone(view));
+    },
+    'PUT feed-views/{id}': (request, id) => {
+      const own = viewsOf();
+      const view = own.find((one) => one.id === id);
+      if (!view) return notFound('The view was not found');
+      const errors = viewErrors(
+        request,
+        own.filter((one) => one.id !== id),
+      );
+      if (errors.length > 0) return invalid('The view cannot be used', errors);
+      view.name = request.name;
+      view.filter = structuredClone(request.filter ?? {});
+      return ok(200, structuredClone(view));
+    },
+    'DELETE feed-views/{id}': (_request, id) => {
+      const own = viewsOf();
+      const at = own.findIndex((one) => one.id === id);
+      if (at < 0) return notFound('The view was not found');
+      own.splice(at, 1);
+      return noContent;
+    },
+    'PUT feed-views/order': (request) => {
+      const own = viewsOf();
+      const ids = request.ids;
+      if (
+        !Array.isArray(ids) ||
+        ids.length !== own.length ||
+        new Set(ids).size !== ids.length ||
+        !own.every((view) => ids.includes(view.id))
+      ) {
+        return invalid('The order cannot be used', [
+          { path: 'ids', message: 'Name each of your views once.' },
+        ]);
+      }
+      const ordered = ids.map((viewId, position) => {
+        const view = own.find((one) => one.id === viewId) as FeedView;
+        view.position = position;
+        return view;
+      });
+      views.set(env.userId(), ordered);
+      return ok(200, structuredClone(ordered));
     },
     'GET armed': () => ok(200, structuredClone(armed)),
     'PUT armed': (request) => {

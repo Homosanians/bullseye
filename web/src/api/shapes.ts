@@ -91,6 +91,16 @@ import {
   type IntelligenceStatus,
   type AlertRule,
   type ArmedState,
+  type AlertWhy,
+  type FalseAlarmResult,
+  type FeedFilter,
+  type FeedGroup,
+  type FeedPage,
+  type FeedRow,
+  type FeedView,
+  type UnreviewedCount,
+  WHY_PUSH_REASONS,
+  WHY_PUSH_STATES,
   type RuleConditions,
   type RulePreview,
   type RuleSummary,
@@ -1904,6 +1914,111 @@ export function isSystemMetrics(value: unknown): value is SystemMetrics {
   );
 }
 
+const isOptionalRulePick = (value: unknown): boolean => value === undefined || isRulePick(value);
+
+/** A filter as a view keeps it: every list may be left out. */
+function isFeedFilter(value: unknown): value is FeedFilter {
+  return (
+    isRecord(value) &&
+    isOptionalRulePick(value.cameras) &&
+    (value.zones === undefined || isZonePicks(value.zones)) &&
+    isOptionalRulePick(value.labels) &&
+    isOptionalRulePick(value.sources) &&
+    isOptionalRulePick(value.kinds) &&
+    isOptionalRulePick(value.rules) &&
+    (value.priority === undefined ||
+      value.priority === null ||
+      isOneOf(RULE_PRIORITIES, value.priority))
+  );
+}
+
+const FEED_ROW_SHOWS = ['alert', 'detection', 'event'] as const;
+
+function isFeedRow(value: unknown): value is FeedRow {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isOneOf(FEED_ROW_SHOWS, value.show) &&
+    isNullable(isString)(value.cameraId) &&
+    isIso(value.start) &&
+    isNullableIso(value.end) &&
+    isNullable(isString)(value.eventId) &&
+    isNullable(isString)(value.objectId) &&
+    isNullable(isString)(value.reviewItemId) &&
+    isString(value.source) &&
+    isNullable(isString)(value.kind) &&
+    isNullable(isString)(value.label) &&
+    isNullable(isNumber)(value.score) &&
+    isStringArray(value.zones) &&
+    isOptionalString(value.ruleId) &&
+    isOptionalString(value.ruleName) &&
+    (value.priority === undefined || isOneOf(RULE_PRIORITIES, value.priority)) &&
+    isOptionalString(value.trigger) &&
+    (value.pushed === undefined || isBoolean(value.pushed)) &&
+    (value.reviewed === undefined || isBoolean(value.reviewed)) &&
+    isOptionalString(value.bestFrame)
+  );
+}
+
+const isFeedGroup = (value: unknown): value is FeedGroup =>
+  isRecord(value) &&
+  isString(value.ruleId) &&
+  isString(value.name) &&
+  isNumber(value.count) &&
+  isNumber(value.unreviewed);
+
+export const isFeedPage = (value: unknown): value is FeedPage =>
+  isRecord(value) &&
+  Array.isArray(value.items) &&
+  value.items.every(isFeedRow) &&
+  isOptionalString(value.next) &&
+  (value.groups === undefined ||
+    (Array.isArray(value.groups) && value.groups.every(isFeedGroup))) &&
+  (value.groupsCapped === undefined || isBoolean(value.groupsCapped));
+
+export const isUnreviewedCount = (value: unknown): value is UnreviewedCount =>
+  isRecord(value) && isNumber(value.count) && isBoolean(value.more);
+
+export const isFeedMarked = (value: unknown): value is { marked: number } =>
+  isRecord(value) && isNumber(value.marked);
+
+export const isFalseAlarmResult = (value: unknown): value is FalseAlarmResult =>
+  isRecord(value) && isBoolean(value.reviewed) && isBoolean(value.recorded);
+
+const isWhyZone = (value: unknown): boolean =>
+  isRecord(value) && isString(value.id) && isNullable(isString)(value.name);
+
+export function isAlertWhy(value: unknown): value is AlertWhy {
+  if (!isRecord(value) || !isRecord(value.matched) || !isRecord(value.push)) return false;
+  const { matched, push } = value;
+  return (
+    isString(value.alertId) &&
+    isString(value.ruleId) &&
+    isString(value.ruleName) &&
+    isBoolean(value.ruleExists) &&
+    isOptionalString(value.conditions) &&
+    isOneOf(RULE_PRIORITIES, value.priority) &&
+    Array.isArray(matched.zones) &&
+    matched.zones.every(isWhyZone) &&
+    isNullable(isString)(matched.label) &&
+    isNullable(isNumber)(matched.score) &&
+    isString(matched.trigger) &&
+    isBoolean(matched.scheduled) &&
+    isOneOf(WHY_PUSH_STATES, push.state) &&
+    Array.isArray(push.reasons) &&
+    push.reasons.every((reason) => isOneOf(WHY_PUSH_REASONS, reason))
+  );
+}
+
+export const isFeedView = (value: unknown): value is FeedView =>
+  isRecord(value) &&
+  isString(value.id) &&
+  isString(value.name) &&
+  isFeedFilter(value.filter) &&
+  isNumber(value.position);
+
+export const isFeedViewList = (value: unknown): value is FeedView[] =>
+  Array.isArray(value) && value.every(isFeedView);
 // ---------- Phase 1f ----------
 
 const isTexts = (value: unknown): value is string[] =>

@@ -55,4 +55,7 @@ public sealed record EventFilter(
     public const int MaxLimit = 200;
     public const int DefaultLimit = 50;
     public const int CountCap = 1000;
+
+    /// <summary>The  one filter beyond the lanes: leave-out lists, labels and "In zone" (zones as ids); null for none.</summary>
+    public Alerts.ResolvedFilter? Narrow { get; init; }
 }

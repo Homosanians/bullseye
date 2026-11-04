@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 15;
+    public const int SchemaVersion = 16;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -452,6 +452,25 @@ public sealed class ControlDatabase : IDisposable
             until_ms INTEGER NOT NULL,
             PRIMARY KEY (user_id, rule_id)
         ) WITHOUT ROWID;
+        """,
+
+        // 16: A project decision, 1d Task 15d. Personal views of the Alerts feed: a user's own saved filters, the feed's tabs. A view has no priority,
+        // review state or actions; it goes with its user. At most 20 per user, names unique per user whatever the case.
+        """
+        CREATE TABLE feed_views (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+            name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 60),
+            filter TEXT NOT NULL,
+            position INTEGER NOT NULL,
+            updated_ms INTEGER NOT NULL
+        );
+        CREATE UNIQUE INDEX feed_views_by_name ON feed_views (user_id, lower(name));
+        CREATE TRIGGER feed_views_at_most_20 BEFORE INSERT ON feed_views
+        WHEN (SELECT COUNT(*) FROM feed_views WHERE user_id = NEW.user_id) >= 20
+        BEGIN
+            SELECT RAISE(ABORT, 'At most 20 views.');
+        END;
         """,
     ];
 

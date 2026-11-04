@@ -783,7 +783,7 @@ public static class AlertRulesApi
     }
 
     /// <summary>The rule in a few words, for the Rules tab's list: what, how, where, and on how many cameras (never which).</summary>
-    private static string SummaryOf(Rule rule, ZoneStore zones)
+    internal static string SummaryOf(Rule rule, ZoneStore zones)
     {
         if (rule.Builtin == BuiltinRules.CameraEvents)
         {

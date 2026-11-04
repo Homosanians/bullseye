@@ -1,0 +1,423 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using Bullseye.Control.Domain.Alerts;
+using Bullseye.Control.Domain.Events;
+using Microsoft.Data.Sqlite;
+
+namespace Bullseye.Control.Host.Store;
+
+/// <summary>What the feed shows: the rule matches, every object, or every event.</summary>
+public enum FeedShow
+{
+    Alerts,
+    Detections,
+    All,
+}
+
+/// <summary>
+/// One row of the feed. <paramref name="Id"/> is the feed row's id for an alert (<c>alert_matches</c>), the object's for a detection and the
+/// event's for an event. The rule's fields, <paramref name="Pushed"/> and <paramref name="Reviewed"/> are an alert's only.
+/// </summary>
+public sealed record FeedRow(
+    string Id,
+    FeedShow Show,
+    string? CameraId,
+    DateTimeOffset Start,
+    DateTimeOffset? End,
+    string? EventId,
+    string? ObjectId,
+    string? ReviewItemId,
+    string Source,
+    string? Kind,
+    string? Label,
+    double? Score,
+    IReadOnlyList<string> Zones,
+    string? RuleId,
+    string? RuleName,
+    string? Priority,
+    string? Trigger,
+    bool Pushed,
+    bool Reviewed,
+    string? BestFrameRef);
+
+/// <summary>A rule's rows in the feed as filtered: how many, and how many of them the user has not reviewed.</summary>
+public sealed record FeedGroup(string RuleId, string Name, int Count, int Unreviewed);
+
+/// <summary>
+/// The query of a feed page. <paramref name="Cameras"/>: the cameras the user may see, null for every camera (an admin); events about no
+/// camera are asked by <paramref name="BoxWide"/> (every one, an admin's) or <paramref name="BoxWideKinds"/> (those everyone sees).
+/// </summary>
+public sealed record FeedQuery(
+    string UserId,
+    IReadOnlyList<string>? Cameras,
+    ResolvedFilter Filter,
+    Pick<string> Rules,
+    Priority? Priority,
+    bool UnreviewedOnly,
+    DateTimeOffset? From,
+    DateTimeOffset? To,
+    string? Before,
+    int Limit)
+{
+    public bool BoxWide { get; init; }
+
+    public IReadOnlyList<(string Source, string Kind)> BoxWideKinds { get; init; } = [];
+}
+
+/// <summary>
+/// The reads of the Alerts feed over <c>alert_matches</c>, <c>objects</c> and <c>events</c> in the log database. Alerts come
+/// urgent first, then newest; the rest newest first. Every page is one bounded read in id order with a limit, paged by the last id. It opens
+/// its own read connections and never takes the writer lock.
+/// </summary>
+public sealed class FeedStore(LogDatabase database)
+{
+    /// <summary>The most a count says before it says "more".</summary>
+    public const int CountCap = 999;
+
+    /// <summary>The most alert rows the groups of a page count.</summary>
+    public const int GroupCap = 10_000;
+
+    private const string AlertColumns = """
+        m.id, m.camera_id, m.start_ms, m.end_ms, m.event_id, m.object_id, m.review_item_id, COALESCE(o.source, e.source, ''), e.kind, o.label,
+        o.max_score, m.zones, m.rule_id, m.rule_name, m.priority, m.trigger, m.pushed,
+        EXISTS (SELECT 1 FROM alert_marks k WHERE k.alert_id = m.id AND k.user_id = $user), o.best_frame_ref
+        """;
+
+    /// <summary>A page of the feed, and the id to ask the next page below; null at the end.</summary>
+    public (IReadOnlyList<FeedRow> Rows, string? Next) Page(FeedShow show, FeedQuery query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        return show switch
+        {
+            FeedShow.Alerts => Alerts(query),
+            FeedShow.Detections => Detections(query),
+            _ => Events(query),
+        };
+    }
+
+    /// <summary>One alert row, whoever may see it; null when there is none.</summary>
+    public FeedRow? Alert(string id, string userId)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(userId);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {AlertColumns} FROM alert_matches m LEFT JOIN events e ON e.id = m.event_id LEFT JOIN objects o ON o.id = m.object_id WHERE m.id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$user", userId);
+        return ReadAlerts(command).FirstOrDefault();
+    }
+
+    /// <summary>The alert rows' ids of the query below <paramref name="before"/> (a time), whatever page: "mark all".</summary>
+    public IReadOnlyList<string> AlertIds(FeedQuery query, DateTimeOffset before, int cap)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        string where = AlertWhere(command, query with { To = query.To is { } to && to < before ? to : before, Before = null }, null);
+        command.CommandText = $"SELECT m.id FROM alert_matches m {Joins(query.Filter)} WHERE {where} ORDER BY m.id DESC LIMIT $cap;";
+        command.Parameters.AddWithValue("$user", query.UserId);
+        command.Parameters.AddWithValue("$cap", cap);
+        var ids = new List<string>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            ids.Add(reader.GetString(0));
+        }
+
+        return ids;
+    }
+
+    /// <summary>
+    /// The alert rows per rule as filtered (the rule and priority asked are not applied: the groups are the choices), with the user's
+    /// unreviewed, counted over the newest <see cref="GroupCap"/> rows the filter keeps: <c>Capped</c> when there were more, and the counts
+    /// are then of those rows. The cap bounds the page's cost on a box with years of alerts.
+    /// </summary>
+    public (IReadOnlyList<FeedGroup> Groups, bool Capped) Groups(FeedQuery query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        string where = AlertWhere(command, query with { Rules = Pick.Any<string>(), Priority = null, UnreviewedOnly = false, Before = null }, null);
+        command.CommandText = $"""
+            SELECT rule_id, MAX(rule_name), COUNT(*), SUM(unreviewed) FROM (
+                SELECT m.id, m.rule_id, m.rule_name, NOT EXISTS (SELECT 1 FROM alert_marks k WHERE k.alert_id = m.id AND k.user_id = $user) AS unreviewed
+                FROM alert_matches m {Joins(query.Filter)} WHERE {where} ORDER BY m.id DESC LIMIT $cap)
+            GROUP BY rule_id ORDER BY MAX(id) DESC;
+            """;
+        command.Parameters.AddWithValue("$user", query.UserId);
+        command.Parameters.AddWithValue("$cap", GroupCap);
+        var groups = new List<FeedGroup>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            groups.Add(new FeedGroup(reader.GetString(0), reader.GetString(1), reader.GetInt32(2), reader.GetInt32(3)));
+        }
+
+        // Counts that reach the cap are "at least": the rows past it were not read.
+        return (groups, groups.Sum(group => group.Count) >= GroupCap);
+    }
+
+    /// <summary>The user's unreviewed alert rows, up to <see cref="CountCap"/>; <c>More</c> past it.</summary>
+    public (int Count, bool More) Unreviewed(string userId, IReadOnlyList<string>? cameras)
+    {
+        ArgumentNullException.ThrowIfNull(userId);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        var sql = new FilterSql(command, "$c");
+        string cameraWhere = cameras is null ? "1" : cameras.Count == 0 ? "0" : $"m.camera_id IN ({sql.List(cameras)})";
+        command.CommandText = $"""
+            SELECT COUNT(*) FROM (SELECT 1 FROM alert_matches m WHERE {cameraWhere}
+              AND NOT EXISTS (SELECT 1 FROM alert_marks k WHERE k.alert_id = m.id AND k.user_id = $user) LIMIT $cap);
+            """;
+        command.Parameters.AddWithValue("$user", userId);
+        command.Parameters.AddWithValue("$cap", CountCap + 1);
+        int count = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+        return (Math.Min(count, CountCap), count > CountCap);
+    }
+
+    private (IReadOnlyList<FeedRow>, string?) Alerts(FeedQuery query)
+    {
+        // Urgent first, then newest: the urgent rows below the cursor, then the normal ones from the top. A cursor on a normal row reads
+        // the normal rows below it only.
+        Priority? cursor = query.Before is { } before ? PriorityOfRow(before) ?? Priority.Normal : null;
+        var lanes = new List<(Priority Priority, string? Below)>();
+        if (cursor != Priority.Normal)
+        {
+            lanes.Add((Priority.Urgent, query.Before));
+        }
+
+        lanes.Add((Priority.Normal, cursor == Priority.Normal ? query.Before : null));
+        var rows = new List<FeedRow>();
+        foreach ((Priority priority, string? below) in lanes)
+        {
+            if (query.Priority is { } asked && asked != priority)
+            {
+                continue;
+            }
+
+            using SqliteConnection connection = database.Connect();
+            using SqliteCommand command = connection.CreateCommand();
+            string where = AlertWhere(command, query with { Before = below }, priority);
+            command.CommandText = $"SELECT {AlertColumns} FROM alert_matches m LEFT JOIN events e ON e.id = m.event_id LEFT JOIN objects o ON o.id = m.object_id WHERE {where} ORDER BY m.id DESC LIMIT $take;";
+            command.Parameters.AddWithValue("$user", query.UserId);
+            command.Parameters.AddWithValue("$take", query.Limit - rows.Count);
+            rows.AddRange(ReadAlerts(command));
+            if (rows.Count >= query.Limit)
+            {
+                break;
+            }
+        }
+
+        return (rows, rows.Count >= query.Limit ? rows[^1].Id : null);
+    }
+
+    /// <summary>
+    /// The joins a count over the alert rows needs: the object for its label and source, the event for its source and kind; none when the
+    /// filter asks none of them, so a count reads <c>alert_matches</c> alone. ("In zone" reads the objects in its own subquery.)
+    /// </summary>
+    private static string Joins(ResolvedFilter filter)
+    {
+        static bool Asked(Pick<string> pick) => pick.Include.Count > 0 || pick.LeaveOut.Count > 0;
+        bool source = Asked(filter.Sources);
+        return (Asked(filter.Labels) || source ? "LEFT JOIN objects o ON o.id = m.object_id " : string.Empty)
+            + (Asked(filter.Kinds) || source ? "LEFT JOIN events e ON e.id = m.event_id " : string.Empty);
+    }
+
+    private Priority? PriorityOfRow(string id)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT priority FROM alert_matches WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        return FeedFilter.PriorityOf(command.ExecuteScalar() as string);
+    }
+
+    private static string AlertWhere(SqliteCommand command, FeedQuery query, Priority? priority)
+    {
+        var sql = new FilterSql(command, "$f");
+        var where = new List<string>();
+        if (priority is { } p)
+        {
+            where.Add("m.priority = $priority");
+            command.Parameters.AddWithValue("$priority", FeedFilter.PriorityName(p));
+        }
+        else if (query.Priority is { } asked)
+        {
+            where.Add("m.priority = $priority");
+            command.Parameters.AddWithValue("$priority", FeedFilter.PriorityName(asked));
+        }
+
+        Common(command, sql, where, query, "m.id", "m.start_ms", "m.camera_id");
+        sql.Pick(where, query.Rules, "m.rule_id");
+        if (query.UnreviewedOnly)
+        {
+            where.Add("NOT EXISTS (SELECT 1 FROM alert_marks k WHERE k.alert_id = m.id AND k.user_id = $user)");
+        }
+
+        string filter = sql.Where(query.Filter, "m.camera_id", "COALESCE(o.source, e.source)", "e.kind", "o.id = m.object_id", "o.label");
+
+        // The zones of a feed row are those the object entered, read through its object; a camera event's row has none.
+        if (filter.Length > 0)
+        {
+            where.Add(filter);
+        }
+
+        return where.Count == 0 ? "1" : string.Join(" AND ", where);
+    }
+
+    private static void Common(SqliteCommand command, FilterSql sql, List<string> where, FeedQuery query, string id, string start, string camera)
+    {
+        if (query.Cameras is { } cameras)
+        {
+            where.Add(cameras.Count == 0 ? "0" : $"+{camera} IN ({sql.List(cameras)})");
+        }
+
+        if (query.Before is { } before)
+        {
+            where.Add($"{id} < $before");
+            command.Parameters.AddWithValue("$before", before);
+        }
+
+        if (query.From is { } from)
+        {
+            where.Add($"{start} >= $from");
+            command.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
+        }
+
+        if (query.To is { } to)
+        {
+            where.Add($"{start} < $to");
+            command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
+        }
+    }
+
+    private (IReadOnlyList<FeedRow>, string?) Detections(FeedQuery query)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        var sql = new FilterSql(command, "$f");
+        var where = new List<string>();
+        Common(command, sql, where, query, "d.id", "d.start_ms", "d.camera_id");
+        string filter = sql.Where(query.Filter, "d.camera_id", "d.source", "(SELECT kind FROM events WHERE id = d.event_id)", "o.id = d.id", "d.label");
+        if (filter.Length > 0)
+        {
+            where.Add(filter);
+        }
+
+        command.CommandText = $"""
+            SELECT d.id, d.camera_id, d.start_ms, d.end_ms, d.event_id, d.review_item_id, d.source, (SELECT kind FROM events WHERE id = d.event_id),
+                   d.label, d.max_score, d.zones_entered, d.best_frame_ref
+            FROM objects d WHERE {(where.Count == 0 ? "1" : string.Join(" AND ", where))} ORDER BY d.id DESC LIMIT $take;
+            """;
+        command.Parameters.AddWithValue("$take", query.Limit);
+        var rows = new List<FeedRow>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new FeedRow(
+                reader.GetString(0), FeedShow.Detections, reader.GetString(1),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)),
+                reader.IsDBNull(3) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)),
+                reader.IsDBNull(4) ? null : reader.GetString(4),
+                reader.GetString(0),
+                reader.IsDBNull(5) ? null : reader.GetString(5),
+                reader.GetString(6),
+                reader.IsDBNull(7) ? null : reader.GetString(7),
+                reader.GetString(8),
+                reader.IsDBNull(9) ? null : reader.GetDouble(9),
+                Zones(reader.GetString(10)),
+                null, null, null, null, false, false,
+                reader.IsDBNull(11) ? null : reader.GetString(11)));
+        }
+
+        return (rows, rows.Count >= query.Limit ? rows[^1].Id : null);
+    }
+
+    private (IReadOnlyList<FeedRow>, string?) Events(FeedQuery query)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        var sql = new FilterSql(command, "$f");
+        var where = new List<string>();
+
+        // The camera rule of the event list: the cameras the user may see, and of the events about no camera, an admin every one and
+        // anyone else those everyone sees.
+        var cameraRule = new StringBuilder();
+        cameraRule.Append(query.Cameras is null ? "events.camera_id IS NOT NULL" : query.Cameras.Count == 0 ? "0" : $"+events.camera_id IN ({sql.List(query.Cameras)})");
+        if (query.BoxWide)
+        {
+            cameraRule.Append(" OR events.camera_id IS NULL");
+        }
+        else
+        {
+            foreach ((string source, string kind) in query.BoxWideKinds)
+            {
+                cameraRule.Append(CultureInfo.InvariantCulture, $" OR (events.camera_id IS NULL AND events.source = {sql.List([source])} AND events.kind = {sql.List([kind])})");
+            }
+        }
+
+        where.Add("(" + cameraRule + ")");
+        Common(command, sql, where, query with { Cameras = null }, "events.id", "events.start_ms", "events.camera_id");
+        string filter = sql.Where(query.Filter, "events.camera_id", "events.source", "events.kind", "o.event_id = events.id");
+        if (filter.Length > 0)
+        {
+            where.Add(filter);
+        }
+
+        command.CommandText = $"SELECT id, camera_id, start_ms, end_ms, source, kind FROM events WHERE {string.Join(" AND ", where)} ORDER BY id DESC LIMIT $take;";
+        command.Parameters.AddWithValue("$take", query.Limit);
+        var rows = new List<FeedRow>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new FeedRow(
+                reader.GetString(0), FeedShow.All, reader.IsDBNull(1) ? null : reader.GetString(1),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)),
+                reader.IsDBNull(3) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)),
+                reader.GetString(0), null, null, reader.GetString(4), reader.GetString(5), null, null, [],
+                null, null, null, null, false, false, null));
+        }
+
+        return (rows, rows.Count >= query.Limit ? rows[^1].Id : null);
+    }
+
+    private static List<FeedRow> ReadAlerts(SqliteCommand command)
+    {
+        var rows = new List<FeedRow>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new FeedRow(
+                reader.GetString(0), FeedShow.Alerts, reader.GetString(1),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)),
+                reader.IsDBNull(3) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)),
+                reader.GetString(4),
+                reader.IsDBNull(5) ? null : reader.GetString(5),
+                reader.IsDBNull(6) ? null : reader.GetString(6),
+                reader.GetString(7),
+                reader.IsDBNull(8) ? null : reader.GetString(8),
+                reader.IsDBNull(9) ? null : reader.GetString(9),
+                reader.IsDBNull(10) ? null : reader.GetDouble(10),
+                Zones(reader.GetString(11)),
+                reader.GetString(12), reader.GetString(13), reader.GetString(14), reader.GetString(15),
+                reader.GetInt64(16) != 0, reader.GetInt64(17) != 0,
+                reader.IsDBNull(18) ? null : reader.GetString(18)));
+        }
+
+        return rows;
+    }
+
+    private static string[] Zones(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<string[]>(json) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+}

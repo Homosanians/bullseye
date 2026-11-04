@@ -1,0 +1,340 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Bullseye.Control.Domain.Alerts;
+using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Host.Analysis;
+using Bullseye.Control.Host.Store;
+using Bullseye.Security;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>The Alerts feed (1d Task 15d) against the in-memory host: rows, order, groups, filters, marks, False alarm and Why.</summary>
+public sealed class FeedApiTests
+{
+    private const string Feed = "api/v1/feed";
+
+    private static readonly string[] PersonOnly = ["person"];
+    private static readonly string[] GateOnly = ["gate"];
+
+    private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
+    private static readonly ZonePoint[] Square = [new(0.2, 0.5), new(0.8, 0.5), new(0.8, 1), new(0.2, 1)];
+
+    private static async Task<ControlHostFixture> HostAsync()
+    {
+        ControlHostFixture host = await ControlHostFixture.StartAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        MediaLinkTests.AddCamera(host, "yard");
+        Zones(host, "gate", ("z-gate-street", "Street"), ("z-gate-drive", "Dune"));
+        Zones(host, "yard", ("z-yard-street", "street"), ("z-yard-lawn", "Lawn"));
+        await host.SignInAsync();
+        return host;
+    }
+
+    private static void Zones(ControlHostFixture host, string camera, params (string Id, string Name)[] zones) =>
+        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace(camera,
+            [.. zones.Select((zone, n) => new Zone(zone.Id, zone.Name, ZoneKind.Alert, Square, ["person"], null, null, $"zone-{n + 1}"))]));
+
+    /// <summary>A tracked object of our detector, its event and its review item; ended at <paramref name="end"/> when given.</summary>
+    private static (string EventId, string ObjectId) Seen(ControlHostFixture host, string camera, TimeSpan after, string label = "person", string[]? zones = null, TimeSpan? lasting = null)
+    {
+        DateTimeOffset start = host.Time.GetUtcNow() + after;
+        DateTimeOffset? end = lasting is { } span ? start + span : null;
+        var e = new BoxEvent(EventIds.New(start, Random), AnalysisSources.ServerAnalytics, label, camera, EventSeverity.Info, start, end, $"Detector: {label}", new Dictionary<string, string>());
+        host.Events.Insert(e);
+        string id = GlobalIds.New(start, Random);
+        ObjectStore objects = host.Services.GetRequiredService<ObjectStore>();
+        LogsHarness.PutObject(host.Services.GetRequiredService<LogDatabase>(), objects, new ObjectRow(id, camera, AnalysisSources.ServerAnalytics, label, null, start, end, end is null ? null : "event", 0.9, "t-" + id, e.Id, "i-" + id, start, ZonesEntered: zones ?? []));
+        objects.Upsert(new ReviewItemRow("i-" + id, camera, start, end, "alert"));
+        return (e.Id, id);
+    }
+
+    private static string Alert(ControlHostFixture host, (string EventId, string ObjectId) seen, string rule = "r-gate", string priority = "normal", string[]? zones = null)
+    {
+        BoxEvent e = host.Events.Find(seen.EventId)!;
+        AlertMatchStore matches = host.Services.GetRequiredService<AlertMatchStore>();
+        string id = matches.Add(rule, rule == "r-gate" ? "People at the gate" : "Rule " + rule, priority, e.CameraId!, e.Id, seen.ObjectId, "i-" + seen.ObjectId, e.StartUtc, MatchTriggers.Enters, zones ?? [])!;
+        if (e.EndUtc is { } end)
+        {
+            matches.End(e.Id, end);
+        }
+
+        return id;
+    }
+
+    private static async Task<JsonElement> GetAsync(HttpClient client, string query)
+    {
+        using HttpResponseMessage response = await client.GetAsync(Feed + query);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone();
+    }
+
+    private static string[] Ids(JsonElement page) => [.. page.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetString()!)];
+
+    [Fact]
+    public async Task A_car_standing_at_the_gate_is_one_row_with_its_duration()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string row = Alert(host, Seen(host, "gate", TimeSpan.Zero, "vehicle", ["z-gate-drive"], lasting: TimeSpan.FromMinutes(5)), zones: ["z-gate-drive"]);
+
+        JsonElement item = Assert.Single((await GetAsync(host.Client, "")).GetProperty("items").EnumerateArray());
+
+        Assert.Equal((row, "alert", "vehicle", "People at the gate"), (item.GetProperty("id").GetString(), item.GetProperty("show").GetString(),
+            item.GetProperty("label").GetString(), item.GetProperty("ruleName").GetString()));
+        Assert.Equal(TimeSpan.FromMinutes(5), item.GetProperty("end").GetDateTimeOffset() - item.GetProperty("start").GetDateTimeOffset());
+        Assert.Equal(["z-gate-drive"], item.GetProperty("zones").EnumerateArray().Select(zone => zone.GetString()));
+    }
+
+    [Fact]
+    public async Task Groups_count_rows_per_rule_and_unreviewed_per_user()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string first = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(1)));
+        Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(2)));
+        Alert(host, Seen(host, "yard", TimeSpan.FromSeconds(3)));
+        Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(4)), rule: "r-other");
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsync($"{Feed}/{first}/reviewed", null)).StatusCode);
+        HttpClient vic = host.NewBrowser(IPAddress.Parse("192.0.2.32"));
+        await ScopedUser.ViewOnly("vic", "gate").SignInAsync(host, vic);
+
+        static (string, int, int)[] Groups(JsonElement page) =>
+            [.. page.GetProperty("groups").EnumerateArray().Select(group => (group.GetProperty("ruleId").GetString()!, group.GetProperty("count").GetInt32(), group.GetProperty("unreviewed").GetInt32())).OrderBy(group => group.Item1)];
+
+        Assert.Equal([("r-gate", 3, 2), ("r-other", 1, 1)], Groups(await GetAsync(host.Client, "")));
+        Assert.Equal([("r-gate", 2, 2), ("r-other", 1, 1)], Groups(await GetAsync(vic, "")));
+        Assert.Equal(3, Ids(await GetAsync(host.Client, "?reviewed=unreviewed")).Length);
+        Assert.Single(Ids(await GetAsync(host.Client, "?rule=r-other")));
+        Assert.Equal(3, JsonDocument.Parse(await host.Client.GetStringAsync($"{Feed}/unreviewed-count")).RootElement.GetProperty("count").GetInt32());
+        Assert.Equal(3, JsonDocument.Parse(await vic.GetStringAsync($"{Feed}/unreviewed-count")).RootElement.GetProperty("count").GetInt32());
+    }
+
+    [Fact]
+    public async Task Urgent_rows_come_first()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string urgentOld = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(1)), priority: "urgent");
+        string urgentNew = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(2)), priority: "urgent");
+        string normalOld = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(3)));
+        string normalNew = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(4)));
+
+        // Paged two at a time, then one at a time: each row once, urgent first, then newest.
+        List<string> seen = [];
+        foreach (int limit in new[] { 1, 2 })
+        {
+            seen.Clear();
+            string? next = null;
+            do
+            {
+                JsonElement page = await GetAsync(host.Client, $"?limit={limit}" + (next is null ? "" : $"&before={next}"));
+                seen.AddRange(Ids(page));
+                next = page.TryGetProperty("next", out JsonElement more) ? more.GetString() : null;
+            }
+            while (next is not null);
+
+            Assert.Equal([urgentNew, urgentOld, normalNew, normalOld], seen);
+        }
+
+        Assert.Equal([urgentNew, urgentOld], Ids(await GetAsync(host.Client, "?priority=urgent")));
+    }
+
+    [Fact]
+    public async Task Detections_never_list_motion_or_system_events()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        (_, string person) = Seen(host, "gate", TimeSpan.FromSeconds(1), lasting: TimeSpan.FromSeconds(5));
+        DateTimeOffset at = host.Time.GetUtcNow().AddSeconds(2);
+        var motion = new BoxEvent(EventIds.New(at, Random), "onvif_profile_s", "motion", "gate", EventSeverity.Info, at, at.AddSeconds(3), "Motion", new Dictionary<string, string>());
+        var offline = LogsHarness.Event(EventIds.New(at.AddSeconds(1), Random), at.AddSeconds(1), at.AddSeconds(4), camera: "gate");
+        host.Events.Insert(motion);
+        host.Events.Insert(offline);
+
+        Assert.Equal([person], Ids(await GetAsync(host.Client, "?show=detections")));
+        string[] all = Ids(await GetAsync(host.Client, "?show=all"));
+        Assert.Contains(motion.Id, all);
+        Assert.Contains(offline.Id, all);
+        Assert.Equal([motion.Id], Ids(await GetAsync(host.Client, "?show=all&notLabel=person&notSource=system")));
+    }
+
+    [Fact]
+    public async Task Leave_out_street_on_two_cameras_keeps_everything_else()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(1), zones: ["z-gate-street"]));
+        Alert(host, Seen(host, "yard", TimeSpan.FromSeconds(2), zones: ["z-yard-street", "z-yard-lawn"]));
+        string drive = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(3), zones: ["z-gate-drive"]));
+        string lawn = Alert(host, Seen(host, "yard", TimeSpan.FromSeconds(4), zones: ["z-yard-lawn"]));
+        string anywhere = Alert(host, Seen(host, "yard", TimeSpan.FromSeconds(5)));
+
+        Assert.Equal([anywhere, lawn, drive], Ids(await GetAsync(host.Client, "?notZone=name:Street")));
+        Assert.Equal(3, Ids(await GetAsync(host.Client, "?show=detections&notZone=name:street")).Length);
+    }
+
+    [Fact]
+    public async Task A_zone_name_picks_that_zone_on_every_camera_and_a_camera_given_one_later_joins()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        MediaLinkTests.AddCamera(host, "porch");
+        string gate = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(1), zones: ["z-gate-street"]));
+        string yard = Alert(host, Seen(host, "yard", TimeSpan.FromSeconds(2), zones: ["z-yard-street"]));
+        string porch = Alert(host, Seen(host, "porch", TimeSpan.FromSeconds(3), zones: ["z-porch-street"]));
+        Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(4), zones: ["z-gate-drive"]));
+
+        Assert.Equal([yard, gate], Ids(await GetAsync(host.Client, "?zone=name:Street")));
+
+        Zones(host, "porch", ("z-porch-street", "STREET"));
+
+        Assert.Equal([porch, yard, gate], Ids(await GetAsync(host.Client, "?zone=name:Street")));
+        Assert.Equal([gate], Ids(await GetAsync(host.Client, "?zone=z-gate-street")));
+    }
+
+    [Fact]
+    public async Task A_false_alarm_marks_reviewed_and_keeps_the_object_in_the_dataset()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string row = Alert(host, Seen(host, "gate", TimeSpan.FromDays(-10), lasting: TimeSpan.FromSeconds(5)));
+        WrongDetectionStore wrong = host.Services.GetRequiredService<WrongDetectionStore>();
+        HttpClient lin = host.NewBrowser(IPAddress.Parse("192.0.2.33"));
+        await ScopedUser.LiveOnly("lin", "gate").SignInAsync(host, lin);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await lin.PostAsync($"{Feed}/{row}/false-alarm", null)).StatusCode);
+        using HttpResponseMessage marked = await host.Client.PostAsync($"{Feed}/{row}/false-alarm", null);
+
+        Assert.Equal(HttpStatusCode.OK, marked.StatusCode);
+        JsonElement answer = JsonDocument.Parse(await marked.Content.ReadAsStringAsync()).RootElement;
+        Assert.True(answer.GetProperty("reviewed").GetBoolean());
+        Assert.True(answer.GetProperty("recorded").GetBoolean());
+        Assert.True((await GetAsync(host.Client, "")).GetProperty("items")[0].GetProperty("reviewed").GetBoolean());
+        Assert.Equal(1, wrong.Size().Count);
+
+        // The events purge takes the row and its object; the dataset keeps its copy.
+        host.Events.Purge(host.Time.GetUtcNow().AddDays(-1), keepAtMost: 1000);
+        Assert.Empty(Ids(await GetAsync(host.Client, "")));
+        Assert.Equal(1, wrong.Size().Count);
+    }
+
+    [Fact]
+    public async Task Undo_of_a_false_alarm_puts_the_row_back_and_takes_it_out_of_the_dataset()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string row = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(1)));
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsync($"{Feed}/{row}/false-alarm", null)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"{Feed}/{row}/false-alarm")).StatusCode);
+
+        Assert.False((await GetAsync(host.Client, "")).GetProperty("items")[0].GetProperty("reviewed").GetBoolean());
+        Assert.Equal(0, host.Services.GetRequiredService<WrongDetectionStore>().Size().Count);
+    }
+
+    [Fact]
+    public async Task Why_names_the_rule_the_zone_and_why_it_did_not_push()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        using HttpResponseMessage made = await host.Client.PostAsJsonAsync("api/v1/alert-rules", new
+        {
+            name = "Street watch",
+            conditions = new { zones = new { include = new[] { new { name = "Street" } } }, labels = new { include = PersonOnly } },
+        });
+        string rule = JsonDocument.Parse(await made.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
+        string row = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(1), zones: ["z-gate-street"]), rule: rule, zones: ["z-gate-street"]);
+
+        JsonElement why = JsonDocument.Parse(await host.Client.GetStringAsync($"{Feed}/{row}/why")).RootElement;
+
+        Assert.Equal(("Street watch", true), (why.GetProperty("ruleName").GetString(), why.GetProperty("ruleExists").GetBoolean()));
+        Assert.Contains("Street", why.GetProperty("conditions").GetString(), StringComparison.Ordinal);
+        JsonElement zone = Assert.Single(why.GetProperty("matched").GetProperty("zones").EnumerateArray());
+        Assert.Equal(("z-gate-street", "Street"), (zone.GetProperty("id").GetString(), zone.GetProperty("name").GetString()));
+        Assert.Equal(("not-sent", "push-off"), (why.GetProperty("push").GetProperty("state").GetString(), why.GetProperty("push").GetProperty("reasons")[0].GetString()));
+
+        // The rule deleted: the row still says its name as it matched.
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"api/v1/alert-rules/{rule}")).StatusCode);
+        JsonElement gone = JsonDocument.Parse(await host.Client.GetStringAsync($"{Feed}/{row}/why")).RootElement;
+        Assert.Equal(("Rule " + rule, false), (gone.GetProperty("ruleName").GetString(), gone.GetProperty("ruleExists").GetBoolean()));
+        Assert.Equal("rule-deleted", gone.GetProperty("push").GetProperty("reasons")[0].GetString());
+    }
+
+    [Fact]
+    public async Task A_camera_scoped_user_sees_and_marks_only_rows_of_their_cameras()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string gate = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(1)));
+        string yard = Alert(host, Seen(host, "yard", TimeSpan.FromSeconds(2)));
+        HttpClient vic = host.NewBrowser(IPAddress.Parse("192.0.2.32"));
+        await ScopedUser.ViewOnly("vic", "gate").SignInAsync(host, vic);
+
+        Assert.Equal([gate], Ids(await GetAsync(vic, "")));
+        Assert.Equal(HttpStatusCode.NotFound, (await vic.PutAsync($"{Feed}/{yard}/reviewed", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await vic.GetAsync($"{Feed}/{yard}/why")).StatusCode);
+        using HttpResponseMessage many = await vic.PostAsJsonAsync($"{Feed}/reviewed", new { ids = new[] { gate, yard } });
+
+        Assert.Equal(1, JsonDocument.Parse(await many.Content.ReadAsStringAsync()).RootElement.GetProperty("marked").GetInt32());
+        Assert.Equal(2, Ids(await GetAsync(host.Client, "?reviewed=unreviewed")).Length);
+    }
+
+    [Fact]
+    public async Task Mark_all_marks_what_the_filter_keeps_before_the_time_given()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(1)));
+        string yard = Alert(host, Seen(host, "yard", TimeSpan.FromSeconds(2)));
+        string later = Alert(host, Seen(host, "gate", TimeSpan.FromMinutes(5)));
+
+        using HttpResponseMessage all = await host.Client.PostAsJsonAsync($"{Feed}/reviewed", new
+        {
+            before = host.Time.GetUtcNow().AddMinutes(1),
+            filter = new { cameras = new { include = GateOnly } },
+        });
+
+        Assert.Equal(1, JsonDocument.Parse(await all.Content.ReadAsStringAsync()).RootElement.GetProperty("marked").GetInt32());
+        Assert.Equal([later, yard], Ids(await GetAsync(host.Client, "?reviewed=unreviewed")));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync($"{Feed}/reviewed", new { })).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_intelligence_page_counts_the_dataset_and_only_an_admin_clears_it()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string row = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(1)));
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PostAsync($"{Feed}/{row}/false-alarm", null)).StatusCode);
+        HttpClient vic = host.NewBrowser(IPAddress.Parse("192.0.2.32"));
+        await ScopedUser.ViewOnly("vic", "gate").SignInAsync(host, vic);
+
+        static async Task<int> CountAsync(HttpClient client) =>
+            JsonDocument.Parse(await client.GetStringAsync("api/v1/intelligence")).RootElement.GetProperty("wrongDetections").GetProperty("count").GetInt32();
+
+        Assert.Equal(1, await CountAsync(host.Client));
+        Assert.Equal(HttpStatusCode.Forbidden, (await vic.DeleteAsync("api/v1/intelligence/wrong-detections")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync("api/v1/intelligence/wrong-detections")).StatusCode);
+        Assert.Equal(0, await CountAsync(host.Client));
+    }
+
+    [Fact]
+    public async Task A_deleted_user_s_reviewed_marks_go_with_them_and_their_false_alarms_stay()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string row = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(1)));
+        HttpClient cora = host.NewBrowser(IPAddress.Parse("192.0.2.34"));
+        string id = await ScopedUser.Custom("cora", Bullseye.Control.Domain.Access.Permissions.Live | Bullseye.Control.Domain.Access.Permissions.Playback, "gate").SignInAsync(host, cora);
+        Assert.Equal(HttpStatusCode.OK, (await cora.PostAsync($"{Feed}/{row}/false-alarm", null)).StatusCode);
+        Assert.Equal([row], host.Services.GetRequiredService<AlertMarkStore>().MarkedOf(id, [row]));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"api/v1/users/{id}")).StatusCode);
+
+        Assert.Empty(host.Services.GetRequiredService<AlertMarkStore>().MarkedOf(id, [row]));
+        Assert.Equal(1, host.Services.GetRequiredService<WrongDetectionStore>().Size().Count);
+    }
+
+    [Fact]
+    public async Task A_refused_query_names_its_parameter()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        using HttpResponseMessage refused = await host.Client.GetAsync($"{Feed}?show=everything&limit=0&notZone=&priority=loud");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        string[] paths = [.. JsonDocument.Parse(await refused.Content.ReadAsStringAsync()).RootElement.GetProperty("errors").EnumerateArray().Select(error => error.GetProperty("path").GetString()!)];
+        Assert.Equal(["limit", "notZone", "priority", "show"], paths.Distinct().Order());
+    }
+}

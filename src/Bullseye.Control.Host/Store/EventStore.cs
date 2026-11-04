@@ -16,6 +16,9 @@ public sealed record EventQuery(DateTimeOffset? From, DateTimeOffset? To, string
 {
     /// <summary>Events of any one of these cameras (a grid's): one paged query for the set. Not applied when null or empty.</summary>
     public IReadOnlyList<string>? AnyCameraOf { get; init; }
+
+    /// <summary>The feed's one filter: include and leave out, zones by id, labels through the objects. Not applied when null.</summary>
+    public Domain.Alerts.ResolvedFilter? Filter { get; init; }
 }
 
 /// <summary>
@@ -261,6 +264,12 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
             command.Parameters.AddWithValue("$before", query.BeforeId);
         }
 
+        // The  one filter: leave-out lists, and "In zone" and labels through the event's objects.
+        if (query.Filter is { } filter && new FilterSql(command, "$f").Where(filter, "camera_id", "source", "kind", "o.event_id = events.id") is { Length: > 0 } filtered)
+        {
+            where.Add(filtered);
+        }
+
         string clause = where.Count == 0 ? string.Empty : "WHERE " + string.Join(" AND ", where) + ' ';
         command.CommandText = $"SELECT {Columns} FROM events {clause}ORDER BY id DESC LIMIT $limit;";
         command.Parameters.AddWithValue("$limit", Math.Max(0, query.Limit));
@@ -341,11 +350,15 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         {
             int count = Math.Min(ObjectBatch, eventIds.Count - at);
 
-            // The alert rules' matches of the events go with them, through alert_matches_by_event.
+            // The alert rules' matches of the events go with them, through alert_matches_by_event, and their reviewed marks
+            // first (1d Task 15d).
             using (SqliteCommand matches = connection.CreateCommand())
             {
                 matches.Transaction = transaction;
-                matches.CommandText = $"DELETE FROM alert_matches WHERE event_id IN ({Names("$e", count)});";
+                matches.CommandText = $"""
+                    DELETE FROM alert_marks WHERE alert_id IN (SELECT id FROM alert_matches WHERE event_id IN ({Names("$e", count)}));
+                    DELETE FROM alert_matches WHERE event_id IN ({Names("$e", count)});
+                    """;
                 for (int n = 0; n < count; n++)
                 {
                     matches.Parameters.AddWithValue($"$e{n}", eventIds[at + n]);
@@ -396,34 +409,17 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         for (int at = 0; at < items.Count; at += ObjectBatch)
         {
             int count = Math.Min(ObjectBatch, items.Count - at);
+            // The reviewed marks are the feed rows' (alert_marks), removed with the rows above.
             var gone = new List<string>();
-            using (SqliteCommand command = connection.CreateCommand())
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = ItemsDelete(count);
+            for (int n = 0; n < count; n++)
             {
-                command.Transaction = transaction;
-                command.CommandText = ItemsDelete(count);
-                for (int n = 0; n < count; n++)
-                {
-                    command.Parameters.AddWithValue($"$i{n}", items[at + n]);
-                }
-
-                ReadIds(command, gone);
+                command.Parameters.AddWithValue($"$i{n}", items[at + n]);
             }
 
-            if (gone.Count == 0)
-            {
-                continue;
-            }
-
-            // The review marks of the items removed go with them.
-            using SqliteCommand marks = connection.CreateCommand();
-            marks.Transaction = transaction;
-            marks.CommandText = $"DELETE FROM review_marks WHERE review_item_id IN ({Names("$m", gone.Count)});";
-            for (int n = 0; n < gone.Count; n++)
-            {
-                marks.Parameters.AddWithValue($"$m{n}", gone[n]);
-            }
-
-            marks.ExecuteNonQuery();
+            ReadIds(command, gone);
         }
     }
 
