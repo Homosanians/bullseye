@@ -311,10 +311,8 @@ export function RecordingRows({
         scope={scope}
         layer={layer}
         path="recording.audio"
-        label="Audio"
+        label="Record audio"
         info="Footage recorded before this was switched on has no sound."
-        look="checkbox"
-        checkboxLabel="Record audio"
       />
       <AudioRetentionRow scope={scope} layer={layer} strategy={how} />
       <NumberSetting

@@ -69,7 +69,7 @@ test('the face switch is on the Intelligence page in the Detection card, and wri
   const user = userEvent.setup();
   const { writes } = renderPage();
   const card = await screen.findByRole('region', { name: 'Detection' });
-  const face = await within(card).findByRole('checkbox', { name: 'Face recognition' });
+  const face = await within(card).findByRole('switch', { name: 'Face recognition' });
   expect(face).not.toBeChecked();
   expect(within(card).getByText('Labs')).toBeInTheDocument();
 
@@ -90,7 +90,7 @@ test('General keeps the privacy rows and has no face switch', async () => {
   expect(
     within(form).getByRole('radiogroup', { name: 'Faces of unknown people' }),
   ).toBeInTheDocument();
-  expect(within(form).queryByRole('checkbox', { name: 'Face recognition' })).toBeNull();
+  expect(within(form).queryByRole('switch', { name: 'Face recognition' })).toBeNull();
 });
 
 test('the search finds face recognition in the Detection card', async () => {
@@ -101,7 +101,7 @@ test('the search finds face recognition in the Detection card', async () => {
   renderPage();
   const found = await screen.findByRole('list', { name: 'Settings found' });
   expect(
-    await within(found).findByRole('checkbox', { name: 'Face recognition' }),
+    await within(found).findByRole('switch', { name: 'Face recognition' }),
   ).toBeInTheDocument();
 });
 
@@ -109,10 +109,8 @@ test("a camera's face switch is in its Detection group, not under Advanced, and 
   const user = userEvent.setup();
   const { writes } = renderPage();
   const { panel, group } = await cameraDetection(user);
-  const face = within(group).getByRole('checkbox', { name: 'Recognize faces on this camera' });
-  expect(
-    within(panel).getAllByRole('checkbox', { name: 'Recognize faces on this camera' }),
-  ).toEqual([face]);
+  const face = within(group).getByRole('switch', { name: 'Face recognition' });
+  expect(within(panel).getAllByRole('switch', { name: 'Face recognition' })).toEqual([face]);
   await user.click(face);
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
   await waitFor(() => {

@@ -733,7 +733,7 @@ function Atoms() {
       <div className={styles.panel}>
         <div className={styles.row}>
           <Checkbox
-            label="Record audio"
+            label="Person"
             checked={checked}
             onChange={(event) => {
               setChecked(event.target.checked);
