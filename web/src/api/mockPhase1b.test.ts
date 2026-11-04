@@ -41,13 +41,13 @@ const ALL: CameraScopeModel = { kind: 'allExcept', cameras: [] };
 
 // ---------- Session and users ----------
 
-test('the session carries the admin, who holds all six permissions', async () => {
+test('the session carries the admin, who holds every permission', async () => {
   const { client } = box();
 
   const { me } = await client.getSession();
 
   expect(me).toMatchObject({ id: 'you', name: 'Admin', isAdmin: true, mustChangePassword: false });
-  expect(me?.permissions).toHaveLength(7);
+  expect(me?.permissions).toHaveLength(8);
 });
 
 test('the live switch signs the box in as ben, who is live only and sees one camera', async () => {
