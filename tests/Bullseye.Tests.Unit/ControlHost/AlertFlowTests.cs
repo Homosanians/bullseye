@@ -14,6 +14,7 @@ using Bullseye.Control.Host.Store;
 using Google.Protobuf;
 using Microsoft.Extensions.DependencyInjection;
 using AlertRule = Bullseye.Control.Domain.Analysis.AlertRule;
+using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 using Zone = Bullseye.Control.Domain.Analysis.Zone;
 
 namespace Bullseye.Tests.Unit.ControlHost;
@@ -517,6 +518,81 @@ public sealed class AlertFlowTests
 
         Assert.Empty(walk.Push.Calls);
     }
+
+    [Fact]
+    public async Task A_track_matching_two_rules_is_two_rows_and_one_push()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync();
+
+        await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone, AlertWalk.PorchZone]), walk.Track("ended", 1, ended: true));
+
+        FakeNotificationChannel.Call call = Assert.Single(walk.Push.Calls);
+        Assert.Equal(walk.RuleTrigger(AlertWalk.GateZone), call.Notice.Trigger);
+        IReadOnlyList<AlertMatchRow> rows = walk.Host.Services.GetRequiredService<AlertMatchStore>().ForEvent(walk.EventOf(1).Id);
+        Assert.Equal(["the Gate", "the Porch"], rows.Select(row => row.RuleName).Order());
+        Assert.All(rows, row => Assert.Equal(walk.ObjectOf(1).End, row.End));
+        Assert.Equal(1, rows.Count(row => row.Pushed));
+    }
+
+    [Fact]
+    public async Task A_user_opted_in_only_on_the_second_rule_still_gets_one_push()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync();
+        AccountStore accounts = walk.Host.Services.GetRequiredService<AccountStore>();
+        string admin = accounts.ListUsers().Single(user => user.Role == Role.Admin).Id;
+        walk.Host.Services.GetRequiredService<NotificationStore>().Save(admin, [new RuleSetting(walk.RuleTrigger(AlertWalk.GateZone), Push: false, Email: false)], CameraScope.All);
+
+        await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone, AlertWalk.PorchZone]));
+
+        FakeNotificationChannel.Call call = Assert.Single(walk.Push.Calls);
+        Assert.Equal((admin, walk.RuleTrigger(AlertWalk.PorchZone), "Person at the Porch"), (call.UserId, call.Notice.Trigger, call.Notice.Title));
+    }
+
+    [Fact]
+    public async Task An_urgent_rule_pushes_before_a_normal_one_matched_at_the_same_step()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync();
+        walk.EditRule(AlertWalk.PorchZone, rule => rule with { Priority = Priority.Urgent });
+
+        await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone, AlertWalk.PorchZone]));
+
+        FakeNotificationChannel.Call call = Assert.Single(walk.Push.Calls);
+        Assert.Equal((walk.RuleTrigger(AlertWalk.PorchZone), "Urgent: Person at the Porch"), (call.Notice.Trigger, call.Notice.Title));
+    }
+
+    [Fact]
+    public async Task A_later_rule_with_push_on_pushes_when_the_first_had_push_off()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync();
+        walk.EditRule(AlertWalk.GateZone, rule => rule with { Push = false });
+
+        await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone]), walk.Track("updated", 1, entered: [AlertWalk.PorchZone]));
+
+        FakeNotificationChannel.Call call = Assert.Single(walk.Push.Calls);
+        Assert.Equal(walk.RuleTrigger(AlertWalk.PorchZone), call.Notice.Trigger);
+        // The push-off rule's match is still a row of the feed, and still made the item an alert.
+        Assert.Equal(2, walk.Host.Services.GetRequiredService<AlertMatchStore>().ForEvent(walk.EventOf(1).Id).Count);
+        Assert.Equal(AlertWalk.PorchZone, walk.EventOf(1).Data[AlertData.Zone]);
+    }
+
+    [Fact]
+    public void An_old_event_with_only_a_zone_alert_still_renders()
+    {
+        // An event the detector alerted before the rules: its alert under the zone's names only.
+        var data = new Dictionary<string, string>
+        {
+            [AlertData.Zone] = AlertWalk.GateZone,
+            [AlertData.ZoneName] = "the Gate",
+            [AlertData.At] = "2026-11-02T09:00:00.0000000Z",
+            [AlertData.ObjectId] = "o1",
+        };
+        var e = new BoxEvent("e1", AnalysisSources.ServerAnalytics, "person", "gate", EventSeverity.Info, DateTimeOffset.UnixEpoch, null, "Detector: person", data);
+
+        string? trigger = NotificationRules.TriggerOf(new EventChange(e, EventPhase.Updated) { NewFacts = [AlertData.Zone] });
+        Assert.Equal("server_analytics.person", trigger);
+        Notice notice = NoticeTexts.For(trigger!, e, EventPhase.Updated, "Gate", TimeZoneInfo.Utc, ClockFormat.H24, 0);
+        Assert.Equal("Person at the Gate", notice.Title);
+    }
 }
 
 /// <summary>
@@ -590,6 +666,18 @@ internal sealed class AlertWalk : IAsyncDisposable
     /// <summary>The matrix row of the alert rule made from this alert zone: what that zone's alerts push by.</summary>
     public string RuleTrigger(string zoneId) =>
         Host.Services.GetRequiredService<AlertRuleStore>().List().Single(rule => rule.FromZoneId == zoneId).MatrixTrigger;
+
+    /// <summary>Changes the rule made from this alert zone, as the rule editor of a later task will.</summary>
+    public void EditRule(string zoneId, Func<Rule, Rule> change)
+    {
+        AlertRuleStore rules = Host.Services.GetRequiredService<AlertRuleStore>();
+        Rule rule = rules.List().Single(rule => rule.FromZoneId == zoneId);
+        Host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
+        {
+            rules.Update(connection, transaction, change(rule));
+            return 0;
+        });
+    }
 
     /// <summary>The matrix row of the rule "Objects anywhere": what a camera's whole-picture alerts push by while it has no alert zone.</summary>
     public string AnywhereTrigger =>
