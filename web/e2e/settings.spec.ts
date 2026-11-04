@@ -157,7 +157,7 @@ test('the page is used by keyboard alone, and a reset returns the default', asyn
   await expect(form.locator(DAYS_ROW).getByRole('button', { name: RESET_DAYS })).toHaveCount(0);
 });
 
-test('on Recording the rows keep a 48 px rhythm, controls sit on their labels, and the bar is in view', async ({
+test('on Recording the rows keep a 40 px rhythm, controls sit on their labels, and the bar is in view', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -176,7 +176,7 @@ test('on Recording the rows keep a 48 px rhythm, controls sit on their labels, a
       .map((element) => element.getBoundingClientRect().height),
   );
   expect(rows.length).toBeGreaterThan(4);
-  for (const height of rows) expect(height).toBeLessThanOrEqual(48);
+  for (const height of rows) expect(height).toBeLessThanOrEqual(40);
 
   // A switch is centred on its label's line.
   const audio = await form.getByRole('switch', { name: 'Record audio' }).boundingBox();
