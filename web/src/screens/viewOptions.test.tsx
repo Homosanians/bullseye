@@ -195,6 +195,17 @@ test('this browser places the other cameras on the left or the bottom, with help
   ).toHaveAccessibleDescription(/Costs one low-quality stream/);
 });
 
+test('at 1300 px or less there is no choice of where the other cameras go: they are on the bottom', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(max-width: 1300px)',
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  const { dialog } = await open();
+  expect(within(dialog).queryByRole('radiogroup', { name: 'Other cameras' })).toBeNull();
+});
+
 test('there is no "Fit whole tiles" switch: the grid always fills in whole rows', async () => {
   const { dialog } = await open();
   expect(within(dialog).queryByRole('switch', { name: /Fit whole tiles/ })).not.toBeInTheDocument();

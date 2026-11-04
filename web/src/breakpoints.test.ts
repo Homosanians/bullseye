@@ -9,6 +9,8 @@ import {
   STACKED_QUERY,
   TABLET_MAX_PX,
   TABLET_MIN_PX,
+  THUMBS_BOTTOM_MAX_PX,
+  THUMBS_BOTTOM_QUERY,
   WIDE_MIN_PX,
   XWIDE_MIN_PX,
 } from './breakpoints';
@@ -46,6 +48,12 @@ test('the three layouts are 0-599, 600-1023 and 1024 and up', () => {
   expect(TABLET_MAX_PX + 1).toBe(DESKTOP_MIN_PX);
   expect(PHONE_QUERY).toBe('(max-width: 599px)');
   expect(STACKED_QUERY).toContain('(max-width: 599px)');
+});
+
+test('the one-camera view puts the other cameras under the picture at 1300 px and below', () => {
+  expect(THUMBS_BOTTOM_MAX_PX).toBe(1300);
+  expect(THUMBS_BOTTOM_QUERY).toBe('(max-width: 1300px)');
+  expect(THUMBS_BOTTOM_MAX_PX).toBeGreaterThan(DESKTOP_MIN_PX);
 });
 
 test('the wide classes of the live grid start at 1920 and 2560', () => {
