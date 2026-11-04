@@ -71,6 +71,18 @@ test('a read added to a list makes its vehicle once, and the read then shows the
   expect(read?.vehicle?.id).toBe(first.identityId);
 });
 
+test('a member is removed from its list by both ids', async () => {
+  const api = box();
+  await api.updateSettings({ values: { 'analysis.plates': true } });
+  const [member] = await api.listPlateListMembers('list-staff');
+  expect(member?.identityId).toBe('vehicle-van');
+  await api.removePlateListMember('list-staff', 'vehicle-van');
+  expect(await api.listPlateListMembers('list-staff')).toEqual([]);
+  expect((await problemOf(api.removePlateListMember('list-staff', 'vehicle-van'))).status).toBe(
+    404,
+  );
+});
+
 test('the plate filter takes ? for one character and * for any run', async () => {
   const api = box();
   const texts = async (text: string) =>

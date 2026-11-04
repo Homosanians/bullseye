@@ -70,8 +70,11 @@ function read(api: ApiClient, store: Store) {
         store.modules = modules;
         for (const module of modules) switches.add(module.switch);
       },
-      // A box that cannot say (an older server, a lost connection) has no module on.
-      () => undefined,
+      // A box that cannot say (an older server, a lost connection) has no module on; the next
+      // subscriber asks again.
+      () => {
+        store.asked = false;
+      },
     )
     .finally(() => {
       store.reading = null;

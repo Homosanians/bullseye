@@ -339,8 +339,8 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       const refused = refuseWrite();
       if (refused) return refused;
       const list = lists.get(id);
-      // The router puts a route's second parameter in the query as `role`.
-      const member = query.get('role') ?? '';
+      // The router hands a route's second parameter over in the query, under its name.
+      const member = query.get('identityId') ?? '';
       if (!list?.members.includes(member)) return notFound('The member was not found');
       list.members = list.members.filter((one) => one !== member);
       return noContent;
