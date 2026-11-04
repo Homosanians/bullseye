@@ -1,6 +1,9 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
+// The app's own default: the Feed starts on Alerts.
+test.use({ feedChoice: null });
+
 /*
  * The Feed's list and the event pictures: a picture's chip is the time
  * alone, with no mark; a row's second line is its source; a row's picture grows under the pointer

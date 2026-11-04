@@ -1,6 +1,9 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
+// The app's own default: the Feed starts on Alerts.
+test.use({ feedChoice: null });
+
 /*
  * The feed on a phone: the strip over the Live grid is the phone's feed, its picker
  * chips (Alerts, Detections, All events, then the user's views) in a row of their own. Over the
