@@ -2414,6 +2414,36 @@ export interface ApiRoutes {
   /** Phase 1d. Needs `ManageSystem`. When the AI host is not running, `running` is false. */
   'GET intelligence': Route<undefined, IntelligenceStatus>;
   /**
+   * Phase 1d. Query: `show` (`alerts`, the default, `detections` or `all`), `reviewed` (`all`, the default, or
+   * `unreviewed`), `from`, `to`, `before` (a row id), `limit` (1 to `FEED_MAX_LIMIT`), and the one filter (`FEED_FILTER_QUERY`;
+   * a zone is an id or `name:<name>`). Alerts urgent first, then newest; `groups` on the first page of alerts. 422.
+   */
+  'GET feed': Route<undefined, FeedPage>;
+  /** The user's unreviewed alerts, up to 999 (`more` past it). */
+  'GET feed/unreviewed-count': Route<undefined, UnreviewedCount>;
+  /** `ids` (at most `FEED_MARK_MAX`), or `before` with a `filter` ("mark all"); rows the user may not see are passed over. 422. */
+  'POST feed/reviewed': Route<MarkFeedReviewedRequest, { marked: number }>;
+  /** 204. 404, also for a row the user may not see. */
+  'PUT feed/{alertId}/reviewed': Route<undefined, undefined>;
+  /** 204. As `PUT feed/{alertId}/reviewed`. */
+  'DELETE feed/{alertId}/reviewed': Route<undefined, undefined>;
+  /** Marks the row reviewed and keeps its object in the wrong-detection dataset (D29). Needs Playback on the camera: 403. 404. */
+  'POST feed/{alertId}/false-alarm': Route<undefined, FalseAlarmResult>;
+  /** 204. Undo: unreviewed again, and out of the dataset. As `POST feed/{alertId}/false-alarm`. */
+  'DELETE feed/{alertId}/false-alarm': Route<undefined, undefined>;
+  /** "Why is this here?": the rule, its conditions in words, what matched and what became of the push for this user. 404. */
+  'GET feed/{alertId}/why': Route<undefined, AlertWhy>;
+  /** The user's own views of the feed, in their order. */
+  'GET feed-views': Route<undefined, FeedView[]>;
+  /** 201. At most `FEED_VIEWS_MAX`; names unique among the user's views whatever the case. 422 at the field. */
+  'POST feed-views': Route<FeedViewDraft, FeedView>;
+  /** The user's own view. 404; 422. */
+  'PUT feed-views/{id}': Route<FeedViewDraft, FeedView>;
+  /** 204. 404. */
+  'DELETE feed-views/{id}': Route<undefined, undefined>;
+  /** Each of the user's views once, in the order wanted; the views in order. 422. */
+  'PUT feed-views/order': Route<{ ids: string[] }, FeedView[]>;
+  /**
    * The System page in one answer. Needs `ChangeSystemSettings`. Query: `range` (`MetricsRange`) and, optionally,
    * `since` (Unix ms): only series points after it come back. 400 `PROBLEM_VALIDATION`; 403.
    */
@@ -2517,6 +2547,132 @@ export interface RuleConditions {
   labels: RulePick;
   sources: RulePick;
   kinds: RulePick;
+}
+/**
+ * The  one filter of the feed, Search and the timeline: a rule's conditions, plus the
+ * rules and the priority (the feed's). In a query each list is a repeatable parameter and its
+ * leave-out list the same name with `not` (`FEED_FILTER_QUERY`); a zone is an id or `name:<name>`.
+ */
+export interface FeedFilter {
+  cameras?: RulePick;
+  zones?: RulePick<RuleZonePick>;
+  labels?: RulePick;
+  sources?: RulePick;
+  kinds?: RulePick;
+  rules?: RulePick;
+  priority?: RulePriority | null;
+}
+export const FEED_FILTER_QUERY = [
+  'camera',
+  'notCamera',
+  'zone',
+  'notZone',
+  'label',
+  'notLabel',
+  'source',
+  'notSource',
+  'kind',
+  'notKind',
+  'rule',
+  'notRule',
+  'priority',
+] as const;
+export const FEED_SHOWS = ['alerts', 'detections', 'all'] as const;
+export type FeedShow = (typeof FEED_SHOWS)[number];
+export const FEED_DEFAULT_LIMIT = 50;
+export const FEED_MAX_LIMIT = 100;
+export const FEED_MARK_MAX = 500;
+export const FEED_VIEWS_MAX = 20;
+export const FEED_VIEW_NAME_MAX = 60;
+export const FEED_UNREVIEWED_CAP = 999;
+/** A row of the feed: an alert (one per tracked object and rule), a detection (an object) or an event. */
+export interface FeedRow {
+  id: string;
+  show: 'alert' | 'detection' | 'event';
+  cameraId: string | null;
+  start: string;
+  end: string | null;
+  eventId: string | null;
+  objectId: string | null;
+  reviewItemId: string | null;
+  source: string;
+  kind: string | null;
+  label: string | null;
+  score: number | null;
+  zones: string[]; // the zone ids its object entered
+  // An alert's only:
+  ruleId?: string;
+  ruleName?: string;
+  priority?: RulePriority;
+  trigger?: string;
+  pushed?: boolean;
+  reviewed?: boolean;
+  bestFrame?: string; // the address of the object's best frame
+}
+export interface FeedGroup {
+  ruleId: string;
+  name: string;
+  count: number;
+  unreviewed: number;
+}
+export interface FeedPage {
+  items: FeedRow[];
+  next?: string;
+  groups?: FeedGroup[];
+  groupsCapped?: boolean; // the groups counted the newest 10,000 rows: their counts are "at least"
+}
+export interface UnreviewedCount {
+  count: number;
+  more: boolean;
+}
+export interface MarkFeedReviewedRequest {
+  ids?: string[];
+  before?: string;
+  filter?: FeedFilter;
+}
+export interface FalseAlarmResult {
+  reviewed: boolean;
+  recorded: boolean; // an object of our detector went into the dataset
+}
+export const WHY_PUSH_STATES = ['pushed', 'held', 'not-sent'] as const;
+export const WHY_PUSH_REASONS = [
+  'push-off',
+  'armed-only',
+  'muted',
+  'cooldown',
+  'camera-break',
+  'already-pushed-for-track',
+  'not-opted-in',
+  'rule-deleted',
+] as const;
+export interface AlertWhy {
+  alertId: string;
+  ruleId: string;
+  ruleName: string;
+  ruleExists: boolean;
+  conditions?: string; // the rule in words, while it exists
+  priority: RulePriority;
+  matched: {
+    zones: { id: string; name: string | null }[];
+    label: string | null;
+    score: number | null;
+    trigger: string;
+    scheduled: boolean;
+  };
+  push: {
+    state: (typeof WHY_PUSH_STATES)[number];
+    reasons: (typeof WHY_PUSH_REASONS)[number][];
+  };
+}
+export interface FeedView {
+  id: string;
+  name: string;
+  filter: FeedFilter;
+  position: number;
+}
+export interface FeedViewDraft {
+  name: string;
+  filter?: FeedFilter;
 }
 export interface AlertRuleDraft {
   name: string;
@@ -2963,6 +3119,19 @@ export const PHASE_1D_ROUTES = [
   'DELETE alert-rules/{id}/mute',
   'GET armed',
   'PUT armed',
+  'GET feed',
+  'GET feed/unreviewed-count',
+  'POST feed/reviewed',
+  'PUT feed/{alertId}/reviewed',
+  'DELETE feed/{alertId}/reviewed',
+  'POST feed/{alertId}/false-alarm',
+  'DELETE feed/{alertId}/false-alarm',
+  'GET feed/{alertId}/why',
+  'GET feed-views',
+  'POST feed-views',
+  'PUT feed-views/{id}',
+  'DELETE feed-views/{id}',
+  'PUT feed-views/order',
 ] as const satisfies readonly RouteKey[];
 
 /** The System page's route. */

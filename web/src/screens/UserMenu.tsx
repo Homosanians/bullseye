@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import styles from './screens.module.css';
+import { Avatar } from '../components/Avatar';
 import { Status } from '../components/Status';
 import { ChangePasswordDialog } from './ChangePassword';
 import { useDismiss } from './useDismiss';
@@ -40,7 +41,9 @@ export function UserMenu({ userName, onSignOut }: UserMenuProps) {
         onClick={() => {
           setOpen((was) => !was);
         }}
-      />
+      >
+        <Avatar name={userName} size="sm" />
+      </button>
       {open && (
         <div role="menu" aria-label="Account" className={styles.popup}>
           <button

@@ -9,7 +9,7 @@ namespace Bullseye.Control.Host.Api;
 /// <summary>A model of the AI host's registry (D2). <paramref name="Refused"/> says why it was not loaded; null when it was not refused.</summary>
 public sealed record IntelligenceModelEntry(string Name, string Version, string Family, string Licence, string TrainingData, string? Refused);
 
-/// <summary>The detections marked wrong and kept for training (D29): Task 13 fills it; zeros until then.</summary>
+/// <summary>The detections marked wrong and kept for training (D29): the dataset "False alarm" fills (1d Task 15d), its marks and the bytes of their copies.</summary>
 public sealed record WrongDetectionsModel(long Count, long Bytes);
 
 /// <summary>
@@ -61,17 +61,28 @@ public static class IntelligenceApi
     {
         ArgumentNullException.ThrowIfNull(api);
 
-        api.MapGet("intelligence", async (IAiHost ai, AnalysisConfigurationPusher pusher, SettingsStore settings, CameraStore cameras, ControlDatabase database, BoxMemory memory, CancellationToken cancellation) =>
+        api.MapGet("intelligence", async (IAiHost ai, AnalysisConfigurationPusher pusher, SettingsStore settings, CameraStore cameras, ControlDatabase database, BoxMemory memory, WrongDetectionStore wrong, CancellationToken cancellation) =>
         {
             Wire.AiStatusReply? status = await ai.StatusAsync(cancellation).ConfigureAwait(false);
-            return Results.Ok(Build(status, pusher.Last, settings.Snapshot(), cameras.List(), database.SiteId(), memory.Note()));
+            (int count, long bytes) = wrong.Size();
+            return Results.Ok(Build(status, pusher.Last, settings.Snapshot(), cameras.List(), database.SiteId(), memory.Note(), new WrongDetectionsModel(count, bytes)));
         })
         .WithName("GetIntelligence").WithTags("Intelligence")
         .RequireAccess(AccessAction.ChangeSystemSettings)
         .Produces<IntelligenceModel>();
+
+        // D29: "Clear the dataset", the admin's; every user's marks and their copies go.
+        api.MapDelete("intelligence/wrong-detections", (WrongDetectionStore wrong) =>
+        {
+            wrong.Clear();
+            return Results.NoContent();
+        })
+        .WithName("ClearWrongDetections").WithTags("Intelligence")
+        .RequireAccess(AccessAction.ChangeSystemSettings)
+        .Produces(StatusCodes.Status204NoContent);
     }
 
-    internal static IntelligenceModel Build(Wire.AiStatusReply? status, ApplyOutcome? last, StoredSettings stored, IReadOnlyList<CameraRecord> cameras, string siteId, string? memoryNote)
+    internal static IntelligenceModel Build(Wire.AiStatusReply? status, ApplyOutcome? last, StoredSettings stored, IReadOnlyList<CameraRecord> cameras, string siteId, string? memoryNote, WrongDetectionsModel? wrong = null)
     {
         var reported = new Dictionary<string, Wire.CameraAnalysisStatus>(StringComparer.Ordinal);
         foreach (Wire.CameraAnalysisStatus camera in status?.Cameras ?? [])
@@ -130,7 +141,7 @@ public static class IntelligenceApi
             status is { GpuBusy: >= 0 } ? status.GpuBusy : null,
             status is { GpuMemoryBytes: >= 0 } ? status.GpuMemoryBytes : null,
             status is { CapacityEstimate: > 0 } ? status.CapacityEstimate : null,
-            new WrongDetectionsModel(0, 0),
+            wrong ?? new WrongDetectionsModel(0, 0),
             rows);
     }
 

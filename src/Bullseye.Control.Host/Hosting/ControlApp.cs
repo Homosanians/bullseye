@@ -403,6 +403,13 @@ public static class ControlApp
 
         // 1d Task 15b: "Mute this rule for 1 h", Armed/Disarmed, and the preview of a drafted rule over what is stored.
         builder.Services.AddSingleton(services => new RuleMuteStore(services.GetRequiredService<ControlDatabase>()));
+
+        // 1d Task 15d: the Alerts feed, its reviewed marks, the wrong-detection dataset of "False alarm" (D29) and the users' own views.
+        builder.Services.AddSingleton(services => new FeedStore(services.GetRequiredService<LogDatabase>()));
+        builder.Services.AddSingleton(services => new AlertMarkStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new FeedViewStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new WrongDetectionStore(
+            services.GetRequiredService<LogDatabase>(), services.GetRequiredService<BestFrameStore>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new ArmedService(
             services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<SettingsStore>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new RulePreview(
@@ -885,6 +892,7 @@ public static class ControlApp
         FootageSearchApi.Map(api);
         ZonesApi.Map(api);
         AlertRulesApi.Map(api);
+        FeedApi.Map(api);
         IntelligenceApi.Map(api);
         SystemMetricsApi.Map(api);
         StreamStatsApi.Map(api);
@@ -943,6 +951,11 @@ public static class ControlApp
 
             // Phase 1e: existing Full and editor sets gain Talk, once, each with an audit note (queued until the writer starts).
             TalkAudit.GrantToExistingUsers(accounts, app.Services.GetRequiredService<IAuditLog>());
+
+            // 1d Task 15d: the reviewed marks of users deleted while the log database was not told go now.
+            AlertMarkStore marks = app.Services.GetRequiredService<AlertMarkStore>();
+            accounts.UserDeleted += marks.ForgetUser;
+            marks.ForgetUsersExcept(accounts.ListUsers().Select(user => user.Id).ToHashSet(StringComparer.Ordinal));
             MakeFirstAdmin(logger, accounts, options);
             DescribeListeners(logger, app, options);
         }

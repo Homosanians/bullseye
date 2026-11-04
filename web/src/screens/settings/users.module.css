@@ -1,21 +1,5 @@
 /* Settings › Users & Access (Task 23). Layout only; the parts come from the components. */
 
-.avatar {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-round);
-  background: var(--color-accent-subtle);
-  color: var(--color-text-accent);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-bold);
-  line-height: 1;
-  text-transform: uppercase;
-}
-
 .nameCell {
   display: inline-flex;
   align-items: center;

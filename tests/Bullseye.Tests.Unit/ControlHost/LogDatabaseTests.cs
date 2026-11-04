@@ -97,18 +97,19 @@ public sealed class LogDatabaseTests
 
         Assert.Equal(
             [
-                "alert_matches", "alert_matches_by_camera", "alert_matches_by_event", "alert_matches_by_rule", "alert_matches_by_time",
+                "alert_marks", "alert_marks_by_user",
+                "alert_matches", "alert_matches_by_camera", "alert_matches_by_event", "alert_matches_by_priority", "alert_matches_by_rule", "alert_matches_by_time",
                 "audit", "audit_by_action", "audit_by_actor", "audit_by_actor_id", "audit_by_time",
                 "events", "events_by_camera", "events_by_camera_type", "events_by_type", "events_kinds", "events_open",
                 "meta",
                 "object_links", "object_links_by_b",
                 "objects", "objects_by_camera", "objects_by_event", "objects_by_label", "objects_by_review_item", "objects_open", "objects_open_detector",
-                "review_items", "review_items_by_camera", "review_marks",
+                "review_items", "review_items_by_camera",
                 "seen_kinds",
-                "wrong_detections",
+                "wrong_detections", "wrong_detections_by_alert",
             ],
             names);
-        Assert.Equal(7, LogDatabase.SchemaVersion);
+        Assert.Equal(8, LogDatabase.SchemaVersion);
     }
 
     [Fact]
@@ -205,10 +206,10 @@ public sealed class LogDatabaseTests
             Run(old, "INSERT INTO objects (id, camera_id, source, label, start_ms, updated_ms) VALUES ('a', 'gate', 'onvif_profile_m', 'person', 1, 1);");
         }
 
-        using LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance);
+        using LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance, [.. LogDatabase.Migrations.Take(6)]);
 
-        Assert.Equal(7, LogDatabase.SchemaVersion);
-        Assert.Equal("7", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal(8, LogDatabase.SchemaVersion);
+        Assert.Equal("6", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal(
             ["review_marks", "wrong_detections"],
             Names(database, "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('review_marks', 'wrong_detections') ORDER BY name;"));
@@ -222,6 +223,28 @@ public sealed class LogDatabaseTests
         Assert.Throws<SqliteException>(() => Run(database, "INSERT INTO review_marks (review_item_id, user_id, reviewed_ms) VALUES ('r', 'u', 2);"));
         Run(database, "INSERT INTO wrong_detections (id, review_item_id, user_id, camera_id, marked_ms, objects) VALUES ('w1', 'r', 'u', 'gate', 1, '[]');");
         Assert.Throws<SqliteException>(() => Run(database, "INSERT INTO wrong_detections (id, review_item_id, user_id, camera_id, marked_ms, objects) VALUES ('w2', 'r', 'u', 'gate', 1, '[]');"));
+    }
+
+    [Fact]
+    public void The_feed_migration_keys_reviewed_marks_on_the_feed_row_and_names_the_row_of_a_wrong_detection()
+    {
+        using var directory = new TempDirectory();
+        var time = new ManualTimeProvider(LogsHarness.Start);
+        string path = Path.Combine(directory.Path, LogDatabase.FileName);
+        using (LogDatabase old = LogDatabase.Open(path, time, NullLogger.Instance, [.. LogDatabase.Migrations.Take(7)]))
+        {
+            Run(old, "INSERT INTO alert_matches (id, rule_id, rule_name, priority, camera_id, event_id, start_ms, trigger, updated_ms) VALUES ('m', 'r', 'Gate', 'normal', 'gate', 'e', 1, 'enters', 1);");
+        }
+
+        using LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance);
+
+        Assert.Equal("8", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'review_marks';"));
+        Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM alert_matches;"));
+        Run(database, "INSERT INTO alert_marks (alert_id, user_id, reviewed_ms) VALUES ('m', 'u', 1);");
+        Assert.Throws<SqliteException>(() => Run(database, "INSERT INTO alert_marks (alert_id, user_id, reviewed_ms) VALUES ('m', 'u', 2);"));
+        Run(database, "INSERT INTO wrong_detections (id, review_item_id, alert_id, user_id, camera_id, marked_ms, objects) VALUES ('w1', 'r', 'm', 'u', 'gate', 1, '[]');");
+        Assert.Throws<SqliteException>(() => Run(database, "INSERT INTO wrong_detections (id, review_item_id, alert_id, user_id, camera_id, marked_ms, objects) VALUES ('w2', 'r', 'm2', 'u', 'gate', 1, '[]');"));
     }
 
     private static void InsertRows(LogDatabase database, int count)

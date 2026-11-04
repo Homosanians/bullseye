@@ -100,10 +100,7 @@
   }
 }
 
-/* A 24 px round avatar; a grey box stands in for the picture. */
+/* The signed-in user's 24 px avatar (components/Avatar). */
 .avatar {
-  width: var(--space-6);
-  height: var(--space-6);
-  border-radius: var(--radius-round);
-  background: var(--color-border-control);
+  display: inline-flex;
 }

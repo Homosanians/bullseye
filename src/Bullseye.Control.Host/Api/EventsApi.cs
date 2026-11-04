@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Search;
 using Bullseye.Control.Domain.Settings;
@@ -140,9 +141,15 @@ public static class EventsApi
         e.EndUtc is not null && e.Data.TryGetValue(CameraEventData.Ended, out string? ended) && ended == CameraEventData.EndedByLimit ? ended : null,
         e.Source == EventSources.System && e.Kind == SystemEventKinds.BullseyeOffline ? e.Data.GetValueOrDefault(OutageData.Reason) : null);
 
-    private static IResult ListEvents(HttpContext context, EventStore store, string? from, string? to, string? source, string? kind, string[]? camera, string? before, string? limit)
+    // The leave-out and zone parameters are the one filter, read from the query as one (FeedApi.QueryFilter); named here so the
+    // document lists them.
+    private static IResult ListEvents(
+        HttpContext context, EventStore store, CameraStore cameraStore, ZoneStore zones,
+        string? from, string? to, string? source, string? kind, string[]? camera, string? before, string? limit,
+        string[]? notCamera, string[]? zone, string[]? notZone, string[]? label, string[]? notLabel, string[]? notSource, string[]? notKind)
     {
-        List<FieldError> errors = [];
+        (FeedFilter feedFilter, List<FieldError> errors) = FeedApi.QueryFilter(context.Request, FeedApi.ListParameters);
+        ResolvedFilter filter = feedFilter.Resolve(FeedApi.ZonesOf(cameraStore, zones));
         DateTimeOffset? start = Time(from, "from", errors);
         DateTimeOffset? end = Time(to, "to", errors);
         int count = DefaultLimit;
@@ -182,7 +189,7 @@ public static class EventsApi
         for (int page = 0; page < MaxPages && kept.Count < count; page++)
         {
             more = false;
-            IReadOnlyList<BoxEvent> rows = store.List(new EventQuery(start, end, source, kind, null, cursor, count) { AnyCameraOf = cameras });
+            IReadOnlyList<BoxEvent> rows = store.List(new EventQuery(start, end, source, kind, null, cursor, count) { AnyCameraOf = cameras, Filter = filter });
             foreach (BoxEvent row in rows)
             {
                 if (MaySee(viewer, row))
