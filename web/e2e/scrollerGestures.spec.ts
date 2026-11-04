@@ -210,12 +210,14 @@ test('the wheel over the scroller never scrolls the grid behind it, not even onc
   await page.setViewportSize({ width: 1100, height: 420 });
   await page.goto('./#/live');
   await expect(page.getByTestId('track').first()).toBeVisible();
-  // The grid is its own box on a desktop; the screen area around it does not scroll (task L0).
-  const main = page.locator('[data-live-main]');
-  const room = await main.evaluate((element) => element.scrollHeight - element.clientHeight);
+  // The grid scrolls itself, half a row at a time, when it has more rows than a screen
+  // (patterns/live-timeline.md); the screen area around it does not scroll.
+  const grid = page.locator('ul[aria-label="Cameras"]');
+  const room = await grid.evaluate((element) => element.scrollHeight - element.clientHeight);
   expect(room).toBeGreaterThan(40);
   const scrolled = async () => ({
-    main: await main.evaluate((element) => element.scrollTop),
+    grid: await grid.evaluate((element) => element.scrollTop),
+    main: await page.locator('[data-live-main]').evaluate((element) => element.scrollTop),
     page: await page.evaluate(() => window.scrollY),
     screen: await page.locator('main').evaluate((element) => element.scrollTop),
   });
@@ -229,7 +231,7 @@ test('the wheel over the scroller never scrolls the grid behind it, not even onc
   for (let step = 0; step < 6; step++) await page.mouse.wheel(0, -400);
   await expect.poll(async () => (await view(page)).top).toBeGreaterThanOrEqual(before.top);
   await page.mouse.wheel(0, -400);
-  expect(await scrolled()).toEqual({ main: 0, page: 0, screen: 0 });
+  expect(await scrolled()).toEqual({ grid: 0, main: 0, page: 0, screen: 0 });
 
   // Over a tile, the grid scrolls.
   const tile = await page
@@ -238,7 +240,7 @@ test('the wheel over the scroller never scrolls the grid behind it, not even onc
     .boundingBox();
   await page.mouse.move((tile?.x ?? 0) + 20, (tile?.y ?? 0) + 20);
   await page.mouse.wheel(0, 100);
-  await expect.poll(async () => (await scrolled()).main).toBeGreaterThan(0);
+  await expect.poll(async () => (await scrolled()).grid).toBeGreaterThan(0);
 });
 
 test('Ctrl+wheel over the scroller on the grid zooms the scale and does not scroll or zoom the page', async ({

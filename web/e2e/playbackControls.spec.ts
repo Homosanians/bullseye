@@ -115,14 +115,14 @@ test('the speed button opens its menu by resting on it; a click toggles; a pick 
     '64×',
     '128×',
   ]);
-  await expect(menu.getByRole('menuitemradio', { name: '1×' })).toHaveAttribute(
+  await expect(menu.getByRole('menuitemradio', { name: '1×', exact: true })).toHaveAttribute(
     'aria-checked',
     'true',
   );
   await expect(speed).toBeVisible();
 
   await page.clock.resume();
-  await menu.getByRole('menuitemradio', { name: '16×' }).click();
+  await menu.getByRole('menuitemradio', { name: '16×', exact: true }).click();
   await expect(bar(page).getByRole('button', { name: 'Playback speed, 16×' })).toHaveText('16×');
   await expect(menu).toHaveCount(0);
 });
@@ -135,7 +135,7 @@ test('at 64× the clock runs about 64 s a second over keyframes that change, and
   await speed.hover();
   await page
     .getByRole('menu', { name: 'Playback speed' })
-    .getByRole('menuitemradio', { name: '64×' })
+    .getByRole('menuitemradio', { name: '64×', exact: true })
     .click();
   const keyframe = page.getByTestId('keyframe-picture');
   await expect(keyframe).toBeVisible();
@@ -155,7 +155,7 @@ test('at 64× the clock runs about 64 s a second over keyframes that change, and
   await bar(page).getByRole('button', { name: 'Playback speed, 64×' }).hover();
   await page
     .getByRole('menu', { name: 'Playback speed' })
-    .getByRole('menuitemradio', { name: '16×' })
+    .getByRole('menuitemradio', { name: '16×', exact: true })
     .click();
   await expect(keyframe).toHaveCount(0);
 });
@@ -522,7 +522,9 @@ test('the time capsule keeps its box as the clock goes 9:59:59 AM, 10:00:00 AM, 
     await page.goto(`./#/live/gate?at=${at.getTime()}`);
     await expect(bar(page).getByText(text, { exact: true })).toBeVisible();
     await fontsReady(page);
-    boxes.push(await settledBoxes(() => barBoxes(bar(page))));
+    // The capsule and the play button after it: what follows depends on the footage there (a
+    // sound button where the minute has audio, which the mock lays out from the run's clock).
+    boxes.push((await settledBoxes(() => barBoxes(bar(page)))).slice(0, 2));
   }
   for (const each of boxes) expect(sameBoxes(each, boxes[0] ?? [])).toBe(true);
 });

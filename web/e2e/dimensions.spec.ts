@@ -155,7 +155,7 @@ test('controls are one control token high and cards have the control radius', as
     disabledButton: page.getByRole('button', { name: 'Proceed' }),
     secondaryButton: page.getByRole('button', { name: 'Open modal' }),
     searchField: page.getByRole('searchbox').locator('..'),
-    textInput: page.getByLabel('Name').locator('..'),
+    textInput: page.getByLabel('Name', { exact: true }).locator('..'),
     outlineInput: page.getByLabel('Address').locator('..'),
     select: page.getByLabel('Tag').locator('..'),
     filledSelect: page.getByLabel('Site').locator('..'),

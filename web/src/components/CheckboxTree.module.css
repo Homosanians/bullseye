@@ -59,10 +59,16 @@
   color: var(--color-text-primary);
 }
 
+/*
+ * On touch the chevron is a control, so a finger's target (README rule 10), not a tick row's. It
+ * takes a row's room in the layout, so the rows and the names under it keep their places, and its
+ * target reaches past it, as an (i)'s does.
+ */
 @media (pointer: coarse) {
   .fold {
-    width: var(--size-list-row);
-    height: var(--size-list-row);
+    width: var(--size-control);
+    height: var(--size-control);
+    margin: calc((var(--size-list-row) - var(--size-control)) / 2);
   }
 }
 

@@ -44,6 +44,9 @@ public sealed class CameraCertificateTests : IDisposable
         /// <summary>Requests that reached the camera: only after a handshake the box accepted.</summary>
         public int Reached;
 
+        /// <summary>Of those, the ones the certificate check made (<see cref="CheckAsync"/>): the box's own work after an adoption reaches the camera too, at any time.</summary>
+        public int ReachedByCheck;
+
         /// <summary>When set, the handshake fails before a certificate comes.</summary>
         public bool BrokenTls { get; set; }
 
@@ -66,6 +69,11 @@ public sealed class CameraCertificateTests : IDisposable
             }
 
             Interlocked.Increment(ref camera.Reached);
+            if (Checking.Value)
+            {
+                Interlocked.Increment(ref camera.ReachedByCheck);
+            }
+
             return base.SendAsync(request, cancellationToken);
         }
     }
@@ -97,6 +105,18 @@ public sealed class CameraCertificateTests : IDisposable
             },
         };
         return (host, camera);
+    }
+
+    /// <summary>Set in the flow of <see cref="CheckAsync"/> only, which its requests carry into the handler.</summary>
+    private static readonly AsyncLocal<bool> Checking = new();
+
+    /// <summary>Runs the certificate check: how many requests it made that reached the camera.</summary>
+    private static async Task<int> CheckAsync(ControlHostFixture host, Camera camera)
+    {
+        int before = camera.ReachedByCheck;
+        Checking.Value = true;
+        await host.Services.GetRequiredService<CameraCertificateWatch>().CheckAsync(CancellationToken.None);
+        return camera.ReachedByCheck - before;
     }
 
     private static X509Certificate2 SelfSigned(string subject)
@@ -260,9 +280,7 @@ public sealed class CameraCertificateTests : IDisposable
         Assert.Equal(Sha256(_first), devices.GetProperty("items")[0].GetProperty("certificate").GetProperty("sha256").GetString());
 
         // A matching certificate: the check reaches the camera and changes nothing.
-        int before = camera.Reached;
-        await host.Services.GetRequiredService<CameraCertificateWatch>().CheckAsync(CancellationToken.None);
-        Assert.Equal(before + 1, camera.Reached);
+        Assert.Equal(1, await CheckAsync(host, camera));
         Assert.Empty(CertificateAlerts(await HealthAsync(host)));
     }
 
@@ -305,8 +323,7 @@ public sealed class CameraCertificateTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Equal((Sha256(_second), JsonValueKind.Null), (retrusted.GetProperty("certificate").GetProperty("sha256").GetString(), retrusted.GetProperty("offeredCertificate").ValueKind));
         Assert.Empty(CertificateAlerts(await HealthAsync(host)));
-        await watch.CheckAsync(CancellationToken.None);
-        Assert.Equal(before + 1, camera.Reached);
+        Assert.Equal(1, await CheckAsync(host, camera));
 
         // The old certificate is now the changed one.
         camera.Presented = _first;

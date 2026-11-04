@@ -30,7 +30,8 @@ test('the grid timeline marks the cameras’ alerts, and a mark opens its camera
 
   // A mark's dialog names each event's camera, and its play opens that camera at the event.
   await marks(page).first().click();
-  const dialog = page.getByRole('dialog', { name: /camera events?$/ });
+  // One event's dialog is "Camera event", a group's "3 camera events".
+  const dialog = page.getByRole('dialog', { name: /camera events?$/i });
   await expect(dialog).toBeVisible();
   const camera = (await dialog.locator('dt:text-is("Camera") + dd').first().textContent()) ?? '';
   expect(camera).not.toBe('');

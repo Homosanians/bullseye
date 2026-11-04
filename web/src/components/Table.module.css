@@ -73,6 +73,14 @@
   max-width: 100%;
 }
 
+/*
+ * Its words cut themselves (`.headText`), so the cell does not: on touch the (i)'s 44 px target
+ * reaches past the words into the cell's padding and beyond, and is never clipped.
+ */
+.table th.infoHead {
+  overflow: visible;
+}
+
 .headText {
   overflow: hidden;
   text-overflow: ellipsis;
