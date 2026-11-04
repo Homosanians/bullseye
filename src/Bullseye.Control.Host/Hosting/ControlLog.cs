@@ -880,4 +880,7 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A camera event of {Camera} could not wake its detector ({ErrorType}); the event's next renewal tries again, and this is logged once a minute at most for each camera")]
     public static partial void DetectorWakeFailed(ILogger logger, string camera, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} wakes of a detector for a stays rule since the last warning, the latest for {Camera}, were not sent ({ErrorType}); the object's next change asks again")]
+    public static partial void StaysWakeFailed(ILogger logger, int count, string camera, string errorType);
 }
