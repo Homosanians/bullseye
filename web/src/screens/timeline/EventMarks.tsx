@@ -99,7 +99,6 @@ interface EventMarksProps {
   /** The length of the scale, and the room either end of it. */
   height: number;
   inset: number;
-  horizontal: boolean;
   now: number;
   clock: ZoneClock;
   /** The camera named, or on the grid's timeline each event's own camera. */
@@ -127,7 +126,6 @@ export function EventMarks({
   view,
   height,
   inset,
-  horizontal,
   now,
   clock,
   cameraName,
@@ -182,22 +180,14 @@ export function EventMarks({
 
   return (
     <>
-      <div
-        className={styles.layer}
-        data-testid="event-marks"
-        data-horizontal={horizontal ? '' : undefined}
-      >
+      <div className={styles.layer} data-testid="event-marks">
         {waiting.map((bar, index) => (
           <Skeleton
             // A bar is a place on the scale: its order is its key.
             key={`waiting-${String(index)}`}
             shape="round"
             className={styles.waiting}
-            style={
-              horizontal
-                ? { right: bar.top + inset, width: bar.height }
-                : { top: bar.top + inset, height: bar.height }
-            }
+            style={{ top: bar.top + inset, height: bar.height }}
           />
         ))}
         {marks.map((mark) => {
@@ -206,7 +196,7 @@ export function EventMarks({
           const single = mark.events.length === 1;
           const look = kindLook(first.source, first.kind);
           const at = mark.startY + inset - HIT_PX / 2;
-          const style: CSSProperties = horizontal ? { right: at } : { top: at };
+          const style: CSSProperties = { top: at };
           const length = Math.max(0, mark.startY - mark.endY);
           const expanded = isOpen(mark);
           const handlers = preview.handlers(mark.key, mark.events);
@@ -220,11 +210,7 @@ export function EventMarks({
                   data-tone={look.tone}
                   data-testid="event-length"
                   aria-hidden="true"
-                  style={
-                    horizontal
-                      ? { right: mark.endY + inset, width: length }
-                      : { top: mark.endY + inset, height: length }
-                  }
+                  style={{ top: mark.endY + inset, height: length }}
                 />
               )}
               <button
@@ -238,7 +224,6 @@ export function EventMarks({
                 data-fill={single ? look.fill : undefined}
                 data-quiet={single && look.quiet ? '' : undefined}
                 data-clipped={mark.clipped ? '' : undefined}
-                data-horizontal={horizontal ? '' : undefined}
                 data-lit={lit ? '' : undefined}
                 aria-label={markName(mark, clock, cameraName)}
                 aria-haspopup="dialog"

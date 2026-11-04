@@ -12,6 +12,9 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
+import { SpeakerButton } from '../../audio/SpeakerButton';
+import { useRecordedSound } from '../../audio/useRecordedSound';
+import { setVolume } from '../../audio/volume';
 import { usePermissions } from '../../api/permissions';
 import type { Coverage, DeviceStream, EventHit, StreamRole } from '../../api/types';
 import { BottomSheet } from '../../components/BottomSheet';
@@ -262,6 +265,13 @@ function PlayerBody({
   // last frame on screen until the new source has one: never the video's empty background.
   const holdCanvas = useRef<HTMLCanvasElement>(null);
   usePictureHold(holdCanvas, view.pictureHold, videoRef, playable);
+  // The recorded sound, with Playback's speaker: muted until pressed, and a muted player fetches no audio.
+  const sound = useRecordedSound({
+    deviceId: playable ? cameraId : null,
+    heard: view.audio,
+    setSound: view.setSound,
+    videoRef,
+  });
   const timeMs = useTime(view.time) ?? at ?? fromMs;
   const [dragMs, setDragMs] = useState<number | null>(null);
 
@@ -448,6 +458,16 @@ function PlayerBody({
           >
             <Icon icon={controls && !paused ? Pause : Play} />
           </Button>
+          {/* After play/pause, as on Playback's bar; none where the footage has no sound. */}
+          {controls && (
+            <SpeakerButton
+              sound={sound.tileAudio.sound}
+              reason={sound.tileAudio.reason}
+              onToggle={sound.tileAudio.toggle}
+              size="bar"
+              volume={{ value: sound.volume, onChange: setVolume }}
+            />
+          )}
           <Button
             className={styles.playerIcon}
             disabled={!controls}

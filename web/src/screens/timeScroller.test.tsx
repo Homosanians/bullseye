@@ -103,9 +103,9 @@ test('the LIVE pill stays in its place in both modes: pressed in live, and in Pl
   expect(slider().getAttribute('aria-valuetext')).toMatch(/^Live, /);
 });
 
-test('on a scale on its side the LIVE pill is the way back to live in Playback too, beside the scale', () => {
+test('the LIVE pill is the way back to live in Playback too, out of the scale', () => {
   const time = new TimeCell();
-  scroller({ horizontal: true, playback: { time, at: NOW - 30 * MINUTE } });
+  scroller({ playback: { time, at: NOW - 30 * MINUTE } });
 
   const back = screen.getByRole('button', { name: 'Back to live' });
   expect(back).toHaveTextContent('LIVE');
@@ -550,77 +550,63 @@ test('the day picker plays from the start of the day, and a room is kept for eve
   ).toBeInTheDocument();
 });
 
-/** A horizontal scale: 600 pixels of scale and 36 of room at each end, 672 wide, right edge 672. */
-function measureAlong() {
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
-    left: 0,
-    top: 0,
-    right: 672,
-    bottom: 72,
-    width: 672,
-    height: 72,
-    x: 0,
-    y: 0,
-    toJSON: () => ({}),
-  });
-}
+test('the scale always stands up: it says so, and later is at the top', () => {
+  scroller();
 
-test('on its side the scale says so, and later is to the right', () => {
-  scroller({ horizontal: true });
-
-  expect(slider()).toHaveAttribute('aria-orientation', 'horizontal');
-  expect(screen.getByRole('region', { name: 'Time' })).toHaveAttribute('data-horizontal');
+  expect(slider()).toHaveAttribute('aria-orientation', 'vertical');
+  expect(screen.getByRole('region', { name: 'Time' })).not.toHaveAttribute('data-horizontal');
+  expect(document.querySelector('[data-horizontal]')).toBeNull();
 });
 
-test('on its side a tap picks the moment under the finger, the right end being now', () => {
-  measureAlong();
-  const { onPlayAt } = scroller({ horizontal: true });
+test('a tap picks the moment under the finger, the top end being now', () => {
+  measure();
+  const { onPlayAt } = scroller();
   const scale = slider();
-  // 600 pixels are an hour: the time 30 minutes ago is 300 pixels left of the now end.
-  const x = (minutesAgo: number) => 672 - 36 - (minutesAgo * MINUTE) / 6000;
+  // 600 pixels are an hour: the time 30 minutes ago is 300 pixels under the now end.
+  const y = (minutesAgo: number) => 12 + (minutesAgo * MINUTE) / 6000;
 
-  fireEvent.pointerDown(scale, { pointerId: 1, clientX: x(30) });
-  fireEvent.pointerUp(scale, { pointerId: 1, clientX: x(30) });
+  fireEvent.pointerDown(scale, { pointerId: 1, clientY: y(30) });
+  fireEvent.pointerUp(scale, { pointerId: 1, clientY: y(30) });
 
   expect(onPlayAt).toHaveBeenCalledWith(NOW - 30 * MINUTE);
 });
 
-test('on its side a drag of the handle scrubs and the picture seeks once, on release', () => {
-  measureAlong();
+test('a sideways pointer move is no scrub: only the move down the scale counts', () => {
+  measure();
   const time = new TimeCell();
   const at = NOW - 10 * MINUTE;
   time.set(at);
-  const { onPlayAt } = scroller({ horizontal: true, playback: { time, at } });
+  const { onPlayAt } = scroller({ playback: { time, at } });
   const scale = slider();
-  const x = (minutesAgo: number) => 672 - 36 - (minutesAgo * MINUTE) / 6000;
+  const y = (minutesAgo: number) => 12 + (minutesAgo * MINUTE) / 6000;
 
-  fireEvent.pointerDown(scale, { pointerId: 1, clientX: x(10) });
-  fireEvent.pointerMove(scale, { pointerId: 1, clientX: x(25) });
+  fireEvent.pointerDown(scale, { pointerId: 1, clientX: 10, clientY: y(10) });
+  fireEvent.pointerMove(scale, { pointerId: 1, clientX: 90, clientY: y(25) });
   expect(slider()).toHaveAttribute('aria-valuenow', String(NOW - 25 * MINUTE));
   expect(onPlayAt).not.toHaveBeenCalled();
-  fireEvent.pointerUp(scale, { pointerId: 1, clientX: x(25) });
+  fireEvent.pointerUp(scale, { pointerId: 1, clientX: 90, clientY: y(25) });
 
   expect(onPlayAt).toHaveBeenCalledTimes(1);
   expect(onPlayAt).toHaveBeenCalledWith(NOW - 25 * MINUTE);
 });
 
-test('on its side the playhead is placed from the right, not from the top', () => {
+test('the playhead is placed from the top, never from a side', () => {
   const time = new TimeCell();
   const at = NOW - 30 * MINUTE;
   time.set(at);
-  scroller({ horizontal: true, playback: { time, at } });
+  scroller({ playback: { time, at } });
 
   const head = screen.getByTestId('playhead');
-  expect(head.style.right).not.toBe('');
-  expect(head.style.top).toBe('');
+  expect(head.style.top).not.toBe('');
+  expect(head.style.right).toBe('');
 });
 
-test('on its side the left and right arrows step earlier and later', async () => {
+test('the left and right arrows step earlier and later too, as down and up do', async () => {
   const user = userEvent.setup();
   const time = new TimeCell();
   const at = NOW - 30 * MINUTE;
   time.set(at);
-  const { onPlayAt } = scroller({ horizontal: true, playback: { time, at } });
+  const { onPlayAt } = scroller({ playback: { time, at } });
   act(() => {
     slider().focus();
   });

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../../api/context';
 import type { BoxEventModel } from '../../api/types';
 import { useEventStream } from '../logsData';
+import { mergeGaps, type GapDetail } from './gapBands';
 import { EVENT_DELAY_MS, keepNewer } from './useEventMarks';
 
 /**
@@ -15,18 +16,40 @@ export interface OfflineBand {
   endMs: number;
   label: string;
   kind: 'bullseye' | 'camera';
+  /** What happened, in the past tense, for the gap's details: "Server restarted". */
+  detail: string;
+  /** A gap's list of what happened in it, oldest first (`mergeGaps`); absent before merging. */
+  details?: readonly GapDetail[];
 }
 
-/** Why Bullseye was down, in the band's words (the outage's `reason`). */
-export const OFFLINE_REASON_LABELS: Readonly<Record<string, string>> = {
-  stopped: 'Stopped',
-  updated: 'Updated',
-  lost_power: 'Lost power',
-  stopped_unexpectedly: 'Stopped unexpectedly',
+/**
+ * Why Bullseye was down, in the band's words (the outage's `reason`) and in its details' past
+ * tense ("Server restarting" or "Server updating", whichever the data can
+ * tell). A clean stop that came back was a restart; one still open is "Server stopped".
+ */
+export const OFFLINE_REASON_LABELS: Readonly<Record<string, { label: string; detail: string }>> = {
+  stopped: { label: 'Server restarting', detail: 'Server restarted' },
+  updated: { label: 'Server updating', detail: 'Server updated' },
+  lost_power: { label: 'Lost power', detail: 'Lost power' },
+  stopped_unexpectedly: { label: 'Stopped unexpectedly', detail: 'Stopped unexpectedly' },
 };
+/** A clean stop that has not come back. */
+export const SERVER_STOPPED_LABEL = 'Server stopped';
 /** An outage whose reason is not known (an older event, or a reason this page has no words for). */
 export const OFFLINE_UNKNOWN_LABEL = 'Bullseye offline';
 export const CAMERA_OFFLINE_LABEL = 'Camera disconnected';
+
+/** The words of an outage: its reason's, a stop still open's, or the unknown ones. */
+function outageWords(reason: string | null | undefined, open: boolean) {
+  if (reason === 'stopped' && open)
+    return { label: SERVER_STOPPED_LABEL, detail: SERVER_STOPPED_LABEL };
+  return (
+    OFFLINE_REASON_LABELS[reason ?? ''] ?? {
+      label: OFFLINE_UNKNOWN_LABEL,
+      detail: OFFLINE_UNKNOWN_LABEL,
+    }
+  );
+}
 
 const LIMIT = 500;
 
@@ -49,14 +72,16 @@ export function bandOf(
   const startMs = Date.parse(event.start);
   const endMs = event.end === null ? Math.max(startMs, openEndMs) : Date.parse(event.end);
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return null;
+  const words = outage
+    ? outageWords(event.reason, event.end === null)
+    : { label: CAMERA_OFFLINE_LABEL, detail: CAMERA_OFFLINE_LABEL };
   return {
     id: event.id,
     startMs,
     endMs,
-    label: outage
-      ? (OFFLINE_REASON_LABELS[event.reason ?? ''] ?? OFFLINE_UNKNOWN_LABEL)
-      : CAMERA_OFFLINE_LABEL,
+    label: words.label,
     kind: outage ? 'bullseye' : 'camera',
+    detail: words.detail,
   };
 }
 
@@ -256,6 +281,7 @@ export function useOfflineBands(
       const band = bandOf(event, deviceId, toMs);
       if (band !== null) bands.push(band);
     }
-    return bands.sort((a, b) => b.startMs - a.startMs);
+    // Bands that overlap are one gap with one label and its list of what happened.
+    return mergeGaps(bands);
   }, [held, deviceId, toMs]);
 }

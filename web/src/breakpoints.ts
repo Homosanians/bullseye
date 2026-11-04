@@ -22,9 +22,17 @@ export const DESKTOP_MIN_PX = 1024;
 export const WIDE_MIN_PX = 1920;
 export const XWIDE_MIN_PX = 2560;
 
+/**
+ * At this width and below, the one-camera view's other cameras lie in one row under the picture
+ * whatever View options say: beside the scroller and the picture, a column of them
+ * leaves the picture too small. Used in TypeScript only (Live sets `data-thumbs`).
+ */
+export const THUMBS_BOTTOM_MAX_PX = 1300;
+
 export const PHONE_QUERY = `(max-width: ${String(PHONE_MAX_PX)}px)`;
 export const TABLET_QUERY = `(min-width: ${String(TABLET_MIN_PX)}px) and (max-width: ${String(TABLET_MAX_PX)}px)`;
 export const DESKTOP_QUERY = `(min-width: ${String(DESKTOP_MIN_PX)}px)`;
+export const THUMBS_BOTTOM_QUERY = `(max-width: ${String(THUMBS_BOTTOM_MAX_PX)}px)`;
 
 /**
  * A phone held sideways: low as well as narrow-ish. A tablet in landscape is not one (it is over
@@ -34,8 +42,8 @@ export const PHONE_LANDSCAPE_QUERY =
   '(orientation: landscape) and (max-height: 500px) and (pointer: coarse)';
 
 /**
- * Where the one-camera view stacks its parts (picture on top, the time scroller lying on its
- * side under it, the thumbnails as a strip): on a phone, and on a tablet held upright, where the
+ * Where the one-camera view stacks its parts (picture on top, the time scroller standing under it
+ * in the rest of the height, the thumbnails as a strip): on a phone, and on a tablet held upright, where the
  * wide layout would leave a picture the size of a postage stamp.
  */
 export const STACKED_QUERY = `(max-width: ${String(PHONE_MAX_PX)}px), (max-width: ${String(TABLET_MAX_PX)}px) and (orientation: portrait)`;

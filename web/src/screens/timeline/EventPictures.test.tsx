@@ -264,15 +264,22 @@ test("one camera's standing strip is always open and hides what would overlap be
   const connectors = within(strip).getAllByTestId('event-connector');
   expect(connectors).toHaveLength(2);
   expect(within(strip).queryByTestId('event-connector-icon')).toBeNull();
-  // No mark's pill in the strip once its pictures have come (a loading skeleton has a shape); each
-  // picture has its kind's glyph in a badge of its own.
+  // No mark's pill in the strip once its pictures have come (a loading skeleton has a shape), and
+  // a kind badge only where the scale does not show the kind: the three folded into one count pill
+  // carry it; 40 minutes ago, alone, has its mark's.
   await waitFor(() => {
     expect(strip.querySelectorAll('[data-shape]')).toHaveLength(0);
   });
-  for (const thumb of thumbs) {
-    expect(thumb.querySelectorAll('[data-kind-badge] [data-kind-icon]')).toHaveLength(1);
-  }
-  expect(strip.querySelectorAll('[data-kind-icon]')).toHaveLength(thumbs.length);
+  const [crowdedThumb, aloneThumb] = thumbs.sort((a, b) =>
+    a.hasAttribute('data-hidden') === b.hasAttribute('data-hidden')
+      ? 0
+      : a.hasAttribute('data-hidden')
+        ? -1
+        : 1,
+  );
+  expect(crowdedThumb?.querySelectorAll('[data-kind-badge] [data-kind-icon]')).toHaveLength(1);
+  expect(aloneThumb?.querySelector('[data-kind-badge]')).toBeNull();
+  expect(strip.querySelectorAll('[data-kind-icon]')).toHaveLength(1);
   // Ten pixels a minute, 12 px of room: 40 minutes ago, level with its mark, a pixel of room
   // either side of the line.
   expect(connectors.map((one) => one.style.top)).toContain(`${String(40 * 10 + 12 - 1)}px`);
@@ -286,4 +293,37 @@ test("one camera's standing strip is always open and hides what would overlap be
     await userEvent.click(crowded);
     expect(onPlayAt).toHaveBeenLastCalledWith(NOW - 22 * MINUTE - 7000);
   });
+});
+
+test('a strip picture carries a kind badge only where the scale does not show the kind', async () => {
+  // Ten pixels a minute; marks within 44 px fold into a count pill, pictures within 58 px share one.
+  scroller([
+    // Alone: its mark shows the kind.
+    event('a', 5),
+    // Same kind, 5 minutes apart: two marks of their own, one picture (+1): the marks show it.
+    event('b', 20, { kind: 'vehicle' }),
+    event('c', 25, { kind: 'vehicle' }),
+    // Same kind, a minute apart: one count pill, a number on the scale.
+    event('d', 35),
+    event('e', 36),
+    // Kinds mixed in one count pill.
+    event('f', 51),
+    event('g', 50, { kind: 'vehicle' }),
+  ]);
+  await screen.findAllByTestId('event-mark');
+  const strip = screen.getByRole('group', { name: 'Event pictures' });
+  const thumbs = await within(strip).findAllByTestId('event-thumb');
+  expect(thumbs).toHaveLength(4);
+  // Newest first, down the strip: alone, same kind apart, same kind folded, kinds mixed.
+  const ordered = [...thumbs].sort(
+    (a, b) => Number.parseFloat(a.style.top) - Number.parseFloat(b.style.top),
+  );
+  expect(ordered.map((thumb) => thumb.querySelector('[data-kind-badge]') !== null)).toEqual([
+    false,
+    false,
+    true,
+    true,
+  ]);
+  // The mixed one shows the kind of the event its picture is from: the earliest, the person.
+  expect(ordered[3]).toHaveAccessibleName(/^Person at .*, and 1 more event here. Play$/);
 });

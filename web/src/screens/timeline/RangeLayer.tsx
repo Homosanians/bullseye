@@ -20,12 +20,10 @@ import styles from './rangeLayer.module.css';
 
 /** The handles' targets: 44 px along the scale, outside the span, so that two never overlap. */
 export const RANGE_HANDLE_PX = 44;
-/** The room a grip's time needs outside the span: its pill's height, or on its side its width. */
+/** The room a grip's time needs outside the span: its pill's height. */
 const GRIP_PX = 24;
-const GRIP_ALONG_PX = 88;
 /** The span's length is written in it when the span is at least this long on the scale. */
 const LENGTH_PX = 28;
-const LENGTH_ALONG_PX = 84;
 
 /** A drag on the layer: a handle, or the span's body (the whole span moves). */
 interface RangeDrag {
@@ -76,7 +74,6 @@ export interface RangeLayerProps {
   /** The scale's length along, without its insets. */
   height: number;
   inset: number;
-  horizontal: boolean;
   bounds: Bounds;
   clock: ZoneClock;
   /** Where there is footage (either quality), and the window the coverage was asked for. */
@@ -106,7 +103,6 @@ export function RangeLayer({
   view,
   height,
   inset,
-  horizontal,
   bounds,
   clock,
   footage,
@@ -142,7 +138,7 @@ export function RangeLayer({
   const stretch = (later: number, earlier: number) => {
     const from = clampPx(at(later));
     const to = clampPx(at(earlier));
-    return horizontal ? { right: from, width: to - from } : { top: from, height: to - from };
+    return { top: from, height: to - from };
   };
   const endPx = at(range.endMs);
   const startPx = at(range.startMs);
@@ -150,13 +146,13 @@ export function RangeLayer({
   const shownFrom = clampPx(endPx);
   const shownTo = clampPx(startPx);
   const middlePx = (shownFrom + shownTo) / 2;
-  const lengthFits = shownTo - shownFrom >= (horizontal ? LENGTH_ALONG_PX : LENGTH_PX);
+  const lengthFits = shownTo - shownFrom >= LENGTH_PX;
 
   /** How far along the scale, from its now end, a pointer is. */
   const alongOf = (event: { clientX: number; clientY: number }) => {
     const box = root.current?.getBoundingClientRect();
     if (!box) return 0;
-    return (horizontal ? box.right - event.clientX : event.clientY - box.top) - inset;
+    return event.clientY - box.top - inset;
   };
 
   /** Applies the drag with the pointer at `along` on the window `on`. */
@@ -274,8 +270,8 @@ export function RangeLayer({
   };
 
   const onKeyDown = (edge: RangeEdge) => (event: KeyboardEvent<HTMLDivElement>) => {
-    const later = horizontal ? ['ArrowRight', 'ArrowUp'] : ['ArrowUp', 'ArrowRight'];
-    const earlier = horizontal ? ['ArrowLeft', 'ArrowDown'] : ['ArrowDown', 'ArrowLeft'];
+    const later = ['ArrowUp', 'ArrowRight'];
+    const earlier = ['ArrowDown', 'ArrowLeft'];
     const sign = later.includes(event.key) ? 1 : earlier.includes(event.key) ? -1 : 0;
     const now = { nowMs: wallClock() };
     let move: RangeMove;
@@ -305,15 +301,10 @@ export function RangeLayer({
     const visible = px >= -RANGE_HANDLE_PX && px <= length + RANGE_HANDLE_PX;
     // Too near the end of the scale for its grip outside the span: the grip goes inside.
     const room = edge === 'end' ? px : length - px;
-    const inside = room < (horizontal ? GRIP_ALONG_PX : GRIP_PX);
+    const inside = room < GRIP_PX;
     const reach = edgeBounds(range, edge, bounds);
     return (
-      <div
-        className={styles.anchor}
-        data-edge={edge}
-        style={horizontal ? { right: px } : { top: px }}
-        hidden={!visible}
-      >
+      <div className={styles.anchor} data-edge={edge} style={{ top: px }} hidden={!visible}>
         <div
           role="slider"
           tabIndex={0}
@@ -325,7 +316,7 @@ export function RangeLayer({
           data-inside={inside ? '' : undefined}
           data-dragging={dragging === edge ? '' : undefined}
           aria-label={edge === 'start' ? 'Start of the clip' : 'End of the clip'}
-          aria-orientation={horizontal ? 'horizontal' : 'vertical'}
+          aria-orientation="vertical"
           aria-valuemin={reach.minMs}
           aria-valuemax={reach.maxMs}
           aria-valuenow={timeMs}
@@ -344,7 +335,6 @@ export function RangeLayer({
     <div
       ref={root}
       className={styles.layer}
-      data-horizontal={horizontal ? '' : undefined}
       data-marks={marks ? '' : undefined}
       data-testid="clip-range"
       data-overlay=""
@@ -368,7 +358,7 @@ export function RangeLayer({
         <span
           className={styles.length}
           data-testid="clip-span-length"
-          style={horizontal ? { right: middlePx } : { top: middlePx }}
+          style={{ top: middlePx }}
           aria-hidden="true"
         >
           {formatLength(range.endMs - range.startMs)}

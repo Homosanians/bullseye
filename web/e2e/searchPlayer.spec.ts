@@ -9,9 +9,9 @@ import { expectNoSidewaysScroll } from './layout';
 
 const NOW = new Date('2026-10-24T12:00:00Z');
 
-async function openPlayer(page: Page) {
+async function openPlayer(page: Page, query = '') {
   await page.clock.setFixedTime(NOW);
-  await page.goto('./#/search?camera=gate');
+  await page.goto(`./${query}#/search?camera=gate`);
   const region = page.getByRole('region', { name: 'Search' });
   await expect(region.getByText(/^[\d,]+\+? results?$/)).toBeVisible();
   const rows = region.locator('section[aria-label] > ul > li');
@@ -76,6 +76,37 @@ for (const width of [1280, 360]) {
       const download = await saved;
       expect(download.suggestedFilename()).toMatch(/^gate-\d{4}-\d{2}-\d{2}-\d{6}\.mp4$/);
       await expect(player.getByRole('button', { name: 'Download clip' })).toBeEnabled();
+    });
+  });
+}
+
+for (const width of [1440, 1280, 768, 360]) {
+  test.describe(`the event player's sound at ${String(width)} px`, () => {
+    test.use({ viewport: { width, height: 800 }, hasTouch: width < 600 });
+
+    test("it has Playback's speaker where the footage has sound, muted at first, and fits", async ({
+      page,
+    }) => {
+      // Recordings on their way (never failing): the player is live, its footage listed.
+      const player = await openPlayer(page, '?recordings=wait');
+      const bar = player.getByRole('toolbar', { name: 'Player' });
+      // The mocked Gate keeps sound in its footage.
+      const speaker = bar.getByRole('button', { name: 'Turn sound on' });
+      await expect(speaker).toBeVisible();
+      await expect(speaker).toBeEnabled();
+      const video = player.getByLabel('Recording of Gate');
+      expect(await video.evaluate((element: HTMLVideoElement) => element.muted)).toBe(true);
+      await speaker.click();
+      await expect(bar.getByRole('button', { name: 'Turn sound off' })).toBeVisible();
+      await expect
+        .poll(() => video.evaluate((element: HTMLVideoElement) => element.muted))
+        .toBe(false);
+      // The bar stays inside the player, with nothing sideways.
+      const [barBox, playerBox] = await Promise.all([bar.boundingBox(), player.boundingBox()]);
+      if (!barBox || !playerBox) throw new Error('no box');
+      expect(barBox.x).toBeGreaterThanOrEqual(playerBox.x);
+      expect(barBox.x + barBox.width).toBeLessThanOrEqual(playerBox.x + playerBox.width + 0.5);
+      await expectNoSidewaysScroll(page, 'the event player');
     });
   });
 }

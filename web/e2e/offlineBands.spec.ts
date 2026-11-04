@@ -20,12 +20,12 @@ async function boxOf(locator: Locator) {
   return box;
 }
 
-test('the one-camera timeline shows Stopped and Lost power bands, each with its words once', async ({
+test('the one-camera timeline shows Server restarting and Lost power bands, each with its words once', async ({
   page,
 }) => {
   await page.goto(`./#/live/gate?at=${String(Date.now() - 115 * MINUTE)}`);
   await expect(page.getByTestId('track').first()).toBeVisible();
-  const stopped = labelsOf(page).filter({ hasText: 'Stopped' });
+  const stopped = labelsOf(page).filter({ hasText: 'Server restarting' });
   await expect(stopped).toHaveCount(1);
   await expect(stopped).toBeVisible();
   // A press on the band is the scale's: the band takes none of its own.
@@ -131,7 +131,7 @@ test('a camera disconnect shows on its own camera only', async ({ page }) => {
 test('the grid timeline shows the box-wide bands only', async ({ page }) => {
   await page.goto(`./#/live?at=${String(Date.now() - 115 * MINUTE)}`);
   const grid = page.getByTestId('grid-scroller');
-  await expect(labelsOf(grid).filter({ hasText: 'Stopped' })).toBeVisible();
+  await expect(labelsOf(grid).filter({ hasText: 'Server restarting' })).toBeVisible();
   await expect(grid.locator('[data-testid="offline-band"][data-kind="bullseye"]')).not.toHaveCount(
     0,
   );
@@ -147,11 +147,11 @@ test('the grid timeline shows the box-wide bands only', async ({ page }) => {
 test('on a phone the words of a band never lie over an event picture beside it, and the picture stays tappable', async ({
   page,
 }) => {
-  // Gate's vehicle two hours ago has its picture beside the short "Stopped" band just after it.
+  // Gate's vehicle two hours ago has its picture beside the short "Server restarting" band just after it.
   // A picture is whole or not drawn: the words keep out of it.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`./#/live/gate?at=${String(Date.now() - 115 * MINUTE)}`);
-  const stopped = labelsOf(page).filter({ hasText: 'Stopped' });
+  const stopped = labelsOf(page).filter({ hasText: 'Server restarting' });
   await expect(stopped).toBeVisible();
   await expect(page.getByTestId('event-thumb').first()).toBeVisible();
   const { overlaps, underIsThumb } = await stopped.evaluate((label) => {
@@ -189,3 +189,103 @@ test('on a phone the words of a band never lie over an event picture beside it, 
   expect(overlaps).toBe(false);
   expect(underIsThumb).toBe(true);
 });
+
+/*
+ * The owner's case (2026-11-04: several labels stacked "feels wrong"): Porch away for 26 minutes,
+ * the server restarted twice inside it (deploys), said as the box would, on the events socket. One
+ * gap, one label, the cause that explains it, and what happened in it on hover or a tap.
+ */
+test('a gap of overlapping causes shows one label, and its details on hover', async ({ page }) => {
+  const from = Date.now() - 14 * HOUR;
+  await page.goto(`./#/live/porch?at=${String(from + 13 * MINUTE)}`);
+  await expect(page.getByRole('slider', { name: 'Time on the scale' })).toBeVisible();
+  await page.waitForFunction(
+    () => typeof (window as unknown as { __cameraSays?: unknown }).__cameraSays === 'function',
+  );
+  await page.evaluate((startMs) => {
+    const iso = (ms: number) => new Date(ms).toISOString();
+    const says = (window as unknown as { __cameraSays: (event: unknown) => boolean }).__cameraSays;
+    const minute = 60_000;
+    says({
+      id: 'owner-porch-away',
+      source: 'system',
+      kind: 'camera_offline',
+      cameraId: 'porch',
+      severity: 'error',
+      start: iso(startMs),
+      end: iso(startMs + 26 * minute),
+      message: 'Porch was offline for 26 minutes.',
+    });
+    for (const into of [8, 11]) {
+      says({
+        id: `owner-restart-${String(into)}`,
+        source: 'system',
+        kind: 'bullseye_offline',
+        cameraId: null,
+        severity: 'error',
+        start: iso(startMs + into * minute),
+        end: iso(startMs + (into + 1) * minute),
+        message: 'Bullseye was down: it was restarted.',
+        reason: 'stopped',
+      });
+    }
+  }, from);
+  const labels = labelsOf(page);
+  await expect(labels.filter({ hasText: 'Camera disconnected' })).toHaveCount(1);
+  // Never stacked: no other label in the gap.
+  await expect(labels.filter({ hasText: 'Server restarting' })).toHaveCount(0);
+  const words = page.getByRole('button', { name: 'Camera disconnected. What happened' });
+  await words.hover();
+  const tip = page.getByRole('tooltip');
+  await expect(tip).toContainText('Camera disconnected');
+  await expect(tip).toContainText(/Server restarted .* Server restarted/);
+});
+
+/*
+ * The owner's screenshot (2026-11-04): a gray box over the scale and the other cameras, holding
+ * "Camera disconnected". The open pictures had grown the scroller's track row past its box, and
+ * the band's gray spans that row. The bands and the pictures stay inside the scroller, under its
+ * head, and the other cameras lie clear of it.
+ */
+for (const { width, height } of [
+  { width: 720, height: 1024 },
+  { width: 1440, height: 900 },
+]) {
+  test(`at ${String(width)} px a band's gray stays inside the scroller, clear of its head and the other cameras`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(`./#/live/yard?at=${String(Date.now() - 10 * HOUR)}`);
+    const scroller = page.getByRole('region', { name: 'Time' });
+    await expect(labelsOf(page).filter({ hasText: 'Camera disconnected' })).toHaveCount(1);
+    const show = scroller.getByRole('button', { name: 'Show event pictures' });
+    if ((await show.count()) > 0) await show.click();
+    await expect(page.getByTestId('event-strip')).toBeVisible();
+    const view = await boxOf(scroller);
+    const day = await boxOf(scroller.getByRole('button', { name: /Choose a day$/ }));
+    const boxes = [
+      await boxOf(page.getByTestId('event-strip')),
+      ...(await Promise.all(
+        (await page.getByTestId('offline-band').all()).map((band) => boxOf(band)),
+      )),
+    ];
+    for (const box of boxes) {
+      expect(box.y).toBeGreaterThanOrEqual(day.y + day.height - 0.5);
+      expect(box.y + box.height).toBeLessThanOrEqual(view.y + view.height + 0.5);
+    }
+    const others = page
+      .locator('ul[class*="thumbList"] > li')
+      .filter({ hasNot: page.getByRole('region', { name: 'Time' }) });
+    expect(await others.count()).toBeGreaterThan(0);
+    for (const other of await others.all()) {
+      const box = await other.boundingBox();
+      if (box === null || box.width === 0) continue;
+      const apart =
+        box.y >= view.y + view.height - 0.5 ||
+        box.y + box.height <= view.y + 0.5 ||
+        box.x >= view.x + view.width - 0.5 ||
+        box.x + box.width <= view.x + 0.5;
+      expect(apart).toBe(true);
+    }
+  });
+}

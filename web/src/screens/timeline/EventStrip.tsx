@@ -17,9 +17,9 @@ export const STRIP_THUMB_PX = 96;
 /** The room a connector's box keeps either side of its line, for the stroke. */
 const LINE_ROOM_PX = 1;
 
-/** A picture's length along the scale: its width under a scale on its side, 9/16 of it beside a standing one. */
-export function thumbAlongPx(thumbPx: number, horizontal: boolean): number {
-  return horizontal ? thumbPx : (thumbPx * 9) / 16;
+/** A picture's length along the (standing) scale: its height, 9/16 of its width. */
+export function thumbAlongPx(thumbPx: number): number {
+  return (thumbPx * 9) / 16;
 }
 
 /**
@@ -33,10 +33,9 @@ export function useStripPictures(
   view: ScaleView,
   height: number,
   inset: number,
-  horizontal: boolean,
   thumbPx: number,
 ): PlacedThumb[] {
-  const along = thumbAlongPx(thumbPx, horizontal);
+  const along = thumbAlongPx(thumbPx);
   const span = spanOf(view);
   const groups = useMemo(
     () => groupThumbs(events, span, height, along),
@@ -56,7 +55,6 @@ interface EventStripProps {
   /** The length of the scale, and the room either end of it: the strip lies along the same span. */
   height: number;
   inset: number;
-  horizontal: boolean;
   cameraName: CameraNaming;
   clock: ZoneClock;
   /** The camera's effective pre-roll (ms). */
@@ -74,8 +72,7 @@ interface EventStripProps {
 }
 
 /**
- * The strip of event pictures the scroller opens: right of a standing scale, under one on its
- * side. One picture per group of events, level with its earliest event's mark, never overlapping
+ * The strip of event pictures beside the scroller's scale, on its right. One picture per group of events, level with its earliest event's mark, never overlapping
  * another (`useStripPictures`), a "+N" on a picture for the events it hides; a press plays the
  * event from its start less the pre-roll, and hovering or focusing one grows it to look closer. A
  * plain thin line straight across joins each picture to its mark. At the ends
@@ -86,7 +83,6 @@ export function EventStrip({
   placed,
   height,
   inset,
-  horizontal,
   cameraName,
   clock,
   leadInMs,
@@ -103,7 +99,6 @@ export function EventStrip({
       onClickCapture={onClickCapture}
       className={styles.pictureStrip}
       data-testid="event-strip"
-      data-horizontal={horizontal ? '' : undefined}
       role="group"
       aria-label="Event pictures"
     >
@@ -114,7 +109,6 @@ export function EventStrip({
           thumbPx={thumbPx}
           length={height}
           inset={inset}
-          horizontal={horizontal}
           cameraName={nameOf(cameraName, thumb.event)}
           named={namesEach(cameraName)}
           clock={clock}
@@ -133,24 +127,12 @@ export function EventStrip({
  * perpendicular lines"). A plain line, drawn in a box a stroke's room either side of it: a box with
  * no height draws nothing.
  */
-function Connector({
-  thumb,
-  inset,
-  horizontal,
-}: {
-  thumb: PlacedThumb;
-  inset: number;
-  horizontal: boolean;
-}) {
+function Connector({ thumb, inset }: { thumb: PlacedThumb; inset: number }) {
   const from = thumb.markAlong + inset - LINE_ROOM_PX;
-  // A standing scale: down from its top (`top`). On its side: in from the right (`right`, now).
-  const box: CSSProperties = horizontal
-    ? { right: from, width: 2 * LINE_ROOM_PX }
-    : { top: from, height: 2 * LINE_ROOM_PX };
+  // Down from the scale's top (now).
+  const box: CSSProperties = { top: from, height: 2 * LINE_ROOM_PX };
   const at = String(LINE_ROOM_PX);
-  const line = horizontal
-    ? { x1: at, y1: '0', x2: at, y2: '100%' }
-    : { x1: '0', y1: at, x2: '100%', y2: at };
+  const line = { x1: '0', y1: at, x2: '100%', y2: at };
   return (
     <svg
       className={styles.pictureConnector}
@@ -169,7 +151,6 @@ function Thumb({
   thumbPx,
   length,
   inset,
-  horizontal,
   cameraName,
   named,
   clock,
@@ -180,7 +161,6 @@ function Thumb({
   /** The scale's length, which the strip shares. */
   length: number;
   inset: number;
-  horizontal: boolean;
   cameraName: string;
   /** The grid's strip, of several cameras: the name says whose. */
   named: boolean;
@@ -194,24 +174,19 @@ function Thumb({
   const look = kindLook(event.source, event.kind);
   const time = clock.clock(Date.parse(event.start));
   // Grown on hover or focus, the picture keeps to the strip: it grows away from the scale, and
-  // along it from the point that keeps it within the strip's length (its top or right end at
-  // that end of the scale, its middle in the middle).
+  // along it from the point that keeps it within the strip's length (its top end at that end of
+  // the scale, its middle in the middle).
   const tall = (thumbPx * 9) / 16;
-  const half = (horizontal ? thumbPx : tall) / 2;
+  const half = tall / 2;
   const room = length - 2 * half;
   const toward = room > 0 ? Math.min(1, Math.max(0, (along - half) / room)) : 0.5;
   const origin = `${String(Math.round(toward * 100))}%`;
-  const style: CSSProperties = horizontal
-    ? {
-        right: along + inset - thumbPx / 2,
-        transformOrigin: `${String(Math.round((1 - toward) * 100))}% 0`,
-      }
-    : { top: along + inset - tall / 2, transformOrigin: `0 ${origin}` };
+  const style: CSSProperties = { top: along + inset - tall / 2, transformOrigin: `0 ${origin}` };
   const more =
     hidden > 0 ? `, and ${String(hidden)} more ${hidden === 1 ? 'event' : 'events'} here` : '';
   return (
     <>
-      <Connector thumb={thumb} inset={inset} horizontal={horizontal} />
+      <Connector thumb={thumb} inset={inset} />
       {/* After its line, so a grown picture lies over the lines of the others. */}
       <button
         type="button"
@@ -232,8 +207,11 @@ function Thumb({
           preview={preview.clip}
           className={styles.pictureThumbStill}
         />
-        {/* The kind on its picture, at the top left. */}
-        <KindPictureBadge source={event.source} kind={event.kind} />
+        {/*
+         * The kind on its picture, at the top left, only where the scale does not show it: events
+         * of more than one kind, or a fold behind a count pill.
+         */}
+        {thumb.badge && <KindPictureBadge source={event.source} kind={event.kind} />}
         {hidden > 0 && (
           <span className={styles.pictureMore} aria-hidden="true">
             +{hidden}

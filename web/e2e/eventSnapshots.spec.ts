@@ -67,10 +67,15 @@ test('the open strip lies right of the scale, each picture joined to its mark by
   await expect(strip.getByTestId('event-connector')).toHaveCount(count);
   // No icon on the lines.
   await expect(strip.getByTestId('event-connector-icon')).toHaveCount(0);
-  // No mark's pill on a picture; its kind is a badge at its top left, one a picture.
+  // No mark's pill on a picture; a kind badge only on a "+N" of mixed kinds, never on a picture of
+  // one event, whose mark already shows its kind.
   await expect(strip.locator('[data-shape]')).toHaveCount(0);
-  await expect(strip.locator('[data-kind-badge] [data-kind-icon]')).toHaveCount(count);
-  await expect(strip.locator('[data-kind-icon]')).toHaveCount(count);
+  await expect(
+    thumbs.and(page.locator(':not([data-hidden])')).locator('[data-kind-badge]'),
+  ).toHaveCount(0);
+  const badges = await strip.locator('[data-kind-badge]').count();
+  expect(badges).toBeLessThanOrEqual(await strip.locator('[data-hidden]').count());
+  await expect(strip.locator('[data-kind-icon]')).toHaveCount(badges);
 
   const scale = await boxOf(page.getByRole('slider', { name: 'Time on the scale' }));
   const right = scale.x + scale.width;
@@ -240,36 +245,36 @@ test.describe('at 360 px, a phone held upright', () => {
   });
 });
 
-test.describe('at 600 px, the narrowest scale on its side (a tablet held upright)', () => {
+test.describe('at 600 px, the narrowest upright tablet: the scale stands under the picture', () => {
   test.use({ viewport: { width: 600, height: 960 } });
 
-  test('the strip under the scale on its side fits without a sideways scroll', async ({ page }) => {
+  test('the strip right of the standing scale fits without a sideways scroll', async ({ page }) => {
     await page.goto('./#/live/gate');
+    // The scale stands up at every width, its pictures always open.
     await expect(page.getByRole('slider', { name: 'Time on the scale' })).toHaveAttribute(
       'aria-orientation',
-      'horizontal',
+      'vertical',
     );
-    await page.getByRole('button', { name: 'Show event pictures' }).click();
+    await expect(page.getByRole('button', { name: /event pictures/ })).toHaveCount(0);
     const strip = page.getByRole('group', { name: 'Event pictures' });
     await expect(strip).toBeVisible();
     await expect(strip.getByTestId('event-thumb').first()).toBeVisible();
     const box = await strip.boundingBox();
     expect(box && box.x).toBeGreaterThanOrEqual(0);
     expect(box && box.x + box.width).toBeLessThanOrEqual(600);
-    // Under the scale, each picture with its plain line up to its mark.
+    // Right of the scale, each picture with its plain line across from its mark.
     const scale = await boxOf(page.getByRole('slider', { name: 'Time on the scale' }));
     const thumbs = strip.getByTestId('event-thumb');
     const count = await thumbs.count();
     await expect(strip.getByTestId('event-connector')).toHaveCount(count);
     for (let i = 0; i < count; i += 1) {
       const thumb = await boxOf(thumbs.nth(i));
-      expect(thumb.y).toBeGreaterThanOrEqual(scale.y + scale.height);
-      // The line has a box of its own, from the scale's edge down to the picture's.
+      expect(thumb.x).toBeGreaterThanOrEqual(scale.x + scale.width);
+      // The line has a box of its own, from the strip's edge across to the picture's.
       const line = await boxOf(strip.getByTestId('event-connector').nth(i));
       expect(line.width).toBeGreaterThan(0);
       expect(line.height).toBeGreaterThan(0);
-      expect(Math.abs(line.y - (scale.y + scale.height))).toBeLessThanOrEqual(1);
-      expect(Math.abs(line.y + line.height - thumb.y)).toBeLessThanOrEqual(1);
+      expect(Math.abs(line.x + line.width - thumb.x)).toBeLessThanOrEqual(1);
     }
     await expectNoSidewaysScroll(page, 'one camera with the event pictures');
   });

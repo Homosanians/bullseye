@@ -73,8 +73,8 @@ const spanOf = async (page: Page) => Number(await scale(page).getAttribute('data
 test('the wheel over the open picture strip moves the time as over the scale', async ({ page }) => {
   await page.goto('./#/live/gate');
   await expect(page.getByTestId('track').first()).toBeVisible();
-  const show = page.getByRole('button', { name: 'Show event pictures' });
-  if (await show.isVisible()) await show.click();
+  // Always open beside the standing scale: no toggle.
+  await expect(page.getByRole('button', { name: /event pictures/ })).toHaveCount(0);
   const strip = page.getByTestId('event-strip');
   await expect(strip).toBeVisible();
   const box = await strip.boundingBox();
@@ -169,17 +169,17 @@ test('dragging the grid’s handle shows each tile on screen at the dragged mome
   await expect(page).toHaveURL(/#\/live\?at=\d+$/);
 });
 
-test('on a scale on its side the off-screen playhead’s pill is at the right edge', async ({
+test('on an upright tablet the grid’s scale stands too, and the off-screen playhead’s pill is at its top', async ({
   page,
 }) => {
-  // An upright tablet: the grid's timeline lies on its side above the pictures.
+  // An upright tablet: the grid's timeline stands in a band above the pictures.
   await page.setViewportSize({ width: 768, height: 1024 });
   await page.goto('./#/live');
   await expect(tiles(page).first()).toBeVisible();
-  await expect(scale(page)).toHaveAttribute('aria-orientation', 'horizontal');
+  await expect(scale(page)).toHaveAttribute('aria-orientation', 'vertical');
   await page.mouse.move(...(await centre(scale(page))));
   await page.mouse.wheel(0, 2000);
-  const away = page.getByRole('button', { name: /, to the right\. Go to playhead$/ });
+  const away = page.getByRole('button', { name: /, above\. Go to playhead$/ });
   await expect(away).toBeVisible();
   await away.click();
   await expect(away).toHaveCount(0);

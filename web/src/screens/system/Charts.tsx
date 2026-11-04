@@ -137,9 +137,10 @@ const DETECTOR: ChartSpec = {
   leftUnit: 'ms',
   rightUnit: '%',
 };
+// Not stacked: skipping frames is detection's own budget, dropping one loses footage; each is read
+// from zero.
 const LOST: ChartSpec = {
   title: 'Lost frames',
-  stacked: true,
   areas: [
     { key: 'lost.skipped', label: 'Skipped by detection', color: 2 },
     { key: 'lost.dropped', label: 'Dropped by recording', color: 4 },

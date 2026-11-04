@@ -15,6 +15,7 @@ import {
   PHONE_QUERY,
   PHONE_UPRIGHT_QUERY,
   STACKED_QUERY,
+  THUMBS_BOTTOM_QUERY,
 } from '../breakpoints';
 import { BottomSheet } from '../components/BottomSheet';
 import { Button } from '../components/Button';
@@ -260,7 +261,8 @@ const THUMBS_CHOICES = [
 /**
  * Where the other cameras sit beside one camera shown large: a column on the left (the default)
  * or a strip under the picture. A choice of this browser, like Columns. Only where the view lies
- * side by side: stacked (a phone, a tablet held upright) they are a strip anyway.
+ * side by side and wider than 1300 px: stacked (a phone, a tablet held upright) and at 1300 px or
+ * less they are a strip under the picture anyway.
  */
 function ThumbsRow() {
   const [prefs, setPrefs] = useLivePrefs();
@@ -651,6 +653,8 @@ export function ViewOptions({
   const coarse = useMediaQuery(COARSE_QUERY);
   // A phone held sideways shows the picture alone: no other cameras to place.
   const sideways = useMediaQuery(PHONE_LANDSCAPE_QUERY);
+  // At 1300 px or less the other cameras are always on the bottom: no choice.
+  const thumbsBottom = useMediaQuery(THUMBS_BOTTOM_QUERY);
   const now = useColumnsNow(autoColumns, mostColumns);
 
   const onChange = (path: GlobalLivePath, value: boolean | string) => {
@@ -672,7 +676,7 @@ export function ViewOptions({
       failed={failed}
       bodyRef={bodyRef}
       columns={{ list: sheet || coarse, phone, auto: now.auto, most: now.most }}
-      thumbs={!sheet && !sideways}
+      thumbs={!sheet && !sideways && !thumbsBottom}
       phoneUpright={phoneUpright}
       {...(timelineCameras ? { timelineCameras } : {})}
       onMakeView={

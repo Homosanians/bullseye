@@ -1,4 +1,5 @@
 import type { BoxEventModel } from '../../api/types';
+import { kindLook } from '../../events/eventKinds';
 import { positionOf, spanOf, type ScaleView } from '../timeScale';
 import { FOLD_GAP_PX, foldEvents } from './foldMarks';
 
@@ -12,7 +13,16 @@ export interface ThumbGroup {
   startMs: number;
   /** The later events that would have overlapped this picture and are counted in its "+N". */
   hidden: number;
+  /**
+   * The picture carries its kind's badge: its events are of more than one kind (by their
+   * pictogram), or some of them fold into one count pill on the scale, which shows a number, not
+   * the kind. Where the scale shows the kind's mark, none.
+   */
+  badge: boolean;
 }
+
+/** The pictogram an event's kind is drawn with: two events with the same one are of one kind here. */
+const iconOf = (event: BoxEventModel): string => kindLook(event.source, event.kind).icon;
 
 /** One picture of the strip: its event, where its middle is (pixels from the now end), and how many it hides. */
 export interface PlacedThumb {
@@ -27,6 +37,8 @@ export interface PlacedThumb {
   markAlong: number;
   /** The later events that would have overlapped this picture and are hidden behind its "+N". */
   hidden: number;
+  /** The picture shows its own event's kind (`ThumbGroup.badge`). */
+  badge: boolean;
 }
 
 /**
@@ -53,12 +65,22 @@ export function groupThumbs(
     const last = groups[groups.length - 1];
     if (last && fold.startMs - last.startMs < apartMs) {
       last.hidden += fold.events.length;
+      const icon = iconOf(last.event);
+      if (!last.badge)
+        last.badge = fold.events.length > 1 || fold.events.some((one) => iconOf(one) !== icon);
       continue;
     }
     // A fold lists its events newest first: the picture plays its earliest.
     const earliest = fold.events[fold.events.length - 1];
     if (!earliest) continue;
-    groups.push({ event: earliest, startMs: fold.startMs, hidden: fold.events.length - 1 });
+    const icon = iconOf(earliest);
+    groups.push({
+      event: earliest,
+      startMs: fold.startMs,
+      hidden: fold.events.length - 1,
+      // A count pill (a fold of several) or kinds mixed in it.
+      badge: fold.events.length > 1 || fold.events.some((one) => iconOf(one) !== icon),
+    });
   }
   return groups;
 }
@@ -78,10 +100,10 @@ export function placeGroups(
   if (lengthPx < thumbAlongPx) return [];
   const half = thumbAlongPx / 2;
   const placed: PlacedThumb[] = [];
-  for (const { event, startMs, hidden } of groups) {
+  for (const { event, startMs, hidden, badge } of groups) {
     const markAlong = positionOf(startMs, view, lengthPx);
     if (markAlong + half <= -insetPx || markAlong - half >= lengthPx + insetPx) continue;
-    placed.push({ event, along: markAlong, markAlong, hidden });
+    placed.push({ event, along: markAlong, markAlong, hidden, badge });
   }
   return placed;
 }

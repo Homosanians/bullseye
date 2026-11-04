@@ -28,6 +28,12 @@ export interface InfoTipProps {
    * The button's name is then `buttonLabel`, which must start with those words.
    */
   badge?: { icon: LucideIcon; text: string; compact?: boolean };
+  /**
+   * Words instead of the (i), in the surrounding text's colour and size (a band's label on the
+   * time scroller, whose details it opens). The button's name is then `buttonLabel`, which must
+   * start with the words.
+   */
+  text?: string;
   buttonLabel?: string;
 }
 
@@ -59,6 +65,7 @@ export function InfoTip({
   align = 'center',
   className,
   badge,
+  text,
   buttonLabel,
 }: InfoTipProps) {
   const tipId = useId();
@@ -147,7 +154,12 @@ export function InfoTip({
       <button
         ref={setAnchor}
         type="button"
-        className={cx(styles.button, badge && styles.badge, badge?.compact && styles.badgeCompact)}
+        className={cx(
+          styles.button,
+          badge && styles.badge,
+          badge?.compact && styles.badgeCompact,
+          text !== undefined && styles.text,
+        )}
         aria-label={buttonLabel ?? `More about ${about}`}
         aria-describedby={tipId}
         onPointerDown={() => {
@@ -183,8 +195,14 @@ export function InfoTip({
           }
         }}
       >
-        <Icon icon={badge?.icon ?? Info} size="sm" />
-        {badge && !badge.compact && <span>{badge.text}</span>}
+        {text === undefined ? (
+          <>
+            <Icon icon={badge?.icon ?? Info} size="sm" />
+            {badge && !badge.compact && <span>{badge.text}</span>}
+          </>
+        ) : (
+          text
+        )}
       </button>
       {open ? (
         // Made only while open: a portal made before a modal opens would be made inert by it.

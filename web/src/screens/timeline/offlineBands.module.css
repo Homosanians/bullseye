@@ -19,12 +19,6 @@
   pointer-events: none;
 }
 
-.offlineBand[data-horizontal] {
-  top: 0;
-  bottom: 0;
-  left: auto;
-}
-
 /*
  * The band's words, once, beside the coverage line (the track bar, `scrollerTrackBar`): on the
  * pictures' side while the pictures are open, else on the scale's side, at the start of the
@@ -37,7 +31,8 @@
 
   position: absolute;
   /* Over the marks' layer (1); under the playhead and the phone's gap chip (2, later). Placed clear
-     of the pictures, so it never lies over one. It takes no press. */
+     of the pictures, so it never lies over one. A press or the pointer on it opens the gap's details
+    ; it is no gesture of the scale. */
   z-index: 2;
   padding: 0 var(--space-1);
   border-radius: var(--radius-round);
@@ -47,7 +42,7 @@
   font-weight: var(--font-weight-bold);
   line-height: var(--line-height-sm);
   white-space: nowrap;
-  pointer-events: none;
+  pointer-events: auto;
 }
 
 .offlineBandLabel[data-side='pictures'] {
@@ -64,38 +59,4 @@
 /* A band shorter than its words: a thin row, its words level with its middle. */
 .offlineBandLabel[data-row] {
   transform: translateY(-50%);
-}
-
-/*
- * On its side the line runs along the foot of the scale: the words lie under it (pictures) or over
- * it (scale), centred along the band's part on screen by a box that spans that part. Over the
- * marks and the pictures as standing up; a thin row's words are centred over it, past its ends.
- */
-.offlineBandLabelTrack {
-  --offline-line-edge: calc(var(--scroller-events) + var(--space-0-5));
-
-  position: absolute;
-  z-index: 2;
-  display: flex;
-  justify-content: center;
-  pointer-events: none;
-}
-
-.offlineBandLabelTrack[data-side='pictures'] {
-  top: calc(100% - var(--offline-line-edge) + var(--space-0-5));
-}
-
-.offlineBandLabelTrack[data-side='scale'] {
-  bottom: calc(var(--offline-line-edge) + var(--space-1-5) + var(--space-0-5));
-}
-
-.offlineBandLabelTrack .offlineBandLabel {
-  position: relative;
-  z-index: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.offlineBandLabelTrack:not([data-row]) .offlineBandLabel {
-  max-width: 100%;
 }

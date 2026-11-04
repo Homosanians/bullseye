@@ -528,3 +528,35 @@ test('a large picture plainly live, or in Playback, says no state in words', asy
   });
   expect(recorded()).not.toHaveAttribute('data-words');
 });
+
+function widthAtMost(px: number | null) {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: px !== null && query === `(max-width: ${String(px)}px)`,
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+}
+
+test('at 1300 px or less one camera has the other cameras on the bottom, whatever the option says', async () => {
+  widthAtMost(1300);
+  const { play } = await renderWith();
+  await play();
+  window.location.hash = '#/live/gate';
+  await screen.findByRole('heading', { name: 'Gate' });
+  await waitFor(() => {
+    expect(document.querySelector('[data-mode]')).toHaveAttribute('data-thumbs', 'bottom');
+  });
+});
+
+test('wider than 1300 px the other cameras stay on the left by default', async () => {
+  widthAtMost(null);
+  const { play } = await renderWith();
+  await play();
+  window.location.hash = '#/live/gate';
+  await screen.findByRole('heading', { name: 'Gate' });
+  await waitFor(() => {
+    expect(document.querySelector('[data-mode]')).not.toBeNull();
+  });
+  expect(document.querySelector('[data-mode]')).not.toHaveAttribute('data-thumbs');
+});

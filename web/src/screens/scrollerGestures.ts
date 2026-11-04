@@ -4,8 +4,7 @@
  * handle's time on a moving scale and the automatic scrolling at its ends. TimeScroller draws
  * and wires them; nothing here touches the DOM or a clock.
  *
- * Everything is in "along" pixels: the distance along the scale from its now end, which is down
- * a vertical scale and left from the right end of a horizontal one. One formula then serves both.
+ * Everything is in "along" pixels: the distance down the (standing) scale from its now end.
  */
 import {
   ZOOM_SPANS_MS,
