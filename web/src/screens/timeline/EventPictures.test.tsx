@@ -256,15 +256,14 @@ test("one camera's standing strip is always open and hides what would overlap be
   const connectors = within(strip).getAllByTestId('event-connector');
   expect(connectors).toHaveLength(2);
   expect(within(strip).queryByTestId('event-connector-icon')).toBeNull();
-  // No mark's pill in the strip once its pictures have come (a loading skeleton has a shape); each
-  // picture has its kind's glyph in a badge of its own.
+  // No mark's pill in the strip once its pictures have come (a loading skeleton has a shape), and
+  // no kind badge: one event, or several of one kind, have their kind on the scale's mark already
+  //.
   await waitFor(() => {
     expect(strip.querySelectorAll('[data-shape]')).toHaveLength(0);
   });
-  for (const thumb of thumbs) {
-    expect(thumb.querySelectorAll('[data-kind-badge] [data-kind-icon]')).toHaveLength(1);
-  }
-  expect(strip.querySelectorAll('[data-kind-icon]')).toHaveLength(thumbs.length);
+  expect(strip.querySelectorAll('[data-kind-badge]')).toHaveLength(0);
+  expect(strip.querySelectorAll('[data-kind-icon]')).toHaveLength(0);
   // Ten pixels a minute, 12 px of room: 40 minutes ago, level with its mark, a pixel of room
   // either side of the line.
   expect(connectors.map((one) => one.style.top)).toContain(`${String(40 * 10 + 12 - 1)}px`);
@@ -278,6 +277,33 @@ test("one camera's standing strip is always open and hides what would overlap be
     await userEvent.click(crowded);
     expect(onPlayAt).toHaveBeenLastCalledWith(NOW - 22 * MINUTE - 8000);
   });
+});
+
+test('a strip picture carries a kind badge only where it stands for events of different kinds', async () => {
+  // 22 and 21 minutes ago share a picture (+1) and differ in kind; 40 is alone; 60 and 59 share
+  // one of a single kind.
+  scroller([
+    event('a', 22),
+    event('b', 21, { kind: 'vehicle' }),
+    event('c', 40),
+    event('d', 60, { kind: 'vehicle' }),
+    event('e', 59, { kind: 'vehicle' }),
+  ]);
+  await screen.findAllByTestId('event-mark');
+  const strip = screen.getByRole('group', { name: 'Event pictures' });
+  const thumbs = await within(strip).findAllByTestId('event-thumb');
+  expect(thumbs).toHaveLength(3);
+  const badged = thumbs.filter((thumb) => thumb.querySelector('[data-kind-badge]') !== null);
+  expect(badged).toHaveLength(1);
+  const [mixed] = badged;
+  if (!mixed) throw new Error('no badge');
+  // The mixed "+1" shows the kind of the event its picture is from: the earliest, a person.
+  expect(mixed).toHaveAccessibleName(/^Person at .*, and 1 more event here\. Play$/);
+  expect(mixed.querySelector('[data-kind-badge] [data-kind-icon]')).not.toBeNull();
+  const alone = thumbs.find((thumb) => !thumb.hasAttribute('data-hidden'));
+  const sameKind = thumbs.find((thumb) => thumb !== mixed && thumb.hasAttribute('data-hidden'));
+  expect(alone?.querySelector('[data-kind-badge]')).toBeNull();
+  expect(sameKind?.querySelector('[data-kind-badge]')).toBeNull();
 });
 
 test('the Detections tab lists the camera newest first across days, and a press plays from the pre roll', async () => {
