@@ -3079,18 +3079,6 @@ a.cardStorage:hover {
     padding-top: calc(var(--stage-height) + var(--live-gap));
   }
 
-  /*
-   * The event pictures open under the scale: the scroller is taller by their strip (its gutter and
-   * a 96 px picture at 16:9, `STRIP_THUMB_PX`), and the page makes room for it. Without it the
-   * strip, and the gray of an offline band across the scroller's track row, lay past the
-   * scroller's box over its head and the other cameras.
-   */
-  .liveStagedPage:has(.scroller[data-horizontal][data-strip]) {
-    --scroller-height: calc(
-      var(--size-scroller-bar) + var(--space-6) + var(--space-2) + 96px * 9 / 16
-    );
-  }
-
   /* The Playback bar has more in it: it takes two rows. */
   .liveStagedPage[data-mode='playback'] {
     --stage-bar: 96px;
