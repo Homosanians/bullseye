@@ -447,6 +447,8 @@ public static class ControlApp
             AlertingOf(services.GetRequiredService<ZoneStore>(), services.GetRequiredService<SettingsStore>(), services.GetRequiredService<AlertRuleStore>()),
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<AlertMatchStore>()));
+        // 1d Task 15c: the stays rules' clock, each second.
+        builder.Services.AddHostedService(services => new Alerts.StaysSweep(services.GetRequiredService<AnalysisResultsIngest>(), services.GetRequiredService<TimeProvider>()));
         // 1d: the camera's own motion and objects wake the detector of a camera that takes the camera's word; started with the logs' services.
         builder.Services.AddSingleton(services => new CameraEventWake(
             services.GetRequiredService<IEventBus>(),

@@ -11,7 +11,9 @@ public sealed record ZoneEntry(string ZoneId, DateTimeOffset At);
 /// <param name="EnteredNow">The zones entered at this step.</param>
 /// <param name="FirstSeen">True on the object's first confirmed step.</param>
 /// <param name="PtzAway">True while a PTZ camera is away from its home view (D26).</param>
-public sealed record ObjectFacts(string CameraId, string Source, string Label, double MaxScore, IReadOnlyList<ZoneEntry> EnteredNow, bool FirstSeen, bool PtzAway);
+/// <param name="Moving">True once the ground point travelled <see cref="GroundTravel.MovedDistance"/> since the track was confirmed (1d
+/// Task 15c): Enters never matches an object that stands still. True when unknown, as before Task 15c.</param>
+public sealed record ObjectFacts(string CameraId, string Source, string Label, double MaxScore, IReadOnlyList<ZoneEntry> EnteredNow, bool FirstSeen, bool PtzAway, bool Moving = true);
 
 /// <summary>
 /// What the rules need of the object's camera: its zones, by id and by name, and whether its detector is on and what it looks for. A rule
@@ -49,8 +51,8 @@ public static class AlertRules
     /// enabled; its camera, zones (entered now; by id or by name on this camera), label, source and kind pass the include and leave-out
     /// lists; its score reaches min_score; the schedule is on at the moment of the match in the box zone; and, for a rule with zones, the
     /// zones are entered at home, or a PTZ camera is away with <see cref="AlertRule.PtzAwayWholeFrame"/> on. A rule with no zone condition
-    /// matches on the object's first confirmed step, for a label the camera's detector looks for. Stays is 15c's; until then a stays rule
-    /// never matches. Armed decides push only, never the match.
+    /// matches on the object's first confirmed step, for a label the camera's detector looks for. Enters matches a moving object only
+    /// (<see cref="ObjectFacts.Moving"/>); a stays rule is <see cref="MatchStays"/>'s. Armed decides push only, never the match.
     /// </summary>
     public static IReadOnlyList<RuleMatch> Match(ObjectFacts facts, IReadOnlyList<AlertRule> rules, CameraZones zones, DateTimeOffset at, TimeZoneInfo boxZone)
     {
@@ -96,6 +98,8 @@ public static class AlertRules
     {
         RuleConditions conditions = rule.Conditions;
         if (!rule.Enabled || rule.Builtin is not null || rule.Trigger.Kind != RuleTriggerKind.Enters
+            // The Enters is never for standing still (1d Task 15c).
+            || !facts.Moving
             || !Passes(conditions.Cameras, facts.CameraId, StringComparer.Ordinal)
             || !Passes(conditions.Labels, facts.Label, StringComparer.Ordinal)
             || !Passes(conditions.Sources, facts.Source, StringComparer.Ordinal)
@@ -136,4 +140,109 @@ public static class AlertRules
 
     private static bool Passes(Pick<string> pick, string value, StringComparer comparer) =>
         (pick.Include.Count == 0 || pick.Include.Contains(value, comparer)) && !pick.LeaveOut.Contains(value, comparer);
+
+    /// <summary>How long past a Stays rule's N seconds the detector is kept awake for an object inside its zones (1d Task 15c).</summary>
+    public static readonly TimeSpan StaysWakeMargin = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// The stays rules this object matches now, in the order to push. A stays rule matches once per visit, when the object has
+    /// been inside its zones N seconds: inside is a zone visit with no out time, so the zones' enter and leave inertia (D10) keeps a short
+    /// occlusion from restarting the clock. Where the object is inside several of the rule's zones, the visit is the one entered first.
+    /// A stays rule with no zone counts from the object's start, for a label the camera's detector looks for. The other conditions are
+    /// <see cref="Match"/>'s; the schedule is read at the moment of the match (the visit's in time and N). Away from home the zones pause
+    /// (D26), and the rule's with them. The caller keeps each visit's match once (<c>visit_ms</c>).
+    /// </summary>
+    public static IReadOnlyList<StayMatch> MatchStays(StayFacts facts, IReadOnlyList<AlertRule> rules, CameraZones zones, DateTimeOffset at, TimeZoneInfo boxZone)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        ArgumentNullException.ThrowIfNull(rules);
+        ArgumentNullException.ThrowIfNull(zones);
+        ArgumentNullException.ThrowIfNull(boxZone);
+        var matches = new List<StayMatch>();
+        foreach (AlertRule rule in rules)
+        {
+            if (VisitOf(rule, facts, zones) is { } visit && visit.In + visit.Stay is var moment && moment <= at && IsOn(rule, moment, boxZone))
+            {
+                matches.Add(new StayMatch(new RuleMatch(rule, MatchTriggers.Stays, visit.Zone is { } zone ? [zone] : [], moment), visit.In));
+            }
+        }
+
+        return [.. matches.OrderBy(match => match.Match.Rule.Priority == Priority.Urgent ? 0 : 1).ThenBy(match => match.Match.Rule.Position)];
+    }
+
+    /// <summary>
+    /// Until when the detector must run on the object's camera so that a stays rule's visit can come of age (a person standing
+    /// still is not lost): the latest visit's in time, N and <see cref="StaysWakeMargin"/> over the stays rules the object is inside for;
+    /// null when none is, or every such moment has passed. Never later than in + N + the margin, however often it is asked.
+    /// </summary>
+    public static DateTimeOffset? StaysWakeUntil(StayFacts facts, IReadOnlyList<AlertRule> rules, CameraZones zones, DateTimeOffset at, TimeZoneInfo boxZone)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        ArgumentNullException.ThrowIfNull(rules);
+        ArgumentNullException.ThrowIfNull(zones);
+        ArgumentNullException.ThrowIfNull(boxZone);
+        DateTimeOffset? until = null;
+        foreach (AlertRule rule in rules)
+        {
+            if (VisitOf(rule, facts, zones) is { } visit && visit.In + visit.Stay + StaysWakeMargin is var end && end > at
+                && IsOn(rule, visit.In + visit.Stay, boxZone) && (until is not { } latest || end > latest))
+            {
+                until = end;
+            }
+        }
+
+        return until;
+    }
+
+    /// <summary>The visit a stays rule counts for this object, and its N; null when the rule is no stays rule, or the object passes it not.</summary>
+    private static (DateTimeOffset In, Zone? Zone, TimeSpan Stay)? VisitOf(AlertRule rule, StayFacts facts, CameraZones camera)
+    {
+        RuleConditions conditions = rule.Conditions;
+        if (!rule.Enabled || rule.Builtin is not null || rule.Trigger.Kind != RuleTriggerKind.Stays || rule.Trigger.StaysSeconds is not > 0
+            || !Passes(conditions.Cameras, facts.CameraId, StringComparer.Ordinal)
+            || !Passes(conditions.Labels, facts.Label, StringComparer.Ordinal)
+            || !Passes(conditions.Sources, facts.Source, StringComparer.Ordinal)
+            || !Passes(conditions.Kinds, facts.Label, StringComparer.Ordinal)
+            || rule.MinScore is { } min && facts.MaxScore < min)
+        {
+            return null;
+        }
+
+        TimeSpan stay = TimeSpan.FromSeconds(rule.Trigger.StaysSeconds!.Value);
+        List<(Zone Zone, DateTimeOffset In)> inside =
+        [
+            .. facts.Inside
+                .Select(visit => (Zone: camera.Zones.FirstOrDefault(zone => zone.Id == visit.ZoneId), visit.In))
+                .Where(visit => visit.Zone is not null)
+                .Select(visit => (visit.Zone!, visit.In)),
+        ];
+        bool LeftOut(Zone zone) => conditions.Zones.LeaveOut.Any(pick => pick.Names(zone));
+        if (conditions.Zones.Include.Count == 0)
+        {
+            // No zone condition: visible anywhere but a zone left out, from the object's start, for a label the detector looks for.
+            return camera.DetectorOn && camera.DetectorLabels.Contains(facts.Label, StringComparer.Ordinal) && !inside.Any(visit => LeftOut(visit.Zone))
+                ? (facts.Start, null, stay)
+                : null;
+        }
+
+        if (facts.PtzAway)
+        {
+            return null;
+        }
+
+        (Zone Zone, DateTimeOffset In)[] ours = [.. inside.Where(visit => conditions.Zones.Include.Any(pick => pick.Names(visit.Zone)) && !LeftOut(visit.Zone)).OrderBy(visit => visit.In)];
+        return ours.Length > 0 ? (ours[0].In, ours[0].Zone, stay) : null;
+    }
 }
+
+/// <summary>A zone visit still open (D10): the object's ground point is inside since <paramref name="In"/>.</summary>
+public sealed record ZoneStay(string ZoneId, DateTimeOffset In);
+
+/// <summary>What the stays rules are asked about a tracked object that is still open.</summary>
+/// <param name="Start">The object's start: what a stays rule without zones counts from.</param>
+/// <param name="Inside">The zone visits with no out time.</param>
+/// <param name="PtzAway">True while a PTZ camera is away from its home view (D26).</param>
+public sealed record StayFacts(string CameraId, string Source, string Label, double MaxScore, DateTimeOffset Start, IReadOnlyList<ZoneStay> Inside, bool PtzAway);
+
+/// <summary>A stays rule's match, and the in time of the visit it is for: one row per visit (<c>visit_ms</c>).</summary>
+public sealed record StayMatch(RuleMatch Match, DateTimeOffset VisitIn);

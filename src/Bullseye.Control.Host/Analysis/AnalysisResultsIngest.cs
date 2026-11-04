@@ -78,6 +78,14 @@ public sealed class AnalysisResultsIngest : IDisposable
     // Which of our kinds each camera's settings record, read again only after a save; used under _gate only.
     private readonly Dictionary<string, CameraEventRecording> _recording = new(StringComparer.Ordinal);
 
+    // Our open objects as the triggers follow them (1d Task 15c), by object id: whether each moves, and the zones it is inside since when.
+    // The objects table keeps the zones' ids only, so the visits' in times live here; a restart rebuilds them from the next change. Under _gate.
+    private readonly Dictionary<string, Followed> _followed = new(StringComparer.Ordinal);
+
+    // The detector wakes decided under _gate, sent once it is let go: nothing is sent to the AI host while the lock is held.
+    private readonly List<(string Camera, DateTimeOffset Until)> _wakes = [];
+    private readonly WarningLimit _wakeFailed = new();
+
     /// <param name="alerting">What the alert rule needs of a camera, read when a change could alert; null: nothing alerts.</param>
     /// <param name="settings">Where each camera's switches of our kinds are read; null: every kind has its default.</param>
     /// <param name="matches">Where the alert rules' matches are kept; null: nothing alerts.</param>
@@ -144,6 +152,83 @@ public sealed class AnalysisResultsIngest : IDisposable
         {
             NotStored(camera, error);
         }
+
+        SendWakes();
+    }
+
+    /// <summary>
+    /// One pass of the stays rules (1d Task 15c), run each second by <see cref="StaysSweep"/>: each open object of ours, seen
+    /// within <see cref="AlertRules.StaysWakeMargin"/>, that has been inside a stays rule's zones its N seconds (or, for a rule without
+    /// zones, visible that long) becomes that visit's row of <c>alert_matches</c>, and with push on an update of its event, as an Enters
+    /// match does. Returns how many rows were made.
+    /// </summary>
+    public int SweepStays()
+    {
+        int made = 0;
+        string camera = "-";
+        try
+        {
+            lock (_gate)
+            {
+                if (_alerting is null || _matches is null || _followed.Count == 0)
+                {
+                    return 0;
+                }
+
+                DateTimeOffset now = _time.GetUtcNow();
+                foreach (IGrouping<string, Followed> group in _followed.Values.ToArray().GroupBy(followed => followed.CameraId, StringComparer.Ordinal))
+                {
+                    camera = group.Key;
+                    if (_alerting(camera) is not { } setup || !setup.Rules.Any(rule => rule.Trigger.Kind == RuleTriggerKind.Stays))
+                    {
+                        continue;
+                    }
+
+                    foreach (Followed followed in group)
+                    {
+                        made += SweepStays(followed, setup, now);
+                    }
+                }
+            }
+        }
+        catch (Exception error) when (error is SqliteException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            NotStored(camera, error);
+        }
+
+        return made;
+    }
+
+    private int SweepStays(Followed followed, CameraAlerting setup, DateTimeOffset now)
+    {
+        if (now - followed.LastSeen > AlertRules.StaysWakeMargin)
+        {
+            // Not seen lately: the detector lost it or stopped, and what is not seen does not stay.
+            return 0;
+        }
+
+        if (_objects.ByTrack(followed.CameraId, followed.TrackId, followed.Start) is not { End: null, ReviewItemId: { } item } row)
+        {
+            _followed.Remove(followed.ObjectId);
+            return 0;
+        }
+
+        if (!Records(row.CameraId, AnalysisSources.ServerAnalytics, row.Label)
+            || _events.Find(AnalysisSources.ServerAnalytics, row.Label, row.CameraId, followed.TrackId) is not { } e)
+        {
+            return 0;
+        }
+
+        int made = 0;
+        foreach (StayMatch stay in AlertRules.MatchStays(StayFactsOf(row, followed), setup.Rules, setup.Zones, now, setup.BoxZone))
+        {
+            if (Record(row, followed.TrackId, item, ref e, stay.Match, stay.VisitIn.ToUnixTimeMilliseconds()))
+            {
+                made++;
+            }
+        }
+
+        return made;
     }
 
     /// <summary>The AI host's start id from its status: a newer one ends the open objects of the older starts.</summary>
@@ -397,12 +482,16 @@ public sealed class AnalysisResultsIngest : IDisposable
         ObjectRow? stored = _objects.UpsertDetector(row);
         if (stored is not null)
         {
-            // Before the end: the alert is an update of the open event. The track is seen for the first time, confirmed.
-            Alert(stored, change, firstSeen: true);
+            // Before the end: the alert is an update of the open event. The track is seen for the first time, confirmed: the rules without
+            // zones match at the first step it moves, which is this one when its path cannot tell.
+            bool startedMoving = Follow(stored, change, made: true);
+            Alert(stored, change, firstSeen: startedMoving);
+            KeepAwake(stored, change);
         }
 
         if (ended)
         {
+            _followed.Remove(stored?.Id ?? id);
             _events.Close(AnalysisSources.ServerAnalytics, change.Label, camera, change.TrackId, end);
             EndMatches(e.Id, end);
             if (stored is not null)
@@ -430,10 +519,12 @@ public sealed class AnalysisResultsIngest : IDisposable
             changed = changed with { End = EndOf(change, existing.Start), EndReason = ObjectStore.EndedByEvent };
         }
 
+        bool startedMoving = Follow(existing, change, made: false);
         if (Same(changed, existing))
         {
             // Nothing new, the best frame included: no row and no file is written. A zone entered again, or a move away, can still alert.
-            Alert(existing, change);
+            Alert(existing, change, startedMoving);
+            KeepAwake(existing, change);
             return;
         }
 
@@ -446,11 +537,13 @@ public sealed class AnalysisResultsIngest : IDisposable
         if (stored is not null)
         {
             // Before the end: the alert is an update of the open event.
-            Alert(stored, change);
+            Alert(stored, change, startedMoving);
+            KeepAwake(stored, change);
         }
 
         if (ended)
         {
+            _followed.Remove(existing.Id);
             _events.Close(AnalysisSources.ServerAnalytics, existing.Label, existing.CameraId, change.TrackId, changed.End);
             EndMatches(existing.EventId, changed.End);
             if (stored is not null)
@@ -467,6 +560,10 @@ public sealed class AnalysisResultsIngest : IDisposable
     /// event, in push order (urgent first), which the dispatcher sends through that rule's matrix row; the delivery log lets each user have at
     /// most one push per track, from the first push-on rule they opted into (one push per tracked object). The event keeps
     /// its first alert under the zone's names (<see cref="AlertData.Zone"/>), as before the rules.
+    /// <para>
+    /// Enters is for a moving object only (1d Task 15c): at the step an object starts moving (<paramref name="firstSeen"/>), the zones it is
+    /// inside count as entered, so one first seen standing in a zone matches once it moves, and never while it stands.
+    /// </para>
     /// </summary>
     private void Alert(ObjectRow row, TrackChange change, bool firstSeen = false)
     {
@@ -488,63 +585,220 @@ public sealed class AnalysisResultsIngest : IDisposable
         }
 
         DateTimeOffset now = _time.GetUtcNow();
+        Followed? followed = _followed.GetValueOrDefault(row.Id);
+        IEnumerable<string> zones = firstSeen && followed is not null ? change.EnteredNow.Concat(followed.Inside.Select(visit => visit.ZoneId)) : change.EnteredNow;
         ZoneEntry[] entered =
         [
-            .. change.EnteredNow.Select(zone => new ZoneEntry(zone, change.Zones.LastOrDefault(visit => visit.ZoneId == zone) is { InUnixMs: > 0 } visit
+            .. zones.Distinct(StringComparer.Ordinal).Select(zone => new ZoneEntry(zone, change.Zones.LastOrDefault(visit => visit.ZoneId == zone) is { InUnixMs: > 0 } visit
                 ? DateTimeOffset.FromUnixTimeMilliseconds(visit.InUnixMs)
                 : now)),
         ];
-        var facts = new ObjectFacts(row.CameraId, row.Source, row.Label, row.MaxScore ?? change.MaxScore, entered, firstSeen, change.PtzAway);
+        var facts = new ObjectFacts(row.CameraId, row.Source, row.Label, row.MaxScore ?? change.MaxScore, entered, firstSeen, change.PtzAway, followed?.Moving ?? true);
         foreach (RuleMatch match in AlertRules.Match(facts, setup.Rules, setup.Zones, now, setup.BoxZone))
         {
-            Rule rule = match.Rule;
-            string priority = AlertRuleStore.PriorityName(rule.Priority);
-            if (_matches.Add(rule.Id, rule.Name, priority, row.CameraId, e.Id, row.Id, item, match.At, match.Trigger, [.. match.Zones.Select(zone => zone.Id)])
-                is not { } matchId)
-            {
-                // Matched already: Enters is once per object and rule, so a zone entered again or a replay adds nothing.
-                continue;
-            }
-
-            _objects.MakeAlert(item);
-            ControlLog.AlertRuleMatched(_logger, row.CameraId, row.Label, rule.Id, match.Trigger);
-            if (!rule.Push)
-            {
-                continue;
-            }
-
-            string at = match.At.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
-            string pushed = e.Data.GetValueOrDefault(AlertData.Rules) is { Length: > 0 } before ? before + "," + rule.Id : rule.Id;
-            var data = new Dictionary<string, string>(StringComparer.Ordinal)
-            {
-                [AlertData.Rule] = rule.Id,
-                [AlertData.RuleName] = rule.Name,
-                [AlertData.Priority] = priority,
-                [AlertData.Match] = matchId,
-                [AlertData.RuleZoneNames] = string.Join(", ", match.Zones.Select(zone => zone.Name)),
-                [AlertData.RuleTrigger] = match.Trigger,
-                [AlertData.RuleAt] = at,
-                [AlertData.Rules] = pushed,
-                [AlertData.ObjectId] = row.Id,
-            };
-            if (!e.Data.ContainsKey(AlertData.Zone))
-            {
-                // The event's first alert, under the names of the alert zones: what an older reader, and the review item, show.
-                Zone? first = match.Zones.Count > 0 ? match.Zones[0] : null;
-                data[AlertData.Zone] = first?.Id ?? AlertRule.WholeFrame;
-                data[AlertData.ZoneName] = first?.Name ?? string.Empty;
-                data[AlertData.At] = at;
-                if (match.Trigger == MatchTriggers.NoZone)
-                {
-                    data[AlertData.NoAlertZone] = "true";
-                }
-
-                ControlLog.DetectorAlerted(_logger, row.CameraId, row.Label, data[AlertData.Zone]);
-            }
-
-            // One update per push-on match, in push order: the dispatcher sends each user at most one per track.
-            e = _events.Mark(AnalysisSources.ServerAnalytics, row.Label, row.CameraId, change.TrackId, data) ?? e;
+            Record(row, change.TrackId, item, ref e, match, visitMs: 0);
         }
+    }
+
+    /// <summary>
+    /// Keeps one match of a rule: its row of <c>alert_matches</c> unless the rule matched this object (and visit) already, the review item
+    /// an alert, and with push on an update of the track's event that the dispatcher sends. Returns whether the row is new.
+    /// </summary>
+    private bool Record(ObjectRow row, string trackId, string item, ref BoxEvent e, RuleMatch match, long visitMs)
+    {
+        Rule rule = match.Rule;
+        string priority = AlertRuleStore.PriorityName(rule.Priority);
+        if (_matches!.Add(rule.Id, rule.Name, priority, row.CameraId, e.Id, row.Id, item, match.At, match.Trigger, [.. match.Zones.Select(zone => zone.Id)], visitMs)
+            is not { } matchId)
+        {
+            // Matched already: Enters is once per object and rule, so a zone entered again or a replay adds nothing; Stays once per visit.
+            return false;
+        }
+
+        _objects.MakeAlert(item);
+        ControlLog.AlertRuleMatched(_logger, row.CameraId, row.Label, rule.Id, match.Trigger);
+        if (!rule.Push)
+        {
+            return true;
+        }
+
+        string at = match.At.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
+        string pushed = e.Data.GetValueOrDefault(AlertData.Rules) is { Length: > 0 } before ? before + "," + rule.Id : rule.Id;
+        var data = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [AlertData.Rule] = rule.Id,
+            [AlertData.RuleName] = rule.Name,
+            [AlertData.Priority] = priority,
+            [AlertData.Match] = matchId,
+            [AlertData.RuleZoneNames] = string.Join(", ", match.Zones.Select(zone => zone.Name)),
+            [AlertData.RuleTrigger] = match.Trigger,
+            [AlertData.RuleAt] = at,
+            [AlertData.Rules] = pushed,
+            [AlertData.ObjectId] = row.Id,
+        };
+        if (!e.Data.ContainsKey(AlertData.Zone))
+        {
+            // The event's first alert, under the names of the alert zones: what an older reader, and the review item, show.
+            Zone? first = match.Zones.Count > 0 ? match.Zones[0] : null;
+            data[AlertData.Zone] = first?.Id ?? AlertRule.WholeFrame;
+            data[AlertData.ZoneName] = first?.Name ?? string.Empty;
+            data[AlertData.At] = at;
+            if (match.Trigger == MatchTriggers.NoZone)
+            {
+                data[AlertData.NoAlertZone] = "true";
+            }
+
+            ControlLog.DetectorAlerted(_logger, row.CameraId, row.Label, data[AlertData.Zone]);
+        }
+
+        // One update per push-on match, in push order: the dispatcher sends each user at most one per track.
+        e = _events.Mark(AnalysisSources.ServerAnalytics, row.Label, row.CameraId, trackId, data) ?? e;
+        return true;
+    }
+
+    /// <summary>
+    /// Follows an object for the triggers (1d Task 15c): whether it moves, and the zones it is inside since when (the change's visits with no
+    /// out time; the AI host sends them all each time). Moving is the ground point's travel of <see cref="GroundTravel.MovedDistance"/> from
+    /// where it was confirmed, read from this change's path only, and once moving it stays so, as the AI host's own test. A path that cannot
+    /// be read counts as moving from the start, as before Task 15c; an object first met after a restart counts from this change's first
+    /// point. Returns whether the object starts moving at this step.
+    /// </summary>
+    private bool Follow(ObjectRow row, TrackChange change, bool made)
+    {
+        IReadOnlyList<GroundPoint> points = GroundTravel.Read(change.GroundPointPath.Span);
+        bool started = false;
+        if (!_followed.TryGetValue(row.Id, out Followed? followed))
+        {
+            followed = new Followed(row.Id, row.CameraId, change.TrackId, row.Start);
+            _followed[row.Id] = followed;
+            if (points.Count == 0)
+            {
+                followed.Moving = true;
+                started = made;
+            }
+            else if (made && change.Phase == "confirmed")
+            {
+                // Where the AI host confirmed it: the travel that counts is what comes after.
+                followed.From = points[^1];
+            }
+            else
+            {
+                // An ended change whose confirmation was lost, or an object first met after a restart: its first point is all there is.
+                followed.From = points[0];
+                followed.Moving = GroundTravel.Moved(points[0], points);
+                started = made && followed.Moving;
+            }
+        }
+        else if (!followed.Moving && followed.From is { } from && GroundTravel.Moved(from, points))
+        {
+            followed.Moving = started = true;
+        }
+
+        followed.Inside =
+        [
+            .. change.Zones.Where(visit => visit.ZoneId.Length > 0).GroupBy(visit => visit.ZoneId, StringComparer.Ordinal)
+                .Select(visits => visits.Last())
+                .Where(visit => visit.OutUnixMs == 0 && visit.InUnixMs > 0)
+                .Select(visit => new ZoneStay(visit.ZoneId, DateTimeOffset.FromUnixTimeMilliseconds(visit.InUnixMs))),
+        ];
+        followed.PtzAway = change.PtzAway;
+        followed.LastSeen = _time.GetUtcNow();
+        return started;
+    }
+
+    /// <summary>
+    /// Keeps the camera's detector awake while the object is inside a stays rule's zones (a person standing still is not lost):
+    /// until the visit's in time, N and <see cref="AlertRules.StaysWakeMargin"/>, renewed on each change while inside and never past that.
+    /// For a stays rule without zones, from the object's start, asked at its first step. Nothing is asked while the object is in no zone, after
+    /// its first step.
+    /// </summary>
+    private void KeepAwake(ObjectRow row, TrackChange change)
+    {
+        if (_alerting is null || change.Phase == "ended" || !_followed.TryGetValue(row.Id, out Followed? followed)
+            || (followed.Inside.Count == 0 && followed.WokenUntil is not null)
+            || !Records(row.CameraId, AnalysisSources.ServerAnalytics, row.Label) || _alerting(row.CameraId) is not { } setup)
+        {
+            return;
+        }
+
+        DateTimeOffset now = _time.GetUtcNow();
+        followed.WokenUntil ??= DateTimeOffset.MinValue;
+        if (AlertRules.StaysWakeUntil(StayFactsOf(row, followed), setup.Rules, setup.Zones, now, setup.BoxZone) is { } until)
+        {
+            followed.WokenUntil = until;
+            _wakes.Add((row.CameraId, until));
+        }
+    }
+
+    private static StayFacts StayFactsOf(ObjectRow row, Followed followed) =>
+        new(row.CameraId, row.Source, row.Label, row.MaxScore ?? 0, row.Start, followed.Inside, followed.PtzAway);
+
+    /// <summary>Sends the wakes decided under the lock, each on its own: a wake that fails is logged, at most once a minute.</summary>
+    private void SendWakes()
+    {
+        (string Camera, DateTimeOffset Until)[] wakes;
+        lock (_gate)
+        {
+            if (_wakes.Count == 0)
+            {
+                return;
+            }
+
+            wakes = [.. _wakes];
+            _wakes.Clear();
+        }
+
+        foreach ((string camera, DateTimeOffset until) in wakes)
+        {
+            _ = WakeAsync(camera, until);
+        }
+    }
+
+    private async Task WakeAsync(string camera, DateTimeOffset until)
+    {
+        try
+        {
+            await _ai.TriggerAsync(camera, until, AnalysisSources.ServerAnalytics, MatchTriggers.Stays, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (AiHostUnavailableException)
+        {
+            // Not dialled, or not answering: the detector is not running for this camera, and the next change asks again.
+        }
+#pragma warning disable CA1031 // Nothing awaits a wake: every failure is logged here, never left unobserved.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            if (_wakeFailed.Due(_time.GetUtcNow(), out int count))
+            {
+                ControlLog.StaysWakeFailed(_logger, count, camera, error.GetType().Name);
+            }
+        }
+    }
+
+    /// <summary>An open object as the triggers follow it (<see cref="Follow"/>).</summary>
+    private sealed class Followed(string objectId, string cameraId, string trackId, DateTimeOffset start)
+    {
+        public string ObjectId { get; } = objectId;
+
+        public string CameraId { get; } = cameraId;
+
+        public string TrackId { get; } = trackId;
+
+        public DateTimeOffset Start { get; } = start;
+
+        /// <summary>Where moving is measured from; null when the path could not be read.</summary>
+        public GroundPoint? From { get; set; }
+
+        public bool Moving { get; set; }
+
+        public IReadOnlyList<ZoneStay> Inside { get; set; } = [];
+
+        public bool PtzAway { get; set; }
+
+        public DateTimeOffset LastSeen { get; set; }
+
+        /// <summary>The last wake asked for it; null before its first step was looked at.</summary>
+        public DateTimeOffset? WokenUntil { get; set; }
     }
 
     /// <summary>Whether the camera's settings record this kind of ours: its switch, or the default (<see cref="CameraEventRecording"/>).</summary>
@@ -582,6 +836,7 @@ public sealed class AnalysisResultsIngest : IDisposable
             }
 
             DateTimeOffset end = Latest(open.LastUpdate, open.Start);
+            _followed.Remove(open.Id);
             ObjectRow? stored = _objects.UpsertDetector(open with { End = end, EndReason = ObjectStore.EndedByEvent });
             if (open.TrackId is { } key)
             {
