@@ -31,19 +31,33 @@ test('pictures far apart each lie at their event start', () => {
   ]);
 });
 
-test('a picture is mixed only where its events have different pictograms', () => {
+test('a picture has its kind badge only where the scale does not show the kind', () => {
   const vehicle = (id: string, minutesAgo: number) => ({
     ...event(id, minutesAgo),
     kind: 'vehicle',
   });
-  // An hour on 600 px, pictures 54 px long: events a minute apart share one.
+  // An hour on 600 px, ten pixels a minute; pictures 54 px long and 4 apart share one within 58 px;
+  // marks within 44 px (`FOLD_GAP_PX`) fold into one count pill.
   const placed = placeThumbs(
-    [event('a', 10), event('b', 30), event('c', 31), vehicle('d', 50), event('e', 51)],
+    [
+      event('a', 5),
+      // Same kind, 5 minutes apart: two marks of their own (50 px), one picture: the marks show it.
+      event('b', 20),
+      event('c', 25),
+      // Same kind, a minute apart: one count pill, which shows a number, not the kind (owner,
+      // 2026-11-05: "Yes, keep badge").
+      event('d', 35),
+      event('e', 36),
+      // Kinds mixed in one count pill.
+      vehicle('f', 50),
+      event('g', 51),
+    ],
     VIEW,
     600,
     54,
   );
-  expect(placed.map((one) => [one.event.id, one.hidden, one.mixed])).toEqual([
+  expect(placed.map((one) => [one.event.id, one.hidden, one.badge])).toEqual([
+    ['g', 1, true],
     ['e', 1, true],
     ['c', 1, false],
     ['a', 0, false],
