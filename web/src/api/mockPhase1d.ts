@@ -30,7 +30,16 @@ import {
   ZONES_MAX,
   ZONE_KINDS,
   ZONE_POINTS_MAX,
+  ALERT_RULES_MAX,
+  PROBLEM_BUILTIN_RULE,
+  RULE_MUTE_MAX_MINUTES,
+  RULE_NAME_MAX,
+  RULE_STAYS_MAX_SECONDS,
+  RULE_STAYS_MIN_SECONDS,
+  type AlertRule,
+  type AlertRuleDraft,
   type ApiRoutes,
+  type ArmedState,
   type DetectorLabel,
   type FieldError,
   type IntelligenceStatus,
@@ -38,7 +47,16 @@ import {
   type ReviewItemModel,
   type Zone,
 } from './types';
-import { forbidden, invalid, noContent, notFound, ok, type Answer } from './mockPhase1b';
+import {
+  MOCK_ALERT_RULES,
+  forbidden,
+  invalid,
+  noContent,
+  notFound,
+  ok,
+  problem,
+  type Answer,
+} from './mockPhase1b';
 import { SEARCH_CAMERAS, generator } from './mockPhase1c';
 
 export type Phase1dHandlers = {
@@ -296,7 +314,94 @@ function zoneErrors(zones: Zone[]): FieldError[] {
   return errors;
 }
 
+const anyPick = (): { include: string[]; leaveOut: string[] } => ({ include: [], leaveOut: [] });
+
+/** The demo's rules as day one made them (the matrix's `MOCK_ALERT_RULES`), and the built-in camera events rule. */
+function makeRules(): AlertRule[] {
+  const base = (id: string, name: string, position: number): AlertRule => ({
+    id,
+    name,
+    enabled: true,
+    builtin: null,
+    conditions: {
+      cameras: anyPick(),
+      zones: { include: [], leaveOut: [] },
+      labels: anyPick(),
+      sources: anyPick(),
+      kinds: anyPick(),
+    },
+    trigger: { kind: 'enters', staysSeconds: null },
+    schedule: null,
+    minScore: null,
+    priority: 'normal',
+    push: true,
+    cooldownSeconds: null,
+    armedOnly: false,
+    ptzAwayWholeFrame: false,
+    position,
+    summary: 'Any object seen anywhere, on every camera',
+    hiddenCameras: 0,
+    mutedUntil: null,
+  });
+  const rules = MOCK_ALERT_RULES.map((rule, at) => base(rule.id, rule.name, at));
+  const gate = rules.find((rule) => rule.id === 'rule-gate');
+  if (gate) {
+    gate.conditions.cameras.include = ['gate'];
+    gate.conditions.zones.include = [{ name: null, id: GATE_ZONES[0]?.id ?? 'zone-gate' }];
+    gate.summary = 'Any object enters the Gate, on 1 camera';
+  }
+  const builtin = base('rule-camera-events', 'Camera events ticked Alert', rules.length);
+  builtin.builtin = 'camera_events';
+  builtin.push = false;
+  builtin.summary = 'Camera events ticked in the Alert column of Event types';
+  return [...rules, builtin];
+}
+
+const SCHEDULE_MESSAGE = 'Must be seven days of 24 hours, each 0 or 1, Monday first.';
+const isWeek = (days: string[]) => days.length === 7 && days.every((day) => SCHEDULE_DAY.test(day));
+
+/** The field errors of a drafted rule, as the server words them. */
+function ruleErrors(draft: AlertRuleDraft, others: AlertRule[]): FieldError[] {
+  const errors: FieldError[] = [];
+  const name = typeof draft.name === 'string' ? draft.name : '';
+  if (name.trim().length === 0 || name.length > RULE_NAME_MAX) {
+    errors.push({ path: 'name', message: `Must be 1 to ${String(RULE_NAME_MAX)} characters.` });
+  } else if (others.some((rule) => rule.name.toLowerCase() === name.toLowerCase())) {
+    errors.push({ path: 'name', message: 'Another rule has this name.' });
+  }
+  const stays = draft.trigger.staysSeconds;
+  if (
+    draft.trigger.kind === 'stays' &&
+    (stays === null || stays < RULE_STAYS_MIN_SECONDS || stays > RULE_STAYS_MAX_SECONDS)
+  ) {
+    errors.push({
+      path: 'trigger.staysSeconds',
+      message: `Must be ${String(RULE_STAYS_MIN_SECONDS)} to ${String(RULE_STAYS_MAX_SECONDS)} seconds.`,
+    });
+  }
+  if (draft.schedule !== null && !isWeek(draft.schedule)) {
+    errors.push({ path: 'schedule', message: SCHEDULE_MESSAGE });
+  }
+  if (draft.minScore !== null && (draft.minScore < 0 || draft.minScore > 1)) {
+    errors.push({ path: 'minScore', message: 'Must be 0 to 1.' });
+  }
+  return errors;
+}
+
 export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers } {
+  const rules = makeRules();
+  const mutes = new Map<string, Map<string, number>>();
+  const muteOf = (ruleId: string) => {
+    const until = mutes.get(env.userId())?.get(ruleId);
+    return until !== undefined && until > env.now ? new Date(until).toISOString() : null;
+  };
+  const ruleModel = (rule: AlertRule): AlertRule => ({
+    ...structuredClone(rule),
+    mutedUntil: muteOf(rule.id),
+  });
+  const missingRule = () => notFound('The alert rule was not found');
+  let nextRule = 1;
+  const armed: ArmedState = { armed: true, byHand: true, until: null, schedule: null };
   const stored = makeItems(env.now);
   const byId = new Map(stored.map((entry) => [entry.item.id, entry]));
   const zones = new Map<string, Zone[]>([
@@ -569,6 +674,127 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
     },
 
     'GET intelligence': () => (env.mayManageSystem() ? ok(200, intelligence()) : forbidden()),
+
+    'GET alert-rules': () => ok(200, rules.map(ruleModel)),
+    'POST alert-rules': (request) => {
+      if (!env.mayManageSystem()) return forbidden();
+      const errors = ruleErrors(request, rules);
+      if (rules.length >= ALERT_RULES_MAX) {
+        errors.push({ path: '', message: `At most ${String(ALERT_RULES_MAX)} alert rules.` });
+      }
+      if (errors.length > 0) return invalid('The alert rule cannot be used', errors);
+      const rule: AlertRule = {
+        ...structuredClone(request),
+        id: `rule-${String(nextRule++)}`,
+        builtin: null,
+        position: rules.length,
+        summary: request.name,
+        hiddenCameras: 0,
+        mutedUntil: null,
+      };
+      rules.push(rule);
+      return ok(201, ruleModel(rule));
+    },
+    'PUT alert-rules/{id}': (request, id) => {
+      if (!env.mayManageSystem()) return forbidden();
+      const at = rules.findIndex((rule) => rule.id === id);
+      const existing = rules[at];
+      if (!existing) return missingRule();
+      const errors = ruleErrors(
+        request,
+        rules.filter((rule) => rule.id !== id),
+      );
+      if (errors.length > 0) return invalid('The alert rule cannot be used', errors);
+      const rule: AlertRule = {
+        ...existing,
+        ...structuredClone(request),
+        id,
+        builtin: existing.builtin,
+        position: existing.position,
+      };
+      rules[at] = rule;
+      return ok(200, ruleModel(rule));
+    },
+    'DELETE alert-rules/{id}': (_request, id) => {
+      if (!env.mayManageSystem()) return forbidden();
+      const at = rules.findIndex((rule) => rule.id === id);
+      const existing = rules[at];
+      if (!existing) return missingRule();
+      if (existing.builtin !== null) {
+        return problem(409, 'A built-in rule cannot be deleted', {
+          type: PROBLEM_BUILTIN_RULE,
+          detail: 'Switch it off instead.',
+        });
+      }
+      rules.splice(at, 1);
+      return noContent;
+    },
+    'PUT alert-rules/order': (request) => {
+      if (!env.mayManageSystem()) return forbidden();
+      const ids = request.ids;
+      const whole =
+        ids.length === rules.length &&
+        new Set(ids).size === ids.length &&
+        rules.every((rule) => ids.includes(rule.id));
+      if (!whole) {
+        return invalid('The order cannot be used', [
+          { path: 'ids', message: "Send every rule's id once." },
+        ]);
+      }
+      rules.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+      rules.forEach((rule, position) => {
+        rule.position = position;
+      });
+      return ok(200, rules.map(ruleModel));
+    },
+    'POST alert-rules/preview': (request) => {
+      if (!env.mayManageSystem()) return forbidden();
+      const errors = ruleErrors({ ...request, name: request.name || 'Draft' }, []);
+      if (errors.length > 0) return invalid('The alert rule cannot be used', errors);
+      return ok(200, {
+        count: 0,
+        estimated: false,
+        rows: [],
+        staysApproximate: request.trigger.kind === 'stays',
+      });
+    },
+    'GET alert-rules/{id}/summary': (_request, id) =>
+      rules.some((rule) => rule.id === id)
+        ? ok(200, { matchesToday: 0, lastMatch: null })
+        : missingRule(),
+    'PUT alert-rules/{id}/mute': (request, id) => {
+      if (!rules.some((rule) => rule.id === id)) return missingRule();
+      const minutes = request.minutes;
+      if (!Number.isInteger(minutes) || minutes < 1 || minutes > RULE_MUTE_MAX_MINUTES) {
+        return invalid('The mute cannot be used', [
+          { path: 'minutes', message: `Must be 1 to ${String(RULE_MUTE_MAX_MINUTES)} minutes.` },
+        ]);
+      }
+      const until = env.now + minutes * 60_000;
+      const own = mutes.get(env.userId()) ?? new Map<string, number>();
+      own.set(id, until);
+      mutes.set(env.userId(), own);
+      return ok(200, { mutedUntil: new Date(until).toISOString() });
+    },
+    'DELETE alert-rules/{id}/mute': (_request, id) => {
+      if (!rules.some((rule) => rule.id === id)) return missingRule();
+      mutes.get(env.userId())?.delete(id);
+      return noContent;
+    },
+    'GET armed': () => ok(200, structuredClone(armed)),
+    'PUT armed': (request) => {
+      if (request.schedule !== undefined) {
+        if (!env.mayManageSystem()) return forbidden();
+        if (request.schedule !== null && !isWeek(request.schedule)) {
+          return invalid('The schedule cannot be used', [
+            { path: 'schedule', message: SCHEDULE_MESSAGE },
+          ]);
+        }
+        armed.schedule = request.schedule;
+      }
+      if (request.armed !== undefined) armed.armed = request.armed;
+      return ok(200, structuredClone(armed));
+    },
   };
 
   return { handlers };

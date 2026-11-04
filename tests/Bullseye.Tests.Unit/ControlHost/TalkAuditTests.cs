@@ -93,7 +93,7 @@ public sealed class TalkAuditTests : IDisposable
     [Fact]
     public void The_talk_audit_actions_are_in_the_contract_list()
     {
-        Assert.Equal(["talk_session", "talk_refused"], AuditActions.All.TakeLast(2));
+        Assert.Equal(["talk_session", "talk_refused"], AuditActions.All.SkipWhile(name => name != "talk_session").Take(2));
     }
 
     [Fact]

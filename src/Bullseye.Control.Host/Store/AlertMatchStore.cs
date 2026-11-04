@@ -113,6 +113,28 @@ public sealed class AlertMatchStore(LogDatabase database, TimeProvider time)
         return rows;
     }
 
+    /// <summary>A rule's matches by camera: how many since <paramref name="since"/>, and when the last of all was.</summary>
+    public IReadOnlyList<(string CameraId, int Since, DateTimeOffset Last)> RuleByCamera(string ruleId, DateTimeOffset since)
+    {
+        ArgumentNullException.ThrowIfNull(ruleId);
+        var cameras = new List<(string, int, DateTimeOffset)>();
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT camera_id, SUM(start_ms >= $since), MAX(start_ms) FROM alert_matches INDEXED BY alert_matches_by_rule
+            WHERE rule_id = $rule GROUP BY camera_id;
+            """;
+        command.Parameters.AddWithValue("$rule", ruleId);
+        command.Parameters.AddWithValue("$since", since.ToUnixTimeMilliseconds());
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            cameras.Add((reader.GetString(0), reader.GetInt32(1), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2))));
+        }
+
+        return cameras;
+    }
+
     private void Run(string sql, params (string Name, object Value)[] parameters) => database.Write((connection, transaction) =>
     {
         using SqliteCommand command = connection.CreateCommand();

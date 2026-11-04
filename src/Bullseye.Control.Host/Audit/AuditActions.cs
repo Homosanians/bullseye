@@ -37,11 +37,18 @@ public static class AuditActions
     /// <summary>A talk ticket refused: the user lacks Talk, or the camera is outside their scope.</summary>
     public const string TalkRefused = "talk_refused";
 
+    /// <summary>An alert rule created, changed, switched on or off or deleted, or the rules put in another order.</summary>
+    public const string AlertRuleChanged = "alert_rule_changed";
+
+    /// <summary>The box armed or disarmed by hand, or its arming schedule changed.</summary>
+    public const string ArmedChanged = "armed_changed";
+
     /// <summary>Every name above, in the contract's order.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
         SignIn, SignInRefused, SignOut, PasswordChanged, LiveViewed, PlaybackViewed, CaseDownloaded, ClipDownloaded, ShareCreated,
         ShareRevoked, ShareOpened, ShareRefused, UserCreated, UserChanged, UserDeleted, InviteAccepted, InviteSent, SettingsChanged,
         DeviceAdded, DeviceChanged, DeviceDeleted, MediaReplaced, MailSettingsChanged, AccessRefused, TalkSession, TalkRefused,
+        AlertRuleChanged, ArmedChanged,
     ];
 }

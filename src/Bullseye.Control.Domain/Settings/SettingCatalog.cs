@@ -101,6 +101,8 @@ public static class SettingPaths
     public const string Plates = "analysis.plates";
     public const string PlateMinConfidence = "plates.min_confidence";
     public const string PlateMinHeight = "plates.min_height";
+    public const string Armed = "alerts.armed";
+    public const string ArmSchedule = "alerts.arm_schedule";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -384,6 +386,13 @@ public static class SettingCatalog
     public static SettingInfo PlateMinHeight { get; } = new(
         SettingPaths.PlateMinHeight, GlobalAndCamera, "pixels", "Plates shorter than this many pixels on the main stream's picture are not read, 8 to 200.");
 
+    // Armed and Disarmed (1d Task 15b): the switch as last set by hand, and its optional weekly schedule. Global only.
+    public static SettingInfo Armed { get; } = new(
+        SettingPaths.Armed, GlobalOnly, "on/off", "Armed or Disarmed, as last switched by hand; a rule set to push only while armed is silent when disarmed. With a schedule, a switch holds until the schedule next changes.");
+
+    public static SettingInfo ArmSchedule { get; } = new(
+        SettingPaths.ArmSchedule, GlobalOnly, "week", "When the box arms by itself: seven strings of 24 hours, Monday first, 1 for armed, on the box's clock; unset is no schedule.");
+
     public static SettingInfo HardwareDecode { get; } = new(
         SettingPaths.HardwareDecode, GlobalOnly, "decoder", "How the box decodes video for detection: auto (VA-API when it works, else software), software or vaapi.");
 
@@ -483,6 +492,8 @@ public static class SettingCatalog
         Plates,
         PlateMinConfidence,
         PlateMinHeight,
+        Armed,
+        ArmSchedule,
     ];
 }
 

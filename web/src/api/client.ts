@@ -10,6 +10,12 @@ import {
   isReviewItemDetail,
   isReviewPage,
   isZoneList,
+  isAlertRule,
+  isAlertRuleList,
+  isArmedState,
+  isRuleMute,
+  isRulePreview,
+  isRuleSummary,
   isBoxTime,
   isCameraClock,
   isCameraEventPath,
@@ -90,6 +96,12 @@ import type {
   EventSearchResponse,
   FootageDays,
   IntelligenceStatus,
+  AlertRule,
+  AlertRuleDraft,
+  ArmedRequest,
+  ArmedState,
+  RulePreview,
+  RuleSummary,
   MetricsRange,
   SystemMetrics,
   ReviewItemDetail,
@@ -516,6 +528,28 @@ export interface ApiClient {
   /** Clears the whole wrong-detection dataset (D29). */
   clearWrongDetections(): Promise<void>;
   getIntelligence(): Promise<IntelligenceStatus>;
+  /** The alert rules, in order. */
+  listAlertRules(): Promise<AlertRule[]>;
+  /** Makes a rule (admins); push starts off. 422 on a refused field. */
+  createAlertRule(rule: AlertRuleDraft): Promise<AlertRule>;
+  /** Replaces a rule (admins). */
+  updateAlertRule(ruleId: string, rule: AlertRuleDraft): Promise<AlertRule>;
+  /** Deletes a rule (admins); 409 for the built-in rule. */
+  deleteAlertRule(ruleId: string): Promise<void>;
+  /** Puts every rule in this order (admins). */
+  orderAlertRules(ids: string[]): Promise<AlertRule[]>;
+  /** What the draft would have matched in the last 24 h (admins). */
+  previewAlertRule(rule: AlertRuleDraft): Promise<RulePreview>;
+  /** Matches today and the last match. */
+  getAlertRuleSummary(ruleId: string): Promise<RuleSummary>;
+  /** Mutes the rule's notices for this user. */
+  muteAlertRule(ruleId: string, minutes: number): Promise<{ mutedUntil: string }>;
+  /** Ends this user's mute of the rule. */
+  unmuteAlertRule(ruleId: string): Promise<void>;
+  /** Armed or Disarmed now. */
+  getArmed(): Promise<ArmedState>;
+  /** Switches Armed by hand, or sets the schedule (admins). */
+  putArmed(request: ArmedRequest): Promise<ArmedState>;
   /** The System page's figures for the range; with `since` (Unix ms) only the series points after it. Needs `ChangeSystemSettings`. */
   getSystemMetrics(range: MetricsRange, since?: number): Promise<SystemMetrics>;
 }
@@ -631,6 +665,17 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'DELETE review/{id}/wrong': null,
   'DELETE intelligence/wrong-detections': null,
   'GET intelligence': isIntelligenceStatus,
+  'GET alert-rules': isAlertRuleList,
+  'POST alert-rules': isAlertRule,
+  'PUT alert-rules/{id}': isAlertRule,
+  'DELETE alert-rules/{id}': null,
+  'PUT alert-rules/order': isAlertRuleList,
+  'POST alert-rules/preview': isRulePreview,
+  'GET alert-rules/{id}/summary': isRuleSummary,
+  'PUT alert-rules/{id}/mute': isRuleMute,
+  'DELETE alert-rules/{id}/mute': null,
+  'GET armed': isArmedState,
+  'PUT armed': isArmedState,
   'GET system/metrics': isSystemMetrics,
   'GET events/kinds': isListOf(isEventKind),
   'GET events/counted': isListOf(isCameraCounted),
@@ -1369,6 +1414,39 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     getIntelligence() {
       return call('GET intelligence', null, undefined);
+    },
+    listAlertRules() {
+      return call('GET alert-rules', null, undefined);
+    },
+    createAlertRule(rule) {
+      return call('POST alert-rules', null, rule);
+    },
+    updateAlertRule(ruleId, rule) {
+      return call('PUT alert-rules/{id}', ruleId, rule);
+    },
+    deleteAlertRule(ruleId) {
+      return call('DELETE alert-rules/{id}', ruleId, undefined);
+    },
+    orderAlertRules(ids) {
+      return call('PUT alert-rules/order', null, { ids });
+    },
+    previewAlertRule(rule) {
+      return call('POST alert-rules/preview', null, rule);
+    },
+    getAlertRuleSummary(ruleId) {
+      return call('GET alert-rules/{id}/summary', ruleId, undefined);
+    },
+    muteAlertRule(ruleId, minutes) {
+      return call('PUT alert-rules/{id}/mute', ruleId, { minutes });
+    },
+    unmuteAlertRule(ruleId) {
+      return call('DELETE alert-rules/{id}/mute', ruleId, undefined);
+    },
+    getArmed() {
+      return call('GET armed', null, undefined);
+    },
+    putArmed(request) {
+      return call('PUT armed', null, request);
     },
     getSystemMetrics(range, since) {
       const query = new URLSearchParams({ range });

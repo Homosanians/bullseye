@@ -140,6 +140,10 @@ public static class SettingsComparison
         Live(SettingPaths.PlateMinConfidence, before.PlateMinConfidence == after.PlateMinConfidence);
         Live(SettingPaths.PlateMinHeight, before.PlateMinHeight == after.PlateMinHeight);
 
+        // Armed is read by the dispatcher at each notice.
+        Live(SettingPaths.Armed, before.Armed == after.Armed);
+        Live(SettingPaths.ArmSchedule, SameSequence(before.ArmSchedule, after.ArmSchedule));
+
         // One change per kind switched on or off; a kind no layer names has its default (EventRecordPaths.DefaultOf), so naming it with that value changes nothing.
         foreach (string path in before.EventRecording.Keys.Union(after.EventRecording.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {
@@ -171,4 +175,7 @@ public static class SettingsComparison
 
     private static bool SameSet<T>(IReadOnlyList<T>? left, IReadOnlyList<T>? right) =>
         new HashSet<T>(left ?? []).SetEquals(right ?? []);
+
+    private static bool SameSequence(IReadOnlyList<string>? left, IReadOnlyList<string>? right) =>
+        left is null ? right is null : right is not null && left.SequenceEqual(right, StringComparer.Ordinal);
 }

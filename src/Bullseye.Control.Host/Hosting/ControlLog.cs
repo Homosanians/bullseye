@@ -880,4 +880,13 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A camera event of {Camera} could not wake its detector ({ErrorType}); the event's next renewal tries again, and this is logged once a minute at most for each camera")]
     public static partial void DetectorWakeFailed(ILogger logger, string camera, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Alert rule {RuleId} was {Change}")]
+    public static partial void AlertRuleChanged(ILogger logger, string ruleId, string change);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The box was {State}")]
+    public static partial void ArmedChanged(ILogger logger, string state);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A rule preview took {ElapsedMs} ms and found {Matches} matches; estimated: {Estimated}")]
+    public static partial void RulePreviewed(ILogger logger, long elapsedMs, int matches, bool estimated);
 }
