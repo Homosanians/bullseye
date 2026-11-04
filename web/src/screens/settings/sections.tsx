@@ -722,7 +722,7 @@ function SpaceLimit({ scope, health }: { scope: SettingsScope; health: Health | 
                   scope.setDraft(bytesPath, { wire: null, complete: true, inherit: true });
                 } else {
                   const limit = health?.storage?.limitBytes ?? 1e12;
-                  const gb = Math.round(limit / 1e9);
+                  const gb = Math.max(1, Math.floor(limit / 1e9));
                   scope.setDraft(bytesPath, { text: String(gb), wire: gb * 1e9, complete: true });
                 }
               }}
