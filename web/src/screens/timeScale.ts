@@ -103,13 +103,7 @@ export function timeAt(y: number, view: ScaleView, heightPx: number): number {
   return view.topMs - (y / Math.max(1, heightPx)) * spanOf(view);
 }
 
-/** Labels along a horizontal scale are words side by side, so they need more room. */
-export const LABEL_MIN_ALONG_PX = 76;
-
-/**
- * The minutes between two labels: the finest step that leaves `minPx` between them (LABEL_MIN_PX
- * down a vertical scale; `LABEL_MIN_ALONG_PX` along a horizontal one).
- */
+/** The minutes between two labels: the finest step that leaves `minPx` (LABEL_MIN_PX) between them. */
 export function labelStepMinutes(
   view: ScaleView,
   heightPx: number,

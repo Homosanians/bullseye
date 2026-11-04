@@ -132,7 +132,7 @@ public sealed class PasswordChangeTests
         JsonElement me = session.GetProperty("me");
 
         Assert.Equal(("admin", "full", true, false), (me.GetProperty("name").GetString(), me.GetProperty("level").GetString(), me.GetProperty("isAdmin").GetBoolean(), me.GetProperty("mustChangePassword").GetBoolean()));
-        Assert.Equal(7, me.GetProperty("permissions").GetArrayLength());
+        Assert.Equal(8, me.GetProperty("permissions").GetArrayLength());
         Assert.Equal(JsonValueKind.Null, me.GetProperty("email").ValueKind);
     }
 }

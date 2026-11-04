@@ -33,15 +33,27 @@ test.describe('at the narrowest tablet, 600 px', () => {
   });
 });
 
-test('held upright the one-camera view stacks, with the scroller on its side', async ({ page }) => {
+test('held upright the one-camera view stacks: the picture, the standing scroller, the other cameras', async ({
+  page,
+}) => {
   await page.goto('./#/live/gate');
 
-  await expect(page.getByRole('slider', { name: 'Time on the scale' })).toHaveAttribute(
-    'aria-orientation',
-    'horizontal',
-  );
+  // The scroller stands up.
+  const scale = page.getByRole('slider', { name: 'Time on the scale' });
+  await expect(scale).toHaveAttribute('aria-orientation', 'vertical');
   const picture = await page.locator('figure[data-device="gate"]').boundingBox();
   expect(picture?.width).toBeGreaterThan(600);
+  const scroller = await page.getByRole('region', { name: 'Time' }).boundingBox();
+  const scaleBox = await scale.boundingBox();
+  const other = await page.locator('figure[data-device="yard"]').boundingBox();
+  if (!picture || !scroller || !scaleBox || !other) throw new Error('not on screen');
+  // Taller than wide, under the picture, the other cameras under it in their strip.
+  expect(scaleBox.height).toBeGreaterThan(scaleBox.width);
+  expect(scroller.y).toBeGreaterThanOrEqual(picture.y + picture.height - 1);
+  expect(other.y).toBeGreaterThanOrEqual(scroller.y + scroller.height - 1);
+  // The pictures beside the scale take the room: bigger than the desktop column's 96 px.
+  const thumb = await page.getByTestId('event-thumb').first().boundingBox();
+  expect(thumb?.width).toBeGreaterThan(96);
 });
 
 test('the live grid shows two or three to a row', async ({ page }) => {

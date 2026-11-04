@@ -152,6 +152,8 @@ test('a dwell on a picture starts one preview over it, of the event at its rate'
   const video = at([...videos()], 0);
   expect(video.closest('[data-still="picture"]')).not.toBeNull();
   expect(video).not.toHaveAttribute('data-shown');
+  // Silent: a hover makes no noise, and browsers refuse autoplay with sound.
+  expect((video as HTMLVideoElement).muted).toBe(true);
   expect(screen.getByRole('img')).toBeInTheDocument();
   expect(players.made).toHaveLength(1);
   expect(at(players.made, 0).seeks).toEqual([START]);

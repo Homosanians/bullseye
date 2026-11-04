@@ -866,7 +866,7 @@ test('the more menu of a row opens it in the timeline', async () => {
   ).toBeVisible();
   expect(within(row).getByRole('menuitem', { name: 'Open in timeline' })).toHaveAttribute(
     'href',
-    `#/live/gate?at=${String(start - 5000)}`,
+    `#/live/gate?at=${String(start - 3000)}`,
   );
 });
 

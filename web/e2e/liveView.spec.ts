@@ -50,7 +50,9 @@ test('a tile opens large with its name as the heading, and Escape brings the foc
 test('the way back is the Live item of the rail and the browser’s Back, and the scroll position holds', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 520, height: 420 });
+  // A small window on its side: the grid's standing scale takes two fifths of the height above the
+  // cameras; 480 high leaves a tile tall enough to open.
+  await page.setViewportSize({ width: 520, height: 480 });
   await page.goto('./');
   const orchard = page.getByRole('figure', { name: 'Orchard' });
   await orchard.scrollIntoViewIfNeeded();

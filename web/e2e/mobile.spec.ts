@@ -13,7 +13,7 @@ import { expectBoxKept, expectBoxesKept, fontsReady, settledBox, settledBoxes } 
 /*
  * The phone: 390 x 844, a touch screen (playwright.config.ts, project `mobile`). The navigation
  * is the bottom bar, the dialogs are full-screen sheets, the one-camera view is stacked with the
- * time scroller on its side, and no screen scrolls sideways.
+ * time scroller standing under the picture, and no screen scrolls sideways.
  */
 
 const bar = (page: Page) => page.getByRole('navigation', { name: 'Main' });

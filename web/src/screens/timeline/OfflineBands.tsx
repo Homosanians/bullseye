@@ -5,8 +5,6 @@ import styles from './offlineBands.module.css';
 
 /** The words' height down a standing scale (`--line-height-sm`). */
 export const BAND_LABEL_PX = 16;
-/** The room the words need along a scale on its side before a band is drawn as a thin row. */
-export const BAND_LABEL_ALONG_PX = 48;
 /**
  * The room a gap's chip takes along a standing scale from the playhead (its margin and up to
  * three lines of "next" and a time in a narrow column), which a band's words keep out of.
@@ -175,28 +173,22 @@ export function gapBetween(
 export function OfflineBandFills({
   layout,
   inset,
-  horizontal,
 }: {
   layout: readonly BandLayout[];
   /** The scale's room before the view's now end. */
   inset: number;
-  horizontal: boolean;
 }) {
   return (
     <>
       {layout.map((piece) => {
-        const labelPx = horizontal ? BAND_LABEL_ALONG_PX : BAND_LABEL_PX;
-        const place: CSSProperties = horizontal
-          ? { right: piece.top + inset, width: piece.size }
-          : { top: piece.top + inset, height: piece.size };
+        const place: CSSProperties = { top: piece.top + inset, height: piece.size };
         return (
           <span
             key={piece.band.id}
             className={styles.offlineBand}
             data-testid="offline-band"
             data-kind={piece.band.kind}
-            data-horizontal={horizontal ? '' : undefined}
-            data-row={piece.size < labelPx ? '' : undefined}
+            data-row={piece.size < BAND_LABEL_PX ? '' : undefined}
             style={place}
           />
         );
@@ -216,7 +208,6 @@ export function OfflineBandLabels({
   layout,
   height,
   inset,
-  horizontal,
   side,
   chip,
   timeLabels = [],
@@ -225,7 +216,6 @@ export function OfflineBandLabels({
   layout: readonly BandLayout[];
   height: number;
   inset: number;
-  horizontal: boolean;
   side: 'pictures' | 'scale';
   /** Where the time labels are (their moments, in pixels down the view): kept clear on the scale's side. */
   timeLabels?: readonly number[];
@@ -234,7 +224,7 @@ export function OfflineBandLabels({
   /** The playhead on a standing scale, and whether a gap's chip beside it shares the words' column. */
   chip: { atPx: number; flip: boolean; chip?: boolean } | null;
 }) {
-  const labelPx = horizontal ? BAND_LABEL_ALONG_PX : BAND_LABEL_PX;
+  const labelPx = BAND_LABEL_PX;
   const avoid =
     chip === null
       ? null
@@ -248,23 +238,6 @@ export function OfflineBandLabels({
       {layout.map((piece) => {
         if (piece.label === null) return null;
         const row = piece.size < labelPx;
-        if (horizontal) {
-          // On its side the words are centred along the band's part on screen by the box that spans
-          // it (their width is the browser's to know); a thin row has them centred over it.
-          return (
-            <span
-              key={piece.band.id}
-              className={styles.offlineBandLabelTrack}
-              data-side={side}
-              data-row={row ? '' : undefined}
-              style={{ right: piece.top + inset, width: piece.size }}
-            >
-              <span className={styles.offlineBandLabel} data-testid="offline-band-label">
-                {piece.label}
-              </span>
-            </span>
-          );
-        }
         let along = piece.top + piece.size / 2;
         let wordsSide = side;
         if (row) {
@@ -325,7 +298,6 @@ export function OfflineBands({
   view,
   height,
   inset,
-  horizontal,
   side = 'pictures',
   chip = null,
   timeLabels = [],
@@ -337,7 +309,6 @@ export function OfflineBands({
   view: ScaleView;
   height: number;
   inset: number;
-  horizontal: boolean;
   side?: 'pictures' | 'scale';
   chip?: { atPx: number; flip: boolean } | null;
   timeLabels?: readonly number[];
@@ -346,12 +317,11 @@ export function OfflineBands({
   const layout = layoutBands(bands, footage, known, view, height);
   return (
     <>
-      <OfflineBandFills layout={layout} inset={inset} horizontal={horizontal} />
+      <OfflineBandFills layout={layout} inset={inset} />
       <OfflineBandLabels
         layout={layout}
         height={height}
         inset={inset}
-        horizontal={horizontal}
         side={side}
         chip={chip}
         timeLabels={timeLabels}

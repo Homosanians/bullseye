@@ -9,7 +9,7 @@
 import type { Fetch } from './client';
 import { createMockEncoders } from './mockEncoders';
 import { mockStreamStats } from './mockStats';
-import { createMockPhase1b } from './mockPhase1b';
+import { createMockPhase1b, forbidden } from './mockPhase1b';
 import { createMockPhase1j } from './mockPhase1j';
 import { createMockPhase1f } from './mockPhase1f';
 import { createMockPhase1c } from './mockPhase1c';
@@ -52,6 +52,7 @@ import {
   type DiscoveredCamera,
   type FieldError,
   type HealthAlert,
+  type Permission,
   type PortTried,
   type ProblemDetails,
   type RecordedSegment,
@@ -573,8 +574,8 @@ export interface MockOptions {
    * fewer (the seed's first) for a small grid.
    */
   cameras?: number;
-  /** `live` makes the box sign in as `ben`, a live-only user who sees one camera, to try that experience. */
-  as?: 'live';
+  /** `live` makes the box sign in as `ben`, a live-only user who sees one camera, to try that experience; `view` as `ann`, View only on every camera (no PTZ). */
+  as?: 'live' | 'view';
   /** How many events the demo holds over its 30 days (1200 unless asked), to try a busy box. */
   events?: number;
   /**
@@ -686,6 +687,10 @@ export function createMockControlPlane(
     },
     recordsEvent: (cameraId, source, kind) =>
       settingsStore.cameraValue(cameraId, `events.record.${source}.${kind}`) !== false,
+    eventLeadInSeconds: () => {
+      const seconds = settingsStore.globalValue('playback.event_lead_in');
+      return typeof seconds === 'number' ? seconds : 3;
+    },
     ...(options.as === undefined ? {} : { as: options.as }),
   });
 
@@ -1905,6 +1910,17 @@ export function createMockControlPlane(
     'POST shared/download',
   ];
 
+  /** What a PTZ route needs of a user who is no admin, or null for a route that is not PTZ's. */
+  function ptzNeeds(key: string): Permission | 'admin' | null {
+    if (!key.includes(' devices/{id}/ptz/')) return null;
+    if (key.endsWith('/self-test')) return 'admin';
+    const moves = ['/capabilities', '/move', '/stop', '/center', '/zoom', '/nudge', '/go'];
+    if (key === 'GET devices/{id}/ptz/presets' || moves.some((end) => key.endsWith(end))) {
+      return 'ptz';
+    }
+    return 'editDeviceSettings';
+  }
+
   function answer(method: string, target: string, body: unknown): Answer<unknown> {
     const [path = '', search = ''] = target.split('?');
     for (const route of routes) {
@@ -1917,6 +1933,14 @@ export function createMockControlPlane(
         return problem(403, 'Change your password first', {
           type: PROBLEM_PASSWORD_CHANGE_REQUIRED,
         });
+      }
+      // PTZ as the box decides it: moving needs Ptz, the setup needs editing, the self-test an admin.
+      const needs = ptzNeeds(route.key);
+      if (needs !== null) {
+        const me = phase1b.me();
+        if (!me.isAdmin && (needs === 'admin' || !me.permissions.includes(needs))) {
+          return forbidden();
+        }
       }
       // The wire carries no types: this is where the request body is trusted to fit its route.
       const handle = handlers[route.key] as (

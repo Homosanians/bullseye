@@ -47,14 +47,7 @@ const INSET = 12;
 function draw(bands: OfflineBand[], footage: { startMs: number; endMs: number }[] = []) {
   return render(
     <div>
-      <OfflineBands
-        bands={bands}
-        footage={footage}
-        view={VIEW}
-        height={HEIGHT}
-        inset={INSET}
-        horizontal={false}
-      />
+      <OfflineBands bands={bands} footage={footage} view={VIEW} height={HEIGHT} inset={INSET} />
     </div>,
   );
 }
@@ -114,7 +107,6 @@ test('the label keeps out of the gap chip and the chip of the label', () => {
       view={VIEW}
       height={HEIGHT}
       inset={INSET}
-      horizontal={false}
       side="scale"
       chip={{ atPx: 240, flip: false }}
     />,
@@ -189,7 +181,7 @@ test('the label appears once per band', () => {
   expect(screen.getAllByTestId('offline-band-label')).toHaveLength(1);
 });
 
-test('a band on its side runs along the scale from its now end', () => {
+test('a band runs down the scale from its now end, never along a side', () => {
   render(
     <OfflineBands
       bands={[band(at('13:02'), at('13:08'))]}
@@ -197,17 +189,18 @@ test('a band on its side runs along the scale from its now end', () => {
       view={VIEW}
       height={HEIGHT}
       inset={INSET}
-      horizontal
     />,
   );
   const drawn = screen.getByTestId('offline-band');
-  expect(drawn.style.right).toBe('152px');
-  expect(drawn.style.width).toBe('120px');
-  expect(drawn).toHaveAttribute('data-horizontal');
-  // Its words are centred along the band's part on screen, by a box that spans exactly that part.
-  const track = screen.getByTestId('offline-band-label').parentElement;
-  expect(track?.style.right).toBe('152px');
-  expect(track?.style.width).toBe('120px');
+  expect(drawn.style.top).toBe('152px');
+  expect(drawn.style.height).toBe('120px');
+  expect(drawn.style.right).toBe('');
+  expect(drawn).not.toHaveAttribute('data-horizontal');
+  // Its words lie inside the band's part on screen.
+  const words = screen.getByTestId('offline-band-label');
+  const top = Number.parseFloat(words.style.top);
+  expect(top).toBeGreaterThanOrEqual(152);
+  expect(top + BAND_LABEL_PX).toBeLessThanOrEqual(152 + 120);
 });
 
 const json = (body: unknown) =>
@@ -341,7 +334,6 @@ test('on the scale side the label moves to the nearest gap between time labels',
       view={VIEW}
       height={HEIGHT}
       inset={INSET}
-      horizontal={false}
       side="scale"
       timeLabels={[300]}
     />,
@@ -361,7 +353,6 @@ function drawBeside(bands: OfflineBand[], pictures: { from: number; to: number }
       view={VIEW}
       height={HEIGHT}
       inset={INSET}
-      horizontal={false}
       side="pictures"
       pictures={pictures}
     />,

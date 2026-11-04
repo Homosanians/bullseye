@@ -182,6 +182,9 @@ public sealed class AccountStore
     // The meta key that says Phase 1e's one-time grant of Talk has run (GrantTalkOnce).
     private const string TalkGrantedKey = "talk_granted";
 
+    // The meta key that says the one-time grant of Ptz has run (GrantPtzOnce).
+    private const string PtzGrantedKey = "ptz_granted";
+
     private const string UserColumns =
         "users.id, users.name, users.role, users.permissions, users.view_scope, users.edit_scope, users.email, users.status, users.must_change_password, users.last_active_ms";
 
@@ -635,6 +638,81 @@ public sealed class AccountStore
                 mark.Transaction = transaction;
                 mark.CommandText = "INSERT INTO meta (key, value) VALUES ($key, '1');";
                 mark.Parameters.AddWithValue("$key", TalkGrantedKey);
+                mark.ExecuteNonQuery();
+            }
+
+            return (IReadOnlyList<string>)[.. changes.Select(change => change.Id)];
+        });
+
+        return [.. granted.Select(FindUser).OfType<UserRecord>()];
+    }
+
+    /// <summary>
+    /// The one-time grant of <see cref="Permissions.Ptz"/>: moving a camera needed editing it before, so nobody
+    /// who could move one loses it. Every admin and every stored set that holds <see cref="Permissions.EditDeviceSettings"/> gains
+    /// Ptz; an empty stored set (a row from before Phase 1b) is its role's default, which holds Ptz already for those roles, and is
+    /// left as it is. It runs once per database, after <see cref="GrantTalkOnce"/>, which matches stored sets exactly: a <c>meta</c>
+    /// key, written in the same transaction, says it has, so a Ptz an admin later clears stays cleared.
+    /// </summary>
+    /// <returns>The users who gained Ptz, as they are now; empty when the grant had already run.</returns>
+    public IReadOnlyList<UserRecord> GrantPtzOnce()
+    {
+        IReadOnlyList<string> granted = _database.Write((connection, transaction) =>
+        {
+            using (SqliteCommand done = connection.CreateCommand())
+            {
+                done.Transaction = transaction;
+                done.CommandText = "SELECT 1 FROM meta WHERE key = $key;";
+                done.Parameters.AddWithValue("$key", PtzGrantedKey);
+                if (done.ExecuteScalar() is not null)
+                {
+                    return (IReadOnlyList<string>)[];
+                }
+            }
+
+            var changes = new List<(string Id, Permissions Set)>();
+            using (SqliteCommand read = connection.CreateCommand())
+            {
+                read.Transaction = transaction;
+                read.CommandText = "SELECT id, role, permissions FROM users ORDER BY name_key;";
+                using SqliteDataReader reader = read.ExecuteReader();
+                while (reader.Read())
+                {
+                    if (!Enum.TryParse(reader.GetString(1), out Role role) || !Enum.IsDefined(role))
+                    {
+                        continue;
+                    }
+
+                    string stored = reader.GetString(2);
+                    if (stored.Length == 0)
+                    {
+                        continue;
+                    }
+
+                    Permissions before = ReadPermissions(stored, role);
+                    bool moved = role == Role.Admin || before.HasFlag(Permissions.EditDeviceSettings);
+                    if (moved && !before.HasFlag(Permissions.Ptz))
+                    {
+                        changes.Add((reader.GetString(0), (role == Role.Admin ? Permissions.All : before) | Permissions.Ptz));
+                    }
+                }
+            }
+
+            foreach ((string id, Permissions set) in changes)
+            {
+                using SqliteCommand update = connection.CreateCommand();
+                update.Transaction = transaction;
+                update.CommandText = "UPDATE users SET permissions = $permissions WHERE id = $id;";
+                update.Parameters.AddWithValue("$permissions", WriteNames(set));
+                update.Parameters.AddWithValue("$id", id);
+                update.ExecuteNonQuery();
+            }
+
+            using (SqliteCommand mark = connection.CreateCommand())
+            {
+                mark.Transaction = transaction;
+                mark.CommandText = "INSERT INTO meta (key, value) VALUES ($key, '1');";
+                mark.Parameters.AddWithValue("$key", PtzGrantedKey);
                 mark.ExecuteNonQuery();
             }
 

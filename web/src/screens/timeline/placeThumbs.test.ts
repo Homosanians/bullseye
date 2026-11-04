@@ -31,6 +31,25 @@ test('pictures far apart each lie at their event start', () => {
   ]);
 });
 
+test('a picture is mixed only where its events have different pictograms', () => {
+  const vehicle = (id: string, minutesAgo: number) => ({
+    ...event(id, minutesAgo),
+    kind: 'vehicle',
+  });
+  // An hour on 600 px, pictures 54 px long: events a minute apart share one.
+  const placed = placeThumbs(
+    [event('a', 10), event('b', 30), event('c', 31), vehicle('d', 50), event('e', 51)],
+    VIEW,
+    600,
+    54,
+  );
+  expect(placed.map((one) => [one.event.id, one.hidden, one.mixed])).toEqual([
+    ['e', 1, true],
+    ['c', 1, false],
+    ['a', 0, false],
+  ]);
+});
+
 test('every picture lies level with its mark, at the ends of the scale too', () => {
   // A minute ago is 10 px from the top: the picture is not pushed down to keep it whole.
   const [near] = placeThumbs([event('a', 1)], VIEW, 600, 54, THUMB_GAP_PX, 12);

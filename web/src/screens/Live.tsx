@@ -1027,9 +1027,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
 
   const stagedMode = stagedId !== null;
   // Where the scrollers go by the screen's shape (live/phoneLayout.ts): on a phone held upright the
-  // one-camera view's stands under the picture and the grid's waits in a sheet; it lies on its side
-  // under the picture of an upright tablet, and over the picture of a phone held sideways, where
-  // the controls over the picture fade while it is watched.
+  // one-camera view's stands under the picture and the grid's waits in a sheet. Every scroller
+  // stands up: under the picture of an upright tablet, and over the right of
+  // the picture of a phone held sideways, where the controls over the picture fade while watched.
   const landscape = useMediaQuery(PHONE_LANDSCAPE_QUERY);
   const stacked = useMediaQuery(STACKED_QUERY);
   // At 1300 px or less the other cameras lie under the picture, whatever View options say (owner,
@@ -1040,7 +1040,6 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   // grid playing a recording docks the timeline whatever they say.
   const layout = liveLayout({
     phoneUpright,
-    stacked,
     landscape,
     gridTimeline,
     gridPlayback: gridMode,
@@ -1384,10 +1383,8 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
             onCoverage={setGridHeld}
             zoom={zoom}
             onZoom={setZoom}
-            horizontal={layout.gridScroller === 'row'}
             // On a phone held upright, the one-camera view's standing scale (PRs 266 and 274).
             phone={layout.gridScroller === 'phoneVertical'}
-            picturesByDefault={layout.picturesByDefault}
             gridMarks={
               layout.gridScroller !== 'hidden' && gridMarks
                 ? {
@@ -1620,8 +1617,6 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                           onCoverage={setHeld}
                           zoom={zoom}
                           onZoom={setZoom}
-                          horizontal={layout.stageScroller === 'horizontal'}
-                          picturesByDefault={layout.picturesByDefault}
                           phone={layout.phoneScroller}
                           range={
                             clipRange.range === null
