@@ -101,6 +101,8 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   // Armed and Disarmed: armed, with no schedule.
   'alerts.armed': true,
   'alerts.arm_schedule': null,
+  // ("3 s for everyone"): an event opens 3 s before it starts.
+  'playback.event_lead_in': 3,
 };
 
 /** The default of a setting, or undefined for a setting this copy does not know. */

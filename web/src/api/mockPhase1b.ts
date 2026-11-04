@@ -124,6 +124,8 @@ export interface Phase1bEnv {
   signInAs(userId: string): void;
   /** The box's time settings as the settings store holds them; `GET time` answers with them. */
   timeSettings?(): Pick<BoxTime, 'zone' | 'clockFormat' | 'dateFormat'>;
+  /** The box's `playback.event_lead_in` in seconds, which the session gives every user; the built-in 3 when absent. */
+  eventLeadInSeconds?(): number;
   /** `live` makes the mock's signed-in user the live-only `ben`; `view` the View only `ann`. */
   as?: 'live' | 'view';
   /** Whether the settings record a camera's events of this source and kind; every kind when absent (the store applies `eventRecordDefault`). */
@@ -1771,6 +1773,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         permissions: [...user.permissions],
         isAdmin: user.level === 'full',
         mustChangePassword: user.mustChangePassword === true,
+        playback: { eventLeadInSeconds: env.eventLeadInSeconds?.() ?? 3 },
       };
     },
     requirePasswordChange: (userId, required = true) => {

@@ -134,6 +134,7 @@ public class SettingsResolverTests
         new(SettingCatalog.PlateMinHeight, (l, n) => l with { PlateMinHeight = 20 + n }, s => s.PlateMinHeight, n => 20 + n),
         new(SettingCatalog.Armed, (l, n) => l with { Armed = n == 2 }, s => s.Armed, n => n == 2),
         new(SettingCatalog.ArmSchedule, (l, n) => l with { ArmSchedule = [.. Enumerable.Repeat(new string((char)('0' + (n % 2)), 24), 7)] }, s => s.ArmSchedule is { } days ? string.Concat(days) : null, n => string.Concat(Enumerable.Repeat(new string((char)('0' + (n % 2)), 24), 7))),
+        new(SettingCatalog.EventLeadIn, (l, n) => l with { EventLeadIn = Seconds(1 + n) }, s => s.EventLeadIn, n => Seconds(1 + n)),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
 
     public static TheoryData<string, bool, bool, bool> EveryLayerCombination
@@ -289,6 +290,7 @@ public class SettingsResolverTests
         Assert.Equal(HardwareDecodeMode.Auto, d.HardwareDecode);
         Assert.Equal(RegistryDefault(), d.DetectionModel);
         Assert.Equal(TimeSpan.FromSeconds(60), d.NotificationBreakTime);
+        Assert.Equal(TimeSpan.FromSeconds(3), d.EventLeadIn);
 
         // Nothing is switched off or added until someone does so.
         Assert.Empty(d.DisabledAlertRules);

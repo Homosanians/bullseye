@@ -64,7 +64,7 @@ test('the scroller of Gate shows a person and a tamper mark, and the legend hide
   await expect(page.getByRole('button', { name: /^Person, Camera,/ })).toBeVisible();
 });
 
-test('Play from here plays each event from five seconds before it, wherever its popover opens', async ({
+test('Play from here plays each event from the box lead-in, three seconds before it, wherever its popover opens', async ({
   page,
 }) => {
   // A press on the popover's button reached the scale behind it through the portal, and played
@@ -78,7 +78,7 @@ test('Play from here plays each event from five seconds before it, wherever its 
     const start = Date.parse((await dialog.locator('time').getAttribute('datetime')) ?? '');
     await dialog.getByRole('button', { name: 'Play from here' }).click();
     await expect(dialog).toHaveCount(0);
-    await expect.poll(atOf).toBe(start - 5_000);
+    await expect.poll(atOf).toBe(start - 3_000);
   }
 });
 
