@@ -8,6 +8,7 @@ using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Domain.SystemHealth;
 using Bullseye.Control.Host.Adoption;
+using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Audio;
@@ -395,10 +396,33 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new PtzReadGate(services.GetRequiredService<TimeProvider>(), services.GetRequiredService<PtzOptions>()));
         builder.Services.AddSingleton(services => new PtzStore(services.GetRequiredService<ControlDatabase>()));
         // 1d D9: each camera's zones.
+        // The alert rules, their matches, the zone editor's write-through to them, and day one, which runs before the
+        // configuration pusher and the dispatcher start.
+        builder.Services.AddSingleton(services => new AlertRuleStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new AlertMatchStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new AlertRuleInputs(
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<CameraStore>(),
+            services.GetRequiredService<AccountStore>(),
+            services.GetRequiredService<NotificationStore>()));
+        builder.Services.AddSingleton(services => new ZoneRuleShim(
+            services.GetRequiredService<AlertRuleStore>(),
+            services.GetRequiredService<AlertRuleInputs>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new ZoneStore(
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory),
+            services.GetRequiredService<ZoneRuleShim>()));
+        builder.Services.AddSingleton(services => new DayOneMigration(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<ZoneStore>(),
+            services.GetRequiredService<AlertRuleStore>(),
+            services.GetRequiredService<AlertRuleInputs>(),
+            services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddHostedService(services => services.GetRequiredService<DayOneMigration>());
 
         // 1d Task 12b: the AI host, local on its socket or remote over mutual TLS, dialled only while a camera uses the
         // detector; the marker that has the supervisor run a local one; the pusher that keeps it at the configuration (a test swaps in its fake).
@@ -420,8 +444,9 @@ public static class ControlApp
             services.GetRequiredService<ControlDatabase>().SiteId(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>(),
-            AlertingOf(services.GetRequiredService<ZoneStore>(), services.GetRequiredService<SettingsStore>()),
-            services.GetRequiredService<SettingsStore>()));
+            AlertingOf(services.GetRequiredService<ZoneStore>(), services.GetRequiredService<SettingsStore>(), services.GetRequiredService<AlertRuleStore>()),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<AlertMatchStore>()));
         // 1d: the camera's own motion and objects wake the detector of a camera that takes the camera's word; started with the logs' services.
         builder.Services.AddSingleton(services => new CameraEventWake(
             services.GetRequiredService<IEventBus>(),
@@ -603,7 +628,9 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>(),
             services.GetRequiredService<Meter>(),
-            services.GetRequiredService<IStillReadiness>()));
+            services.GetRequiredService<IStillReadiness>(),
+            services.GetRequiredService<AlertRuleStore>(),
+            services.GetRequiredService<AlertMatchStore>()));
         builder.Services.AddHostedService<LogServices>();
 
         // Task 22: the network page. One named client for the connectivity check: 15 s to connect, 60 s a request, no redirect, no cookie.
@@ -1028,11 +1055,11 @@ public static class ControlApp
         }
     }
 
-    /// <summary>What the alert rule reads of a camera when one of its tracks could alert: its zones, its away-from-home option, the box's zone, and its detector's switch and labels.</summary>
-    private static Func<string, CameraAlerting?> AlertingOf(ZoneStore zones, SettingsStore settings) => camera =>
+    /// <summary>What the alert rules read of a camera when one of its tracks could alert: the rules, its zones, its detector's switch and labels, and the box's zone.</summary>
+    private static Func<string, CameraAlerting?> AlertingOf(ZoneStore zones, SettingsStore settings, AlertRuleStore rules) => camera =>
     {
         Domain.Settings.EffectiveSettings resolved = settings.Resolve(camera).Settings;
-        return new CameraAlerting(zones.List(camera), resolved.PtzAwayAlerts, settings.ResolveGlobal().Settings.TimeZone, resolved.DetectionEnabled, resolved.DetectionLabels);
+        return new CameraAlerting(rules.List(), new Domain.Alerts.CameraZones(zones.List(camera), resolved.DetectionEnabled, resolved.DetectionLabels), settings.ResolveGlobal().Settings.TimeZone);
     };
 
     /// <summary>The box for the mail password: the same key file as the cameras' box, a purpose of its own.</summary>

@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 13;
+    public const int SchemaVersion = 14;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -409,6 +409,38 @@ public sealed class ControlDatabase : IDisposable
             END,
             revision = revision + 1
         WHERE json_valid(json) AND json_type(json, '$."audio.auto_aac"') IS NOT NULL;
+        """,
+
+        // 14: A project decision. Alert rules decide what alerts. The rules are made from today's zones, settings and matrix by the one-shot day one
+        // at the first start (DayOneMigration: SQL cannot make the rules' ids), which also moves detection.ptz_away_alerts into them.
+        // matrix_from names the detector rows a user without a row of the rule takes their push from: the rows its alerts went by before.
+        """
+        CREATE TABLE alert_rules (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 60),
+            enabled INTEGER NOT NULL DEFAULT 1,
+            builtin TEXT CHECK (builtin IS NULL OR builtin IN ('camera_events')),
+            conditions TEXT NOT NULL,
+            trigger TEXT NOT NULL CHECK (trigger IN ('enters', 'stays')),
+            stays_s INTEGER CHECK (stays_s IS NULL OR stays_s BETWEEN 5 AND 600),
+            schedule TEXT,
+            min_score REAL CHECK (min_score IS NULL OR min_score BETWEEN 0 AND 1),
+            priority TEXT NOT NULL CHECK (priority IN ('normal', 'urgent')),
+            push INTEGER NOT NULL DEFAULT 0,
+            cooldown_ms INTEGER CHECK (cooldown_ms IS NULL OR cooldown_ms BETWEEN 0 AND 86400000),
+            armed_only INTEGER NOT NULL DEFAULT 0,
+            ptz_away_whole_frame INTEGER NOT NULL DEFAULT 0,
+            from_zone_id TEXT,
+            matrix_from TEXT NOT NULL DEFAULT '[]',
+            position INTEGER NOT NULL,
+            updated_ms INTEGER NOT NULL
+        );
+        CREATE UNIQUE INDEX alert_rules_by_name ON alert_rules (lower(name));
+        CREATE TRIGGER alert_rules_at_most_64 BEFORE INSERT ON alert_rules
+        WHEN (SELECT COUNT(*) FROM alert_rules) >= 64
+        BEGIN
+            SELECT RAISE(ABORT, 'At most 64 alert rules.');
+        END;
         """,
     ];
 

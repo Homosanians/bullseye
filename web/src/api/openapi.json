@@ -14560,6 +14560,12 @@
               "string"
             ],
             "format": "int32"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -17095,6 +17101,12 @@
           },
           "color": {
             "type": "string"
+          },
+          "ruleId": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
