@@ -889,4 +889,7 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "A rule preview took {ElapsedMs} ms and found {Matches} matches; estimated: {Estimated}")]
     public static partial void RulePreviewed(ILogger logger, long elapsedMs, int matches, bool estimated);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} wakes of a detector for a stays rule since the last warning, the latest for {Camera}, were not sent ({ErrorType}); the object's next change asks again")]
+    public static partial void StaysWakeFailed(ILogger logger, int count, string camera, string errorType);
 }

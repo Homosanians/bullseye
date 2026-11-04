@@ -149,4 +149,78 @@ public class AlertRulesTests
         Assert.False(AlertRules.MatchesCameraEvent(CameraEventSources.ProfileM, CameraEventKinds.Person, Camera(false, tamper)));
         Assert.False(AlertRules.MatchesCameraEvent(AnalysisSources.ServerAnalytics, "person", Camera(true, person)));
     }
+
+    private static Rule Stays(string id, int seconds, RuleConditions? conditions = null, int position = 0, WeekSchedule? schedule = null) =>
+        NewRule(id, position, conditions, schedule: schedule) with { Trigger = new RuleTrigger(RuleTriggerKind.Stays, seconds) };
+
+    private static StayFacts Inside(DateTimeOffset start, bool ptzAway = false, params (string Zone, DateTimeOffset In)[] inside) =>
+        new("gate", AnalysisSources.ServerAnalytics, "person", 0.8, start, [.. inside.Select(visit => new ZoneStay(visit.Zone, visit.In))], ptzAway);
+
+    [Fact]
+    public void Enters_never_matches_an_object_standing_still()
+    {
+        // The "never for standing still" (1d Task 15c); the whole picture and the rules without zones are Enters too.
+        Rule zone = NewRule("zone", conditions: InZones(ZonePick.ById("z-gate")), ptzAway: true);
+        Rule anywhere = NewRule("anywhere", position: 1);
+        ObjectFacts standing = Facts(firstSeen: true, entered: "z-gate") with { Moving = false };
+
+        Assert.Empty(Ids(standing, Gate, zone, anywhere));
+        Assert.Empty(Ids(standing with { EnteredNow = [], PtzAway = true }, Gate, zone));
+        Assert.Equal(["zone", "anywhere"], Ids(standing with { Moving = true }, Gate, zone, anywhere));
+    }
+
+    [Fact]
+    public void A_stays_rule_matches_once_its_visit_is_n_seconds_old_and_never_as_enters()
+    {
+        Rule rule = Stays("stays", 30, InZones(ZonePick.ByName("gate")));
+        DateTimeOffset inAt = Monday9.AddSeconds(-29);
+
+        Assert.Empty(AlertRules.MatchStays(Inside(inAt, false, ("z-gate", inAt)), [rule], Gate, Monday9, TimeZoneInfo.Utc));
+        StayMatch stay = Assert.Single(AlertRules.MatchStays(Inside(inAt, false, ("z-gate", inAt)), [rule], Gate, Monday9.AddSeconds(1), TimeZoneInfo.Utc));
+        Assert.Equal((MatchTriggers.Stays, inAt.AddSeconds(30), inAt, "z-gate"), (stay.Match.Trigger, stay.Match.At, stay.VisitIn, Assert.Single(stay.Match.Zones).Id));
+        Assert.Empty(Ids(Facts(firstSeen: true, entered: "z-gate"), Gate, rule));
+
+        // In another zone, away from home, or in the rule's zone and one left out of it: no stay.
+        Assert.Empty(AlertRules.MatchStays(Inside(inAt, false, ("z-street", inAt)), [rule], Gate, Monday9.AddSeconds(1), TimeZoneInfo.Utc));
+        Assert.Empty(AlertRules.MatchStays(Inside(inAt, true, ("z-gate", inAt)), [rule], Gate, Monday9.AddSeconds(1), TimeZoneInfo.Utc));
+        Rule notStreet = Stays("r", 30, RuleConditions.Any with { Zones = new Pick<ZonePick>([], [ZonePick.ById("z-street")]) });
+        Assert.Empty(AlertRules.MatchStays(Inside(inAt, false, ("z-street", inAt)), [notStreet], Gate, Monday9.AddSeconds(1), TimeZoneInfo.Utc));
+    }
+
+    [Fact]
+    public void A_stays_rule_without_zones_counts_from_the_object_s_start_in_its_hours()
+    {
+        DateTimeOffset start = Monday9.AddSeconds(-60);
+        Assert.Equal(start.AddSeconds(30), Assert.Single(AlertRules.MatchStays(Inside(start), [Stays("r", 30)], Gate, Monday9, TimeZoneInfo.Utc)).Match.At);
+        Assert.Empty(AlertRules.MatchStays(Inside(start), [Stays("r", 30, schedule: Hours(20, 24))], Gate, Monday9, TimeZoneInfo.Utc));
+        Assert.Empty(AlertRules.MatchStays(Inside(start), [Stays("r", 30)], Gate with { DetectorOn = false }, Monday9, TimeZoneInfo.Utc));
+    }
+
+    [Fact]
+    public void The_stays_wake_lasts_until_the_visit_n_seconds_and_the_margin()
+    {
+        Rule rule = Stays("stays", 30, InZones(ZonePick.ById("z-gate")));
+        DateTimeOffset inAt = Monday9;
+
+        Assert.Equal(inAt.AddSeconds(40), AlertRules.StaysWakeUntil(Inside(inAt, false, ("z-gate", inAt)), [rule], Gate, inAt, TimeZoneInfo.Utc));
+        Assert.Equal(inAt.AddSeconds(40), AlertRules.StaysWakeUntil(Inside(inAt, false, ("z-gate", inAt)), [rule], Gate, inAt.AddSeconds(39), TimeZoneInfo.Utc));
+        Assert.Null(AlertRules.StaysWakeUntil(Inside(inAt, false, ("z-gate", inAt)), [rule], Gate, inAt.AddSeconds(40), TimeZoneInfo.Utc));
+        Assert.Null(AlertRules.StaysWakeUntil(Inside(inAt), [rule], Gate, inAt, TimeZoneInfo.Utc));
+        Assert.Null(AlertRules.StaysWakeUntil(Inside(inAt, false, ("z-gate", inAt)), [NewRule("enters", conditions: InZones(ZonePick.ById("z-gate")))], Gate, inAt, TimeZoneInfo.Utc));
+    }
+
+    [Fact]
+    public void The_ground_reader_and_the_moving_distance_are_the_ai_host_s()
+    {
+        byte[] path = Bullseye.Ai.Domain.Paths.PathCodec.WriteGround([(0, 0.25f, 0.5f), (400, 0.26f, 0.5f), (2400, 0.25f, 0.53f)]);
+        IReadOnlyList<GroundPoint> points = GroundTravel.Read(path);
+
+        Assert.Equal([0, 400, 2400], points.Select(point => point.Ms));
+        Assert.Equal(Bullseye.Ai.Domain.Paths.PathCodec.ReadGround(path).Select(record => (record.X, record.Y)), points.Select(point => (point.X, point.Y)));
+        Assert.Equal(Bullseye.Ai.Domain.Pipeline.CameraPipeline.MovedDistance, GroundTravel.MovedDistance);
+        Assert.False(GroundTravel.Moved(points[0], points.Take(2)));
+        Assert.True(GroundTravel.Moved(points[0], points));
+        Assert.False(GroundTravel.Moved(points[2], points));
+        Assert.Empty(GroundTravel.Read([9]));
+    }
 }
