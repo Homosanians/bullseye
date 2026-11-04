@@ -588,9 +588,10 @@ test('the zoom works on a phone held upright, with the time scroller standing un
 test('the zoom works on a phone held sideways, with the controls over the picture', async () => {
   windowOf(844, 390, true);
   await renderZoom();
+  // The scroller over the picture stands up there too.
   expect(screen.getByRole('slider', { name: 'Time on the scale' })).toHaveAttribute(
     'aria-orientation',
-    'horizontal',
+    'vertical',
   );
 
   wheelIn(500, 300);

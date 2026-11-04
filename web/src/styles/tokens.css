@@ -182,9 +182,6 @@
   --size-touch: 48px;                     /* the target of a phone sheet's title bar, close and bar items */
   --size-sheet-bar: 56px;                 /* a phone sheet's title bar */
   --size-sheet-max: 85%;                  /* the most of the screen's height a phone sheet from the bottom edge takes */
-  --size-scroller-bar: 144px;             /* the horizontal time scroller: date row, scale and padding */
-  --size-scroller-scale: 72px;            /* its scale */
-  --size-scroller-pills: 26px;            /* the room for the playhead pill above its labels */
   --size-strip: 100px;                    /* the thumbnail strip of the stacked one-camera view */
   --size-strip-tile: 160px;               /* one thumbnail in it, and a tablet grid tile's least width */
   --size-phone-strip: 72px;               /* the camera strip on top of the one-camera view on a phone held upright */

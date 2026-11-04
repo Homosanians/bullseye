@@ -537,15 +537,17 @@ test('The_marks_are_not_inside_the_slider', async () => {
   expect(slider().contains(mark ?? null)).toBe(false);
 });
 
-test('On_a_scale_on_its_side_the_marks_lie_along_it_from_the_right', async () => {
-  // 372 px along, less 36 of room each end: 300 px an hour, so 5 px a minute.
-  scroller({ props: { horizontal: true }, size: 372 });
+test('The_marks_lie_down_the_scale_from_the_top_never_along_a_side', async () => {
+  // 324 px high, less 12 of room each end: 300 px an hour, so 5 px a minute (
+  // the scale always stands).
+  scroller({ size: 324 });
   const all = await marks();
   expect(all).toHaveLength(3);
   const motion = all.find((one) => one.dataset.kind === 'motion');
-  // Ten minutes: 50 px, 36 of room, the target centred on it.
-  expect(motion).toHaveStyle({ right: '64px' });
-  expect(motion).toHaveAttribute('data-horizontal');
+  // Ten minutes: 50 px, 12 of room, the 44 px target centred on it.
+  expect(motion).toHaveStyle({ top: '40px' });
+  expect(motion?.style.right).toBe('');
+  expect(motion).not.toHaveAttribute('data-horizontal');
   for (const one of all) expect(one).toHaveStyle({ width: '44px', height: '44px' });
 });
 
@@ -853,10 +855,9 @@ test('The_lead_in_is_a_few_seconds_and_the_same_as_search_plays_with', () => {
   expect(EVENT_LEAD_IN_MS).toBeLessThanOrEqual(5_000);
 });
 
-/** The strip of event pictures, opened (the browser remembers it open from a test before). */
+/** The strip of event pictures: always open beside the standing scale, with no toggle. */
 async function openStrip() {
-  const show = screen.queryByRole('button', { name: 'Show event pictures' });
-  if (show) fireEvent.click(show);
+  expect(screen.queryByRole('button', { name: /event pictures/ })).toBeNull();
   return screen.findByTestId('event-strip');
 }
 

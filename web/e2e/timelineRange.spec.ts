@@ -33,17 +33,17 @@ async function valueOf(handle: Locator): Promise<number> {
   return Number(await handle.getAttribute('aria-valuenow'));
 }
 
-/** Drags `handle` by `by` pixels along the scale: later is up, or right on its side. */
+/** Drags `handle` by `by` pixels along the (standing) scale: later is up. */
 async function drag(page: Page, handle: Locator, by: number) {
   const box = await boxOf(handle);
-  const horizontal = (await scale(page).getAttribute('aria-orientation')) === 'horizontal';
+  await expect(scale(page)).toHaveAttribute('aria-orientation', 'vertical');
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
   await page.mouse.move(x, y);
   await page.mouse.down();
   for (let step = 1; step <= 8; step += 1) {
     const along = (by * step) / 8;
-    await page.mouse.move(horizontal ? x + along : x, horizontal ? y : y - along);
+    await page.mouse.move(x, y - along);
   }
   await page.mouse.up();
 }
@@ -66,10 +66,9 @@ test('a clip is made by dragging its handles on the scale and added to a case', 
   const end = page.getByRole('slider', { name: 'End of the clip' });
   await expect(start).toBeVisible();
   // The grips are 44 px targets along the scale.
-  const horizontal = (await host.getAttribute('aria-orientation')) === 'horizontal';
   for (const handle of [start, end]) {
     const box = await boxOf(handle);
-    expect(horizontal ? box.width : box.height).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
   }
   expect((await valueOf(end)) - (await valueOf(start))).toBe(60_000);
   await expect(page.getByTestId('clip-length')).toHaveText('1 min');

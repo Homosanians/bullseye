@@ -1,12 +1,4 @@
-import {
-  CalendarDays,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  ZoomOut,
-  ZoomIn,
-} from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronUp, ZoomOut, ZoomIn } from 'lucide-react';
 import {
   useContext,
   useId,
@@ -35,6 +27,8 @@ import {
 import { DatePickerPopover } from '../components/DatePicker';
 import { panelId, tabId, TabPanel, Tabs } from '../components/Tabs';
 import { Icon } from '../components/Icon';
+import { useMediaQuery } from '../components/useMediaQuery';
+import { PHONE_LANDSCAPE_QUERY, STACKED_QUERY } from '../breakpoints';
 import { coverageFailed, coverageServed } from './coverageServed';
 import { gridCoverageId, unionCoverage } from './gridCoverage';
 import type { LoadedCoverage } from './nextFootage';
@@ -77,7 +71,6 @@ import {
 } from './scrollerTrack';
 import {
   DEFAULT_ZOOM,
-  LABEL_MIN_ALONG_PX,
   LABEL_MIN_PX,
   ZOOM_SPANS_MS,
   clampTop,
@@ -104,7 +97,6 @@ import { useDetections } from './timeline/useDetections';
 import { useEventMarks, useMarkFilter, type EventMarks as MarkSet } from './timeline/useEventMarks';
 import { DetectionList } from './timeline/DetectionList';
 import { EventStrip, STRIP_THUMB_PX, thumbAlongPx, useStripPictures } from './timeline/EventStrip';
-import pictureStyles from './timeline/eventPictures.module.css';
 import { usePreRoll } from './timeline/usePreRoll';
 import { useGridEventMarks } from './timeline/useGridEventMarks';
 import { useOfflineBands } from './timeline/useOfflineBands';
@@ -114,7 +106,6 @@ import { StageMenuSlotContext } from './timeline/stageMenuSlot';
 import { ZoomSlider } from './timeline/ZoomSlider';
 import { useDismiss } from './useDismiss';
 import type { CameraNaming } from './timeline/cameraNaming';
-import { readStripOpen, writeStripOpen } from './timeline/stripOpen';
 import { useZoneClock } from './useZoneClock';
 import type { ZoneClock } from './zoneClock';
 import { LIVE_EDGE_SHARE_MS, useLiveFramesVersion, withLiveEdge } from './liveEdge';
@@ -129,22 +120,15 @@ const LIVE_SNAP_PX = 6;
 const SCALE_INSET_PX = 12;
 /** Half the pill (`--size-badge`, 20 px), half a label (`--line-height-sm`, 16 px) and a little: closer, they meet. */
 const PILL_LABEL_CLEAR_PX = (20 + 16) / 2 + 2;
-/** Along a horizontal scale the playhead's pill is wide: it needs more room at the ends. */
-const SCALE_INSET_ALONG_PX = 36;
 /** A tick of lost footage is a pixel or two thin: a pointer this close to it is on it. */
 const TICK_REACH_PX = 4;
 /** A press held this long on the track, on touch, shows the hover pill (a phone has no hover). */
 export const HOVER_HOLD_MS = 700;
-/** The hover pill's length along a horizontal scale, as far as keeping clear of the playhead's pill goes. */
-const HOVER_PILL_ALONG_PX = 96;
 /** After the wheel moved the scale, a playing picture does not pull it back for this long. */
 const WHEEL_HOLD_MS = 5000;
 
-/**
- * The length of an element along the scale (its height, or its width when the scale lies on its
- * side), kept up to date where the browser can say it.
- */
-function useHeight(element: RefObject<HTMLElement | null>, horizontal: boolean): number {
+/** The length of an element along the (standing) scale, kept up to date where the browser can say it. */
+function useHeight(element: RefObject<HTMLElement | null>): number {
   const [height, setHeight] = useState(0);
   useEffect(() => {
     const node = element.current;
@@ -152,16 +136,13 @@ function useHeight(element: RefObject<HTMLElement | null>, horizontal: boolean):
     // Told at once when observed, and at every change after.
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
-      setHeight(
-        (horizontal ? node.clientWidth : node.clientHeight) -
-          2 * (horizontal ? SCALE_INSET_ALONG_PX : SCALE_INSET_PX),
-      );
+      setHeight(node.clientHeight - 2 * SCALE_INSET_PX);
     });
     observer.observe(node);
     return () => {
       observer.disconnect();
     };
-  }, [element, horizontal]);
+  }, [element]);
   return height > 0 ? height : FALLBACK_HEIGHT_PX;
 }
 
@@ -625,9 +606,6 @@ function gapChipWords(
   return null;
 }
 
-/** Half the width of the playhead's pill and a margin: the chip on a scale on its side stays clear of it. */
-const PILL_CLEAR_PX = 52;
-
 /**
  * The moment is in a gap: a small chip on the scale next to the moment that says where the nearest
  * footage is and plays it when tapped. It is the scale's sibling (a button in a slider cannot be
@@ -635,19 +613,14 @@ const PILL_CLEAR_PX = 52;
  * clear of their column, so that a mark beside the gap stays tappable.
  */
 /** Where the playhead lies when it is off the visible part of the scale; null while it is on it. */
-export function playheadSide(
-  along: number,
-  length: number,
-  horizontal: boolean,
-): 'above' | 'below' | 'right' | 'left' | null {
+export function playheadSide(along: number, length: number): 'above' | 'below' | null {
   if (along >= 0 && along <= length) return null;
-  // Along runs from the later end: the top of a standing scale, the right of one on its side.
-  if (horizontal) return along < 0 ? 'right' : 'left';
+  // Along runs from the later end: the top of the scale.
   return along < 0 ? 'above' : 'below';
 }
 
-const SIDE_WORDS = { above: 'above', below: 'below', right: 'to the right', left: 'to the left' };
-const SIDE_ICONS = { above: ChevronUp, below: ChevronDown, right: ChevronRight, left: ChevronLeft };
+const SIDE_WORDS = { above: 'above', below: 'below' };
+const SIDE_ICONS = { above: ChevronUp, below: ChevronDown };
 
 /**
  * The playhead scrolled out of what the scale shows: a compact pill in its
@@ -659,7 +632,7 @@ function PlayheadPill({
   time,
   onGo,
 }: {
-  side: 'above' | 'below' | 'right' | 'left';
+  side: 'above' | 'below';
   time: string;
   onGo: () => void;
 }) {
@@ -688,17 +661,15 @@ function GapChip({
   title,
   along,
   length,
-  horizontal,
   marks,
   onClick,
 }: {
   words: string;
   name: string;
   title: string;
-  /** Pixels from the top (from the now end, on its side) of the moment, in the host's box. */
+  /** Pixels from the top (the now end) of the moment, in the host's box. */
   along: number;
   length: number;
-  horizontal: boolean;
   /** The scale has event marks, which keep the edge. */
   marks: boolean;
   onClick: () => void;
@@ -708,9 +679,6 @@ function GapChip({
   const stop = (event: { stopPropagation: () => void }) => {
     event.stopPropagation();
   };
-  // On its side the chip lies in the row of the pill, a pill's half width off the playhead; the
-  // far end of its reach is clamped to the scale by the side it takes.
-  const beside = horizontal ? (flip ? along - PILL_CLEAR_PX : along + PILL_CLEAR_PX) : along;
   return (
     <button
       type="button"
@@ -718,12 +686,8 @@ function GapChip({
       data-testid="gap-chip"
       data-flip={flip ? '' : undefined}
       data-marks={marks ? '' : undefined}
-      style={
-        horizontal
-          ? { right: Math.max(0, beside), maxWidth: Math.max(0, length / 2 - PILL_CLEAR_PX) }
-          : // The moment along the scale, for a phone's style sheet to clamp (`--gap-along`).
-            ({ '--gap-along': `${String(beside)}px` } as CSSProperties)
-      }
+      // The moment along the scale, for a phone's style sheet to clamp (`--gap-along`).
+      style={{ '--gap-along': `${String(along)}px` } as CSSProperties}
       aria-label={name}
       title={title}
       onPointerDown={stop}
@@ -888,16 +852,6 @@ export interface TimeScrollerProps {
     onOpen: (cameraId: string, timeMs: number) => void;
   } | null;
   /**
-   * The scale lies on its side, as on a phone: later is at the right end, earlier to the left,
-   * the same drag, tap and keys as the vertical one. The size of the box decides the rest.
-   */
-  horizontal?: boolean;
-  /**
-   * The event pictures are open until this browser closes them (a phone held upright, where the
-   * standing scale has the width for them). Elsewhere they wait to be opened.
-   */
-  picturesByDefault?: boolean;
-  /**
    * A phone held upright: LIVE at the top, one zoom button at the top right
    * (pinch zooms too) with a calendar button under it that opens the day picker (owner,
    * 2026-10-30), a round Live button over the scale's bottom right while not live, the event filter
@@ -947,8 +901,6 @@ export function TimeScroller({
   cameraName,
   gridMarks = null,
   gridDetections = null,
-  horizontal = false,
-  picturesByDefault = false,
   phone = false,
   onPreview,
   onPreviewCancel,
@@ -984,12 +936,11 @@ export function TimeScroller({
   const root = useRef<HTMLElement>(null);
   const dayButton = useRef<HTMLButtonElement>(null);
   const [choosing, setChoosing] = useState(false);
-  const height = useHeight(scale, horizontal);
-  const labelMin = horizontal ? LABEL_MIN_ALONG_PX : LABEL_MIN_PX;
-  const inset = horizontal ? SCALE_INSET_ALONG_PX : SCALE_INSET_PX;
+  const height = useHeight(scale);
+  const labelMin = LABEL_MIN_PX;
+  const inset = SCALE_INSET_PX;
   /** Where a distance along the scale (from its now end) is drawn. */
-  const place = (distance: number) =>
-    horizontal ? { right: distance + inset } : { top: distance + inset };
+  const place = (distance: number) => ({ top: distance + inset });
   /** The place along the scale, from its now end, of the middle between two pointers. */
   const middleOf = (
     first: { x: number; y: number },
@@ -1000,16 +951,15 @@ export function TimeScroller({
     const box = (
       element === strip.current && host.current ? host.current : element
     ).getBoundingClientRect();
-    const x = (first.x + second.x) / 2;
     const y = (first.y + second.y) / 2;
-    return (horizontal ? box.right - x : y - box.top) - inset;
+    return y - box.top - inset;
   };
   /** How far along the scale from its now end a pointer is. */
   const alongOf = (event: PointerEvent<HTMLDivElement>) => {
     const box = (
       event.currentTarget === strip.current && host.current ? host.current : event.currentTarget
     ).getBoundingClientRect();
-    return horizontal ? box.right - event.clientX - inset : event.clientY - box.top - inset;
+    return event.clientY - box.top - inset;
   };
   const [ownZoom, setOwnZoom] = useState(DEFAULT_ZOOM);
   const zoom = givenZoom ?? ownZoom;
@@ -1267,18 +1217,14 @@ export function TimeScroller({
     }
     pick(timeMs);
   };
-  // The strip of event pictures beside (or under) the scale, remembered per browser.
-  const [stripChosen, setStripChosen] = useState(() => readStripOpen(picturesByDefault));
-  // On a phone held upright the pictures are the point of the scale: always open there. Every
-  // standing scale on a wider screen has them too, one camera's and the grid's (
-  // and 2026-11-03: "that hide arrow is no longer needed"); only a scale on its side keeps the choice.
-  const picturesAlways = phone || !horizontal;
-  const stripOpen = marksOn && (stripChosen || picturesAlways);
+  // The strip of event pictures beside the scale: always open wherever there are marks, one
+  // camera's and the grid's, on a phone and wider. The scale never lies on its side.
+  const stripOpen = marksOn;
   // One camera's standing panel has two tabs: the scale, and its detections as
   // one list across days. The list's events are asked for only while it is open. The grid's
   // standing scale on a wider screen has the same two, its list every camera's.
-  const gridTabs = cameras !== undefined && gridDetections !== null && !phone && !horizontal;
-  const tabsOn = (singleMarks && !phone && !horizontal) || gridTabs;
+  const gridTabs = cameras !== undefined && gridDetections !== null && !phone;
+  const tabsOn = (singleMarks && !phone) || gridTabs;
   const tabsId = useId();
   const [tab, setTab] = useState<'timeline' | 'detections'>('timeline');
   const listing = tabsOn && tab === 'detections';
@@ -1339,13 +1285,20 @@ export function TimeScroller({
     () => dayEvents.events.filter((event) => showsKind(event)),
     [dayEvents.events, showsKind],
   );
-  // On a phone the pictures are bigger than the desktop's but no wider than `--size-phone-picture`, so that three or four show at
-  // once on the short scale, as in his reference; never wider than the strip but its gutter, nor
-  // smaller than the usual size. The overlap merge uses that size.
-  const [phoneThumbPx, setPhoneThumbPx] = useState(STRIP_THUMB_PX);
+  // Where the strip has the room (a phone held upright, the full-width scroller under the picture
+  // of an upright tablet) the pictures are bigger than the desktop column's but no wider than `--size-phone-picture`, so that
+  // three or four show at once on the short scale, as in his reference; never wider than the strip
+  // but its gutter, nor smaller than the usual size. A strip as wide as its pictures (the desktop
+  // column) keeps the usual size. The overlap merge uses that size.
+  const [roomyThumbPx, setRoomyThumbPx] = useState(STRIP_THUMB_PX);
+  // The full-width band under the picture (or over the cameras) of an upright tablet, and a phone
+  // held upright; never the desktop column, nor the column over a phone held sideways.
+  const stacked = useMediaQuery(STACKED_QUERY);
+  const sideways = useMediaQuery(PHONE_LANDSCAPE_QUERY);
+  const roomy = phone || (stacked && !sideways);
   useEffect(() => {
     const node = strip.current;
-    if (!phone || !stripOpen || !node || typeof ResizeObserver === 'undefined') return;
+    if (!roomy || !stripOpen || !node || typeof ResizeObserver === 'undefined') return;
     // The style sheet's lengths (`--strip-gutter`, `--size-phone-picture`): measured on a probe as
     // wide as each, so no token (or calc) there is repeated here.
     const widthOf = (length: string) => {
@@ -1359,7 +1312,7 @@ export function TimeScroller({
     const measure = () => {
       const room = node.clientWidth - widthOf('var(--strip-gutter)');
       const cap = widthOf('var(--size-phone-picture)') || room;
-      setPhoneThumbPx(Math.round(Math.max(STRIP_THUMB_PX, Math.min(cap, room))));
+      setRoomyThumbPx(Math.round(Math.max(STRIP_THUMB_PX, Math.min(cap, room))));
     };
     measure();
     const watch = new ResizeObserver(measure);
@@ -1367,12 +1320,12 @@ export function TimeScroller({
     return () => {
       watch.disconnect();
     };
-  }, [phone, stripOpen]);
-  const thumbPx = phone ? phoneThumbPx : STRIP_THUMB_PX;
+  }, [roomy, stripOpen]);
+  const thumbPx = roomy ? roomyThumbPx : STRIP_THUMB_PX;
   // On a phone the scale is as wide as its widest label: the bar right beside the labels, whatever the clock. The longest of a
   // day's labels, held unseen in the scale, sets its width, so the width never moves with a pan.
   const widestLabel = useMemo(() => {
-    if (!phone || horizontal) return null;
+    if (!phone) return null;
     const midnight = new Date().setHours(0, 0, 0, 0);
     let widest = clock.tickLabel(midnight, 1440);
     for (let hour = 0; hour < 24; hour += 1) {
@@ -1380,7 +1333,7 @@ export function TimeScroller({
       if (text.length > widest.length) widest = text;
     }
     return widest;
-  }, [phone, horizontal, clock]);
+  }, [phone, clock]);
   const qualities = useMemo(() => qualitiesOf(loaded?.value ?? null, streams), [loaded, streams]);
   /** Where there is footage in either quality: what a clip range has, and its hatched holes. */
   const footageSpans = useMemo(
@@ -1785,8 +1738,7 @@ export function TimeScroller({
         const target = clampLevel(aimed + change);
         if (change === 0 || (target === aimed && zoomMotion.current === null)) return;
         const box = node.getBoundingClientRect();
-        const along =
-          (horizontal ? box.right - event.clientX : event.clientY - box.top) - here.inset;
+        const along = event.clientY - box.top - here.inset;
         const moving = aimZoom(target, timeAt(along, here.view, here.height), along, here.live);
         if (moving.idle !== null) clearTimeout(moving.idle);
         const idle = setTimeout(() => {
@@ -1801,12 +1753,7 @@ export function TimeScroller({
       stopFlick();
       stopEdge();
       finishZoom();
-      // A horizontal scale answers a sideways wheel too: to the right is later.
-      const delta =
-        horizontal && Math.abs(event.deltaX) > Math.abs(event.deltaY)
-          ? -event.deltaX
-          : event.deltaY;
-      const pixels = delta * lines;
+      const pixels = event.deltaY * lines;
       const span = spanOf(here.view);
       const gliding = glide.current;
       // Down the scale is into the past, as on a page. Only live may follow now again.
@@ -1827,7 +1774,7 @@ export function TimeScroller({
     };
     // The handler reads the rest from `latest` and `callbacks`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [horizontal, marksOn, stripOpen]);
+  }, [marksOn, stripOpen]);
 
   // The rest of the scroller (its head, the zoom and jump buttons) consumes the wheel too, so the
   // page or grid behind it never scrolls under a pointer that is over the scroller.
@@ -1856,13 +1803,9 @@ export function TimeScroller({
   // On a phone the playhead's pill is wider than the narrow scale and lies across the label column
   // a label it covers is hidden (its tick stays) and comes back once it moves on.
   const pillCovers = (labelY: number) =>
-    phone &&
-    !horizontal &&
-    onScale &&
-    !rangeOn &&
-    Math.abs(labelY - playheadY) < PILL_LABEL_CLEAR_PX;
+    phone && onScale && !rangeOn && Math.abs(labelY - playheadY) < PILL_LABEL_CLEAR_PX;
   /** The edge the playhead lies beyond when it is scrolled out of view. */
-  const away = playheadSide(playheadY, height, horizontal);
+  const away = playheadSide(playheadY, height);
   /** The off-screen playhead's pill: the view glides back to it, as the wheel glides. */
   const goToPlayhead = () => {
     stopMotion();
@@ -1882,14 +1825,14 @@ export function TimeScroller({
   const bandSide = stripOpen ? 'pictures' : 'scale';
   const labelYs = labels.map((label) => label.y);
   // The strip's pictures, read here too so that a band's words never lie over one.
-  const stripPictures = useStripPictures(shownEvents, view, height, inset, horizontal, thumbPx);
+  const stripPictures = useStripPictures(shownEvents, view, height, inset, thumbPx);
   const pictureSpans = useMemo(() => {
-    if (!stripOpen || horizontal) return [];
-    const half = thumbAlongPx(thumbPx, horizontal) / 2;
+    if (!stripOpen) return [];
+    const half = thumbAlongPx(thumbPx) / 2;
     return stripPictures.map((one) => ({ from: one.along - half, to: one.along + half }));
-  }, [stripOpen, horizontal, thumbPx, stripPictures]);
+  }, [stripOpen, thumbPx, stripPictures]);
   const bandChip =
-    onScale && !horizontal && !rangeOn
+    onScale && !rangeOn
       ? {
           atPx: playheadY,
           flip: playheadY + inset > (height + 2 * inset) / 2,
@@ -1901,17 +1844,13 @@ export function TimeScroller({
   const shown = hover !== null && (drag === null || held);
   // The time under the pointer now: the view may have moved (the wheel, a tick of now) since it did.
   const hoverMs = hover === null ? null : timeAt(hover.y, view, height);
-  const pillAlong = horizontal ? HOVER_PILL_ALONG_PX : 20;
   const side =
     hover === null
       ? 'before'
-      : pillSide(
-          hover.y,
-          onScale && drag === null ? playheadY : null,
-          pillAlong,
-          horizontal ? 84 : 20,
-          { from: -inset, to: height + inset },
-        );
+      : pillSide(hover.y, onScale && drag === null ? playheadY : null, 20, 20, {
+          from: -inset,
+          to: height + inset,
+        });
   const hovered = hoverMs === null || !shown ? null : barAt(bars, hoverMs);
   const settled = live || (loaded !== null && !loadingAt(unloaded, at)) ? wordsAt(at) : null;
   const quality = settled === null ? '' : `, ${settled.charAt(0).toLowerCase()}${settled.slice(1)}`;
@@ -2327,7 +2266,6 @@ export function TimeScroller({
       ref={root}
       className={styles.scroller}
       aria-label="Time"
-      data-horizontal={horizontal ? '' : undefined}
       data-strip={stripOpen ? '' : undefined}
       data-phone={phone ? '' : undefined}
       // One camera's head (the thin zoom, room above the date) is its own; the grid keeps its zoom.
@@ -2404,29 +2342,12 @@ export function TimeScroller({
               LIVE
             </button>
             {filterMenu}
-            {/* A standing scale always has its pictures: the toggle is for a scale on its side only. */}
-            {marksOn && !picturesAlways && (
-              <button
-                type="button"
-                className={pictureStyles.pictureToggle}
-                aria-expanded={stripOpen}
-                aria-label={stripOpen ? 'Hide event pictures' : 'Show event pictures'}
-                title={stripOpen ? 'Hide event pictures' : 'Show event pictures'}
-                onClick={() => {
-                  writeStripOpen(!stripChosen);
-                  setStripChosen(!stripChosen);
-                }}
-              >
-                {/* Where the pictures open to (under a scale on its side), and back. */}
-                <Icon icon={stripOpen ? ChevronUp : ChevronDown} size="sm" />
-              </button>
-            )}
           </div>
         )}
         <div className={styles.scrollerTrackRow} data-strip={stripOpen ? '' : undefined}>
           {/* The bands' gray, first in the row: the scale, its marks and the pictures lie over it. */}
           <div className={offlineStyles.offlineBandLayer} aria-hidden="true">
-            <OfflineBandFills layout={bandLayout} inset={inset} horizontal={horizontal} />
+            <OfflineBandFills layout={bandLayout} inset={inset} />
           </div>
           <ScaleHost
             on={marksOn}
@@ -2440,7 +2361,6 @@ export function TimeScroller({
                 view={view}
                 height={height}
                 inset={inset}
-                horizontal={horizontal}
                 now={now}
                 clock={clock}
                 cameraName={naming}
@@ -2466,7 +2386,6 @@ export function TimeScroller({
                     title={`${gap.name} (${clock.full(gap.to)})`}
                     along={playheadY + inset}
                     length={height + 2 * inset}
-                    horizontal={horizontal}
                     marks={marksOn}
                     onClick={() => {
                       (onJump ?? onPlayAt)?.(gap.to);
@@ -2483,7 +2402,6 @@ export function TimeScroller({
                     view={view}
                     height={height}
                     inset={inset}
-                    horizontal={horizontal}
                     bounds={bounds}
                     clock={clock}
                     footage={footageSpans}
@@ -2507,7 +2425,6 @@ export function TimeScroller({
               layout={bandLayout}
               height={height}
               inset={inset}
-              horizontal={horizontal}
               side={bandSide}
               chip={bandChip}
               timeLabels={labelYs}
@@ -2519,7 +2436,7 @@ export function TimeScroller({
               role="slider"
               tabIndex={0}
               aria-label="Time on the scale"
-              aria-orientation={horizontal ? 'horizontal' : 'vertical'}
+              aria-orientation="vertical"
               aria-valuemin={Math.round(view.topMs - span)}
               aria-valuemax={Math.round(now)}
               aria-valuenow={Math.round(at)}
@@ -2562,7 +2479,7 @@ export function TimeScroller({
                   aria-hidden="true"
                   style={{
                     ...place(bone.top),
-                    ...(horizontal ? { width: bone.height } : { height: bone.height }),
+                    height: bone.height,
                   }}
                 />
               ))}
@@ -2576,7 +2493,7 @@ export function TimeScroller({
                   data-hover={hovered === bar ? '' : undefined}
                   style={{
                     ...place(bar.top),
-                    ...(horizontal ? { width: bar.height } : { height: bar.height }),
+                    height: bar.height,
                   }}
                 />
               ))}
@@ -2642,7 +2559,6 @@ export function TimeScroller({
               placed={stripPictures}
               height={height}
               inset={inset}
-              horizontal={horizontal}
               cameraName={naming}
               clock={clock}
               leadInMs={leadInMs}

@@ -2,8 +2,8 @@ import type { CDPSession, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 /*
- * The time scroller's gestures with fingers, on the scale lying on its side (Task 71; the tablet
- * held upright; the phone held upright has the standing scale, in phoneLayout.spec.ts): the
+ * The time scroller's gestures with fingers, on the standing scale of the tablet held upright
+ * (Task 71; the phone held upright is in phoneLayout.spec.ts): the
  * track dragged pans the window and a flick carries it on, the handle held at the end scrolls
  * it, and two fingers zoom. The touches are the browser's own, sent through the DevTools
  * protocol, so the page sees real pointer events with touch as their type. The mouse is in
@@ -94,20 +94,24 @@ test('dragging the track with a finger pans the window 1:1, a flick carries it o
   page,
 }) => {
   await page.goto('./#/live/gate');
-  await expect(slider(page)).toHaveAttribute('aria-orientation', 'horizontal');
+  // The scale stands on the upright tablet too.
+  await expect(slider(page)).toHaveAttribute('aria-orientation', 'vertical');
   await expect(page.getByTestId('track').first()).toBeVisible();
   const box = await boxOf(page);
+  expect(box.height).toBeGreaterThan(box.width);
   const before = await view(page);
   const fingers = await Fingers.on(page);
 
-  // To the right pulls the past in: the window moves under the finger, 1:1 (the scale is the
-  // width of the box less 36 px of room at each end).
-  const y = box.y + box.height / 2;
-  await fingers.swipe(page, { x: box.x + 60, y }, { x: box.x + 200, y }, 10);
+  // Up pulls the past in: the window moves under the finger, 1:1 (the scale is the height of the
+  // box less 12 px of room at each end).
+  const x = box.x + box.width / 2;
+  const low = box.y + box.height - 30;
+  const high = low - 100;
+  await fingers.swipe(page, { x, y: low }, { x, y: high }, 10);
   await expect(page.getByTestId('pan-tip')).toBeVisible();
   const panned = await view(page);
   expect(panned.span).toBe(before.span);
-  const moved = (140 / (box.width - 72)) * before.span;
+  const moved = (100 / (box.height - 24)) * before.span;
   expect(Math.abs(before.top - panned.top - moved)).toBeLessThan(30_000);
 
   // A finger that rested before it lifted leaves the window where it is.
@@ -118,7 +122,7 @@ test('dragging the track with a finger pans the window 1:1, a flick carries it o
   await expect.poll(async () => (await view(page)).top).toBe(rested.top);
 
   // One that is moving as it lifts carries the window on, slowing, and then it stops.
-  await fingers.flick({ x: box.x + 60, y }, { x: box.x + 200, y }, 10);
+  await fingers.flick({ x, y: low }, { x, y: high }, 10);
   const released = await view(page);
   await expect.poll(async () => (await view(page)).min).toBeLessThan(released.min - 60_000);
   await expect(page.getByTestId('pan-tip')).toHaveCount(0);
@@ -134,10 +138,9 @@ test('a finger on the handle held at the end of the track scrolls the window on,
   await page.goto('./?segmentDelay=250#/live/gate');
   await expect(page.getByTestId('track').first()).toBeVisible();
   const box = await boxOf(page);
-  const y = box.y + box.height / 2;
 
   // A tap on the track picks the time there, and plays from it.
-  await page.touchscreen.tap(box.x + box.width / 2, y);
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
   const tile = page.locator('figure[data-device="gate"]');
   await expect(tile).toContainText('The demo has no recordings to play.');
   // The bar of Playback has come in, and moved the scroller: measure it again.
@@ -169,12 +172,12 @@ test('a finger on the handle held at the end of the track scrolls the window on,
 
   const playhead = await page.getByTestId('playhead').boundingBox();
   if (!playhead) throw new Error('no playhead');
-  const y2 = playing.y + playing.height / 2;
-  const handle = { x: playhead.x + playhead.width / 2, y: y2 };
+  const x = playing.x + playing.width / 2;
+  const handle = { x, y: playhead.y + playhead.height / 2 };
   const fingers = await Fingers.on(page);
-  // Taken at the playhead, moved off the spot, then held at the left (past) end.
-  await fingers.swipe(page, handle, { x: handle.x - 40, y: y2 }, 4);
-  await fingers.swipe(page, { x: handle.x - 40, y: y2 }, { x: playing.x + 10, y: y2 }, 8);
+  // Taken at the playhead, moved off the spot, then held at the bottom (past) end.
+  await fingers.swipe(page, handle, { x, y: handle.y + 30 }, 4);
+  await fingers.swipe(page, { x, y: handle.y + 30 }, { x, y: playing.y + playing.height - 10 }, 8);
   await expect(tile.getByText(/^Preview · /)).toBeVisible();
 
   // The finger is still; the window goes on into the past, and the handle with it.
@@ -202,19 +205,19 @@ test('two fingers on the track zoom the scale, apart for finer', async ({ page }
   await page.goto('./#/live/gate');
   await expect(page.getByTestId('track').first()).toBeVisible();
   const box = await boxOf(page);
-  const y = box.y + box.height / 2;
-  const middle = box.x + box.width / 2;
+  const x = box.x + box.width / 2;
+  const middle = box.y + box.height / 2;
   const before = await view(page);
   const fingers = await Fingers.on(page);
 
-  await fingers.down({ x: middle - 30, y }, { x: middle + 30, y });
+  await fingers.down({ x, y: middle - 15 }, { x, y: middle + 15 });
   for (let step = 1; step <= 8; step++) {
-    await fingers.move({ x: middle - 30 - step * 10, y }, { x: middle + 30 + step * 10, y });
+    await fingers.move({ x, y: middle - 15 - step * 8 }, { x, y: middle + 15 + step * 8 });
     await page.waitForTimeout(12);
   }
   await fingers.up();
 
-  // Fingers 60 px apart and then 220: a bit under four times, so the span fell to a quarter.
+  // Fingers 30 px apart and then 158: over five times, so the span fell to under a third.
   await expect.poll(async () => (await view(page)).span).toBeLessThan(before.span);
   expect((await view(page)).span).toBeLessThanOrEqual(before.span / 3);
   // Nothing was picked.
@@ -229,15 +232,15 @@ test('a finger on the handle dragged from live puts the view in Playback with on
   await expect(page.getByTestId('track').first()).toBeVisible();
   const steps = await page.evaluate(() => window.history.length);
   const box = await boxOf(page);
-  const y = box.y + box.height / 2;
-  // In live the handle is at the right (now) end of the scale.
+  const x = box.x + box.width / 2;
+  // In live the handle is at the top (now) end of the scale.
   const playhead = await page.getByTestId('playhead').boundingBox();
   if (!playhead) throw new Error('no playhead');
-  const handle = { x: playhead.x + playhead.width / 2, y };
+  const handle = { x, y: playhead.y + playhead.height / 2 };
   const fingers = await Fingers.on(page);
 
   // The first steps play the moment dragged to; the view is in Playback, the address has it.
-  await fingers.swipe(page, handle, { x: handle.x - 80, y }, 8);
+  await fingers.swipe(page, handle, { x, y: handle.y + 50 }, 8);
   await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
   const tile = page.locator('figure[data-device="gate"]');
   await expect(tile).toContainText('The demo has no recordings to play.');
@@ -245,11 +248,10 @@ test('a finger on the handle dragged from live puts the view in Playback with on
   const entered = page.url();
 
   // Further steps are previews: the label says so and the address is not written.
-  const moved = await boxOf(page);
-  const y2 = moved.y + moved.height / 2;
   const at = await page.getByTestId('playhead').boundingBox();
   if (!at) throw new Error('no playhead');
-  await fingers.swipe(page, { x: at.x, y: y2 }, { x: at.x - 60, y: y2 }, 6);
+  const from = { x, y: at.y + at.height / 2 };
+  await fingers.swipe(page, from, { x, y: from.y + 40 }, 6);
   await expect(tile.getByText(/^Preview · /)).toBeVisible();
   expect(page.url()).toBe(entered);
 
@@ -267,13 +269,13 @@ test('a finger on the handle dragged from live puts the view in Playback with on
   await expect(page).toHaveURL(/#\/live\/gate$/);
 });
 
-test('a finger dragged on the horizontal scale of the grid pans the window and does not scroll the page', async ({
+test('a finger dragged on the standing scale of the grid pans the window and does not scroll the page', async ({
   page,
 }) => {
   // Short enough that the grid scrolls on the tablet too.
   await page.setViewportSize({ width: page.viewportSize()?.width ?? 390, height: 480 });
   await page.goto('./#/live');
-  await expect(slider(page)).toHaveAttribute('aria-orientation', 'horizontal');
+  await expect(slider(page)).toHaveAttribute('aria-orientation', 'vertical');
   await expect(page.getByTestId('track').first()).toBeVisible();
   const main = page.locator('main');
   const room = await main.evaluate((element) => element.scrollHeight - element.clientHeight);
@@ -282,11 +284,11 @@ test('a finger dragged on the horizontal scale of the grid pans the window and d
   const before = await view(page);
   const fingers = await Fingers.on(page);
 
-  // Mostly down, a little sideways: a drag that would scroll the page anywhere else.
-  const x = box.x + 80;
-  const y = box.y + box.height / 2;
+  // Mostly up, a little sideways: a drag that would scroll the page anywhere else.
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height - 20;
   await fingers.down({ x, y });
-  for (let step = 1; step <= 8; step++) await fingers.move({ x: x + step * 8, y: y + step * 12 });
+  for (let step = 1; step <= 8; step++) await fingers.move({ x: x + step * 2, y: y - step * 8 });
   await expect.poll(async () => (await view(page)).top).not.toBe(before.top);
   await fingers.up();
   expect(await main.evaluate((element) => element.scrollTop)).toBe(0);
@@ -309,8 +311,8 @@ test('a finger that starts on a mark pans the scale and opens nothing', async ({
   const before = await view(page);
   const fingers = await Fingers.on(page);
 
-  // To the right pulls the past in. It starts at the middle of a mark, which lies over the scale.
-  await fingers.swipe(page, from, { x: from.x + 80, y: from.y }, 10);
+  // Up pulls the past in. It starts at the middle of a mark, which lies over the scale.
+  await fingers.swipe(page, from, { x: from.x, y: from.y - 80 }, 10);
   // The pan went on past the first move: the scale took the touch from the mark and kept it.
   await expect.poll(async () => (await view(page)).top).toBeLessThan(before.top - 60_000);
   await fingers.up();
@@ -326,11 +328,11 @@ test('two fingers, one of them on a mark, zoom the scale and open nothing', asyn
   const before = await view(page);
   const fingers = await Fingers.on(page);
 
-  await fingers.down(from, { x: from.x - 60, y: from.y });
+  await fingers.down(from, { x: from.x, y: from.y + 30 });
   for (let step = 1; step <= 8; step++) {
     await fingers.move(
-      { x: from.x + step * 10, y: from.y },
-      { x: from.x - 60 - step * 10, y: from.y },
+      { x: from.x, y: from.y - step * 8 },
+      { x: from.x, y: from.y + 30 + step * 8 },
     );
     await page.waitForTimeout(12);
   }
