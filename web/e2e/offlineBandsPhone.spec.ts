@@ -51,7 +51,7 @@ test("on a phone a short outage's label keeps out of the picture beside it and t
 }) => {
   // A picture is whole or not drawn: nothing lies over it, the words neither.
   await page.goto(`./#/live/gate?at=${String(Date.now() - 115 * MINUTE)}`);
-  const stopped = labelsOf(page).filter({ hasText: 'Stopped' });
+  const stopped = labelsOf(page).filter({ hasText: 'Server restarting' });
   await expect(stopped).toBeVisible();
   await expect(page.getByTestId('event-thumb').first()).toBeVisible();
   const spot = await stopped.evaluate((label) => {
@@ -93,7 +93,7 @@ test('on a phone the bands leave the one row of controls and the header as they 
   page,
 }) => {
   await page.goto(`./#/live/gate?at=${String(Date.now() - 115 * MINUTE)}`);
-  await expect(labelsOf(page).filter({ hasText: 'Stopped' })).toBeVisible();
+  await expect(labelsOf(page).filter({ hasText: 'Server restarting' })).toBeVisible();
   const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
   const buttons = await controls.getByRole('button').all();
   const tops: number[] = [];

@@ -1,4 +1,5 @@
 import { render, renderHook, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../../api/client';
@@ -16,6 +17,7 @@ import {
   PLAYHEAD_PILL_HALF_PX,
   TIME_LABEL_HALF_PX,
 } from './OfflineBands';
+import { mergeGaps } from './gapBands';
 import { clipBands, labelTop, useOfflineBands, type OfflineBand } from './useOfflineBands';
 
 const NOW = Date.parse('2026-10-13T13:30:00Z');
@@ -37,6 +39,7 @@ const band = (startMs: number, endMs: number, label = 'Lost power'): OfflineBand
   endMs,
   label,
   kind: 'bullseye',
+  detail: label,
 });
 
 /** Half an hour (zoom 2) down a standing scale of 600 px: twenty pixels a minute from 13:15. */
@@ -253,7 +256,7 @@ function boxWithBoth() {
   return { asked, wrapper };
 }
 
-test('a camera disconnect shows only on its camera', async () => {
+test('a camera disconnect shows only on its camera, and over an outage it is one gap', async () => {
   const { asked, wrapper } = boxWithBoth();
   const grid = renderHook(() => useOfflineBands(null, NOW - 30 * MINUTE, NOW), { wrapper });
   await waitFor(() => {
@@ -262,13 +265,18 @@ test('a camera disconnect shows only on its camera', async () => {
   expect(grid.result.current[0]).toMatchObject({ kind: 'bullseye', label: 'Lost power' });
   expect(asked.some((url) => url.includes('camera_offline'))).toBe(false);
 
+  // On Gate's own timeline the disconnect and the outage over the same stretch are one gap with
+  // one label, the disconnect's, which covers it, and both in its details.
   const gate = renderHook(() => useOfflineBands('gate', NOW - 30 * MINUTE, NOW), { wrapper });
   await waitFor(() => {
-    expect(gate.result.current).toHaveLength(2);
+    expect(gate.result.current[0]?.details).toHaveLength(2);
   });
-  expect(gate.result.current.find((one) => one.kind === 'camera')?.label).toBe(
+  expect(gate.result.current).toHaveLength(1);
+  expect(gate.result.current[0]).toMatchObject({ kind: 'camera', label: 'Camera disconnected' });
+  expect(gate.result.current[0]?.details?.map((one) => one.words).sort()).toEqual([
     'Camera disconnected',
-  );
+    'Lost power',
+  ]);
 });
 
 test('an outage begun days before the view still covers it and is asked for with no start', async () => {
@@ -399,4 +407,43 @@ test('a thin row beside a picture has its words on the scale’s side, and away 
   unmount();
   drawBeside([band(at('13:05') - 12_000, at('13:05'), 'Stopped')], [{ from: 300, to: 360 }]);
   expect(screen.getByTestId('offline-band-label')).toHaveAttribute('data-side', 'pictures');
+});
+
+test("a gap of overlapping causes shows one label, which opens what happened in it (the owner's case)", async () => {
+  // The camera away 12:50–13:10, the server restarted twice inside it.
+  const restart = (id: string, from: string, to: string): OfflineBand => ({
+    id,
+    startMs: at(from),
+    endMs: at(to),
+    label: 'Server restarting',
+    kind: 'bullseye',
+    detail: 'Server restarted',
+  });
+  const away: OfflineBand = {
+    id: 'away',
+    startMs: at('12:50'),
+    endMs: at('13:10'),
+    label: 'Camera disconnected',
+    kind: 'camera',
+    detail: 'Camera disconnected',
+  };
+  render(
+    <OfflineBands
+      bands={mergeGaps([restart('r1', '12:55', '12:56'), away, restart('r2', '13:00', '13:01')])}
+      footage={[]}
+      view={VIEW}
+      height={HEIGHT}
+      inset={INSET}
+      horizontal={false}
+      timeWords={(ms) => new Date(ms).toISOString().slice(11, 16)}
+    />,
+  );
+  // One label, never stacked.
+  expect(screen.getAllByTestId('offline-band-label')).toHaveLength(1);
+  const words = screen.getByRole('button', { name: 'Camera disconnected. What happened' });
+  expect(words).toHaveTextContent('Camera disconnected');
+  await userEvent.click(words);
+  expect(words).toHaveAccessibleDescription(
+    '12:50–13:10 Camera disconnected · 12:55–12:56 Server restarted · 13:00–13:01 Server restarted',
+  );
 });

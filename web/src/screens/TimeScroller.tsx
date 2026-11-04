@@ -2512,6 +2512,7 @@ export function TimeScroller({
               chip={bandChip}
               timeLabels={labelYs}
               pictures={pictureSpans}
+              timeWords={(ms) => clock.minute(ms)}
             />
             <div
               ref={scale}
