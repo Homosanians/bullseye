@@ -37,6 +37,8 @@ import { PressureStrip } from '../components/PressureStrip';
 import { RadioGroup } from '../components/Radio';
 import { SearchField } from '../components/SearchField';
 import { SegmentedControl } from '../components/SegmentedControl';
+import { FeedPicker } from '../feed/FeedPicker';
+import type { FeedChoice } from '../feed/feedChoice';
 import { Select } from '../components/Select';
 import {
   SettingGroup,
@@ -70,6 +72,9 @@ import { cameraFootage } from '../screens/settings/storageSegments';
 import notifyStyles from '../screens/settings/notifications.module.css';
 import type { StreamEstimate } from '../api/types';
 import styles from './designSystem.module.css';
+
+/** A user's views in the Feed's picker, after All events. */
+const DS_VIEWS = [{ id: 'street', name: 'No street', filter: {}, position: 0 }];
 
 function sampleStream(
   cameraId: string,
@@ -817,6 +822,7 @@ function Molecules() {
   const [quality, setQuality] = useState('auto');
   const [range, setRange] = useState('1d');
   const [tab, setTab] = useState('timeline');
+  const [feedChoice, setFeedChoice] = useState<FeedChoice>('alerts');
   return (
     <Block
       id="molecules"
@@ -853,11 +859,19 @@ function Molecules() {
               idBase="ds-tabs"
               tabs={[
                 { value: 'timeline', label: 'Timeline' },
-                { value: 'detections', label: 'Detections' },
+                { value: 'feed', label: 'Feed' },
               ]}
               value={tab}
               onChange={setTab}
             />
+            {/* The Feed's picker: a select in a panel, chips on a phone. */}
+            <FeedPicker
+              chips={false}
+              choice={feedChoice}
+              onChoose={setFeedChoice}
+              views={DS_VIEWS}
+            />
+            <FeedPicker chips choice={feedChoice} onChoose={setFeedChoice} views={DS_VIEWS} />
             <ActionLinks>
               <Button variant="link">Create new</Button>
               <Button variant="link">Manage</Button>
@@ -1625,18 +1639,21 @@ function OptionsPattern() {
               />
             </Group>
             <Group label="Timeline events">
-              <SegmentedControl
+              <Select
                 label="Timeline events"
-                variant="track"
-                fill
+                hideLabel
                 options={[
                   { value: 'off', label: 'Off' },
                   { value: 'alerts', label: 'Alerts' },
+                  { value: 'detections', label: 'Detections' },
+                  { value: 'all', label: 'All events' },
                 ]}
                 value={events}
-                onChange={setEvents}
+                onChange={(event) => {
+                  setEvents(event.target.value);
+                }}
               />
-              {events === 'alerts' && (
+              {events !== 'off' && (
                 <CameraFilterGroup
                   plain
                   cameras={[
