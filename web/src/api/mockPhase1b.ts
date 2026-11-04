@@ -126,8 +126,8 @@ export interface Phase1bEnv {
   timeSettings?(): Pick<BoxTime, 'zone' | 'clockFormat' | 'dateFormat'>;
   /** The box's `playback.event_lead_in` in seconds, which the session gives every user; the built-in 3 when absent. */
   eventLeadInSeconds?(): number;
-  /** `live` makes the mock's signed-in user the live-only `ben`. */
-  as?: 'live';
+  /** `live` makes the mock's signed-in user the live-only `ben`; `view` the View only `ann`. */
+  as?: 'live' | 'view';
   /** Whether the settings record a camera's events of this source and kind; every kind when absent (the store applies `eventRecordDefault`). */
   recordsEvent?(cameraId: string, source: string, kind: string): boolean;
   /** Whether the global settings record this source and kind (`events.record.*`); every kind when absent (the store applies `eventRecordDefault`). */
@@ -193,6 +193,7 @@ const PERMISSION_NAMES: Readonly<Record<Permission, string>> = {
   editDeviceSettings: 'Edit device settings',
   removeDevice: 'Remove device',
   talk: 'Talk through the camera',
+  ptz: 'Move the camera (PTZ)',
 };
 /** Each permission and the one it needs (D1). */
 const NEEDS: Readonly<Partial<Record<Permission, Permission>>> = {
@@ -202,6 +203,7 @@ const NEEDS: Readonly<Partial<Record<Permission, Permission>>> = {
   editDeviceSettings: 'live',
   removeDevice: 'editDeviceSettings',
   talk: 'live',
+  ptz: 'live',
 };
 const ALL_CAMERAS: CameraScopeModel = { kind: 'allExcept', cameras: [] };
 const NO_CAMERAS: CameraScopeModel = { kind: 'noneExcept', cameras: [] };
@@ -373,7 +375,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       lastActiveAt: at(-DAY_MS),
     },
   ];
-  const startId = env.as === 'live' ? 'ben' : 'you';
+  const startId = env.as === 'live' ? 'ben' : env.as === 'view' ? 'ann' : 'you';
   let currentId = startId;
   /** Each user's password, for `PUT session/password` to check against. */
   const passwords = new Map<string, string>([

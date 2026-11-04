@@ -19,7 +19,7 @@ public class TalkPermissionTests
         Assert.Equal("talk", PermissionRules.WireName(Permissions.Talk));
         Assert.True(PermissionRules.TryParse("talk", out Permissions parsed));
         Assert.Equal(Permissions.Talk, parsed);
-        Assert.Equal("talk", PermissionRules.WireNames(Permissions.All)[^1]);
+        Assert.Contains("talk", PermissionRules.WireNames(Permissions.All));
     }
 
     [Fact]
