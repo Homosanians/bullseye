@@ -242,3 +242,50 @@ test('a long press on a touch screen previews, and its lift opens nothing', asyn
   expect(videos()).toHaveLength(0);
   expect(at(players.made, 0).stopped).toBe(true);
 });
+
+test('a hover and then the focus on one picture start one preview, which leaves nothing behind', async () => {
+  renderPictures('one');
+  await pictures(1);
+  // Only now: the stills wait for an observer of their own to load.
+  const observers = { made: 0, disconnected: 0 };
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor() {
+        observers.made += 1;
+      }
+      observe() {
+        return undefined;
+      }
+      disconnect() {
+        observers.disconnected += 1;
+      }
+    },
+  );
+  const added = vi.spyOn(document, 'addEventListener');
+  const removed = vi.spyOn(document, 'removeEventListener');
+  const presses = (spy: typeof added) =>
+    spy.mock.calls.filter(([type]) => type === 'pointerdown').length;
+  const host = screen.getByRole('button', { name: 'one' });
+  fireEvent.pointerEnter(host, { pointerType: 'mouse' });
+  await wait(PREVIEW_DWELL_MS);
+  // The keyboard reaches the same picture while it previews (jsdom keeps no focus-visible state).
+  const matches = Element.prototype.matches.bind(host);
+  vi.spyOn(host, 'matches').mockImplementation(
+    (selector) => selector === ':focus-visible' || matches(selector),
+  );
+  act(() => {
+    host.focus();
+  });
+  await wait(PREVIEW_DWELL_MS);
+  expect(videos()).toHaveLength(1);
+  act(() => {
+    host.blur();
+  });
+  await wait(0);
+  expect(videos()).toHaveLength(0);
+  expect(presses(removed)).toBe(presses(added));
+  expect(observers.disconnected).toBe(observers.made);
+  added.mockRestore();
+  removed.mockRestore();
+});

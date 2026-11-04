@@ -88,6 +88,8 @@ export function useHoverPreview(
   /** A long press previewed: the click that ends it opens nothing. */
   const swallow = useRef(false);
   const inside = useRef(false);
+  /** This host's preview plays: `begin` has claimed it and its stop has not run. */
+  const playing = useRef(false);
 
   const cancelDwell = () => {
     if (dwell.current !== null) clearTimeout(dwell.current);
@@ -100,6 +102,9 @@ export function useHoverPreview(
   };
 
   const begin = (host: HTMLElement) => {
+    // Already previewing (a hover, then the keyboard's focus on the same host): it plays on, with
+    // one listener and one observer, which its one stop removes.
+    if (playing.current) return;
     if (event === null || reducedMotion() || pictureOf(host) === null) return;
     const next = previewClipOf(event, Date.now());
     if (next === null) return;
@@ -109,7 +114,9 @@ export function useHoverPreview(
       if (!(press.target instanceof Node) || !host.contains(press.target)) releasePreview(id);
     };
     document.addEventListener('pointerdown', elsewhere, true);
+    playing.current = true;
     claimPreview(id, () => {
+      playing.current = false;
       document.removeEventListener('pointerdown', elsewhere, true);
       watch.current?.disconnect();
       watch.current = null;
