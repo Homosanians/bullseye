@@ -291,8 +291,11 @@ test("a row of the grid's list opens its camera at the event, less the lead-in",
   expect(onOpen).toHaveBeenCalledWith('yard', NOW - 20 * MINUTE - EVENT_LEAD_IN_MS);
 });
 
-test("the grid's tabs are the wide screen's only: a phone, a scale on its side and no list keep their heads", () => {
-  for (const props of [{ phone: true }, { horizontal: true }, { gridDetections: null }]) {
+test("the grid's tabs are on every standing column: only a phone and no list keep their heads", () => {
+  view([]);
+  expect(screen.getByRole('tab', { name: 'Detections' })).toBeInTheDocument();
+  cleanup();
+  for (const props of [{ phone: true }, { gridDetections: null }]) {
     view([], props);
     expect(screen.queryByRole('tab', { name: 'Detections' })).toBeNull();
     cleanup();

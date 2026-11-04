@@ -56,6 +56,9 @@ public static class SettingLimits
 
     public static TimeSpan MaxRoll { get; } = TimeSpan.FromMinutes(10);
 
+    /// <summary>The longest event lead-in: 30 seconds.</summary>
+    public static TimeSpan MaxEventLeadIn { get; } = TimeSpan.FromSeconds(30);
+
     public static TimeSpan MaxHoldWindow { get; } = TimeSpan.FromHours(24);
 
     /// <summary>A camera event is ended by the box after five seconds to two hours open (down to seconds, for a camera whose end time cannot be trusted).</summary>
@@ -354,6 +357,8 @@ public static class SettingsValidator
         check.Level(SettingCatalog.Armed, layer.Armed is not null);
         check.Level(SettingCatalog.ArmSchedule, layer.ArmSchedule is not null);
         check.Week(SettingPaths.ArmSchedule, layer.ArmSchedule);
+        check.Level(SettingCatalog.EventLeadIn, layer.EventLeadIn is not null);
+        check.Range(SettingPaths.EventLeadIn, layer.EventLeadIn, TimeSpan.Zero, SettingLimits.MaxEventLeadIn);
 
         // Each kind that is switched on or off is a setting of its own, refused at a mode like any other the mode may not change. A layer
         // holds a bounded number of them: every entry is parsed with every read of the settings.

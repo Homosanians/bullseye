@@ -105,7 +105,7 @@ public sealed class TalkAuditTests : IDisposable
         Assert.Equal(1, TalkAudit.GrantToExistingUsers(_accounts, _audit));
 
         Assert.Equal(OldEditor + ",talk", Stored(editor.Id));
-        Assert.Equal(PermissionRules.DefaultFor(Role.Editor), _accounts.FindUser(editor.Id)!.Permissions);
+        Assert.Equal(PermissionRules.EditorBeforeTalk | Permissions.Talk, _accounts.FindUser(editor.Id)!.Permissions);
         AuditEntry note = Assert.Single(_audit.Entries);
         Assert.Equal(AuditActions.UserChanged, note.Action);
         Assert.Equal("system", note.ActorKind);

@@ -728,7 +728,7 @@ public sealed class AccountStoreTests : IDisposable
     {
         UserRecord admin = _accounts.CreateFirstAdmin("Admin", "sim-admin-1")!;
 
-        Assert.Equal("live,playback,playbackDownload,deleteFootage,editDeviceSettings,removeDevice,talk", Scalar<string>("SELECT permissions FROM users;"));
+        Assert.Equal("live,playback,playbackDownload,deleteFootage,editDeviceSettings,removeDevice,talk,ptz", Scalar<string>("SELECT permissions FROM users;"));
         Assert.Equal(Permissions.All, _accounts.FindUser(admin.Id)!.ToAccessUser().Permissions);
         Assert.Equal(AccessLevel.Full, admin.Level);
         Run("UPDATE users SET permissions = 'live';");

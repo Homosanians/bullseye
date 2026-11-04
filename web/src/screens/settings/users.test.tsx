@@ -127,6 +127,29 @@ test('the permission tree shows talk under live and ticking it ticks live', asyn
   expect(box(tree, 'Edit device settings').checked).toBe(false);
 });
 
+test('the permission tree has a move-the-camera row under live; view only leaves it off, and an admin may tick it', async () => {
+  renderUsers();
+  const user = userEvent.setup();
+  const form = await openRow(user, 'Ann');
+  await user.click(within(form).getByRole('radio', { name: 'View only' }));
+  await user.click(within(form).getByRole('radio', { name: 'Custom' }));
+  const tree = within(form).getByRole('group', { name: 'Permissions' });
+  expect(box(tree, 'Move the camera (PTZ)').checked).toBe(false);
+
+  await user.click(box(tree, 'Move the camera (PTZ)'));
+  expect(box(tree, 'Move the camera (PTZ)').checked).toBe(true);
+  expect(box(tree, 'Edit device settings').checked).toBe(false);
+
+  await user.click(box(tree, 'Live'));
+  expect(box(tree, 'Move the camera (PTZ)').checked).toBe(false);
+
+  await user.click(within(form).getByRole('radio', { name: 'Full' }));
+  await user.click(within(form).getByRole('radio', { name: 'Custom' }));
+  expect(
+    box(within(form).getByRole('group', { name: 'Permissions' }), 'Move the camera (PTZ)').checked,
+  ).toBe(true);
+});
+
 test('choosing view only or live only never gives talk, and full does', async () => {
   renderUsers();
   const user = userEvent.setup();
@@ -162,6 +185,7 @@ test('clearing live clears every permission under it', async () => {
     'Edit device settings',
     'Remove device',
     'Talk through the camera',
+    'Move the camera (PTZ)',
   ]) {
     expect(box(tree, name).checked, name).toBe(false);
   }

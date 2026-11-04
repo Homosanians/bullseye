@@ -59,11 +59,11 @@ function scroller(props: Partial<TimeScrollerProps> = {}) {
 const pill = () => screen.queryByTestId('playhead-away');
 
 test('the side of an off-screen playhead is the edge it lies beyond', () => {
-  expect(playheadSide(10, 600, false)).toBeNull();
-  expect(playheadSide(-1, 600, false)).toBe('above');
-  expect(playheadSide(601, 600, false)).toBe('below');
-  expect(playheadSide(-1, 600, true)).toBe('right');
-  expect(playheadSide(601, 600, true)).toBe('left');
+  expect(playheadSide(10, 600)).toBeNull();
+  expect(playheadSide(0, 600)).toBeNull();
+  expect(playheadSide(600, 600)).toBeNull();
+  expect(playheadSide(-1, 600)).toBe('above');
+  expect(playheadSide(601, 600)).toBe('below');
 });
 
 test('no pill while the playhead is in view', () => {
@@ -100,12 +100,13 @@ test('a paused moment earlier than the scale shows is below, and its pill brings
   expect(screen.getByTestId('playhead')).toBeInTheDocument();
 });
 
-test('on a scale on its side the playhead lies right or left', async () => {
-  const scale = scroller({ horizontal: true });
+test('the scale always stands: a playhead scrolled off lies above, never to a side', async () => {
+  const scale = scroller();
+  expect(scale).toHaveAttribute('aria-orientation', 'vertical');
   fireEvent.wheel(scale, { deltaY: 1248 });
   const away = await screen.findByTestId('playhead-away');
-  expect(away).toHaveAttribute('data-side', 'right');
-  expect(away).toHaveAccessibleName(/, to the right\. Go to playhead$/);
+  expect(away).toHaveAttribute('data-side', 'above');
+  expect(away).toHaveAccessibleName(/, above\. Go to playhead$/);
 });
 
 test('the pill brings a live playhead back even when now ticks while the view glides to it', async () => {

@@ -19,6 +19,7 @@ export const PRESETS: Readonly<Record<Exclude<AccessLevel, 'custom'>, readonly P
     'editDeviceSettings',
     'removeDevice',
     'talk',
+    'ptz',
   ],
   viewOnly: ['live', 'playback', 'playbackDownload'],
   liveOnly: ['live'],
@@ -58,6 +59,8 @@ const ITEMS: readonly CheckboxTreeItem[] = [
         children: [{ id: 'removeDevice', label: 'Remove device' }],
       },
       { id: 'talk', label: 'Talk through the camera' },
+      // A plain row, one height like the others: View only leaves it off, an admin may tick it.
+      { id: 'ptz', label: 'Move the camera (PTZ)' },
     ],
   },
 ];

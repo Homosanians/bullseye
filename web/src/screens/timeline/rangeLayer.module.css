@@ -23,16 +23,6 @@
   background: color-mix(in srgb, var(--color-accent) 14%, transparent);
 }
 
-.layer[data-horizontal] .span {
-  top: 0;
-  bottom: 0;
-  left: auto;
-  border-top: 0;
-  border-bottom: 0;
-  border-right: 2px solid var(--color-accent);
-  border-left: 2px solid var(--color-accent);
-}
-
 /* No footage in this part of the span: hatched, so that the clip's holes show before it is made. */
 .gap {
   position: absolute;
@@ -45,13 +35,7 @@
   );
 }
 
-.layer[data-horizontal] .gap {
-  top: 0;
-  bottom: 0;
-  left: auto;
-}
-
-/* The clip's length in the middle of the span: beside the labels, or on its side in the pill row. */
+/* The clip's length in the middle of the span, beside the labels. */
 .length {
   position: absolute;
   z-index: 1;
@@ -70,12 +54,6 @@
   pointer-events: none;
 }
 
-.layer[data-horizontal] .length {
-  top: calc((var(--size-scroller-pills) - var(--size-badge-sm)) / 2);
-  left: auto;
-  transform: translateX(50%);
-}
-
 /* The body: over the track and the events lane, under the marks (which keep their taps). */
 .body {
   position: absolute;
@@ -91,12 +69,6 @@
   cursor: grabbing;
 }
 
-.layer[data-horizontal] .body {
-  top: auto;
-  bottom: 0;
-  height: 44px;
-}
-
 /* A handle's place: the line at the end of the span, without size; its grip lies outside the span. */
 .anchor {
   position: absolute;
@@ -104,14 +76,6 @@
   right: 0;
   left: 0;
   height: 0;
-}
-
-.layer[data-horizontal] .anchor {
-  top: 0;
-  bottom: 0;
-  left: auto;
-  width: 0;
-  height: auto;
 }
 
 /* The grip: a 44 px target outside the span, from the line out; the time on a pill at the line. */
@@ -141,7 +105,7 @@
  * A phone held upright: the standing scale is as narrow as its labels (`--size-phone-scale`) and
  * the grip's time has seconds, so the grip starts at the scale's edge and ends before the bar.
  */
-[data-phone] .layer:not([data-horizontal]) .handle {
+[data-phone] .layer .handle {
   padding-left: 0;
 }
 
@@ -155,32 +119,6 @@
   align-items: flex-start;
 }
 
-.layer[data-horizontal] .handle {
-  top: 0;
-  right: auto;
-  bottom: 0;
-  left: auto;
-  /* Its place has no width: the grip sizes it, 44 px at the least. */
-  width: max-content;
-  min-width: 44px;
-  height: auto;
-  padding: 0;
-  cursor: ew-resize;
-}
-
-/* On its side the end's grip goes later (right), the start's earlier (left), from the line. */
-.layer[data-horizontal] .handle[data-edge='end'] {
-  left: 0;
-  align-items: flex-start;
-  justify-content: flex-start;
-}
-
-.layer[data-horizontal] .handle[data-edge='start'] {
-  right: 0;
-  align-items: flex-start;
-  justify-content: flex-end;
-}
-
 /* Near an end of the scale the grip goes inside the span, where there is room for it. */
 .handle[data-edge='end'][data-inside] {
   top: 0;
@@ -192,22 +130,6 @@
   top: auto;
   bottom: 0;
   align-items: flex-end;
-}
-
-.layer[data-horizontal] .handle[data-edge='end'][data-inside] {
-  right: 0;
-  bottom: 0;
-  left: auto;
-  align-items: flex-start;
-  justify-content: flex-end;
-}
-
-.layer[data-horizontal] .handle[data-edge='start'][data-inside] {
-  top: 0;
-  right: auto;
-  left: 0;
-  align-items: flex-start;
-  justify-content: flex-start;
 }
 
 .grip {
@@ -233,14 +155,6 @@
   border-radius: 0 0 var(--radius-control) var(--radius-control);
 }
 
-.layer[data-horizontal] .handle[data-edge='end'] .grip {
-  border-radius: 0 var(--radius-control) var(--radius-control) 0;
-}
-
-.layer[data-horizontal] .handle[data-edge='start'] .grip {
-  border-radius: var(--radius-control) 0 0 var(--radius-control);
-}
-
 /* Inside, the round corners face into the span. */
 .handle[data-edge='end'][data-inside] .grip {
   border-radius: 0 0 var(--radius-control) var(--radius-control);
@@ -248,14 +162,6 @@
 
 .handle[data-edge='start'][data-inside] .grip {
   border-radius: var(--radius-control) var(--radius-control) 0 0;
-}
-
-.layer[data-horizontal] .handle[data-edge='end'][data-inside] .grip {
-  border-radius: var(--radius-control) 0 0 var(--radius-control);
-}
-
-.layer[data-horizontal] .handle[data-edge='start'][data-inside] .grip {
-  border-radius: 0 var(--radius-control) var(--radius-control) 0;
 }
 
 .handle:hover .grip,
