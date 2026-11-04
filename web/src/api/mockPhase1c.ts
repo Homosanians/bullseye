@@ -64,6 +64,8 @@ const SHED = 'shed';
 const FRONT_GATE_KEEPS_DAYS = 7;
 const FRONT_GATE_KEEPS_MS = FRONT_GATE_KEEPS_DAYS * DAY_MS;
 const SEED = 20_261_024;
+/** How long ago the newest alert started. */
+const RECENT_ALERT_MS = 20_000;
 
 /** The cameras of the search data, with the names the 1b mock gives them. */
 export const SEARCH_CAMERAS: Readonly<Record<string, string>> = {
@@ -144,6 +146,18 @@ function makeEvents(now: number, count: number = EVENT_COUNT): Stored[] {
       arrival: false,
     });
   }
+  // The newest alert is moments old, so today has one at any hour of the run (the phone's Recent
+  // alerts read the box's day from its midnight; the random ones above may all be before it).
+  made.push({
+    startMs: now - RECENT_ALERT_MS,
+    band: { source: 'onvif_profile_m', kind: 'person', object: 'person' },
+    systemKind: 'storage_problem',
+    cameraChoice: GANTRY,
+    open: false,
+    lengthMs: 8000,
+    confidence: 0.91,
+    arrival: false,
+  });
   made.sort((a, b) => b.startMs - a.startMs);
   return made.map((row, index): Stored => {
     const { band } = row;

@@ -413,7 +413,13 @@ export function Table<Row>({
                   scope="col"
                   aria-sort={column.sortable ? (direction ?? 'none') : undefined}
                   aria-label={column.fullHeader}
-                  className={cx(column.kind === 'dot' && styles.dotCell)}
+                  className={cx(
+                    column.kind === 'dot' && styles.dotCell,
+                    !column.sortable &&
+                      !column.hideHeader &&
+                      column.info !== undefined &&
+                      styles.infoHead,
+                  )}
                 >
                   {column.sortable && column.info === undefined ? (
                     sortButton(column.key, column.header, column.fullHeader, direction)
