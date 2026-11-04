@@ -56,6 +56,8 @@ export function useFeedMarks(
     () => filterFor(show, scopedFilter(filter, cameras)),
     [show, filter, cameras],
   );
+  // No camera is no mark (an empty list would ask for every camera).
+  const on = enabled && cameras.length > 0;
   const key = `${show}|${JSON.stringify(asked)}`;
   const [held, setHeld] = useState<Held>(() => fresh(key));
   const current = held.key === key ? held : fresh(key);
@@ -123,14 +125,14 @@ export function useFeedMarks(
 
   // Once the view has rested, as the coverage's; a range already read is not read again.
   useEffect(() => {
-    if (!enabled) return;
+    if (!on) return;
     const timer = setTimeout(() => {
       run(false);
     }, EVENT_DELAY_MS);
     return () => {
       clearTimeout(timer);
     };
-  }, [enabled, run, fromMs, toMs, attempt]);
+  }, [on, run, fromMs, toMs, attempt]);
 
   const refresh = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inScope = useMemo(() => new Set(cameras), [cameras]);
@@ -149,7 +151,7 @@ export function useFeedMarks(
     range.current = null;
     setAttempt((count) => count + 1);
   }, []);
-  useEventStream(enabled && cameras.length > 0, api.eventsSocketUrl(), onEvent, onResync);
+  useEventStream(on, api.eventsSocketUrl(), onEvent, onResync);
   useEffect(
     () => () => {
       if (refresh.current !== null) clearTimeout(refresh.current);
@@ -158,7 +160,7 @@ export function useFeedMarks(
     [],
   );
 
-  const events = useMemo(() => (enabled ? rowEvents(current.rows) : []), [enabled, current.rows]);
-  if (!enabled) return { events, tooMany: false, failed: false, loaded: null };
+  const events = useMemo(() => (on ? rowEvents(current.rows) : []), [on, current.rows]);
+  if (!on) return { events, tooMany: false, failed: false, loaded: null };
   return { events, tooMany: current.tooMany, failed: current.failed, loaded: current.loaded };
 }

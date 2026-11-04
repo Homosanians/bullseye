@@ -14,6 +14,7 @@ import {
 import { LiveSocketContext } from '../../video/context';
 import { fakeSockets } from '../../video/fakes';
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
+import { rememberFeedChoice } from '../../feed/feedChoice';
 import { TimeScroller } from '../TimeScroller';
 import { LONG_PRESS_MS, PREVIEW_DELAY_MS } from './usePreview';
 
@@ -24,6 +25,8 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   window.localStorage.clear();
+  // These marks are every event of the camera: the Feed's picker on All events.
+  rememberFeedChoice('you', 'all');
   vi.stubGlobal(
     'URL',
     Object.assign(URL, { createObjectURL: () => 'blob:still', revokeObjectURL: () => undefined }),
@@ -283,52 +286,4 @@ test("one camera's standing strip is always open and hides what would overlap be
     await userEvent.click(crowded);
     expect(onPlayAt).toHaveBeenLastCalledWith(NOW - 22 * MINUTE - 7000);
   });
-});
-
-test('the Detections tab lists the camera newest first across days, and a press plays from the lead-in, not the pre-roll', async () => {
-  const { onPlayAt } = scroller([
-    event('a', 40),
-    event('b', 20, { kind: 'vehicle' }),
-    // The day before: in the same list, under its own label.
-    event('c', 13 * 60),
-  ]);
-  await screen.findAllByTestId('event-mark');
-  await userEvent.click(screen.getByRole('tab', { name: 'Detections' }));
-  expect(screen.getByRole('tab', { name: 'Detections' })).toHaveAttribute('aria-selected', 'true');
-  const list = await screen.findByRole('list', { name: 'Detections' });
-  await waitFor(() => {
-    expect(within(list).getAllByTestId('detection-row')).toHaveLength(3);
-  });
-  const rows = within(list).getAllByTestId('detection-row');
-  expect(
-    within(list)
-      .getAllByTestId('detection-day')
-      .map((day) => day.textContent),
-  ).toEqual(['Today', 'Yesterday']);
-  // Newest first, each its kind, its time and its source.
-  expect(rows[0]).toHaveAccessibleName(/^Vehicle at .+\. Play$/);
-  expect(rows[1]).toHaveAccessibleName(/^Person at .+\. Play$/);
-  // The scale is out of sight while the list is shown.
-  expect(screen.queryByRole('slider', { name: 'Time on the scale' })).toBeNull();
-  const second = rows[1];
-  if (!second) throw new Error('no row');
-  await userEvent.click(second);
-  expect(onPlayAt).toHaveBeenLastCalledWith(NOW - 40 * MINUTE - 7000);
-  await userEvent.click(screen.getByRole('tab', { name: 'Timeline' }));
-  expect(screen.getByRole('slider', { name: 'Time on the scale' })).toBeInTheDocument();
-});
-
-test('the Detections tab follows the event filter of the timeline', async () => {
-  scroller([event('a', 40), event('b', 20, { kind: 'vehicle' })]);
-  await screen.findAllByTestId('event-mark');
-  await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
-  const dialog = screen.getByRole('dialog', { name: 'Event marks' });
-  const menu = within(dialog).getByRole('group', { name: 'Camera' });
-  await userEvent.click(within(menu).getByRole('checkbox', { name: 'Person' }));
-  await userEvent.keyboard('{Escape}');
-  await userEvent.click(screen.getByRole('tab', { name: 'Detections' }));
-  const list = await screen.findByRole('list', { name: 'Detections' });
-  const rows = within(list).getAllByTestId('detection-row');
-  expect(rows).toHaveLength(1);
-  expect(rows[0]).toHaveAccessibleName(/^Vehicle at /);
 });

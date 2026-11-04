@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import type { BoxEventModel } from '../../api/types';
+import { useMemo, useState, type ReactNode } from 'react';
+import type { BoxEventModel, FeedShow } from '../../api/types';
 import { EventGlyph, KindPictureBadge } from '../../events/EventGlyph';
 import { kindLook } from '../../events/eventKinds';
 import { playFromMs, useEventLeadIn } from '../../events/playFrom';
@@ -78,7 +78,18 @@ export function AlertTypeChips({ today }: { today: TodayAlerts }) {
   );
 }
 
+/** What the strip calls what it lists. */
+const STRIP_WORDS: Record<FeedShow, { label: string; many: string }> = {
+  alerts: { label: 'Alerts', many: 'alerts' },
+  detections: { label: 'Detections', many: 'detections' },
+  all: { label: 'Events', many: 'events' },
+};
+
 export interface PhoneAlertsProps {
+  /** What the strip lists, as its chips chose. */
+  show?: FeedShow;
+  /** The chips over the strip: Alerts, Detections, All events and the user's views. */
+  picker?: ReactNode;
   today: TodayAlerts;
   nameOf: (cameraId: string) => string;
   clock: ZoneClock;
@@ -93,14 +104,23 @@ export interface PhoneAlertsProps {
  * one still loader. The strip keeps its height from the first paint: the cameras under it never
  * move.
  */
-export function PhoneAlerts({ today, nameOf, clock, onOpen }: PhoneAlertsProps) {
+export function PhoneAlerts({
+  show = 'alerts',
+  picker,
+  today,
+  nameOf,
+  clock,
+  onOpen,
+}: PhoneAlertsProps) {
   const { alerts, filter } = today;
   const shown = filter === null ? alerts : alerts.filter((event) => alertTypeKey(event) === filter);
+  const words = STRIP_WORDS[show];
 
   return (
-    <section className={screens.phoneAlerts} aria-label="Alerts today">
+    <section className={screens.phoneAlerts} aria-label={`${words.label} today`}>
+      {picker}
       {shown.length > 0 ? (
-        <ul className={screens.alertStrip} aria-label="Recent alerts">
+        <ul className={screens.alertStrip} aria-label={`Recent ${words.many}`}>
           {shown.map((event) => (
             <AlertPicture
               key={event.id}
@@ -113,7 +133,7 @@ export function PhoneAlerts({ today, nameOf, clock, onOpen }: PhoneAlertsProps) 
         </ul>
       ) : (
         <p className={screens.alertsEmpty}>
-          {today.failed ? 'The alerts could not be loaded.' : 'No alerts today.'}
+          {today.failed ? `The ${words.many} could not be loaded.` : `No ${words.many} today.`}
         </p>
       )}
     </section>

@@ -30,6 +30,7 @@ import {
   COVERAGE_MAX_RANGE_MS,
   type BoxEventModel,
   type Coverage,
+  type FeedShow,
   type StreamRole,
 } from '../api/types';
 import { DatePickerPopover } from '../components/DatePicker';
@@ -100,9 +101,11 @@ import { formatDateWords } from '../time/boxTime';
 import { EventMarks, EventMarksMenu } from './timeline/EventMarks';
 import { RangeLayer } from './timeline/RangeLayer';
 import type { ClipRange, RangeMove } from './timeline/rangeSelect';
-import { useDetections } from './timeline/useDetections';
 import { useEventMarks, useMarkFilter, type EventMarks as MarkSet } from './timeline/useEventMarks';
-import { DetectionList } from './timeline/DetectionList';
+import { FeedPanel } from '../feed/FeedPanel';
+import { conditionCount } from '../feed/feedRows';
+import { useFeedMarks } from '../feed/useFeedMarks';
+import { useFeedState } from '../feed/useFeedState';
 import { EventStrip, STRIP_THUMB_PX, thumbAlongPx, useStripPictures } from './timeline/EventStrip';
 import pictureStyles from './timeline/eventPictures.module.css';
 import { useEventLeadIn } from '../events/playFrom';
@@ -182,8 +185,6 @@ function worthAskingAgain(error: unknown): boolean {
 
 /** The grid's scroller asks for this many cameras' coverage at once. */
 export const COVERAGE_CONCURRENCY = 4;
-/** No kinds the list has shown yet: one empty list, so the filter's events stay put. */
-const NO_EVENTS: readonly BoxEventModel[] = [];
 /** The grid with no cameras' marks chosen: one empty list, so the marks' key stays put. */ const NO_CAMERAS: readonly string[] =
   [];
 /** An answer is reused this long: a camera added to the grid asks for itself only. */
@@ -866,6 +867,8 @@ export interface TimeScrollerProps {
    * picture) opens that camera at the event through `onOpen`.
    */
   gridMarks?: {
+    /** What the marks are (View options): the Alerts by default, the Detections or All events. */
+    show?: FeedShow;
     cameraIds: readonly string[];
     nameOf: (cameraId: string) => string;
     onOpen: (cameraId: string, timeMs: number) => void;
@@ -1200,7 +1203,27 @@ export function TimeScroller({
   const gridMarksOn = cameras !== undefined && gridMarks !== null;
   const marksOn = singleMarks || gridMarksOn;
   const markFilter = useMarkFilter();
-  const single = useEventMarks(deviceId, singleMarks, view.topMs - span, view.topMs);
+  // Beside its Feed tab, one camera's marks follow the feed's picker and filter.
+  const feedTabs = singleMarks && !phone && !horizontal;
+  const feedState = useFeedState(feedTabs || (cameras !== undefined && gridDetections !== null));
+  const followsFeed =
+    feedTabs && (feedState.show !== 'all' || conditionCount(feedState.filter) > 0);
+  const ownCamera = useMemo(() => [deviceId], [deviceId]);
+  const eventSingle = useEventMarks(
+    deviceId,
+    singleMarks && !followsFeed,
+    view.topMs - span,
+    view.topMs,
+  );
+  const feedSingle = useFeedMarks(
+    feedState.show,
+    feedState.filter,
+    ownCamera,
+    followsFeed,
+    view.topMs - span,
+    view.topMs,
+  );
+  const single = followsFeed ? feedSingle : eventSingle;
   // Where Bullseye was down (every timeline) or this camera was disconnected (its own only); the
   // grid's scale is several cameras', so it has Bullseye's outages only.
   const offline = useOfflineBands(
@@ -1214,6 +1237,7 @@ export function TimeScroller({
     gridMarksOn && shared === undefined,
     view.topMs - span,
     view.topMs,
+    gridMarks?.show,
   );
   const sharedIds = gridMarks?.cameraIds;
   const grid = useMemo(
@@ -1274,14 +1298,15 @@ export function TimeScroller({
   // and 2026-11-03: "that hide arrow is no longer needed"); only a scale on its side keeps the choice.
   const picturesAlways = phone || !horizontal;
   const stripOpen = marksOn && (stripChosen || picturesAlways);
-  // One camera's standing panel has two tabs: the scale, and its detections as
-  // one list across days. The list's events are asked for only while it is open. The grid's
-  // standing scale on a wider screen has the same two, its list every camera's.
+  // One camera's standing panel has two tabs: the scale, and the Feed (decision
+  // 75: Alerts, Detections, All events and the user's views, under one filter), read only while it
+  // is open. The grid's standing scale on a wider screen has the same two, its
+  // feed every camera's of the grid.
   const gridTabs = cameras !== undefined && gridDetections !== null && !phone && !horizontal;
-  const tabsOn = (singleMarks && !phone && !horizontal) || gridTabs;
+  const tabsOn = feedTabs || gridTabs;
   const tabsId = useId();
-  const [tab, setTab] = useState<'timeline' | 'detections'>('timeline');
-  const listing = tabsOn && tab === 'detections';
+  const [tab, setTab] = useState<'timeline' | 'feed'>('timeline');
+  const listing = tabsOn && tab === 'feed';
   /**
    * The day last picked in the calendar: the list scrolls to its label, and
    * keeps every other day. Back to live, it is forgotten.
@@ -1290,36 +1315,9 @@ export function TimeScroller({
     null,
   );
   const listedCameras = useMemo(
-    () => (cameras === undefined ? deviceId : cameras.map((camera) => camera.id)),
+    () => (cameras === undefined ? [deviceId] : cameras.map((camera) => camera.id)),
     [cameras, deviceId],
   );
-  // Read a page at a time, newest first and across days, as the list scrolls (a
-  // busy day lists its detections and loads more, never "too many"; 2026-11-03: never cut per day);
-  // the grid's cameras in one query.
-  const dayEvents = useDetections(listedCameras, listing);
-  // The kinds the list has shown stay in the filter after the tab is left (one event of each), so
-  // that a kind the marks do not draw (the grid marks Alerts only) can still be hidden from it.
-  // They are the cameras': another set of cameras starts afresh (the list is not a day's any more).
-  const kindsKey =
-    typeof listedCameras === 'string' ? listedCameras : [...listedCameras].sort().join(',');
-  const [heldKinds, setHeldKinds] = useState<{
-    key: string;
-    events: readonly BoxEventModel[];
-  }>({ key: kindsKey, events: [] });
-  const listKinds = heldKinds.key === kindsKey ? heldKinds.events : NO_EVENTS;
-  const unseenKinds = useMemo(() => {
-    const known = new Set(listKinds.map((one) => `${one.source}|${one.kind}`));
-    return dayEvents.events.filter((one) => {
-      const key = `${one.source}|${one.kind}`;
-      if (known.has(key)) return false;
-      known.add(key);
-      return true;
-    });
-  }, [listKinds, dayEvents.events]);
-  if (heldKinds.key !== kindsKey || unseenKinds.length > 0) {
-    setHeldKinds({ key: kindsKey, events: [...listKinds, ...unseenKinds] });
-  }
-  const menuEvents = useMemo(() => [...cameraEvents, ...listKinds], [cameraEvents, listKinds]);
   /** Who the list's rows name: the one camera, or on the grid each event's own. */
   const listNaming: CameraNaming = gridTabs
     ? (cameraId) => (cameraId === null ? '' : gridDetections.nameOf(cameraId))
@@ -1333,12 +1331,18 @@ export function TimeScroller({
     }
     playEvent(timeMs, event);
   };
-  // The list keeps to the kinds the timeline's event filter shows, on every day.
-  const showsKind = markFilter.shows;
-  const dayList = useMemo(
-    () => dayEvents.events.filter((event) => showsKind(event)),
-    [dayEvents.events, showsKind],
+  /** The cameras the feed's filter may choose among, named. */
+  const sheetCameras = useMemo(
+    () =>
+      cameras === undefined
+        ? [{ id: deviceId, name: cameraName ?? deviceId }]
+        : cameras.map((camera) => ({
+            id: camera.id,
+            name: gridDetections?.nameOf(camera.id) ?? camera.id,
+          })),
+    [cameras, deviceId, cameraName, gridDetections],
   );
+  const menuEvents = cameraEvents;
   // On a phone the pictures are bigger than the desktop's but no wider than `--size-phone-picture`, so that three or four show at
   // once on the short scale, as in his reference; never wider than the strip but its gutter, nor
   // smaller than the usual size. The overlap merge uses that size.
@@ -2369,7 +2373,7 @@ export function TimeScroller({
               label="Time panel"
               tabs={[
                 { value: 'timeline', label: 'Timeline' },
-                { value: 'detections', label: 'Detections' },
+                { value: 'feed', label: 'Feed' },
               ]}
               value={tab}
               onChange={setTab}
@@ -2662,20 +2666,18 @@ export function TimeScroller({
         </div>
       </div>
       {listing && (
-        <TabPanel idBase={tabsId} value="detections" className={styles.scrollerDetections}>
-          <DetectionList
-            events={dayList}
+        <TabPanel idBase={tabsId} value="feed" className={styles.scrollerDetections}>
+          <FeedPanel
+            state={feedState}
+            cameraIds={listedCameras}
+            sheetCameras={sheetCameras}
             cameraName={listNaming}
             clock={clock}
             leadInMs={leadInMs}
             onPlay={playListed}
-            loading={dayEvents.loading}
-            done={dayEvents.done}
-            failed={dayEvents.failed}
-            onMore={dayEvents.more}
-            oldestMs={dayEvents.oldestMs}
             now={now}
             day={listDay}
+            enabled={listing}
           />
         </TabPanel>
       )}

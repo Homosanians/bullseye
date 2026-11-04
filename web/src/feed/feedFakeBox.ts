@@ -163,5 +163,5 @@ export function fakeFeedBox(options: { views?: FeedView[] } = {}) {
   };
   const api = createApiClient({ fetch });
   const feedAsks = () => asked.filter((one) => one.method === 'GET' && one.path === 'feed');
-  return { api, asked, feedAsks, views: () => views };
+  return { api, fetch, asked, feedAsks, views: () => views };
 }
