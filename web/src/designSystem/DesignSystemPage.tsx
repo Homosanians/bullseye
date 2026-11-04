@@ -1,3 +1,4 @@
+import { Avatar } from '../components/Avatar';
 import {
   Bell,
   Camera,
@@ -761,6 +762,8 @@ function Atoms() {
           <Badge>Labs</Badge>
           <Badge variant="subtle">New</Badge>
           <Chip label="Ada" avatar onRemove={() => undefined} />
+          <Avatar name="Ada Lovelace" size="sm" />
+          <Avatar name="Ada Lovelace" />
           <StatusDot tone="success" label="Online" />
           <StatusDot tone="info" label="Connecting" />
           <StatusDot tone="warning" label="Needs attention" />

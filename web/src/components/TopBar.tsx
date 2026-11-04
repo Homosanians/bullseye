@@ -1,4 +1,5 @@
 import { Globe } from 'lucide-react';
+import { Avatar } from './Avatar';
 import type { ReactNode, Ref } from 'react';
 import { cx } from './cx';
 import { Icon } from './Icon';
@@ -38,6 +39,7 @@ export function TopBar({
         {children}
         {userName && (
           <span className={styles.avatar}>
+            <Avatar name={userName} size="sm" />
             <span className="sr-only">Signed in as {userName}</span>
           </span>
         )}

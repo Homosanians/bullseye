@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Avatar } from '../../components/Avatar';
 import { Plus } from 'lucide-react';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
@@ -33,24 +34,6 @@ const STATUS_WORD: Readonly<
   invited: { label: 'Invited', tone: 'info' },
   disabled: { label: 'Disabled', tone: 'muted' },
 };
-
-/** The first letters of the first two words of a name: "Ann Lee" is "AL". */
-export function initials(name: string): string {
-  const letters = name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((word) => Array.from(word)[0] ?? '');
-  return letters.join('').toUpperCase();
-}
-
-function Avatar({ name }: { name: string }) {
-  return (
-    <span className={styles.avatar} aria-hidden="true">
-      {initials(name)}
-    </span>
-  );
-}
 
 const DAY_MS = 86_400_000;
 
