@@ -59,9 +59,9 @@ async function openCamera(name: string, strategy?: 'days' | 'space') {
 
 test('record audio says in its tip that earlier footage has no sound', async () => {
   const { form } = await openCamera('Yard');
-  expect(within(form).getByRole('checkbox', { name: 'Record audio' })).toBeInTheDocument();
+  expect(within(form).getByRole('switch', { name: 'Record audio' })).toBeInTheDocument();
   expect(
-    within(form).getByRole('button', { name: 'More about Audio' }),
+    within(form).getByRole('button', { name: 'More about Record audio' }),
   ).toHaveAccessibleDescription('Footage recorded before this was switched on has no sound.');
 });
 
@@ -73,7 +73,7 @@ test('the old automatic AAC switch is gone: the wanted camera settings replace i
 
 test('the audio retention row shows under record audio with its layer', async () => {
   const { user, panel, form, calls } = await openCamera('Yard');
-  const record = within(form).getByRole('checkbox', { name: 'Record audio' });
+  const record = within(form).getByRole('switch', { name: 'Record audio' });
   const sooner = within(form).getByRole('switch', { name: 'Remove audio sooner than the video' });
   // Under "Record audio".
   expect(record.compareDocumentPosition(sooner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

@@ -439,9 +439,8 @@ export const CATALOG: readonly CatalogEntry[] = [
   {
     key: 'recording.audio',
     card: 'recording.main',
-    label: 'Audio',
+    label: 'Record audio',
     help: 'Footage recorded before this was switched on has no sound.',
-    options: ['Record audio'],
     keywords: ['sound', 'microphone', 'mic', 'mute', 'voice'],
   },
   {

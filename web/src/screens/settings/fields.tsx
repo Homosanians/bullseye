@@ -340,7 +340,7 @@ export function ChoiceSetting({
   );
 }
 
-/** An on/off setting: a pill switch (default) or a checkbox. */
+/** An on/off setting: a pill switch, named by its row (design-system `components.md`: on/off that acts at once or in settings). */
 export function OnOffSetting({
   scope,
   layer,
@@ -348,16 +348,11 @@ export function OnOffSetting({
   label,
   info,
   badge,
-  look = 'switch',
-  checkboxLabel,
   note,
   children,
 }: FieldProps & {
   /** A short live value under the switch (a module's state: "On for 2 cameras"), never help text. */
   note?: ReactNode;
-  look?: 'switch' | 'checkbox';
-  /** A word beside the checkbox; without it the checkbox is named by the row's label. */
-  checkboxLabel?: string;
 }) {
   const stored = scope.stored(path);
   if (!stored) return null;
@@ -369,7 +364,7 @@ export function OnOffSetting({
     <>
       <SettingRow
         label={label}
-        labelFor={look === 'checkbox' && !checkboxLabel ? 'field' : 'group'}
+        labelFor="group"
         info={info ?? stored.description}
         badge={badge}
         path={path}
@@ -377,29 +372,16 @@ export function OnOffSetting({
         note={note}
         {...caption(scope, layer, path, label)}
       >
-        {(ids) =>
-          look === 'switch' ? (
-            <Switch
-              label={label}
-              hideLabel
-              checked={on}
-              invalid={ids.invalid}
-              describedBy={ids.describedBy}
-              onChange={set}
-            />
-          ) : (
-            <Checkbox
-              id={checkboxLabel ? undefined : ids.controlId}
-              label={checkboxLabel ?? ''}
-              checked={on}
-              invalid={ids.invalid}
-              describedBy={ids.describedBy}
-              onChange={(event) => {
-                set(event.target.checked);
-              }}
-            />
-          )
-        }
+        {(ids) => (
+          <Switch
+            label={label}
+            hideLabel
+            checked={on}
+            invalid={ids.invalid}
+            describedBy={ids.describedBy}
+            onChange={set}
+          />
+        )}
       </SettingRow>
       {on && children}
     </>
