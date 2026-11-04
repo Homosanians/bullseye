@@ -38,31 +38,48 @@ public static class DayOneRules
     public const string ObjectsAnywhereName = "Objects anywhere";
     public const string CameraEventsName = "Camera events ticked Alert";
 
-    /// <summary>The whole day one.</summary>
-    public static DayOneResult Make(IReadOnlyList<DayOneCamera> cameras, IReadOnlyList<DayOneUser> users, Func<string> newId)
+    /// <summary>
+    /// The whole day one. <paramref name="existing"/> are rules already kept (the zone editor's write-through made them while a failed day
+    /// one waited for the next start): their names are taken, their zones, Objects anywhere and the built-in rule are not made again, and
+    /// the new rules come after them.
+    /// </summary>
+    public static DayOneResult Make(IReadOnlyList<DayOneCamera> cameras, IReadOnlyList<DayOneUser> users, Func<string> newId, IReadOnlyList<AlertRule>? existing = null)
     {
         ArgumentNullException.ThrowIfNull(cameras);
         ArgumentNullException.ThrowIfNull(users);
         ArgumentNullException.ThrowIfNull(newId);
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        existing ??= [];
+        var names = new HashSet<string>(existing.Select(rule => rule.Name), StringComparer.OrdinalIgnoreCase);
+        int first = existing.Count == 0 ? 0 : existing.Max(rule => rule.Position) + 1;
         var rules = new List<AlertRule>();
         var rows = new List<DayOneRow>();
         foreach (DayOneCamera camera in cameras)
         {
-            foreach (Zone zone in camera.Zones.Where(zone => zone.Kind == ZoneKind.Alert))
+            foreach (Zone zone in camera.Zones.Where(zone => zone.Kind == ZoneKind.Alert && !existing.Any(rule => rule.FromZoneId == zone.Id)))
             {
-                Add(ForZone(camera, zone, zone.Labels, users, newId, names, rules.Count), rules, rows);
+                Add(ForZone(camera, zone, zone.Labels, users, newId, names, first + rules.Count), rules, rows);
             }
         }
 
         string[] anywhere = [.. cameras.Where(camera => camera.DetectorOn && !camera.HasAlertZone).Select(camera => camera.Id)];
-        if (anywhere.Length > 0)
+        if (anywhere.Length > 0 && !existing.Any(IsMadeAnywhere))
         {
-            Add(ObjectsAnywhere(anywhere, users, newId, names, rules.Count), rules, rows);
+            Add(ObjectsAnywhere(anywhere, users, newId, names, first + rules.Count), rules, rows);
         }
 
-        rules.Add(CameraEventsRule(newId(), rules.Count));
+        if (!existing.Any(rule => rule.Builtin == BuiltinRules.CameraEvents))
+        {
+            rules.Add(CameraEventsRule(newId(), first + rules.Count));
+        }
+
         return new DayOneResult(rules, rows);
+    }
+
+    /// <summary>"Objects anywhere" as day one or the zone editor's write-through made it: no zone, not built in, its pushes from the detector rows.</summary>
+    public static bool IsMadeAnywhere(AlertRule rule)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        return rule.Builtin is null && rule.FromZoneId is null && rule.MatrixFrom.Count > 0 && rule.Conditions.Zones.IsAny && rule.Conditions.Cameras.Include.Count > 0;
     }
 
     /// <summary>

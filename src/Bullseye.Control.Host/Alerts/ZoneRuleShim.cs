@@ -180,11 +180,7 @@ public sealed class ZoneRuleShim(AlertRuleStore rules, AlertRuleInputs inputs, T
     }
 
     /// <summary>"Objects anywhere" as day one or this write-through made it: no zone, no built-in, its pushes taken from the detector rows.</summary>
-    public static bool IsObjectsAnywhere(Rule rule)
-    {
-        ArgumentNullException.ThrowIfNull(rule);
-        return rule.Builtin is null && rule.FromZoneId is null && rule.MatrixFrom.Count > 0 && rule.Conditions.Zones.IsAny && rule.Conditions.Cameras.Include.Count > 0;
-    }
+    public static bool IsObjectsAnywhere(Rule rule) => DayOneRules.IsMadeAnywhere(rule);
 
     /// <summary>True while the rule names exactly this one zone of this one camera, as day one made it.</summary>
     private static bool NamesExactly(Rule rule, string cameraId, string zoneId) =>

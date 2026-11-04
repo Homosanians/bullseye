@@ -576,6 +576,34 @@ public sealed class AlertFlowTests
     }
 
     [Fact]
+    public async Task Two_zones_of_one_label_still_share_the_five_minute_window()
+    {
+        // As before the rules: the Gate's and the Porch's person alerts fold in the one window of the detector's person row.
+        await using AlertWalk walk = await AlertWalk.StartAsync();
+        await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone]));
+
+        walk.Host.Time.Advance(TimeSpan.FromMinutes(2));
+        await walk.WalkAsync(walk.Track("confirmed", 2, entered: [AlertWalk.PorchZone]));
+
+        Assert.Single(walk.Push.Calls);
+    }
+
+    [Fact]
+    public async Task Two_labels_of_one_zone_still_have_a_window_each()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync();
+        ZonePoint[] square = [new(0.2, 0.5), new(0.8, 0.5), new(0.8, 1), new(0.2, 1)];
+        Assert.True(walk.Host.Services.GetRequiredService<ZoneStore>().Replace("gate",
+            [new Zone(AlertWalk.GateZone, "the Gate", ZoneKind.Alert, square, ["person", "vehicle"], null, null, "zone-1")]));
+        await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone]));
+
+        walk.Host.Time.Advance(TimeSpan.FromMinutes(2));
+        await walk.WalkAsync(walk.Track("confirmed", 2, label: "vehicle", entered: [AlertWalk.GateZone]));
+
+        Assert.Equal(["Person at the Gate", "Vehicle at the Gate"], walk.Push.Calls.Select(call => call.Notice.Title));
+    }
+
+    [Fact]
     public void An_old_event_with_only_a_zone_alert_still_renders()
     {
         // An event the detector alerted before the rules: its alert under the zone's names only.

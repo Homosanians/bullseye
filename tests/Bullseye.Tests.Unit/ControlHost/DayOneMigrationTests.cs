@@ -82,6 +82,21 @@ public sealed class DayOneMigrationTests
     }
 
     [Fact]
+    public async Task A_day_one_after_a_failure_keeps_the_rules_the_zone_editor_made_meanwhile()
+    {
+        await using ControlHostFixture host = await AsMainLeftItAsync();
+        Assert.Throws<SqliteException>(() => Migration(host, () => "same").Run());
+
+        // Saved while day one waits for the next start: the write-through makes the Gate's rule.
+        Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("gate", [new Zone("z-gate", "the Gate", ZoneKind.Alert, Square, ["person"], null, null, "zone-1")]));
+        Assert.True(Migration(host).Run());
+
+        Assert.Equal(
+            ["the Gate", "Objects anywhere", "Camera events ticked Alert"],
+            host.Services.GetRequiredService<AlertRuleStore>().List().Select(rule => rule.Name));
+    }
+
+    [Fact]
     public async Task The_ptz_away_setting_is_gone_from_every_layer()
     {
         await using ControlHostFixture host = await AsMainLeftItAsync();

@@ -168,6 +168,7 @@ public sealed class NotificationDispatcher : BackgroundService
         // The break between pushes: an alert rule's own cooldown, per user, camera and rule, when it has one; else the camera's break,
         // the camera's own or the global one. Read once for the event, not per user.
         (TimeSpan breakTime, string? breakScope) = BreakOf(trigger, e.CameraId);
+        string windowTrigger = WindowOf(trigger, e);
         bool pushed = false;
         foreach (UserRecord user in _accounts.ListUsers())
         {
@@ -194,7 +195,7 @@ public sealed class NotificationDispatcher : BackgroundService
                 continue;
             }
 
-            CoalesceDecision decision = _coalescer.Offer(user.Id, trigger, e.CameraId, _time.GetUtcNow(), breakTime, breakScope);
+            CoalesceDecision decision = _coalescer.Offer(user.Id, windowTrigger, e.CameraId, _time.GetUtcNow(), breakTime, breakScope);
             if (!decision.Send)
             {
                 foreach (INotificationChannel channel in taken)
@@ -253,6 +254,17 @@ public sealed class NotificationDispatcher : BackgroundService
     /// <summary>The built-in camera events rule; null when it is not there (day one has not run), which counts as on.</summary>
     private Domain.Alerts.AlertRule? BuiltinCameraEvents() => _rules?.List().FirstOrDefault(rule => rule.Builtin == BuiltinRules.CameraEvents);
 
+    /// <summary>
+    /// The trigger whose five-minute window a notice is folded in. A rule made from today's setup (day one, the zone write-through: its
+    /// <see cref="Domain.Alerts.AlertRule.MatrixFrom"/> is not empty) folds in its label's detector row, as its alerts did before the rules,
+    /// so two zones of one label still share a window and two labels of one zone do not. Every other trigger folds in its own.
+    /// </summary>
+    private string WindowOf(string trigger, BoxEvent e) =>
+        NotificationTriggers.AlertRuleOf(trigger) is { } ruleId && _rules?.Find(ruleId) is { MatrixFrom.Count: > 0 }
+            && NotificationTriggers.ForCameraEvent(e.Source, e.Kind) is { } detectorRow
+            ? detectorRow
+            : trigger;
+
     /// <summary>The break that holds a notice of this trigger about this camera, and the scope of its slot (an alert rule's own cooldown).</summary>
     private (TimeSpan Break, string? Scope) BreakOf(string trigger, string? cameraId)
     {
@@ -273,14 +285,15 @@ public sealed class NotificationDispatcher : BackgroundService
     /// The trigger a retry repeats. An event that several push-on rules matched holds the latest of them; the user's delivery row was taken
     /// for the first of them they opted into, which is asked again (<see cref="AlertData.Rules"/>, in push order).
     /// </summary>
-    private string? RetriedTrigger(UserRecord user, string latest, BoxEvent e)
+    private string? RetriedTrigger(UserRecord user, string channel, string latest, BoxEvent e)
     {
         if (!NotificationTriggers.IsAlertRule(latest) || e.Data.GetValueOrDefault(AlertData.Rules) is not { Length: > 0 } list)
         {
             return latest;
         }
 
-        return list.Split(',').Select(NotificationTriggers.ForAlertRule).FirstOrDefault(trigger => Wants(user, trigger, e.CameraId, out _)) ?? latest;
+        return list.Split(',').Select(NotificationTriggers.ForAlertRule)
+            .FirstOrDefault(trigger => Wants(user, trigger, e.CameraId, out RuleSetting? row) && IsOn(row!, channel)) ?? latest;
     }
 
     /// <summary>Sends the retries whose time has come. The timer calls this every <see cref="DueInterval"/>; a test may too.</summary>
@@ -296,7 +309,7 @@ public sealed class NotificationDispatcher : BackgroundService
                 // A retry repeats the change its delivery row was taken for: what that change brought is in the event now.
                 || NotificationRules.TriggerOf(new EventChange(e, phase) { NewFacts = [.. e.Data.Keys] }) is not { } latest
                 || !MayAlert(e)
-                || RetriedTrigger(user, latest, e) is not { } trigger
+                || RetriedTrigger(user, due.Channel, latest, e) is not { } trigger
                 || !Wants(user, trigger, e.CameraId, out RuleSetting? rule)
                 || !IsOn(rule!, channel.Name)
                 || channel.UnavailableReason(user) is not null)

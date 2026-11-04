@@ -57,7 +57,8 @@ public sealed class DayOneMigration(ControlDatabase database, ZoneStore zones, A
         IReadOnlyList<DayOneCamera> cameras = [.. inputs.CameraIds().Select(id => inputs.Camera(id, zones.List(id)))];
         IReadOnlyList<DayOneUser> users = inputs.Users();
         Func<string> newId = NewId ?? (() => GlobalIds.New(time.GetUtcNow(), Random));
-        DayOneResult made = DayOneRules.Make(cameras, users, newId);
+        // Rules the zone editor's write-through made while an earlier day one had failed are kept, and not made twice.
+        DayOneResult made = DayOneRules.Make(cameras, users, newId, rules.List());
         bool ran = database.Write((connection, transaction) =>
         {
             if (Read(connection, transaction) is not null)
