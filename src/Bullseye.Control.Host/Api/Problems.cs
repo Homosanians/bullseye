@@ -97,6 +97,9 @@ public static class Problems
     /// <summary>409 (Task 9): the change would leave the box without an active admin (a demotion, a disabling or a deletion of the last one).</summary>
     public const string LastAdmin = "urn:bullseye:problem:last-admin";
 
+    /// <summary>409: a built-in alert rule cannot be deleted; it can be switched off.</summary>
+    public const string BuiltinRule = "urn:bullseye:problem:builtin-rule";
+
     /// <summary>409 (Task 9): an admin asked to delete their own account.</summary>
     public const string CannotDeleteYourself = "urn:bullseye:problem:cannot-delete-yourself";
 

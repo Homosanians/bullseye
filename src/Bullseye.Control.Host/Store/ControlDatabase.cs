@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 14;
+    public const int SchemaVersion = 15;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -441,6 +441,17 @@ public sealed class ControlDatabase : IDisposable
         BEGIN
             SELECT RAISE(ABORT, 'At most 64 alert rules.');
         END;
+        """,
+
+        // 15: A project decision, 1d Task 15b. "Mute this rule for 1 h", per user (question 9): the user's notices of the rule wait until until_ms; the
+        // feed still collects. A mute goes with its user and with its rule.
+        """
+        CREATE TABLE rule_mutes (
+            user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+            rule_id TEXT NOT NULL REFERENCES alert_rules (id) ON DELETE CASCADE,
+            until_ms INTEGER NOT NULL,
+            PRIMARY KEY (user_id, rule_id)
+        ) WITHOUT ROWID;
         """,
     ];
 

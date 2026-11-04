@@ -132,6 +132,8 @@ public class SettingsResolverTests
         new(SettingCatalog.Plates, (l, n) => l with { Plates = n != 2 }, s => s.Plates, n => n != 2),
         new(SettingCatalog.PlateMinConfidence, (l, n) => l with { PlateMinConfidence = 0.8 + (n * 0.01) }, s => s.PlateMinConfidence, n => 0.8 + (n * 0.01)),
         new(SettingCatalog.PlateMinHeight, (l, n) => l with { PlateMinHeight = 20 + n }, s => s.PlateMinHeight, n => 20 + n),
+        new(SettingCatalog.Armed, (l, n) => l with { Armed = n == 2 }, s => s.Armed, n => n == 2),
+        new(SettingCatalog.ArmSchedule, (l, n) => l with { ArmSchedule = [.. Enumerable.Repeat(new string((char)('0' + (n % 2)), 24), 7)] }, s => s.ArmSchedule is { } days ? string.Concat(days) : null, n => string.Concat(Enumerable.Repeat(new string((char)('0' + (n % 2)), 24), 7))),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
 
     public static TheoryData<string, bool, bool, bool> EveryLayerCombination

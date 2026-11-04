@@ -276,6 +276,12 @@ public sealed record SettingsLayer
     /// <summary><c>plates.min_height</c>: pixels of plate height on the main stream, 8 to 200.</summary>
     public int? PlateMinHeight { get; init; }
 
+    /// <summary><c>alerts.armed</c>: Armed or Disarmed as last switched by hand. Global only.</summary>
+    public bool? Armed { get; init; }
+
+    /// <summary><c>alerts.arm_schedule</c>: when the box arms by itself, seven strings of 24 <c>0</c>/<c>1</c>, Monday first. Global only.</summary>
+    public IReadOnlyList<string>? ArmSchedule { get; init; }
+
     /// <summary>
     /// <c>events.record.&lt;source&gt;.&lt;kind&gt;</c> (<see cref="EventRecordPaths"/>): the kinds this layer switches on or off, by path.
     /// Unlike a list setting, the entries layer one by one: a camera that sets motion still inherits every other kind. Null or
@@ -482,6 +488,12 @@ public sealed record EffectiveSettings
     /// <summary>Pixels of plate height on the main stream's picture.</summary>
     public required int PlateMinHeight { get; init; }
 
+    /// <summary>Armed or Disarmed as last switched by hand (<c>alerts.armed</c>); the schedule may decide instead (<see cref="Alerts.ArmedState"/>).</summary>
+    public required bool Armed { get; init; }
+
+    /// <summary>When the box arms by itself (<c>alerts.arm_schedule</c>); null is no schedule.</summary>
+    public required IReadOnlyList<string>? ArmSchedule { get; init; }
+
     /// <summary>
     /// The kinds some layer switches on or off, by <see cref="EventRecordPaths"/> path, with every layer applied entry by entry. A kind
     /// that is not here has its default: on, except those of <see cref="Events.DetectOffByDefault"/> (<see cref="RecordsEvent"/>).
@@ -630,6 +642,8 @@ public sealed record EffectiveSettings
         Plates = Plates,
         PlateMinConfidence = PlateMinConfidence,
         PlateMinHeight = PlateMinHeight,
+        Armed = Armed,
+        ArmSchedule = ArmSchedule,
         EventRecording = EventRecording.Count > 0 ? EventRecording : null,
     };
 }
@@ -759,5 +773,9 @@ public static class BuiltInDefaults
         Plates = false,
         PlateMinConfidence = 0.9,
         PlateMinHeight = 24,
+
+        // Armed, with no schedule, until someone disarms.
+        Armed = true,
+        ArmSchedule = null,
     };
 }

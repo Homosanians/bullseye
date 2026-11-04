@@ -400,6 +400,17 @@ public static class ControlApp
         // configuration pusher and the dispatcher start.
         builder.Services.AddSingleton(services => new AlertRuleStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new AlertMatchStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
+
+        // 1d Task 15b: "Mute this rule for 1 h", Armed/Disarmed, and the preview of a drafted rule over what is stored.
+        builder.Services.AddSingleton(services => new RuleMuteStore(services.GetRequiredService<ControlDatabase>()));
+        builder.Services.AddSingleton(services => new ArmedService(
+            services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<SettingsStore>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new RulePreview(
+            services.GetRequiredService<ObjectStore>(),
+            services.GetRequiredService<EventStore>(),
+            services.GetRequiredService<ZoneStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new AlertRuleInputs(
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<CameraStore>(),
@@ -632,7 +643,9 @@ public static class ControlApp
             services.GetRequiredService<Meter>(),
             services.GetRequiredService<IStillReadiness>(),
             services.GetRequiredService<AlertRuleStore>(),
-            services.GetRequiredService<AlertMatchStore>()));
+            services.GetRequiredService<AlertMatchStore>(),
+            services.GetRequiredService<ArmedService>(),
+            services.GetRequiredService<RuleMuteStore>()));
         builder.Services.AddHostedService<LogServices>();
 
         // Task 22: the network page. One named client for the connectivity check: 15 s to connect, 60 s a request, no redirect, no cookie.
@@ -871,6 +884,7 @@ public static class ControlApp
         Talk.TalkApi.Map(api);
         FootageSearchApi.Map(api);
         ZonesApi.Map(api);
+        AlertRulesApi.Map(api);
         IntelligenceApi.Map(api);
         SystemMetricsApi.Map(api);
         StreamStatsApi.Map(api);

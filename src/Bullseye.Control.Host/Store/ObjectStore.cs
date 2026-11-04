@@ -235,6 +235,32 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
         return ReadObjects(command, full: true);
     }
 
+    /// <summary>
+    /// Our detector's objects that started from <paramref name="from"/> to before <paramref name="to"/>, newest first, at most
+    /// <paramref name="limit"/>, with every column: what the rule preview reads (1d Task 15b). Read by id, which sorts by start (D30).
+    /// </summary>
+    public IReadOnlyList<ObjectRow> DetectorBetween(DateTimeOffset from, DateTimeOffset to, int limit)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {FullColumns} FROM objects WHERE id >= $from AND id < $to AND source = '{AnalysisSources.ServerAnalytics}' ORDER BY id DESC LIMIT $limit;";
+        command.Parameters.AddWithValue("$from", GlobalIds.Prefix(from));
+        command.Parameters.AddWithValue("$to", GlobalIds.Prefix(to.AddMilliseconds(1)));
+        command.Parameters.AddWithValue("$limit", limit);
+        return ReadObjects(command, full: true);
+    }
+
+    /// <summary>How many of our detector's objects started from <paramref name="from"/> to before <paramref name="to"/>.</summary>
+    public int CountDetectorBetween(DateTimeOffset from, DateTimeOffset to)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT COUNT(*) FROM objects WHERE id >= $from AND id < $to AND source = '{AnalysisSources.ServerAnalytics}';";
+        command.Parameters.AddWithValue("$from", GlobalIds.Prefix(from));
+        command.Parameters.AddWithValue("$to", GlobalIds.Prefix(to.AddMilliseconds(1)));
+        return Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     /// <summary>The object of id <paramref name="id"/> with every column; null when there is none.</summary>
     public ObjectRow? Find(string id)
     {

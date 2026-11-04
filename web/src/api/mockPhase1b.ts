@@ -752,6 +752,15 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     'Ben was refused talking through Gate (no talk permission).',
     'refused',
   );
+  addAudit(
+    112,
+    'alert_rule_changed',
+    'user',
+    'Admin',
+    null,
+    'Admin created the alert rule Gate at night.',
+  );
+  addAudit(114, 'armed_changed', 'user', 'Ann', null, 'Ann disarmed the box.');
   addAudit(120, 'share_revoked', 'user', 'Admin', null, 'Admin revoked a share link of Parcel.');
   addAudit(180, 'settings_changed', 'user', 'Admin', null, 'Admin changed the retention settings.');
   addAudit(240, 'mail_settings_changed', 'user', 'Admin', null, 'Admin changed the mail server.');

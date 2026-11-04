@@ -98,6 +98,9 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'analysis.plates': false,
   'plates.min_confidence': 0.9,
   'plates.min_height': 24,
+  // Armed and Disarmed: armed, with no schedule.
+  'alerts.armed': true,
+  'alerts.arm_schedule': null,
 };
 
 /** The default of a setting, or undefined for a setting this copy does not know. */

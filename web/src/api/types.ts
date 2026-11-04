@@ -237,6 +237,8 @@ export const PROBLEM_FORBIDDEN = 'urn:bullseye:problem:forbidden';
 export const PROBLEM_CROSS_ORIGIN = 'urn:bullseye:problem:cross-origin';
 /** 409: the change would leave the box with no admin. */
 export const PROBLEM_LAST_ADMIN = 'urn:bullseye:problem:last-admin';
+/** 409: a built-in alert rule cannot be deleted; it can be switched off. */
+export const PROBLEM_BUILTIN_RULE = 'urn:bullseye:problem:builtin-rule';
 /** 409: a user cannot delete their own account. */
 export const PROBLEM_CANNOT_DELETE_YOURSELF = 'urn:bullseye:problem:cannot-delete-yourself';
 /** 403 on every route but `GET session`, `PUT session/password` and `DELETE session` while the user must change their password. */
@@ -1616,6 +1618,8 @@ export const AUDIT_ACTIONS = [
   'access_refused',
   'talk_session',
   'talk_refused',
+  'alert_rule_changed',
+  'armed_changed',
 ] as const;
 /** `description` is one plain sentence naming who and what; `count` is above 1 for refusals folded within a minute. */
 export interface AuditEntryModel {
@@ -2365,6 +2369,28 @@ export interface ApiRoutes {
   'GET devices/{id}/zones': Route<undefined, Zone[]>;
   /** Phase 1d. Replaces the whole list (200, the list as kept). Needs `EditDeviceSettings`. 404; 422 `PROBLEM_VALIDATION` (see `ZONES_MAX`). */
   'PUT devices/{id}/zones': Route<Zone[], Zone[]>;
+  /** Phase 1d. Anyone signed in; a camera the user may not see is counted in `hiddenCameras`, never named. */
+  'GET alert-rules': Route<undefined, AlertRule[]>;
+  /** 201. Admins. 422 `PROBLEM_VALIDATION` at the field (see `ALERT_RULES_MAX`). */
+  'POST alert-rules': Route<AlertRuleDraft, AlertRule>;
+  /** Admins; the whole rule. 404; 422 (the built-in rule refuses its conditions, trigger, schedule, minimum score and PTZ option). */
+  'PUT alert-rules/{id}': Route<AlertRuleDraft, AlertRule>;
+  /** 204. Admins. 404; 409 `PROBLEM_BUILTIN_RULE`. */
+  'DELETE alert-rules/{id}': Route<undefined, undefined>;
+  /** Admins. Every rule's id once, in the order wanted; the rules in order. 422. */
+  'PUT alert-rules/order': Route<{ ids: string[] }, AlertRule[]>;
+  /** Admins. What the draft would have matched in the last 24 h, from stored objects and camera events. 422. */
+  'POST alert-rules/preview': Route<AlertRuleDraft, RulePreview>;
+  /** Matches today (the box's clock) and the last match, on cameras the user may see. 404. */
+  'GET alert-rules/{id}/summary': Route<undefined, RuleSummary>;
+  /** The user's own mute, 1 to `RULE_MUTE_MAX_MINUTES` minutes. 404; 422. */
+  'PUT alert-rules/{id}/mute': Route<{ minutes: number }, { mutedUntil: string }>;
+  /** 204. 404. */
+  'DELETE alert-rules/{id}/mute': Route<undefined, undefined>;
+  /** Armed or Disarmed now, and the weekly schedule. Anyone signed in. */
+  'GET armed': Route<undefined, ArmedState>;
+  /** `armed`: anyone with Live on a camera; `schedule` (null removes it): admins. A field left out is not changed. 403; 422. */
+  'PUT armed': Route<ArmedRequest, ArmedState>;
   /**
    * Phase 1d. Query: `filter` (`alerts`, `detections` or `all`, the default), `reviewed`
    * (`unreviewed` or `all`, the default), repeatable `camera`, `before` (an item id) and `limit`
@@ -2429,6 +2455,89 @@ export interface Zone {
 }
 /** 7 strings of 24 '0'/'1', Monday first, hours in the box's time zone. */
 export type WeekSchedule = string[];
+
+// ---------- Phase 1d: alert rules, mute and Armed (Task 15b) ----------
+
+export const ALERT_RULES_MAX = 64;
+export const RULE_NAME_MAX = 60;
+export const RULE_STAYS_MIN_SECONDS = 5;
+export const RULE_STAYS_MAX_SECONDS = 600;
+export const RULE_MUTE_MAX_MINUTES = 1440;
+export const RULE_PRIORITIES = ['normal', 'urgent'] as const;
+export type RulePriority = (typeof RULE_PRIORITIES)[number];
+export const RULE_TRIGGERS = ['enters', 'stays'] as const;
+export type RuleTriggerKind = (typeof RULE_TRIGGERS)[number];
+
+/** An empty include list is everything; a value left out never passes. */
+export interface RulePick<T = string> {
+  include: T[];
+  leaveOut: T[];
+}
+/** A zone by name (every zone of that name on the rule's cameras) or one zone by id. */
+export interface RuleZonePick {
+  name: string | null;
+  id: string | null;
+}
+export interface RuleConditions {
+  cameras: RulePick;
+  zones: RulePick<RuleZonePick>;
+  labels: RulePick;
+  sources: RulePick;
+  kinds: RulePick;
+}
+export interface AlertRuleDraft {
+  name: string;
+  enabled: boolean;
+  conditions: RuleConditions;
+  trigger: { kind: RuleTriggerKind; staysSeconds: number | null };
+  schedule: WeekSchedule | null; // null = always
+  minScore: number | null;
+  priority: RulePriority;
+  push: boolean;
+  cooldownSeconds: number | null; // null = the camera's break; 0 = none
+  armedOnly: boolean;
+  ptzAwayWholeFrame: boolean;
+  /** The preview of the built-in rule only. */
+  builtin?: string | null;
+}
+export interface AlertRule extends AlertRuleDraft {
+  id: string;
+  builtin: string | null; // 'camera_events' for the built-in rule
+  position: number;
+  summary: string;
+  hiddenCameras: number;
+  mutedUntil: string | null; // this user's own mute
+}
+export interface RulePreviewRow {
+  cameraId: string;
+  at: string;
+  trigger: string; // enters | stays | no_zone | whole_frame | event
+  label: string;
+  zones: string[];
+  objectId: string | null;
+  eventId: string;
+}
+/** `staysApproximate`: a Stays rule counts the objects that entered its zones; the stay is not checked. */
+export interface RulePreview {
+  count: number;
+  estimated: boolean;
+  rows: RulePreviewRow[];
+  staysApproximate: boolean;
+}
+export interface RuleSummary {
+  matchesToday: number;
+  lastMatch: string | null;
+}
+export interface ArmedState {
+  armed: boolean;
+  byHand: boolean;
+  until: string | null;
+  schedule: WeekSchedule | null;
+}
+export interface ArmedRequest {
+  armed?: boolean;
+  schedule?: WeekSchedule | null;
+}
 export const ZONES_MAX = 16;
 export const ZONE_POINTS_MAX = 32;
 
@@ -2810,6 +2919,17 @@ export const PHASE_1D_ROUTES = [
   'DELETE review/{id}/wrong',
   'DELETE intelligence/wrong-detections',
   'GET intelligence',
+  'GET alert-rules',
+  'POST alert-rules',
+  'PUT alert-rules/{id}',
+  'DELETE alert-rules/{id}',
+  'PUT alert-rules/order',
+  'POST alert-rules/preview',
+  'GET alert-rules/{id}/summary',
+  'PUT alert-rules/{id}/mute',
+  'DELETE alert-rules/{id}/mute',
+  'GET armed',
+  'PUT armed',
 ] as const satisfies readonly RouteKey[];
 
 /** The System page's route. */

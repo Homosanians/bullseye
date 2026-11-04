@@ -89,6 +89,13 @@ import {
   type FootageDayStream,
   type FootageDays,
   type IntelligenceStatus,
+  type AlertRule,
+  type ArmedState,
+  type RuleConditions,
+  type RulePreview,
+  type RuleSummary,
+  RULE_PRIORITIES,
+  RULE_TRIGGERS,
   type SystemMetrics,
   type MarkReviewedResponse,
   type ObjectModel,
@@ -1578,6 +1585,89 @@ export function isZone(value: unknown): value is Zone {
 
 export const isZoneList = (value: unknown): value is Zone[] =>
   Array.isArray(value) && value.every(isZone);
+
+const isRulePick = (value: unknown): boolean =>
+  isRecord(value) && isStringArray(value.include) && isStringArray(value.leaveOut);
+
+const isZonePick = (value: unknown): boolean =>
+  isRecord(value) && isNullable(isString)(value.name) && isNullable(isString)(value.id);
+
+const isZonePicks = (value: unknown): boolean =>
+  isRecord(value) &&
+  Array.isArray(value.include) &&
+  value.include.every(isZonePick) &&
+  Array.isArray(value.leaveOut) &&
+  value.leaveOut.every(isZonePick);
+
+function isRuleConditions(value: unknown): value is RuleConditions {
+  return (
+    isRecord(value) &&
+    isRulePick(value.cameras) &&
+    isZonePicks(value.zones) &&
+    isRulePick(value.labels) &&
+    isRulePick(value.sources) &&
+    isRulePick(value.kinds)
+  );
+}
+
+export function isAlertRule(value: unknown): value is AlertRule {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.name) &&
+    isBoolean(value.enabled) &&
+    isNullable(isString)(value.builtin) &&
+    isRuleConditions(value.conditions) &&
+    isRecord(value.trigger) &&
+    isOneOf(RULE_TRIGGERS, value.trigger.kind) &&
+    isNullable(isNumber)(value.trigger.staysSeconds) &&
+    isNullable(isStringArray)(value.schedule) &&
+    isNullable(isNumber)(value.minScore) &&
+    isOneOf(RULE_PRIORITIES, value.priority) &&
+    isBoolean(value.push) &&
+    isNullable(isNumber)(value.cooldownSeconds) &&
+    isBoolean(value.armedOnly) &&
+    isBoolean(value.ptzAwayWholeFrame) &&
+    isNumber(value.position) &&
+    isString(value.summary) &&
+    isNumber(value.hiddenCameras) &&
+    isNullable(isIso)(value.mutedUntil)
+  );
+}
+
+export const isAlertRuleList = (value: unknown): value is AlertRule[] =>
+  Array.isArray(value) && value.every(isAlertRule);
+
+const isRulePreviewRow = (value: unknown): boolean =>
+  isRecord(value) &&
+  isString(value.cameraId) &&
+  isIso(value.at) &&
+  isString(value.trigger) &&
+  isString(value.label) &&
+  isStringArray(value.zones) &&
+  isNullable(isString)(value.objectId) &&
+  isString(value.eventId);
+
+export const isRulePreview = (value: unknown): value is RulePreview =>
+  isRecord(value) &&
+  isNumber(value.count) &&
+  isBoolean(value.estimated) &&
+  isBoolean(value.staysApproximate) &&
+  Array.isArray(value.rows) &&
+  value.rows.every(isRulePreviewRow);
+
+export const isRuleSummary = (value: unknown): value is RuleSummary =>
+  isRecord(value) && isNumber(value.matchesToday) && isNullable(isIso)(value.lastMatch);
+
+export const isRuleMute = (value: unknown): value is { mutedUntil: string } =>
+  isRecord(value) && isIso(value.mutedUntil);
+
+export const isArmedState = (value: unknown): value is ArmedState =>
+  isRecord(value) &&
+  isBoolean(value.armed) &&
+  isBoolean(value.byHand) &&
+  isNullable(isIso)(value.until) &&
+  isNullable(isStringArray)(value.schedule);
 
 function isReviewItem(value: unknown): value is ReviewItemModel {
   return (

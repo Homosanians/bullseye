@@ -351,6 +351,9 @@ public static class SettingsValidator
         check.Number(SettingPaths.PlateMinConfidence, layer.PlateMinConfidence, SettingLimits.MinPlateConfidence, SettingLimits.MaxPlateConfidence, string.Empty);
         check.Level(SettingCatalog.PlateMinHeight, layer.PlateMinHeight is not null);
         check.Whole(SettingPaths.PlateMinHeight, layer.PlateMinHeight, SettingLimits.MinPlateHeight, SettingLimits.MaxPlateHeight, " pixels");
+        check.Level(SettingCatalog.Armed, layer.Armed is not null);
+        check.Level(SettingCatalog.ArmSchedule, layer.ArmSchedule is not null);
+        check.Week(SettingPaths.ArmSchedule, layer.ArmSchedule);
 
         // Each kind that is switched on or off is a setting of its own, refused at a mode like any other the mode may not change. A layer
         // holds a bounded number of them: every entry is parsed with every read of the settings.
@@ -876,6 +879,15 @@ public static class SettingsValidator
                     // An unknown id switches nothing off, so the rule the user meant would keep alerting.
                     Add(Indexed(SettingPaths.DisabledAlertRules, i), $"There is no alert rule '{ruleId}'.");
                 }
+            }
+        }
+
+        /// <summary>A weekly schedule: seven strings of 24 <c>0</c> or <c>1</c>, Monday first (<see cref="Analysis.WeekSchedule"/>).</summary>
+        public void Week(string path, IReadOnlyList<string>? days)
+        {
+            if (days is not null && !Analysis.WeekSchedule.TryParse(days, out _))
+            {
+                Add(path, "Must be seven days of 24 hours, each 0 or 1, Monday first.");
             }
         }
 
