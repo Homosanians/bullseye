@@ -57,7 +57,7 @@
 }
 
 /*
- * The strip: a column right of a standing scale, a row under a scale on its side. Its pictures
+ * The strip: a column right of the (always standing) scale. Its pictures
  * lie at the times of their events, along the scale, and never overlap. Between the scale and
  * the pictures is a gutter, crossed by a plain thin line straight across from each mark to its
  * picture. Along the scale the strip's edges cut a picture scrolling out at an end, as a list's
@@ -75,27 +75,17 @@
   touch-action: none;
 }
 
-.pictureStrip:not([data-horizontal]) {
+.pictureStrip {
   width: calc(var(--strip-gutter) + var(--strip-thumb-width));
   overflow-y: clip;
-}
-
-.pictureStrip[data-horizontal] {
-  overflow-x: clip;
 }
 
 /*
  * A phone held upright (the scroller's `data-phone`): the pictures a group's
  * gap from the scale, and the rest of the width theirs (TimeScroller reads this gutter to size them).
  */
-[data-phone] .pictureStrip:not([data-horizontal]) {
+[data-phone] .pictureStrip {
   --strip-gutter: var(--space-group);
-}
-
-.pictureStrip[data-horizontal] {
-  --strip-gutter: calc(var(--space-6) + var(--space-2));
-
-  height: calc(var(--strip-gutter) + var(--strip-thumb-width) * 9 / 16);
 }
 
 .pictureConnector {
@@ -106,14 +96,9 @@
   pointer-events: none;
 }
 
-.pictureStrip:not([data-horizontal]) .pictureConnector {
+.pictureStrip .pictureConnector {
   left: 0;
   width: var(--strip-gutter);
-}
-
-.pictureStrip[data-horizontal] .pictureConnector {
-  top: 0;
-  height: var(--strip-gutter);
 }
 
 /*
@@ -159,12 +144,8 @@
   }
 }
 
-.pictureStrip:not([data-horizontal]) .pictureThumb {
+.pictureStrip .pictureThumb {
   left: var(--strip-gutter);
-}
-
-.pictureStrip[data-horizontal] .pictureThumb {
-  top: var(--strip-gutter);
 }
 
 .pictureThumb:hover {
@@ -193,40 +174,4 @@
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-bold);
   pointer-events: none;
-}
-
-/* The chevron that opens and closes the strip, beside the legend of the marks. */
-.pictureToggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-}
-
-.pictureToggle:hover {
-  background: var(--color-surface-hover);
-}
-
-.pictureToggle:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: -2px;
-}
-
-.pictureToggle[aria-expanded='true'] {
-  color: var(--color-accent);
-}
-
-/* A touch screen: a 44 px target (`--size-control` there); the chevron keeps its size. */
-@media (pointer: coarse) {
-  .pictureToggle {
-    width: var(--size-control);
-    height: var(--size-control);
-  }
 }

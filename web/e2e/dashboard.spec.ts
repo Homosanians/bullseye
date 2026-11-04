@@ -368,7 +368,9 @@ test.describe('in a zone with daylight saving time', () => {
 test('back on the grid after a thumbnail was picked, the tile with the focus is on screen', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 520, height: 420 });
+  // A small window on its side: the grid's standing scale takes two fifths of the height above the
+  // cameras; 480 high leaves a tile tall enough to open.
+  await page.setViewportSize({ width: 520, height: 480 });
   await page.goto('./');
   await page.getByRole('button', { name: 'Show Gate large' }).click();
   await expect(page.getByRole('heading', { level: 2, name: 'Gate' })).toBeVisible();

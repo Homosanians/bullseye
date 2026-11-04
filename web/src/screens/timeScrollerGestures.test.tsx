@@ -75,21 +75,6 @@ function measure() {
   });
 }
 
-/** A horizontal scale: 600 pixels of scale and 36 of room at each end, 672 wide, right edge 672. */
-function measureAlong() {
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
-    left: 0,
-    top: 0,
-    right: 672,
-    bottom: 72,
-    width: 672,
-    height: 72,
-    x: 0,
-    y: 0,
-    toJSON: () => ({}),
-  });
-}
-
 const slider = () => screen.getByRole('slider', { name: 'Time on the scale' });
 /** 600 pixels are an hour: six seconds a pixel, 12 pixels of room at the top. */
 const y = (minutesAgo: number) => 12 + (minutesAgo * MINUTE) / 6000;
@@ -292,16 +277,39 @@ test('a new touch stops a flick', () => {
   fireEvent.pointerCancel(slider(), { pointerId: 2, pointerType: 'touch' });
 });
 
-test('on its side a drag of the track to the right pulls the past in', () => {
-  measureAlong();
-  inPlayback({ horizontal: true });
-  const x = (minutesAgo: number) => 672 - 36 - (minutesAgo * MINUTE) / 6000;
+test('the scale never lies on its side: a drag of the track up pulls the past in, a sideways one does not', () => {
+  measure();
+  inPlayback();
 
-  fireEvent.pointerDown(slider(), { pointerId: 1, pointerType: 'touch', clientX: x(50) });
-  fireEvent.pointerMove(slider(), { pointerId: 1, pointerType: 'touch', clientX: x(50) + 60 });
-  // 60 pixels to the right: six minutes of the past more.
-  expect(bottom()).toBe(NOW - HOUR_MS - 6 * MINUTE);
-  fireEvent.pointerUp(slider(), { pointerId: 1, pointerType: 'touch', clientX: x(50) + 60 });
+  fireEvent.pointerDown(slider(), {
+    pointerId: 1,
+    pointerType: 'touch',
+    clientX: 50,
+    clientY: y(50),
+  });
+  // 60 pixels to the side: the window stays where it was.
+  const before = bottom();
+  fireEvent.pointerMove(slider(), {
+    pointerId: 1,
+    pointerType: 'touch',
+    clientX: 110,
+    clientY: y(50),
+  });
+  expect(bottom()).toBe(before);
+  // 60 pixels up the scale: six minutes of the past more.
+  fireEvent.pointerMove(slider(), {
+    pointerId: 1,
+    pointerType: 'touch',
+    clientX: 110,
+    clientY: y(50) - 60,
+  });
+  expect(bottom()).toBe(before - 6 * MINUTE);
+  fireEvent.pointerUp(slider(), {
+    pointerId: 1,
+    pointerType: 'touch',
+    clientX: 110,
+    clientY: y(50) - 60,
+  });
 });
 
 test('a press on the handle that does not move is a tap: it picks the time under the finger', () => {

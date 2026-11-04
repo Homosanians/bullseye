@@ -1,9 +1,11 @@
-/** Where the one-camera view and the Live grid put their time scroller, by the screen's shape. */
+/**
+ * Where the Live grid puts its time scroller, and what a phone held upright changes, by the
+ * screen's shape. The scroller always stands up: beside the picture or the grid, under the picture of an
+ * upright tablet, and over the right of the picture of a phone held sideways.
+ */
 export interface LiveLayoutInput {
   /** PHONE_UPRIGHT_QUERY: a phone held upright. */
   phoneUpright: boolean;
-  /** STACKED_QUERY: a phone, or a tablet held upright. */
-  stacked: boolean;
   /** PHONE_LANDSCAPE_QUERY: a phone held sideways. */
   landscape: boolean;
   /** View options, this browser: the grid's timeline on a phone held upright (`livePrefs`). */
@@ -16,25 +18,14 @@ export interface LiveLayoutInput {
 
 export interface LiveLayout {
   /**
-   * The one-camera view's scroller: standing up beside the picture (the wide layout), and on a
-   * phone held upright, where it fills the height under the picture; lying on its side under the
-   * picture of an upright tablet, and over the picture of a phone held sideways.
+   * The grid's scroller: a column beside the pictures (every screen but a phone held upright), or
+   * out of sight on a phone held upright, where the grid is today's Alerts and the cameras (owner,
+   * 2026-10-28). Out of sight it stays mounted: the grid's Playback reads the footage it loads.
+   * Where View options ask for it, or while the grid plays a recording, it stands under a compact
+   * block of the cameras, down to the bottom bar: the one-camera view's phone scale (owner,
+   * 2026-10-28: "Bring vertical back").
    */
-  stageScroller: 'vertical' | 'horizontal';
-  /**
-   * The grid's scroller: a column beside the pictures (wide), a row above them (an upright
-   * tablet, a phone held sideways), or out of sight on a phone held upright, where the grid is
-   * today's Alerts and the cameras. Out of sight it stays mounted: the
-   * grid's Playback reads the footage it loads. Where View options ask for it, or while the grid
-   * plays a recording, it stands under a compact block of the cameras, down to the bottom bar:
-   * the one-camera view's phone scale.
-   */
-  gridScroller: 'column' | 'row' | 'hidden' | 'phoneVertical';
-  /**
-   * The event pictures beside the standing scale are open until this browser closes them: on a
-   * phone held upright the scale has the width for them, and they are the point of it.
-   */
-  picturesByDefault: boolean;
+  gridScroller: 'column' | 'hidden' | 'phoneVertical';
   /**
    * A phone held upright reads today's Alerts once for its grid: for the counts and the strip over
    * the cameras, and for the pictures of the grid's standing scale.
@@ -61,7 +52,6 @@ export interface LiveLayout {
 
 export function liveLayout({
   phoneUpright,
-  stacked,
   landscape,
   gridTimeline = false,
   gridPlayback = false,
@@ -73,13 +63,9 @@ export function liveLayout({
     ? gridTimeline || gridPlayback
       ? 'phoneVertical'
       : 'hidden'
-    : stacked || landscape
-      ? 'row'
-      : 'column';
+    : 'column';
   return {
-    stageScroller: upright ? 'vertical' : stacked || landscape ? 'horizontal' : 'vertical',
     gridScroller,
-    picturesByDefault: upright,
     alerts: upright,
     alertsOverGrid: upright && gridScroller === 'hidden',
     stageStrip: !upright || otherStrip,

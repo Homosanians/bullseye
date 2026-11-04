@@ -33,14 +33,6 @@
   touch-action: none;
 }
 
-.mark[data-horizontal] {
-  right: auto;
-  bottom: 0;
-  align-items: flex-end;
-  justify-content: center;
-  padding: 0 0 var(--border-width);
-}
-
 /*
  * The 44 px target is invisible: a box across it would cut the recorded line. What shows is the
  * pill: every mark, a single event or a fold of several, is one pill of one size
@@ -115,13 +107,6 @@
 
 .length[data-tone='series3'] {
   background: var(--color-series-3);
-}
-
-.layer[data-horizontal] .length {
-  right: auto;
-  bottom: calc(var(--space-1-5) - var(--border-width));
-  width: auto;
-  height: 2px;
 }
 
 /* Several events in a small range: a count, and one swatch for each source they hold, in the pill. */
@@ -362,11 +347,4 @@
   position: absolute;
   right: var(--space-1);
   width: var(--size-mark-pill-width);
-}
-
-.layer[data-horizontal] .waiting {
-  right: auto;
-  bottom: var(--border-width);
-  width: auto;
-  height: var(--size-mark-pill);
 }

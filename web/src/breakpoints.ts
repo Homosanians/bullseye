@@ -34,8 +34,8 @@ export const PHONE_LANDSCAPE_QUERY =
   '(orientation: landscape) and (max-height: 500px) and (pointer: coarse)';
 
 /**
- * Where the one-camera view stacks its parts (picture on top, the time scroller lying on its
- * side under it, the thumbnails as a strip): on a phone, and on a tablet held upright, where the
+ * Where the one-camera view stacks its parts (picture on top, the time scroller standing under it
+ * in the rest of the height, the thumbnails as a strip): on a phone, and on a tablet held upright, where the
  * wide layout would leave a picture the size of a postage stamp.
  */
 export const STACKED_QUERY = `(max-width: ${String(PHONE_MAX_PX)}px), (max-width: ${String(TABLET_MAX_PX)}px) and (orientation: portrait)`;

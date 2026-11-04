@@ -5,7 +5,8 @@ import { expect, test } from './fixtures';
 /*
  * The widest time the 12-hour clock writes, 11:41:03 PM, in the two pills of the time scroller:
  * the playhead's and the one under the pointer. Neither may be cut, and neither may leave the
- * scroller, on the vertical scale and on the horizontal one.
+ * scroller. The scale always stands, on a desktop, an upright
+ * tablet and a phone.
  */
 
 const scale = (page: Page) => page.getByRole('slider', { name: 'Time on the scale' });
@@ -86,15 +87,15 @@ test.describe('on a phone held upright, where the scale stands', () => {
   });
 });
 
-test.describe('on an upright tablet, where the scale lies on its side', () => {
+test.describe('on an upright tablet, where the scale stands under the picture', () => {
   test.use({ viewport: { width: 768, height: 1024 }, hasTouch: true, isMobile: true });
 
-  test('the widest 12-hour time fits the pills, within the length the hover pill is given', async ({
+  test('the widest 12-hour time fits the pills of the standing scale, inside the scale', async ({
     page,
   }) => {
-    const { hover } = await expectPillsFit(page);
-    await expect(scale(page)).toHaveAttribute('aria-orientation', 'horizontal');
-    // HOVER_PILL_ALONG_PX in TimeScroller.tsx: the length reserved for the pill along the scale.
-    expect(hover.width).toBeLessThanOrEqual(96);
+    const { hover, track } = await expectPillsFit(page);
+    await expect(scale(page)).toHaveAttribute('aria-orientation', 'vertical');
+    expect(hover.y).toBeGreaterThanOrEqual(track.y - 1);
+    expect(hover.y + hover.height).toBeLessThanOrEqual(track.y + track.height + 1);
   });
 });
