@@ -189,3 +189,52 @@ test('on a phone the words of a band never lie over an event picture beside it, 
   expect(overlaps).toBe(false);
   expect(underIsThumb).toBe(true);
 });
+
+/*
+ * The owner's screenshot (2026-11-04): a gray box over the scale and the other cameras, holding
+ * "Camera disconnected". The open pictures had grown the scroller's track row past its box, and
+ * the band's gray spans that row. The bands and the pictures stay inside the scroller, under its
+ * head, and the other cameras lie clear of it.
+ */
+for (const { width, height } of [
+  { width: 720, height: 1024 },
+  { width: 1440, height: 900 },
+]) {
+  test(`at ${String(width)} px a band's gray stays inside the scroller, clear of its head and the other cameras`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(`./#/live/yard?at=${String(Date.now() - 10 * HOUR)}`);
+    const scroller = page.getByRole('region', { name: 'Time' });
+    await expect(labelsOf(page).filter({ hasText: 'Camera disconnected' })).toHaveCount(1);
+    const show = scroller.getByRole('button', { name: 'Show event pictures' });
+    if ((await show.count()) > 0) await show.click();
+    await expect(page.getByTestId('event-strip')).toBeVisible();
+    const view = await boxOf(scroller);
+    const day = await boxOf(scroller.getByRole('button', { name: /Choose a day$/ }));
+    const boxes = [
+      await boxOf(page.getByTestId('event-strip')),
+      ...(await Promise.all(
+        (await page.getByTestId('offline-band').all()).map((band) => boxOf(band)),
+      )),
+    ];
+    for (const box of boxes) {
+      expect(box.y).toBeGreaterThanOrEqual(day.y + day.height - 0.5);
+      expect(box.y + box.height).toBeLessThanOrEqual(view.y + view.height + 0.5);
+    }
+    const others = page
+      .locator('ul[class*="thumbList"] > li')
+      .filter({ hasNot: page.getByRole('region', { name: 'Time' }) });
+    expect(await others.count()).toBeGreaterThan(0);
+    for (const other of await others.all()) {
+      const box = await other.boundingBox();
+      if (box === null || box.width === 0) continue;
+      const apart =
+        box.y >= view.y + view.height - 0.5 ||
+        box.y + box.height <= view.y + 0.5 ||
+        box.x >= view.x + view.width - 0.5 ||
+        box.x + box.width <= view.x + 0.5;
+      expect(apart).toBe(true);
+    }
+  });
+}

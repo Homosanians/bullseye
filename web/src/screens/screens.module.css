@@ -2325,6 +2325,16 @@ a.cardStorage:hover {
   overscroll-behavior: contain;
 }
 
+/*
+ * A standing scroller holds what it draws along its length: on a short screen its track row (at
+ * least 160 px) never runs past the scroller's foot, and an offline band's gray with it, over what
+ * lies under the scroller (the other cameras on the bottom). Across, a grown picture still reaches
+ * over the picture shown large.
+ */
+.scroller:not([data-horizontal]) {
+  overflow-y: clip;
+}
+
 .scrollerDate {
   color: var(--color-text-primary);
   font-weight: var(--font-weight-regular);
@@ -3101,6 +3111,18 @@ a.cardStorage:hover {
     height: auto;
     flex-direction: column;
     padding-top: calc(var(--stage-height) + var(--scroller-height) + 2 * var(--live-gap));
+  }
+
+  /*
+   * The event pictures open under the scale: the scroller is taller by their strip (its gutter and
+   * a 96 px picture at 16:9, `STRIP_THUMB_PX`), and the page makes room for it. Without it the
+   * strip, and the gray of an offline band across the scroller's track row, lay past the
+   * scroller's box over its head and the other cameras.
+   */
+  .liveStagedPage:has(.scroller[data-horizontal][data-strip]) {
+    --scroller-height: calc(
+      var(--size-scroller-bar) + var(--space-6) + var(--space-2) + 96px * 9 / 16
+    );
   }
 
   /* The Playback bar has more in it: it takes two rows. */
