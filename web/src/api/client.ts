@@ -13,6 +13,13 @@ import {
   isAlertRule,
   isAlertRuleList,
   isArmedState,
+  isAlertWhy,
+  isFalseAlarmResult,
+  isFeedMarked,
+  isFeedPage,
+  isFeedView,
+  isFeedViewList,
+  isUnreviewedCount,
   isRuleMute,
   isRulePreview,
   isRuleSummary,
@@ -99,9 +106,20 @@ import type {
   AlertRule,
   AlertRuleDraft,
   ArmedRequest,
+  AlertWhy,
+  FalseAlarmResult,
+  FeedFilter,
+  FeedPage,
+  FeedShow,
+  FeedView,
+  FeedViewDraft,
+  MarkFeedReviewedRequest,
+  UnreviewedCount,
   ArmedState,
   RulePreview,
   RuleSummary,
+  RulePick,
+  RuleZonePick,
   MetricsRange,
   SystemMetrics,
   ReviewItemDetail,
@@ -550,6 +568,24 @@ export interface ApiClient {
   getArmed(): Promise<ArmedState>;
   /** Switches Armed by hand, or sets the schedule (admins). */
   putArmed(request: ArmedRequest): Promise<ArmedState>;
+  /** A page of the feed: alerts (urgent first), detections or every event, under the one filter. */
+  getFeed(show: FeedShow, filter?: FeedFilter, page?: FeedPageQuery): Promise<FeedPage>;
+  /** The user's unreviewed alerts ("12 new alerts"). */
+  getUnreviewedCount(): Promise<UnreviewedCount>;
+  /** Marks (`true`) or unmarks (`false`) one alert reviewed for this user. */
+  setAlertReviewed(alertId: string, reviewed: boolean): Promise<void>;
+  /** Marks many alerts reviewed: by ids, or every one before a time that the filter keeps. */
+  markFeedReviewed(request: MarkFeedReviewedRequest): Promise<{ marked: number }>;
+  /** "False alarm" (`true`), or its Undo (`false`). */
+  setFalseAlarm(alertId: string, falseAlarm: boolean): Promise<FalseAlarmResult | undefined>;
+  /** "Why is this here?". */
+  getAlertWhy(alertId: string): Promise<AlertWhy>;
+  /** The user's own views of the feed. */
+  listFeedViews(): Promise<FeedView[]>;
+  createFeedView(view: FeedViewDraft): Promise<FeedView>;
+  updateFeedView(viewId: string, view: FeedViewDraft): Promise<FeedView>;
+  deleteFeedView(viewId: string): Promise<void>;
+  orderFeedViews(ids: string[]): Promise<FeedView[]>;
   /** The System page's figures for the range; with `since` (Unix ms) only the series points after it. Needs `ChangeSystemSettings`. */
   getSystemMetrics(range: MetricsRange, since?: number): Promise<SystemMetrics>;
 }
@@ -676,6 +712,19 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'DELETE alert-rules/{id}/mute': null,
   'GET armed': isArmedState,
   'PUT armed': isArmedState,
+  'GET feed': isFeedPage,
+  'GET feed/unreviewed-count': isUnreviewedCount,
+  'POST feed/reviewed': isFeedMarked,
+  'PUT feed/{alertId}/reviewed': null,
+  'DELETE feed/{alertId}/reviewed': null,
+  'POST feed/{alertId}/false-alarm': isFalseAlarmResult,
+  'DELETE feed/{alertId}/false-alarm': null,
+  'GET feed/{alertId}/why': isAlertWhy,
+  'GET feed-views': isFeedViewList,
+  'POST feed-views': isFeedView,
+  'PUT feed-views/{id}': isFeedView,
+  'DELETE feed-views/{id}': null,
+  'PUT feed-views/order': isFeedViewList,
   'GET system/metrics': isSystemMetrics,
   'GET events/kinds': isListOf(isEventKind),
   'GET events/counted': isListOf(isCameraCounted),
@@ -753,6 +802,40 @@ function eventsQuery(query: EventQuery): URLSearchParams {
   const search = new URLSearchParams(queryOf(single));
   for (const camera of cameras ?? []) search.append('camera', camera);
   return search;
+}
+
+/** The page of `GET feed`: `before` is the last row's id of the page before. */
+export interface FeedPageQuery {
+  reviewed?: 'unreviewed' | 'all';
+  from?: string;
+  to?: string;
+  before?: string;
+  limit?: number;
+}
+
+/**
+ * The  one filter as a query: each list a repeatable parameter, its leave-out list the
+ * same name with `not`; a zone by name is `name:<name>`.
+ */
+export function feedFilterQuery(filter: FeedFilter): URLSearchParams {
+  const query = new URLSearchParams();
+  const lists: [string, RulePick | undefined][] = [
+    ['camera', filter.cameras],
+    ['label', filter.labels],
+    ['source', filter.sources],
+    ['kind', filter.kinds],
+    ['rule', filter.rules],
+  ];
+  const not = (name: string) => `not${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+  for (const [name, pick] of lists) {
+    for (const value of pick?.include ?? []) query.append(name, value);
+    for (const value of pick?.leaveOut ?? []) query.append(not(name), value);
+  }
+  const zone = (pick: RuleZonePick) => pick.id ?? `name:${pick.name ?? ''}`;
+  for (const pick of filter.zones?.include ?? []) query.append('zone', zone(pick));
+  for (const pick of filter.zones?.leaveOut ?? []) query.append('notZone', zone(pick));
+  if (filter.priority) query.set('priority', filter.priority);
+  return query;
 }
 
 /** The header that names this tab to the box's PTZ (`PtzApi.ClientHeader`). */
@@ -1447,6 +1530,50 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     putArmed(request) {
       return call('PUT armed', null, request);
+    },
+    getFeed(show, filter = {}, page = {}) {
+      const query = feedFilterQuery(filter);
+      query.set('show', show);
+      for (const [name, value] of Object.entries(page)) {
+        if (value !== undefined) query.set(name, String(value));
+      }
+      return call('GET feed', null, undefined, query);
+    },
+    getUnreviewedCount() {
+      return call('GET feed/unreviewed-count', null, undefined);
+    },
+    setAlertReviewed(alertId, reviewed) {
+      return call(
+        reviewed ? 'PUT feed/{alertId}/reviewed' : 'DELETE feed/{alertId}/reviewed',
+        alertId,
+        undefined,
+      );
+    },
+    markFeedReviewed(request) {
+      return call('POST feed/reviewed', null, request);
+    },
+    async setFalseAlarm(alertId, falseAlarm) {
+      if (falseAlarm) return call('POST feed/{alertId}/false-alarm', alertId, undefined);
+      await call('DELETE feed/{alertId}/false-alarm', alertId, undefined);
+      return undefined;
+    },
+    getAlertWhy(alertId) {
+      return call('GET feed/{alertId}/why', alertId, undefined);
+    },
+    listFeedViews() {
+      return call('GET feed-views', null, undefined);
+    },
+    createFeedView(view) {
+      return call('POST feed-views', null, view);
+    },
+    updateFeedView(viewId, view) {
+      return call('PUT feed-views/{id}', viewId, view);
+    },
+    deleteFeedView(viewId) {
+      return call('DELETE feed-views/{id}', viewId, undefined);
+    },
+    orderFeedViews(ids) {
+      return call('PUT feed-views/order', null, { ids });
     },
     getSystemMetrics(range, since) {
       const query = new URLSearchParams({ range });

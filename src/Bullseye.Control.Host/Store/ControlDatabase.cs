@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 15;
+    public const int SchemaVersion = 16;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";

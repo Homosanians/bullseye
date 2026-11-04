@@ -55,6 +55,24 @@ internal sealed class LogsHarness : IDisposable
     public static BoxEvent Event(string id, DateTimeOffset start, DateTimeOffset? end = null, string? camera = null, string kind = SystemEventKinds.CameraOffline, string source = EventSources.System) =>
         new(id, source, kind, camera, EventSeverity.Warning, start, end, "A message.", new Dictionary<string, string> { ["key"] = "camera" });
 
+    /// <summary>
+    /// Writes an object with every column (zones, box path, best frame, model), in the review item <paramref name="row"/> names, where the
+    /// store would choose one of its own.
+    /// </summary>
+    public static void PutObject(LogDatabase database, ObjectStore objects, ObjectRow row)
+    {
+        Assert.NotNull(objects.UpsertDetector(row));
+        database.Write((connection, transaction) =>
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE objects SET review_item_id = $item WHERE id = $id;";
+            command.Parameters.AddWithValue("$item", (object?)row.ReviewItemId ?? DBNull.Value);
+            command.Parameters.AddWithValue("$id", row.Id);
+            return command.ExecuteNonQuery();
+        });
+    }
+
     /// <summary>Every row of <paramref name="table"/>, keyed by its first column, with each column as the database holds it.</summary>
     public Dictionary<string, string> Rows(string table)
     {

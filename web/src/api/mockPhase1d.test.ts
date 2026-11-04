@@ -330,3 +330,64 @@ test('the mock lets a live-only user read the gate zones but not change them', a
   expect((await problemOf(client.putZones('gate', []))).problem.type).toBe(PROBLEM_FORBIDDEN);
   expect((await problemOf(client.getZones('yard'))).problem.type).toBe(PROBLEM_FORBIDDEN);
 });
+
+test('the mock feed lists alerts with their rule, groups them and pages each row once', async () => {
+  const { client } = box();
+  await client.signIn({ username: 'admin', password: MOCK_ADMIN_PASSWORD });
+  const first = await client.getFeed('alerts', {}, { limit: 100 });
+  expect(first.items.length).toBeGreaterThan(0);
+  expect(first.items.every((row) => row.show === 'alert' && row.ruleName !== undefined)).toBe(true);
+  const total = (first.groups ?? []).reduce((sum, group) => sum + group.count, 0);
+  const ids: string[] = [...first.items.map((row) => row.id)];
+  let before = first.next;
+  while (before !== undefined) {
+    const page = await client.getFeed('alerts', {}, { limit: 100, before });
+    ids.push(...page.items.map((row) => row.id));
+    before = page.next;
+  }
+  expect(new Set(ids).size).toBe(total);
+  expect(ids.length).toBe(total);
+  const detections = await client.getFeed('detections');
+  expect(
+    detections.items.every((row) => row.show === 'detection' && row.ruleId === undefined),
+  ).toBe(true);
+});
+
+test('the mock marks an alert reviewed and False alarm undoes back to unreviewed', async () => {
+  const { client } = box();
+  await client.signIn({ username: 'admin', password: MOCK_ADMIN_PASSWORD });
+  const before = await client.getUnreviewedCount();
+  const row = (await client.getFeed('alerts', {}, { limit: 1 })).items[0];
+  if (row === undefined) throw new Error('expected an alert');
+
+  await client.setAlertReviewed(row.id, true);
+  expect((await client.getUnreviewedCount()).count).toBe(before.count - 1);
+  await client.setAlertReviewed(row.id, false);
+  expect(await client.setFalseAlarm(row.id, true)).toEqual({ reviewed: true, recorded: true });
+  expect((await client.getUnreviewedCount()).count).toBe(before.count - 1);
+  await client.setFalseAlarm(row.id, false);
+  expect((await client.getUnreviewedCount()).count).toBe(before.count);
+  expect((await client.getAlertWhy(row.id)).ruleId).toBe(row.ruleId);
+});
+
+test('the mock keeps each user their own views, named once whatever the case', async () => {
+  const { client } = box();
+  await client.signIn({ username: 'admin', password: MOCK_ADMIN_PASSWORD });
+  const street = await client.createFeedView({
+    name: 'Street',
+    filter: { zones: { include: [], leaveOut: [{ name: 'Street', id: null }] } },
+  });
+  const gate = await client.createFeedView({
+    name: 'Gate',
+    filter: { cameras: { include: ['gate'], leaveOut: [] } },
+  });
+  expect((await problemOf(client.createFeedView({ name: 'STREET' }))).problem.type).toBe(
+    PROBLEM_VALIDATION,
+  );
+
+  const ordered = await client.orderFeedViews([gate.id, street.id]);
+
+  expect(ordered.map((view) => view.name)).toEqual(['Gate', 'Street']);
+  await client.deleteFeedView(street.id);
+  expect((await client.listFeedViews()).map((view) => view.id)).toEqual([gate.id]);
+});
