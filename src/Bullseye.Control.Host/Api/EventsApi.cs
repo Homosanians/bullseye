@@ -50,6 +50,12 @@ public sealed record EventKindListModel(IReadOnlyList<EventKindModel> Items);
 /// <summary>A text message of the event stream.</summary>
 public sealed record EventStreamMessage(string Type, BoxEventModel Event);
 
+/// <summary>A stream of a camera started writing its recordings (<c>started</c>), or stopped (<c>stopped</c>), as the recorder's status showed it at <c>At</c>.</summary>
+public sealed record RecordingChangeModel(string CameraId, string Role, string State, DateTimeOffset At);
+
+/// <summary>A text message of the event stream about recording: <c>{"type":"recording","recording":…}</c>. Added in 1d; a reader ignores a type it does not know.</summary>
+public sealed record RecordingStreamMessage(string Type, RecordingChangeModel Recording);
+
 /// <summary>One entry of a camera's counted list: a source, and one kind of it or (no kind) every kind.</summary>
 public sealed record CountedTypeModel(string Source, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Kind);
 
@@ -102,6 +108,7 @@ public static class EventsApi
 
         api.MapGet("events/stream", StreamAsync)
             .WithName("WatchEvents").WithTags("Events")
+            .WithDescription("A WebSocket of text messages: {\"type\":\"event\",\"event\":BoxEventModel} for each event the user may see as it opens, changes and ends, and {\"type\":\"recording\",\"recording\":{\"cameraId\",\"role\",\"state\":\"started\"|\"stopped\",\"at\"}} when a stream of a camera the user may see starts or stops writing its recordings (read from the recorder's status, a few seconds after the fact). A reader ignores a message type it does not know.")
             .RequireAccess(AccessAction.UseApp)
             .Produces(StatusCodes.Status101SwitchingProtocols)
             .ProducesProblem(StatusCodes.Status400BadRequest);
@@ -273,7 +280,7 @@ public static class EventsApi
         return null;
     }
 
-    private static async Task<IResult> StreamAsync(HttpContext context, IEventBus bus, AccountStore accounts, TimeProvider time, IHostApplicationLifetime lifetime, ILoggerFactory loggers, IOptions<JsonOptions> json)
+    private static async Task<IResult> StreamAsync(HttpContext context, IEventBus bus, AccountStore accounts, TimeProvider time, IHostApplicationLifetime lifetime, ILoggerFactory loggers, IOptions<JsonOptions> json, RecordingWatch recording)
     {
         if (!context.WebSockets.IsWebSocketRequest)
         {
@@ -293,7 +300,7 @@ public static class EventsApi
         using var done = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping, session.Ended);
 
         // Listening begins before the upgrade is answered, so that a change made once the browser has its socket is never missed.
-        using var feed = new EventStreamFeed(bus, viewer, json.Value.SerializerOptions, StreamQueueLength, () => done.Cancel());
+        using var feed = new EventStreamFeed(bus, viewer, json.Value.SerializerOptions, StreamQueueLength, () => done.Cancel(), recording);
         using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
         ControlLog.EventStreamOpened(logger, context.SignedInUser()?.Name ?? "-");
         ChannelReader<byte[]> outbox = feed.Messages;
@@ -410,9 +417,10 @@ internal sealed class EventStreamFeed : IDisposable
 {
     private readonly Channel<byte[]> _outbox;
     private readonly IDisposable _subscription;
+    private readonly IDisposable? _recordingSubscription;
     private int _tooSlow;
 
-    public EventStreamFeed(IEventBus bus, Principal viewer, JsonSerializerOptions json, int capacity, Action overflowed)
+    public EventStreamFeed(IEventBus bus, Principal viewer, JsonSerializerOptions json, int capacity, Action overflowed, RecordingWatch? recording = null)
     {
         ArgumentNullException.ThrowIfNull(bus);
         ArgumentNullException.ThrowIfNull(viewer);
@@ -432,6 +440,20 @@ internal sealed class EventStreamFeed : IDisposable
 
             return ValueTask.CompletedTask;
         });
+
+        // A camera's recording follows the camera, as its events do: only a viewer who may see the camera hears of it.
+        _recordingSubscription = recording?.Subscribe(change =>
+        {
+            if (Volatile.Read(ref _tooSlow) == 0 && AccessControl.Decide(viewer, AccessAction.ViewEvents, change.CameraId).Allowed)
+            {
+                var model = new RecordingChangeModel(change.CameraId, change.Role, change.Started ? "started" : "stopped", change.At);
+                byte[] message = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new RecordingStreamMessage("recording", model), json));
+                if (!_outbox.Writer.TryWrite(message) && Interlocked.Exchange(ref _tooSlow, 1) == 0)
+                {
+                    overflowed();
+                }
+            }
+        });
     }
 
     /// <summary>The messages to send, in the order the changes were made.</summary>
@@ -443,6 +465,7 @@ internal sealed class EventStreamFeed : IDisposable
     public void Dispose()
     {
         _subscription.Dispose();
+        _recordingSubscription?.Dispose();
         _outbox.Writer.TryComplete();
     }
 }
