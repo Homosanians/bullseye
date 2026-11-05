@@ -6,12 +6,10 @@ import {
   PROBLEM_NOT_FOUND,
   PROBLEM_VALIDATION,
   type CameraScopeModel,
-  type ReviewItemModel,
   type Zone,
 } from './types';
 
 const NOW = Date.parse('2026-10-24T12:00:00Z');
-const DAY = 86_400_000;
 const ALL: CameraScopeModel = { kind: 'allExcept', cameras: [] };
 
 function box(options: { as?: 'live' } = {}) {
@@ -26,19 +24,6 @@ async function problemOf(call: Promise<unknown>) {
   );
   if (!(error instanceof ApiError)) throw new Error('expected an ApiError');
   return error;
-}
-
-/** Every item of the feed, 200 at a time. */
-async function allItems(client: ReturnType<typeof box>['client']): Promise<ReviewItemModel[]> {
-  const items: ReviewItemModel[] = [];
-  let before: string | undefined;
-  for (let pages = 0; pages < 20; pages++) {
-    const page = await client.listReview({ limit: 200, ...(before ? { before } : {}) });
-    items.push(...page.items);
-    if (page.next === undefined) break;
-    before = page.next;
-  }
-  return items;
 }
 
 /** Signs in as a second view-only user, Cal, who sees every camera. */
@@ -57,168 +42,32 @@ async function backToAdmin(client: ReturnType<typeof box>['client']) {
   await client.signIn({ username: 'admin', password: MOCK_ADMIN_PASSWORD });
 }
 
-test('the mock review feed holds 200 items over 7 days and about a fifth are alerts', async () => {
-  const { client } = box();
-
-  const items = await allItems(client);
-
-  expect(items).toHaveLength(200);
-  const oldest = Date.parse(items.at(-1)?.start ?? '');
-  expect(NOW - oldest).toBeLessThanOrEqual(7 * DAY);
-  const starts = items.map((item) => Date.parse(item.start));
-  expect(starts).toEqual([...starts].sort((a, b) => b - a));
-  expect(new Set(items.map((item) => item.id)).size).toBe(200);
-  const alerts = items.filter((item) => item.severity === 'alert').length;
-  expect(alerts).toBeGreaterThan(20);
-  expect(alerts).toBeLessThan(70);
-});
-
-test('the mock review page gives a live-only user only front gate items', async () => {
-  const { client } = box({ as: 'live' });
-
-  const items = await allItems(client);
-
-  expect(items.length).toBeGreaterThan(0);
-  expect(items.every((item) => item.camera === 'gate')).toBe(true);
-  const other = (await box().client.listReview({ limit: 200 })).items.find(
-    (item) => item.camera !== 'gate',
-  );
-  expect(other).toBeDefined();
-  expect((await problemOf(client.getReviewItem(other?.id ?? ''))).problem.type).toBe(
-    PROBLEM_NOT_FOUND,
-  );
-});
-
-test('the unreviewed feed keeps its place when the last card of a page is marked reviewed', async () => {
-  const { client } = box();
-  const first = await client.listReview({ reviewed: 'unreviewed', limit: 10 });
-  const last = first.items.at(-1);
-  expect(first.next).toBe(last?.id);
-
-  await client.setReviewed(last?.id ?? '', true);
-  const second = await client.listReview({
-    reviewed: 'unreviewed',
-    limit: 10,
-    before: first.next ?? '',
-  });
-
-  expect(second.items).toHaveLength(10);
-  expect(second.items[0]?.id).toBe('rev-0011');
-});
-
-test('the mock review filters by severity reviewed state and camera', async () => {
-  const { client } = box();
-  const all = await allItems(client);
-
-  const alerts = (await client.listReview({ filter: 'alerts', limit: 200 })).items;
-  const detections = (await client.listReview({ filter: 'detections', limit: 200 })).items;
-  const yard = (await client.listReview({ cameras: ['yard', 'gantry'], limit: 200 })).items;
-
-  expect(alerts.every((item) => item.severity === 'alert')).toBe(true);
-  expect(detections.every((item) => item.severity === 'detection')).toBe(true);
-  expect(alerts.length + detections.length).toBe(all.length);
-  expect(yard.length).toBeGreaterThan(0);
-  expect(yard.every((item) => ['yard', 'gantry'].includes(item.camera))).toBe(true);
-  expect((await problemOf(client.listReview({ limit: 0 }))).problem.type).toBe(PROBLEM_VALIDATION);
-});
-
-test('the mock marks an item reviewed for one user and not for another', async () => {
+test('a false alarm keeps the alert in the wrong-detection dataset for its user and the clear empties it', async () => {
   const { client, plane } = box();
-  const first = (await client.listReview({ limit: 3 })).items;
-  const [one, two, three] = first.map((item) => item.id);
-
-  await client.setReviewed(one ?? '', true);
-  expect(await client.markReviewed([two ?? '', 'rev-nope'])).toEqual({ marked: 1 });
-  const mine = await client.listReview({ reviewed: 'unreviewed', limit: 200 });
-  expect(mine.items.map((item) => item.id)).not.toContain(one);
-  expect(mine.items.map((item) => item.id)).not.toContain(two);
-  expect(mine.items.map((item) => item.id)).toContain(three);
-  expect((await client.getReviewItem(one ?? '')).item.reviewed).toBe(true);
-
-  await signInAsCal(plane, client);
-  expect((await client.getReviewItem(one ?? '')).item.reviewed).toBe(false);
-  const theirs = await client.listReview({ reviewed: 'unreviewed', limit: 200 });
-  expect(theirs.items.map((item) => item.id)).toContain(one);
-
-  await backToAdmin(client);
-  await client.setReviewed(one ?? '', false);
-  expect((await client.getReviewItem(one ?? '')).item.reviewed).toBe(false);
-});
-
-test('the mock never pools two sources in an item labels', async () => {
-  const { client } = box();
-  const page = await client.listReview({ limit: 200 });
-  let both = 0;
-
-  for (const { id } of page.items) {
-    const { item, objects } = await client.getReviewItem(id);
-    const counted = new Map<string, number>();
-    for (const object of objects) {
-      const key = `${object.source}|${object.label}`;
-      counted.set(key, (counted.get(key) ?? 0) + 1);
-    }
-    expect(item.labels.map((entry) => `${entry.source}|${entry.label}`).sort()).toEqual(
-      [...counted.keys()].sort(),
-    );
-    for (const entry of item.labels) {
-      expect(entry.count).toBe(counted.get(`${entry.source}|${entry.label}`));
-    }
-    expect(objects.length).toBeGreaterThanOrEqual(1);
-    expect(objects.length).toBeLessThanOrEqual(3);
-    if (new Set(objects.map((object) => object.source)).size === 2) both += 1;
-  }
-  expect(both).toBeGreaterThan(0);
-});
-
-test('the mock links objects of two sources and each link is held by both ends', async () => {
-  const { client } = box();
-  const page = await client.listReview({ limit: 200 });
-  let linked = 0;
-
-  for (const { id } of page.items) {
-    const { objects } = await client.getReviewItem(id);
-    for (const object of objects) {
-      for (const link of object.links) {
-        const other = objects.find((candidate) => candidate.id === link.objectId);
-        expect(other).toBeDefined();
-        expect(other?.source).not.toBe(object.source);
-        expect(other?.links.map((back) => back.objectId)).toContain(object.id);
-        linked += 1;
-      }
-      expect(object.path.length).toBeGreaterThan(0);
-      if (object.source === 'server_analytics') {
-        expect(object.model).not.toBeNull();
-        expect(object.modelVersion).not.toBeNull();
-      } else {
-        expect(object.model).toBeNull();
-      }
-    }
-  }
-  expect(linked).toBeGreaterThan(0);
-});
-
-test('the mock marks an item as a wrong detection for one user and the clear empties it', async () => {
-  const { client, plane } = box();
-  const [target] = (await client.listReview({ limit: 1 })).items;
-  const id = target?.id ?? '';
-
-  await client.setWrongDetection(id, true);
-  expect((await client.getReviewItem(id)).item.wrong).toBe(true);
-  expect((await client.listReview({ limit: 1 })).items[0]?.wrong).toBe(true);
+  await client.signIn({ username: 'admin', password: MOCK_ADMIN_PASSWORD });
+  // Bullseye's own detection: only those are kept in the dataset.
+  const row = (await client.getFeed('alerts', {}, { limit: 100 })).items.find(
+    (one) => one.reviewItemId !== null && one.source === 'server_analytics',
+  );
+  if (row === undefined) throw new Error('expected an alert of our detector');
   const before = (await client.getIntelligence()).wrongDetections.count;
+  expect(before).toBeGreaterThan(0);
 
+  expect(await client.setFalseAlarm(row.id, true)).toEqual({ reviewed: true, recorded: true });
+  expect((await client.getIntelligence()).wrongDetections.count).toBe(before + 1);
+  // Another user's feed still has it unreviewed.
   await signInAsCal(plane, client);
-  expect((await client.getReviewItem(id)).item.wrong).toBe(false);
+  const theirs = (await client.getFeed('alerts', {}, { limit: 100 })).items.find(
+    (one) => one.id === row.id,
+  );
+  expect(theirs?.reviewed).toBe(false);
   await backToAdmin(client);
 
-  await client.setWrongDetection(id, false);
-  expect((await client.getReviewItem(id)).item.wrong).toBe(false);
-  await client.setWrongDetection(id, true);
+  await client.setFalseAlarm(row.id, false);
+  expect((await client.getIntelligence()).wrongDetections.count).toBe(before);
+  await client.setFalseAlarm(row.id, true);
   await client.clearWrongDetections();
-  expect((await client.getReviewItem(id)).item.wrong).toBe(false);
-  const status = await client.getIntelligence();
-  expect(status.wrongDetections).toEqual({ count: 0, bytes: 0 });
-  expect(before).toBeGreaterThan(0);
+  expect((await client.getIntelligence()).wrongDetections).toEqual({ count: 0, bytes: 0 });
 });
 
 test('the mock gives a live-only user no way to clear the dataset or read intelligence', async () => {

@@ -2397,24 +2397,6 @@ export interface ApiRoutes {
   'GET armed': Route<undefined, ArmedState>;
   /** `armed`: anyone with Live on a camera; `schedule` (null removes it): admins. A field left out is not changed. 403; 422. */
   'PUT armed': Route<ArmedRequest, ArmedState>;
-  /**
-   * Phase 1d. Query: `filter` (`alerts`, `detections` or `all`, the default), `reviewed`
-   * (`unreviewed` or `all`, the default), repeatable `camera`, `before` (an item id) and `limit`
-   * (1 to 200, 50 by default). Newest first. 422 `PROBLEM_VALIDATION`.
-   */
-  'GET review': Route<undefined, ReviewPage>;
-  /** Phase 1d. Needs `ViewEvents` on the item's camera. 404, also for an item the user may not see. */
-  'GET review/{id}': Route<undefined, ReviewItemDetail>;
-  /** Phase 1d. Marks the item reviewed by this user (204). As `GET review/{id}`. */
-  'PUT review/{id}/reviewed': Route<undefined, undefined>;
-  /** Phase 1d. Clears this user's mark (204). As `GET review/{id}`. */
-  'DELETE review/{id}/reviewed': Route<undefined, undefined>;
-  /** Phase 1d. At most `REVIEW_MARK_MAX` ids; an id the user may not see is ignored. 422 `PROBLEM_VALIDATION`. */
-  'POST review/reviewed': Route<MarkReviewedRequest, MarkReviewedResponse>;
-  /** Phase 1d (D29). Keeps the item in the wrong-detection dataset (204). Needs `ViewRecordings` on the item's camera. 404. */
-  'PUT review/{id}/wrong': Route<undefined, undefined>;
-  /** Phase 1d (D29). Takes this user's mark back (204). As `PUT review/{id}/wrong`. */
-  'DELETE review/{id}/wrong': Route<undefined, undefined>;
   /** Phase 1d (D29). Clears the whole dataset (204). Needs `ManageSystem`. */
   'DELETE intelligence/wrong-detections': Route<undefined, undefined>;
   /** Phase 1d. Needs `ManageSystem`. When the AI host is not running, `running` is false. */
@@ -2749,10 +2731,6 @@ export interface ReviewItemModel {
   labels: { source: string; label: string; count: number }[]; // source and label kept apart
   bestFrame: { objectId: string; at: string } | null;
 }
-export interface ReviewPage {
-  items: ReviewItemModel[];
-  next?: string;
-}
 export interface ObjectModel {
   id: string;
   camera: string;
@@ -2770,29 +2748,6 @@ export interface ObjectModel {
   ptzAway: boolean;
   links: { objectId: string; reason: string; score: number | null }[];
 }
-export interface ReviewItemDetail {
-  item: ReviewItemModel;
-  objects: ObjectModel[];
-}
-
-/** `GET review` query. `cameras` go as repeated `camera` parameters. */
-export interface ReviewQuery {
-  filter?: 'alerts' | 'detections' | 'all';
-  reviewed?: 'unreviewed' | 'all';
-  cameras?: string[];
-  before?: string;
-  limit?: number;
-}
-export const REVIEW_MARK_MAX = 500;
-export const REVIEW_MAX_LIMIT = 200;
-export const REVIEW_DEFAULT_LIMIT = 50;
-export interface MarkReviewedRequest {
-  ids: string[];
-}
-export interface MarkReviewedResponse {
-  marked: number;
-}
-
 export interface IntelligenceStatus {
   running: boolean;
   siteId: string;
@@ -3110,13 +3065,6 @@ export const PHASE_1C_ROUTES = [
 export const PHASE_1D_ROUTES = [
   'GET devices/{id}/zones',
   'PUT devices/{id}/zones',
-  'GET review',
-  'GET review/{id}',
-  'PUT review/{id}/reviewed',
-  'DELETE review/{id}/reviewed',
-  'POST review/reviewed',
-  'PUT review/{id}/wrong',
-  'DELETE review/{id}/wrong',
   'DELETE intelligence/wrong-detections',
   'GET intelligence',
   'GET alert-rules',

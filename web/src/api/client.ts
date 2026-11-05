@@ -6,9 +6,6 @@ import {
   isFootageDays,
   isIntelligenceStatus,
   isSystemMetrics,
-  isMarkReviewedResponse,
-  isReviewItemDetail,
-  isReviewPage,
   isZoneList,
   isAlertRule,
   isAlertRuleList,
@@ -133,9 +130,6 @@ import type {
   RuleZonePick,
   MetricsRange,
   SystemMetrics,
-  ReviewItemDetail,
-  ReviewPage,
-  ReviewQuery,
   Zone,
   Invite,
   LiveView,
@@ -555,17 +549,8 @@ export interface ApiClient {
   putZones(deviceId: string, zones: Zone[]): Promise<Zone[]>;
   /** The address of the camera's snapshot (a JPEG); bytes, never fetched through the JSON caller. */
   snapshotUrl(deviceId: string, width?: 320 | 640): string;
-  /** The review feed, newest first. `cameras` go as repeated `camera` parameters. */
-  listReview(query: ReviewQuery): Promise<ReviewPage>;
-  getReviewItem(id: string): Promise<ReviewItemDetail>;
-  /** Marks (`true`) or unmarks (`false`) the item as reviewed by the signed-in user. */
-  setReviewed(id: string, reviewed: boolean): Promise<void>;
-  /** Marks many items reviewed; `marked` is the number the user may see. */
-  markReviewed(ids: string[]): Promise<{ marked: number }>;
   /** The address of an object's best frame (a JPEG); bytes, never fetched through the JSON caller. */
   bestFrameUrl(objectId: string, width?: 320 | 480): string;
-  /** Marks (`true`) or unmarks (`false`) the item as a wrong detection for the signed-in user (D29). */
-  setWrongDetection(reviewItemId: string, wrong: boolean): Promise<void>;
   /** Clears the whole wrong-detection dataset (D29). */
   clearWrongDetections(): Promise<void>;
   getIntelligence(): Promise<IntelligenceStatus>;
@@ -738,13 +723,6 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET devices/{id}/footage/days': isFootageDays,
   'GET devices/{id}/zones': isZoneList,
   'PUT devices/{id}/zones': isZoneList,
-  'GET review': isReviewPage,
-  'GET review/{id}': isReviewItemDetail,
-  'PUT review/{id}/reviewed': null,
-  'DELETE review/{id}/reviewed': null,
-  'POST review/reviewed': isMarkReviewedResponse,
-  'PUT review/{id}/wrong': null,
-  'DELETE review/{id}/wrong': null,
   'DELETE intelligence/wrong-detections': null,
   'GET intelligence': isIntelligenceStatus,
   'GET alert-rules': isAlertRuleList,
@@ -1526,35 +1504,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       const search = width === undefined ? '' : `?width=${String(width)}`;
       return `${baseUrl}/devices/${encodeURIComponent(deviceId)}/snapshot${search}`;
     },
-    listReview(query) {
-      const { cameras, ...single } = query;
-      const search = new URLSearchParams(queryOf(single));
-      for (const camera of cameras ?? []) search.append('camera', camera);
-      return call('GET review', null, undefined, search);
-    },
-    getReviewItem(id) {
-      return call('GET review/{id}', id, undefined);
-    },
-    setReviewed(id, reviewed) {
-      return call(
-        reviewed ? 'PUT review/{id}/reviewed' : 'DELETE review/{id}/reviewed',
-        id,
-        undefined,
-      );
-    },
-    markReviewed(ids) {
-      return call('POST review/reviewed', null, { ids });
-    },
     bestFrameUrl(objectId, width) {
       const search = width === undefined ? '' : `?width=${String(width)}`;
       return `${baseUrl}/objects/${encodeURIComponent(objectId)}/best-frame${search}`;
-    },
-    setWrongDetection(reviewItemId, wrong) {
-      return call(
-        wrong ? 'PUT review/{id}/wrong' : 'DELETE review/{id}/wrong',
-        reviewItemId,
-        undefined,
-      );
     },
     clearWrongDetections() {
       return call('DELETE intelligence/wrong-detections', null, undefined);
