@@ -93,3 +93,15 @@ test('search alerts list the urgent ones first under urgent, then each day once,
     ['Yesterday', 1],
   ]);
 });
+
+test('search alerts above the feed scope send no camera list', async () => {
+  // More cameras than one list may name (64): every camera, as the feed's own scope does.
+  const { api, requests } = clientWithAnswers({ 'GET feed': { items: [] } });
+  const many = Array.from({ length: 65 }, (_, at) => `camera-${String(at)}`);
+  await searchPage(api, { show: 'alerts' }, { cameras: many, limit: 50 });
+  const asked = new URL(requests[0]?.url ?? '', 'https://box.example').searchParams;
+  expect(asked.getAll('camera')).toEqual([]);
+  await searchPage(api, { show: 'alerts' }, { cameras: many.slice(0, 64), limit: 50 });
+  const fewer = new URL(requests[1]?.url ?? '', 'https://box.example').searchParams;
+  expect(fewer.getAll('camera')).toHaveLength(64);
+});

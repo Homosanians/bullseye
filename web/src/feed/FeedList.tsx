@@ -101,14 +101,17 @@ export function FeedList({
     const out: Group[] = [];
     const urgent = rows.filter((row) => row.priority === 'urgent');
     if (urgent.length > 0) out.push({ kind: 'rows', key: 'urgent', label: 'Urgent', rows: urgent });
+    // Each day once, newest first, wherever its rows are in the list (as Search's `daysOf`).
+    const byDay = new Map<string, { kind: 'rows'; key: string; label: string; rows: FeedRow[] }>();
     for (const row of rows) {
       if (row.priority === 'urgent') continue;
       const start = Date.parse(row.start);
       const key = clock.dateValue(start);
-      const last = out.at(-1);
-      if (last?.kind === 'rows' && last.key === key) last.rows.push(row);
-      else out.push({ kind: 'rows', key, label: dayHeading(start, now, zone), rows: [row] });
+      const group = byDay.get(key);
+      if (group) group.rows.push(row);
+      else byDay.set(key, { kind: 'rows', key, label: dayHeading(start, now, zone), rows: [row] });
     }
+    out.push(...[...byDay.values()].sort((a, b) => b.key.localeCompare(a.key)));
     if (day !== null && pickedKey !== null && reached && count > 0) {
       if (!out.some((group) => group.key === pickedKey)) {
         const at = out.findIndex((group) => group.key !== 'urgent' && group.key < pickedKey);
