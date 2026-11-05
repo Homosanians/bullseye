@@ -31,6 +31,31 @@ test.describe('at the narrowest tablet, 600 px', () => {
       await expectScreenFits(page, screen);
     }
   });
+
+  // The Space limit's three choices scrolled storage sideways by 9 px.
+  test("the Space limit's three choices fit their line and each stays whole", async ({ page }) => {
+    await page.goto('./#/settings/storage');
+    const group = page.getByRole('radiogroup', { name: 'Space limit as' });
+    await expect(group).toBeVisible();
+    const fit = await group.evaluate((track) => {
+      const line = track.parentElement?.parentElement?.getBoundingClientRect();
+      const box = track.getBoundingClientRect();
+      // Each choice keeps its words and at least its padding (--space-1-5, 6 px) either side:
+      // the longest never gives up more room than the others and runs into its neighbour.
+      const words = Array.from(track.querySelectorAll('label')).map((label) => {
+        const range = document.createRange();
+        const text = Array.from(label.childNodes).find((node) => node.nodeType === Node.TEXT_NODE);
+        if (text === undefined) return false;
+        range.selectNodeContents(text);
+        const at = range.getBoundingClientRect();
+        const item = label.getBoundingClientRect();
+        return at.left - item.left >= 5.5 && item.right - at.right >= 5.5;
+      });
+      return { inside: line !== undefined && box.right <= line.right + 0.5, words };
+    });
+    expect(fit.inside).toBe(true);
+    expect(fit.words).toEqual([true, true, true]);
+  });
 });
 
 test('held upright the one-camera view stacks: the picture, the standing scroller, the other cameras', async ({

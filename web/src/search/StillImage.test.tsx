@@ -77,6 +77,27 @@ test('the picture names the camera and the time and keeps the slot size', async 
   expect(screen.getByText('Picture from 5000')).toHaveClass('sr-only');
 });
 
+test('a small picture can show its time to the minute, its title keeping the seconds', async () => {
+  // The CSS shows the minute's words only on a picture narrower than --size-alert-picture.
+  const { container } = withLoader(
+    () => answer(200, { [STILL_AT_HEADER]: '5000' }),
+    <StillImage
+      cameraName="Gate"
+      time="3:05:12 PM"
+      still={{ url: '/s', atMs: 5000 }}
+      words={(ms) => `${String(ms)} s`}
+      minuteWords={(ms) => `${String(ms)} min`}
+    />,
+  );
+  await screen.findByRole('img', { name: 'Gate at 3:05:12 PM' });
+  const chip = container.querySelector('[data-still-caption]');
+  expect(chip).toHaveAttribute('title', 'Picture from 5000 s');
+  expect(chip).toHaveAttribute('data-still-minute');
+  const shown = chip?.querySelector('[aria-hidden="true"]');
+  expect(shown?.children[0]).toHaveTextContent(/^5000 s$/);
+  expect(shown?.children[1]).toHaveTextContent(/^5000 min$/);
+});
+
 test('a picture that does not say its keyframe shows the time it was asked at', async () => {
   const { container } = withLoader(
     () => answer(200),

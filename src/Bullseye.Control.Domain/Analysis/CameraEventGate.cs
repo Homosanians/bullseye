@@ -33,10 +33,15 @@ public static class CameraEventGate
     /// True for a camera event our detector covers: a Profile M object (person, vehicle, face, plate) or Profile T motion. The same kinds wake
     /// the detector of a camera whose <c>detection.wake</c> holds <c>camera_events</c> (Q5).
     /// </summary>
-    public static bool IsCoveredByTheDetector(string source, string kind) => (source, kind) switch
-    {
-        (CameraEventSources.ProfileT, CameraEventKinds.Motion) => true,
-        (CameraEventSources.ProfileM, CameraEventKinds.Person or CameraEventKinds.Vehicle or CameraEventKinds.Face or CameraEventKinds.Plate) => true,
-        _ => false,
-    };
+    public static bool IsCoveredByTheDetector(string source, string kind) => Covered.Contains((source, kind));
+
+    /// <summary>The camera events our detector covers, each source and kind (<see cref="IsCoveredByTheDetector"/>), for a query to name.</summary>
+    public static IReadOnlyList<(string Source, string Kind)> Covered { get; } =
+    [
+        (CameraEventSources.ProfileT, CameraEventKinds.Motion),
+        (CameraEventSources.ProfileM, CameraEventKinds.Person),
+        (CameraEventSources.ProfileM, CameraEventKinds.Vehicle),
+        (CameraEventSources.ProfileM, CameraEventKinds.Face),
+        (CameraEventSources.ProfileM, CameraEventKinds.Plate),
+    ];
 }

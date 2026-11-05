@@ -1,0 +1,581 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using Bullseye.Control.Domain.Alerts;
+using Bullseye.Control.Domain.Analysis;
+
+namespace Bullseye.Control.Domain.Filters;
+
+/// <summary>
+/// What a filter lets through: a list of conditions joined by AND, OR groups among them (<see cref="AnyOfCondition"/>). No
+/// conditions is every event. Stored as typed JSON with a <c>version</c> (<see cref="ToJson"/>); kinds are only ever added, and a text this
+/// release cannot read is null, which the filter's owner reads as "matches nothing", never as "everything".
+/// </summary>
+public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
+{
+    /// <summary>The version of the stored JSON this release writes and reads.</summary>
+    public const int Version = 1;
+
+    /// <summary>Every event.</summary>
+    public static FilterConditions Everything { get; } = new([]);
+
+    /// <summary>The in-memory form: whether the event passes.</summary>
+    public bool Passes(FilterEvent e, FilterContext context)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        ArgumentNullException.ThrowIfNull(context);
+        return FilterGroup.Passes(All, e, context);
+    }
+
+    /// <summary>The query form over the events alias <paramref name="e"/> ("1" when it asks nothing).</summary>
+    public string Sql(FilterSqlWriter sql, FilterContext context, string e = "e")
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        ArgumentNullException.ThrowIfNull(context);
+        return FilterGroup.Sql(All, sql, context, e);
+    }
+
+    /// <summary>
+    /// The limits (R10): at most <see cref="FilterLimits.MaxConditions"/> conditions, those in OR groups counted; no OR group inside another,
+    /// and none empty; at most <see cref="AlertRuleRules.MaxEntries"/> entries in each list, none empty or padded with spaces; a zone named by
+    /// its name or by its id; a least confidence from 0 to 1. Problems name the condition by its place: <c>conditions[2].include</c>.
+    /// </summary>
+    public static IReadOnlyList<RuleProblem> Check(FilterConditions conditions)
+    {
+        ArgumentNullException.ThrowIfNull(conditions);
+        var problems = new List<RuleProblem>();
+        int count = 0;
+        CheckGroup(conditions.All, "conditions", nested: false, problems, ref count);
+        if (count > FilterLimits.MaxConditions)
+        {
+            problems.Add(new RuleProblem("conditions", Invariant($"At most {FilterLimits.MaxConditions} conditions.")));
+        }
+
+        return problems;
+    }
+
+    /// <summary>The conditions as the <c>filters.conditions</c> column keeps them.</summary>
+    public string ToJson()
+    {
+        using var buffer = new MemoryStream();
+        using (var json = new Utf8JsonWriter(buffer))
+        {
+            json.WriteStartObject();
+            json.WriteNumber("version", Version);
+            json.WritePropertyName("all");
+            WriteGroup(json, All);
+            json.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    /// <summary>The conditions <see cref="ToJson"/> wrote; null for a text this release cannot read (another version, an unknown kind).</summary>
+    public static FilterConditions? FromJson(string json)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("version", out JsonElement version) || version.ValueKind != JsonValueKind.Number || version.GetInt32() != Version
+                || !root.TryGetProperty("all", out JsonElement all))
+            {
+                return null;
+            }
+
+            return ReadGroup(all) is { } read ? new FilterConditions(read) : null;
+        }
+        catch (Exception error) when (error is JsonException or FormatException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private static void CheckGroup(IReadOnlyList<FilterCondition> group, string path, bool nested, List<RuleProblem> problems, ref int count)
+    {
+        for (int i = 0; i < group.Count; i++)
+        {
+            string at = Invariant($"{path}[{i}]");
+            count++;
+            switch (group[i])
+            {
+                case CameraCondition camera:
+                    CheckPick(camera.Cameras, at, problems);
+                    break;
+                case SourceCondition source:
+                    CheckPick(source.Sources, at, problems);
+                    break;
+                case KindCondition kind:
+                    CheckPick(kind.Kinds, at, problems);
+                    break;
+                case LabelCondition label:
+                    CheckPick(label.Labels, at, problems);
+                    if (label.MinConfidence is { } min && (double.IsNaN(min) || min < 0 || min > 1))
+                    {
+                        problems.Add(new RuleProblem(at + ".minConfidence", "Give a confidence from 0 to 1."));
+                    }
+
+                    break;
+                case ZoneCondition zone:
+                    CheckEntries(zone.Zones, at, problems);
+                    CheckZones(zone.Zones.Include, at + ".include", problems);
+                    CheckZones(zone.Zones.LeaveOut, at + ".leaveOut", problems);
+                    break;
+                case TimeCondition:
+                case FirstStepCondition:
+                case CountedCondition:
+                    break;
+                case DwellCondition dwell:
+                    CheckZoneList(dwell.Zones, at + ".zones", problems);
+                    if (dwell.Seconds is < AlertRuleRules.MinStaysSeconds or > AlertRuleRules.MaxStaysSeconds)
+                    {
+                        problems.Add(new RuleProblem(at + ".seconds", Invariant($"Give {AlertRuleRules.MinStaysSeconds} to {AlertRuleRules.MaxStaysSeconds} seconds.")));
+                    }
+
+                    break;
+                case MovingCondition moving:
+                    CheckZoneList(moving.Zones, at + ".zones", problems);
+                    break;
+                case CountCondition countIn:
+                    if (countIn.Zones.Count == 0)
+                    {
+                        problems.Add(new RuleProblem(at + ".zones", "Give at least one zone."));
+                    }
+
+                    CheckZoneList(countIn.Zones, at + ".zones", problems);
+                    if (countIn.AtLeast is < 1 or > FilterLimits.MaxZoneCount)
+                    {
+                        problems.Add(new RuleProblem(at + ".atLeast", Invariant($"Give 1 to {FilterLimits.MaxZoneCount}.")));
+                    }
+
+                    break;
+                case LineCrossedCondition line:
+                    CheckPick(line.Lines, at, problems);
+                    if (line.Direction is not (null or LineCrossedCondition.AToB or LineCrossedCondition.BToA))
+                    {
+                        problems.Add(new RuleProblem(at + ".direction", "Give a_to_b, b_to_a or none."));
+                    }
+
+                    if (line.Source is not (null or LineCrossedCondition.FromCamera or LineCrossedCondition.Ours))
+                    {
+                        problems.Add(new RuleProblem(at + ".source", "Give camera, ours or none."));
+                    }
+
+                    break;
+                case AnyOfCondition anyOf when nested:
+                    problems.Add(new RuleProblem(at, "An OR group cannot hold another."));
+                    break;
+                case AnyOfCondition anyOf:
+                    count--; // the group itself is not a condition; what it holds is
+                    if (anyOf.Groups.Count == 0)
+                    {
+                        problems.Add(new RuleProblem(at + ".groups", "Give at least one group."));
+                    }
+
+                    for (int g = 0; g < anyOf.Groups.Count; g++)
+                    {
+                        string groupPath = Invariant($"{at}.groups[{g}]");
+                        if (anyOf.Groups[g].Count == 0)
+                        {
+                            problems.Add(new RuleProblem(groupPath, "Give at least one condition."));
+                        }
+
+                        CheckGroup(anyOf.Groups[g], groupPath, nested: true, problems, ref count);
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    private static void CheckPick(Pick<string> pick, string at, List<RuleProblem> problems)
+    {
+        CheckEntries(pick, at, problems);
+        foreach ((IReadOnlyList<string> list, string name) in new[] { (pick.Include, "include"), (pick.LeaveOut, "leaveOut") })
+        {
+            if (list.Any(value => value.Length == 0 || value.Trim().Length != value.Length))
+            {
+                problems.Add(new RuleProblem($"{at}.{name}", "Must not be empty or start or end with a space."));
+            }
+        }
+    }
+
+    private static void CheckEntries<T>(Pick<T> pick, string at, List<RuleProblem> problems)
+    {
+        if (pick.Include.Count > AlertRuleRules.MaxEntries)
+        {
+            problems.Add(new RuleProblem(at + ".include", Invariant($"At most {AlertRuleRules.MaxEntries} entries.")));
+        }
+
+        if (pick.LeaveOut.Count > AlertRuleRules.MaxEntries)
+        {
+            problems.Add(new RuleProblem(at + ".leaveOut", Invariant($"At most {AlertRuleRules.MaxEntries} entries.")));
+        }
+    }
+
+    private static void CheckZoneList(IReadOnlyList<ZonePick> zones, string at, List<RuleProblem> problems)
+    {
+        if (zones.Count > AlertRuleRules.MaxEntries)
+        {
+            problems.Add(new RuleProblem(at, Invariant($"At most {AlertRuleRules.MaxEntries} entries.")));
+        }
+
+        CheckZones(zones, at, problems);
+    }
+
+    private static void CheckZones(IReadOnlyList<ZonePick> zones, string at, List<RuleProblem> problems)
+    {
+        for (int i = 0; i < zones.Count; i++)
+        {
+            ZonePick pick = zones[i];
+            if ((pick.Name is null) == (pick.Id is null) || pick.Name is { Length: 0 } || pick.Id is { Length: 0 })
+            {
+                problems.Add(new RuleProblem(Invariant($"{at}[{i}]"), "Name one zone by its name or by its id."));
+            }
+        }
+    }
+
+    private static void WriteGroup(Utf8JsonWriter json, IReadOnlyList<FilterCondition> group)
+    {
+        json.WriteStartArray();
+        foreach (FilterCondition condition in group)
+        {
+            json.WriteStartObject();
+            json.WriteString("kind", condition.Kind);
+            switch (condition)
+            {
+                case CameraCondition camera:
+                    WritePick(json, camera.Cameras);
+                    break;
+                case SourceCondition source:
+                    WritePick(json, source.Sources);
+                    break;
+                case KindCondition kind:
+                    WritePick(json, kind.Kinds);
+                    break;
+                case LabelCondition label:
+                    WritePick(json, label.Labels);
+                    if (label.MinConfidence is { } min)
+                    {
+                        json.WriteNumber("minConfidence", min);
+                    }
+
+                    break;
+                case ZoneCondition zone:
+                    WriteZones(json, "include", zone.Zones.Include);
+                    WriteZones(json, "leaveOut", zone.Zones.LeaveOut);
+                    if (zone.WholeFrameWhenPtzAway)
+                    {
+                        json.WriteBoolean("wholeFrameWhenPtzAway", true);
+                    }
+
+                    break;
+                case TimeCondition time:
+                    WriteHours(json, time.Hours);
+                    break;
+                case DwellCondition dwell:
+                    WriteZones(json, "zones", dwell.Zones);
+                    json.WriteNumber("seconds", dwell.Seconds);
+                    WriteHours(json, dwell.Hours);
+                    break;
+                case MovingCondition moving:
+                    WriteZones(json, "zones", moving.Zones);
+                    WriteHours(json, moving.Hours);
+                    if (moving.WholeFrameWhenPtzAway)
+                    {
+                        json.WriteBoolean("wholeFrameWhenPtzAway", true);
+                    }
+
+                    break;
+                case FirstStepCondition first:
+                    WriteHours(json, first.Hours);
+                    break;
+                case CountCondition countIn:
+                    WriteZones(json, "zones", countIn.Zones);
+                    json.WriteNumber("atLeast", countIn.AtLeast);
+                    break;
+                case LineCrossedCondition line:
+                    WritePick(json, line.Lines);
+                    if (line.Direction is { } direction)
+                    {
+                        json.WriteString("direction", direction);
+                    }
+
+                    if (line.Source is { } lineSource)
+                    {
+                        json.WriteString("source", lineSource);
+                    }
+
+                    break;
+                case CountedCondition:
+                    break;
+                case AnyOfCondition anyOf:
+                    json.WriteStartArray("groups");
+                    foreach (IReadOnlyList<FilterCondition> inner in anyOf.Groups)
+                    {
+                        WriteGroup(json, inner);
+                    }
+
+                    json.WriteEndArray();
+                    break;
+                default:
+                    throw new InvalidOperationException($"No JSON form for the condition kind {condition.Kind}.");
+            }
+
+            json.WriteEndObject();
+        }
+
+        json.WriteEndArray();
+    }
+
+    private static void WriteHours(Utf8JsonWriter json, WeekSchedule? hours)
+    {
+        if (hours is null)
+        {
+            return;
+        }
+
+        json.WriteStartArray("days");
+        foreach (string day in hours.Days)
+        {
+            json.WriteStringValue(day);
+        }
+
+        json.WriteEndArray();
+    }
+
+    private static void WritePick(Utf8JsonWriter json, Pick<string> pick)
+    {
+        json.WriteStartArray("include");
+        foreach (string value in pick.Include)
+        {
+            json.WriteStringValue(value);
+        }
+
+        json.WriteEndArray();
+        json.WriteStartArray("leaveOut");
+        foreach (string value in pick.LeaveOut)
+        {
+            json.WriteStringValue(value);
+        }
+
+        json.WriteEndArray();
+    }
+
+    private static void WriteZones(Utf8JsonWriter json, string name, IReadOnlyList<ZonePick> zones)
+    {
+        json.WriteStartArray(name);
+        foreach (ZonePick zone in zones)
+        {
+            json.WriteStartObject();
+            if (zone.Id is { } id)
+            {
+                json.WriteString("id", id);
+            }
+            else
+            {
+                json.WriteString("name", zone.Name);
+            }
+
+            json.WriteEndObject();
+        }
+
+        json.WriteEndArray();
+    }
+
+    private static List<FilterCondition>? ReadGroup(JsonElement group)
+    {
+        if (group.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var read = new List<FilterCondition>();
+        foreach (JsonElement item in group.EnumerateArray())
+        {
+            if (ReadCondition(item) is not { } condition)
+            {
+                return null;
+            }
+
+            read.Add(condition);
+        }
+
+        return read;
+    }
+
+    private static FilterCondition? ReadCondition(JsonElement item)
+    {
+        if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("kind", out JsonElement kind) || kind.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        switch (kind.GetString())
+        {
+            case CameraCondition.Name:
+                return ReadPick(item) is { } cameras ? new CameraCondition(cameras) : null;
+            case SourceCondition.Name:
+                return ReadPick(item) is { } sources ? new SourceCondition(sources) : null;
+            case KindCondition.Name:
+                return ReadPick(item) is { } kinds ? new KindCondition(kinds) : null;
+            case LabelCondition.Name:
+                double? min = item.TryGetProperty("minConfidence", out JsonElement value) && value.ValueKind != JsonValueKind.Null ? value.GetDouble() : null;
+                return ReadPick(item) is { } labels ? new LabelCondition(labels, min) : null;
+            case ZoneCondition.Name:
+                List<ZonePick>? include = ReadZones(item, "include");
+                List<ZonePick>? leaveOut = ReadZones(item, "leaveOut");
+                bool wholeFrame = item.TryGetProperty("wholeFrameWhenPtzAway", out JsonElement flag) && flag.ValueKind == JsonValueKind.True;
+                return include is null || leaveOut is null ? null : new ZoneCondition(new Pick<ZonePick>(include, leaveOut), wholeFrame);
+            case TimeCondition.Name:
+                return item.TryGetProperty("days", out _) && ReadHours(item, out WeekSchedule? hours) && hours is not null ? new TimeCondition(hours) : null;
+            case DwellCondition.Name:
+                return item.TryGetProperty("zones", out _) && ReadZones(item, "zones") is { } dwellZones && ReadInt(item, "seconds") is { } seconds
+                    && ReadHours(item, out WeekSchedule? dwellHours)
+                    ? new DwellCondition(dwellZones, seconds, dwellHours)
+                    : null;
+            case MovingCondition.Name:
+                bool away = item.TryGetProperty("wholeFrameWhenPtzAway", out JsonElement awayFlag) && awayFlag.ValueKind == JsonValueKind.True;
+                return item.TryGetProperty("zones", out _) && ReadZones(item, "zones") is { } movingZones && ReadHours(item, out WeekSchedule? movingHours)
+                    ? new MovingCondition(movingZones, movingHours, away)
+                    : null;
+            case FirstStepCondition.Name:
+                return ReadHours(item, out WeekSchedule? firstHours) ? new FirstStepCondition(firstHours) : null;
+            case CountCondition.Name:
+                return item.TryGetProperty("zones", out _) && ReadZones(item, "zones") is { } countZones && ReadInt(item, "atLeast") is { } atLeast
+                    ? new CountCondition(countZones, atLeast)
+                    : null;
+            case LineCrossedCondition.Name:
+                string? direction = ReadText(item, "direction", out bool directionOk);
+                string? lineSource = ReadText(item, "source", out bool sourceOk);
+                return directionOk && sourceOk && ReadPick(item) is { } lines ? new LineCrossedCondition(lines, direction, lineSource) : null;
+            case CountedCondition.Name:
+                return new CountedCondition();
+            case AnyOfCondition.Name:
+                if (!item.TryGetProperty("groups", out JsonElement groups) || groups.ValueKind != JsonValueKind.Array)
+                {
+                    return null;
+                }
+
+                var read = new List<IReadOnlyList<FilterCondition>>();
+                foreach (JsonElement group in groups.EnumerateArray())
+                {
+                    if (ReadGroup(group) is not { } inner)
+                    {
+                        return null;
+                    }
+
+                    read.Add(inner);
+                }
+
+                return new AnyOfCondition(read);
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>Optional hours: missing is none (true, null); anything but seven days of 24 hours is unreadable (false).</summary>
+    private static bool ReadHours(JsonElement item, out WeekSchedule? hours)
+    {
+        hours = null;
+        if (!item.TryGetProperty("days", out JsonElement days))
+        {
+            return true;
+        }
+
+        return days.ValueKind == JsonValueKind.Array
+            && WeekSchedule.TryParse([.. days.EnumerateArray().Select(day => day.ValueKind == JsonValueKind.String ? day.GetString() : null)], out hours);
+    }
+
+    private static int? ReadInt(JsonElement item, string name) =>
+        item.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int number) ? number : null;
+
+    /// <summary>An optional string: missing or null is none; anything but a string is unreadable.</summary>
+    private static string? ReadText(JsonElement item, string name, out bool readable)
+    {
+        readable = true;
+        if (!item.TryGetProperty(name, out JsonElement value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        readable = value.ValueKind == JsonValueKind.String;
+        return readable ? value.GetString() : null;
+    }
+
+    private static Pick<string>? ReadPick(JsonElement item)
+    {
+        List<string>? include = ReadStrings(item, "include");
+        List<string>? leaveOut = ReadStrings(item, "leaveOut");
+        return include is null || leaveOut is null ? null : new Pick<string>(include, leaveOut);
+    }
+
+    /// <summary>A missing list is empty; anything but an array of strings is unreadable.</summary>
+    private static List<string>? ReadStrings(JsonElement item, string name)
+    {
+        if (!item.TryGetProperty(name, out JsonElement list))
+        {
+            return [];
+        }
+
+        if (list.ValueKind != JsonValueKind.Array || list.EnumerateArray().Any(value => value.ValueKind != JsonValueKind.String))
+        {
+            return null;
+        }
+
+        return [.. list.EnumerateArray().Select(value => value.GetString()!)];
+    }
+
+    private static List<ZonePick>? ReadZones(JsonElement item, string name)
+    {
+        if (!item.TryGetProperty(name, out JsonElement list))
+        {
+            return [];
+        }
+
+        if (list.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var zones = new List<ZonePick>();
+        foreach (JsonElement zone in list.EnumerateArray())
+        {
+            if (zone.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            string? id = zone.TryGetProperty("id", out JsonElement idValue) && idValue.ValueKind == JsonValueKind.String ? idValue.GetString() : null;
+            string? zoneName = zone.TryGetProperty("name", out JsonElement nameValue) && nameValue.ValueKind == JsonValueKind.String ? nameValue.GetString() : null;
+            if ((id is null) == (zoneName is null))
+            {
+                return null;
+            }
+
+            zones.Add(new ZonePick(zoneName, id));
+        }
+
+        return zones;
+    }
+
+    private static string Invariant(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
+}
+
+/// <summary>The limits of a project decision (R10).</summary>
+public static class FilterLimits
+{
+    /// <summary>A user's private filters at most (owner: "a limit per user of about 100").</summary>
+    public const int MaxPrivatePerUser = 100;
+
+    /// <summary>A filter's conditions at most, those in OR groups counted.</summary>
+    public const int MaxConditions = 32;
+
+    /// <summary>A filter's name, 1 to this many characters (as rules and views had).</summary>
+    public const int MaxNameLength = 60;
+
+    /// <summary>The highest count a count condition asks for (F2).</summary>
+    public const int MaxZoneCount = 100;
+}

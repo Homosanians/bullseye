@@ -132,6 +132,16 @@
   padding: 0;
 }
 
+/*
+ * An icon with a count beside it (the Feed's "Filter, 2 set"): the button grows to hold both, the
+ * icon's own inset either side, never a count drawn past its edge. An icon alone keeps its square.
+ */
+.icon:has(> :nth-child(2)) {
+  width: auto;
+  min-width: var(--size-control);
+  padding: 0 calc((var(--size-control) - var(--size-icon)) / 2);
+}
+
 .text.icon:hover:not(:disabled) {
   background: var(--color-surface-chip);
   color: var(--color-text-primary);

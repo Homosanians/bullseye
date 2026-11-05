@@ -815,7 +815,8 @@ public static class AlertRulesApi
     {
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         ControlLog.AlertRuleChanged(logger, rule.Id, change);
-        context.Record(AuditActions.AlertRuleChanged, $"{UserName(context)} {change} the alert rule {rule.Name}.");
+        // The rule's id is the target, so the filters copy finds a rule's creator after a rename.
+        context.Record(context.Audit(AuditActions.AlertRuleChanged, $"{UserName(context)} {change} the alert rule {rule.Name}.", target: rule.Id));
     }
 
     private static string UserName(HttpContext context) => context.SignedInUser()?.Name ?? "A user";

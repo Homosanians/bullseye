@@ -445,6 +445,23 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddHostedService(services => services.GetRequiredService<DayOneMigration>());
 
+        // A project decision, filters rework F1: the filters, and the one-shot copy of today's rules and views into them, after day one.
+        builder.Services.AddSingleton(services => new FilterStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new FilterQuery(services.GetRequiredService<LogDatabase>()));
+        builder.Services.AddSingleton(services => new FilterMigration(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<LogDatabase>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddHostedService(services => services.GetRequiredService<FilterMigration>());
+
+        // F2: the rule filters get the facts they lacked, once, right after the copy.
+        builder.Services.AddSingleton(services => new FilterFactsBackfill(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddHostedService(services => services.GetRequiredService<FilterFactsBackfill>());
+
         // 1d Task 12b: the AI host, local on its socket or remote over mutual TLS, dialled only while a camera uses the
         // detector; the marker that has the supervisor run a local one; the pusher that keeps it at the configuration (a test swaps in its fake).
         builder.Services.AddSingleton(services => new AnalysisSupervisorMarker(

@@ -22,6 +22,13 @@ export interface StillImageProps {
   /** How the picture's moment is said in its time chip; the clock with seconds by default. */
   words?: (ms: number) => string;
   /**
+   * The chip's words on a small picture (narrower than `--size-alert-picture`): the time to the
+   * minute, so that the chip covers less of it; its title and spoken words keep `words` (owner,
+   * 2026-11-05: "ui/layout issues"). The box's clock by default; a caller that names `words`
+   * names this too, or its chip keeps `words` at every size.
+   */
+  minuteWords?: (ms: number) => string;
+  /**
    * Every picture shows its time in a chip at its bottom right. Only a screen that writes the
    * time right under the picture leaves it out (the Alert strip), with `false`.
    */
@@ -40,6 +47,7 @@ export const STILL_ASPECT_RATIO = '16 / 9';
 const NO_RECORDING = 'No recording at this time';
 
 const clockWords = (ms: number) => formatClock(ms, { seconds: true });
+const clockMinute = (ms: number) => formatClock(ms);
 
 /**
  * The slot of a result's picture: the box's JPEG of the moment once it is there; a skeleton while
@@ -55,7 +63,8 @@ export function StillImage({
   cameraName,
   time,
   still,
-  words = clockWords,
+  words,
+  minuteWords,
   timeChip = true,
   preview = null,
   className,
@@ -65,7 +74,9 @@ export function StillImage({
   const style = { aspectRatio: STILL_ASPECT_RATIO };
 
   if (result?.kind === 'picture' && still) {
-    const shown = timeChip ? stillTimeOf(result, still.atMs, words, still.eventMs) : null;
+    const said = words ?? clockWords;
+    const minute = minuteWords ?? (words === undefined ? clockMinute : null);
+    const shown = timeChip ? stillTimeOf(result, still.atMs, said, still.eventMs) : null;
     return (
       <span
         ref={slot}
@@ -89,10 +100,14 @@ export function StillImage({
             title={shown.sentence}
             data-still-caption=""
             data-still-off={shown.offMs === null ? undefined : ''}
+            data-still-minute={minute === null ? undefined : ''}
           >
             <span className="sr-only">{shown.sentence}</span>
             <span className={styles.stillTimeShown} aria-hidden="true">
-              <span className={styles.stillTimeWords}>{words(shown.shownMs)}</span>
+              <span className={styles.stillTimeWords}>{said(shown.shownMs)}</span>
+              {minute !== null && (
+                <span className={styles.stillTimeMinute}>{minute(shown.shownMs)}</span>
+              )}
             </span>
           </span>
         )}

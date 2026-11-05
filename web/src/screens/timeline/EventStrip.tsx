@@ -204,6 +204,7 @@ function Thumb({
           time={time}
           still={still}
           words={(ms) => clock.clock(ms)}
+          minuteWords={(ms) => clock.minute(ms)}
           preview={preview.clip}
           className={styles.pictureThumbStill}
         />
