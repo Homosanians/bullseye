@@ -1,6 +1,8 @@
 using System.Diagnostics.Metrics;
 using System.Text.Json;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
@@ -203,6 +205,25 @@ public sealed class SystemEventWatchTests
         }
 
         Assert.Empty(rig.Open());
+    }
+
+    [Fact]
+    public async Task A_fixed_size_over_the_disk_when_saved_opens_no_storage_problem_and_one_that_fit_does()
+    {
+        // The warning is for a saved size the disk later cannot hold, not one that was over when saved.
+        using var rig = new Rig();
+        rig.Settings.UpdateGlobal(new Dictionary<string, JsonElement> { [SettingPaths.SpaceLimitBytes] = JsonSerializer.SerializeToElement(512_000_000_000L) });
+        rig.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 508_700_000_000, UsedBytes = 508_700_000_000, FilesystemBytes = 508_700_000_000, LimitCapped = true };
+        rig.Media.Status.Alerts.Add(new Wire.Alert { Kind = AlertKinds.RetentionLimitUnreachable, Severity = Wire.AlertSeverity.Warning, Message = "Over when saved." });
+        await rig.PassAsync();
+        Assert.Empty(rig.Open());
+
+        rig.Settings.UpdateGlobal(new Dictionary<string, JsonElement> { [SettingPaths.SpaceLimitBytes] = JsonSerializer.SerializeToElement(500_000_000_000L) }, spaceLimitHolds: 508_700_000_000);
+        rig.Media.Status.Storage.FilesystemBytes = 450_000_000_000;
+        await rig.PassAsync();
+
+        BoxEvent problem = Assert.Single(rig.Open());
+        Assert.Equal((SystemEventKinds.StorageProblem, "Over when saved."), (problem.Kind, problem.Message));
     }
 
     [Fact]
