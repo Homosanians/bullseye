@@ -1054,6 +1054,28 @@ test('a fixed space limit is sent in bytes, and going back to a share inherits t
   );
 });
 
+test('a fixed size starts at the limit in use rounded down, so the disk holds what is filled in', async () => {
+  // The server refuses a size over what the disk holds; 508.6 GB in use must not become 509.
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/storage';
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
+  const health = (await (await box.fetch('api/v1/health')).json()) as {
+    storage: { limitBytes: number; filesystemBytes: number | null };
+  };
+  health.storage.limitBytes = 508_600_000_000;
+  health.storage.filesystemBytes = 508_700_000_000;
+  renderSettings(
+    (method, path) =>
+      method === 'GET' && path === 'health' ? new Response(JSON.stringify(health)) : undefined,
+    box,
+  );
+  const form = await storage();
+
+  await user.click(within(form).getByRole('radio', { name: 'Fixed size' }));
+
+  expect(within(form).getByRole('spinbutton', { name: 'Space limit size' })).toHaveValue(508);
+});
+
 test('the slow-disk priority is one of three', async () => {
   const user = userEvent.setup();
   window.location.hash = '#/settings/storage';

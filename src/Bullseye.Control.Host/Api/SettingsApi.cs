@@ -160,6 +160,10 @@ public static class SettingsApi
         UpdateSettingsModel request = body.Value!;
         Dictionary<string, JsonElement> values = request.Values ?? [];
         bool discard = request.DiscardUnreadable == true;
+        if (cameraId is null && OverTheDisk(values, link) is { } over)
+        {
+            return Problems.Invalid(over);
+        }
         SettingsSaveResult result = cameraId is null
             ? settings.UpdateGlobal(values, request.Inherit, discard, request.Revision)
             : settings.UpdateCamera(cameraId, values, request.Inherit, discard, request.Revision);
@@ -208,6 +212,31 @@ public static class SettingsApi
 
         // What this save did, from its own transaction: a later save by someone else is not shown as this one.
         return Results.Ok(Model(result.Stored ?? settings.Snapshot(), cameraId, TreeKinds(events, seen)));
+    }
+
+    /// <summary>
+    /// A fixed space limit bigger than the recordings location can hold beside its other data and the reserve, as the media core
+    /// last measured it, as the field's error; null when it fits, is not being set, or the figure is not known
+    /// (the spec: the configured number is then used alone). The media core caps a limit over its figure (<c>limit_capped</c>), so
+    /// a size at most that figure is never capped. The most is said rounded down to a whole GB, so the figure said is taken.
+    /// </summary>
+    private static FieldError? OverTheDisk(Dictionary<string, JsonElement> values, MediaLink link)
+    {
+        if (!values.TryGetValue(SettingPaths.SpaceLimitBytes, out JsonElement value)
+            || value.ValueKind != JsonValueKind.Number
+            || !value.TryGetInt64(out long bytes)
+            || !link.Reachable
+            || link.LastStatus?.Storage is not { HasFilesystemBytes: true } storage
+            || bytes <= storage.FilesystemBytes)
+        {
+            return null;
+        }
+
+        long most = Math.Max(0, storage.FilesystemBytes);
+        string said = most >= 1_000_000_000
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{most / 1_000_000_000} GB")
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{most / 1_000_000} MB");
+        return new FieldError(SettingPaths.SpaceLimitBytes, $"This disk holds at most {said} of recordings.");
     }
 
     /// <summary>
