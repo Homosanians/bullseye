@@ -28,8 +28,10 @@ export const LIVE_BLOCK_REFRESH_MS = 20_000;
 export const SAID_REFRESH_MIN_MS = 5_000;
 /** The block length of the fine zooms (up to an hour on the scale). */
 export const FINE_BLOCK_MS = 6 * HOUR_MS;
-/** The block length of the coarse zooms. */
+/** The block length of the middle zooms (3 to 6 hours on the scale). */
 export const COARSE_BLOCK_MS = 24 * HOUR_MS;
+/** The block length of the widest zooms (12 hours and a day on the scale): a day's scroll is a block every few days. */
+export const WIDE_BLOCK_MS = 3 * 24 * HOUR_MS;
 /** The most blocks one store keeps; the one used longest ago goes first. */
 export const BLOCK_LIMIT = 600;
 /** The most blocks one store asks for at once. */
@@ -37,7 +39,8 @@ export const BLOCK_CONCURRENCY = 4;
 
 /** How long the blocks are for a view that shows `spanMs`: a few blocks at most cover a view and its sides. */
 export function blockLengthFor(spanMs: number): number {
-  return spanMs <= HOUR_MS ? FINE_BLOCK_MS : COARSE_BLOCK_MS;
+  if (spanMs <= HOUR_MS) return FINE_BLOCK_MS;
+  return spanMs <= 6 * HOUR_MS ? COARSE_BLOCK_MS : WIDE_BLOCK_MS;
 }
 
 /** The start of the block that holds `ms`: blocks are aligned to the Unix epoch (UTC). */

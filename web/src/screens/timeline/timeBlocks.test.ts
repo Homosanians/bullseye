@@ -6,6 +6,7 @@ import {
   BlockStore,
   COARSE_BLOCK_MS,
   FINE_BLOCK_MS,
+  WIDE_BLOCK_MS,
   blockAge,
   blockLengthFor,
   blockStart,
@@ -30,11 +31,13 @@ function deferred<T>() {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('the blocks of time', () => {
-  it('are six hours at the fine zooms and a day at the coarse ones', () => {
+  it('are six hours at the fine zooms, a day at the middle ones and three days at the widest', () => {
     expect(blockLengthFor(5 * 60_000)).toBe(FINE_BLOCK_MS);
     expect(blockLengthFor(HOUR)).toBe(FINE_BLOCK_MS);
     expect(blockLengthFor(3 * HOUR)).toBe(COARSE_BLOCK_MS);
-    expect(blockLengthFor(DAY)).toBe(COARSE_BLOCK_MS);
+    expect(blockLengthFor(6 * HOUR)).toBe(COARSE_BLOCK_MS);
+    expect(blockLengthFor(12 * HOUR)).toBe(WIDE_BLOCK_MS);
+    expect(blockLengthFor(DAY)).toBe(WIDE_BLOCK_MS);
   });
 
   it('are aligned to the clock, whatever the view', () => {
