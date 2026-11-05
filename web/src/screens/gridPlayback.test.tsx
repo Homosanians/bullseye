@@ -416,8 +416,18 @@ test('a watched grid asks for the coverage at once, the same blocks for each cam
     { timeout: 10_000 },
   );
   await screen.findAllByTestId('track');
+  // Settled: nothing more asked for a while.
+  let settled = -1;
+  await waitFor(
+    () => {
+      const now = asked;
+      const still = now === settled && inFlight === 0;
+      settled = now;
+      expect(still).toBe(true);
+    },
+    { timeout: 10_000, interval: 600 },
+  );
   const held = asked;
-  await screen.findAllByTestId('track');
 
   act(() => {
     slider().focus();
@@ -432,7 +442,8 @@ test('a watched grid asks for the coverage at once, the same blocks for each cam
   // A pick inside the window held asks for nothing more: the debounce (300 ms) is run on a
   // fake clock, so that "nothing" is not a wait of real time.
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
-  vi.setSystemTime(NOW);
+  // The clock the blocks were asked by (not the test's NOW, which would be another day's blocks).
+  vi.setSystemTime(Date.now());
   fireEvent.keyDown(slider(), { key: 'ArrowDown' });
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1000);
