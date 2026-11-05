@@ -42,8 +42,8 @@ export interface TimeBlocks<T> {
  * The blocks of time a view of `[fromMs, toMs]` wants of one source (`source` names it: a camera,
  * a filter), kept in the page's block store (timeBlocks.ts) and asked for by `fetch` as the owner's
  * age rule says: the ones it shows, one either side and one more the way it travels. The block of
- * now is asked again every `LIVE_BLOCK_REFRESH_MS`, and whenever `saidMs` (something newer was
- * heard, as an event on the socket) passes the time it was asked.
+ * now is asked again whenever `saidMs` (something newer was heard, as an event on the socket)
+ * passes the time it was asked; the socket brings the rest.
  */
 export function useTimeBlocks<T>(
   source: string,
@@ -115,7 +115,14 @@ export function useTimeBlocks<T>(
       const nowBlock = Math.floor(now / lengthMs) * lengthMs;
       for (const start of starts) {
         const key = keyOf(start);
-        if (!due(store.read<T>(key), now, start === nowBlock, saidMs)) continue;
+        // The socket brings what is new: no live refresh on a clock, only when it says so.
+        const block = {
+          holdsNow: start === nowBlock,
+          shown: wanted.visible.includes(start),
+          live: false,
+          saidMs,
+        };
+        if (!due(store.read<T>(key), now, block)) continue;
         store.ask(key, () => latest.current(start, start + lengthMs));
       }
     }, COVERAGE_DELAY_MS);

@@ -102,6 +102,30 @@ for (const width of [1280, 360]) {
       });
     }
 
+    for (const where of ['camera', 'grid'] as const) {
+      test(`idle requests, ${where}`, async ({ page }) => {
+        // Left alone for two minutes in live: what the page asks for while nobody touches it.
+        await page.goto(
+          where === 'camera'
+            ? './?coverageDelay=250&eventsDelay=150&eventsLog=1#/live/orchard'
+            : './?coverageDelay=250&eventsDelay=150&eventsLog=1&cameras=10#/live',
+        );
+        await expect(page.getByTestId('track').first()).toBeVisible();
+        await page.waitForTimeout(5000);
+        const before = await counts(page);
+        await page.waitForTimeout(120_000);
+        const after = await counts(page);
+        console.log(
+          JSON.stringify({
+            width,
+            idle: where,
+            coveragePerMin: Math.round((after.coverage - before.coverage) / 2),
+            eventsPerMin: Math.round((after.events - before.events) / 2),
+          }),
+        );
+      });
+    }
+
     test('live edge lag', async ({ page }) => {
       await open(page, '5min', '&growing=1');
       // Moved off live and back, as the owner did: the view moved, then live again.

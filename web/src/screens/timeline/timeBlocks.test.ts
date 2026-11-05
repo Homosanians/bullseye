@@ -10,8 +10,11 @@ import {
   blockAge,
   blockLengthFor,
   blockStart,
+  drawable,
+  due,
   joinSpans,
   wantedBlocks,
+  type BlockState,
 } from './timeBlocks';
 
 const HOUR = 3_600_000;
@@ -181,5 +184,63 @@ describe('the block store', () => {
     stop();
     expect(heard).toBe(2);
     expect(store.version()).toBeGreaterThan(before);
+  });
+});
+
+describe('the owner’s age rule, block by block', () => {
+  const held = (
+    fetchedMs: number,
+    more: Partial<BlockState<unknown>> = {},
+  ): BlockState<unknown> => ({
+    held: { value: 'x', fetchedMs },
+    asking: false,
+    failures: 0,
+    failedMs: 0,
+    again: true,
+    ...more,
+  });
+  const shown = { holdsNow: false, shown: true, live: false, saidMs: 0 };
+  const MIN = 60_000;
+
+  it('under a minute: drawn, and not asked again', () => {
+    expect(drawable(held(0), MIN - 1)).toBe(true);
+    expect(due(held(0), MIN - 1, shown)).toBe(false);
+  });
+
+  it('from one to three minutes: drawn at once, and asked again behind it', () => {
+    expect(drawable(held(0), 2 * MIN)).toBe(true);
+    expect(due(held(0), 2 * MIN, shown)).toBe(true);
+    // While it is asked, it stays drawn: no skeleton, no flash.
+    expect(drawable(held(0, { asking: true }), 2 * MIN)).toBe(true);
+  });
+
+  it('over three minutes: not drawn, and asked again; a failed ask draws what was held', () => {
+    expect(drawable(held(0), 3 * MIN + 1)).toBe(false);
+    expect(drawable(held(0, { asking: true }), 3 * MIN + 1)).toBe(false);
+    expect(due(held(0), 3 * MIN + 1, shown)).toBe(true);
+    expect(drawable(held(0, { failures: 1, failedMs: 3 * MIN }), 4 * MIN)).toBe(true);
+  });
+
+  it('a block never loaded is asked for; one held only ahead of the view waits for the view', () => {
+    expect(
+      due({ held: undefined, asking: false, failures: 0, failedMs: 0, again: true }, 0, shown),
+    ).toBe(true);
+    expect(due(held(0), 10 * MIN, { ...shown, shown: false })).toBe(false);
+  });
+
+  it('the block of now: every 30 s live, and on a newer word at most every 5 s', () => {
+    const now = { holdsNow: true, shown: true, live: true, saidMs: 0 };
+    expect(due(held(0), 29_000, now)).toBe(false);
+    expect(due(held(0), 30_000, now)).toBe(true);
+    const marks = { ...now, live: false };
+    expect(due(held(0), 30_000, marks)).toBe(false);
+    expect(due(held(0), 4_000, { ...marks, saidMs: 3_000 })).toBe(false);
+    expect(due(held(0), 5_000, { ...marks, saidMs: 3_000 })).toBe(true);
+  });
+
+  it('a failure is asked again after its wait, and a refusal never', () => {
+    expect(due(held(0, { failures: 1, failedMs: 0 }), 1_999, shown)).toBe(false);
+    expect(due(held(0, { failures: 1, failedMs: 0 }), 2_000, shown)).toBe(true);
+    expect(due(held(0, { failures: 1, failedMs: 0, again: false }), 60_000, shown)).toBe(false);
   });
 });

@@ -242,7 +242,7 @@ test('the count starts again after a success: the next failure waits 2 s', async
   // 2 s, not 8 or 16.
   broken = true;
   const before = asksOf(box).length;
-  await run(30_000);
+  await run(40_000);
   const mine = asksOf(box).slice(before);
   expect(mine.length).toBeGreaterThanOrEqual(2);
   const wait = (mine[1] ?? 0) - (mine[0] ?? 0);

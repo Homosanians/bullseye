@@ -23,7 +23,7 @@ export const BLOCK_STALE_MS = 3 * MINUTE_MS;
  * The block that holds now is asked for again this often while it is in view, whatever the
  * socket said.
  */
-export const LIVE_BLOCK_REFRESH_MS = 20_000;
+export const LIVE_BLOCK_REFRESH_MS = 30_000;
 /** A word of something newer (an event, a recording that started) asks the block of now again, but not more often than this. */
 export const SAID_REFRESH_MIN_MS = 5_000;
 /** The block length of the fine zooms (up to an hour on the scale). */
@@ -321,25 +321,31 @@ export function drawable(state: BlockState<unknown>, nowMs: number): boolean {
 }
 
 /**
- * Whether a block is asked for now: not held, or no longer fresh, or (the block of now) due its
- * live refresh or told of something newer than it holds (`saidMs`); a failure waits its retry,
- * and one that asking again cannot mend is not asked again.
+ * Whether a block is asked for now. Not held: yes. A failure waits its retry,
+ * and one that asking again cannot mend is not asked again. A block the view shows is asked again
+ * once it is no longer fresh; one held only ahead of the view is not asked again until the view
+ * reaches it (an idle page does not keep the blocks around it fresh). The block of now, when `live`, is asked
+ * again every `LIVE_BLOCK_REFRESH_MS`; and whenever told of something newer than it holds
+ * (`saidMs`), at most every `SAID_REFRESH_MIN_MS`.
  */
 export function due(
   state: BlockState<unknown>,
   nowMs: number,
-  holdsNow: boolean,
-  saidMs: number,
+  block: { holdsNow: boolean; shown: boolean; live: boolean; saidMs: number },
 ): boolean {
   if (state.asking) return false;
   if (state.failures > 0) {
     return state.again && nowMs - state.failedMs >= coverageRetryDelay(state.failures);
   }
   if (state.held === undefined) return true;
-  if (blockAge(state.held.fetchedMs, nowMs) !== 'fresh') return true;
+  // Held, but only ahead of the view: judged again when the view reaches it.
+  if (!block.shown) return false;
+  const age = blockAge(state.held.fetchedMs, nowMs);
+  if (age !== 'fresh') return true;
+  if (!block.holdsNow) return false;
+  const since = nowMs - state.held.fetchedMs;
   return (
-    holdsNow &&
-    (nowMs - state.held.fetchedMs >= LIVE_BLOCK_REFRESH_MS ||
-      (saidMs > state.held.fetchedMs && nowMs - state.held.fetchedMs >= SAID_REFRESH_MIN_MS))
+    (block.live && since >= LIVE_BLOCK_REFRESH_MS) ||
+    (block.saidMs > state.held.fetchedMs && since >= SAID_REFRESH_MIN_MS)
   );
 }

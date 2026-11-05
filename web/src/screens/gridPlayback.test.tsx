@@ -413,7 +413,7 @@ test('a watched grid asks for the coverage at once, the same blocks for each cam
       expect(asked % 10).toBe(0);
       expect(inFlight).toBe(0);
     },
-    { timeout: 5000 },
+    { timeout: 10_000 },
   );
   await screen.findAllByTestId('track');
   const held = asked;

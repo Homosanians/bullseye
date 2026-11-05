@@ -65,7 +65,7 @@ public sealed class RecordingWatchTests
     }
 
     [Fact]
-    public void The_events_socket_tells_a_change_only_to_a_viewer_who_may_see_the_camera()
+    public void The_events_socket_tells_a_change_only_to_a_viewer_who_may_see_the_camera_s_recordings()
     {
         using var harness = new LogsHarness();
         var watch = new RecordingWatch();
@@ -74,6 +74,9 @@ public sealed class RecordingWatchTests
         var porchOnly = new Principal(User.Viewer("v", CameraScope.NoneExcept("porch")) with { Permissions = PermissionRules.Preset(AccessLevel.ViewOnly) });
         using var adminFeed = new EventStreamFeed(harness.Bus, admin, json, EventsApi.StreamQueueLength, () => { }, watch);
         using var porchFeed = new EventStreamFeed(harness.Bus, porchOnly, json, EventsApi.StreamQueueLength, () => { }, watch);
+        // Sees the camera live, not its recordings: when it records is not told either.
+        var liveOnly = new Principal(User.Viewer("l", CameraScope.All) with { Permissions = PermissionRules.Preset(AccessLevel.LiveOnly) });
+        using var liveFeed = new EventStreamFeed(harness.Bus, liveOnly, json, EventsApi.StreamQueueLength, () => { }, watch);
 
         watch.Observe(Status(("gate", Receiving, 100)), At);
         watch.Observe(Status(("gate", Receiving, 100)), At.AddSeconds(5));
@@ -87,5 +90,6 @@ public sealed class RecordingWatchTests
         Assert.Equal("stopped", recording.GetProperty("state").GetString());
         Assert.Equal(At.AddSeconds(5), recording.GetProperty("at").GetDateTimeOffset());
         Assert.False(porchFeed.Messages.TryRead(out _));
+        Assert.False(liveFeed.Messages.TryRead(out _));
     }
 }

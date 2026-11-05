@@ -250,7 +250,13 @@ export function useCoverageBlocks(
         for (const id of ids) {
           const key = keyOf(id, lengthMs, start);
           const said = recordingWordOf(id)?.atMs ?? 0;
-          if (!due(store.read<Coverage>(key), now, start === nowBlock, said)) continue;
+          const block = {
+            holdsNow: start === nowBlock,
+            shown: wanted.visible.includes(start),
+            live: true,
+            saidMs: said,
+          };
+          if (!due(store.read<Coverage>(key), now, block)) continue;
           store.ask(key, () =>
             api
               .getCoverage(id, { from: isoOf(start), to: isoOf(start + lengthMs) })
