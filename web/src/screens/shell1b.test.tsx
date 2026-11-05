@@ -83,12 +83,20 @@ const rail = () => screen.findByRole('navigation', { name: 'Main' });
 const names = (links: HTMLElement[]) =>
   links.map((link) => link.getAttribute('aria-label') ?? link.textContent);
 
-test('a live-only user sees no timeline, cases or logs in the rail', async () => {
+test('a live-only user sees no timeline, cases or logs in the rail, and System for its codecs', async () => {
   renderShell({ as: 'live' });
 
   const links = names(within(await rail()).getAllByRole('link'));
 
-  expect(links).toEqual(['Live', 'Alerts', 'Search', 'Automations', 'Devices', 'Settings']);
+  expect(links).toEqual([
+    'Live',
+    'Alerts',
+    'Search',
+    'Automations',
+    'Devices',
+    'Settings',
+    'System',
+  ]);
 });
 
 test('an administrator sees every area in the rail, Cases after Devices', async () => {
