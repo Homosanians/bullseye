@@ -2443,6 +2443,7 @@ export interface ApiRoutes {
    * `since` (Unix ms): only series points after it come back. 400 `PROBLEM_VALIDATION`; 403.
    */
   'GET system/metrics': Route<undefined, SystemMetrics>;
+  'GET system/codecs': Route<undefined, { codecs: CodecFigures[] }>;
   /** Phase 1j. The caller's private views, every shared view, and the order of All cameras. */
   'GET live-views': Route<undefined, LiveViewsResponse>;
   /** 201; 403 for a shared view from a non-admin; 422 `PROBLEM_VALIDATION`. */
@@ -3101,7 +3102,10 @@ export const PHASE_1D_ROUTES = [
 ] as const satisfies readonly RouteKey[];
 
 /** The System page's route. */
-export const SYSTEM_ROUTES = ['GET system/metrics'] as const satisfies readonly RouteKey[];
+export const SYSTEM_ROUTES = [
+  'GET system/metrics',
+  'GET system/codecs',
+] as const satisfies readonly RouteKey[];
 
 /** The routes Phase 1j adds. */
 export const PHASE_1J_ROUTES = [

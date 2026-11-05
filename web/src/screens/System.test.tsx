@@ -60,7 +60,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test("the System entry is in the rail's footer for admins only", () => {
+test("the System entry is in the rail's footer for everyone", () => {
   window.location.hash = '#/devices';
   const { unmount } = render(
     <ApiContext value={mockClient()}>
@@ -82,19 +82,35 @@ test("the System entry is in the rail's footer for admins only", () => {
     </ApiContext>,
   );
   const railAgain = screen.getByRole('navigation', { name: 'Main' });
-  expect(within(railAgain).queryByRole('link', { name: 'System' })).not.toBeInTheDocument();
+  // Everyone sees the Codecs table there.
+  expect(within(railAgain).getByRole('link', { name: 'System' })).toHaveAttribute(
+    'href',
+    '#/system',
+  );
 });
 
-test('a non-admin is told the page is for administrators and nothing is asked', () => {
+test('a non-admin sees the Codecs table alone, and the figures are never asked', async () => {
   const getSystemMetrics = vi.fn();
+  const getSystemCodecs = vi.fn(() =>
+    Promise.resolve({
+      codecs: [
+        { codec: 'h264', records: true, boxDecodes: 'software' },
+        { codec: 'av1', records: false, boxDecodes: null },
+      ],
+    }),
+  );
   render(
-    <ApiContext value={{ getSystemMetrics } as unknown as ApiClient}>
+    <ApiContext value={{ getSystemMetrics, getSystemCodecs } as unknown as ApiClient}>
       <AsAdmin me={{ ...ADMIN_ME, isAdmin: false }}>
         <System />
       </AsAdmin>
     </ApiContext>,
   );
-  expect(screen.getByText('The System page is for administrators.')).toBeInTheDocument();
+  const table = await screen.findByRole('table', { name: 'Codecs' });
+  expect(within(table).getByText('H.264')).toBeVisible();
+  expect(within(table).getByText('Software')).toBeVisible();
+  expect(screen.queryByRole('heading', { name: 'Box' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Acceleration' })).not.toBeInTheDocument();
   expect(getSystemMetrics).not.toHaveBeenCalled();
 });
 
