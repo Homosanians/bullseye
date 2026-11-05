@@ -76,6 +76,7 @@ Rules for the settings screens (fix round 1, after the design review):
 - **Moving a camera is a permission of its own**. `PermissionTree` has "Move the camera (PTZ)" (`ptz`) as a plain tick row under Live, after "Talk through the camera", one height like the rest. Full holds it; View only and Live only do not, and an admin may tick it for anyone (the level then reads Custom). It moves the camera and goes to its presets; saving, renaming and deleting presets and setting home stay with "Edit device settings".
 - **A user's name in a sentence is a `NameChip`**: in a dialog's title ("Set a password for …") and its text ("Pass this link on to …", "… must choose a new one"). People only: a camera's name in a sentence stays plain text, as it is renamed in place and read as a label, not copied; a name in a table cell, a panel title or a list is never a chip.
 - Coloured words only where the colour carries meaning; always the word as well.
+- **A user who is not an admin sees only their own**. Settings opens for them on General and Notifications only; neither waits on the box's settings (`GET settings` is an admin's). General shows this browser's cards (Theme, Talk), never Live view or Privacy; Notifications shows their own rows, never break time, offline time or the mail server.
 
 ## Options panel and card footer
 
