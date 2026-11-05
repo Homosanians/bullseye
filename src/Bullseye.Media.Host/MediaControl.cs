@@ -1025,6 +1025,11 @@ public sealed class MediaControl
             return "The space limit is more than the recordings location can hold, so the smaller figure is used.";
         }
 
+        if (holds == 0)
+        {
+            return "The disk has no room for recordings beside its other data and the space kept free.";
+        }
+
         string asked = report.ConfiguredLimitPercent is { } percent
             ? string.Create(CultureInfo.InvariantCulture, $"{percent:0.##}% of the disk ({Bytes(configured)})")
             : Bytes(configured);

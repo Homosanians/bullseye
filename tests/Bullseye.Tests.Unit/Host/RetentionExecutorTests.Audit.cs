@@ -76,7 +76,7 @@ public sealed partial class RetentionExecutorTests
         Assert.Equal(ids[2..], OnDisk);
     }
 
-    [Fact(Skip = "finding 1: a volume that cannot hold its reserve reports negative room and raises no alert")]
+    [Fact]
     public async Task Other_data_that_leaves_less_than_the_reserve_even_with_no_footage_is_said_and_never_reported_as_negative_room()
     {
         // The spec: "If the configured limit cannot be reached on this filesystem, settings show a warning." Here the volume
@@ -90,7 +90,12 @@ public sealed partial class RetentionExecutorTests
 
         Assert.True(report.FilesystemBytes is null or >= 0, $"room reported as {report.FilesystemBytes}");
         Assert.True(report.LimitCapped);
-        Assert.Contains(report.Alerts, alert => alert.Kind == RetentionAlertKind.LimitUnreachable);
+        Assert.Single(report.Alerts, alert => alert.Kind == RetentionAlertKind.LimitUnreachable);
+        Assert.Equal("The disk has no room for recordings beside its other data and the space kept free.", MediaControl.LimitUnreachableMessage(report));
+
+        // Nothing is deleted for room that deleting cannot make: the limit used is the one configured.
+        Assert.Equal(0, report.Deleted);
+        Assert.Equal(1_000 * U, report.LimitBytes);
     }
 
     [Fact]
