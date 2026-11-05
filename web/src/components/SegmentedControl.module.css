@@ -46,20 +46,26 @@
  * space" scrolled the 600 px tablet sideways). With room each item has `--space-4` either side of
  * its words (`--space-1-5` of padding and a spacer); short of room the spacers give way first,
  * down to the padding, before the control overflows. The words never shrink or wrap.
+ *
+ * An item is a grid of spacer, words, spacer: the spacers count in its natural width but not in
+ * its least, so an item never gets narrower than its words and padding, and the longest never
+ * gives up more than its spacers while the others keep theirs.
  */
 .track {
   max-width: 100%;
 }
 
 .track .item {
-  min-width: 0;
+  display: grid;
+  grid-template-columns:
+    minmax(0, calc(var(--space-4) - var(--space-1-5))) auto
+    minmax(0, calc(var(--space-4) - var(--space-1-5)));
+  align-items: center;
+  justify-content: center;
 }
 
 .track .item::before,
 .track .item::after {
-  flex: 0 1 auto;
-  width: calc(var(--space-4) - var(--space-1-5));
-  min-width: 0;
   content: '';
 }
 

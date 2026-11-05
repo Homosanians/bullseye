@@ -48,9 +48,10 @@
 /*
  * What the line holds is never wider than the line (the Space limit's control
  * scrolled the 600 px tablet sideways): a control that can give up room (a segmented track's side
- * room, a cluster that wraps) does so inside the column.
+ * room, a cluster that wraps) does so inside the column. No weight (`:where`), so a control's own
+ * narrower cap (a slider's 400 px, a chip input's 480 px) still wins.
  */
-.line > * {
+:where(.line > *) {
   max-width: 100%;
 }
 

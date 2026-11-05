@@ -40,12 +40,16 @@ test.describe('at the narrowest tablet, 600 px', () => {
     const fit = await group.evaluate((track) => {
       const line = track.parentElement?.parentElement?.getBoundingClientRect();
       const box = track.getBoundingClientRect();
+      // Each choice keeps its words and at least its padding (--space-1-5, 6 px) either side:
+      // the longest never gives up more room than the others and runs into its neighbour.
       const words = Array.from(track.querySelectorAll('label')).map((label) => {
         const range = document.createRange();
-        range.selectNodeContents(label);
-        const text = range.getBoundingClientRect();
+        const text = Array.from(label.childNodes).find((node) => node.nodeType === Node.TEXT_NODE);
+        if (text === undefined) return false;
+        range.selectNodeContents(text);
+        const at = range.getBoundingClientRect();
         const item = label.getBoundingClientRect();
-        return text.left >= item.left && text.right <= item.right;
+        return at.left - item.left >= 5.5 && item.right - at.right >= 5.5;
       });
       return { inside: line !== undefined && box.right <= line.right + 0.5, words };
     });
