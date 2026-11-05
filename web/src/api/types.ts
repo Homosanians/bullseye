@@ -1569,6 +1569,19 @@ export interface BoxEventModel {
   /** Why Bullseye was down, for a `system`/`bullseye_offline` event: `stopped`, `updated`, `lost_power` or `stopped_unexpectedly`; absent otherwise. */
   reason?: string;
 }
+/**
+ * The events socket's word of a camera's recording (`{"type":"recording","recording":…}`, beside
+ * `{"type":"event","event":…}`): one of its streams started writing, or stopped (it went quiet,
+ * lost its camera, or its recording was turned off). Read from the recorder's status, so it comes
+ * a few seconds after the fact. A reader ignores a message type it does not know.
+ */
+export interface RecordingChange {
+  cameraId: string;
+  role: StreamRole;
+  state: 'started' | 'stopped';
+  /** When the box saw it. */
+  at: string;
+}
 /** `limit` is 1 to 500 (100 by default); `before` is an event id to page from. */
 export interface EventQuery {
   from?: string;
@@ -3187,6 +3200,7 @@ export const MEDIA_ROUTES = [
   // Phase 1e: the talk socket (D15): first the text {"sampleRate":16000}, then 640-byte frames of 16 kHz PCM. 4004: no talk; 4009: someone talks already; 4010: the speaker was lost.
   'GET devices/{id}/talk',
   // Phase 1b: the events socket, the case archive, and the shared case's footage and archive.
+  // The socket sends {"type":"event","event":BoxEventModel} and {"type":"recording","recording":RecordingChange}.
   'GET events/stream',
   'GET cases/{caseId}/download',
   // The event player's Download: a span of footage as one MP4 (query `from`, `to`, optional `stream`).

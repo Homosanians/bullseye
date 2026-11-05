@@ -4,12 +4,7 @@ import type { BoxEventModel } from '../../api/types';
 import { isDrawnSource } from '../../events/eventKinds';
 import { drawsMark, useEventKinds } from '../../events/useKindClasses';
 import { useEventStream } from '../logsData';
-
-interface Asked {
-  deviceId: string;
-  fromMs: number;
-  toMs: number;
-}
+import { useTimeBlocks } from './useTimeBlocks';
 
 /**
  * How far before the view an event may have started and still be on it. The server lists events
@@ -27,11 +22,6 @@ export const MARK_CAP = 2000;
 export const EVENT_DELAY_MS = 300;
 /** How often the events that came over the socket are looked through for ones far from the view. */
 export const PRUNE_EVERY_MS = 60_000;
-const RETRY_MS = 2000;
-const RETRY_MAX_MS = 30_000;
-
-const covers = (asked: Asked | null, deviceId: string, fromMs: number, toMs: number) =>
-  asked !== null && asked.deviceId === deviceId && asked.fromMs <= fromMs && asked.toMs >= toMs;
 
 /** A fetched event never replaces a newer one of the same id (one with an end beats one without). */
 export function keepNewer(held: BoxEventModel | undefined, incoming: BoxEventModel): BoxEventModel {
@@ -55,17 +45,26 @@ export interface EventMarks {
   /** The last ask failed; it is made again with the next change of the view. */
   failed: boolean;
   /**
-   * The time the last answer covered (the view and a span either side), or null before one came:
-   * the part of the view outside it is still on its way, and the scroller draws a skeleton there.
+   * The time the blocks drawn (or failed) cover, or null when none is: the part of the view
+   * outside them is still on its way, and the scroller draws a skeleton there.
    */
-  loaded: { fromMs: number; toMs: number } | null;
+  loaded: readonly { fromMs: number; toMs: number }[] | null;
+}
+
+/** One block's events, as the server listed them by their start. */
+interface EventBlock {
+  events: BoxEventModel[];
+  tooMany: boolean;
 }
 
 /**
- * The camera events of one camera for the time the scroller shows. They are asked for by
- * `listEvents` (paged until the range is read) once the view has rested, for the view and a span
- * either side of it, and new ones come from the events socket. The server decides what the user
- * may see; this adds no rule of its own. Only about two spans around the view are kept.
+ * The camera events of one camera for the time the scroller shows, in blocks of time kept for the
+ * page's life (timeBlocks.ts): each block is asked for by `listEvents` (paged
+ * until it is read, by the events' start) once the view has rested, the ones the view shows and
+ * those around it, and again by the owner's age rule; new ones come from the events socket (and
+ * the block of now is asked again after the socket was dropped). An event that started in the block before the
+ * view is found there: the blocks around the view are always asked for, and they are at least
+ * `EVENT_LOOKBACK_MS` long. The server decides what the user may see; this adds no rule of its own.
  */
 export function useEventMarks(
   deviceId: string,
@@ -76,48 +75,36 @@ export function useEventMarks(
   const api = useApi();
   // A camera's status reports (a restart, its processor load) are kept, but never drawn as marks.
   const { classes, note } = useEventKinds(enabled);
-  const [held, setHeld] = useState<{
+  /** The events that came over the socket, kept beside the blocks until a block holds them. */
+  const [heard, setHeard] = useState<{
     deviceId: string;
     events: ReadonlyMap<string, BoxEventModel>;
-    tooMany: boolean;
-    failed: boolean;
-    loaded: { fromMs: number; toMs: number } | null;
-  }>({ deviceId, events: new Map(), tooMany: false, failed: false, loaded: null });
-  const asked = useRef<Asked | null>(null);
+    atMs: number;
+  }>({ deviceId, events: new Map(), atMs: 0 });
   const view = useRef({ fromMs, toMs });
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** Which ask is the latest: an answer of an earlier one is ignored. */
-  const ticket = useRef(0);
-  const failures = useRef(0);
-  /** When the held events were last pruned (`Date.now()`). */
+  /** When the events heard were last pruned (`Date.now()`). */
   const lastPrune = useRef(0);
-  const [attempt, setAttempt] = useState(0);
+  const [resync, setResync] = useState(0);
 
-  if (held.deviceId !== deviceId) {
-    // Another camera: nothing of the last one is kept (the window asked for names its camera).
-    setHeld({ deviceId, events: new Map(), tooMany: false, failed: false, loaded: null });
+  if (heard.deviceId !== deviceId) {
+    // Another camera: nothing heard of the last one is kept.
+    setHeard({ deviceId, events: new Map(), atMs: 0 });
   }
 
   useEffect(() => {
     view.current = { fromMs, toMs };
   });
 
-  const run = useCallback(() => {
-    const { fromMs: from, toMs: to } = view.current;
-    if (covers(asked.current, deviceId, from, to)) return;
-    const span = Math.max(1, to - from);
-    const range: Asked = { deviceId, fromMs: from - span, toMs: to + span };
-    asked.current = range;
-    const mine = ++ticket.current;
-    void (async () => {
+  const fetchBlock = useCallback(
+    async (from: number, to: number): Promise<EventBlock> => {
       const found: BoxEventModel[] = [];
       let before: string | undefined;
       let tooMany = false;
       for (;;) {
         const page = await api.listEventsPage({
           camera: deviceId,
-          from: new Date(range.fromMs - EVENT_LOOKBACK_MS).toISOString(),
-          to: new Date(range.toMs).toISOString(),
+          from: new Date(from).toISOString(),
+          to: new Date(to).toISOString(),
           limit: PAGE,
           ...(before ? { before } : {}),
         });
@@ -129,109 +116,82 @@ export function useEventMarks(
           break;
         }
       }
-      return { found, tooMany };
-    })().then(
-      ({ found, tooMany }) => {
-        if (mine !== ticket.current) return;
-        failures.current = 0;
-        setHeld((last) => {
-          if (last.deviceId !== deviceId) return last;
-          const next = new Map(last.events);
-          for (const event of found.slice(0, MARK_CAP)) {
-            next.set(event.id, keepNewer(next.get(event.id), event));
-          }
-          // Only what is near the view stays: an event that ended long before, or starts long after.
-          prune(next, range.fromMs - span, range.toMs + span);
-          return {
-            deviceId,
-            events: next,
-            tooMany,
-            failed: false,
-            loaded: { fromMs: range.fromMs, toMs: range.toMs },
-          };
-        });
-      },
-      () => {
-        if (mine !== ticket.current) return;
-        failures.current += 1;
-        asked.current = null;
-        setHeld((last) => (last.deviceId === deviceId ? { ...last, failed: true } : last));
-      },
-    );
-  }, [api, deviceId]);
-
-  useEffect(() => {
-    if (!enabled || timer.current !== null) return;
-    if (covers(asked.current, deviceId, fromMs, toMs)) return;
-    const delay =
-      failures.current === 0
-        ? EVENT_DELAY_MS
-        : Math.min(RETRY_MS * 2 ** (failures.current - 1), RETRY_MAX_MS);
-    timer.current = setTimeout(() => {
-      timer.current = null;
-      run();
-    }, delay);
-  }, [enabled, deviceId, fromMs, toMs, run, attempt]);
-
-  // Another camera, or marks switched off: what was asked for and what is waiting is dropped.
-  useEffect(
-    () => () => {
-      if (timer.current !== null) clearTimeout(timer.current);
-      timer.current = null;
-      asked.current = null;
-      ticket.current += 1;
-      failures.current = 0;
+      return { events: found.slice(0, MARK_CAP), tooMany };
     },
-    [deviceId, enabled],
+    [api, deviceId],
+  );
+  const blocks = useTimeBlocks(
+    `events|${deviceId}`,
+    enabled,
+    fromMs,
+    toMs,
+    fetchBlock,
+    // The socket's events are drawn as they come; after a drop, the block of now is asked again.
+    resync,
   );
 
   const onEvent = useCallback(
     (event: BoxEventModel) => {
       if (event.cameraId !== deviceId) return;
-      // The events that come over the socket are kept on the same rule as the fetched ones: pruned
-      // once a minute (decided here, not in the update), or at once when there are more than the
-      // marks hold.
+      // The events that come over the socket are pruned once a minute (decided here, not in the
+      // update), or at once when there are more than the marks hold.
       const at = Date.now();
       const due = at - lastPrune.current > PRUNE_EVERY_MS;
       if (due) lastPrune.current = at;
       const { fromMs: from, toMs: to } = view.current;
       const span = Math.max(1, to - from);
-      setHeld((last) => {
+      setHeard((last) => {
         if (last.deviceId !== deviceId) return last;
         const next = new Map(last.events);
         next.set(event.id, event);
         if (due || next.size > MARK_CAP) prune(next, from - 2 * span, to + 2 * span);
-        return { ...last, events: next };
+        return { deviceId, events: next, atMs: at };
       });
     },
     [deviceId],
   );
   const onResync = useCallback(() => {
-    asked.current = null;
-    setAttempt((count) => count + 1);
+    // Events may have been missed: the block of now is asked again.
+    setResync(Date.now());
   }, []);
   useEventStream(enabled, api.eventsSocketUrl(), onEvent, onResync);
 
+  const merged = useMemo(() => {
+    const all = new Map<string, BoxEventModel>();
+    for (const block of blocks.held) {
+      for (const event of block.value.events)
+        all.set(event.id, keepNewer(all.get(event.id), event));
+    }
+    if (heard.deviceId === deviceId) {
+      for (const event of heard.events.values())
+        all.set(event.id, keepNewer(all.get(event.id), event));
+    }
+    return all;
+  }, [blocks.held, heard, deviceId]);
+
   const events = useMemo(
     () =>
-      !enabled || held.deviceId !== deviceId
+      !enabled
         ? []
-        : [...held.events.values()].filter(
+        : [...merged.values()].filter(
             (event) => event.cameraId === deviceId && drawsMark(classes, event),
           ),
-    [enabled, held, deviceId, classes],
+    [enabled, merged, deviceId, classes],
   );
   // A camera kind the server has not classed yet asks for the kinds again (once), so it is drawn
   // when it is an alarm without waiting for a reload.
   useEffect(() => {
-    for (const event of held.events.values()) {
+    for (const event of merged.values()) {
       if (isDrawnSource(event.source)) note(event.source, event.kind);
     }
-  }, [held, note]);
-  if (!enabled || held.deviceId !== deviceId) {
-    return { events, tooMany: false, failed: false, loaded: null };
-  }
-  return { events, tooMany: held.tooMany, failed: held.failed, loaded: held.loaded };
+  }, [merged, note]);
+  if (!enabled) return { events, tooMany: false, failed: false, loaded: null };
+  return {
+    events,
+    tooMany: blocks.held.some((block) => block.value.tooMany),
+    failed: blocks.failed,
+    loaded: blocks.settled,
+  };
 }
 
 /** What the filter menu hides: a whole source (`onvif_profile_m`), or one of its kinds (`onvif_profile_m|person`). */

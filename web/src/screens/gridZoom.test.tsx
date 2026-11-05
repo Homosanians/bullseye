@@ -528,7 +528,8 @@ test('Ctrl+wheel over the badge, the label or the stream switch zooms the tile a
 });
 
 test('a tile of the grid in Playback zooms too, and the time stays', async () => {
-  const at = Date.parse('2026-10-13T12:00:00Z') - 3 * 3_600_000;
+  // Inside the demo box's footage (its last six hours), so the tile has a recording to show.
+  const at = Date.now() - 3 * 3_600_000;
   window.location.hash = `#/live?at=${at}`;
   await renderGrid();
   const gate = screen.getByRole('figure', { name: 'Gate' });

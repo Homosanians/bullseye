@@ -79,6 +79,25 @@ test('the prefetch window is the view and one view above and below, in whole min
   expect(narrow.toMs).toBeGreaterThanOrEqual(TOP - 2 * HOUR);
 });
 
+test('the skeleton spans are what the view shows and none of the held blocks hold', () => {
+  // Two blocks held with a hole between them (one too old to draw): the hole is the skeleton.
+  const held = [
+    { fromMs: TOP - 4 * HOUR, toMs: TOP - 40 * MINUTE },
+    { fromMs: TOP - 20 * MINUTE, toMs: TOP },
+  ];
+  expect(unloadedSpans(VIEW, held, TOP)).toEqual([
+    { startMs: TOP - 40 * MINUTE, endMs: TOP - 20 * MINUTE },
+  ]);
+  // Blocks that touch are one: no seam.
+  const touching = [
+    { fromMs: TOP - 2 * HOUR, toMs: TOP - 30 * MINUTE },
+    { fromMs: TOP - 30 * MINUTE, toMs: TOP },
+  ];
+  expect(unloadedSpans(VIEW, touching, TOP + 30_000)).toEqual([]);
+  // None held: the whole view.
+  expect(unloadedSpans(VIEW, [], TOP)).toEqual([{ startMs: TOP - HOUR, endMs: TOP }]);
+});
+
 test('the skeleton spans are what the view shows and the loaded window does not hold', () => {
   const loaded = { fromMs: TOP - 3 * HOUR, toMs: TOP - 30 * MINUTE };
   // Nothing loaded: the whole view, up to now.

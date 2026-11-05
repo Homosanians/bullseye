@@ -64,20 +64,34 @@ export function prefetchWindow(view: ScaleView, nowMs: number, maxMs: number): W
 }
 
 /**
- * The parts of what the view shows (its range, up to now) that a window of loaded coverage does
- * not hold: where the skeleton is drawn. No window: all of it.
+ * The parts of what the view shows (its range, up to now) that the loaded coverage does not hold:
+ * where the skeleton is drawn. The loaded coverage is one window, or the blocks held (they may
+ * leave holes, where a block is not drawn); none: all of it.
  */
-export function unloadedSpans(view: ScaleView, loaded: Window | null, nowMs: number): Span[] {
+export function unloadedSpans(
+  view: ScaleView,
+  loaded: Window | readonly Window[] | null,
+  nowMs: number,
+): Span[] {
   const from = view.topMs - spanOf(view);
   const to = Math.min(view.topMs, nowMs);
   if (to <= from) return [];
-  if (loaded === null) return [{ startMs: from, endMs: to }];
+  const windows = loaded === null ? [] : 'fromMs' in loaded ? [loaded] : loaded;
   // A window asked for within the last minutes reaches to now: what happened since is not a gap.
-  const loadedTo =
-    loaded.toMs >= nowMs - 2 * MINUTE_MS ? Math.max(loaded.toMs, nowMs) : loaded.toMs;
+  const reach = (window: Window) =>
+    window.toMs >= nowMs - 2 * MINUTE_MS ? Math.max(window.toMs, nowMs) : window.toMs;
+  const held = windows
+    .map((window) => ({ fromMs: window.fromMs, toMs: reach(window) }))
+    .sort((a, b) => a.fromMs - b.fromMs);
   const spans: Span[] = [];
-  if (from < loaded.fromMs) spans.push({ startMs: from, endMs: Math.min(to, loaded.fromMs) });
-  if (to > loadedTo) spans.push({ startMs: Math.max(from, loadedTo), endMs: to });
+  let at = from;
+  for (const window of held) {
+    if (window.toMs <= at) continue;
+    if (window.fromMs >= to) break;
+    if (window.fromMs > at) spans.push({ startMs: at, endMs: window.fromMs });
+    at = Math.max(at, window.toMs);
+  }
+  if (at < to) spans.push({ startMs: at, endMs: to });
   return spans.filter((span) => span.endMs > span.startMs);
 }
 

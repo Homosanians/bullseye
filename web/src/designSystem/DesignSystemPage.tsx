@@ -1923,7 +1923,7 @@ function FeedbackPattern() {
     <Block
       id="feedback"
       title="Feedback"
-      rule="Quiet, where the eye already is, gone when seen. A save confirms on its button; a result away from the eye is a toast; the first load is a skeleton; empty is one line."
+      rule="Quiet, where the eye already is, gone when seen. A save confirms on its button; a result away from the eye is a toast; the first load is a skeleton (on a timeline, a block over 3 min old too: under 1 min it is drawn, then drawn and asked again); empty is one line."
     >
       <div className={styles.stack}>
         <Toast title="Settings saved">
