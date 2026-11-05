@@ -51,6 +51,7 @@ export async function searchPage(
         timeSource: null,
       },
       footage: 'available',
+      ...(row.priority === 'urgent' ? { urgent: true } : {}),
     })),
     ...(page.next ? { next: page.next } : {}),
   };

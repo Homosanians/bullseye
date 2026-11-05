@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest';
 import { clientWithAnswers } from '../../api/testClient';
+import type { EventHit } from '../../api/types';
 import { FAKE_ALERTS } from '../../feed/feedFakeBox';
+import { daysOf } from './EventResults';
 import { parseSearch, searchHref } from './searchAddress';
 import { searchPage } from './useEventSearch';
 
@@ -35,8 +37,59 @@ test('search offers alerts detections and all events', async () => {
   expect(page.next).toBe('a-normal');
   expect(page.items[0]?.details.rule).toBe('Front door people');
   expect(page.items[0]?.event.cameraId).toBe('gate');
+  // The urgent alert is marked so, the normal one not.
+  expect(page.items.map((hit) => hit.urgent === true)).toEqual(
+    FAKE_ALERTS.map((row) => row.priority === 'urgent'),
+  );
 
   // All events is the search of every event, as before.
   await searchPage(api, {}, { limit: 50 });
   expect(requests[1]?.url).toContain('search/events');
+});
+
+const hit = (id: string, start: string, urgent = false): EventHit => ({
+  event: {
+    id,
+    source: 'server_analytics',
+    kind: 'person',
+    cameraId: 'gate',
+    severity: 'info',
+    start,
+    end: null,
+    message: '',
+  },
+  details: { rule: null, objectClass: 'person', confidence: null, timeSource: null },
+  footage: 'available',
+  ...(urgent ? { urgent: true } : {}),
+});
+
+test('search alerts list the urgent ones first under urgent, then each day once, newest first', () => {
+  const now = Date.parse('2026-11-05T12:00:00Z');
+  // The feed's order: urgent first (a week ago, then today), then the others, newest first.
+  const days = daysOf(
+    [
+      hit('u-old', '2026-10-29T10:00:00Z', true),
+      hit('u-today', '2026-11-05T09:00:00Z', true),
+      hit('today', '2026-11-05T11:00:00Z'),
+      hit('yesterday', '2026-11-04T08:00:00Z'),
+    ],
+    now,
+    'UTC',
+  );
+  expect(days.map((day) => day.heading)).toEqual(['Urgent', 'Today', 'Yesterday']);
+  expect(days[0]?.hits.map((one) => one.event.id)).toEqual(['u-old', 'u-today']);
+  // A day comes once even when its results are apart in the list (a page of urgent ones between).
+  const apart = daysOf(
+    [
+      hit('a', '2026-11-05T11:00:00Z'),
+      hit('b', '2026-11-04T08:00:00Z'),
+      hit('c', '2026-11-05T10:00:00Z'),
+    ],
+    now,
+    'UTC',
+  );
+  expect(apart.map((day) => [day.heading, day.hits.length])).toEqual([
+    ['Today', 2],
+    ['Yesterday', 1],
+  ]);
 });

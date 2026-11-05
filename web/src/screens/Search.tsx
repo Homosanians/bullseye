@@ -359,6 +359,7 @@ export function Search({ path }: ScreenProps) {
           cameraName={cameraName}
           onOpen={setOpened}
           tagOf={(hit) => kindTag(hit.event.source)}
+          show={state.show ?? 'all'}
         />
       </div>
       {!desktop && sheet && (

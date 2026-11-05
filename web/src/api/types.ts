@@ -2956,6 +2956,11 @@ export interface EventHit {
   /** The camera's effective pre-roll and post-roll in ms: the clip window round the event. Absent for no camera. */
   preRollMs?: number;
   postRollMs?: number;
+  /**
+   * Search's Alerts, read from the feed: an urgent alert, which heads the list under "Urgent" as
+   * it does in the feed. The search route never sends it.
+   */
+  urgent?: boolean;
 }
 export interface EventSearchResponse {
   items: EventHit[];
