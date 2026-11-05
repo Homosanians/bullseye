@@ -127,7 +127,7 @@ public sealed class FilterMigrationTests : IDisposable
             """{"version":1,"all":[{"kind":"camera","include":["door"],"leaveOut":[]},{"kind":"label","include":["person"],"leaveOut":[]},{"kind":"zone","include":[{"name":"Porch"}],"leaveOut":[],"wholeFrameWhenPtzAway":true},{"kind":"moving","zones":[{"name":"Porch"}],"wholeFrameWhenPtzAway":true}]}""",
             filters["r-door"].Conditions!.ToJson());
         Assert.Equal(
-            """{"version":1,"all":[{"kind":"camera","include":[],"leaveOut":["yard"]},{"kind":"label","include":["car"],"leaveOut":[],"minConfidence":0.6},{"kind":"first_step","days":["111111000000000000000011","111111000000000000000011","111111000000000000000011","111111000000000000000011","111111000000000000000011","111111000000000000000011","111111000000000000000011"]}]}""",
+            """{"version":1,"all":[{"kind":"camera","include":[],"leaveOut":["yard"]},{"kind":"label","include":["car"],"leaveOut":[],"minConfidence":0.6},{"kind":"first_step","days":["111111000000000000000011","111111000000000000000011","111111000000000000000011","111111000000000000000011","111111000000000000000011","111111000000000000000011","111111000000000000000011"],"minScore":0.6}]}""",
             filters["r-cars"].Conditions!.ToJson());
         Assert.Equal(
             """{"version":1,"all":[{"kind":"zone","include":[{"id":"z-drive"}],"leaveOut":[]},{"kind":"dwell","zones":[{"id":"z-drive"}],"seconds":30}]}""",

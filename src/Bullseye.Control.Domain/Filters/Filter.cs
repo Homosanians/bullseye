@@ -151,15 +151,15 @@ public static class FilterMigrationMap
         if (rule.Trigger.Kind == RuleTriggerKind.Stays)
         {
             // A Stays rule without its seconds never matched (the editor refuses it): its filter matches nothing, as an OR group of none.
-            all.Add(rule.Trigger.StaysSeconds is > 0 and var seconds ? new DwellCondition(zones, seconds, rule.Schedule) : new AnyOfCondition([]));
+            all.Add(rule.Trigger.StaysSeconds is > 0 and var seconds ? new DwellCondition(zones, seconds, rule.Schedule, zones.Count > 0 ? rule.MinScore : null) : new AnyOfCondition([]));
         }
         else if (zones.Count == 0)
         {
-            all.Add(new FirstStepCondition(rule.Schedule));
+            all.Add(new FirstStepCondition(rule.Schedule, rule.MinScore));
         }
         else
         {
-            all.Add(new MovingCondition(zones, rule.Schedule, rule.PtzAwayWholeFrame));
+            all.Add(new MovingCondition(zones, rule.Schedule, rule.PtzAwayWholeFrame, rule.MinScore));
         }
 
         return new FilterConditions(all);

@@ -130,27 +130,61 @@ public sealed class FilterParityTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task A_score_that_rises_past_the_least_after_the_entry_is_where_they_part_so_such_a_rule_gets_no_push()
+    public async Task A_least_score_is_read_at_the_moment_of_the_match_by_the_rule_and_by_its_filter()
     {
-        // Today a rule's least score is read at the entry; the filter reads the object's best score whenever the event is next updated. A
-        // dwell written later for another rule updates the event, and the filter then matches what the rule never did.
+        // F3 closes the gap F2 pinned: today a rule's least score is read at the match (the entry; for a Stays rule, any sweep while the visit is
+        // open and old enough); the fact now keeps the score of that moment, so a score that rises later, after a dwell written for another rule
+        // updated the event, matches neither.
         await using Parity parity = await Parity.StartAsync();
         parity.Walk.EditRule(AlertWalk.GateZone, rule => rule with { Trigger = new RuleTrigger(RuleTriggerKind.Stays, 10) });
         Rule sure = parity.Add("Sure people", RuleConditions.Any with { Zones = Pick.Only(ZonePick.ById(AlertWalk.PorchZone)) }, RuleTrigger.Enters, minScore: 0.85);
+        Rule sureStay = parity.Add("Sure stays", RuleConditions.Any with { Zones = Pick.Only(ZonePick.ById(AlertWalk.PorchZone)) }, new RuleTrigger(RuleTriggerKind.Stays, 6),
+            minScore: 0.85);
+        Rule lateStay = parity.Add("Sure late stays", RuleConditions.Any with { Zones = Pick.Only(ZonePick.ById(AlertWalk.DriveZone)) }, new RuleTrigger(RuleTriggerKind.Stays, 6),
+            minScore: 0.85);
         parity.Backfill();
 
+        // In the Porch at 0.8 for 8 s (the Stays of 6 s comes of age under the least), then into the Gate at 0.9: the Porch visit is over.
         var person = new Walker(parity, 1);
         DateTimeOffset inside = await person.WalkInAsync(AlertWalk.PorchZone, score: 0.8);
-        Visit[] both = [new(AlertWalk.PorchZone, inside), new(AlertWalk.GateZone, inside)];
-        await person.MoveAsync(0.5f, 0.62f, [AlertWalk.GateZone], score: 0.9, both);
-        for (int i = 0; i < 8; i++)
+        for (int i = 0; i < 4; i++)
         {
-            await person.StandAsync(ptzAway: false, both);
+            await person.StandAsync(ptzAway: false, new Visit(AlertWalk.PorchZone, inside));
         }
 
-        Assert.Empty(parity.Today()[sure.Id]);
-        Assert.Single(parity.ByFilters()[sure.Id]);
-        Assert.False(FilterParity.MayAttachPush(sure));
+        DateTimeOffset left = parity.Walk.Host.Time.GetUtcNow();
+        Visit[] gone = [new(AlertWalk.PorchZone, inside, left), new(AlertWalk.GateZone, left)];
+        await person.MoveAsync(0.5f, 0.62f, [AlertWalk.GateZone], score: 0.9, gone);
+        for (int i = 0; i < 8; i++)
+        {
+            await person.StandAsync(ptzAway: false, gone);
+        }
+
+        // A car stays in the Drive at 0.8 past its 6 s, and its score rises to 0.9 while it is still inside: today's sweep matches it then.
+        var car = new Walker(parity, 2, "vehicle");
+        DateTimeOffset inDrive = await car.WalkInAsync(AlertWalk.DriveZone, score: 0.8);
+        for (int i = 0; i < 5; i++)
+        {
+            await car.StandAsync(ptzAway: false, new Visit(AlertWalk.DriveZone, inDrive));
+        }
+
+        await car.MoveAsync(0.5f, 0.6f, [], score: 0.9, new Visit(AlertWalk.DriveZone, inDrive));
+        for (int i = 0; i < 2; i++)
+        {
+            await car.StandAsync(ptzAway: false, new Visit(AlertWalk.DriveZone, inDrive));
+        }
+
+        Dictionary<string, IReadOnlyList<string>> today = parity.Today();
+        Dictionary<string, IReadOnlyList<string>> filters = parity.ByFilters();
+        Assert.Empty(today[sure.Id]);
+        Assert.Empty(today[sureStay.Id]);
+        Assert.Single(today[lateStay.Id]);
+        foreach (Rule rule in new[] { sure, sureStay, lateStay })
+        {
+            Assert.True(today[rule.Id].SequenceEqual(filters[rule.Id]), $"{rule.Name}: today [{string.Join(", ", today[rule.Id])}], filter [{string.Join(", ", filters[rule.Id])}]");
+        }
+
+        Assert.True(FilterParity.MayAttachPush(sure));
     }
 
     [Fact]
@@ -163,7 +197,7 @@ public sealed class FilterParityTests(ITestOutputHelper output)
         Assert.True(FilterParity.MayAttachPush(enters with { Trigger = new RuleTrigger(RuleTriggerKind.Stays, 30) }));
         Assert.True(FilterParity.MayAttachPush(enters with { Conditions = RuleConditions.Any, Schedule = OnlyHour(3) }));
         Assert.True(FilterParity.MayAttachPush(enters with { Builtin = BuiltinRules.CameraEvents, Conditions = RuleConditions.Any }));
-        Assert.False(FilterParity.MayAttachPush(enters with { MinScore = 0.7 }));
+        Assert.True(FilterParity.MayAttachPush(enters with { MinScore = 0.7 }));
         Assert.False(FilterParity.MayAttachPush(enters with { Conditions = enters.Conditions with { Zones = new Pick<ZonePick>([], [ZonePick.ById("z")]) } }));
         Assert.False(FilterParity.MayAttachPush(enters with { PtzAwayWholeFrame = true }));
     }

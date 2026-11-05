@@ -14,6 +14,7 @@ namespace Bullseye.Control.Domain.Filters;
 /// <param name="LookedFor">The camera's detector is on and looks for the track's label: the dwell anywhere in the picture counts.</param>
 /// <param name="Thresholds">The distinct dwells the live filters ask for (<see cref="LiveFilters.Thresholds"/>).</param>
 /// <param name="OthersInside">How many other open objects of ours are inside a zone now.</param>
+/// <param name="Score">The track's best score by this step, as the alert rules read it at this step (F3: a least score at the match).</param>
 public sealed record TrackStep(
     long NowMs,
     long? EndMs,
@@ -24,7 +25,8 @@ public sealed record TrackStep(
     bool Away,
     bool LookedFor,
     IReadOnlyList<DwellThreshold> Thresholds,
-    Func<string, int> OthersInside);
+    Func<string, int> OthersInside,
+    double Score = 0);
 
 /// <summary>
 /// The facts of one track as the box writes them into its event (R3; F2), kept between steps so that each step writes only what
@@ -76,6 +78,14 @@ public sealed class TrackFacts
             }
 
             ZoneVisitFact visit = list[at];
+            if (outMs == 0 && step.EndMs is null && step.Score > 0 && (visit.Best is not { } best || step.Score > best))
+            {
+                // The best score while inside: a Stays rule reads its least score at any sweep while the visit is open.
+                visit = visit with { Best = step.Score };
+                list[at] = visit;
+                touched.Add(zone);
+            }
+
             long? final = outMs > 0 ? outMs - inMs : step.EndMs is { } end ? end - inMs : null;
             long dwell = final ?? (step.Away ? visit.DwellMs : step.NowMs - inMs);
             if (dwell > visit.DwellMs && (final is not null || ComesOfAge(step, zone, visit.DwellMs, dwell)))
@@ -92,7 +102,7 @@ public sealed class TrackFacts
                 long inMs = step.Visits.Where(visit => visit.Zone == zone).Select(visit => (long?)visit.InMs).LastOrDefault() ?? step.NowMs;
                 if (Visit(zone, inMs, step, touched) is (List<ZoneVisitFact> list, int at) && !list[at].Moving)
                 {
-                    list[at] = list[at] with { Moving = true };
+                    list[at] = list[at] with { Moving = true, Score = step.Score };
                     touched.Add(zone);
                 }
             }
@@ -101,7 +111,7 @@ public sealed class TrackFacts
         TrackFact track = _track;
         if (step.FirstStep && track.FirstStepMs is null)
         {
-            track = track with { FirstStepMs = step.NowMs };
+            track = track with { FirstStepMs = step.NowMs, FirstScore = step.Score };
         }
 
         if (step.Moving && track.MovingMs is null)

@@ -16,8 +16,9 @@ namespace Bullseye.Control.Host.Alerts;
 /// </summary>
 public sealed class FilterFactsBackfill(ControlDatabase database, TimeProvider time, ILogger logger) : IHostedService
 {
-    /// <summary>The <c>meta</c> key the backfill writes when it has run.</summary>
-    public const string DoneKey = "filters_facts_backfill";
+    /// <summary>The <c>meta</c> key the backfill writes when it has run. F3 raised it (<c>_2</c>): the least score moved into the fact conditions, so
+    /// a box that ran F2's backfill fills once more, and only the filters whose conditions changed take a new revision.</summary>
+    public const string DoneKey = "filters_facts_backfill_2";
 
     public Task StartAsync(CancellationToken cancellationToken)
     {

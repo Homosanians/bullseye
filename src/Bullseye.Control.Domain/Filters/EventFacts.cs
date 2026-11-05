@@ -6,16 +6,18 @@ namespace Bullseye.Control.Domain.Filters;
 /// <summary>
 /// One visit of a track in a zone, as the event keeps it (F2, R3): its in time, how long it lasted as far as written (<see cref="DwellMs"/>),
 /// whether the track entered moving (an alert rule's Enters: an object that stood there never entered), and how many of our objects were
-/// inside the zone when it entered, itself counted.
+/// inside the zone when it entered, itself counted. F3: the track's score when it entered moving (<see cref="Score"/>, an Enters rule's least
+/// score is read there), and the best score it reached while the visit was open (<see cref="Best"/>, a Stays rule's is read at any sweep while
+/// inside); null where not written.
 /// </summary>
-public sealed record ZoneVisitFact(long InMs, long DwellMs, bool Moving, int Count);
+public sealed record ZoneVisitFact(long InMs, long DwellMs, bool Moving, int Count, double? Score = null, double? Best = null);
 
 /// <summary>
 /// The facts of a whole track, as the event keeps them (F2, R3): its start; how long it was seen, as far as written (the dwell of "anywhere in
 /// the picture"); its first confirmed step, for a label the detector looked for; when it was first seen moving; when it was first seen moving
 /// while a PTZ camera was away from home (D26). Each moment is kept so that a schedule is read at the moment of the fact.
 /// </summary>
-public sealed record TrackFact(long StartMs, long DwellMs, long? FirstStepMs, long? MovingMs, long? AwayMovingMs)
+public sealed record TrackFact(long StartMs, long DwellMs, long? FirstStepMs, long? MovingMs, long? AwayMovingMs, double? FirstScore = null)
 {
     /// <summary>The fact as its <see cref="EventFacts.TrackKey"/> value.</summary>
     public string ToJson()
@@ -29,6 +31,11 @@ public sealed record TrackFact(long StartMs, long DwellMs, long? FirstStepMs, lo
             WriteMoment(json, "first", FirstStepMs);
             WriteMoment(json, "moving", MovingMs);
             WriteMoment(json, "awayMoving", AwayMovingMs);
+            if (FirstScore is { } score)
+            {
+                json.WriteNumber("firstScore", score);
+            }
+
             json.WriteEndObject();
         }
 
@@ -111,6 +118,16 @@ public static class EventFacts
                 json.WriteNumber("dwell", visit.DwellMs);
                 json.WriteBoolean("moving", visit.Moving);
                 json.WriteNumber("count", visit.Count);
+                if (visit.Score is { } score)
+                {
+                    json.WriteNumber("score", score);
+                }
+
+                if (visit.Best is { } best)
+                {
+                    json.WriteNumber("best", best);
+                }
+
                 json.WriteEndObject();
             }
 
@@ -144,7 +161,7 @@ public static class EventFacts
             using var document = JsonDocument.Parse(text);
             JsonElement root = document.RootElement;
             return root.ValueKind == JsonValueKind.Object && Number(root, "start") is { } start && Number(root, "dwell") is { } dwell
-                ? new TrackFact(start, dwell, Number(root, "first"), Number(root, "moving"), Number(root, "awayMoving"))
+                ? new TrackFact(start, dwell, Number(root, "first"), Number(root, "moving"), Number(root, "awayMoving"), Real(root, "firstScore"))
                 : null;
         }
         catch (JsonException)
@@ -231,7 +248,7 @@ public static class EventFacts
                 if (item.ValueKind == JsonValueKind.Object && Number(item, "in") is { } inMs && Number(item, "dwell") is { } dwell && Number(item, "count") is { } count)
                 {
                     bool moving = item.TryGetProperty("moving", out JsonElement flag) && flag.ValueKind == JsonValueKind.True;
-                    visits.Add(new ZoneVisitFact(inMs, dwell, moving, (int)Math.Clamp(count, 0, int.MaxValue)));
+                    visits.Add(new ZoneVisitFact(inMs, dwell, moving, (int)Math.Clamp(count, 0, int.MaxValue), Real(item, "score"), Real(item, "best")));
                 }
             }
 
@@ -245,6 +262,9 @@ public static class EventFacts
 
     private static long? Number(JsonElement item, string name) =>
         item.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out long number) ? number : null;
+
+    private static double? Real(JsonElement item, string name) =>
+        item.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out double number) ? number : null;
 
     private static string? Text(JsonElement item, string name) =>
         item.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;

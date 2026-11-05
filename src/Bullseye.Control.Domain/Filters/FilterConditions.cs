@@ -279,6 +279,7 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                     WriteZones(json, "zones", dwell.Zones);
                     json.WriteNumber("seconds", dwell.Seconds);
                     WriteHours(json, dwell.Hours);
+                    WriteMinScore(json, dwell.MinScore);
                     break;
                 case MovingCondition moving:
                     WriteZones(json, "zones", moving.Zones);
@@ -288,9 +289,11 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                         json.WriteBoolean("wholeFrameWhenPtzAway", true);
                     }
 
+                    WriteMinScore(json, moving.MinScore);
                     break;
                 case FirstStepCondition first:
                     WriteHours(json, first.Hours);
+                    WriteMinScore(json, first.MinScore);
                     break;
                 case CountCondition countIn:
                     WriteZones(json, "zones", countIn.Zones);
@@ -434,15 +437,17 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
             case DwellCondition.Name:
                 return item.TryGetProperty("zones", out _) && ReadZones(item, "zones") is { } dwellZones && ReadInt(item, "seconds") is { } seconds
                     && ReadHours(item, out WeekSchedule? dwellHours)
-                    ? new DwellCondition(dwellZones, seconds, dwellHours)
+                    && ReadMinScore(item, out double? dwellMin)
+                    ? new DwellCondition(dwellZones, seconds, dwellHours, dwellMin)
                     : null;
             case MovingCondition.Name:
                 bool away = item.TryGetProperty("wholeFrameWhenPtzAway", out JsonElement awayFlag) && awayFlag.ValueKind == JsonValueKind.True;
                 return item.TryGetProperty("zones", out _) && ReadZones(item, "zones") is { } movingZones && ReadHours(item, out WeekSchedule? movingHours)
-                    ? new MovingCondition(movingZones, movingHours, away)
+                    && ReadMinScore(item, out double? movingMin)
+                    ? new MovingCondition(movingZones, movingHours, away, movingMin)
                     : null;
             case FirstStepCondition.Name:
-                return ReadHours(item, out WeekSchedule? firstHours) ? new FirstStepCondition(firstHours) : null;
+                return ReadHours(item, out WeekSchedule? firstHours) && ReadMinScore(item, out double? firstMin) ? new FirstStepCondition(firstHours, firstMin) : null;
             case CountCondition.Name:
                 return item.TryGetProperty("zones", out _) && ReadZones(item, "zones") is { } countZones && ReadInt(item, "atLeast") is { } atLeast
                     ? new CountCondition(countZones, atLeast)
@@ -487,6 +492,32 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
 
         return days.ValueKind == JsonValueKind.Array
             && WeekSchedule.TryParse([.. days.EnumerateArray().Select(day => day.ValueKind == JsonValueKind.String ? day.GetString() : null)], out hours);
+    }
+
+    /// <summary>F3: a fact condition's optional least score, the score at the fact's moment: missing is none; anything but 0 to 1 is unreadable.</summary>
+    private static bool ReadMinScore(JsonElement item, out double? min)
+    {
+        min = null;
+        if (!item.TryGetProperty("minScore", out JsonElement value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return true;
+        }
+
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetDouble(out double number) || number is < 0 or > 1)
+        {
+            return false;
+        }
+
+        min = number;
+        return true;
+    }
+
+    private static void WriteMinScore(Utf8JsonWriter json, double? min)
+    {
+        if (min is { } value)
+        {
+            json.WriteNumber("minScore", value);
+        }
     }
 
     private static int? ReadInt(JsonElement item, string name) =>

@@ -8,7 +8,7 @@ namespace Bullseye.Control.Domain.Filters;
 /// stream through today's matching and through the backfilled filters; the shapes it holds pass here, and a shape where the two part is
 /// refused until a later task closes the gap:
 /// <list type="bullet">
-/// <item>a least score: today read at the entry, by the filter whenever the event is next updated (the parity test shows the two parting);</item>
+/// <item>(closed in F3: a least score is read from the score the fact kept at its moment, as the rule read it at the match);</item>
 /// <item>zones left out: today read against the zones of the moment, by the filter against every zone the track entered;</item>
 /// <item>the whole picture while a PTZ camera is away: the filter keeps the first moment the track moved while away, so a schedule is read at
 /// that moment only, where today each step while away is read.</item>
@@ -26,6 +26,6 @@ public static class FilterParity
             return true;
         }
 
-        return rule.MinScore is null && rule.Conditions.Zones.LeaveOut.Count == 0 && !rule.PtzAwayWholeFrame;
+        return rule.Conditions.Zones.LeaveOut.Count == 0 && !rule.PtzAwayWholeFrame;
     }
 }

@@ -52,6 +52,13 @@ internal static class Facts
     public static IEnumerable<ZoneVisitFact> Visits(FilterEvent e, FilterContext context, IReadOnlyList<ZonePick> zones) =>
         context.ZoneIds(zones).SelectMany(zone => EventFacts.Visits(e.Data, zone));
 
+    /// <summary>F3: the score the fact kept at its moment reaches the least; no least passes, a score not written fails.</summary>
+    public static bool Reaches(double? least, double? score) => least is not { } min || score is { } at && at >= min;
+
+    /// <summary>The query form of <see cref="Reaches"/> over the SQL expression <paramref name="score"/>; "" when there is no least.</summary>
+    public static string Reaches(double? least, string score, FilterSqlWriter sql) =>
+        least is not { } min ? string.Empty : $"({score} IS NOT NULL AND {score} >= {sql.Value(min)})";
+
     /// <summary>Zero for a NULL, so a missing fact fails under NOT and OR alike.</summary>
     public static string Sure(string condition) => $"COALESCE({condition}, 0)";
 }
@@ -61,7 +68,9 @@ internal static class Facts
 /// ending a visit); with no zones, it was seen in the picture that long from its start. With <see cref="Hours"/>, the visit must come of age
 /// (its in time and N) within them: an alert rule's Stays.
 /// </summary>
-public sealed record DwellCondition(IReadOnlyList<ZonePick> Zones, int Seconds, WeekSchedule? Hours = null) : EventCondition
+/// <para>F3: with <see cref="MinScore"/> and zones, the track's best score while inside the visit must reach it (a Stays rule's least score, read
+/// at any sweep while the visit is open).</para>
+public sealed record DwellCondition(IReadOnlyList<ZonePick> Zones, int Seconds, WeekSchedule? Hours = null, double? MinScore = null) : EventCondition
 {
     public const string Name = "dwell";
 
@@ -78,7 +87,7 @@ public sealed record DwellCondition(IReadOnlyList<ZonePick> Zones, int Seconds, 
             return EventFacts.Track(e.Data) is { } track && track.DwellMs >= Need && Facts.On(Hours, track.StartMs + Need, context);
         }
 
-        return Facts.Visits(e, context, Zones).Any(visit => visit.DwellMs >= Need && Facts.On(Hours, visit.InMs + Need, context));
+        return Facts.Visits(e, context, Zones).Any(visit => visit.DwellMs >= Need && Facts.On(Hours, visit.InMs + Need, context) && Facts.Reaches(MinScore, visit.Best));
     }
 
     public override string Sql(FilterSqlWriter sql, FilterContext context, string e)
@@ -95,7 +104,8 @@ public sealed record DwellCondition(IReadOnlyList<ZonePick> Zones, int Seconds, 
         return Facts.AnyVisit(sql, context, e, Zones, v =>
         {
             string need = sql.Value(Need);
-            return FilterGroup.And([$"json_extract({v}.value, '$.dwell') >= {need}", Facts.On(Hours, $"json_extract({v}.value, '$.in') + {need}", sql, context)]);
+            return FilterGroup.And([$"json_extract({v}.value, '$.dwell') >= {need}", Facts.On(Hours, $"json_extract({v}.value, '$.in') + {need}", sql, context),
+                Facts.Reaches(MinScore, $"json_extract({v}.value, '$.best')", sql)]);
         });
     }
 }
@@ -105,7 +115,8 @@ public sealed record DwellCondition(IReadOnlyList<ZonePick> Zones, int Seconds, 
 /// seen moving at all. With <see cref="WholeFrameWhenPtzAway"/>, a track seen moving while a PTZ camera was away from home passes too (D26).
 /// With <see cref="Hours"/>, the entry (or the move) must fall within them.
 /// </summary>
-public sealed record MovingCondition(IReadOnlyList<ZonePick> Zones, WeekSchedule? Hours = null, bool WholeFrameWhenPtzAway = false) : EventCondition
+/// <para>F3: with <see cref="MinScore"/>, the track's score when it entered the zone moving must reach it (an Enters rule's least score).</para>
+public sealed record MovingCondition(IReadOnlyList<ZonePick> Zones, WeekSchedule? Hours = null, bool WholeFrameWhenPtzAway = false, double? MinScore = null) : EventCondition
 {
     public const string Name = "moving";
 
@@ -121,7 +132,7 @@ public sealed record MovingCondition(IReadOnlyList<ZonePick> Zones, WeekSchedule
             return track?.MovingMs is { } moving && Facts.On(Hours, moving, context);
         }
 
-        return Facts.Visits(e, context, Zones).Any(visit => visit.Moving && Facts.On(Hours, visit.InMs, context))
+        return Facts.Visits(e, context, Zones).Any(visit => visit.Moving && Facts.On(Hours, visit.InMs, context) && Facts.Reaches(MinScore, visit.Score))
             || WholeFrameWhenPtzAway && track?.AwayMovingMs is { } away && Facts.On(Hours, away, context);
     }
 
@@ -136,7 +147,8 @@ public sealed record MovingCondition(IReadOnlyList<ZonePick> Zones, WeekSchedule
         }
 
         string visits = Facts.AnyVisit(sql, context, e, Zones, v =>
-            FilterGroup.And([$"json_extract({v}.value, '$.moving') = 1", Facts.On(Hours, $"json_extract({v}.value, '$.in')", sql, context)]));
+            FilterGroup.And([$"json_extract({v}.value, '$.moving') = 1", Facts.On(Hours, $"json_extract({v}.value, '$.in')", sql, context),
+                Facts.Reaches(MinScore, $"json_extract({v}.value, '$.score')", sql)]));
         if (!WholeFrameWhenPtzAway)
         {
             return visits;
@@ -151,7 +163,8 @@ public sealed record MovingCondition(IReadOnlyList<ZonePick> Zones, WeekSchedule
 /// The track's first confirmed step, for a label the camera's detector looked for (an alert rule with no zone matched there, and only there).
 /// With <see cref="Hours"/>, the step must fall within them.
 /// </summary>
-public sealed record FirstStepCondition(WeekSchedule? Hours = null) : EventCondition
+/// <para>F3: with <see cref="MinScore"/>, the track's score at that step must reach it (a rule with no zone read its least score there).</para>
+public sealed record FirstStepCondition(WeekSchedule? Hours = null, double? MinScore = null) : EventCondition
 {
     public const string Name = "first_step";
 
@@ -161,7 +174,7 @@ public sealed record FirstStepCondition(WeekSchedule? Hours = null) : EventCondi
     {
         ArgumentNullException.ThrowIfNull(e);
         ArgumentNullException.ThrowIfNull(context);
-        return EventFacts.Track(e.Data)?.FirstStepMs is { } first && Facts.On(Hours, first, context);
+        return EventFacts.Track(e.Data) is { FirstStepMs: { } first } track && Facts.On(Hours, first, context) && Facts.Reaches(MinScore, track.FirstScore);
     }
 
     public override string Sql(FilterSqlWriter sql, FilterContext context, string e)
@@ -169,7 +182,7 @@ public sealed record FirstStepCondition(WeekSchedule? Hours = null) : EventCondi
         ArgumentNullException.ThrowIfNull(sql);
         ArgumentNullException.ThrowIfNull(context);
         string first = Facts.Track(sql, e, "first");
-        return Facts.Sure(FilterGroup.And([$"{first} IS NOT NULL", Facts.On(Hours, first, sql, context)]));
+        return Facts.Sure(FilterGroup.And([$"{first} IS NOT NULL", Facts.On(Hours, first, sql, context), Facts.Reaches(MinScore, Facts.Track(sql, e, "firstScore"), sql)]));
     }
 }
 
