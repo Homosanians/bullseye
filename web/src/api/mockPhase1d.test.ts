@@ -125,10 +125,17 @@ test('the zone list round trips through put with every field', async () => {
 
   const kept = await client.putZones('yard', [zone]);
 
-  expect(kept).toEqual([zone]);
-  expect(await client.getZones('yard')).toEqual([zone]);
+  // A new alert zone makes its rule, whose labels and hours it then answers.
+  const ruled = { ...zone, ruleId: expect.any(String) as string };
+  expect(kept).toEqual([ruled]);
+  expect(await client.getZones('yard')).toEqual([ruled]);
+  const rule = (await client.listAlertRules()).find((one) => one.id === kept[0]?.ruleId);
+  expect(rule).toMatchObject({ name: 'Back door', push: true });
+  expect(rule?.conditions.labels.include).toEqual(['person', 'animal']);
   expect(await client.putZones('yard', [])).toEqual([]);
   expect(await client.getZones('yard')).toEqual([]);
+  // Removing the zone removes its rule.
+  expect((await client.listAlertRules()).some((one) => one.id === rule?.id)).toBe(false);
 });
 
 test('the mock refuses a zone list with each fault as a field error', async () => {

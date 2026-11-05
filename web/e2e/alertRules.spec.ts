@@ -39,9 +39,16 @@ for (const { width, height, phone } of [
       await expect(editor).toBeVisible();
       await expect(page.getByTestId('rule-preview')).toContainText('This rule would have matched');
       // A segmented choice is its label; the radio inside it is read out, not drawn.
-      await editor.locator('label').filter({ hasText: /^Stays$/ }).click();
+      await editor
+        .locator('label')
+        .filter({ hasText: /^Stays$/ })
+        .click();
       await expect(editor.getByRole('spinbutton', { name: 'For at least' })).toHaveValue('30');
-      await editor.locator('label').filter({ hasText: /^Custom$/ }).first().click();
+      await editor
+        .locator('label')
+        .filter({ hasText: /^Custom$/ })
+        .first()
+        .click();
       await expect(editor.getByRole('grid', { name: 'Hours of the week' })).toBeVisible();
       expect(await noSidewaysScroll(page)).toBe(true);
 

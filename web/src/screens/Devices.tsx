@@ -404,7 +404,7 @@ export function Devices({
   const layout = phone ? 'phone' : docked ? 'docked' : 'full';
   const columns = useMemo(
     () => buildColumns(needsLogin, alerts, layout, tablet),
-    [needsLogin, alerts, layout],
+    [needsLogin, alerts, layout, tablet],
   );
   const rows = useMemo(
     () => sortDevices(applyFilters(devices, shown.filters, needsLogin, alerted), sort),
