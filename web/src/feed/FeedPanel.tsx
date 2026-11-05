@@ -87,7 +87,7 @@ export function FeedPanel({
   shows,
 }: FeedPanelProps) {
   const api = useApi();
-  const feed = useFeed(state.show, state.filter, cameraIds, enabled);
+  const feed = useFeed(state.show, state.filter, cameraIds, enabled, state.time, clock);
   // The list keeps to the kinds the timeline's event filter shows.
   const shownRows = useMemo(
     () => (shows === undefined ? feed.rows : feed.rows.filter((row) => shows(rowEvent(row)))),
@@ -98,7 +98,7 @@ export function FeedPanel({
     null,
   );
   const [muted, setMuted] = useState<{ name: string; until: string } | null>(null);
-  const count = conditionCount(state.filter);
+  const count = conditionCount(state.filter, state.time);
 
   const onWhy = useCallback(
     (row: FeedRow) => {
@@ -181,6 +181,8 @@ export function FeedPanel({
           show={state.show}
           filter={state.filter}
           onChange={state.setFilter}
+          time={state.time}
+          onTimeChange={state.setTime}
           cameras={sheetCameras}
           onClose={() => {
             setSheet(false);

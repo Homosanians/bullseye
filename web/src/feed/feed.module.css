@@ -302,6 +302,18 @@
   gap: var(--space-row);
 }
 
+/* A kind's tick: its pictogram, then its name (one label for both). */
+.feedSheetKind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* The time's Select on the title's row, as the other sections' switch, and no wider. */
+.feedSheetTime {
+  flex: none;
+}
+
 .feedToastCorner {
   position: fixed;
   right: var(--space-4);

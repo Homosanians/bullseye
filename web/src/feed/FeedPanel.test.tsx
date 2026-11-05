@@ -217,3 +217,48 @@ test('mute asks nothing and says muted until', async () => {
   expect(mute?.method).toBe('PUT');
   expect(mute?.body).toEqual({ minutes: 60 });
 });
+
+test('the sheet offers the box kinds once each by name with their pictograms and filters by kind', async () => {
+  const box = fakeFeedBox();
+  show(box);
+  await screen.findByRole('list', { name: 'Alerts' });
+  await userEvent.click(screen.getByRole('button', { name: 'Filter' }));
+  const kinds = await screen.findByRole('region', { name: 'Kinds' });
+  const ticks = await within(kinds).findAllByRole('checkbox');
+  // A camera's person and ours are one "Person"; a status report is never offered.
+  expect(ticks.map((tick) => tick.closest('label')?.textContent)).toEqual([
+    'Motion',
+    'Person',
+    'Tamper',
+  ]);
+  expect(kinds.querySelectorAll('[data-kind-icon]')).toHaveLength(3);
+  await userEvent.click(within(kinds).getByRole('checkbox', { name: 'Tamper' }));
+  await waitFor(() => {
+    expect(box.feedAsks().at(-1)?.query.getAll('kind')).toEqual(['tamper']);
+  });
+});
+
+test('the sheet time keeps the list to the last hour and counts as a condition', async () => {
+  const box = fakeFeedBox();
+  show(box);
+  await screen.findByRole('list', { name: 'Alerts' });
+  expect(box.feedAsks().at(-1)?.query.get('from')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Filter' }));
+  const time = await screen.findByRole('region', { name: 'Time' });
+  await userEvent.click(within(time).getByRole('combobox', { name: 'Time' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Last hour' }));
+  await waitFor(() => {
+    expect(box.feedAsks().at(-1)?.query.get('from')).toBe(
+      new Date(FAKE_NOW - 3_600_000).toISOString(),
+    );
+  });
+  expect(box.feedAsks().at(-1)?.query.get('to')).toBe(new Date(FAKE_NOW).toISOString());
+  await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+  expect(screen.getByRole('button', { name: 'Filter, 1 set' })).toBeInTheDocument();
+  // Clear sets any time again.
+  await userEvent.click(screen.getByRole('button', { name: 'Filter, 1 set' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Clear' }));
+  await waitFor(() => {
+    expect(box.feedAsks().at(-1)?.query.get('from')).toBeNull();
+  });
+});

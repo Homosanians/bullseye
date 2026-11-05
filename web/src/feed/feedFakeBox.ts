@@ -1,5 +1,5 @@
 import { createApiClient, type Fetch } from '../api/client';
-import type { AlertWhy, FeedRow, FeedView, Zone } from '../api/types';
+import type { AlertWhy, EventKind, FeedRow, FeedView, Zone } from '../api/types';
 
 /*
  * A box for the feed's tests: the feed's three lists, the user's views, zones per camera and the
@@ -67,6 +67,15 @@ export const FAKE_ALL: FeedRow[] = [
     objectId: null,
     score: null,
   }),
+];
+
+/** The box's kinds: a camera's person and tamper, our person and motion, a status report. */
+export const FAKE_KINDS: EventKind[] = [
+  { source: 'onvif_profile_m', kind: 'person', class: 'alarm' },
+  { source: 'server_analytics', kind: 'person', class: 'alarm' },
+  { source: 'onvif_profile_t', kind: 'tamper', class: 'alarm' },
+  { source: 'server_motion', kind: 'motion', class: 'alarm' },
+  { source: 'onvif_profile_t', kind: 'vendor.Monitoring/ProcessorUsage', class: 'status' },
 ];
 
 export const FAKE_ZONES: Record<string, Zone[]> = {
@@ -155,6 +164,7 @@ export function fakeFeedBox(options: { views?: FeedView[] } = {}) {
     const zonesOf = /^devices\/([^/]+)\/zones$/.exec(path)?.[1];
     if (zonesOf !== undefined) return Promise.resolve(json(FAKE_ZONES[zonesOf] ?? []));
     if (route === 'GET alert-rules') return Promise.resolve(json([]));
+    if (route === 'GET events/kinds') return Promise.resolve(json({ items: FAKE_KINDS }));
     if (/^alert-rules\/[^/]+\/mute$/.test(path) && method === 'PUT') {
       return Promise.resolve(json({ mutedUntil: new Date(FAKE_NOW + 60 * MINUTE).toISOString() }));
     }

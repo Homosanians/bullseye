@@ -1,4 +1,6 @@
 import type { BoxEventModel, FeedFilter, FeedRow, FeedShow, RulePick } from '../api/types';
+import type { RangePreset } from '../screens/search/searchAddress';
+import type { ZoneClock } from '../screens/zoneClock';
 
 /**
  * A feed row as the event the timeline, the strip and the pictures already draw: its event's id
@@ -65,8 +67,60 @@ export function scopedFilter(filter: FeedFilter, cameras: readonly string[] | nu
   };
 }
 
-/** How many conditions the filter sets: the count on its button. */
-export function conditionCount(filter: FeedFilter): number {
+/** The time the sheet keeps a list to: any time, or one of Search's ranges. */
+export type FeedTime = 'any' | RangePreset;
+
+/** The sheet's times, in Search's words. */
+export const FEED_TIMES: readonly { value: FeedTime; label: string }[] = [
+  { value: 'any', label: 'Any time' },
+  { value: '1h', label: 'Last hour' },
+  { value: '24h', label: 'Last 24 hours' },
+  { value: 'today', label: 'Today' },
+  { value: 'yesterday', label: 'Yesterday' },
+  { value: '7d', label: 'Last 7 days' },
+  { value: '30d', label: 'Last 30 days' },
+];
+
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+
+/**
+ * The instants a time means at `now` (today and yesterday are the box's days), as the feed's
+ * `from` and `to`; none for any time. Read when the list is asked, so "Last hour" is true then.
+ */
+export function timeRange(
+  time: FeedTime,
+  now: number,
+  clock: Pick<ZoneClock, 'day'>,
+): { from: string; to: string } | null {
+  const span = (fromMs: number, toMs: number) => ({
+    from: new Date(fromMs).toISOString(),
+    to: new Date(toMs).toISOString(),
+  });
+  switch (time) {
+    case 'any':
+      return null;
+    case '1h':
+      return span(now - HOUR_MS, now);
+    case '24h':
+      return span(now - DAY_MS, now);
+    case '7d':
+      return span(now - 7 * DAY_MS, now);
+    case '30d':
+      return span(now - 30 * DAY_MS, now);
+    case 'today': {
+      const day = clock.day(now);
+      return span(day.fromMs, day.toMs);
+    }
+    case 'yesterday': {
+      const day = clock.day(clock.day(now).fromMs - 1);
+      return span(day.fromMs, day.toMs);
+    }
+  }
+}
+
+/** How many conditions the filter and the time set: the count on its button. */
+export function conditionCount(filter: FeedFilter, time: FeedTime = 'any'): number {
   const lists = [
     filter.cameras,
     filter.zones,
@@ -77,7 +131,7 @@ export function conditionCount(filter: FeedFilter): number {
   ];
   let count = 0;
   for (const pick of lists) count += (pick?.include.length ?? 0) + (pick?.leaveOut.length ?? 0);
-  return count + (filter.priority ? 1 : 0);
+  return count + (filter.priority ? 1 : 0) + (time === 'any' ? 0 : 1);
 }
 
 /**

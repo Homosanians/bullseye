@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApi } from '../api/context';
 import {
   DETECTOR_LABELS,
@@ -14,8 +14,11 @@ import { Button } from '../components/Button';
 import { Checkbox } from '../components/Checkbox';
 import { Modal, ModalActions } from '../components/Modal';
 import { SegmentedControl } from '../components/SegmentedControl';
-import { cameraPartWords, kindLabel, sourceWords } from '../events/eventWords';
-import { conditionCount } from './feedRows';
+import { Select } from '../components/Select';
+import { KindGlyphSlot } from '../events/EventGlyph';
+import { cameraPartWords, isDetection, kindLabel, sourceWords } from '../events/eventWords';
+import { useEventKinds } from '../events/useKindClasses';
+import { conditionCount, FEED_TIMES, type FeedTime } from './feedRows';
 import styles from './feed.module.css';
 
 export interface SheetCamera {
@@ -94,6 +97,9 @@ export interface FilterSheetProps {
   show: FeedShow;
   filter: FeedFilter;
   onChange: (filter: FeedFilter) => void;
+  /** The time the list keeps to: the list's alone (a view stores none, the timeline is time). */
+  time: FeedTime;
+  onTimeChange: (time: FeedTime) => void;
   /** The cameras the filter may choose among; one camera (its panel) has no camera section. */
   cameras: readonly SheetCamera[];
   onClose: () => void;
@@ -101,12 +107,22 @@ export interface FilterSheetProps {
 
 /**
  * The one filter of the feed, Search and the timeline: cameras, zones (under their
- * camera, and once by name across cameras), labels, sources, and on Alerts the rules and the
- * priority. Each list is "Only these" or "Leave out" ("everything but the street": all cameras,
- * leaving out the zones named Street). A change applies at once: the filter is what is set now.
+ * camera, and once by name across cameras), labels, sources, kinds (each with its pictogram), on
+ * Alerts the rules and the priority, and the list's time (Search's ranges). Each list is "Only
+ * these" or "Leave out" ("everything but the street": all cameras, leaving out the zones named
+ * Street). A change applies at once: the filter is what is set now.
  */
-export function FilterSheet({ show, filter, onChange, cameras, onClose }: FilterSheetProps) {
+export function FilterSheet({
+  show,
+  filter,
+  onChange,
+  time,
+  onTimeChange,
+  cameras,
+  onClose,
+}: FilterSheetProps) {
   const api = useApi();
+  const { kinds: boxKinds, classes } = useEventKinds();
   const [zones, setZones] = useState<ReadonlyMap<string, readonly Zone[]>>(new Map());
   const [rules, setRules] = useState<readonly AlertRule[]>([]);
   const cameraKey = cameras.map((camera) => camera.id).join(',');
@@ -162,6 +178,22 @@ export function FilterSheet({ show, filter, onChange, cameras, onClose }: Filter
   const labelsPick = filter.labels ?? NO_PICK;
   const sourcesPick = filter.sources ?? NO_PICK;
   const rulesPick = filter.rules ?? NO_PICK;
+  const kindsPick = filter.kinds ?? NO_PICK;
+  // The box's kinds, once each by name (the filter names a kind, whatever its source): the
+  // detections and the cameras' alarms, never a status report or the server's own events; on
+  // Detections only the detectors' kinds.
+  const kindOptions = useMemo(() => {
+    const byKind = new Map<string, { source: string; kind: string }>();
+    for (const { source, kind } of boxKinds) {
+      if (!isDetection(classes, source, kind)) continue;
+      if (show === 'detections' && source !== 'onvif_profile_m' && source !== 'server_analytics')
+        continue;
+      if (!byKind.has(kind)) byKind.set(kind, { source, kind });
+    }
+    return [...byKind.values()]
+      .map((entry) => ({ ...entry, words: kindLabel(entry.kind) }))
+      .sort((a, b) => a.words.localeCompare(b.words));
+  }, [boxKinds, classes, show]);
   const [zoneMode, setZoneMode] = useState<Mode>(() => modeOf(zonesPick));
   const ticked = (pick: RulePick<RuleZonePick>, value: RuleZonePick) =>
     [...pick.include, ...pick.leaveOut].some((one) => sameZone(one, value));
@@ -262,6 +294,24 @@ export function FilterSheet({ show, filter, onChange, cameras, onClose }: Filter
             onChange(put(filter, 'sources', pick));
           }}
         />
+        {kindOptions.length > 0 && (
+          <PickSection
+            title="Kinds"
+            pick={kindsPick}
+            options={kindOptions.map((entry) => ({
+              value: entry.kind,
+              label: (
+                <span className={styles.feedSheetKind}>
+                  <KindGlyphSlot source={entry.source} kind={entry.kind} />
+                  {entry.words}
+                </span>
+              ),
+            }))}
+            onChange={(pick) => {
+              onChange(put(filter, 'kinds', pick));
+            }}
+          />
+        )}
         {show === 'alerts' && (
           <>
             {rules.length > 0 && (
@@ -294,13 +344,29 @@ export function FilterSheet({ show, filter, onChange, cameras, onClose }: Filter
             </section>
           </>
         )}
+        <section className={styles.feedSheetSection} aria-label="Time">
+          <div className={styles.feedSheetHead}>
+            <h3 className={styles.feedSheetTitle}>Time</h3>
+            <Select
+              label="Time"
+              hideLabel
+              className={styles.feedSheetTime}
+              options={FEED_TIMES}
+              value={time}
+              onChange={(event) => {
+                onTimeChange(event.target.value as FeedTime);
+              }}
+            />
+          </div>
+        </section>
       </div>
       <ModalActions>
         <Button
           block
-          disabled={conditionCount(filter) === 0}
+          disabled={conditionCount(filter, time) === 0}
           onClick={() => {
             onChange({});
+            onTimeChange('any');
           }}
         >
           Clear
@@ -322,7 +388,7 @@ function PickSection({
 }: {
   title: string;
   pick: RulePick;
-  options: readonly { value: string; label: string }[];
+  options: readonly { value: string; label: ReactNode }[];
   onChange: (pick: RulePick) => void;
 }) {
   const [mode, setMode] = useState<Mode>(() => modeOf(pick));

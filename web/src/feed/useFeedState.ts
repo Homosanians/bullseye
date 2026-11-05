@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { FeedFilter, FeedShow, FeedView } from '../api/types';
 import { type FeedChoice, showOf, useFeedChoice, viewIdOf } from './feedChoice';
+import type { FeedTime } from './feedRows';
 import { type FeedViews, useFeedViews } from './useFeedViews';
 
 export interface FeedState {
@@ -10,6 +11,9 @@ export interface FeedState {
   /** The filter set now: a view's own until it is changed. */
   filter: FeedFilter;
   setFilter: (filter: FeedFilter) => void;
+  /** The time the list keeps to (the sheet's Time): never a view's, which store no time. */
+  time: FeedTime;
+  setTime: (time: FeedTime) => void;
   choose: (choice: FeedChoice) => void;
   /** The view chosen, or null. */
   view: FeedView | null;
@@ -33,22 +37,38 @@ export function useFeedState(enabled: boolean): FeedState {
   // A view that is gone (deleted elsewhere) is Alerts again, once the views are read.
   const gone = viewId !== null && view === null && views.loaded;
   const shownChoice: FeedChoice = gone ? 'alerts' : choice;
-  const [held, setHeld] = useState<{ choice: FeedChoice; filter: FeedFilter | null }>({
-    choice,
-    filter: null,
-  });
+  const [held, setHeld] = useState<{
+    choice: FeedChoice;
+    filter: FeedFilter | null;
+    time: FeedTime;
+  }>({ choice, filter: null, time: 'any' });
   const own = held.choice === shownChoice ? held.filter : null;
+  const time = held.choice === shownChoice ? held.time : 'any';
   const filter = own ?? view?.filter ?? NO_FILTER;
   const choose = useCallback(
     (next: FeedChoice) => {
       setChoice(next);
-      setHeld({ choice: next, filter: null });
+      setHeld({ choice: next, filter: null, time: 'any' });
     },
     [setChoice],
   );
   const setFilter = useCallback(
     (next: FeedFilter) => {
-      setHeld({ choice: shownChoice, filter: next });
+      setHeld((was) => ({
+        choice: shownChoice,
+        filter: next,
+        time: was.choice === shownChoice ? was.time : 'any',
+      }));
+    },
+    [shownChoice],
+  );
+  const setTime = useCallback(
+    (next: FeedTime) => {
+      setHeld((was) =>
+        was.choice === shownChoice
+          ? { ...was, time: next }
+          : { choice: shownChoice, filter: null, time: next },
+      );
     },
     [shownChoice],
   );
@@ -60,11 +80,13 @@ export function useFeedState(enabled: boolean): FeedState {
       show: showOf(shownChoice),
       filter,
       setFilter,
+      time,
+      setTime,
       choose,
       view,
       changed,
       views,
     }),
-    [shownChoice, filter, setFilter, choose, view, changed, views],
+    [shownChoice, filter, setFilter, time, setTime, choose, view, changed, views],
   );
 }

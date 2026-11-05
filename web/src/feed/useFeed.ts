@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../api/context';
 import type { FeedFilter, FeedGroup, FeedRow, FeedShow } from '../api/types';
 import { useEventStream } from '../screens/logsData';
-import { filterFor, scopedFilter } from './feedRows';
+import type { ZoneClock } from '../screens/zoneClock';
+import { type FeedTime, filterFor, scopedFilter, timeRange } from './feedRows';
 
 /** How many rows one page of the list asks for. */
 export const FEED_PAGE = 50;
@@ -52,13 +53,24 @@ export function useFeed(
   filter: FeedFilter,
   cameras: readonly string[] | null,
   enabled: boolean,
+  /** The sheet's time, read at each ask on the box's days (`clock`); any time by default. */
+  time: FeedTime = 'any',
+  clock: Pick<ZoneClock, 'day'> | null = null,
 ): Feed {
   const api = useApi();
   const asked = useMemo(
     () => filterFor(show, scopedFilter(filter, cameras)),
     [show, filter, cameras],
   );
-  const key = `${show}|${JSON.stringify(asked)}`;
+  const key = `${show}|${time}|${JSON.stringify(asked)}`;
+  const clockRef = useRef(clock);
+  useEffect(() => {
+    clockRef.current = clock;
+  });
+  const when = useCallback(() => {
+    const at = clockRef.current;
+    return (at === null ? null : timeRange(time, Date.now(), at)) ?? {};
+  }, [time]);
   const [held, setHeld] = useState<Held>(() => fresh(key));
   const current = held.key === key ? held : fresh(key);
   if (held.key !== key) setHeld(current);
@@ -68,7 +80,7 @@ export function useFeed(
   const read = useCallback(
     (before: string | undefined) => {
       const mine = ++ticket.current;
-      api.getFeed(show, asked, { limit: FEED_PAGE, ...(before ? { before } : {}) }).then(
+      api.getFeed(show, asked, { ...when(), limit: FEED_PAGE, ...(before ? { before } : {}) }).then(
         (page) => {
           if (mine !== ticket.current) return;
           setHeld((last) => {
@@ -90,7 +102,7 @@ export function useFeed(
         },
       );
     },
-    [api, show, asked, key],
+    [api, show, asked, key, when],
   );
 
   /**
@@ -99,7 +111,7 @@ export function useFeed(
    */
   const refresh = useCallback(() => {
     const mine = ++refreshTicket.current;
-    api.getFeed(show, asked, { limit: FEED_PAGE }).then(
+    api.getFeed(show, asked, { ...when(), limit: FEED_PAGE }).then(
       (page) => {
         if (mine !== refreshTicket.current) return;
         setHeld((last) => {
@@ -127,7 +139,7 @@ export function useFeed(
         // A refresh that failed leaves the list as it is; the next new event asks again.
       },
     );
-  }, [api, show, asked, key]);
+  }, [api, show, asked, key, when]);
 
   // The first page as soon as the list is open, and again for another choice or filter.
   useEffect(() => {
