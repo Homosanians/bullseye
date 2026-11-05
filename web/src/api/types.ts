@@ -1330,6 +1330,13 @@ export interface StorageHealth {
    * the filesystem refuses hole punching. Null or absent while no audio has been expired.
    */
   audioSpaceFreed?: boolean | null;
+  /** The footage cases lock. Null or absent from a recorder older than the figure. */
+  lockedBytes?: number | null;
+  /**
+   * Of `lockedBytes`, what only the cases keep: footage regular and event retention would already
+   * have deleted, the real cost of the cases. Null or absent while not known.
+   */
+  casesOnlyBytes?: number | null;
 }
 
 /** A deleted camera whose footage is still on the volume, with the name it had when it was deleted. */

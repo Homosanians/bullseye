@@ -616,6 +616,30 @@ function FixedDaysRows({
   );
 }
 
+/**
+ * The space cases hold, under the bar: all the footage they lock, and the part
+ * only they keep, which regular and event retention would already have deleted. Nothing with no
+ * case; the total alone while the recorder does not know the part yet.
+ */
+function CasesSpace({ storage }: { storage: NonNullable<Health['storage']> }) {
+  const locked = storage.lockedBytes;
+  if (typeof locked !== 'number' || locked <= 0) return null;
+  const only = storage.casesOnlyBytes;
+  return (
+    <p className={`${styles.withInfo} ${styles.casesSpace}`}>
+      <span>
+        Cases hold {formatSize(locked)}
+        {typeof only === 'number' ? `; ${formatSize(only)} of it only cases keep.` : '.'}
+      </span>
+      <InfoTip about="the space cases hold">
+        Footage in a case is never deleted. The first figure is all of it. The second is the footage
+        that regular and event retention would already have deleted: the space the cases really
+        cost.
+      </InfoTip>
+    </p>
+  );
+}
+
 function StorageFigures({ health }: { health: Health | null }) {
   const storage = health?.storage ?? null;
   if (!storage) {
@@ -1035,6 +1059,7 @@ export function RetentionCard({ scope, health = null }: SectionProps & { health?
       {health?.storage && (
         <div className={styles.overviewRow}>
           <StorageOverview storage={health.storage} format={formatSize} />
+          <CasesSpace storage={health.storage} />
         </div>
       )}
       {/* Each camera's figures, under either strategy: the whole list the bar's popover leaves out. */}

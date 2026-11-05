@@ -859,6 +859,19 @@ public sealed class MediaControlTests : IAsyncDisposable
     }
 
     [Fact]
+    public void The_space_held_by_cases_reaches_the_status_and_an_unknown_part_only_cases_keep_stays_absent()
+    {
+        _index.AddMissing(_store);
+        _report = new RetentionReport(_time.GetUtcNow(), 0, 0, 0, 9_000, 0, 50_000, [], FilesystemUnreadable: false) { LockedBytes = 7_300, CasesOnlyBytes = 2_100 };
+        Wire.StorageStatus known = _control.Status().Storage;
+        Assert.Equal((7_300L, true, 2_100L), (known.LockedBytes, known.HasCasesOnlyBytes, known.CasesOnlyBytes));
+
+        _report = _report with { CasesOnlyBytes = null };
+        Wire.StorageStatus filling = _control.Status().Storage;
+        Assert.Equal((7_300L, false), (filling.LockedBytes, filling.HasCasesOnlyBytes));
+    }
+
+    [Fact]
     public async Task An_alert_keeps_the_time_it_was_first_seen_and_a_new_one_starts_again()
     {
         _index.AddMissing(_store);

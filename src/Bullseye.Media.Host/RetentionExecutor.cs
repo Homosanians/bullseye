@@ -101,6 +101,16 @@ public sealed record RetentionReport(
     /// <summary>The percent of the volume the configured limit is, when it is a percent; null when it was set as bytes.</summary>
     public double? ConfiguredLimitPercent { get; init; }
 
+    /// <summary>The bytes of the closed footage cases lock, over the whole index, each segment once.</summary>
+    public long LockedBytes { get; init; }
+
+    /// <summary>
+    /// Of <see cref="LockedBytes"/>, what only the cases keep: locked footage past its days by regular and event
+    /// retention, or older than footage of its stream and class that went for space. Null while the index does not account for
+    /// everything on disk.
+    /// </summary>
+    public long? CasesOnlyBytes { get; init; }
+
     /// <summary>
     /// The cameras that still have closed footage on the volume after the pass, configured or not, ordered by id. A
     /// camera that was removed and is not here has no footage left, so its id may be given out again. Null when that
@@ -192,6 +202,13 @@ public sealed class RetentionExecutor : IDisposable
     /// <summary>The cameras whose low quality history was last said to be short; one leaves it above a day and a half (hysteresis).</summary>
     private readonly HashSet<string> _shortHistory = new(StringComparer.Ordinal);
     private readonly Dictionary<SegmentId, DateTimeOffset> _failedAt = [];
+
+    /// <summary>
+    /// Per stream and class of footage, the end of the newest segment deleted for space since this executor started: locked footage
+    /// that ends before it is kept only by its case, for younger footage of the same class went in its place. Kept in memory only:
+    /// after a restart it is known again from the next deletion for space.
+    /// </summary>
+    private readonly Dictionary<(string Camera, StreamRole Stream, FootageClass Class), DateTimeOffset> _spaceReach = [];
 
     /// <summary>The segments whose audio could not be expired, and when; each is tried again after <see cref="RetentionExecutorOptions.RetryFailedAfter"/>.</summary>
     private readonly Dictionary<SegmentId, DateTimeOffset> _audioFailedAt = [];
@@ -682,6 +699,8 @@ public sealed class RetentionExecutor : IDisposable
 
             owner._passes.Add(1, new KeyValuePair<string, object?>("outcome", "done"));
             (IReadOnlyList<StreamBudget> budgets, IReadOnlyList<string> shortHistory) = SpaceFigures();
+            (long locked, long? casesOnly) = CasesFigures();
+
             // A location with no room says so whatever the rounds raised, and its room is nothing, never less.
             IReadOnlyList<RetentionAlert> alerts = _noRoom && _limitCapped && !_alerts.Any(alert => alert.Kind == RetentionAlertKind.LimitUnreachable)
                 ? [.. _alerts, new RetentionAlert(RetentionAlertKind.LimitUnreachable, "storage.space_limit_bytes")]
@@ -700,8 +719,80 @@ public sealed class RetentionExecutor : IDisposable
                 Rounds = _rounds,
                 AudioExpired = _audioExpired,
                 AudioSpaceFreed = owner._audioSpaceFreed,
+                LockedBytes = locked,
+                CasesOnlyBytes = casesOnly,
             };
         }
+
+        /// <summary>
+        /// The space held by cases: the closed footage the locks cover, read from the index by the locks' own ranges (a round's
+        /// window shows only what may go), and of it what only the cases keep. That is the locked footage the plan without the
+        /// locks expires, by regular and event retention alike, or footage older than what went for space of its stream and class.
+        /// </summary>
+        private (long Locked, long? CasesOnly) CasesFigures()
+        {
+            IReadOnlyList<LockedRange> locks = marks.Locked ?? [];
+            if (locks.Count == 0)
+            {
+                return (0, 0);
+            }
+
+            var rows = new Dictionary<SegmentId, IndexedSegment>();
+            foreach (LockedRange range in locks)
+            {
+                if (range.CameraId is null || range.EndUtc < range.StartUtc)
+                {
+                    continue;
+                }
+
+                foreach (StreamRole stream in (StreamRole[])[StreamRole.Main, StreamRole.Sub])
+                {
+                    // The index's range is half-open; the lock's last instant is in it.
+                    foreach (IndexedSegment segment in owner._index.Segments(range.CameraId, stream, range.StartUtc, range.EndUtc.AddTicks(1)))
+                    {
+                        if (!segment.Open)
+                        {
+                            rows.TryAdd(segment.Id, segment);
+                        }
+                    }
+                }
+            }
+
+            IReadOnlyList<RecordedSegment> locked = RetentionPlanner.LockedSegments([.. rows.Values.Select(Recorded)], locks);
+            long lockedBytes = locked.Sum(segment => segment.SizeBytes);
+            if (!owner._index.IsComplete)
+            {
+                return (lockedBytes, null);
+            }
+
+            var snapshot = new RetentionSnapshot { Segments = locked, Events = marks.Events, Locked = locks, FilesystemCapacityBytes = null };
+            HashSet<SegmentId> expired = [.. RetentionPlanner.KeptOnlyByLocks(snapshot, policy with { SpaceLimitBytes = NoLimit }, now).Select(segment => segment.Id)];
+            IReadOnlySet<SegmentId> events = RetentionPlanner.EventFootage(locked, marks.Events, policy);
+            long only = 0;
+            foreach (RecordedSegment segment in locked)
+            {
+                DateTimeOffset end = rows[segment.Id].EndUtc;
+                DateTimeOffset? eventReach = Reach(segment.Id, FootageClass.Event);
+
+                // Event footage goes for space after the regular, so regular footage older than event footage that went is gone too.
+                DateTimeOffset? reach = events.Contains(segment.Id) ? eventReach : Later(Reach(segment.Id, FootageClass.Regular), eventReach);
+                if (expired.Contains(segment.Id) || end <= reach)
+                {
+                    only += segment.SizeBytes;
+                }
+            }
+
+            return (lockedBytes, only);
+        }
+
+        private DateTimeOffset? Reach(SegmentId id, FootageClass footage) =>
+            owner._spaceReach.TryGetValue((id.CameraId, id.Stream, footage), out DateTimeOffset at) ? at : null;
+
+        private static DateTimeOffset? Later(DateTimeOffset? first, DateTimeOffset? second) =>
+            first is { } a && second is { } b ? (a > b ? a : b) : first ?? second;
+
+        private static RecordedSegment Recorded(IndexedSegment segment) =>
+            new(segment.Id, TimeSpan.FromTicks(segment.DurationTicks * 1000 / 9), segment.SizeBytes);
 
         /// <summary>
         /// The audio step (D18), after the video's: each closed segment whose end is past its camera's audio retention, and
@@ -1950,6 +2041,15 @@ public sealed class RetentionExecutor : IDisposable
         {
             _deleted++;
             _deletedBytes += deletion.Bytes;
+            if (deletion.Reason != DeletionReason.Expired)
+            {
+                (string, StreamRole, FootageClass) stream = (deletion.Segment.CameraId, deletion.Segment.Stream, deletion.Class);
+                if (!owner._spaceReach.TryGetValue(stream, out DateTimeOffset reach) || row.EndUtc > reach)
+                {
+                    owner._spaceReach[stream] = row.EndUtc;
+                }
+            }
+
             Forget(deletion);
             _excluded.Add(deletion.Segment);
             owner._failedAt.Remove(deletion.Segment);

@@ -187,6 +187,11 @@ export function StorageOverview({
         format={format}
         segments={storageSegments(storage, { view, names, format, detailed })}
         marker={marker}
+        notes={
+          (storage.lockedBytes ?? 0) > 0 && typeof storage.casesOnlyBytes === 'number'
+            ? [{ key: 'cases-only', label: 'Cases only', value: storage.casesOnlyBytes }]
+            : undefined
+        }
         legendEnd={oldest ? `Oldest recording: ${formatLastEvent(oldest, now)}` : undefined}
         popover={
           byCamera ? (

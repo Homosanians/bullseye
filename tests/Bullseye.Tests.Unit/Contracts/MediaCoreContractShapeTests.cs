@@ -228,6 +228,8 @@ public partial class MediaCoreContractShapeTests
           10 strategy RetentionStrategy
           11 estimates repeated StreamEstimate
           12 audio_space_freed optional bool
+          13 locked_bytes optional int64
+          14 cases_only_bytes optional int64
         message StreamEstimate
           1 camera_id string
           2 role StreamRole

@@ -546,7 +546,9 @@ export function isHealth(value: unknown): value is Health {
         Array.isArray(storage.streams) &&
         storage.streams.every(isStreamEstimate) &&
         Array.isArray(storage.deletedCameras) &&
-        storage.deletedCameras.every(isDeletedCamera)))
+        storage.deletedCameras.every(isDeletedCamera) &&
+        isOptionalNumber(storage.lockedBytes) &&
+        isOptionalNumber(storage.casesOnlyBytes)))
   );
 }
 

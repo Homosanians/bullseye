@@ -52,6 +52,11 @@ export interface UsageBarProps {
   /** Shown at the right end of the legend line: "Oldest recording: 7 hours ago". */
   legendEnd?: ReactNode;
   /**
+   * Facts in the legend with no area on the bar, after the marker: a part of what the segments
+   * already hold ("Cases only: 4.2 GB"). They have no dot, for nothing on the bar is theirs.
+   */
+  notes?: readonly { key: string; label: string; value: number }[];
+  /**
    * What the popover shows under its title in place of the segments' list: the storage bar's
    * table of cameras. It may hold a control (a line that goes to the whole list).
    */
@@ -99,6 +104,7 @@ export function UsageBar({
   marker,
   format,
   legendEnd,
+  notes = [],
   popover,
   className,
 }: UsageBarProps) {
@@ -256,6 +262,11 @@ export function UsageBar({
             {marker.label}: {format(marker.value)}
           </li>
         )}
+        {notes.map((note) => (
+          <li key={note.key}>
+            {note.label}: {format(note.value)}
+          </li>
+        ))}
         {legendEnd && <li className={styles.legendEnd}>{legendEnd}</li>}
       </ul>
     </div>

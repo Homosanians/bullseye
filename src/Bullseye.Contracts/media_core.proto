@@ -627,6 +627,13 @@ message StorageStatus {
   // refused (expired audio then frees no space until its segment goes). Absent: no audio was
   // expired since the media core started.
   optional bool audio_space_freed = 12;
+  // The bytes of the closed footage cases lock, each segment once. Absent: a media core older than
+  // the field.
+  optional int64 locked_bytes = 13;
+  // Of locked_bytes, what only the cases keep: locked footage that regular and event retention
+  // would already have deleted (past its days, or older than footage of its stream and class that
+  // went for space). Absent: not known (the index is still filling) or an older media core.
+  optional int64 cases_only_bytes = 14;
 }
 
 // What the space strategy gives one stream, and what follows from it.

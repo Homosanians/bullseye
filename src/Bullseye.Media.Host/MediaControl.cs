@@ -939,6 +939,12 @@ public sealed class MediaControl
             storage.AudioSpaceFreed = freed;
         }
 
+        storage.LockedBytes = report.LockedBytes;
+        if (report.CasesOnlyBytes is { } casesOnly)
+        {
+            storage.CasesOnlyBytes = casesOnly;
+        }
+
         try
         {
             storage.Segments = index?.Totals().Segments ?? 0;
