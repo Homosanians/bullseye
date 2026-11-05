@@ -404,8 +404,121 @@ public static partial class RetentionPlanner
             limit)
         {
             Streams = spaceOutcome?.Streams ?? [],
+            LockedBytes = Capped(lockedBytes),
         };
         return new RetentionPlan(deletions, alerts, summary);
+    }
+
+    /// <summary>
+    /// The segments a lock covers, each once, by the rule the plan keeps them by: [start, end) of a segment shares an instant with
+    /// a closed range of its camera. Ranges that are not ranges, and rows of no size, lock nothing.
+    /// </summary>
+    public static IReadOnlyList<RecordedSegment> LockedSegments(IReadOnlyList<RecordedSegment> segments, IReadOnlyList<LockedRange> locked)
+    {
+        ArgumentNullException.ThrowIfNull(segments);
+        ArgumentNullException.ThrowIfNull(locked);
+        (Dictionary<string, int> cameraIndex, Ranges ranges) = LockIndex(locked);
+        var seen = new HashSet<SegmentId>();
+        var found = new List<RecordedSegment>();
+        for (int i = 0; i < segments.Count; i++)
+        {
+            RecordedSegment segment = segments[i];
+            if (segment.SizeBytes > 0 && segment.Id.CameraId is { } camera && cameraIndex.TryGetValue(camera, out int index) && Locks(ranges, index, segment) && seen.Add(segment.Id))
+            {
+                found.Add(segment);
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>The bytes of <see cref="LockedSegments"/>.</summary>
+    public static long LockedBytes(IReadOnlyList<RecordedSegment> segments, IReadOnlyList<LockedRange> locked) =>
+        Capped(LockedSegments(segments, locked).Aggregate(Int128.Zero, (sum, segment) => sum + segment.SizeBytes));
+
+    /// <summary>
+    /// The locked segments only the locks keep: those the plan of the same snapshot and policy without its locks
+    /// deletes, by regular and event retention alike. It is a report: the plan made with the locks is made apart and decides what
+    /// goes. A lock row that is not valid stays in, so a camera it holds back keeps its footage for that and not for its cases.
+    /// Empty with no locks, and for a snapshot or policy the plan refuses.
+    /// </summary>
+    public static IReadOnlyList<RecordedSegment> KeptOnlyByLocks(RetentionSnapshot snapshot, RetentionPolicy policy, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(policy);
+        if (snapshot.Locked is not { Count: > 0 } locked || snapshot.Segments is not { } segments)
+        {
+            return [];
+        }
+
+        LockedRange[] invalid = [.. locked.Where(range => range.CameraId is null || range.EndUtc.UtcTicks < range.StartUtc.UtcTicks)];
+        RetentionPlan free = Plan(snapshot with { Locked = invalid }, policy, now);
+        if (free.Deletions.Count == 0)
+        {
+            return [];
+        }
+
+        HashSet<SegmentId> deleted = [.. free.Deletions.Select(deletion => deletion.Segment)];
+        return [.. LockedSegments(segments, locked).Where(segment => deleted.Contains(segment.Id))];
+    }
+
+    /// <summary>
+    /// The segments that are event footage to the camera's event mode: a counted event's range touches them and the
+    /// mode keeps the stream's event footage. What space takes of them goes as event footage, apart from the regular.
+    /// </summary>
+    public static IReadOnlySet<SegmentId> EventFootage(IReadOnlyList<RecordedSegment> segments, IReadOnlyList<RecordedEvent> events, RetentionPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(segments);
+        ArgumentNullException.ThrowIfNull(events);
+        ArgumentNullException.ThrowIfNull(policy);
+        var cameraIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (RecordedEvent e in events)
+        {
+            if (e.CameraId is { } camera)
+            {
+                cameraIndex.TryAdd(camera, cameraIndex.Count);
+            }
+        }
+
+        Ranges ranges = Ranges.Of(EventRanges(events, cameraIndex), cameraIndex.Count);
+        var found = new HashSet<SegmentId>();
+        foreach (RecordedSegment segment in segments)
+        {
+            if (segment.Id.CameraId is { } camera
+                && cameraIndex.TryGetValue(camera, out int index)
+                && EventFootageRules.Covers(policy.Cameras.GetValueOrDefault(camera, policy.Global), segment.Id.Stream)
+                && Locks(ranges, index, segment))
+            {
+                found.Add(segment.Id);
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>The bytes of <see cref="KeptOnlyByLocks"/>.</summary>
+    public static long CasesOnlyBytes(RetentionSnapshot snapshot, RetentionPolicy policy, DateTimeOffset now) =>
+        Capped(KeptOnlyByLocks(snapshot, policy, now).Aggregate(Int128.Zero, (sum, segment) => sum + segment.SizeBytes));
+
+    private static (Dictionary<string, int> CameraIndex, Ranges Ranges) LockIndex(IReadOnlyList<LockedRange> locked)
+    {
+        var cameraIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (LockedRange range in locked)
+        {
+            if (range.CameraId is { } camera)
+            {
+                cameraIndex.TryAdd(camera, cameraIndex.Count);
+            }
+        }
+
+        return (cameraIndex, Ranges.Of(LockedRanges(locked, cameraIndex), cameraIndex.Count));
+    }
+
+    private static bool Locks(Ranges ranges, int camera, RecordedSegment segment)
+    {
+        long start = segment.Id.StartUtc.UtcTicks;
+        long end = segment.Duration.Ticks >= 0 ? AddCapped(start, segment.Duration.Ticks) : start;
+        return ranges.Overlap(camera, start, ExclusiveEnd(start, end));
     }
 
     /// <summary>

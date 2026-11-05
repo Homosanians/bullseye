@@ -151,6 +151,12 @@ public sealed record RetentionSummary(
 {
     /// <summary>Under the space strategy: the budget and the estimates of every stream. Empty under days.</summary>
     public IReadOnlyList<StreamBudget> Streams { get; init; } = [];
+
+    /// <summary>
+    /// The bytes of the snapshot's segments a lock covers (cases), each once, kept whatever the limit. Of a window, only what the
+    /// window shows: the executor counts the whole index's itself.
+    /// </summary>
+    public long LockedBytes { get; init; }
 }
 
 /// <summary>The segments to delete, in the order they were chosen, the alerts and the summary.</summary>

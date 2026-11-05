@@ -882,6 +882,7 @@ function Molecules() {
               { key: 'other', label: 'Other data', value: 0.4, color: 'var(--color-usage-other)' },
               { key: 'free', label: 'Free', value: 2, color: 'var(--color-usage-free)' },
             ]}
+            notes={[{ key: 'cases-only', label: 'Cases only', value: 0.1 }]}
             format={(v) => `${v.toFixed(1)} TB`}
           />
         </div>

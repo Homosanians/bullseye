@@ -240,6 +240,15 @@ public sealed record StorageHealthModel(long LimitBytes, long UsedBytes, long? F
     /// keeps its space until its footage goes. Null while no audio has been expired since the media core started.
     /// </summary>
     public bool? AudioSpaceFreed { get; init; }
+
+    /// <summary>The bytes of the footage cases lock. Null from a recorder older than the figure.</summary>
+    public long? LockedBytes { get; init; }
+
+    /// <summary>
+    /// Of <see cref="LockedBytes"/>, what only the cases keep: footage regular and event retention would already have deleted, the
+    /// real cost of the cases. Null while it is not known (the recorder's index is still filling) or from an older recorder.
+    /// </summary>
+    public long? CasesOnlyBytes { get; init; }
 }
 
 /// <summary>

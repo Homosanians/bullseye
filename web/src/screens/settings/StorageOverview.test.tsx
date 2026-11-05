@@ -198,6 +198,17 @@ test('the legend gives each camera its name and total only, whatever its event f
   expect(screen.queryByText(/events \d/)).toBeNull();
 });
 
+test('the legend says what only cases keep, with no segment of its own: it is inside the cameras', () => {
+  // "Cases only: 4.2 GB" in the bar's legend.
+  const { unmount } = renderOverview({ ...STORAGE, lockedBytes: 7 * GB, casesOnlyBytes: 4 * GB });
+  expect(screen.getByText('Cases only: 4 GB')).toBeInTheDocument();
+  expect(bar()).not.toHaveAccessibleName(/Cases/);
+  unmount();
+
+  renderOverview({ ...STORAGE, lockedBytes: 7 * GB, casesOnlyBytes: null });
+  expect(screen.queryByText(/Cases only/)).toBeNull();
+});
+
 test('the legend by quality gives each group its name and size', () => {
   renderOverview(EVENTS);
 

@@ -169,6 +169,12 @@
   gap: var(--space-row) var(--space-1-5);
 }
 
+/* The space cases hold, a line that belongs to the bar above it: tight under it (--space-row). */
+.casesSpace {
+  margin: var(--space-row) 0 0;
+  color: var(--color-text-secondary);
+}
+
 /* ---------- Event types ---------- */
 
 /* The Detect / Alert table, and the line under it that says where the Alert list comes from. */

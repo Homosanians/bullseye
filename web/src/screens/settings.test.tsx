@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -819,6 +819,56 @@ test('a limit capped by free space is labelled so in the figures and on the bar'
   ).toBeInTheDocument();
   // The warning is the media core's alert: without it, the label stands alone.
   expect(screen.queryByText(/is free for recordings/)).not.toBeInTheDocument();
+});
+
+async function healthWith(storage: Partial<StorageHealth>) {
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
+  const health = (await (await box.fetch('api/v1/health')).json()) as Health;
+  if (health.storage) Object.assign(health.storage, storage);
+  return { box, health };
+}
+
+test('the retention page says how much space cases hold and how much of it only cases keep', async () => {
+  // 
+  window.location.hash = '#/settings/storage/retention';
+  const { box, health } = await healthWith({ lockedBytes: 7.3e9, casesOnlyBytes: 4.2e9 });
+  renderSettings(
+    (method, path) =>
+      method === 'GET' && path === 'health' ? new Response(JSON.stringify(health)) : undefined,
+    box,
+  );
+  const form = await retention();
+
+  expect(
+    await within(form).findByText('Cases hold 7.30 GB; 4.20 GB of it only cases keep.'),
+  ).toBeInTheDocument();
+  expect(
+    within(form).getByRole('button', { name: 'More about the space cases hold' }),
+  ).toBeInTheDocument();
+});
+
+test('the cases line says the total alone while the part only cases keep is not known, and nothing with no case', async () => {
+  window.location.hash = '#/settings/storage/retention';
+  const known = await healthWith({ lockedBytes: 7.3e9, casesOnlyBytes: null });
+  renderSettings(
+    (method, path) =>
+      method === 'GET' && path === 'health'
+        ? new Response(JSON.stringify(known.health))
+        : undefined,
+    known.box,
+  );
+  expect(await within(await retention()).findByText('Cases hold 7.30 GB.')).toBeInTheDocument();
+  cleanup();
+
+  const none = await healthWith({ lockedBytes: 0, casesOnlyBytes: 0 });
+  renderSettings(
+    (method, path) =>
+      method === 'GET' && path === 'health' ? new Response(JSON.stringify(none.health)) : undefined,
+    none.box,
+  );
+  const form = await retention();
+  await within(form).findByRole('button', { name: /^Recordings volume:/ });
+  expect(within(form).queryByText(/Cases hold/)).toBeNull();
 });
 
 test('a space limit the disk cannot hold is a warning on the storage page, in the alerts words', async () => {

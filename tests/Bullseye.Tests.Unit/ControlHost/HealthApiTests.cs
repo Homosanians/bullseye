@@ -178,6 +178,21 @@ public partial class HealthApiTests
     }
 
     [Fact]
+    public async Task Health_carries_the_space_held_by_cases_and_null_where_the_recorder_does_not_say()
+    {
+        await using ControlHostFixture host = await SignedInAsync();
+        host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 900, UsedBytes = 600, LockedBytes = 340, CasesOnlyBytes = 120 };
+        await host.SyncAsync();
+        JsonElement said = (await HealthAsync(host)).GetProperty("storage");
+        Assert.Equal((340, 120), (said.GetProperty("lockedBytes").GetInt64(), said.GetProperty("casesOnlyBytes").GetInt64()));
+
+        host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 900, UsedBytes = 600 };
+        await host.SyncAsync();
+        JsonElement older = (await HealthAsync(host)).GetProperty("storage");
+        Assert.Equal((JsonValueKind.Null, JsonValueKind.Null), (older.GetProperty("lockedBytes").ValueKind, older.GetProperty("casesOnlyBytes").ValueKind));
+    }
+
+    [Fact]
     public async Task Health_carries_the_media_cores_alerts_and_storage_and_the_worst_severity_decides()
     {
         await using ControlHostFixture host = await SignedInAsync();
