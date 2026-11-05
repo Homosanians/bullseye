@@ -15,6 +15,8 @@ import { BottomSheet } from '../components/BottomSheet';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { Icon } from '../components/Icon';
+import { FEED_CHOICES } from '../feed/feedChoice';
+import type { FeedShow } from '../api/types';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
 import { useMediaQuery } from '../components/useMediaQuery';
@@ -290,6 +292,15 @@ export function Search({ path }: ScreenProps) {
               }
             }}
           />
+          <SegmentedControl<FeedShow>
+            label="Show"
+            variant="track"
+            options={FEED_CHOICES}
+            value={state.show ?? 'all'}
+            onChange={(show) => {
+              setState({ ...state, show });
+            }}
+          />
           {!desktop && (
             <Button
               className={styles.filterButton}
@@ -348,6 +359,7 @@ export function Search({ path }: ScreenProps) {
           cameraName={cameraName}
           onOpen={setOpened}
           tagOf={(hit) => kindTag(hit.event.source)}
+          show={state.show ?? 'all'}
         />
       </div>
       {!desktop && sheet && (

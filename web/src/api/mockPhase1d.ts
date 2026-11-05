@@ -35,9 +35,6 @@ import {
   type FeedView,
   type FeedViewDraft,
   PHASE_1D_ROUTES,
-  REVIEW_DEFAULT_LIMIT,
-  REVIEW_MARK_MAX,
-  REVIEW_MAX_LIMIT,
   ZONES_MAX,
   ZONE_KINDS,
   ZONE_POINTS_MAX,
@@ -48,6 +45,7 @@ import {
   RULE_STAYS_MAX_SECONDS,
   RULE_STAYS_MIN_SECONDS,
   type AlertRule,
+  type BoxEventModel,
   type AlertRuleDraft,
   type ApiRoutes,
   type ArmedState,
@@ -93,6 +91,10 @@ export interface Phase1dEnv {
   userId(): string;
   /** Whether the box has this camera. */
   hasCamera(cameraId: string): boolean;
+  /** The demo's camera events: the feed lists them as events, detections and built-in alerts. */
+  cameraEvents?: () => readonly BoxEventModel[];
+  /** Whether the camera's events of this type are ticked Alert (the built-in rule's condition). */
+  countsEvent?: (cameraId: string, source: string, kind: string) => boolean;
 }
 
 const DAY_MS = 86_400_000;
@@ -108,9 +110,6 @@ const MODEL_VERSION = '1';
 const WRONG_MARK_BYTES = 61_440;
 const NAME_MAX = 40;
 const MIN_BOX_HEIGHT_MAX = 30;
-const REVIEW_FILTERS = ['alerts', 'detections', 'all'] as const;
-const REVIEW_STATES = ['unreviewed', 'all'] as const;
-const CAMERA_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SCHEDULE_DAY = /^[01]{24}$/;
 const CAMERA_IDS = Object.keys(SEARCH_CAMERAS);
 /** The camera the mock calls a PTZ one in the intelligence figures (the 1b mock's own). */
@@ -414,14 +413,12 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
   let nextRule = 1;
   const armed: ArmedState = { armed: true, byHand: true, until: null, schedule: null };
   const stored = makeItems(env.now);
-  const byId = new Map(stored.map((entry) => [entry.item.id, entry]));
   const zones = new Map<string, Zone[]>([
     ['gate', GATE_ZONES.map((zone) => structuredClone(zone))],
   ]);
   let nextZone = 1;
 
-  /** Reviewed ids and wrong-detection ids, each under the user who marked them. */
-  const reviewed = new Map<string, Set<string>>();
+  /** Wrong-detection ids (review item ids), each under the user who marked them. */
   const wrong = new Map<string, Set<string>>([
     ['ann', new Set(['rev-0010', 'rev-0030', 'rev-0050'])],
   ]);
@@ -431,47 +428,7 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
     return own;
   };
 
-  const modelOf = (entry: StoredItem): ReviewItemModel => ({
-    ...entry.item,
-    labels: entry.item.labels.map((label) => ({ ...label })),
-    reviewed: marksOf(reviewed).has(entry.item.id),
-    wrong: marksOf(wrong).has(entry.item.id),
-  });
-  const visible = () => stored.filter((entry) => env.maySeeCamera(entry.item.camera));
-  /** The item the signed-in user may see, or the answer that says why not. */
-  const seen = (id: string): StoredItem | Answer<never> => {
-    const entry = byId.get(id);
-    return entry && env.maySeeCamera(entry.item.camera) ? entry : notFound('No such review item');
-  };
-  const isAnswer = (value: StoredItem | Answer<never>): value is Answer<never> => 'kind' in value;
-
   const wrongCount = () => [...wrong.values()].reduce((sum, ids) => sum + ids.size, 0);
-
-  function reviewErrors(query: URLSearchParams): FieldError[] {
-    const errors: FieldError[] = [];
-    const filter = query.get('filter');
-    if (filter !== null && !(REVIEW_FILTERS as readonly string[]).includes(filter)) {
-      errors.push({ path: 'filter', message: 'Choose alerts, detections or all.' });
-    }
-    const state = query.get('reviewed');
-    if (state !== null && !(REVIEW_STATES as readonly string[]).includes(state)) {
-      errors.push({ path: 'reviewed', message: 'Choose unreviewed or all.' });
-    }
-    if (query.getAll('camera').some((camera) => !CAMERA_ID.test(camera))) {
-      errors.push({ path: 'camera', message: 'Must be a camera id.' });
-    }
-    const limit = query.get('limit');
-    if (
-      limit !== null &&
-      !(/^\d+$/.test(limit) && Number(limit) >= 1 && Number(limit) <= REVIEW_MAX_LIMIT)
-    ) {
-      errors.push({
-        path: 'limit',
-        message: `Must be a whole number from 1 to ${String(REVIEW_MAX_LIMIT)}.`,
-      });
-    }
-    return errors;
-  }
 
   const intelligence = (): IntelligenceStatus => {
     const count = wrongCount();
@@ -627,7 +584,11 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
     const zoneOut = query.getAll('notZone');
     const zones = row.zones.flatMap(names).map((zone) => zone.toLowerCase());
     const priority = query.get('priority');
+    const from = query.get('from');
+    const to = query.get('to');
     return (
+      (from === null || Date.parse(row.start) >= Date.parse(from)) &&
+      (to === null || Date.parse(row.start) < Date.parse(to)) &&
       pick('camera', row.cameraId) &&
       pick('label', row.label) &&
       pick('source', row.source) &&
@@ -677,95 +638,6 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
       }));
       zones.set(id, kept);
       return ok(200, structuredClone(kept));
-    },
-
-    'GET review': (_request, _id, query) => {
-      const errors = reviewErrors(query);
-      if (errors.length > 0) return invalid('The query cannot be used', errors);
-      const filter = query.get('filter') ?? 'all';
-      const unreviewed = query.get('reviewed') === 'unreviewed';
-      const cameras = new Set(query.getAll('camera'));
-      const before = query.get('before');
-      const limit = Number(query.get('limit') ?? REVIEW_DEFAULT_LIMIT);
-
-      // The cursor is a place in the whole ordered feed, found before any filter: an item that
-      // drops out of the filter (marked reviewed) must not lose the place.
-      const ordered = visible().map(modelOf);
-      let from = ordered;
-      if (before !== null) {
-        const at = ordered.findIndex((item) => item.id === before);
-        from = at < 0 ? [] : ordered.slice(at + 1);
-      }
-      const rest = from.filter(
-        (item) =>
-          (filter === 'all' || item.severity === (filter === 'alerts' ? 'alert' : 'detection')) &&
-          (!unreviewed || !item.reviewed) &&
-          (cameras.size === 0 || cameras.has(item.camera)),
-      );
-      const items = rest.slice(0, limit);
-      const last = items.at(-1);
-      return ok(200, {
-        items,
-        ...(rest.length > limit && last !== undefined ? { next: last.id } : {}),
-      });
-    },
-
-    'GET review/{id}': (_request, id) => {
-      const found = seen(id);
-      if (isAnswer(found)) return found;
-      return ok(200, { item: modelOf(found), objects: structuredClone(found.objects) });
-    },
-
-    'PUT review/{id}/reviewed': (_request, id) => {
-      const found = seen(id);
-      if (isAnswer(found)) return found;
-      marksOf(reviewed).add(id);
-      return noContent;
-    },
-
-    'DELETE review/{id}/reviewed': (_request, id) => {
-      const found = seen(id);
-      if (isAnswer(found)) return found;
-      marksOf(reviewed).delete(id);
-      return noContent;
-    },
-
-    'POST review/reviewed': (request) => {
-      const ids: unknown = request.ids;
-      if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) {
-        return invalid('The ids cannot be used', [{ path: 'ids', message: 'Send a list of ids.' }]);
-      }
-      if (ids.length > REVIEW_MARK_MAX) {
-        return invalid('The ids cannot be used', [
-          { path: 'ids', message: `At most ${String(REVIEW_MARK_MAX)} ids.` },
-        ]);
-      }
-      // An id the user may not see (or that does not exist) is ignored, and not counted.
-      const mine = marksOf(reviewed);
-      const marked = new Set(
-        (ids as string[]).filter((id) => {
-          const entry = byId.get(id);
-          return entry !== undefined && env.maySeeCamera(entry.item.camera);
-        }),
-      );
-      marked.forEach((id) => mine.add(id));
-      return ok(200, { marked: marked.size });
-    },
-
-    'PUT review/{id}/wrong': (_request, id) => {
-      const found = seen(id);
-      if (isAnswer(found)) return found;
-      if (!env.mayPlayBack(found.item.camera)) return forbidden();
-      marksOf(wrong).add(id);
-      return noContent;
-    },
-
-    'DELETE review/{id}/wrong': (_request, id) => {
-      const found = seen(id);
-      if (isAnswer(found)) return found;
-      if (!env.mayPlayBack(found.item.camera)) return forbidden();
-      marksOf(wrong).delete(id);
-      return noContent;
     },
 
     'DELETE intelligence/wrong-detections': () => {
@@ -920,8 +792,51 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
             zones: [...rest.zones],
           };
         });
+      // The demo's camera events too: every one under All events, the camera's analytics of a
+      // detector label under Detections, and the types ticked Alert as the built-in rule's alerts.
+      const builtin = rules.find((rule) => rule.builtin !== null);
+      const eventRows = (env.cameraEvents?.() ?? []).flatMap((event): FeedRow[] => {
+        const cameraId = event.cameraId;
+        if (cameraId === null || !env.maySeeCamera(cameraId)) return [];
+        const kept =
+          show === 'all' ||
+          (show === 'detections'
+            ? event.source === 'onvif_profile_m' &&
+              (DETECTOR_LABELS as readonly string[]).includes(event.kind)
+            : builtin !== undefined &&
+              env.countsEvent?.(cameraId, event.source, event.kind) === true);
+        if (!kept) return [];
+        const base: FeedRow = {
+          id: `event-row-${event.id}`,
+          show: show === 'alerts' ? 'alert' : show === 'all' ? 'event' : 'detection',
+          cameraId,
+          start: event.start,
+          end: event.end,
+          eventId: event.id,
+          objectId: null,
+          reviewItemId: null,
+          source: event.source,
+          kind: event.kind,
+          label: null,
+          score: null,
+          zones: [],
+        };
+        return show === 'alerts' && builtin !== undefined
+          ? [
+              {
+                ...base,
+                ruleId: builtin.id,
+                ruleName: builtin.name,
+                priority: builtin.priority,
+                trigger: 'enters',
+                pushed: builtin.push,
+                reviewed: mine.has(base.id),
+              },
+            ]
+          : [base];
+      });
       // Urgent first, then newest; the cursor is a place in that order, found before the filter.
-      const ordered = [...visibleRows].sort(
+      const ordered = [...visibleRows, ...eventRows].sort(
         (a, b) =>
           Number(b.priority === 'urgent') - Number(a.priority === 'urgent') ||
           b.start.localeCompare(a.start),

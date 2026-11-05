@@ -1,0 +1,11 @@
+/* The button and the list menu that hangs from it (`ListMenu` is placed against this box). */
+.menuButtonRoot {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+/* Commands are named in a word or a few: the list is as wide as its longest, never the button's. */
+.menuButtonList {
+  min-width: max-content;
+}

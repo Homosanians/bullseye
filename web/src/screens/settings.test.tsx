@@ -805,7 +805,7 @@ const withCappedHealth = (alerts: unknown[]) => (method: string, path: string) =
     : undefined;
 
 const UNREACHABLE =
-  'The space limit is 90% of the disk (1.80 TB), but only 1.00 TB is free for recordings, so 1.00 TB is used.';
+  'The space limit is 90% of the disk (1.80 TB), but this disk holds at most 1.00 TB of recordings, so 1.00 TB is used.';
 
 test('a limit capped by free space is labelled so in the figures and on the bar', async () => {
   window.location.hash = '#/settings/storage';
@@ -818,7 +818,7 @@ test('a limit capped by free space is labelled so in the figures and on the bar'
     screen.getByRole('button', { name: /Space limit \(limited by free space\) 1 TB/ }),
   ).toBeInTheDocument();
   // The warning is the media core's alert: without it, the label stands alone.
-  expect(screen.queryByText(/is free for recordings/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/holds at most/)).not.toBeInTheDocument();
 });
 
 async function healthWith(storage: Partial<StorageHealth>) {
@@ -1097,7 +1097,7 @@ test('a fixed space limit is sent in bytes, and going back to a share inherits t
   await screen.findByText('Settings saved');
   expect(await screen.findByText(/1\.2 TB of 2 TB used/)).toBeInTheDocument();
 
-  await user.click(within(form).getByRole('radio', { name: 'Share of the disk' }));
+  await user.click(within(form).getByRole('radio', { name: 'Share' }));
   await save(user);
   expect(calls).toContain(
     'PATCH api/v1/settings {"inherit":["storage.space_limit_bytes"],"revision":2}',
@@ -1124,6 +1124,119 @@ test('a fixed size starts at the limit in use rounded down, so the disk holds wh
   await user.click(within(form).getByRole('radio', { name: 'Fixed size' }));
 
   expect(within(form).getByRole('spinbutton', { name: 'Space limit size' })).toHaveValue(508);
+});
+
+/**
+ * A box whose global layer keeps a fixed size (`bytes`, or none), and whose health says the disk
+ * holds `holds` (null: not known), with 300 GB used: every figure differs, so none stands in for another.
+ */
+async function spaceBox(bytes: number | null, holds: number | null) {
+  const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
+  if (bytes !== null) {
+    await box.fetch('api/v1/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({ values: { 'storage.space_limit_bytes': bytes }, revision: 1 }),
+    });
+  }
+  const health = (await (await box.fetch('api/v1/health')).json()) as {
+    storage: { limitBytes: number; usedBytes: number; filesystemBytes: number | null };
+  };
+  health.storage.limitBytes = holds === null ? (bytes ?? 1e12) : Math.min(bytes ?? holds, holds);
+  health.storage.usedBytes = 300e9;
+  health.storage.filesystemBytes = holds;
+  return { box, health };
+}
+
+const renderSpace = ({ box, health }: Awaited<ReturnType<typeof spaceBox>>) =>
+  renderSettings(
+    (method, path) =>
+      method === 'GET' && path === 'health' ? new Response(JSON.stringify(health)) : undefined,
+    box,
+  );
+
+test('"All the space" is a share of 100 % with no fixed size, and going back to a share starts at 90 %', async () => {
+  // Finding 2 (#112): 100 % with no size is what the disk holds; the wire form is unchanged.
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/storage';
+  const { calls } = renderSettings();
+  const form = await storage();
+  await screen.findByText(/holds about 41 days/);
+
+  await user.click(within(form).getByRole('radio', { name: 'All the space' }));
+  expect(within(form).queryByRole('spinbutton', { name: PERCENT })).not.toBeInTheDocument();
+  await save(user);
+  expect(calls).toContain(
+    'PATCH api/v1/settings {"values":{"storage.space_limit_percent":100},"revision":1}',
+  );
+  await screen.findByText('Settings saved');
+  expect(within(form).getByRole('radio', { name: 'All the space' })).toBeChecked();
+
+  await user.click(within(form).getByRole('radio', { name: 'Share' }));
+  expect(within(form).getByRole('spinbutton', { name: PERCENT })).toHaveValue(90);
+});
+
+test('typing 100 into the share keeps the field: only the choice makes it "All the space"', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/storage';
+  renderSettings();
+  const form = await storage();
+
+  const field = await type(user, form, PERCENT, '100');
+
+  expect(field).toHaveFocus();
+  expect(within(form).getByRole('radio', { name: 'Share' })).toBeChecked();
+});
+
+test('a stored size over what the disk holds says the most, rounded down, and offers all the space', async () => {
+  // The owner's case (2026-11-04): 512 GB set on a disk that holds 508.7 GB of recordings.
+  const user = userEvent.setup();
+  window.location.hash = '#/settings/storage';
+  const { calls } = renderSpace(await spaceBox(512e9, 508.7e9));
+  const form = await storage();
+
+  const size = await within(form).findByRole('spinbutton', { name: 'Space limit size' });
+  expect(size).toHaveValue(512);
+  expect(size).toHaveAccessibleDescription(
+    expect.stringContaining('This disk holds at most 508 GB of recordings.'),
+  );
+  expect(size).toHaveAttribute('aria-invalid', 'true');
+
+  await user.click(within(form).getByRole('button', { name: 'Use all the space' }));
+  expect(within(form).getByRole('radio', { name: 'All the space' })).toBeChecked();
+  expect(within(form).queryByText(/holds at most/)).not.toBeInTheDocument();
+  await save(user);
+
+  expect(calls).toContain(
+    'PATCH api/v1/settings {"values":{"storage.space_limit_percent":100},"inherit":["storage.space_limit_bytes"],"revision":2}',
+  );
+});
+
+test('a size the disk holds exactly, or a disk whose size is not known, says nothing over the disk', async () => {
+  // The server refuses only a size over the figure (`bytes > holds`), and accepts any when it has none.
+  window.location.hash = '#/settings/storage';
+  for (const [bytes, holds] of [
+    [508e9, 508e9],
+    [512e9, null],
+  ] as const) {
+    const view = renderSpace(await spaceBox(bytes, holds));
+    const form = await storage();
+    const size = await within(form).findByRole('spinbutton', { name: 'Space limit size' });
+    expect(size).toHaveValue(bytes / 1e9);
+    expect(within(form).queryByText(/holds at most/)).not.toBeInTheDocument();
+    expect(within(form).queryByRole('button', { name: 'Use all the space' })).toBeNull();
+    expect(view.calls.some((call) => call.startsWith('PATCH'))).toBe(false);
+    cleanup();
+  }
+});
+
+test('a size under a gigabyte over the disk is said in whole megabytes, as the server says it', async () => {
+  window.location.hash = '#/settings/storage';
+  renderSpace(await spaceBox(2e9, 750.9e6));
+  const form = await storage();
+
+  expect(
+    await within(form).findByText('This disk holds at most 750 MB of recordings.'),
+  ).toBeInTheDocument();
 });
 
 test('the slow-disk priority is one of three', async () => {

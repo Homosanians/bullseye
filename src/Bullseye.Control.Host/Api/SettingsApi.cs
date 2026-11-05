@@ -165,7 +165,7 @@ public static class SettingsApi
             return Problems.Invalid(over);
         }
         SettingsSaveResult result = cameraId is null
-            ? settings.UpdateGlobal(values, request.Inherit, discard, request.Revision)
+            ? settings.UpdateGlobal(values, request.Inherit, discard, request.Revision, Holds(link))
             : settings.UpdateCamera(cameraId, values, request.Inherit, discard, request.Revision);
 
         if (result.IsStale)
@@ -225,19 +225,22 @@ public static class SettingsApi
         if (!values.TryGetValue(SettingPaths.SpaceLimitBytes, out JsonElement value)
             || value.ValueKind != JsonValueKind.Number
             || !value.TryGetInt64(out long bytes)
-            || !link.Reachable
-            || link.LastStatus?.Storage is not { HasFilesystemBytes: true } storage
-            || bytes <= storage.FilesystemBytes)
+            || Holds(link) is not long holds
+            || bytes <= holds)
         {
             return null;
         }
 
-        long most = Math.Max(0, storage.FilesystemBytes);
+        long most = Math.Max(0, holds);
         string said = most >= 1_000_000_000
             ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{most / 1_000_000_000} GB")
             : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{most / 1_000_000} MB");
         return new FieldError(SettingPaths.SpaceLimitBytes, $"This disk holds at most {said} of recordings.");
     }
+
+    /// <summary>What the recordings location holds, as the media core last measured it; null when not known.</summary>
+    private static long? Holds(MediaLink link) =>
+        link.Reachable && link.LastStatus?.Storage is { HasFilesystemBytes: true } storage ? storage.FilesystemBytes : null;
 
     /// <summary>
     /// The refusals as field errors. A problem of the layer being saved has no camera id: it is about

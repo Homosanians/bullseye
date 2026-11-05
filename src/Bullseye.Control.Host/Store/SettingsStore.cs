@@ -193,6 +193,63 @@ public sealed class SettingsStore
         return ReadAll(connection, null);
     }
 
+    /// <summary>
+    /// The <c>meta</c> key of the fixed space limit that fit the recordings location when it was saved: the size, in bytes, written
+    /// by a save that set it while the media core's figure was known and held it. Any other save that changes
+    /// the size drops it, so the record never vouches for a size it did not see.
+    /// </summary>
+    public const string SpaceLimitFitKey = "space_limit_fit_bytes";
+
+    /// <summary>
+    /// True when the global space limit is a fixed size with no record of fitting the disk when it was saved
+    /// (<see cref="SpaceLimitFitKey"/>). The ruling: a size with no record (one saved before the record was kept, or while the disk's
+    /// figure was not known) counts as over when saved. Its shortfall is then the Settings row's to say, not a health warning.
+    /// False for a share of the disk, which keeps its warning.
+    /// </summary>
+    public bool SpaceLimitWasOverWhenSaved()
+    {
+        using SqliteConnection connection = _database.Connect();
+        using SqliteTransaction transaction = connection.BeginTransaction();
+        if (ReadAll(connection, transaction).ResolveGlobal().Settings.SpaceLimitBytes is not long bytes)
+        {
+            return false;
+        }
+
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT value FROM meta WHERE key = $key;";
+        command.Parameters.AddWithValue("$key", SpaceLimitFitKey);
+        return !(command.ExecuteScalar() is string text
+            && long.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long fit)
+            && fit == bytes);
+    }
+
+    /// <summary>Keeps or drops the record of <see cref="SpaceLimitFitKey"/> in the save's own transaction, when the save changed the size.</summary>
+    private static void RecordSpaceLimitFit(SqliteConnection connection, SqliteTransaction transaction, StoredSettings before, StoredSettings after, long? holds)
+    {
+        long? was = before.ResolveGlobal().Settings.SpaceLimitBytes;
+        long? now = after.ResolveGlobal().Settings.SpaceLimitBytes;
+        if (was == now)
+        {
+            return;
+        }
+
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.Parameters.AddWithValue("$key", SpaceLimitFitKey);
+        if (now is long bytes && holds is long figure && bytes <= figure)
+        {
+            command.CommandText = "INSERT INTO meta (key, value) VALUES ($key, $value) ON CONFLICT (key) DO UPDATE SET value = excluded.value;";
+            command.Parameters.AddWithValue("$value", bytes.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        else
+        {
+            command.CommandText = "DELETE FROM meta WHERE key = $key;";
+        }
+
+        command.ExecuteNonQuery();
+    }
+
     /// <summary>Saves the global layer whole.</summary>
     /// <param name="layer">The layer.</param>
     /// <param name="expectedRevision">The revision the caller read (<see cref="StoredSettings.RevisionOf"/>, 0 for none); another one makes the save stale.</param>
@@ -227,10 +284,11 @@ public sealed class SettingsStore
     /// <param name="inherit">The settings to inherit again.</param>
     /// <param name="discardUnreadable">True to save over a stored row that could not be read whole.</param>
     /// <param name="expectedRevision">The revision the caller read; another one makes the update stale, checked in the same transaction as the write.</param>
-    public SettingsSaveResult UpdateGlobal(IReadOnlyDictionary<string, JsonElement> changes, IReadOnlyCollection<string>? inherit = null, bool discardUnreadable = false, long? expectedRevision = null)
+    /// <param name="spaceLimitHolds">What the recordings location holds as the media core last measured it, or null when not known: a fixed size this save sets at most it is recorded as fitting (<see cref="SpaceLimitFitKey"/>).</param>
+    public SettingsSaveResult UpdateGlobal(IReadOnlyDictionary<string, JsonElement> changes, IReadOnlyCollection<string>? inherit = null, bool discardUnreadable = false, long? expectedRevision = null, long? spaceLimitHolds = null)
     {
         ArgumentNullException.ThrowIfNull(changes);
-        return Save(null, (current, problems) => Change(current, changes, inherit, problems), expectedRevision, discardUnreadable);
+        return Save(null, (current, problems) => Change(current, changes, inherit, problems), expectedRevision, discardUnreadable, spaceLimitHolds);
     }
 
     /// <summary>Changes a camera's overrides like <see cref="UpdateGlobal"/>.</summary>
@@ -322,7 +380,8 @@ public sealed class SettingsStore
         string? cameraId,
         Func<SettingsLayer, ICollection<SettingProblem>, SettingsLayer> make,
         long? expectedRevision,
-        bool discardUnreadable)
+        bool discardUnreadable,
+        long? spaceLimitHolds = null)
     {
         (SettingsSaveResult result, string outcome) = _database.Write((connection, transaction) =>
         {
@@ -376,6 +435,11 @@ public sealed class SettingsStore
 
             long newRevision = revision + 1;
             Write(connection, transaction, cameraId is null ? GlobalScope : CameraScopePrefix + cameraId, json, newRevision);
+            if (cameraId is null)
+            {
+                RecordSpaceLimitFit(connection, transaction, before, after, spaceLimitHolds);
+            }
+
             StoredSettings saved = Written(after, cameraId, newRevision);
             List<InstallationChange> changes = Compare(before, after, cameraId);
             if (!changes.Any(change => RecorderBoundSettings.IsBound(change.Change.Path)))

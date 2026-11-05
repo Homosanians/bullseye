@@ -20,7 +20,6 @@ import {
   DETECTOR_LABELS,
   EVENT_TIME_SOURCES,
   FOOTAGE_STATES,
-  REVIEW_SEVERITIES,
   ZONE_KINDS,
   MAIL_SECURITIES,
   NOTIFICATION_GROUPS,
@@ -107,11 +106,6 @@ import {
   RULE_PRIORITIES,
   RULE_TRIGGERS,
   type SystemMetrics,
-  type MarkReviewedResponse,
-  type ObjectModel,
-  type ReviewItemDetail,
-  type ReviewItemModel,
-  type ReviewPage,
   type Zone,
   type ZonePoint,
   type FootageExtent,
@@ -1701,86 +1695,6 @@ export const isArmedState = (value: unknown): value is ArmedState =>
   isNullable(isIso)(value.until) &&
   isNullable(isStringArray)(value.schedule);
 
-function isReviewItem(value: unknown): value is ReviewItemModel {
-  return (
-    isRecord(value) &&
-    isString(value.id) &&
-    isString(value.camera) &&
-    isIso(value.start) &&
-    isNullableIso(value.end) &&
-    isOneOf(REVIEW_SEVERITIES, value.severity) &&
-    isBoolean(value.reviewed) &&
-    isBoolean(value.wrong) &&
-    Array.isArray(value.labels) &&
-    value.labels.every(
-      (entry: unknown) =>
-        isRecord(entry) && isString(entry.source) && isString(entry.label) && isNumber(entry.count),
-    ) &&
-    (value.bestFrame === null ||
-      (isRecord(value.bestFrame) &&
-        isString(value.bestFrame.objectId) &&
-        isIso(value.bestFrame.at)))
-  );
-}
-
-export function isReviewPage(value: unknown): value is ReviewPage {
-  return (
-    isListOf(isReviewItem)(value) &&
-    isRecord(value) &&
-    (value.next === undefined || isString(value.next))
-  );
-}
-
-function isObjectModel(value: unknown): value is ObjectModel {
-  return (
-    isRecord(value) &&
-    isString(value.id) &&
-    isString(value.camera) &&
-    isString(value.source) &&
-    isString(value.label) &&
-    isNullable(isString)(value.subLabel) &&
-    isIso(value.start) &&
-    isNullableIso(value.end) &&
-    isNullable(isNumber)(value.maxScore) &&
-    Array.isArray(value.zones) &&
-    value.zones.every(
-      (entry: unknown) =>
-        isRecord(entry) && isString(entry.zone) && isIso(entry.in) && isNullableIso(entry.out),
-    ) &&
-    Array.isArray(value.path) &&
-    value.path.every(
-      (point: unknown) =>
-        isRecord(point) &&
-        isNumber(point.t) &&
-        isNumber(point.x1) &&
-        isNumber(point.y1) &&
-        isNumber(point.x2) &&
-        isNumber(point.y2),
-    ) &&
-    isNullableIso(value.bestFrame) &&
-    isNullable(isString)(value.model) &&
-    isNullable(isString)(value.modelVersion) &&
-    isBoolean(value.ptzAway) &&
-    Array.isArray(value.links) &&
-    value.links.every(
-      (link: unknown) =>
-        isRecord(link) &&
-        isString(link.objectId) &&
-        isString(link.reason) &&
-        isNullable(isNumber)(link.score),
-    )
-  );
-}
-
-export function isReviewItemDetail(value: unknown): value is ReviewItemDetail {
-  return (
-    isRecord(value) &&
-    isReviewItem(value.item) &&
-    Array.isArray(value.objects) &&
-    value.objects.every(isObjectModel)
-  );
-}
-
 const INTELLIGENCE_DEVICES = ['openvino-gpu', 'openvino-cpu', 'cpu', 'fake'] as const;
 const WAKE_VALUES = ['always', 'motion', 'camera_events', 'sound'] as const;
 
@@ -1830,9 +1744,6 @@ export function isIntelligenceStatus(value: unknown): value is IntelligenceStatu
     )
   );
 }
-
-export const isMarkReviewedResponse = (value: unknown): value is MarkReviewedResponse =>
-  isRecord(value) && isNumber(value.marked);
 
 const VERDICT_STATES = ['ok', 'warning', 'problem'] as const;
 

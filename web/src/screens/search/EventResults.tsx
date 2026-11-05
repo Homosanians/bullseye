@@ -1,6 +1,6 @@
 import { Search as SearchIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import type { EventHit } from '../../api/types';
+import type { EventHit, FeedShow } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
@@ -64,17 +64,26 @@ interface Day {
   hits: EventHit[];
 }
 
-/** The results, newest first, in runs of one day. */
+/**
+ * The results in runs of one day, newest day first. Urgent alerts (Search's Alerts, which the
+ * feed lists urgent first) head them under "Urgent", as in the feed; each day is listed once.
+ */
 export function daysOf(hits: readonly EventHit[], now: number, zone: string): Day[] {
-  const days: Day[] = [];
+  const urgent: Day = { key: 'urgent', heading: 'Urgent', hits: [] };
+  const days = new Map<string, Day>();
   for (const hit of hits) {
+    if (hit.urgent === true) {
+      urgent.hits.push(hit);
+      continue;
+    }
     const start = Date.parse(hit.event.start);
     const key = dayKeyOf(start, zone);
-    const last = days.at(-1);
-    if (last?.key === key) last.hits.push(hit);
-    else days.push({ key, heading: dayHeading(start, now, zone), hits: [hit] });
+    const day = days.get(key);
+    if (day) day.hits.push(hit);
+    else days.set(key, { key, heading: dayHeading(start, now, zone), hits: [hit] });
   }
-  return days;
+  const byDay = [...days.values()].sort((a, b) => b.key.localeCompare(a.key));
+  return urgent.hits.length > 0 ? [urgent, ...byDay] : byDay;
 }
 
 export function countWords(count: number, more: boolean): string {
@@ -126,6 +135,8 @@ export interface EventResultsProps {
   noTypes?: boolean;
   /** Every camera was cleared: say so instead of searching. */
   noCameras?: boolean;
+  /** What is listed: Alerts in the accent colour, Detections muted. */
+  show?: FeedShow;
 }
 
 /** How many rows (or cards) the skeleton of a search draws: about a screen's worth. */
@@ -176,6 +187,7 @@ export function EventResults({
   tagOf,
   noTypes = false,
   noCameras = false,
+  show = 'all',
 }: EventResultsProps) {
   const sentinel = useRef<HTMLDivElement>(null);
   const { more, hasMore, loadingMore, moreError, items } = search;
@@ -293,7 +305,7 @@ export function EventResults({
             <p className={styles.stateText}>Try a longer time range or fewer filters.</p>
           </div>
         ) : (
-          <div className={styles.days}>
+          <div className={styles.days} data-show={show}>
             {days.map((day) => (
               <section key={day.key} aria-label={day.heading} className={styles.day}>
                 <h3 className={styles.dayHeading}>{day.heading}</h3>

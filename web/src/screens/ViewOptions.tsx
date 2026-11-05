@@ -25,6 +25,7 @@ import { Icon } from '../components/Icon';
 import { InfoTip } from '../components/InfoTip';
 import { Radio } from '../components/Radio';
 import { SegmentedControl } from '../components/SegmentedControl';
+import { Select } from '../components/Select';
 import { Switch } from '../components/Switch';
 import { useFocusTrap } from '../components/useFocusTrap';
 import { useMediaQuery } from '../components/useMediaQuery';
@@ -45,7 +46,7 @@ import {
   parseColumnsChoice,
   type ColumnsChoice,
 } from './live/layout';
-import { useLivePrefs } from './live/livePrefs';
+import { parseTimelineEvents, useLivePrefs } from './live/livePrefs';
 import styles from './ViewOptions.module.css';
 
 const QUALITY_CHOICES = [
@@ -284,13 +285,16 @@ function ThumbsRow() {
 const TIMELINE_EVENTS_CHOICES = [
   { value: 'off', label: 'Off' },
   { value: 'alerts', label: 'Alerts' },
+  { value: 'detections', label: 'Detections' },
+  { value: 'all', label: 'All events' },
 ];
 
 /**
- * What the grid's timeline marks: nothing, or the Alerts of its cameras (the
- * event types each camera counts), and of which cameras. A choice of this browser. The camera
- * tree is the shared one, ticked is shown; the browser keeps the cameras left out, so a camera
- * added later is marked until it is cleared. The one-camera timeline always marks its camera.
+ * What the grid's timeline marks: nothing, or the Alerts of its cameras (since
+ * a project decision the matches of the alert rules), their Detections or All events, and of which
+ * cameras. A choice of this browser. The camera tree is the shared one, ticked is shown; the
+ * browser keeps the cameras left out, so a camera added later is marked until it is cleared. The
+ * one-camera timeline follows the picker of its Feed tab.
  */
 function TimelineEventsRow({ cameras }: { cameras: readonly CameraFilterCamera[] }) {
   const [prefs, setPrefs] = useLivePrefs();
@@ -300,19 +304,18 @@ function TimelineEventsRow({ cameras }: { cameras: readonly CameraFilterCamera[]
   return (
     <Row
       label="Timeline events"
-      info="Marks the Alerts of the cameras on the grid's timeline: the event types each camera counts as an Alert (Settings › Events › Event types). The timeline of one camera always shows all its detections."
+      info="What the grid's timeline marks for its cameras: the Alerts (what matched an alert rule), every Detection (an object seen), or All events. The timeline of one camera follows its Feed tab."
     >
-      <SegmentedControl
+      <Select
         label="Timeline events"
-        variant="track"
-        fill
+        hideLabel
         options={TIMELINE_EVENTS_CHOICES}
         value={prefs.events}
-        onChange={(next) => {
-          setPrefs({ events: next === 'off' ? 'off' : 'alerts' });
+        onChange={(event) => {
+          setPrefs({ events: parseTimelineEvents(event.target.value) });
         }}
       />
-      {prefs.events === 'alerts' && cameras.length > 1 && (
+      {prefs.events !== 'off' && cameras.length > 1 && (
         <CameraFilterGroup
           plain
           cameras={cameras}

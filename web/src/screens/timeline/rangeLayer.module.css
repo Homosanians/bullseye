@@ -109,6 +109,19 @@
   padding-left: 0;
 }
 
+/*
+ * There the time with seconds needs the room the labels' scale leaves: the grip's insets are
+ * --space-1, and the handle stops at the events lane itself, without the gap before it, so the
+ * grip fits its handle and the scale stays as narrow as its labels.
+ */
+[data-phone] .layer[data-marks] .handle {
+  right: calc(var(--scroller-events) + var(--space-0-5) + var(--space-1-5));
+}
+
+[data-phone] .layer .grip {
+  padding: 0 var(--space-1);
+}
+
 .handle[data-edge='end'] {
   bottom: 0;
   align-items: flex-end;

@@ -4,6 +4,7 @@ import { useApi } from '../../api/context';
 import inputStyles from '../../components/TextInput.module.css';
 import type { Health, HealthAlert, RetentionStrategy } from '../../api/types';
 import { Badge } from '../../components/Badge';
+import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Collapsible } from '../../components/Collapsible';
@@ -703,31 +704,76 @@ function StorageFigures({ health }: { health: Health | null }) {
   );
 }
 
-/** The space limit: a share of the disk, or a fixed size (which replaces the share when set). */
+/**
+ * The most a fixed size may be, in the words the server's refusal uses (`SettingsApi.OverTheDisk`):
+ * what the disk holds, rounded down to a whole GB (a whole MB under one), so the figure said is
+ * taken. Null when the size fits (`bytes > holds` is over, as the media core caps) or when the
+ * disk's figure is not known (the size is then used as set).
+ */
+export function overTheDisk(bytes: unknown, holds: number | null | undefined): string | null {
+  if (typeof bytes !== 'number' || typeof holds !== 'number' || bytes <= holds) return null;
+  const most = Math.max(0, holds);
+  const said =
+    most >= 1e9 ? `${String(Math.floor(most / 1e9))} GB` : `${String(Math.floor(most / 1e6))} MB`;
+  return `This disk holds at most ${said} of recordings.`;
+}
+
+const SPACE_PERCENT = 'storage.space_limit_percent';
+const SPACE_BYTES = 'storage.space_limit_bytes';
+
+/**
+ * The space limit: a share of the disk, a fixed size (which replaces the share when set), or all
+ * the space, which is the share at 100 % with no size (finding 2: what the disk holds).
+ */
 function SpaceLimit({ scope, health }: { scope: SettingsScope; health: Health | null }) {
-  const percent = scope.stored('storage.space_limit_percent');
-  const bytes = scope.stored('storage.space_limit_bytes');
+  const percent = scope.stored(SPACE_PERCENT);
+  const bytes = scope.stored(SPACE_BYTES);
   if (!percent) return null;
   // An edit decides the mode (an emptied size field stays a size field); else what is stored.
-  const bytesEdit = scope.draft['storage.space_limit_bytes'];
+  const bytesEdit = scope.draft[SPACE_BYTES];
   const fixed =
     bytes !== undefined && (bytesEdit ? bytesEdit.inherit !== true : bytes.value !== null);
-  const bytesPath = 'storage.space_limit_bytes';
+  const bytesPath = SPACE_BYTES;
+  const percentEdit = scope.draft[SPACE_PERCENT];
+  // 100 % is "All the space" when stored or picked; typed into the share field it stays a share,
+  // so the field does not vanish under the typing.
+  const all =
+    !fixed &&
+    (percentEdit
+      ? percentEdit.text === undefined && percentEdit.wire === 100
+      : percent.value === 100);
   const sizeText =
     (bytesEdit?.inherit ? undefined : bytesEdit?.text) ??
     (typeof bytes?.value === 'number' ? String(Math.round(bytes.value / 1e9)) : '');
+  const sizeValue = bytesEdit ? (bytesEdit.inherit ? null : bytesEdit.wire) : bytes?.value;
+  const over = fixed ? overTheDisk(sizeValue, health?.storage?.filesystemBytes) : null;
+  const takeAll = () => {
+    scope.setDraft(bytesPath, { wire: null, complete: true, inherit: true });
+    if (percent.value === 100) scope.discard([SPACE_PERCENT]);
+    else scope.setDraft(SPACE_PERCENT, { wire: 100, complete: true });
+  };
+  const share = () => {
+    scope.setDraft(bytesPath, { wire: null, complete: true, inherit: true });
+    if (percent.value !== 100) {
+      scope.discard([SPACE_PERCENT]);
+      return;
+    }
+    const start = settingDefault(SPACE_PERCENT);
+    const value = typeof start === 'number' && start < 100 ? start : 90;
+    scope.setDraft(SPACE_PERCENT, { text: String(value), wire: value, complete: true });
+  };
   return (
     <SettingRow
       label="Space limit"
       labelFor="group"
-      info="Recordings never use more than this. The real limit is the smaller of this and what the disk has; when it fills, the oldest footage goes first."
-      path={fixed ? bytesPath : 'storage.space_limit_percent'}
-      error={scope.errors[fixed ? bytesPath : 'storage.space_limit_percent']}
+      info="Recordings never use more than this. The real limit is the smaller of this and what the disk has; when it fills, the oldest footage goes first. All the space is what the disk holds beside its other data and the space kept free."
+      path={fixed ? bytesPath : SPACE_PERCENT}
+      error={scope.errors[fixed ? bytesPath : SPACE_PERCENT] ?? over ?? undefined}
       {...(fixed
         ? caption(scope, 'global', bytesPath, 'Space limit size', (value) =>
             typeof value === 'number' ? formatBytes(value) : 'a share of the disk',
           )
-        : caption(scope, 'global', 'storage.space_limit_percent', 'Space limit'))}
+        : caption(scope, 'global', SPACE_PERCENT, 'Space limit'))}
     >
       {(ids) => (
         <div className={styles.inline}>
@@ -736,23 +782,27 @@ function SpaceLimit({ scope, health }: { scope: SettingsScope; health: Health | 
               label="Space limit as"
               variant="track"
               options={[
-                { value: 'share', label: 'Share of the disk' },
+                { value: 'share', label: 'Share' },
                 { value: 'size', label: 'Fixed size' },
+                { value: 'all', label: 'All the space' },
               ]}
-              value={fixed ? 'size' : 'share'}
+              value={fixed ? 'size' : all ? 'all' : 'share'}
               describedBy={ids.describedBy}
               onChange={(next) => {
                 if (next === 'share') {
-                  scope.setDraft(bytesPath, { wire: null, complete: true, inherit: true });
+                  share();
+                } else if (next === 'all') {
+                  takeAll();
                 } else {
                   const limit = health?.storage?.limitBytes ?? 1e12;
                   const gb = Math.max(1, Math.floor(limit / 1e9));
                   scope.setDraft(bytesPath, { text: String(gb), wire: gb * 1e9, complete: true });
+                  scope.discard([SPACE_PERCENT]);
                 }
               }}
             />
           )}
-          {fixed ? (
+          {all ? null : fixed ? (
             <NumberField
               label="Space limit size"
               hideLabel
@@ -791,6 +841,11 @@ function SpaceLimit({ scope, health }: { scope: SettingsScope; health: Health | 
                 });
               }}
             />
+          )}
+          {over && (
+            <Button type="button" variant="secondary" onClick={takeAll}>
+              Use all the space
+            </Button>
           )}
         </div>
       )}
