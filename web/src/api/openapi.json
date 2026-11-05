@@ -12217,6 +12217,46 @@
         }
       }
     },
+    "/api/v1/system/codecs": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "GetSystemCodecs",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodecsModel"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/devices/{id}/streams/{role}/stats": {
       "get": {
         "tags": [
@@ -16565,6 +16605,20 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          }
+        }
+      },
+      "CodecsModel": {
+        "required": [
+          "codecs"
+        ],
+        "type": "object",
+        "properties": {
+          "codecs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodecModel"
             }
           }
         }
