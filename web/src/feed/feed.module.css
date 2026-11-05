@@ -28,9 +28,8 @@
   gap: var(--space-1);
 }
 
-/* The count of conditions set, beside the filter's icon. */
+/* The count of conditions set, beside the filter's icon (the button's own gap between them). */
 .feedCount {
-  margin-left: var(--space-1);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-bold);
   font-variant-numeric: tabular-nums;
@@ -56,8 +55,16 @@
   flex-direction: column;
   gap: var(--space-2);
   min-height: 0;
+  /*
+   * One left edge for the panel: a row's hover box hangs
+   * its `--space-1` padding outside the column, as the day button over it does, so the pictures and
+   * the day labels start where the date's words do. The scrollbar keeps a gutter of its own, never
+   * over the rows' "⋯".
+   */
+  margin: 0 calc(-1 * var(--space-1));
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .feedRows {
@@ -127,10 +134,14 @@
   line-height: var(--line-height-sm);
 }
 
+/* The list's one type scale: every line `--font-size-sm` on `--line-height-sm`, only the kind bold. */
 .feedWords {
   display: flex;
+  flex: 1;
   flex-direction: column;
   min-width: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
 }
 
 .feedKindLine {
@@ -143,24 +154,36 @@
 .feedKind {
   min-width: 0;
   overflow: hidden;
-  font-size: var(--font-size-sm);
   font-weight: var(--font-weight-bold);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* On Alerts the kind is in the accent, as Search's Alerts are. */
+.feedList[data-show='alerts'] .feedKind {
+  color: var(--color-accent);
 }
 
 .feedMeta {
   overflow: hidden;
   color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* "Urgent" in words, in the danger colour (a colour always with a word). */
+/* A rule's name takes two lines before it ends in an ellipsis. */
+.feedRule {
+  display: -webkit-box;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+/* "Urgent" in words, in the danger colour (a colour always with a word); only the kind is bold. */
 .feedUrgent {
   color: var(--color-status-danger);
-  font-weight: var(--font-weight-bold);
 }
 
 .feedEmpty {

@@ -88,6 +88,26 @@
     max-width: var(--still-caption-max, calc(100% - 2 * var(--space-1)));
     padding: 0 var(--space-0-5);
   }
+
+  /*
+   * The small chip: the time to the minute, so that it
+   * covers about half of a 96 px picture, not two thirds; the seconds stay in its title and words.
+   */
+  .stillCaption[data-still-minute] .stillTimeWords {
+    display: none;
+  }
+
+  .stillCaption[data-still-minute] .stillTimeMinute {
+    display: inline;
+  }
+}
+
+.stillTimeMinute {
+  display: none;
+  min-width: 0;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
 }
 
 .stillTimeShown {

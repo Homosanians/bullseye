@@ -115,6 +115,7 @@ function Preview({
           time={time}
           still={still}
           words={(ms) => clock.clock(ms)}
+          minuteWords={(ms) => clock.minute(ms)}
           className={styles.previewStill}
         />
         <span className={styles.previewKind}>
