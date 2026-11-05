@@ -86,7 +86,7 @@ export function MenuButton({
   }, [open, close]);
 
   return (
-    <span ref={root} className={cx(styles.menuButton, className)}>
+    <span ref={root} className={cx(styles.menuButtonRoot, className)}>
       <Button
         ref={button}
         icon
@@ -112,7 +112,7 @@ export function MenuButton({
           takeFocus={open === 'keyboard'}
           className={styles.menuButtonList}
           onChoose={(value) => {
-            setOpen(null);
+            close(open === 'keyboard');
             onChoose(value);
           }}
           onClose={close}

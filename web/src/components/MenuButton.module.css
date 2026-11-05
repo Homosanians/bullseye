@@ -1,5 +1,5 @@
 /* The button and the list menu that hangs from it (`ListMenu` is placed against this box). */
-.menuButton {
+.menuButtonRoot {
   position: relative;
   display: inline-flex;
   flex: none;

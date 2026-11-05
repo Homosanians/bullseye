@@ -85,7 +85,12 @@ export function useFeed(
           if (mine !== ticket.current) return;
           setHeld((last) => {
             if (last.key !== key) return last;
-            const rows = before === undefined ? page.items : [...last.rows, ...page.items];
+            // A refresh may have put rows of this page in already: each row is held once.
+            const seen = new Set(last.rows.map((row) => row.id));
+            const rows =
+              before === undefined
+                ? page.items
+                : [...last.rows, ...page.items.filter((row) => !seen.has(row.id))];
             return {
               key,
               rows,
