@@ -69,6 +69,39 @@ public class SettingsApiTests
     }
 
     [Fact]
+    public async Task A_fixed_size_over_what_the_disk_holds_for_recordings_is_refused_at_the_field_with_the_most_it_holds()
+    {
+        // Settings refuses a size bigger than the recordings volume can hold beside its other data and the reserve.
+        await using ControlHostFixture host = await HostAsync();
+        host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 500_000_000_000, UsedBytes = 300_000_000_000, FilesystemBytes = 508_700_000_000, LimitCapped = true };
+        await host.SyncAsync();
+
+        (HttpStatusCode over, JsonElement problem, _) = await SetAsync(host.Client, "settings", new() { [SettingPaths.SpaceLimitBytes] = 512_000_000_000L });
+        (HttpStatusCode most, _, _) = await SetAsync(host.Client, "settings", new() { [SettingPaths.SpaceLimitBytes] = 508_000_000_000L });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, over);
+        JsonElement error = Assert.Single(problem.GetProperty("errors").EnumerateArray());
+        Assert.Equal(SettingPaths.SpaceLimitBytes, error.GetProperty("path").GetString());
+
+        // The most is rounded down to a whole GB, so the figure said can be typed and is taken.
+        Assert.Equal("This disk holds at most 508 GB of recordings.", error.GetProperty("message").GetString());
+        Assert.Equal(HttpStatusCode.OK, most);
+    }
+
+    [Fact]
+    public async Task A_fixed_size_is_taken_as_it_is_while_the_disk_figures_are_not_known()
+    {
+        // The spec: when the filesystem figures cannot be read, the configured number is used alone.
+        await using ControlHostFixture host = await HostAsync();
+        host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 500_000_000_000, UsedBytes = 300_000_000_000 };
+        await host.SyncAsync();
+
+        (HttpStatusCode status, _, _) = await SetAsync(host.Client, "settings", new() { [SettingPaths.SpaceLimitBytes] = 512_000_000_000L });
+
+        Assert.Equal(HttpStatusCode.OK, status);
+    }
+
+    [Fact]
     public async Task Every_setting_is_listed_with_its_built_in_value_unit_description_and_the_layers_revision()
     {
         await using ControlHostFixture host = await HostAsync();

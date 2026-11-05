@@ -399,6 +399,13 @@ public sealed class RetentionExecutor : IDisposable
         return cameras;
     }
 
+    /// <summary>
+    /// True when the limit is "all the space": a share of 100 % and no bytes. It is what the location holds for recordings, and
+    /// so never more than that.
+    /// </summary>
+    internal static bool AllTheSpace(CoreConfiguration configuration) =>
+        configuration.SpaceLimitBytes is null && configuration.SpaceLimitPercent == 100;
+
     /// <summary>The configured limit in bytes: the bytes when set, else the percent of the volume; null when the volume's size was never read.</summary>
     private static long? ConfiguredLimit(CoreConfiguration configuration, long? totalBytes, out string? problem)
     {
@@ -519,6 +526,13 @@ public sealed class RetentionExecutor : IDisposable
 
                 // A live file the index knows of is in used; one it does not know of yet is in neither, so it is never counted as free.
                 _capacity = used + read.FreeBytes - reserve;
+            }
+
+            // All the space: a share of 100 % is all that recordings may use, which is what the location
+            // holds, not the whole volume, which the reserve and the other data never leave. Unread, it stays 100 % of the volume.
+            if (AllTheSpace(configuration) && _capacity is { } room && room > 0)
+            {
+                configured = room;
             }
 
             // What will be written before the next pass: twice what the recorded streams write in an interval, and the open segments.
