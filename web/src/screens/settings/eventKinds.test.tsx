@@ -458,20 +458,19 @@ test("Bullseye's rows keep footage rather than alert, and unticking and retickin
   const card = await eventsCard();
   const ours = within(card).getByRole('group', { name: 'Event types' });
 
-  // Their Keep footage is a box; their Alert is no box but "By zone", a link to the zones.
+  // Their Keep footage is a box; their Alert is no box but "By rule", a link to the alert rules.
   expect(box(ours, 'Keep footage Person, Bullseye detections')).toBeChecked();
   expect(box(ours, 'Keep footage Person, Bullseye detections')).toBeEnabled();
   expect(within(ours).queryByRole('checkbox', { name: /^Alert .*Bullseye/ })).toBeNull();
-  const byZone = within(ours).getAllByRole('link', { name: /^By zone/ });
-  expect(byZone.map((link) => link.getAttribute('aria-label'))).toEqual([
-    'By zone, Bullseye detections',
-    'By zone, Person, Bullseye detections',
-    'By zone, Vehicle, Bullseye detections',
-    'By zone, Bullseye motion',
-    'By zone, Motion, Bullseye motion',
+  const byRule = within(ours).getAllByRole('link', { name: /^By rule/ });
+  expect(byRule.map((link) => link.getAttribute('aria-label'))).toEqual([
+    'By rule, Bullseye detections',
+    'By rule, Person, Bullseye detections',
+    'By rule, Vehicle, Bullseye detections',
+    'By rule, Bullseye motion',
+    'By rule, Motion, Bullseye motion',
   ]);
-  // On the global page the zones are each camera's: the link goes to the cameras.
-  for (const link of byZone) expect(link).toHaveAttribute('href', '#/settings/cameras');
+  for (const link of byRule) expect(link).toHaveAttribute('href', '#/alerts/rules');
 
   await user.click(box(ours, 'Detect Vehicle, Bullseye detections'));
   expect(box(ours, 'Keep footage Vehicle, Bullseye detections')).not.toBeChecked();
@@ -529,7 +528,7 @@ test('each group says in its (i) where its events come from', async () => {
   );
 });
 
-test("in a camera's panel the (i) also says whether this camera offers the profile, as read from it, and By zone opens its zones", async () => {
+test("in a camera's panel the (i) also says whether this camera offers the profile, as read from it, and By rule opens the rules", async () => {
   const user = userEvent.setup();
   window.location.hash = '#/settings/cameras';
   renderSettings();
@@ -549,12 +548,11 @@ test("in a camera's panel the (i) also says whether this camera offers the profi
     'Found by Bullseye on the box.',
   );
 
-  for (const link of within(table).getAllByRole('link', { name: /^By zone/ })) {
-    expect(link).toHaveAttribute('href', '#/settings/cameras/gate/zones');
+  // Bullseye's alerts come from the alert rules: "By rule" opens the Rules tab.
+  for (const link of within(table).getAllByRole('link', { name: /^By rule/ })) {
+    expect(link).toHaveAttribute('href', '#/alerts/rules');
   }
-  // In the panel it opens the camera's Zones tab in place.
-  await user.click(within(table).getByRole('link', { name: 'By zone, Bullseye motion' }));
-  expect(await within(panel).findByRole('tab', { name: 'Zones', selected: true })).toBeVisible();
+  expect(panel).toBeVisible();
 });
 
 test('a camera that sends no events says so in the (i), and one not read yet says that', async () => {

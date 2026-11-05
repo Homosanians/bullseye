@@ -594,7 +594,9 @@ public sealed class AlertFlowTests
         await using AlertWalk walk = await AlertWalk.StartAsync();
         ZonePoint[] square = [new(0.2, 0.5), new(0.8, 0.5), new(0.8, 1), new(0.2, 1)];
         Assert.True(walk.Host.Services.GetRequiredService<ZoneStore>().Replace("gate",
-            [new Zone(AlertWalk.GateZone, "the Gate", ZoneKind.Alert, square, ["person", "vehicle"], null, null, "zone-1")]));
+            [new Zone(AlertWalk.GateZone, "the Gate", ZoneKind.Alert, square, ["person"], null, null, "zone-1")]));
+        // The Gate's rule looks for vehicles too, edited in Rules (the zone no longer writes its labels, 1d Task 15f).
+        walk.EditRule(AlertWalk.GateZone, rule => rule with { Conditions = rule.Conditions with { Labels = new Pick<string>(["person", "vehicle"], []) } });
         await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone]));
 
         walk.Host.Time.Advance(TimeSpan.FromMinutes(2));

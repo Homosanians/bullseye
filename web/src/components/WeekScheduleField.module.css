@@ -1,0 +1,50 @@
+/* The hours of a week (an alert rule's schedule, the Armed schedule). */
+
+/* The week: a column of day names, then 24 hours that share what is left of the width. */
+.weekGrid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--border-width);
+  width: 100%;
+  min-width: 0;
+  touch-action: none;
+  user-select: none;
+}
+
+.weekHours,
+.weekDay {
+  display: grid;
+  grid-template-columns: var(--space-8) repeat(24, minmax(0, 1fr));
+  gap: var(--border-width);
+}
+
+.weekHours {
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-tertiary-small);
+}
+
+.weekDayName {
+  font-size: var(--font-size-sm);
+  line-height: var(--space-6);
+  color: var(--color-text-secondary);
+}
+
+.weekHour {
+  height: var(--space-6);
+  box-sizing: border-box;
+  border: var(--border-width) solid var(--color-border-control);
+  border-radius: var(--border-width);
+  background: transparent;
+  cursor: pointer;
+}
+
+.weekHourOn {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+}
+
+.weekHour:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}

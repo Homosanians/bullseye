@@ -18,6 +18,10 @@ Orientation and pointer are separate axes:
 
 **Safe areas** (the home indicator overlapped the bottom bar; "same bg color" above the header). The page covers the whole screen (`viewport-fit=cover` in `index.html`), so every inset is ours to keep: a bottom sheet and a phone dialog pad themselves with `env(safe-area-inset-bottom)`; `#root` keeps clear of the notch sideways (`base.css`). A home-screen iPhone app is drawn under the status bar (`black-translucent`): `#root` pads `safe-area-inset-top` and paints that strip `--color-surface-status`, the dark top bar colour in both themes, since iOS draws its clock white there. A layer fixed under the top bar starts at `--shell-top` (inset + bar), never `--size-topbar`; a phone dialog starts below the inset. The bottom bar pads `--inset-bottom-nav`, the inset less 20 px, sitting on the home indicator's strip as a native tab bar does (the full inset was "too much above", less 12 px "still a bit" high). Android and desktop browsers take `--color-surface-bar` from the `theme-color` metas (`syncThemeColor` in `theme.ts`). A new edge-to-edge surface pads with the inset of its edge.
 
+## Navigation
+
+The rail, the bottom bar and More come from one list (`areas.ts`), in the order of Live, Alerts, Recordings, Search, Automations, Devices, Cases at the top; Settings, Logs and System at the bottom. A phone's bottom bar is Live, Alerts, Recordings, Search and More, which holds the rest in that order ([patterns/alerts.md](patterns/alerts.md)).
+
 ## Grids
 
 - **Shell:** top bar `--size-topbar`, rail `--size-rail` (0 on a phone), content scrolls under the top bar. Page padding `--space-4` at every tier.

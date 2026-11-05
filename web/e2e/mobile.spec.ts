@@ -47,14 +47,15 @@ test('every item of the bottom bar goes where it says, and More holds the rest',
   await page.goto('./#/live');
   await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
 
-  await bar(page).getByRole('link', { name: 'Devices' }).click();
-  await expect(page).toHaveURL(/#\/devices$/);
-  await expect(bar(page).getByRole('link', { name: 'Devices' })).toHaveAttribute(
+  // Alerts is second; Devices is in More.
+  await bar(page).getByRole('link', { name: 'Alerts' }).click();
+  await expect(page).toHaveURL(/#\/alerts$/);
+  await expect(bar(page).getByRole('link', { name: 'Alerts' })).toHaveAttribute(
     'aria-current',
     'page',
   );
-  await expect(page.getByRole('list', { name: 'Devices' })).toBeVisible();
-  await expect(page.getByRole('banner')).toContainText('Devices');
+  await expect(page.getByTestId('feed-panel')).toBeVisible();
+  await expect(page.getByRole('banner')).toContainText('Alerts');
 
   await bar(page).getByRole('link', { name: 'Search' }).click();
   await expect(page).toHaveURL(/#\/search$/);
@@ -84,11 +85,12 @@ test('every item of the bottom bar goes where it says, and More holds the rest',
     'page',
   );
 
-  for (const area of ['Rules', 'Cases', 'Settings', 'Logs', 'System']) {
+  for (const area of ['Automations', 'Devices', 'Cases', 'Settings', 'Logs', 'System']) {
     await bar(page).getByRole('button', { name: 'More' }).tap();
     const sheet = page.getByRole('dialog', { name: 'More' });
     await expect(sheet.getByRole('link')).toHaveText([
-      'Rules',
+      'Automations',
+      'Devices',
       'Cases',
       'Settings',
       'Logs',

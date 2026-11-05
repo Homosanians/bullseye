@@ -16,14 +16,14 @@ public sealed record ZoneRuleChanges(int Made, int Changed, int Removed);
 /// The zone editor's write-through to the alert rules (1d Task 15a), until the Rules tab ships: narrowed in 15f, removed in 15g. It runs in
 /// the zones' own transaction, so the zones and their rules are saved together or not at all.
 /// <list type="bullet">
-/// <item>Labels or a schedule saved on an alert zone update the rules made from it (<see cref="Rule.FromZoneId"/>), while such a rule
-/// still names exactly that zone and that camera; a rule edited to name others is left alone. A rule split by label keeps its labels that
-/// are still the zone's, and goes with its last; a label added joins the first of them.</item>
-/// <item>A new alert zone makes rules the way day one does: push on, each user's detector row copied.</item>
+/// <item>Since the Rules tab (15f) the rule is the one place of its labels, schedule and away option: a save of an alert zone that has a
+/// rule made from it (<see cref="Rule.FromZoneId"/>, still naming exactly that zone and that camera, <see cref="RulesOf"/>) leaves the rule
+/// as it is. The zones route answers the rule's labels and schedule and refuses others.</item>
+/// <item>A new alert zone makes rules the way day one does: push on, each user's detector row copied, its labels, schedule and the
+/// camera's <c>detection.ptz_away_alerts</c>.</item>
 /// <item>Removing the zone, or making it another kind, removes such rules with their matrix rows.</item>
 /// <item>A camera with the detector on that is left with no alert zone joins "Objects anywhere", which is made if there is none. A camera
 /// in it stays there when it is given a zone (1d question 2).</item>
-/// <item>Once someone sets <c>detection.ptz_away_alerts</c> again, its value follows into the camera's zone rules at the next save.</item>
 /// </list>
 /// </summary>
 public sealed class ZoneRuleShim(AlertRuleStore rules, AlertRuleInputs inputs, TimeProvider time, ILogger logger)
@@ -40,7 +40,6 @@ public sealed class ZoneRuleShim(AlertRuleStore rules, AlertRuleInputs inputs, T
         List<Rule> all = [.. AlertRuleStore.List(connection, transaction)];
         var names = new HashSet<string>(all.Select(rule => rule.Name), StringComparer.OrdinalIgnoreCase);
         DayOneCamera camera = inputs.Camera(cameraId, after);
-        bool storesPtzAway = inputs.StoresPtzAway(cameraId);
         IReadOnlyList<DayOneUser>? users = null;
         IReadOnlyList<DayOneUser> Users() => users ??= inputs.Users();
         Func<string> newId = () => GlobalIds.New(time.GetUtcNow(), Random);
@@ -79,69 +78,10 @@ public sealed class ZoneRuleShim(AlertRuleStore rules, AlertRuleInputs inputs, T
         var beforeAlert = before.Where(zone => zone.Kind == ZoneKind.Alert).ToDictionary(zone => zone.Id, StringComparer.Ordinal);
         foreach (Zone zone in after.Where(zone => zone.Kind == ZoneKind.Alert))
         {
-            List<Rule> mine = [.. all.Where(rule => rule.FromZoneId == zone.Id && NamesExactly(rule, cameraId, zone.Id))];
-            if (mine.Count == 0)
+            // A saved alert zone's rules are edited in Rules alone (15f): its save leaves them as they are.
+            if (!beforeAlert.ContainsKey(zone.Id) && !all.Any(rule => rule.FromZoneId == zone.Id))
             {
-                if (!beforeAlert.ContainsKey(zone.Id) && !all.Any(rule => rule.FromZoneId == zone.Id))
-                {
-                    Make(DayOneRules.ForZone(camera, zone, zone.Labels, Users(), newId, names, next));
-                }
-
-                continue;
-            }
-
-            bool ptz(Rule rule) => storesPtzAway ? camera.PtzAwayAlerts : rule.PtzAwayWholeFrame;
-            if (mine.Count == 1)
-            {
-                Rule rule = mine[0];
-                // A zone with no label alerts nobody: its rule is switched off, and on again when the zone is given a label.
-                bool silent = zone.Labels.Count == 0;
-                bool wasSilent = beforeAlert.TryGetValue(zone.Id, out Zone? old) && old.Labels.Count == 0;
-                Update(rule, rule with
-                {
-                    Enabled = !silent && (wasSilent || rule.Enabled),
-                    Conditions = rule.Conditions with { Labels = new Pick<string>(silent ? camera.DetectorLabels : zone.Labels, []) },
-                    Schedule = zone.Schedule,
-                    PtzAwayWholeFrame = ptz(rule),
-                    MatrixFrom = [.. (silent ? camera.DetectorLabels : zone.Labels).Select(DayOneRules.DetectorTrigger)],
-                });
-                continue;
-            }
-
-            // Split by label (1d question 1): each keeps what is still the zone's; a label added joins the first that is left.
-            var left = new List<Rule>();
-            foreach (Rule rule in mine)
-            {
-                string[] kept = [.. rule.Conditions.Labels.Include.Where(label => zone.Labels.Contains(label, StringComparer.Ordinal))];
-                if (kept.Length == 0)
-                {
-                    AlertRuleStore.Delete(connection, transaction, rule);
-                    all.RemoveAll(other => other.Id == rule.Id);
-                    removed++;
-                    continue;
-                }
-
-                Rule now = rule with
-                {
-                    Conditions = rule.Conditions with { Labels = new Pick<string>(kept, []) },
-                    Schedule = zone.Schedule,
-                    PtzAwayWholeFrame = ptz(rule),
-                    MatrixFrom = [.. kept.Select(DayOneRules.DetectorTrigger)],
-                };
-                Update(rule, now);
-                left.Add(now);
-            }
-
-            string[] added = [.. zone.Labels.Where(label => !left.Any(rule => rule.Conditions.Labels.Include.Contains(label, StringComparer.Ordinal)))];
-            if (added.Length > 0 && left.Count > 0)
-            {
-                Rule first = all.Single(rule => rule.Id == left[0].Id);
-                string[] labels = [.. first.Conditions.Labels.Include, .. added];
-                Update(first, first with { Conditions = first.Conditions with { Labels = new Pick<string>(labels, []) }, MatrixFrom = [.. labels.Select(DayOneRules.DetectorTrigger)] });
-            }
-            else if (added.Length > 0)
-            {
-                Make(DayOneRules.ForZone(camera, zone, added, Users(), newId, names, next));
+                Make(DayOneRules.ForZone(camera, zone, zone.Labels, Users(), newId, names, next));
             }
         }
 
@@ -181,6 +121,13 @@ public sealed class ZoneRuleShim(AlertRuleStore rules, AlertRuleInputs inputs, T
 
     /// <summary>"Objects anywhere" as day one or this write-through made it: no zone, no built-in, its pushes taken from the detector rows.</summary>
     public static bool IsObjectsAnywhere(Rule rule) => DayOneRules.IsMadeAnywhere(rule);
+
+    /// <summary>
+    /// The rules made from this alert zone that still name exactly it on this camera, in their order: one, or several where day one split
+    /// the zone by label (1d question 1). Their labels and schedule are the zone's as the zones route answers them.
+    /// </summary>
+    public static IReadOnlyList<Rule> RulesOf(IEnumerable<Rule> rules, string cameraId, string zoneId) =>
+        [.. rules.Where(rule => rule.FromZoneId == zoneId && NamesExactly(rule, cameraId, zoneId)).OrderBy(rule => rule.Position)];
 
     /// <summary>True while the rule names exactly this one zone of this one camera, as day one made it.</summary>
     private static bool NamesExactly(Rule rule, string cameraId, string zoneId) =>

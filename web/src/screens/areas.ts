@@ -1,5 +1,6 @@
 import {
   Activity,
+  Bell,
   Car,
   Cctv,
   ClipboardList,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { Permission } from '../api/types';
+import { Alerts } from './alerts/Alerts';
 import { Devices } from './Devices';
 import { Live } from './Live';
 import { Cases } from './Cases';
@@ -54,6 +56,8 @@ export interface Area {
  */
 export const AREAS: readonly Area[] = [
   { id: 'live', label: 'Live', icon: LayoutGrid, group: 'main', screen: Live },
+  // The alert rules' feed, second; its Rules tab is an administrator's.
+  { id: 'alerts', label: 'Alerts', icon: Bell, group: 'main', screen: Alerts },
   {
     id: 'timeline',
     label: 'Recordings',
@@ -72,7 +76,14 @@ export const AREAS: readonly Area[] = [
     screen: Placeholder,
     module: 'plates',
   },
-  { id: 'rules', label: 'Rules', icon: Workflow, group: 'main', screen: Placeholder },
+  // Phase 3's rules that make the system do things: never one page with alert rules.
+  {
+    id: 'automations',
+    label: 'Automations',
+    icon: Workflow,
+    group: 'main',
+    screen: Placeholder,
+  },
   { id: 'devices', label: 'Devices', icon: Cctv, group: 'main', screen: Devices },
   {
     id: 'cases',
@@ -99,6 +110,12 @@ export const AREAS: readonly Area[] = [
     screen: System,
   },
 ];
+
+/**
+ * Old addresses of renamed areas: `#/rules` (and anything after it) opens Automations, Phase 3's
+ * rules, since the alert rules have their own tab on the Alerts page.
+ */
+export const RENAMED_AREAS: Readonly<Record<string, string>> = { rules: 'automations' };
 
 /** The live grid is the landing area. */
 export const DEFAULT_AREA_ID = 'live';

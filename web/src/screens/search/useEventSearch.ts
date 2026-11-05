@@ -9,7 +9,7 @@ import {
   type EventSearchResponse,
   type FeedFilter,
 } from '../../api/types';
-import { rowEvent } from '../../feed/feedRows';
+import { rowEvent, scopedFilter } from '../../feed/feedRows';
 import { isCameraStatus } from '../../events/eventWords';
 import { rangeOf, searchesNothing, type EventSearchState } from './searchAddress';
 
@@ -26,15 +26,15 @@ export async function searchPage(
   const show = state.show ?? 'all';
   if (show === 'all') return api.searchEvents(query);
   const kinds = (query.types ?? []).map((type) => type.slice(type.indexOf('.') + 1));
-  const filter: FeedFilter = {
-    ...(query.cameras && query.cameras.length > 0
-      ? { cameras: { include: [...query.cameras], leaveOut: [] } }
-      : {}),
+  const chosen: FeedFilter = {
     ...(query.sources && query.sources.length > 0
       ? { sources: { include: [...query.sources], leaveOut: [] } }
       : {}),
     ...(kinds.length > 0 ? { kinds: { include: kinds, leaveOut: [] } } : {}),
   };
+  // The cameras chosen, or above the feed's scope (64) no list: every camera, as the feed does.
+  const filter: FeedFilter =
+    query.cameras && query.cameras.length > 0 ? scopedFilter(chosen, query.cameras) : chosen;
   const page = await api.getFeed(show, filter, {
     ...(query.from ? { from: query.from } : {}),
     ...(query.to ? { to: query.to } : {}),

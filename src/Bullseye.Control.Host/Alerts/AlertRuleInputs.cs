@@ -20,8 +20,6 @@ public sealed class AlertRuleInputs(SettingsStore settings, CameraStore cameras,
         return new DayOneCamera(cameraId, cameras.Find(cameraId)?.Name ?? cameraId, zones, resolved.DetectionEnabled, resolved.DetectionLabels, resolved.PtzAwayAlerts);
     }
 
-    /// <summary>True when the camera's own layer or the global one stores <c>detection.ptz_away_alerts</c>: someone set it since day one.</summary>
-    public bool StoresPtzAway(string cameraId) => settings.Camera(cameraId).PtzAwayAlerts is not null || settings.Global().PtzAwayAlerts is not null;
 
     /// <summary>Every camera, in the order they are listed.</summary>
     public IReadOnlyList<string> CameraIds() => [.. cameras.List().Select(camera => camera.Id)];

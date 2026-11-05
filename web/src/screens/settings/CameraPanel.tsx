@@ -22,7 +22,6 @@ import {
   FACE_PATHS,
   FaceRecognitionRow,
 } from './DetectionSettings';
-import { areaHref } from '../areas';
 import {
   EVENT_TYPES_TIP,
   EventTypeSettings,
@@ -338,20 +337,7 @@ export function CameraPanel({
                   info={EVENT_TYPES_TIP}
                   titleAfter={eventTypesTitleMarks(scope, 'camera')}
                 >
-                  <EventTypeSettings
-                    scope={scope}
-                    layer="camera"
-                    cameraId={device.id}
-                    zonesHref={`${areaHref('settings')}/cameras/${encodeURIComponent(device.id)}/zones`}
-                    // "By zone" opens this panel's Zones tab, for those who may edit the zones.
-                    {...(editsZones
-                      ? {
-                          onZones: () => {
-                            setTab('zones');
-                          },
-                        }
-                      : {})}
-                  />
+                  <EventTypeSettings scope={scope} layer="camera" cameraId={device.id} />
                 </SettingGroup>
                 <DetectionGroup deviceId={device.id} scope={scope} />
                 <SettingGroup title="Notifications">

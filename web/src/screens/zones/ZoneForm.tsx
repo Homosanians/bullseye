@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useApi } from '../../api/context';
+import { usePermissions } from '../../api/permissions';
 import type { DetectorLabel, ZoneKind } from '../../api/types';
 import { NumberField } from '../../components/NumberField';
 import { SegmentedControl } from '../../components/SegmentedControl';
@@ -6,8 +8,10 @@ import { SettingRow } from '../../components/SettingRow';
 import { TextInput } from '../../components/TextInput';
 import { DETECTOR_LABEL_CHOICES } from '../settings/DetectionSettings';
 import { Checklist, parseNumber } from '../settings/fields';
-import { ALL_WEEK, WeekScheduleField } from './WeekScheduleField';
+import { ALL_WEEK, WeekScheduleField } from '../../components/WeekScheduleField';
+import { ruleHref } from '../alerts/alertsAddress';
 import type { EditZone, ZoneDraft, ZoneErrors } from './zoneDraft';
+import styles from './zones.module.css';
 
 /** The most a zone's smallest object can be, in percent of the picture's height (the server's bound). */
 export const ZONE_MIN_BOX_MAX = 30;
@@ -38,14 +42,23 @@ export interface ZoneFormProps {
   cameraMinBoxHeight: number | null;
 }
 
-/** The chosen zone's fields: its name, its kind and, for an alert zone, its labels and hours. */
+/** What an alert zone with a rule says in place of its labels and hours: they are the rule's. */
+const RULE_INFO =
+  "Since alert rules, the labels and hours this zone alerts for are its rule's: they are edited in Rules.";
+
+/**
+ * The chosen zone's fields: its name, its kind and, for an alert zone, its labels and hours. A
+ * saved alert zone with its rule shows, in place of its labels and hours, which rule
+ * it alerts through, with "Edit in Rules" for an administrator: the rule is their one place.
+ */
 export function ZoneForm({ zone, errors, onSet, cameraMinBoxHeight }: ZoneFormProps) {
   const error = (field: string) => errors[`${zone.key}.${field}`];
   // The text as typed ("0." on the way to "0.5"); the zone keeps the number.
   const [minText, setMinText] = useState(
     zone.minBoxHeight === null ? '' : String(zone.minBoxHeight),
   );
-  const alert = zone.kind === 'alert';
+  const ruled = zone.kind === 'alert' && typeof zone.ruleId === 'string';
+  const alert = zone.kind === 'alert' && !ruled;
   return (
     <>
       <SettingRow label="Name" error={error('name')}>
@@ -80,6 +93,7 @@ export function ZoneForm({ zone, errors, onSet, cameraMinBoxHeight }: ZoneFormPr
           />
         )}
       </SettingRow>
+      {ruled && <RuleLine ruleId={zone.ruleId ?? ''} />}
       {alert && (
         <SettingRow label="Look for" labelFor="group" error={error('labels')}>
           {(ids) => (
@@ -163,5 +177,32 @@ export function ZoneForm({ zone, errors, onSet, cameraMinBoxHeight }: ZoneFormPr
         )}
       </SettingRow>
     </>
+  );
+}
+
+/** "Alerts through the rule Gate", and for an administrator "Edit in Rules". */
+function RuleLine({ ruleId }: { ruleId: string }) {
+  const api = useApi();
+  const { isAdmin } = usePermissions();
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.listAlertRules().then(
+      (rules) => {
+        if (live) setName(rules.find((rule) => rule.id === ruleId)?.name ?? null);
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, ruleId]);
+  return (
+    <SettingRow label="Alerts" labelFor="group" info={RULE_INFO}>
+      <span className={styles.zoneRuleLine} data-testid="zone-rule">
+        <span>{name === null ? 'Through its alert rule' : `Through the rule ${name}`}</span>
+        {isAdmin && <a href={ruleHref(ruleId)}>Edit in Rules</a>}
+      </span>
+    </SettingRow>
   );
 }

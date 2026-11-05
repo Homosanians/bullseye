@@ -19,6 +19,7 @@ import { Truncate } from '../components/Truncate';
 import { Table, type TableColumn } from '../components/Table';
 import { Toast, ToastRegion, ToastRow } from '../components/Toast';
 import { PHONE_QUERY, useMediaQuery } from '../components/useMediaQuery';
+import { TABLET_QUERY } from '../breakpoints';
 import {
   navigate,
   parseRoute,
@@ -104,6 +105,7 @@ function buildColumns(
   needsLogin: ReadonlySet<string>,
   alerts: ReadonlyMap<string, HealthAlert[]>,
   layout: 'full' | 'docked' | 'phone',
+  narrow = false,
 ) {
   const columns: TableColumn<Device>[] = [
     {
@@ -136,8 +138,8 @@ function buildColumns(
         <AlertBadge
           name={device.name}
           alerts={alerts.get(device.id)}
-          // Beside the docked panel the room is short: the glyph alone, the words in its name.
-          compact={layout === 'docked'}
+          // Beside the docked panel or on a tablet the room is short: the glyph alone, the words in its name.
+          compact={layout === 'docked' || narrow}
           className={styles.alertCell}
         />
       ),
@@ -234,6 +236,7 @@ export function Devices({
 }: Partial<ScreenProps> & { refreshMs?: number }) {
   const api = useApi();
   const phone = useMediaQuery(PHONE_QUERY);
+  const tablet = useMediaQuery(TABLET_QUERY);
   // The panel docks where the docked table still fits beside it (from 1230 px, with the filters
   // folded below 1426 px). Narrower, it opens over the page, as on a phone.
   const dockable = !useMediaQuery(UNDOCKED_QUERY);
@@ -400,8 +403,8 @@ export function Devices({
   const sort = shown.sort ?? DEFAULT_SORT;
   const layout = phone ? 'phone' : docked ? 'docked' : 'full';
   const columns = useMemo(
-    () => buildColumns(needsLogin, alerts, layout),
-    [needsLogin, alerts, layout],
+    () => buildColumns(needsLogin, alerts, layout, tablet),
+    [needsLogin, alerts, layout, tablet],
   );
   const rows = useMemo(
     () => sortDevices(applyFilters(devices, shown.filters, needsLogin, alerted), sort),
@@ -584,11 +587,11 @@ export function Devices({
       />
       {/* Apart from the states above: an alert comes from the health report, not the connection. */}
       <FilterGroup
-        title="Alerts"
+        title="Warnings"
         options={[
           {
             value: 'with',
-            label: 'With alerts',
+            label: 'With warnings',
             count: groups.alerts.count,
             checked: groups.alerts.checked,
           },

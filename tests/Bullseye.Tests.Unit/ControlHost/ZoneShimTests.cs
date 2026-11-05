@@ -33,16 +33,19 @@ public sealed class ZoneShimTests
     }
 
     [Fact]
-    public async Task Labels_sent_on_an_alert_zone_update_its_rule()
+    public async Task Labels_saved_on_an_alert_zone_with_a_rule_leave_the_rule_as_it_is()
     {
         await using AlertWalk walk = await AlertWalk.StartAsync();
         Assert.True(WeekSchedule.TryParse([.. Enumerable.Repeat(new string('0', 20) + "1111", 7)], out WeekSchedule? nights));
 
+        // Since the Rules tab (1d Task 15f) the rule is the one place of its labels and schedule.
         Save(walk, Gate("person", "animal") with { Schedule = nights }, Drive, Porch);
+        Save(walk, Gate() with { Schedule = nights }, Drive, Porch);
 
         Rule rule = RuleOf(walk, AlertWalk.GateZone)!;
-        Assert.Equal(["person", "animal"], rule.Conditions.Labels.Include);
-        Assert.Equal(nights.Days, rule.Schedule!.Days);
+        Assert.Equal(["person"], rule.Conditions.Labels.Include);
+        Assert.Null(rule.Schedule);
+        Assert.True(rule.Enabled);
         Assert.Equal(["Camera events ticked Alert", "Drive", "the Gate", "the Porch"], Rules(walk).Select(made => made.Name).Order(StringComparer.Ordinal));
     }
 

@@ -40,7 +40,7 @@ export function Checkbox({
         aria-describedby={describedBy}
         {...rest}
       />
-      <span>{label}</span>
+      <span title={typeof label === 'string' ? label : undefined}>{label}</span>
     </label>
   );
   if (!after) return box;

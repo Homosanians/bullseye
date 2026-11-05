@@ -17,7 +17,7 @@ test('opens on the live grid inside the shell', async ({ page }) => {
   await page.goto('./');
 
   await expect(page.getByRole('banner')).toContainText('Home');
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(9);
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(10);
   await expect(page.getByRole('link', { name: 'Live' })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
   await expect(page).toHaveTitle('Live · Bullseye');
@@ -28,7 +28,7 @@ test('the rail navigates between the areas', async ({ page }) => {
   const rail = page.getByRole('navigation', { name: 'Main' });
 
   expect(PLACEHOLDER_AREAS.size).toBeGreaterThan(0);
-  for (const area of ['Search', 'Rules', 'Cases', 'Settings', 'Logs', 'System']) {
+  for (const area of ['Alerts', 'Search', 'Automations', 'Cases', 'Settings', 'Logs', 'System']) {
     await rail.getByRole('link', { name: area }).click();
 
     await expect(page).toHaveURL(new RegExp(`#/${area.toLowerCase()}$`));
@@ -81,10 +81,14 @@ test('the rail works from the keyboard, and the browser history follows', async 
   await page.goto('./');
   await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
 
-  // The skip link comes first, then the top bar: the health indicator, the theme, the account menu, and the
-  // Live screen's View options and Full screen (48c2dfcc moved them into the bar).
+  // The skip link comes first, then the top bar: Armed and its (i), the health indicator, the theme, the
+  // account menu, and the Live screen's View options and Full screen (48c2dfcc moved them into the bar).
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('switch', { name: 'Armed' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'More about Armed' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: /System health/ })).toBeFocused();
   await page.keyboard.press('Tab');
@@ -100,9 +104,10 @@ test('the rail works from the keyboard, and the browser history follows', async 
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: 'Rules' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Automations' })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('region', { name: 'Rules' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Automations' })).toBeVisible();
 
   await page.goBack();
   await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
@@ -136,7 +141,7 @@ test('a live-only user has a rail without Recordings, Cases and Logs, and a type
   await page.goto('./?as=live');
   const rail = page.getByRole('navigation', { name: 'Main' });
 
-  await expect(rail.getByRole('link')).toHaveCount(5);
+  await expect(rail.getByRole('link')).toHaveCount(6);
   for (const hidden of ['Recordings', 'Cases', 'Logs']) {
     await expect(rail.getByRole('link', { name: hidden })).toHaveCount(0);
   }

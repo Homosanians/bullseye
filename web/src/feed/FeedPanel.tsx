@@ -2,6 +2,7 @@ import { SlidersHorizontal } from 'lucide-react';
 import { useCallback, useMemo, useState, type SubmitEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useApi } from '../api/context';
+import { usePermissions } from '../api/permissions';
 import type { AlertWhy, BoxEventModel, FeedRow } from '../api/types';
 import { FEED_VIEW_NAME_MAX } from '../api/types';
 import { Button } from '../components/Button';
@@ -12,6 +13,9 @@ import { MenuButton } from '../components/MenuButton';
 import { KeyValueList } from '../components/SidePanel';
 import { TextInput } from '../components/TextInput';
 import { Toast, ToastRow } from '../components/Toast';
+import { navigate } from '../navigation';
+import { ruleHref } from '../screens/alerts/alertsAddress';
+import { keepSeed } from '../screens/alerts/ruleDraft';
 import { describeError } from '../screens/errors';
 import type { CameraNaming } from '../screens/timeline/cameraNaming';
 import type { ZoneClock } from '../screens/zoneClock';
@@ -268,8 +272,12 @@ function WhyAnswer({ why }: { why: { row: FeedRow; answer: AlertWhy | null; fail
   return <KeyValueList items={items} />;
 }
 
-/** The "⋯" beside the picker: save the filter as a view; on a view, save its changes, rename it, delete it. */
+/**
+ * The "⋯" beside the picker: save the filter as a view; on a view, save its changes, rename it,
+ * delete it; for an administrator, "Make this an alert rule", the editor filled in with the filter.
+ */
 function ViewMenu({ state }: { state: FeedState }) {
+  const { isAdmin } = usePermissions();
   const [naming, setNaming] = useState<'new' | 'rename' | null>(null);
   const [deleting, setDeleting] = useState(false);
   const { view } = state;
@@ -285,6 +293,7 @@ function ViewMenu({ state }: { state: FeedState }) {
           { value: 'delete', label: 'Delete view' },
         ]
       : []),
+    ...(isAdmin ? [{ value: 'rule', label: 'Make this an alert rule' }] : []),
   ];
   return (
     <span className={styles.feedMore}>
@@ -297,6 +306,10 @@ function ViewMenu({ state }: { state: FeedState }) {
           else if (value === 'new') setNaming('new');
           else if (value === 'rename') setNaming('rename');
           else if (value === 'delete') setDeleting(true);
+          else if (value === 'rule') {
+            keepSeed({ name: view?.name ?? '', filter: state.filter });
+            navigate(ruleHref('new'));
+          }
         }}
       />
       {naming !== null && (
