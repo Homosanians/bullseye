@@ -18,7 +18,7 @@ namespace Bullseye.Tests.Unit.Host;
 /// The retention executor against a real index and a store in memory. Every row's size is its file's size, so a row
 /// and its file agree unless a test makes them disagree. Sizes are in units of a thousand bytes.
 /// </summary>
-public sealed class RetentionExecutorTests : IDisposable
+public sealed partial class RetentionExecutorTests : IDisposable
 {
     private const long U = 1_000;
     private static readonly DateTimeOffset Now = new(2026, 10, 13, 12, 0, 0, TimeSpan.Zero);
@@ -223,6 +223,25 @@ public sealed class RetentionExecutorTests : IDisposable
         Assert.Contains(report.Alerts, alert => alert.Kind == RetentionAlertKind.LimitUnreachable);
         Assert.Equal(90 * U, report.ConfiguredLimitBytes);
         Assert.Null(report.ConfiguredLimitPercent);
+    }
+
+    [Fact]
+    public async Task All_the_space_a_share_of_one_hundred_percent_is_what_the_volume_holds_and_is_never_said_to_be_capped()
+    {
+        // "Use all the space" is the share at 100 % of what recordings may use: what is recorded, plus what is
+        // free, less the reserve. 100 % of the whole volume could never be reached beside the reserve and the other data.
+        _configuration = _configuration with { SpaceLimitBytes = null, SpaceLimitPercent = 100 };
+        _volume = new VolumeFigures(TotalBytes: 100 * U, FreeBytes: 5 * U);
+        SegmentId[] ids = [Recorded(4), Recorded(3), Recorded(2), Recorded(1)];
+
+        RetentionReport report = await Executor(new RetentionExecutorOptions { MinReserveBytes = 15 * U, ReserveShare = 0 }).RunOnceAsync(CancellationToken.None);
+
+        // 40 recorded and 5 free, less 15 kept free: 30.
+        Assert.Equal((30 * U, 30 * U, 30 * U), (report.FilesystemBytes, report.LimitBytes, report.ConfiguredLimitBytes));
+        Assert.Equal(100.0, report.ConfiguredLimitPercent);
+        Assert.Equal(ids[1..], OnDisk);
+        Assert.False(report.LimitCapped);
+        Assert.DoesNotContain(report.Alerts, alert => alert.Kind == RetentionAlertKind.LimitUnreachable);
     }
 
     [Theory]
