@@ -875,6 +875,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "Alert rules, day one, failed ({ErrorType}); nothing was changed, and the next start tries again")]
     public static partial void AlertRulesDayOneFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Filters: {Rules} alert rules and {Views} feed views became filters, {Places} places made")]
+    public static partial void FiltersMigrated(ILogger logger, int rules, int views, int places);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Filters: the copy of alert rules and feed views failed ({ErrorType}); nothing was changed, and the next start tries again")]
+    public static partial void FiltersMigrationFailed(ILogger logger, string errorType);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "The zones of {Camera} changed their alert rules: {Made} made, {Changed} changed, {Removed} removed")]
     public static partial void AlertRulesFollowedZones(ILogger logger, string camera, int made, int changed, int removed);
 

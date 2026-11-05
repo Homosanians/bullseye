@@ -1,0 +1,282 @@
+using Bullseye.Control.Domain.Alerts;
+using Bullseye.Control.Domain.Analysis;
+
+namespace Bullseye.Control.Domain.Filters;
+
+/// <summary>
+/// One condition of a filter (R2): a record with two forms, a query over <c>events</c> (the feed, Search and the past) and an
+/// in-memory predicate over one <see cref="FilterEvent"/> (subscriptions and rules as events arrive). Both forms must agree on every event:
+/// the shared table of <c>FilterConditionEquivalenceTests</c> checks them, and a kind without its rows there does not merge. Kinds are only
+/// ever added; each has its <see cref="Kind"/> name in the stored JSON.
+/// </summary>
+public abstract record FilterCondition
+{
+    /// <summary>The kind as the stored JSON names it.</summary>
+    public abstract string Kind { get; }
+}
+
+/// <summary>A condition on the event itself: its camera, source, kind or time.</summary>
+public abstract record EventCondition : FilterCondition
+{
+    /// <summary>The in-memory form.</summary>
+    public abstract bool Passes(FilterEvent e, FilterContext context);
+
+    /// <summary>The query form over the events alias <paramref name="e"/>.</summary>
+    public abstract string Sql(FilterSqlWriter sql, FilterContext context, string e);
+}
+
+/// <summary>
+/// A condition on one object of the event: its label and score, the zones it entered. The object conditions of one AND group bind to the
+/// same object ("a person in the Porch" is one object, as an alert rule matched it), and an event passes them when some object passes all.
+/// An event without objects passes none.
+/// </summary>
+public abstract record ObjectCondition : FilterCondition
+{
+    /// <summary>The in-memory form over one object.</summary>
+    public abstract bool Passes(FilterObject o, FilterContext context);
+
+    /// <summary>The query form over the objects alias <paramref name="o"/>.</summary>
+    public abstract string Sql(FilterSqlWriter sql, FilterContext context, string o);
+}
+
+/// <summary>The event's camera: in the include list (none is any), not in the leave-out list. An event about no camera fails an include and passes a leave-out.</summary>
+public sealed record CameraCondition(Pick<string> Cameras) : EventCondition
+{
+    public const string Name = "camera";
+
+    public override string Kind => Name;
+
+    public override bool Passes(FilterEvent e, FilterContext context) => Picks.In(Cameras, e?.CameraId);
+
+    public override string Sql(FilterSqlWriter sql, FilterContext context, string e) => Picks.Sql(sql, Cameras, $"{e}.camera_id");
+}
+
+/// <summary>The event's source (<c>server_analytics</c>, <c>onvif_profile_m</c>, <c>system</c>…).</summary>
+public sealed record SourceCondition(Pick<string> Sources) : EventCondition
+{
+    public const string Name = "source";
+
+    public override string Kind => Name;
+
+    public override bool Passes(FilterEvent e, FilterContext context) => Picks.In(Sources, e?.Source);
+
+    public override string Sql(FilterSqlWriter sql, FilterContext context, string e) => Picks.Sql(sql, Sources, $"{e}.source");
+}
+
+/// <summary>The event's kind (for our detector's events, the object's label; for a camera's, its event type).</summary>
+public sealed record KindCondition(Pick<string> Kinds) : EventCondition
+{
+    public const string Name = "kind";
+
+    public override string Kind => Name;
+
+    public override bool Passes(FilterEvent e, FilterContext context) => Picks.In(Kinds, e?.Kind);
+
+    public override string Sql(FilterSqlWriter sql, FilterContext context, string e) => Picks.Sql(sql, Kinds, $"{e}.kind");
+}
+
+/// <summary>
+/// The hours of the week the event starts in, on the box's wall clock (<c>time.zone</c>), so an hour follows the clock across a daylight-saving
+/// change: an alert rule's schedule, a filter's "only at night".
+/// </summary>
+public sealed record TimeCondition(WeekSchedule Hours) : EventCondition
+{
+    public const string Name = "time";
+
+    public override string Kind => Name;
+
+    public override bool Passes(FilterEvent e, FilterContext context)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        ArgumentNullException.ThrowIfNull(context);
+        return Hours.IsOn(e.Start, context.BoxZone);
+    }
+
+    public override string Sql(FilterSqlWriter sql, FilterContext context, string e)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        return $"{FilterSqlWriter.WeekOnFunction}({sql.Value(string.Concat(Hours.Days))}, {e}.start_ms) = 1";
+    }
+}
+
+/// <summary>
+/// An OR group ("a list of conditions joined by AND, with OR groups"): the event passes when it passes every condition of any one
+/// group. Each group binds its own object conditions. A group holds no OR group of its own.
+/// </summary>
+public sealed record AnyOfCondition(IReadOnlyList<IReadOnlyList<FilterCondition>> Groups) : EventCondition
+{
+    public const string Name = "any_of";
+
+    public override string Kind => Name;
+
+    public override bool Passes(FilterEvent e, FilterContext context) => Groups.Any(group => FilterGroup.Passes(group, e, context));
+
+    public override string Sql(FilterSqlWriter sql, FilterContext context, string e) =>
+        Groups.Count == 0 ? "0" : "(" + string.Join(" OR ", Groups.Select(group => FilterGroup.Sql(group, sql, context, e))) + ")";
+}
+
+/// <summary>
+/// The object's label (an empty include list is any label, so the condition alone asks for an object: the built-in Detections) and its least
+/// confidence. <see cref="MinConfidence"/> null inherits what the detector kept (the camera's threshold); a value only raises it.
+/// An object without a score fails a least confidence.
+/// </summary>
+public sealed record LabelCondition(Pick<string> Labels, double? MinConfidence) : ObjectCondition
+{
+    public const string Name = "label";
+
+    public override string Kind => Name;
+
+    public override bool Passes(FilterObject o, FilterContext context)
+    {
+        ArgumentNullException.ThrowIfNull(o);
+        return Picks.In(Labels, o.Label) && (MinConfidence is not { } min || o.Score is { } score && score >= min);
+    }
+
+    public override string Sql(FilterSqlWriter sql, FilterContext context, string o)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        string labels = Picks.Sql(sql, Labels, $"{o}.label");
+        string score = MinConfidence is { } min ? $"{o}.max_score >= {sql.Value(min)}" : string.Empty;
+        return FilterGroup.And([labels, score]);
+    }
+}
+
+/// <summary>
+/// The zones the object entered: one of the included (none is any), none of the left out. Zones are named by id or by name, the names read
+/// against the zones of the moment (<see cref="FilterContext.ZoneIds"/>); an included name no zone has passes nothing. With
+/// <see cref="WholeFrameWhenPtzAway"/>, an object seen while a PTZ camera was away from its home view (D26) passes the included zones: an alert
+/// rule's "the whole picture stands for the zones".
+/// </summary>
+public sealed record ZoneCondition(Pick<ZonePick> Zones, bool WholeFrameWhenPtzAway = false) : ObjectCondition
+{
+    public const string Name = "zone";
+
+    public override string Kind => Name;
+
+    public override bool Passes(FilterObject o, FilterContext context)
+    {
+        ArgumentNullException.ThrowIfNull(o);
+        ArgumentNullException.ThrowIfNull(context);
+        IReadOnlyList<string> leaveOut = context.ZoneIds(Zones.LeaveOut);
+        if (o.ZonesEntered.Any(zone => leaveOut.Contains(zone, StringComparer.Ordinal)))
+        {
+            return false;
+        }
+
+        if (Zones.Include.Count == 0)
+        {
+            return true;
+        }
+
+        IReadOnlyList<string> include = context.ZoneIds(Zones.Include);
+        return o.ZonesEntered.Any(zone => include.Contains(zone, StringComparer.Ordinal)) || WholeFrameWhenPtzAway && o.PtzAway;
+    }
+
+    public override string Sql(FilterSqlWriter sql, FilterContext context, string o)
+    {
+        ArgumentNullException.ThrowIfNull(sql);
+        ArgumentNullException.ThrowIfNull(context);
+        var parts = new List<string>();
+        if (Zones.Include.Count > 0)
+        {
+            IReadOnlyList<string> include = context.ZoneIds(Zones.Include);
+            string entered = include.Count == 0 ? "0" : $"EXISTS (SELECT 1 FROM json_each({o}.zones_entered) WHERE value IN ({sql.List(include)}))";
+            parts.Add(WholeFrameWhenPtzAway ? $"({entered} OR {o}.ptz_away = 1)" : entered);
+        }
+
+        IReadOnlyList<string> leaveOut = context.ZoneIds(Zones.LeaveOut);
+        if (leaveOut.Count > 0)
+        {
+            parts.Add($"NOT EXISTS (SELECT 1 FROM json_each({o}.zones_entered) WHERE value IN ({sql.List(leaveOut)}))");
+        }
+
+        return FilterGroup.And(parts);
+    }
+}
+
+/// <summary>An include and leave-out list over one value, in both forms.</summary>
+internal static class Picks
+{
+    /// <summary>In the include list (none is any; null fails it) and not in the leave-out list (null passes it).</summary>
+    public static bool In(Pick<string> pick, string? value) =>
+        (pick.Include.Count == 0 || value is not null && pick.Include.Contains(value, StringComparer.Ordinal))
+        && (value is null || !pick.LeaveOut.Contains(value, StringComparer.Ordinal));
+
+    public static string Sql(FilterSqlWriter sql, Pick<string> pick, string column)
+    {
+        var parts = new List<string>();
+        if (pick.Include.Count > 0)
+        {
+            parts.Add($"{column} IN ({sql.List(pick.Include)})");
+        }
+
+        if (pick.LeaveOut.Count > 0)
+        {
+            parts.Add($"({column} IS NULL OR {column} NOT IN ({sql.List(pick.LeaveOut)}))");
+        }
+
+        return parts.Count == 0 ? string.Empty : FilterGroup.And(parts);
+    }
+}
+
+/// <summary>One AND group in both forms: its event conditions each, and its object conditions bound to one object.</summary>
+internal static class FilterGroup
+{
+    public static bool Passes(IReadOnlyList<FilterCondition> group, FilterEvent e, FilterContext context)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+        var onObject = new List<ObjectCondition>();
+        foreach (FilterCondition condition in group)
+        {
+            switch (condition)
+            {
+                case EventCondition onEvent when !onEvent.Passes(e, context):
+                    return false;
+                case ObjectCondition objectCondition:
+                    onObject.Add(objectCondition);
+                    break;
+            }
+        }
+
+        return onObject.Count == 0 || e.Objects.Any(o => onObject.All(condition => condition.Passes(o, context)));
+    }
+
+    public static string Sql(IReadOnlyList<FilterCondition> group, FilterSqlWriter sql, FilterContext context, string e)
+    {
+        var parts = new List<string>();
+        var onObject = new List<ObjectCondition>();
+        foreach (FilterCondition condition in group)
+        {
+            switch (condition)
+            {
+                case EventCondition onEvent:
+                    parts.Add(onEvent.Sql(sql, context, e));
+                    break;
+                case ObjectCondition objectCondition:
+                    onObject.Add(objectCondition);
+                    break;
+            }
+        }
+
+        if (onObject.Count > 0)
+        {
+            string o = sql.NextObjectAlias();
+            string where = And([$"{o}.event_id = {e}.id", .. onObject.Select(condition => condition.Sql(sql, context, o))]);
+            parts.Add($"EXISTS (SELECT 1 FROM objects {o} WHERE {where})");
+        }
+
+        return And(parts);
+    }
+
+    /// <summary>The parts joined by AND, in brackets; "1" when there are none.</summary>
+    public static string And(IEnumerable<string> parts)
+    {
+        string[] kept = [.. parts.Where(part => part.Length > 0)];
+        return kept.Length switch
+        {
+            0 => "1",
+            1 => kept[0],
+            _ => "(" + string.Join(" AND ", kept) + ")",
+        };
+    }
+}

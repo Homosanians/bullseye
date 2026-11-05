@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 16;
+    public const int SchemaVersion = 17;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -471,6 +471,69 @@ public sealed class ControlDatabase : IDisposable
         BEGIN
             SELECT RAISE(ABORT, 'At most 20 views.');
         END;
+        """,
+
+        // 17: A project decision, filters rework F1. One entity, the filter: conditions as typed JSON with a version, a revision raised on every change
+        // of them. A private filter has its owner and goes with them (the key cascades); a public one belongs to the box (no owner) and keeps
+        // created_by for the record, with no key, so it stays when its creator goes. Built-in filters are rows with fixed ids, never deleted.
+        // Each user places filters for themselves (filter_places: order, pin, hide), never someone else's private one. At most 100 private
+        // filters per user (R10). Today's rules and views are copied in by the one-shot FilterMigration (SQL cannot read their JSON or know
+        // day one has run); alert_rules and feed_views stay, read by their routes until F5.
+        """
+        CREATE TABLE filters (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 60),
+            owner_user_id TEXT REFERENCES users (id) ON DELETE CASCADE,
+            visibility TEXT NOT NULL CHECK (visibility IN ('private', 'public')),
+            built_in TEXT UNIQUE CHECK (built_in IS NULL OR built_in IN ('all_events', 'detections') OR built_in LIKE 'system:_%'),
+            conditions TEXT NOT NULL,
+            revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+            created_by TEXT,
+            created_ms INTEGER NOT NULL,
+            updated_ms INTEGER NOT NULL,
+            CHECK ((visibility = 'private') = (owner_user_id IS NOT NULL)),
+            CHECK (built_in IS NULL OR visibility = 'public')
+        );
+        CREATE UNIQUE INDEX filters_private_by_name ON filters (owner_user_id, lower(name)) WHERE owner_user_id IS NOT NULL;
+        CREATE UNIQUE INDEX filters_public_by_name ON filters (lower(name)) WHERE owner_user_id IS NULL AND built_in IS NULL;
+        CREATE TRIGGER filters_private_at_most_100 BEFORE INSERT ON filters
+        WHEN NEW.owner_user_id IS NOT NULL AND (SELECT COUNT(*) FROM filters WHERE owner_user_id = NEW.owner_user_id) >= 100
+        BEGIN
+            SELECT RAISE(ABORT, 'At most 100 private filters.');
+        END;
+        CREATE TRIGGER filters_private_at_most_100_on_change BEFORE UPDATE OF owner_user_id ON filters
+        WHEN NEW.owner_user_id IS NOT NULL AND NEW.owner_user_id IS NOT OLD.owner_user_id
+            AND (SELECT COUNT(*) FROM filters WHERE owner_user_id = NEW.owner_user_id) >= 100
+        BEGIN
+            SELECT RAISE(ABORT, 'At most 100 private filters.');
+        END;
+        CREATE TRIGGER filters_built_in_stay BEFORE DELETE ON filters
+        WHEN OLD.built_in IN ('all_events', 'detections')
+        BEGIN
+            SELECT RAISE(ABORT, 'A built-in filter cannot be deleted.');
+        END;
+        CREATE TABLE filter_places (
+            user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+            filter_id TEXT NOT NULL REFERENCES filters (id) ON DELETE CASCADE,
+            position INTEGER NOT NULL,
+            pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
+            hidden INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1)),
+            PRIMARY KEY (user_id, filter_id)
+        ) WITHOUT ROWID;
+        CREATE INDEX filter_places_by_filter ON filter_places (filter_id);
+        CREATE TRIGGER filter_places_own_or_public BEFORE INSERT ON filter_places
+        WHEN (SELECT owner_user_id FROM filters WHERE id = NEW.filter_id) IS NOT NULL
+            AND (SELECT owner_user_id FROM filters WHERE id = NEW.filter_id) <> NEW.user_id
+        BEGIN
+            SELECT RAISE(ABORT, 'A private filter is placed by its owner only.');
+        END;
+        INSERT INTO filters (id, name, owner_user_id, visibility, built_in, conditions, revision, created_by, created_ms, updated_ms)
+        VALUES
+            ('00000000000000000000000000000001', 'All events', NULL, 'public', 'all_events', '{"version":1,"all":[]}', 1, NULL,
+                CAST(strftime('%s', 'now') AS INTEGER) * 1000, CAST(strftime('%s', 'now') AS INTEGER) * 1000),
+            ('00000000000000000000000000000002', 'Detections', NULL, 'public', 'detections',
+                '{"version":1,"all":[{"kind":"label","include":[],"leaveOut":[]}]}', 1, NULL,
+                CAST(strftime('%s', 'now') AS INTEGER) * 1000, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
         """,
     ];
 

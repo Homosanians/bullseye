@@ -1,0 +1,88 @@
+using Bullseye.Control.Domain.Alerts;
+using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Filters;
+
+namespace Bullseye.Tests.Unit.Filters;
+
+/// <summary>The stored form of a filter's conditions: typed, versioned JSON, kinds only added, and the limits of R10.</summary>
+public sealed class FilterConditionsTests
+{
+    private static WeekSchedule Mornings
+    {
+        get
+        {
+            string morning = new([.. Enumerable.Range(0, 24).Select(hour => hour is >= 6 and < 9 ? '1' : '0')]);
+            Assert.True(WeekSchedule.TryParse([.. Enumerable.Repeat(morning, 7)], out WeekSchedule? schedule));
+            return schedule;
+        }
+    }
+
+    private static FilterConditions EveryKind => new(
+    [
+        new CameraCondition(new Pick<string>(["door"], ["yard"])),
+        new SourceCondition(Pick.Only(AnalysisSources.ServerAnalytics)),
+        new KindCondition(new Pick<string>([], ["motion"])),
+        new LabelCondition(Pick.Only("person", "car"), 0.75),
+        new ZoneCondition(new Pick<ZonePick>([ZonePick.ByName("Porch")], [ZonePick.ById("z-drive")]), WholeFrameWhenPtzAway: true),
+        new TimeCondition(Mornings),
+        new AnyOfCondition([[new CameraCondition(Pick.Only("gate"))], [new LabelCondition(Pick.Any<string>(), null), new ZoneCondition(Pick.Only(ZonePick.ById("z-gate")))]]),
+    ]);
+
+    [Fact]
+    public void Every_kind_reads_back_as_it_was_written()
+    {
+        string json = EveryKind.ToJson();
+
+        FilterConditions? read = FilterConditions.FromJson(json);
+
+        Assert.NotNull(read);
+        Assert.Equal(json, read.ToJson());
+        Assert.StartsWith("""{"version":1,"all":[{"kind":"camera",""", json, StringComparison.Ordinal);
+        Assert.Empty(FilterConditions.Check(read));
+    }
+
+    [Theory]
+    [InlineData("""{"version":2,"all":[]}""")]
+    [InlineData("""{"all":[]}""")]
+    [InlineData("""{"version":1,"all":[{"kind":"dwell","zone":"z","seconds":30}]}""")]
+    [InlineData("""{"version":1,"all":[{"kind":"camera","include":[1]}]}""")]
+    [InlineData("""{"version":1,"all":[{"kind":"time","days":["1"]}]}""")]
+    [InlineData("""{"version":1,"all":[{"kind":"zone","include":[{"name":"a","id":"b"}]}]}""")]
+    [InlineData("not json")]
+    public void A_text_this_release_cannot_read_is_null_never_everything(string json) => Assert.Null(FilterConditions.FromJson(json));
+
+    [Fact]
+    public void The_built_ins_written_by_the_schema_read_as_their_conditions()
+    {
+        Assert.Equal("""{"version":1,"all":[]}""", BuiltInFilters.AllEventsConditions.ToJson());
+        Assert.Equal("""{"version":1,"all":[{"kind":"label","include":[],"leaveOut":[]}]}""", BuiltInFilters.DetectionsConditions.ToJson());
+    }
+
+    [Fact]
+    public void At_most_32_conditions_those_in_OR_groups_counted()
+    {
+        FilterCondition one = new CameraCondition(Pick.Only("door"));
+        var thirtyTwo = new FilterConditions([.. Enumerable.Repeat(one, 30), new AnyOfCondition([[one], [one]])]);
+        var thirtyThree = new FilterConditions([.. Enumerable.Repeat(one, 31), new AnyOfCondition([[one], [one]])]);
+
+        Assert.Empty(FilterConditions.Check(thirtyTwo));
+        Assert.Equal(["conditions"], FilterConditions.Check(thirtyThree).Select(problem => problem.Path));
+    }
+
+    [Fact]
+    public void Problems_name_the_condition_by_its_place()
+    {
+        var conditions = new FilterConditions(
+        [
+            new LabelCondition(Pick.Only("person"), 1.5),
+            new ZoneCondition(Pick.Only(new ZonePick(null, null))),
+            new CameraCondition(Pick.Only(" door")),
+            new AnyOfCondition([[new AnyOfCondition([[new CameraCondition(Pick.Only("door"))]])], []]),
+            new AnyOfCondition([]),
+        ]);
+
+        Assert.Equal(
+            ["conditions[0].minConfidence", "conditions[1].include[0]", "conditions[2].include", "conditions[3].groups[0][0]", "conditions[3].groups[1]", "conditions[4].groups"],
+            FilterConditions.Check(conditions).Select(problem => problem.Path));
+    }
+}
