@@ -92,7 +92,7 @@ On the PTZ controls of the Live view.
 
 - On a phone held upright the clip bar takes the control bar's place with its own two rows: the times, then the length and the actions in 44 px targets. It is taller than the one-row control bar, so it rises over the bottom of the picture.
 - Stacked, the second row never wraps, so the bar keeps its height whatever its words say: the actions sit `--space-3` inside their edges (not `--space-4`) and keep their words, and the length gives way first, cut with an ellipsis.
-- On a phone held upright a clip handle's grip (its time with seconds) starts at the standing scale's edge, with no inset, so it ends before the coverage bar.
+- On a phone held upright a clip handle's grip (its time with seconds) starts at the standing scale's edge, with no inset, so it ends before the coverage bar. The scale is as wide as the widest of its labels and of a grip's time with seconds plus the handle's stop short of the marks (`scrollerGripSizer`, held unseen in the scale like the labels' sizer), so a grip never runs past its handle and the scale is as wide with a clip range as without (2026-11-05).
 
 ## The recorded picture
 

@@ -66,6 +66,8 @@ const FRONT_GATE_KEEPS_MS = FRONT_GATE_KEEPS_DAYS * DAY_MS;
 const SEED = 20_261_024;
 /** How long ago the newest alert started. */
 const RECENT_ALERT_MS = 20_000;
+/** How long ago someone walked past two cameras at once: near now, and where Playback opens. */
+const WALKS_AGO_MS = [6 * 60_000, 3 * 3_600_000 + 5 * 60_000];
 
 /** The cameras of the search data, with the names the 1b mock gives them. */
 export const SEARCH_CAMERAS: Readonly<Record<string, string>> = {
@@ -159,7 +161,7 @@ function makeEvents(now: number, count: number = EVENT_COUNT): Stored[] {
     arrival: false,
   });
   made.sort((a, b) => b.startMs - a.startMs);
-  return made.map((row, index): Stored => {
+  const seeded = made.map((row, index): Stored => {
     const { band } = row;
     const source = band?.source ?? 'system';
     const kind = band?.kind ?? row.systemKind;
@@ -185,6 +187,28 @@ function makeEvents(now: number, count: number = EVENT_COUNT): Stored[] {
       },
     };
   });
+  // Someone walks past Yard and Gantry, seen by both within a second: one fold of Alerts on the
+  // grid's scale near now, and another three hours ago where Playback opens. Their own ids, so
+  // the seeded events keep theirs.
+  const walks = WALKS_AGO_MS.flatMap((agoMs, walk) =>
+    [YARD, GANTRY].map((cameraId, at): Stored => {
+      const startMs = now - agoMs + at * 800;
+      return {
+        event: {
+          id: `walk-${String(walk + 1)}-${cameraId}`,
+          source: 'onvif_profile_m',
+          kind: 'person',
+          cameraId,
+          severity: 'info',
+          start: new Date(startMs).toISOString(),
+          end: new Date(startMs + 9000).toISOString(),
+          message: `${SEARCH_CAMERAS[cameraId] ?? cameraId}: person`,
+        },
+        details: { rule: null, objectClass: 'person', confidence: 0.88, timeSource: 'camera' },
+      };
+    }),
+  );
+  return [...seeded, ...walks].sort((a, b) => b.event.start.localeCompare(a.event.start));
 }
 
 const CAMERA_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

@@ -1338,6 +1338,18 @@ export function TimeScroller({
     }
     return widest;
   }, [phone, clock]);
+  // A clip range's grip shows its time with seconds on the scale, short of the marks: the longest
+  // of a day's, held unseen too, so the grip fits and the scale is as wide with a clip as without.
+  const widestGrip = useMemo(() => {
+    if (!phone) return null;
+    const midnight = new Date().setHours(0, 0, 0, 0);
+    let widest = '';
+    for (let hour = 0; hour < 24; hour += 1) {
+      const text = clock.clock(midnight + ((hour * 60 + 55) * 60 + 55) * 1000);
+      if (text.length > widest.length) widest = text;
+    }
+    return widest;
+  }, [phone, clock]);
   const qualities = useMemo(() => qualitiesOf(loaded?.value ?? null, streams), [loaded, streams]);
   /** Where there is footage in either quality: what a clip range has, and its hatched holes. */
   const footageSpans = useMemo(
@@ -2381,6 +2393,11 @@ export function TimeScroller({
                 {widestLabel !== null && (
                   <span className={styles.scrollerLabelSizer} aria-hidden="true">
                     {widestLabel}
+                  </span>
+                )}
+                {widestGrip !== null && (
+                  <span className={styles.scrollerGripSizer} aria-hidden="true">
+                    {widestGrip}
                   </span>
                 )}
                 {gap !== null && onScale && (

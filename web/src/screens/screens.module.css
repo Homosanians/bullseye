@@ -2650,7 +2650,8 @@ a.cardStorage:hover {
 }
 
 /* What sets the width of the scale on a phone held upright (below); elsewhere the scale is as wide as its column. */
-.scrollerLabelSizer {
+.scrollerLabelSizer,
+.scrollerGripSizer {
   display: none;
 }
 
@@ -3886,6 +3887,27 @@ a.cardStorage:hover {
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-bold);
     line-height: var(--line-height-sm);
+    white-space: nowrap;
+  }
+
+  /*
+   * A clip grip's room (rangeLayer.module.css): the pill's insets either side of its time with
+   * seconds, then the handle's end inset and what it stops short of (the events lane and the track).
+   */
+  .scroller[data-phone] .scrollerGripSizer {
+    display: block;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    padding: 0
+      calc(
+        var(--space-1-5) + var(--space-1) + var(--space-1) + var(--scroller-events) +
+          var(--space-0-5) + var(--space-1-5)
+      )
+      0 var(--space-1-5);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-bold);
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
 
