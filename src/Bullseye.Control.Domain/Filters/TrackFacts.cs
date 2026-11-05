@@ -1,0 +1,168 @@
+namespace Bullseye.Control.Domain.Filters;
+
+/// <summary>
+/// One step of a track as the fact writer sees it (F2): a change from the AI host, or a pass of the sweep.
+/// </summary>
+/// <param name="NowMs">The moment of the step.</param>
+/// <param name="EndMs">The track's end, on its last change; null while it goes on.</param>
+/// <param name="Visits">The zone visits the step knows: a change's all (D10), the sweep's open ones. An out time of 0 is still inside.</param>
+/// <param name="Entered">The zones that count as entered at this step: those entered now, and on the step the track is first seen moving
+/// those it is inside (as an alert rule's Enters counts them).</param>
+/// <param name="Moving">The track is moving (or has moved) by now.</param>
+/// <param name="FirstStep">This is the track's first confirmed step, for a label the detector looks for.</param>
+/// <param name="Away">A PTZ camera is away from home (D26): the zones pause, and their dwell with them.</param>
+/// <param name="LookedFor">The camera's detector is on and looks for the track's label: the dwell anywhere in the picture counts.</param>
+/// <param name="Thresholds">The distinct dwells the live filters ask for (<see cref="LiveFilters.Thresholds"/>).</param>
+/// <param name="OthersInside">How many other open objects of ours are inside a zone now.</param>
+public sealed record TrackStep(
+    long NowMs,
+    long? EndMs,
+    IReadOnlyList<(string Zone, long InMs, long OutMs)> Visits,
+    IReadOnlyList<string> Entered,
+    bool Moving,
+    bool FirstStep,
+    bool Away,
+    bool LookedFor,
+    IReadOnlyList<DwellThreshold> Thresholds,
+    Func<string, int> OthersInside);
+
+/// <summary>
+/// The facts of one track as the box writes them into its event (R3; F2), kept between steps so that each step writes only what
+/// changed. A dwell is written when it comes of age for one of the thresholds (each distinct one once, however many filters ask for it) and,
+/// final, when the visit or the track ends; never per filter, never every second. Pure.
+/// </summary>
+public sealed class TrackFacts
+{
+    private readonly Dictionary<string, List<ZoneVisitFact>> _visits = new(StringComparer.Ordinal);
+    private TrackFact _track;
+
+    private TrackFacts(TrackFact track) => _track = track;
+
+    /// <summary>The facts the event holds already (none for a new one), for a track that started at <paramref name="start"/>.</summary>
+    public static TrackFacts Read(IReadOnlyDictionary<string, string> data, DateTimeOffset start)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        var facts = new TrackFacts(EventFacts.Track(data) ?? new TrackFact(start.ToUnixTimeMilliseconds(), 0, null, null, null));
+        foreach (string key in data.Keys.Where(key => key.StartsWith(EventFacts.ZonePrefix, StringComparison.Ordinal)))
+        {
+            string zone = key[EventFacts.ZonePrefix.Length..];
+            facts._visits[zone] = [.. EventFacts.Visits(data, zone)];
+        }
+
+        return facts;
+    }
+
+    /// <summary>The track's facts now.</summary>
+    public TrackFact Track => _track;
+
+    /// <summary>Applies one step; returns the facts it changed, by key, as the event keeps them (none: nothing to write).</summary>
+    public IReadOnlyDictionary<string, string> Step(TrackStep step)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        var touched = new HashSet<string>(StringComparer.Ordinal);
+        foreach ((string zone, long inMs, long outMs) in step.Visits)
+        {
+            if (EventFacts.ZoneKey(zone) is null)
+            {
+                continue;
+            }
+
+            (List<ZoneVisitFact> list, int at) = Visit(zone, inMs, step, touched);
+            ZoneVisitFact visit = list[at];
+            long? final = outMs > 0 ? outMs - inMs : step.EndMs is { } end ? end - inMs : null;
+            long dwell = final ?? (step.Away ? visit.DwellMs : step.NowMs - inMs);
+            if (dwell > visit.DwellMs && (final is not null || ComesOfAge(step, zone, visit.DwellMs, dwell)))
+            {
+                list[at] = visit with { DwellMs = dwell };
+                touched.Add(zone);
+            }
+        }
+
+        if (step.Moving)
+        {
+            foreach (string zone in step.Entered.Where(zone => EventFacts.ZoneKey(zone) is not null))
+            {
+                long inMs = step.Visits.Where(visit => visit.Zone == zone).Select(visit => (long?)visit.InMs).LastOrDefault() ?? step.NowMs;
+                (List<ZoneVisitFact> list, int at) = Visit(zone, inMs, step, touched);
+                if (!list[at].Moving)
+                {
+                    list[at] = list[at] with { Moving = true };
+                    touched.Add(zone);
+                }
+            }
+        }
+
+        TrackFact track = _track;
+        if (step.FirstStep && track.FirstStepMs is null)
+        {
+            track = track with { FirstStepMs = step.NowMs };
+        }
+
+        if (step.Moving && track.MovingMs is null)
+        {
+            track = track with { MovingMs = step.NowMs };
+        }
+
+        if (step.Moving && step.Away && track.AwayMovingMs is null)
+        {
+            track = track with { AwayMovingMs = step.NowMs };
+        }
+
+        if (step.LookedFor)
+        {
+            long? final = step.EndMs is { } end ? end - track.StartMs : null;
+            long seen = final ?? step.NowMs - track.StartMs;
+            if (seen > track.DwellMs && (final is not null || ComesOfAge(step, null, track.DwellMs, seen)))
+            {
+                track = track with { DwellMs = seen };
+            }
+        }
+
+        var changed = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (string zone in touched)
+        {
+            changed[EventFacts.ZonePrefix + zone] = EventFacts.VisitsJson(_visits[zone]);
+        }
+
+        if (track != _track)
+        {
+            _track = track;
+            changed[EventFacts.TrackKey] = track.ToJson();
+        }
+
+        return changed;
+    }
+
+    /// <summary>The visit of the zone with this in time, made when new (with the objects inside counted); the newest replaces the last past <see cref="EventFacts.MaxVisits"/>.</summary>
+    private (List<ZoneVisitFact> List, int At) Visit(string zone, long inMs, TrackStep step, HashSet<string> touched)
+    {
+        if (!_visits.TryGetValue(zone, out List<ZoneVisitFact>? list))
+        {
+            list = [];
+            _visits[zone] = list;
+        }
+
+        int at = list.FindIndex(visit => visit.InMs == inMs);
+        if (at >= 0)
+        {
+            return (list, at);
+        }
+
+        var visit = new ZoneVisitFact(inMs, 0, false, 1 + step.OthersInside(zone));
+        if (list.Count >= EventFacts.MaxVisits)
+        {
+            list[^1] = visit;
+        }
+        else
+        {
+            list.Add(visit);
+        }
+
+        touched.Add(zone);
+        return (list, list.Count - 1);
+    }
+
+    /// <summary>A dwell that passed one of the zone's thresholds since it was last written.</summary>
+    private static bool ComesOfAge(TrackStep step, string? zone, long written, long now) =>
+        step.Thresholds.Any(threshold => threshold.ZoneId == zone && written < threshold.Ms && threshold.Ms <= now);
+}
