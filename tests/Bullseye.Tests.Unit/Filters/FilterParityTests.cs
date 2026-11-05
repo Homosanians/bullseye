@@ -187,6 +187,7 @@ public sealed class FilterParityTests(ITestOutputHelper output)
         // Private filters carry no subscription or rule: they are queries when opened, and nothing at event time (R7), whatever their N.
         int hundredPrivate = await WritesAsync(parity => AddPrivate(parity, 99));
 
+        output.WriteLine($"Fact writes: 1 live filter {one}, 100 filters {hundredLive}, 1 + 99 private {hundredPrivate}");
         Assert.InRange(one, 3, 12);
         Assert.Equal(one, hundredLive);
         Assert.Equal(one, hundredPrivate);
