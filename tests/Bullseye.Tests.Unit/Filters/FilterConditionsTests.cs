@@ -26,6 +26,15 @@ public sealed class FilterConditionsTests
         new ZoneCondition(new Pick<ZonePick>([ZonePick.ByName("Porch")], [ZonePick.ById("z-drive")]), WholeFrameWhenPtzAway: true),
         new TimeCondition(Mornings),
         new AnyOfCondition([[new CameraCondition(Pick.Only("gate"))], [new LabelCondition(Pick.Any<string>(), null), new ZoneCondition(Pick.Only(ZonePick.ById("z-gate")))]]),
+        new DwellCondition([ZonePick.ByName("Porch")], 30, Mornings),
+        new DwellCondition([], 45),
+        new MovingCondition([ZonePick.ById("z-gate")], Mornings, WholeFrameWhenPtzAway: true),
+        new MovingCondition([]),
+        new FirstStepCondition(Mornings),
+        new CountCondition([ZonePick.ByName("Porch")], 3),
+        new LineCrossedCondition(new Pick<string>(["Gate line"], ["Fence"]), LineCrossedCondition.AToB, LineCrossedCondition.FromCamera),
+        new LineCrossedCondition(Pick.Any<string>()),
+        new CountedCondition(),
     ]);
 
     [Fact]
@@ -48,6 +57,9 @@ public sealed class FilterConditionsTests
     [InlineData("""{"version":1,"all":[{"kind":"camera","include":[1]}]}""")]
     [InlineData("""{"version":1,"all":[{"kind":"time","days":["1"]}]}""")]
     [InlineData("""{"version":1,"all":[{"kind":"zone","include":[{"name":"a","id":"b"}]}]}""")]
+    [InlineData("""{"version":1,"all":[{"kind":"dwell","zones":[]}]}""")]
+    [InlineData("""{"version":1,"all":[{"kind":"count","zones":[{"id":"z"}]}]}""")]
+    [InlineData("""{"version":1,"all":[{"kind":"moving"}]}""")]
     [InlineData("not json")]
     public void A_text_this_release_cannot_read_is_null_never_everything(string json) => Assert.Null(FilterConditions.FromJson(json));
 
@@ -83,6 +95,26 @@ public sealed class FilterConditionsTests
 
         Assert.Equal(
             ["conditions[0].minConfidence", "conditions[1].include[0]", "conditions[2].include", "conditions[3].groups[0][0]", "conditions[3].groups[1]", "conditions[4].groups"],
+            FilterConditions.Check(conditions).Select(problem => problem.Path));
+    }
+
+    [Fact]
+    public void The_stateful_kinds_have_their_limits()
+    {
+        var conditions = new FilterConditions(
+        [
+            new DwellCondition([], AlertRuleRules.MinStaysSeconds - 1),
+            new DwellCondition([ZonePick.ById("z")], AlertRuleRules.MaxStaysSeconds + 1),
+            new CountCondition([], 2),
+            new CountCondition([ZonePick.ById("z")], 0),
+            new LineCrossedCondition(Pick.Any<string>(), "sideways", "elsewhere"),
+            new MovingCondition([new ZonePick(null, null)]),
+            new DwellCondition([ZonePick.ById("z")], AlertRuleRules.MinStaysSeconds),
+            new CountCondition([ZonePick.ById("z")], FilterLimits.MaxZoneCount),
+        ]);
+
+        Assert.Equal(
+            ["conditions[0].seconds", "conditions[1].seconds", "conditions[2].zones", "conditions[3].atLeast", "conditions[4].direction", "conditions[4].source", "conditions[5].zones[0]"],
             FilterConditions.Check(conditions).Select(problem => problem.Path));
     }
 }

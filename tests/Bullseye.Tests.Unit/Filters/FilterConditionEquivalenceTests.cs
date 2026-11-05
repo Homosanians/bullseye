@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Host.Store;
 using Bullseye.Tests.Unit.Media;
@@ -28,7 +29,13 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
             new("yard", "z-street", "Street"), new("yard", "z-yard", "Yard"),
             new("gate", "z-gate-street", "STREET"), new("gate", "z-gate", "Gate"),
         ],
-        Berlin);
+        Berlin,
+        [
+            // The door has our detector on: the camera's own person and motion do not count there, its line crossings do.
+            new("door", DetectorOn: true, [("onvif_profile_m", null), ("onvif_profile_t", "motion")]),
+            new("yard", DetectorOn: false, [("onvif_profile_t", null), ("onvif_profile_m", "person")]),
+            new("gate", DetectorOn: false, [("onvif_profile_m", "line_cross")]),
+        ]);
 
     private static readonly List<FilterEvent> Events = MakeEvents();
 
@@ -95,6 +102,22 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
             new ZoneCondition(new Pick<ZonePick>([], [ZonePick.ById("z-drive")])),
             new TimeCondition(Week(_ => true, hour => hour >= 22 || hour < 4))), false),
         ["All events"] = (BuiltInFilters.AllEventsConditions, true),
+        ["dwell in a zone by name"] = (Of(new DwellCondition([ZonePick.ByName("porch")], 30)), false),
+        ["dwell in zones by id, at night at the moment it came of age"] = (Of(new DwellCondition([ZonePick.ById("z-street"), ZonePick.ById("z-gate")], 20, Week(_ => true, hour => hour >= 22 || hour < 6))), false),
+        ["dwell anywhere in the picture"] = (Of(new DwellCondition([], 45)), false),
+        ["dwell anywhere, Sunday at the moment"] = (Of(new DwellCondition([], 10, Week(day => day == 6, _ => true))), false),
+        ["moving into a zone"] = (Of(new MovingCondition([ZonePick.ByName("Street")])), false),
+        ["moving into a zone at night, or the whole picture while away"] = (Of(new MovingCondition([ZonePick.ById("z-porch")], Week(_ => true, hour => hour >= 22 || hour < 6), WholeFrameWhenPtzAway: true)), false),
+        ["moving at all"] = (Of(new MovingCondition([])), false),
+        ["first confirmed step"] = (Of(new FirstStepCondition()), false),
+        ["first confirmed step, Sunday"] = (Of(new FirstStepCondition(Week(day => day == 6, _ => true))), false),
+        ["count in a zone"] = (Of(new CountCondition([ZonePick.ByName("Porch"), ZonePick.ByName("Yard")], 3)), false),
+        ["line crossed, any"] = (Of(new LineCrossedCondition(Pick.Any<string>())), false),
+        ["line crossed, one line one way"] = (Of(new LineCrossedCondition(Pick.Only("Gate line"), LineCrossedCondition.AToB)), false),
+        ["line crossed, leave one out, the camera's"] = (Of(new LineCrossedCondition(new Pick<string>([], ["Fence"]), null, LineCrossedCondition.FromCamera)), false),
+        ["counted (the built-in Camera events)"] = (Of(new CountedCondition()), false),
+        ["Stays as backfilled: label, zone and dwell"] = (Of(new LabelCondition(Pick.Only("person"), null), new ZoneCondition(Pick.Only(ZonePick.ByName("Porch"))), new DwellCondition([ZonePick.ByName("Porch")], 30)), false),
+        ["OR group of facts"] = (Of(new AnyOfCondition([[new FirstStepCondition()], [new CountedCondition()]])), false),
     };
 
     [Theory]
@@ -248,18 +271,58 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
             };
             double score = 0.35 + (0.015 * i);
             bool away = i % 7 == 0;
+            IReadOnlyDictionary<string, string> facts = TrackFactsOf(i, start, i % 5 == 4 ? [own[0]] : entered, away);
             events.Add((i % 5) switch
             {
-                0 => new FilterEvent(id, camera, AnalysisSources.ServerAnalytics, "person", start, [new("person", score, entered, away)]),
-                1 => new FilterEvent(id, camera, AnalysisSources.ServerAnalytics, "car", start, [new("car", score, entered, away)]),
+                0 => new FilterEvent(id, camera, AnalysisSources.ServerAnalytics, "person", start, [new("person", score, entered, away)], facts),
+                1 => new FilterEvent(id, camera, AnalysisSources.ServerAnalytics, "car", start, [new("car", score, entered, away)], facts),
                 2 => new FilterEvent(id, camera, "onvif_profile_t", "motion", start, []),
+                3 when i % 10 == 8 => new FilterEvent(id, camera, "onvif_profile_m", CameraEventKinds.LineCross, start, [], LineFactsOf(i, start)),
                 3 => new FilterEvent(id, camera, "onvif_profile_m", "person", start, [new("person", null, entered)]),
-                _ => new FilterEvent(id, camera, AnalysisSources.ServerAnalytics, "person", start, [new("car", score, [own[0]]), new("person", score, [], away)]),
+                _ => new FilterEvent(id, camera, AnalysisSources.ServerAnalytics, "person", start, [new("car", score, [own[0]]), new("person", score, [], away)], facts),
             });
         }
 
         return events;
     }
+
+    /// <summary>
+    /// The facts of one of our tracks, varied with <paramref name="i"/>: a visit of each zone it entered, some long, some moving, some crowded;
+    /// how long it was seen; its first confirmed step and when it moved, for some. Some visits come of age past 22:00 or into Sunday while
+    /// the track started before, so a schedule read at the event's start would disagree.
+    /// </summary>
+    private static Dictionary<string, string> TrackFactsOf(int i, DateTimeOffset start, string[] zones, bool away)
+    {
+        var facts = new Dictionary<string, string>(StringComparer.Ordinal) { ["model"] = "yolo11n" };
+        long startMs = start.ToUnixTimeMilliseconds();
+        for (int z = 0; z < zones.Length; z++)
+        {
+            var visit = new ZoneVisitFact(startMs + ((i * 13 + z * 5) % 50 * 60_000), (i * 17 + z * 11) % 60 * 1000, (i + z) % 3 == 0, 1 + ((i / 4 + z) % 4));
+            EventFacts.AddVisit(facts, zones[z], visit);
+        }
+
+        facts[EventFacts.TrackKey] = new TrackFact(
+            startMs,
+            i * 11 % 90 * 1000,
+            i % 2 == 0 ? startMs + 1000 : null,
+            i % 3 != 1 ? startMs + (i % 4 * 20 * 60_000) : null,
+            away ? startMs + 3000 : null).ToJson();
+        return facts;
+    }
+
+    /// <summary>A camera's line crossing: one of two lines, one way, the other, or the way not said.</summary>
+    private static Dictionary<string, string> LineFactsOf(int i, DateTimeOffset start) => new(StringComparer.Ordinal)
+    {
+        [EventFacts.LinesKey] = EventFacts.LinesJson(
+        [
+            new LineFact(i % 20 == 8 ? "Gate line" : "Fence", LineCrossedCondition.FromCamera, (i / 10 % 3) switch
+            {
+                0 => LineCrossedCondition.AToB,
+                1 => null,
+                _ => LineCrossedCondition.BToA,
+            }, start.ToUnixTimeMilliseconds()),
+        ]),
+    };
 
     private static void Insert(SqliteConnection connection, SqliteTransaction transaction, FilterEvent e)
     {
@@ -267,13 +330,14 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO events (id, source, kind, camera_id, severity, start_ms, end_ms, message, data, updated_ms)
-            VALUES ($id, $source, $kind, $camera, 'info', $start, NULL, 'fixture', '{}', $start);
+            VALUES ($id, $source, $kind, $camera, 'info', $start, NULL, 'fixture', $data, $start);
             """;
         command.Parameters.AddWithValue("$id", e.Id);
         command.Parameters.AddWithValue("$source", e.Source);
         command.Parameters.AddWithValue("$kind", e.Kind);
         command.Parameters.AddWithValue("$camera", (object?)e.CameraId ?? DBNull.Value);
         command.Parameters.AddWithValue("$start", e.Start.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$data", JsonSerializer.Serialize(e.Data));
         command.ExecuteNonQuery();
         for (int n = 0; n < e.Objects.Count; n++)
         {
