@@ -67,7 +67,7 @@ test('the filter column is a named region with a heading per group and counts', 
   for (const heading of [
     'Filters',
     'Status',
-    'Alerts',
+    'Warnings',
     'Model',
     'Recording mode',
     'Recording resolution',
@@ -173,11 +173,13 @@ test('a camera health names gets an alert badge after its name, and its dot and 
   await table();
 
   const workshop = await screen.findByRole('row', { name: /Workshop/ });
-  const badge = within(workshop).getByRole('button', { name: '2 alerts on Workshop' });
-  expect(badge).toHaveTextContent('2 alerts');
-  // One alert says "Alert"; a camera health does not name has no badge.
+  const badge = within(workshop).getByRole('button', { name: '2 warnings on Workshop' });
+  expect(badge).toHaveTextContent('2 warnings');
+  // One says "Warning" (a health item is a warning, 1d question 15); a camera health does not name has no badge.
   const yard = screen.getByRole('row', { name: /Yard/ });
-  expect(within(yard).getByRole('button', { name: 'Alert on Yard' })).toHaveTextContent('Alert');
+  expect(within(yard).getByRole('button', { name: 'Warning on Yard' })).toHaveTextContent(
+    'Warning',
+  );
   expect(
     within(screen.getByRole('row', { name: /Stairs/ })).queryByRole('button', { name: /alert/i }),
   ).not.toBeInTheDocument();
@@ -210,18 +212,18 @@ test('an info alert gives no badge and no count, and a warning does', async () =
   await table();
 
   expect(
-    await within(filters()).findByRole('checkbox', { name: 'With alerts (0)' }),
+    await within(filters()).findByRole('checkbox', { name: 'With warnings (0)' }),
   ).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /^Alert on / })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Warning on / })).not.toBeInTheDocument();
 
   // A warning on the same camera is shown, and only it.
   box.raiseCameraAlert('gate', 'stream-stopped', undefined, 'warning');
   expect(
-    await screen.findByRole('button', { name: 'Alert on Gate' }, { timeout: 3000 }),
+    await screen.findByRole('button', { name: 'Warning on Gate' }, { timeout: 3000 }),
   ).toBeInTheDocument();
 });
 
-test('"With alerts" is a group of its own, keeps the cameras health names, and lives in the address', async () => {
+test('"With warnings" is a group of its own, keeps the cameras health names, and lives in the address', async () => {
   const user = userEvent.setup();
   const box = createMockControlPlane(Date.now(), { retentionStrategy: 'days' });
   box.raiseCameraAlert('workshop', 'camera-refused');
@@ -229,7 +231,7 @@ test('"With alerts" is a group of its own, keeps the cameras health names, and l
   renderDevices({ box });
   await table();
 
-  const group = await within(filters()).findByRole('checkbox', { name: 'With alerts (2)' });
+  const group = await within(filters()).findByRole('checkbox', { name: 'With warnings (2)' });
   // Not among the connection states.
   expect(
     within(filters()).getByRole('heading', { name: 'Status' }).parentElement,
@@ -255,13 +257,13 @@ test('an address with the alerts filter opens the filtered list, and the grid an
 
   expect(await rowNames()).toEqual(['Workshop']);
   expect(
-    await within(filters()).findByRole('checkbox', { name: 'With alerts (1)', checked: true }),
+    await within(filters()).findByRole('checkbox', { name: 'With warnings (1)', checked: true }),
   ).toBeInTheDocument();
 
   await user.click(within(filters()).getByRole('radio', { name: 'Grid' }));
   const grid = screen.getByRole('list', { name: 'Cameras' });
   expect(within(grid).getAllByRole('listitem')).toHaveLength(1);
-  expect(within(grid).getByRole('button', { name: 'Alert on Workshop' })).toBeInTheDocument();
+  expect(within(grid).getByRole('button', { name: 'Warning on Workshop' })).toBeInTheDocument();
 });
 
 test('the grid shows the same cameras as live pictures with their names, with the same filters', async () => {

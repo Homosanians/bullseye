@@ -92,6 +92,17 @@ const sameZone = (a: RuleZonePick, b: RuleZonePick) =>
     ? a.id === b.id
     : (a.name ?? '').toLowerCase() === (b.name ?? '').toLowerCase();
 
+/** What the fields filter: a list of the feed (the rules and the priority on Alerts only), or a rule's conditions. */
+export type FilterFor = FeedShow | 'rule';
+
+export interface FilterFieldsProps {
+  for: FilterFor;
+  filter: FeedFilter;
+  onChange: (filter: FeedFilter) => void;
+  /** The cameras the filter may choose among; one camera (its panel) has no camera section. */
+  cameras: readonly SheetCamera[];
+}
+
 export interface FilterSheetProps {
   /** What the feed lists: the rules and the priority are offered on Alerts only. */
   show: FeedShow;
@@ -121,6 +132,51 @@ export function FilterSheet({
   cameras,
   onClose,
 }: FilterSheetProps) {
+  return (
+    <Modal title="Filter" onClose={onClose}>
+      <div className={styles.feedSheet}>
+        <FilterFields for={show} filter={filter} onChange={onChange} cameras={cameras} />
+        <section className={styles.feedSheetSection} aria-label="Time">
+          <div className={styles.feedSheetHead}>
+            <h3 className={styles.feedSheetTitle}>Time</h3>
+            <Select
+              label="Time"
+              hideLabel
+              className={styles.feedSheetTime}
+              options={FEED_TIMES}
+              value={time}
+              onChange={(event) => {
+                onTimeChange(event.target.value as FeedTime);
+              }}
+            />
+          </div>
+        </section>
+      </div>
+      <ModalActions>
+        <Button
+          block
+          disabled={conditionCount(filter, time) === 0}
+          onClick={() => {
+            onChange({});
+            onTimeChange('any');
+          }}
+        >
+          Clear
+        </Button>
+        <Button block variant="primary" onClick={onClose}>
+          Done
+        </Button>
+      </ModalActions>
+    </Modal>
+  );
+}
+
+/**
+ * The filter's sections, shared by the feed's sheet and the rule editor: cameras,
+ * zones, labels, sources, kinds and, on Alerts, the rules and the priority. A rule's conditions
+ * are the same lists, without the rules and the priority.
+ */
+export function FilterFields({ for: show, filter, onChange, cameras }: FilterFieldsProps) {
   const api = useApi();
   const { kinds: boxKinds, classes } = useEventKinds();
   const [zones, setZones] = useState<ReadonlyMap<string, readonly Zone[]>>(new Map());
@@ -200,182 +256,146 @@ export function FilterSheet({
   const withZones = cameras.filter((camera) => (zones.get(camera.id)?.length ?? 0) > 0);
 
   return (
-    <Modal title="Filter" onClose={onClose}>
-      <div className={styles.feedSheet}>
-        {cameras.length > 1 && (
-          <PickSection
-            title="Cameras"
-            pick={camerasPick}
-            options={cameras.map((camera) => ({ value: camera.id, label: camera.name }))}
-            onChange={(pick) => {
-              onChange(put(filter, 'cameras', pick));
-            }}
-          />
-        )}
-        {(withZones.length > 0 || names.length > 0) && (
-          <section className={styles.feedSheetSection} aria-label="Zones">
-            <div className={styles.feedSheetHead}>
-              <h3 className={styles.feedSheetTitle}>Zones</h3>
-              <SegmentedControl
-                label="Zones"
-                variant="track"
-                options={MODES}
-                value={zoneMode}
-                onChange={(mode) => {
-                  setZoneMode(mode);
-                  onChange(put(filter, 'zones', moved(zonesPick, mode)));
-                }}
-              />
-            </div>
-            {names.length > 0 && cameras.length > 1 && (
-              <div className={styles.feedSheetGroup} role="group" aria-label="By name">
-                <h4 className={styles.feedSheetSub}>By name</h4>
-                {names.map((entry) => {
-                  const value: RuleZonePick = { name: entry.name, id: null };
-                  const count = entry.cameras.size;
-                  return (
-                    <Checkbox
-                      key={entry.name}
-                      label={`${entry.name}, ${String(count)} ${count === 1 ? 'camera' : 'cameras'}`}
-                      checked={ticked(zonesPick, value)}
-                      onChange={() => {
-                        onChange(
-                          put(filter, 'zones', toggled(zonesPick, zoneMode, value, sameZone)),
-                        );
-                      }}
-                    />
-                  );
-                })}
-              </div>
-            )}
-            {withZones.map((camera) => (
-              <div
-                key={camera.id}
-                className={styles.feedSheetGroup}
-                role="group"
-                aria-label={camera.name}
-              >
-                {cameras.length > 1 && <h4 className={styles.feedSheetSub}>{camera.name}</h4>}
-                {(zones.get(camera.id) ?? []).map((zone) => {
-                  const value: RuleZonePick = { name: null, id: zone.id };
-                  return (
-                    <Checkbox
-                      key={zone.id}
-                      label={zone.name}
-                      checked={ticked(zonesPick, value)}
-                      onChange={() => {
-                        onChange(
-                          put(filter, 'zones', toggled(zonesPick, zoneMode, value, sameZone)),
-                        );
-                      }}
-                    />
-                  );
-                })}
-              </div>
-            ))}
-          </section>
-        )}
+    <>
+      {cameras.length > 1 && (
         <PickSection
-          title="Labels"
-          pick={labelsPick}
-          options={DETECTOR_LABELS.map((label) => ({ value: label, label: kindLabel(label) }))}
+          title="Cameras"
+          pick={camerasPick}
+          options={cameras.map((camera) => ({ value: camera.id, label: camera.name }))}
           onChange={(pick) => {
-            onChange(put(filter, 'labels', pick));
+            onChange(put(filter, 'cameras', pick));
           }}
         />
-        <PickSection
-          title="Sources"
-          pick={sourcesPick}
-          options={(show === 'detections'
-            ? SHEET_SOURCES.filter((one) => one !== 'server_motion')
-            : SHEET_SOURCES
-          ).map((source) => ({ value: source, label: sourceName(source) }))}
-          onChange={(pick) => {
-            onChange(put(filter, 'sources', pick));
-          }}
-        />
-        {kindOptions.length > 0 && (
-          <PickSection
-            title="Kinds"
-            pick={kindsPick}
-            options={kindOptions.map((entry) => ({
-              value: entry.kind,
-              label: (
-                <span className={styles.feedSheetKind}>
-                  <KindGlyphSlot source={entry.source} kind={entry.kind} />
-                  {entry.words}
-                </span>
-              ),
-            }))}
-            onChange={(pick) => {
-              onChange(put(filter, 'kinds', pick));
-            }}
-          />
-        )}
-        {show === 'alerts' && (
-          <>
-            {rules.length > 0 && (
-              <PickSection
-                title="Rules"
-                pick={rulesPick}
-                options={rules.map((rule) => ({ value: rule.id, label: rule.name }))}
-                onChange={(pick) => {
-                  onChange(put(filter, 'rules', pick));
-                }}
-              />
-            )}
-            <section className={styles.feedSheetSection} aria-label="Priority">
-              <div className={styles.feedSheetHead}>
-                <h3 className={styles.feedSheetTitle}>Priority</h3>
-                <SegmentedControl<'any' | RulePriority>
-                  label="Priority"
-                  variant="track"
-                  options={[
-                    { value: 'any', label: 'Any' },
-                    { value: 'normal', label: 'Normal' },
-                    { value: 'urgent', label: 'Urgent' },
-                  ]}
-                  value={filter.priority ?? 'any'}
-                  onChange={(value) => {
-                    onChange(put(filter, 'priority', value === 'any' ? null : value));
-                  }}
-                />
-              </div>
-            </section>
-          </>
-        )}
-        <section className={styles.feedSheetSection} aria-label="Time">
+      )}
+      {(withZones.length > 0 || names.length > 0) && (
+        <section className={styles.feedSheetSection} aria-label="Zones">
           <div className={styles.feedSheetHead}>
-            <h3 className={styles.feedSheetTitle}>Time</h3>
-            <Select
-              label="Time"
-              hideLabel
-              className={styles.feedSheetTime}
-              options={FEED_TIMES}
-              value={time}
-              onChange={(event) => {
-                onTimeChange(event.target.value as FeedTime);
+            <h3 className={styles.feedSheetTitle}>Zones</h3>
+            <SegmentedControl
+              label="Zones"
+              variant="track"
+              options={MODES}
+              value={zoneMode}
+              onChange={(mode) => {
+                setZoneMode(mode);
+                onChange(put(filter, 'zones', moved(zonesPick, mode)));
               }}
             />
           </div>
+          {names.length > 0 && cameras.length > 1 && (
+            <div className={styles.feedSheetGroup} role="group" aria-label="By name">
+              <h4 className={styles.feedSheetSub}>By name</h4>
+              {names.map((entry) => {
+                const value: RuleZonePick = { name: entry.name, id: null };
+                const count = entry.cameras.size;
+                return (
+                  <Checkbox
+                    key={entry.name}
+                    label={`${entry.name}, ${String(count)} ${count === 1 ? 'camera' : 'cameras'}`}
+                    checked={ticked(zonesPick, value)}
+                    onChange={() => {
+                      onChange(put(filter, 'zones', toggled(zonesPick, zoneMode, value, sameZone)));
+                    }}
+                  />
+                );
+              })}
+            </div>
+          )}
+          {withZones.map((camera) => (
+            <div
+              key={camera.id}
+              className={styles.feedSheetGroup}
+              role="group"
+              aria-label={camera.name}
+            >
+              {cameras.length > 1 && <h4 className={styles.feedSheetSub}>{camera.name}</h4>}
+              {(zones.get(camera.id) ?? []).map((zone) => {
+                const value: RuleZonePick = { name: null, id: zone.id };
+                return (
+                  <Checkbox
+                    key={zone.id}
+                    label={zone.name}
+                    checked={ticked(zonesPick, value)}
+                    onChange={() => {
+                      onChange(put(filter, 'zones', toggled(zonesPick, zoneMode, value, sameZone)));
+                    }}
+                  />
+                );
+              })}
+            </div>
+          ))}
         </section>
-      </div>
-      <ModalActions>
-        <Button
-          block
-          disabled={conditionCount(filter, time) === 0}
-          onClick={() => {
-            onChange({});
-            onTimeChange('any');
+      )}
+      <PickSection
+        title="Labels"
+        pick={labelsPick}
+        options={DETECTOR_LABELS.map((label) => ({ value: label, label: kindLabel(label) }))}
+        onChange={(pick) => {
+          onChange(put(filter, 'labels', pick));
+        }}
+      />
+      <PickSection
+        title="Sources"
+        pick={sourcesPick}
+        options={(show === 'detections'
+          ? SHEET_SOURCES.filter((one) => one !== 'server_motion')
+          : SHEET_SOURCES
+        ).map((source) => ({ value: source, label: sourceName(source) }))}
+        onChange={(pick) => {
+          onChange(put(filter, 'sources', pick));
+        }}
+      />
+      {kindOptions.length > 0 && (
+        <PickSection
+          title="Kinds"
+          pick={kindsPick}
+          options={kindOptions.map((entry) => ({
+            value: entry.kind,
+            label: (
+              <span className={styles.feedSheetKind}>
+                <KindGlyphSlot source={entry.source} kind={entry.kind} />
+                {entry.words}
+              </span>
+            ),
+          }))}
+          onChange={(pick) => {
+            onChange(put(filter, 'kinds', pick));
           }}
-        >
-          Clear
-        </Button>
-        <Button block variant="primary" onClick={onClose}>
-          Done
-        </Button>
-      </ModalActions>
-    </Modal>
+        />
+      )}
+      {show === 'alerts' && (
+        <>
+          {rules.length > 0 && (
+            <PickSection
+              title="Rules"
+              pick={rulesPick}
+              options={rules.map((rule) => ({ value: rule.id, label: rule.name }))}
+              onChange={(pick) => {
+                onChange(put(filter, 'rules', pick));
+              }}
+            />
+          )}
+          <section className={styles.feedSheetSection} aria-label="Priority">
+            <div className={styles.feedSheetHead}>
+              <h3 className={styles.feedSheetTitle}>Priority</h3>
+              <SegmentedControl<'any' | RulePriority>
+                label="Priority"
+                variant="track"
+                options={[
+                  { value: 'any', label: 'Any' },
+                  { value: 'normal', label: 'Normal' },
+                  { value: 'urgent', label: 'Urgent' },
+                ]}
+                value={filter.priority ?? 'any'}
+                onChange={(value) => {
+                  onChange(put(filter, 'priority', value === 'any' ? null : value));
+                }}
+              />
+            </div>
+          </section>
+        </>
+      )}
+    </>
   );
 }
 

@@ -2,7 +2,7 @@ import { expect, openDevices, test } from './fixtures';
 
 /*
  * An alert is another source than a camera's state. The demo box has one camera, Workshop, that
- * health names (its login cannot be opened); the dashboard counts it as "1 With alerts". The
+ * health names (its login cannot be opened); the dashboard counts it as "1 With warnings". The
  * Devices screen shows which camera that is, and the count leads to exactly that camera.
  */
 
@@ -12,13 +12,13 @@ test('the camera health names has an alert badge after its name, with the alert 
   const table = await openDevices(page);
 
   const workshop = table.getByRole('row', { name: /Workshop/ });
-  const badge = workshop.getByRole('button', { name: 'Alert on Workshop' });
+  const badge = workshop.getByRole('button', { name: 'Warning on Workshop' });
   await expect(badge).toBeVisible();
   await expect(badge).toHaveText('Alert');
   // The state is still the connection; the dot is not turned into a warning.
   await expect(workshop.locator('[data-tone]')).toHaveAttribute('data-tone', 'neutral');
   // No other camera has one.
-  await expect(table.getByRole('button', { name: /^Alert on / })).toHaveCount(1);
+  await expect(table.getByRole('button', { name: /^Warning on / })).toHaveCount(1);
 
   // The keyboard reaches it and opens the tip, which lists the alert in the top bar's words.
   await badge.focus();
@@ -37,17 +37,17 @@ test('the dashboard count leads to the list of the cameras with alerts, which is
 }) => {
   await page.goto('./');
   const cards = page.getByRole('complementary', { name: 'System status' });
-  await cards.getByRole('link', { name: '1 With alerts' }).click();
+  await cards.getByRole('link', { name: '1 With warnings' }).click();
 
   await expect(page).toHaveURL(/#\/devices\?alerts=with$/);
   const table = page.getByRole('table', { name: 'Devices' });
   await expect(table.locator('tbody tr')).toHaveCount(1);
   await expect(table.getByRole('row', { name: /Workshop/ })).toBeVisible();
   const filter = page.getByRole('region', { name: 'Device filters' });
-  await expect(filter.getByRole('checkbox', { name: 'With alerts (1)' })).toBeChecked();
+  await expect(filter.getByRole('checkbox', { name: 'With warnings (1)' })).toBeChecked();
 
   // Unchecking it is the whole list again, and the address forgets it.
-  await filter.getByRole('checkbox', { name: 'With alerts (1)' }).uncheck();
+  await filter.getByRole('checkbox', { name: 'With warnings (1)' }).uncheck();
   await expect(table.locator('tbody tr')).toHaveCount(10);
   await expect(page).toHaveURL(/#\/devices$/);
 });
@@ -64,7 +64,7 @@ test('at 1280 px with the panel open the badge is the glyph alone and the name s
   await expect(page.getByRole('complementary', { name: 'Workshop' })).toBeVisible();
 
   const row = table.getByRole('row', { name: /Workshop/ });
-  const badge = row.getByRole('button', { name: 'Alert on Workshop' });
+  const badge = row.getByRole('button', { name: 'Warning on Workshop' });
   await expect(badge).toBeVisible();
   // The words are in the name, not on the screen.
   await expect(badge).toHaveText('');

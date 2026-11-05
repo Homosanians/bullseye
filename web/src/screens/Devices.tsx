@@ -584,11 +584,11 @@ export function Devices({
       />
       {/* Apart from the states above: an alert comes from the health report, not the connection. */}
       <FilterGroup
-        title="Alerts"
+        title="Warnings"
         options={[
           {
             value: 'with',
-            label: 'With alerts',
+            label: 'With warnings',
             count: groups.alerts.count,
             checked: groups.alerts.checked,
           },

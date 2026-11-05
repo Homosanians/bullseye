@@ -22,7 +22,7 @@ export interface AlertBadgeProps {
  */
 export function AlertBadge({ name, alerts, compact = false, className }: AlertBadgeProps) {
   if (!alerts || alerts.length === 0) return null;
-  const text = alerts.length === 1 ? 'Alert' : `${alerts.length} alerts`;
+  const text = alerts.length === 1 ? 'Warning' : `${alerts.length} warnings`;
   return (
     <InfoTip
       about={`the ${text.toLowerCase()} on ${name}`}

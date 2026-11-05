@@ -88,7 +88,7 @@ test('a live-only user sees no timeline, cases or logs in the rail', async () =>
 
   const links = names(within(await rail()).getAllByRole('link'));
 
-  expect(links).toEqual(['Live', 'Search', 'Rules', 'Devices', 'Settings']);
+  expect(links).toEqual(['Live', 'Alerts', 'Search', 'Automations', 'Devices', 'Settings']);
 });
 
 test('an administrator sees every area in the rail, Cases after Devices', async () => {
@@ -98,9 +98,10 @@ test('an administrator sees every area in the rail, Cases after Devices', async 
 
   expect(links).toEqual([
     'Live',
+    'Alerts',
     'Recordings',
     'Search',
-    'Rules',
+    'Automations',
     'Devices',
     'Cases',
     'Settings',

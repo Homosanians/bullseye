@@ -224,6 +224,12 @@ public sealed class ZonesApiTests
             return 0;
         });
 
+        // A tab read before the edit sends the old labels and hours back unchanged: the save goes through, the rule keeps its edit.
+        Dictionary<string, object> stale = JsonSerializer.Deserialize<Dictionary<string, object>>(first[0].GetRawText())!;
+        using HttpResponseMessage staleSave = await host.Client.PutAsJsonAsync(GateZones, new object[] { stale });
+        Assert.Equal(HttpStatusCode.OK, staleSave.StatusCode);
+        Assert.Equal(["animal"], rules.List().Single(one => one.Id == ruleId).Conditions.Labels.Include);
+
         // The zones tab reads the rule's labels and schedule, and sends them back as it read them.
         JsonElement read = await JsonOf(await host.Client.GetAsync(GateZones));
         Assert.Equal(["animal"], read[0].GetProperty("labels").EnumerateArray().Select(label => label.GetString()));

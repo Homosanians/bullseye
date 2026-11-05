@@ -63,7 +63,7 @@ test('the system cards show what the box serves, say it is demo data, and leave 
   );
   await expect(cards.getByRole('link', { name: '1 Unreachable' })).toBeVisible();
   // The demo box has one camera whose login cannot be opened (the top bar says so too).
-  await expect(cards.getByRole('link', { name: '1 With alerts' })).toHaveAttribute(
+  await expect(cards.getByRole('link', { name: '1 With warnings' })).toHaveAttribute(
     'href',
     '#/devices?alerts=with',
   );

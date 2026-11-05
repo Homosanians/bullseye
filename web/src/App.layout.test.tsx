@@ -35,7 +35,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test('under 600 px the navigation is a bottom bar of four areas and More, not the rail', async () => {
+test('alerts is second in the rail and on the phone bar', async () => {
+  // The Live, Alerts, Recordings, Search, Automations, Devices, Cases.
+  viewportWidth(1280);
+  const wide = renderApp();
+  expect(
+    within(screen.getByRole('navigation', { name: 'Main' }))
+      .getAllByRole('link')
+      .map((link) => link.getAttribute('aria-label'))
+      .slice(0, 7),
+  ).toEqual(['Live', 'Alerts', 'Recordings', 'Search', 'Automations', 'Devices', 'Cases']);
+  wide.unmount();
+
+  // Under 600 px the navigation is a bottom bar of four areas and More, not the rail.
+  window.location.hash = '#/alerts';
   viewportWidth(390);
   renderApp();
 
@@ -44,21 +57,18 @@ test('under 600 px the navigation is a bottom bar of four areas and More, not th
     within(nav)
       .getAllByRole('link')
       .map((link) => link.getAttribute('aria-label')),
-  ).toEqual(['Live', 'Recordings', 'Search', 'Devices']);
+  ).toEqual(['Live', 'Alerts', 'Recordings', 'Search']);
   expect(within(nav).getByRole('button', { name: 'More' })).toBeInTheDocument();
-  expect(within(nav).getByRole('link', { name: 'Devices' })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
+  expect(within(nav).getByRole('link', { name: 'Alerts' })).toHaveAttribute('aria-current', 'page');
   // One navigation only, and the top bar keeps to the title and the health indicator.
   expect(screen.getAllByRole('navigation')).toHaveLength(1);
-  expect(within(screen.getByRole('banner')).getByText('Devices')).toBeInTheDocument();
+  expect(within(screen.getByRole('banner')).getByText('Alerts')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Dark theme' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Signed in as Admin' })).not.toBeInTheDocument();
   expect(await screen.findByRole('button', { name: /System health/ })).toBeInTheDocument();
 });
 
-test('on a phone More lists Rules, Cases, Settings, Logs and System, the account and Sign out', async () => {
+test('on a phone More lists Automations, Devices, Cases, Settings, Logs and System, the account and Sign out', async () => {
   viewportWidth(390);
   const user = userEvent.setup();
   const signedOut = vi.fn();
@@ -71,8 +81,10 @@ test('on a phone More lists Rules, Cases, Settings, Logs and System, the account
     within(sheet)
       .getAllByRole('link')
       .map((link) => link.textContent),
-  ).toEqual(['Rules', 'Cases', 'Settings', 'Logs', 'System']);
+  ).toEqual(['Automations', 'Devices', 'Cases', 'Settings', 'Logs', 'System']);
   expect(within(sheet).getByText('Signed in as Admin')).toBeInTheDocument();
+  // Armed is in More on a phone, as in the top bar on a wider screen.
+  expect(await within(sheet).findByRole('switch', { name: 'Armed' })).toBeChecked();
   expect(within(sheet).getByRole('button', { name: 'Dark theme' })).toBeInTheDocument();
   await user.click(within(sheet).getByRole('button', { name: 'Sign out' }));
   expect(signedOut).toHaveBeenCalledOnce();
@@ -108,16 +120,19 @@ test('on a phone, an area that More holds makes More the current place', () => {
   expect(screen.getByRole('button', { name: 'More' })).toHaveAttribute('aria-current', 'true');
 });
 
-test('at 1024 px and up the navigation is the icon rail, with the theme and account in the top bar', () => {
+test('at 1024 px and up the navigation is the icon rail, with the theme and account in the top bar', async () => {
   viewportWidth(1280);
   renderApp();
 
   const rail = screen.getByRole('navigation', { name: 'Main' });
-  expect(within(rail).getAllByRole('link')).toHaveLength(9);
+  expect(within(rail).getAllByRole('link')).toHaveLength(10);
   expect(within(rail).queryByRole('button', { name: 'More' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Dark theme' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Signed in as Admin' })).toBeInTheDocument();
   expect(within(screen.getByRole('banner')).getByText('Home')).toBeInTheDocument();
+  expect(
+    await within(screen.getByRole('banner')).findByRole('switch', { name: 'Armed' }),
+  ).toBeInTheDocument();
 });
 
 test('on a tablet the navigation is still the rail, its names tooltips', () => {
@@ -125,7 +140,7 @@ test('on a tablet the navigation is still the rail, its names tooltips', () => {
   renderApp();
 
   const rail = screen.getByRole('navigation', { name: 'Main' });
-  expect(within(rail).getAllByRole('link')).toHaveLength(9);
+  expect(within(rail).getAllByRole('link')).toHaveLength(10);
   expect(within(rail).getByRole('link', { name: 'Live' })).toHaveAttribute('title', 'Live');
 });
 
@@ -226,4 +241,14 @@ test('the top bar keeps its height with filled slots', () => {
     expect(bar.querySelector('[class*="endSlot"]')).toBeEmptyDOMElement();
     unmount();
   }
+});
+
+test('the old rules link opens automations', () => {
+  viewportWidth(1280);
+  window.location.hash = '#/rules/7';
+  renderApp();
+
+  expect(screen.getByRole('link', { name: 'Automations' })).toHaveAttribute('aria-current', 'page');
+  expect(window.location.hash).toBe('#/automations/7');
+  expect(screen.queryByRole('link', { name: 'Rules' })).not.toBeInTheDocument();
 });

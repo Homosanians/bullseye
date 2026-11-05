@@ -424,8 +424,8 @@ export function RecordingSection({ scope }: SectionProps) {
 
 /**
  * Settings › Events' card: the event types of every source in one table, and each
- * source's own options under its group. The zones that Bullseye's alerts come from are each
- * camera's, so "By zone" goes to the cameras.
+ * source's own options under its group. Bullseye's alerts come from the alert rules, so its Alert
+ * column reads "By rule".
  */
 export function EventTypesCard({ scope }: SectionProps) {
   return (
@@ -434,11 +434,7 @@ export function EventTypesCard({ scope }: SectionProps) {
       info={EVENT_TYPES_TIP}
       titleAfter={eventTypesTitleMarks(scope, 'global')}
     >
-      <EventTypeSettings
-        scope={scope}
-        layer="global"
-        zonesHref={`${areaHref('settings')}/cameras`}
-      />
+      <EventTypeSettings scope={scope} layer="global" />
     </SettingGroup>
   );
 }
@@ -1744,10 +1740,10 @@ export function SystemSection({
         </div>
         <div className={styles.tableWrap}>
           <Table
-            label="Alerts"
+            label="Warnings"
             rowKey={(alert) => `${alert.kind}-${alert.cameraId ?? ''}-${alert.since}`}
             rows={alerts}
-            empty="No alerts."
+            empty="No warnings."
             columns={columns}
           />
         </div>

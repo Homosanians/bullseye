@@ -163,7 +163,7 @@ const STATE_WORDS = {
   needsAttention: STATUS_LABEL['needs-attention'],
   disabled: STATUS_LABEL.disabled,
   unknown: STATUS_LABEL.unknown,
-  alerts: 'With alerts',
+  alerts: 'With warnings',
 } as const;
 
 /** Online and Unreachable are always listed; the rest only while a camera is in them. */
@@ -291,7 +291,7 @@ export function SystemCards({
             <h2 id={`${columnId}-cameras`} className={styles.cardTitle}>
               Cameras ({devices.length})
             </h2>
-            <InfoTip about="Cameras">With alerts also counts cameras listed above.</InfoTip>
+            <InfoTip about="Cameras">With warnings also counts cameras listed above.</InfoTip>
           </div>
           <ul className={styles.cardStates}>
             {[

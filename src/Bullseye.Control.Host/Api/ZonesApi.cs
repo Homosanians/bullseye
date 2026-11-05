@@ -254,7 +254,8 @@ public static class ZonesApi
 
     /// <summary>
     /// The field errors of a save that changes the labels or the schedule of a saved alert zone whose rule holds them (15f): those are
-    /// edited in the rule. The values the zones route answered are taken back as they are.
+    /// edited in the rule. Values equal to the rule's (as the zones route answers them) or to the zone's stored ones (a tab read before
+    /// the rule was edited) are taken back as they are and change nothing.
     /// </summary>
     private static List<FieldError> RuleOwned(string cameraId, IReadOnlyList<Zone> before, IReadOnlyList<Zone> after, HttpContext context)
     {
@@ -263,12 +264,8 @@ public static class ZonesApi
         for (int i = 0; i < after.Count; i++)
         {
             Zone zone = after[i];
-            if (zone.Kind != ZoneKind.Alert || !before.Any(old => old.Id == zone.Id && old.Kind == ZoneKind.Alert))
-            {
-                continue;
-            }
-
-            IReadOnlyList<Domain.Alerts.AlertRule> mine = ZoneRuleShim.RulesOf(rules, cameraId, zone.Id);
+            Zone? stored = before.FirstOrDefault(old => old.Id == zone.Id && old.Kind == ZoneKind.Alert);
+            IReadOnlyList<Domain.Alerts.AlertRule> mine = zone.Kind == ZoneKind.Alert && stored is not null ? ZoneRuleShim.RulesOf(rules, cameraId, zone.Id) : [];
             if (mine.Count == 0)
             {
                 continue;
@@ -276,13 +273,12 @@ public static class ZonesApi
 
             string path = string.Create(CultureInfo.InvariantCulture, $"zones[{i}]");
             string words = $"Edit it in the alert rule {mine[0].Name}.";
-            if (!LabelsOf(mine).Order(StringComparer.Ordinal).SequenceEqual(zone.Labels.Order(StringComparer.Ordinal), StringComparer.Ordinal))
+            if (!SameLabels(zone.Labels, LabelsOf(mine)) && !SameLabels(zone.Labels, stored!.Labels))
             {
                 errors.Add(new FieldError(path + ".labels", words));
             }
 
-            string[]? schedule = mine[0].Schedule?.Days is { } days ? [.. days] : null;
-            if ((schedule is null) != (zone.Schedule is null) || (schedule is not null && !schedule.SequenceEqual(zone.Schedule!.Days, StringComparer.Ordinal)))
+            if (!SameHours(zone.Schedule?.Days, mine[0].Schedule?.Days) && !SameHours(zone.Schedule?.Days, stored!.Schedule?.Days))
             {
                 errors.Add(new FieldError(path + ".schedule", words));
             }
@@ -290,6 +286,12 @@ public static class ZonesApi
 
         return errors;
     }
+
+    private static bool SameLabels(IReadOnlyList<string> a, IReadOnlyList<string> b) =>
+        a.Order(StringComparer.Ordinal).SequenceEqual(b.Order(StringComparer.Ordinal), StringComparer.Ordinal);
+
+    private static bool SameHours(IReadOnlyList<string>? a, IReadOnlyList<string>? b) =>
+        a is null ? b is null : b is not null && a.SequenceEqual(b, StringComparer.Ordinal);
 
     /// <summary>A zone as sent, with whatever is missing left null for the rules to name.</summary>
     private static ZoneDraft? Draft(ZoneRequest? model) => model is null

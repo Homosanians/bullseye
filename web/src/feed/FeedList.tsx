@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
+import { usePermissions } from '../api/permissions';
 import type { FeedRow, FeedShow } from '../api/types';
 import { Button } from '../components/Button';
 import { cx } from '../components/cx';
@@ -11,6 +12,8 @@ import { StillImage } from '../search/StillImage';
 import { growHandlers, hoverGrowth } from '../search/hoverGrowth';
 import { useHoverPreview } from '../search/useHoverPreview';
 import { useEventStill } from '../search/useStill';
+import { navigate } from '../navigation';
+import { ruleHref } from '../screens/alerts/alertsAddress';
 import { dayHeading } from '../screens/search/EventResults';
 import { type CameraNaming, nameOf, namesEach } from '../screens/timeline/cameraNaming';
 import type { ZoneClock } from '../screens/zoneClock';
@@ -66,8 +69,8 @@ type Group =
  * The rows of the feed, newest first under a label for each day; on Alerts the
  * urgent ones come first under "Urgent". Each row is its picture (with its time), its kind's glyph
  * and name, an alert's rule (and "Urgent" in words), its camera on the grid, and how long it
- * lasted. A press plays it from its start less the pre-roll. An alert's "⋯" says why it is here
- * and mutes its rule for an hour. The end of the list in view reads the next page.
+ * lasted. A press plays it from its start less the pre-roll. An alert's "⋯" says why it is here,
+ * mutes its rule for an hour and, for an administrator, opens the rule in the editor. The end of the list in view reads the next page.
  */
 export function FeedList({
   show,
@@ -359,8 +362,10 @@ const ROW_MENU = [
   { value: 'why', label: 'Why is this here?' },
   { value: 'mute', label: 'Mute this rule for 1 h' },
 ];
+/** An administrator's: the rule opened in the editor. */
+const EDIT_RULE = { value: 'edit', label: 'Edit rule' };
 
-/** An alert row's "⋯": why it is here, and the rule muted for an hour. */
+/** An alert row's "⋯": why it is here, the rule muted for an hour, and for an admin "Edit rule". */
 function RowMenu({
   row,
   onWhy,
@@ -370,13 +375,16 @@ function RowMenu({
   onWhy: (row: FeedRow) => void;
   onMute: (row: FeedRow) => void;
 }) {
+  const { isAdmin } = usePermissions();
+  const options = isAdmin && row.ruleId !== undefined ? [...ROW_MENU, EDIT_RULE] : ROW_MENU;
   return (
     <MenuButton
       label="More"
       menuLabel="Alert"
-      options={ROW_MENU}
+      options={options}
       onChoose={(value) => {
         if (value === 'why') onWhy(row);
+        else if (value === 'edit' && row.ruleId !== undefined) navigate(ruleHref(row.ruleId));
         else onMute(row);
       }}
     />
