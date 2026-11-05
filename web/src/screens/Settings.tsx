@@ -105,6 +105,9 @@ interface Leaving {
  * its panel), so every section saves with the layer's current revision. At phone width
  * `#/settings` is the menu as a page of its own; on a wide screen it shows General.
  */
+/** The pages a user who is not an admin may open: their own cards only, never the box's settings. */
+const USERS_OWN_SECTIONS = ['general', 'notifications'];
+
 export function Settings({ path = '' }: Partial<ScreenProps>) {
   const api = useApi();
   const { where, query: addressQuery } = splitPath(path);
@@ -323,7 +326,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
   // The server-wide settings are an admin's (403 to others): a user's own pages never wait on them.
   const needsGlobal =
     !['cameras', 'users'].includes(section?.id ?? '') &&
-    (isAdmin || section?.id !== 'notifications');
+    (isAdmin || !USERS_OWN_SECTIONS.includes(section?.id ?? ''));
   const shownPaths = searching
     ? Array.from(pathsOf(search.hits))
     : (SECTION_PATHS[section?.id === 'storage' ? storageTab : (section?.id ?? '')] ?? []);
