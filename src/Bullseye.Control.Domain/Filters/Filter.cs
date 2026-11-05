@@ -128,6 +128,44 @@ public static class FilterMigrationMap
     }
 
     /// <summary>
+    /// A rule's conditions with the facts F1 lacked (F2, the controller's ruling after F1), so that the filter matches what the rule matched:
+    /// <list type="bullet">
+    /// <item>Enters with zones: the zones, and "entered them moving" (<see cref="MovingCondition"/>, with the PTZ whole picture);</item>
+    /// <item>Enters with no zone: the zones left out, and the first confirmed step (<see cref="FirstStepCondition"/>);</item>
+    /// <item>Stays: the zones (or none), and the dwell of N seconds (<see cref="DwellCondition"/>);</item>
+    /// <item>the schedule moves from the event's start into that fact condition, read at the moment of the match;</item>
+    /// <item>the built-in camera events rule is <see cref="CountedCondition"/> alone: today it reads the settings, never its stored lists.</item>
+    /// </list>
+    /// </summary>
+    public static FilterConditions WithFacts(AlertRule rule)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        if (rule.Builtin == BuiltinRules.CameraEvents)
+        {
+            return new FilterConditions([new CountedCondition()]);
+        }
+
+        List<FilterCondition> all = [.. FromRule(rule).All.Where(condition => condition is not TimeCondition)];
+        RuleConditions conditions = rule.Conditions;
+        IReadOnlyList<ZonePick> zones = conditions.Zones.Include;
+        if (rule.Trigger.Kind == RuleTriggerKind.Stays)
+        {
+            // A Stays rule without its seconds never matched (the editor refuses it): its filter matches nothing, as an OR group of none.
+            all.Add(rule.Trigger.StaysSeconds is > 0 and var seconds ? new DwellCondition(zones, seconds, rule.Schedule) : new AnyOfCondition([]));
+        }
+        else if (zones.Count == 0)
+        {
+            all.Add(new FirstStepCondition(rule.Schedule));
+        }
+        else
+        {
+            all.Add(new MovingCondition(zones, rule.Schedule, rule.PtzAwayWholeFrame));
+        }
+
+        return new FilterConditions(all);
+    }
+
+    /// <summary>
     /// A view's conditions: its camera, zone, label, source and kind lists, over detections (a view listed detections under its filter). Its
     /// rule and priority lists are not carried: the detections a view listed never read them.
     /// </summary>

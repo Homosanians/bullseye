@@ -881,6 +881,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "Filters: the copy of alert rules and feed views failed ({ErrorType}); nothing was changed, and the next start tries again")]
     public static partial void FiltersMigrationFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Filters: {Filters} filters made from alert rules got the facts they lacked (dwell, moving, first step, counted)")]
+    public static partial void FiltersBackfilled(ILogger logger, int filters);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Filters: the backfill of facts into the rule filters failed ({ErrorType}); nothing was changed, and the next start tries again")]
+    public static partial void FiltersBackfillFailed(ILogger logger, string errorType);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Filters: the feed view {View} has a rule or priority list that no filter condition says yet; it is left for the filters sync (F5)")]
     public static partial void FilterViewPending(ILogger logger, string view);
 

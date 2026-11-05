@@ -4,6 +4,7 @@ using Bullseye.Contracts.Ai;
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
@@ -81,6 +82,9 @@ public sealed class AnalysisResultsIngest : IDisposable
     // Our open objects as the triggers follow them (1d Task 15c), by object id: whether each moves, and the zones it is inside since when.
     // The objects table keeps the zones' ids only, so the visits' in times live here; a restart rebuilds them from the next change. Under _gate.
     private readonly Dictionary<string, Followed> _followed = new(StringComparer.Ordinal);
+
+    // The live filters of each camera, mapped once while its rules and zones stay the same (F2). Under _gate.
+    private readonly LiveFilterCache _live = new();
 
     // The detector wakes decided under _gate, sent once it is let go: nothing is sent to the AI host while the lock is held.
     private readonly List<(string Camera, DateTimeOffset Until)> _wakes = [];
@@ -179,14 +183,22 @@ public sealed class AnalysisResultsIngest : IDisposable
                 foreach (IGrouping<string, Followed> group in _followed.Values.ToArray().GroupBy(followed => followed.CameraId, StringComparer.Ordinal))
                 {
                     camera = group.Key;
-                    if (_alerting(camera) is not { } setup || !setup.Rules.Any(rule => rule.Trigger.Kind == RuleTriggerKind.Stays))
+                    if (_alerting(camera) is not { } setup)
+                    {
+                        continue;
+                    }
+
+                    // F2, R3: the sweep writes the dwells per zone the live filters ask for, once each, then today's stays rules match.
+                    IReadOnlyList<DwellThreshold> thresholds = _live.For(camera, setup.Rules, ContextOf(camera, setup)).Thresholds;
+                    bool stays = setup.Rules.Any(rule => rule.Trigger.Kind == RuleTriggerKind.Stays);
+                    if (thresholds.Count == 0 && !stays)
                     {
                         continue;
                     }
 
                     foreach (Followed followed in group)
                     {
-                        made += SweepStays(followed, setup, now);
+                        made += Sweep(followed, setup, thresholds, stays, now);
                     }
                 }
             }
@@ -199,7 +211,11 @@ public sealed class AnalysisResultsIngest : IDisposable
         return made;
     }
 
-    private int SweepStays(Followed followed, CameraAlerting setup, DateTimeOffset now)
+    /// <summary>
+    /// One pass for an open object seen lately, its row read once: the dwells that came of age since the last pass (the dwell writer, F2),
+    /// then today's stays rules. Returns how many stays matches were made.
+    /// </summary>
+    private int Sweep(Followed followed, CameraAlerting setup, IReadOnlyList<DwellThreshold> thresholds, bool stays, DateTimeOffset now)
     {
         if (now - followed.LastSeen > AlertRules.StaysWakeMargin)
         {
@@ -207,7 +223,18 @@ public sealed class AnalysisResultsIngest : IDisposable
             return 0;
         }
 
-        if (_objects.ByTrack(followed.CameraId, followed.TrackId, followed.Start) is not { End: null, ReviewItemId: { } item } row)
+        ObjectRow? row = _objects.ByTrack(followed.CameraId, followed.TrackId, followed.Start);
+        if (thresholds.Count > 0 && row is { End: null } open && Records(open.CameraId, AnalysisSources.ServerAnalytics, open.Label))
+        {
+            WriteFacts(open, followed, setup, thresholds, null, seenMoving: false, end: null, now);
+        }
+
+        return stays ? SweepStays(followed, row, setup, now) : 0;
+    }
+
+    private int SweepStays(Followed followed, ObjectRow? read, CameraAlerting setup, DateTimeOffset now)
+    {
+        if (read is not { End: null, ReviewItemId: { } item } row)
         {
             _followed.Remove(followed.ObjectId);
             return 0;
@@ -487,6 +514,7 @@ public sealed class AnalysisResultsIngest : IDisposable
             bool seenMoving = Follow(stored, change, made: true);
             Alert(stored, change, firstSeen: seenMoving);
             KeepAwake(stored, change);
+            WriteFacts(stored, change, seenMoving, end);
         }
 
         if (ended)
@@ -525,6 +553,7 @@ public sealed class AnalysisResultsIngest : IDisposable
             // Nothing new, the best frame included: no row and no file is written. A zone entered again, or a move away, can still alert.
             Alert(existing, change, seenMoving);
             KeepAwake(existing, change);
+            WriteFacts(existing, change, seenMoving, null);
             return;
         }
 
@@ -539,6 +568,7 @@ public sealed class AnalysisResultsIngest : IDisposable
             // Before the end: the alert is an update of the open event.
             Alert(stored, change, seenMoving);
             KeepAwake(stored, change);
+            WriteFacts(stored, change, seenMoving, changed.End);
         }
 
         if (ended)
@@ -727,12 +757,70 @@ public sealed class AnalysisResultsIngest : IDisposable
 
         DateTimeOffset now = _time.GetUtcNow();
         followed.WokenUntil ??= DateTimeOffset.MinValue;
-        if (AlertRules.StaysWakeUntil(StayFactsOf(row, followed), setup.Rules, setup.Zones, now, setup.BoxZone) is { } until)
+        // F2: a zone is kept awake while some live filter has a dwell condition on it (today's rule, re-keyed from the stays rules).
+        FilterContext context = ContextOf(row.CameraId, setup);
+        if (LiveFilters.WakeUntil(_live.For(row.CameraId, setup.Rules, context).Filters, FilterEventOf(row), followed.Inside, followed.PtzAway, setup.Zones,
+            context, now) is { } until)
         {
             followed.WokenUntil = until;
             _wakes.Add((row.CameraId, until));
         }
     }
+
+    /// <summary>
+    /// Writes the track's facts into its event (R3; F2): per zone visit its in time, whether it entered moving, how many of our
+    /// objects were inside when it entered, and its dwell once it comes of age for a live filter (or ends); for the track its first confirmed
+    /// step, when it first moved, and how long it was seen. Written once per track and zone, never per filter: one event update for whatever
+    /// changed, none when nothing did.
+    /// </summary>
+    private void WriteFacts(ObjectRow row, TrackChange change, bool seenMoving, DateTimeOffset? end)
+    {
+        if (_alerting is null || !_followed.TryGetValue(row.Id, out Followed? followed)
+            || !Records(row.CameraId, AnalysisSources.ServerAnalytics, row.Label) || _alerting(row.CameraId) is not { } setup)
+        {
+            return;
+        }
+
+        IReadOnlyList<DwellThreshold> thresholds = _live.For(row.CameraId, setup.Rules, ContextOf(row.CameraId, setup)).Thresholds;
+        WriteFacts(row, followed, setup, thresholds, change, seenMoving, end, _time.GetUtcNow());
+    }
+
+    private void WriteFacts(ObjectRow row, Followed followed, CameraAlerting setup, IReadOnlyList<DwellThreshold> thresholds, TrackChange? change,
+        bool seenMoving, DateTimeOffset? end, DateTimeOffset now)
+    {
+        if (_events.Find(AnalysisSources.ServerAnalytics, row.Label, row.CameraId, followed.TrackId) is not { } e)
+        {
+            return;
+        }
+
+        followed.Facts ??= TrackFacts.Read(e.Data, row.Start);
+        long nowMs = now.ToUnixTimeMilliseconds();
+        bool lookedFor = setup.Zones.DetectorOn && setup.Zones.DetectorLabels.Contains(row.Label, StringComparer.Ordinal);
+        bool away = change?.PtzAway ?? followed.PtzAway;
+        IReadOnlyList<(string Zone, long InMs, long OutMs)> visits = change is null
+            ? [.. followed.Inside.Select(visit => (visit.ZoneId, visit.In.ToUnixTimeMilliseconds(), 0L))]
+            : [.. change.Zones.Where(visit => visit.ZoneId.Length > 0 && visit.InUnixMs > 0).Select(visit => (visit.ZoneId, visit.InUnixMs, visit.OutUnixMs))];
+        IEnumerable<string> entered = change is null ? [] : seenMoving ? change.EnteredNow.Concat(followed.Inside.Select(visit => visit.ZoneId)) : change.EnteredNow;
+        int Others(string zone) => _followed.Values.Count(other => other != followed && other.CameraId == followed.CameraId && other.Inside.Any(visit => visit.ZoneId == zone));
+        IReadOnlyDictionary<string, string> changed = followed.Facts.Step(new TrackStep(
+            nowMs, end?.ToUnixTimeMilliseconds(), visits, [.. entered.Where(zone => zone.Length > 0).Distinct(StringComparer.Ordinal)], followed.Moving, seenMoving && lookedFor,
+            away, lookedFor, thresholds, Others));
+        if (changed.Count > 0 && _events.Mark(AnalysisSources.ServerAnalytics, row.Label, row.CameraId, followed.TrackId, changed) is not null)
+        {
+            FactWrites++;
+        }
+    }
+
+    /// <summary>How many event updates the fact writer made (F2's load test): one per change or sweep that brought a fact, however many filters.</summary>
+    internal int FactWrites { get; private set; }
+
+    /// <summary>One of our objects as a filter reads it now.</summary>
+    private static FilterEvent FilterEventOf(ObjectRow row) =>
+        new(row.EventId ?? row.Id, row.CameraId, row.Source, row.Label, row.Start, [new FilterObject(row.Label, row.MaxScore, row.ZonesEntered ?? [], row.PtzAway)]);
+
+    /// <summary>The camera's zones and the box's clock, as the live filters read them.</summary>
+    private static FilterContext ContextOf(string camera, CameraAlerting setup) =>
+        new([.. setup.Zones.Zones.Select(zone => new FilterZone(camera, zone.Id, zone.Name))], setup.BoxZone);
 
     private static StayFacts StayFactsOf(ObjectRow row, Followed followed) =>
         new(row.CameraId, row.Source, row.Label, row.MaxScore ?? 0, row.Start, followed.Inside, followed.PtzAway);
@@ -803,6 +891,9 @@ public sealed class AnalysisResultsIngest : IDisposable
 
         /// <summary>The last wake asked for it; null before its first step was looked at.</summary>
         public DateTimeOffset? WokenUntil { get; set; }
+
+        /// <summary>Its facts as written into its event (F2); read from the event when first needed, so a restart goes on from them.</summary>
+        public TrackFacts? Facts { get; set; }
     }
 
     /// <summary>Whether the camera's settings record this kind of ours: its switch, or the default (<see cref="CameraEventRecording"/>).</summary>

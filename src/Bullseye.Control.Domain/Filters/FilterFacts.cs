@@ -6,20 +6,38 @@ namespace Bullseye.Control.Domain.Filters;
 public sealed record FilterObject(string Label, double? Score, IReadOnlyList<string> ZonesEntered, bool PtzAway = false);
 
 /// <summary>
-/// One event as a filter's in-memory form reads it: the columns of <c>events</c> its query form reads, and its objects. An event
-/// about no camera has a null camera; an event without objects has none.
+/// One event as a filter's in-memory form reads it: the columns of <c>events</c> its query form reads, its objects, and its data
+/// (<c>events.data</c>), where the stateful facts are kept (<see cref="EventFacts"/>). An event about no camera has a null camera; an event
+/// without objects has none; null data is none.
 /// </summary>
-public sealed record FilterEvent(string Id, string? CameraId, string Source, string Kind, DateTimeOffset Start, IReadOnlyList<FilterObject> Objects);
+public sealed record FilterEvent(string Id, string? CameraId, string Source, string Kind, DateTimeOffset Start, IReadOnlyList<FilterObject> Objects,
+    IReadOnlyDictionary<string, string>? Data = null)
+{
+    private static readonly Dictionary<string, string> NoData = [];
+
+    /// <summary>The event's data; empty when it has none.</summary>
+    public IReadOnlyDictionary<string, string> Data { get; init; } = Data ?? NoData;
+}
 
 /// <summary>A zone of the box now, for the zones a condition names by their name.</summary>
 public sealed record FilterZone(string CameraId, string ZoneId, string Name);
 
 /// <summary>
-/// What both forms of a condition read besides the event: the zones of the moment (a zone named by its name is every zone of that name,
-/// whatever its case, on every camera, so a camera given a zone of that name later joins) and the box's time zone (<c>time.zone</c>).
+/// A camera as the <c>counted</c> condition reads it (F2): whether our detector is on, and its <c>events.counted</c> list, each entry a source
+/// as events name it and a kind, or null for every kind of the source.
 /// </summary>
-public sealed record FilterContext(IReadOnlyList<FilterZone> Zones, TimeZoneInfo BoxZone)
+public sealed record FilterCamera(string CameraId, bool DetectorOn, IReadOnlyList<(string Source, string? Kind)> Counted);
+
+/// <summary>
+/// What both forms of a condition read besides the event: the zones of the moment (a zone named by its name is every zone of that name,
+/// whatever its case, on every camera, so a camera given a zone of that name later joins), the box's time zone (<c>time.zone</c>), and the
+/// cameras' detector switch and counted lists (<see cref="CountedCondition"/>; none known: nothing is counted).
+/// </summary>
+public sealed record FilterContext(IReadOnlyList<FilterZone> Zones, TimeZoneInfo BoxZone, IReadOnlyList<FilterCamera>? Cameras = null)
 {
+    /// <summary>The cameras known to <see cref="CountedCondition"/>; empty when none were given.</summary>
+    public IReadOnlyList<FilterCamera> Cameras { get; init; } = Cameras ?? [];
+
     /// <summary>The ids of the zones the picks name, each once.</summary>
     public IReadOnlyList<string> ZoneIds(IReadOnlyList<ZonePick> picks)
     {

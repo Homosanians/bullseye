@@ -26,6 +26,15 @@ public sealed class FilterConditionsTests
         new ZoneCondition(new Pick<ZonePick>([ZonePick.ByName("Porch")], [ZonePick.ById("z-drive")]), WholeFrameWhenPtzAway: true),
         new TimeCondition(Mornings),
         new AnyOfCondition([[new CameraCondition(Pick.Only("gate"))], [new LabelCondition(Pick.Any<string>(), null), new ZoneCondition(Pick.Only(ZonePick.ById("z-gate")))]]),
+        new DwellCondition([ZonePick.ByName("Porch")], 30, Mornings),
+        new DwellCondition([], 45),
+        new MovingCondition([ZonePick.ById("z-gate")], Mornings, WholeFrameWhenPtzAway: true),
+        new MovingCondition([]),
+        new FirstStepCondition(Mornings),
+        new CountCondition([ZonePick.ByName("Porch")], 3),
+        new LineCrossedCondition(new Pick<string>(["Gate line"], ["Fence"]), LineCrossedCondition.AToB, LineCrossedCondition.FromCamera),
+        new LineCrossedCondition(Pick.Any<string>()),
+        new CountedCondition(),
     ]);
 
     [Fact]
@@ -48,6 +57,9 @@ public sealed class FilterConditionsTests
     [InlineData("""{"version":1,"all":[{"kind":"camera","include":[1]}]}""")]
     [InlineData("""{"version":1,"all":[{"kind":"time","days":["1"]}]}""")]
     [InlineData("""{"version":1,"all":[{"kind":"zone","include":[{"name":"a","id":"b"}]}]}""")]
+    [InlineData("""{"version":1,"all":[{"kind":"dwell","zones":[]}]}""")]
+    [InlineData("""{"version":1,"all":[{"kind":"count","zones":[{"id":"z"}]}]}""")]
+    [InlineData("""{"version":1,"all":[{"kind":"moving"}]}""")]
     [InlineData("not json")]
     public void A_text_this_release_cannot_read_is_null_never_everything(string json) => Assert.Null(FilterConditions.FromJson(json));
 
@@ -84,5 +96,42 @@ public sealed class FilterConditionsTests
         Assert.Equal(
             ["conditions[0].minConfidence", "conditions[1].include[0]", "conditions[2].include", "conditions[3].groups[0][0]", "conditions[3].groups[1]", "conditions[4].groups"],
             FilterConditions.Check(conditions).Select(problem => problem.Path));
+    }
+
+    [Fact]
+    public void The_stateful_kinds_have_their_limits()
+    {
+        var conditions = new FilterConditions(
+        [
+            new DwellCondition([], AlertRuleRules.MinStaysSeconds - 1),
+            new DwellCondition([ZonePick.ById("z")], AlertRuleRules.MaxStaysSeconds + 1),
+            new CountCondition([], 2),
+            new CountCondition([ZonePick.ById("z")], 0),
+            new LineCrossedCondition(Pick.Any<string>(), "sideways", "elsewhere"),
+            new MovingCondition([new ZonePick(null, null)]),
+            new DwellCondition([ZonePick.ById("z")], AlertRuleRules.MinStaysSeconds),
+            new CountCondition([ZonePick.ById("z")], FilterLimits.MaxZoneCount),
+        ]);
+
+        Assert.Equal(
+            ["conditions[0].seconds", "conditions[1].seconds", "conditions[2].zones", "conditions[3].atLeast", "conditions[4].direction", "conditions[4].source", "conditions[5].zones[0]"],
+            FilterConditions.Check(conditions).Select(problem => problem.Path));
+    }
+
+    [Fact]
+    public void A_stays_rule_without_its_seconds_is_refused_and_if_stored_its_filter_matches_nothing()
+    {
+        // Today such a rule never matches (AlertRules.MatchStays asks seconds > 0); the rule editor refuses it. A row held anyway must not
+        // become a filter that matches every visit of the zone, nor one that waits a default 30 s.
+        var rule = new Bullseye.Control.Domain.Alerts.AlertRule("r", "Loitering", true, null, RuleConditions.Any with { Zones = Pick.Only(ZonePick.ById("z")) },
+            new RuleTrigger(RuleTriggerKind.Stays), null, null, Priority.Normal, true, null, false, false, null, [], 0);
+        var e = new FilterEvent("e", "door", AnalysisSources.ServerAnalytics, "person", DateTimeOffset.UnixEpoch, [new("person", 0.9, ["z"])],
+            new Dictionary<string, string> { ["fact.zone.z"] = """[{"in":0,"dwell":600000,"moving":true,"count":1}]""" });
+
+        Assert.Contains(AlertRuleRules.Check([rule]), problem => problem.Path.EndsWith("staysSeconds", StringComparison.Ordinal));
+        FilterConditions conditions = FilterMigrationMap.WithFacts(rule);
+        Assert.DoesNotContain(conditions.All, condition => condition is DwellCondition);
+        Assert.False(conditions.Passes(e, new FilterContext([], TimeZoneInfo.Utc)));
+        Assert.True(FilterMigrationMap.WithFacts(rule with { Trigger = new RuleTrigger(RuleTriggerKind.Stays, 30) }).Passes(e, new FilterContext([], TimeZoneInfo.Utc)));
     }
 }
