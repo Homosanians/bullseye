@@ -12,7 +12,7 @@ public sealed record FilterCopy(int Rules, int Views, int AlreadyThere, int Plac
 
 /// <summary>
 /// A project decision, filters rework F1: today's alert rules and feed views become filters, once, at the first start of a release that has filters,
-/// after day one (which makes the rules on a box that had none) and before anything reads filters. In one transaction of the control database:
+/// after day one (which makes the rules on a box that had none; the copy waits until day one's key is there) and before anything reads filters. In one transaction of the control database:
 /// <list type="bullet">
 /// <item>each <c>alert_rules</c> row becomes a public filter of the same id, revision 1, belonging to the box (<c>created_by</c> null: a rule kept
 /// no creator), its conditions by <see cref="FilterMigrationMap.FromRule"/>;</item>
@@ -49,14 +49,15 @@ public sealed class FilterMigration(ControlDatabase database, TimeProvider time,
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     /// <summary>Runs the migration unless it ran already.</summary>
-    /// <returns>What it copied; null when it had run.</returns>
+    /// <returns>What it copied; null when it had run, or when day one has not (the next start tries again).</returns>
     /// <exception cref="SqliteException">Nothing was written.</exception>
     /// <exception cref="InvalidDataException">A rule or view did not come across; nothing was written.</exception>
     public FilterCopy? Run()
     {
         FilterCopy? copy = database.Write((connection, transaction) =>
         {
-            if (Done(connection, transaction))
+            // Day one makes the rules on a box that had none; until it has run, there is nothing whole to copy.
+            if (Done(connection, transaction) || !Has(connection, transaction, DayOneMigration.DoneKey))
             {
                 return null;
             }
@@ -235,12 +236,14 @@ public sealed class FilterMigration(ControlDatabase database, TimeProvider time,
         return users;
     }
 
-    private static bool Done(SqliteConnection connection, SqliteTransaction? transaction)
+    private static bool Done(SqliteConnection connection, SqliteTransaction? transaction) => Has(connection, transaction, DoneKey);
+
+    private static bool Has(SqliteConnection connection, SqliteTransaction? transaction, string key)
     {
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "SELECT 1 FROM meta WHERE key = $key;";
-        command.Parameters.AddWithValue("$key", DoneKey);
+        command.Parameters.AddWithValue("$key", key);
         return command.ExecuteScalar() is not null;
     }
 }

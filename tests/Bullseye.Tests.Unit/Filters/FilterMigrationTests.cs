@@ -177,6 +177,28 @@ public sealed class FilterMigrationTests : IDisposable
     }
 
     [Fact]
+    public void The_copy_waits_for_day_one()
+    {
+        _database.Write((connection, transaction) =>
+        {
+            Execute(connection, transaction, $"DELETE FROM meta WHERE key = '{DayOneMigration.DoneKey}';");
+            return 0;
+        });
+
+        Assert.Null(Migration().Run());
+        Assert.False(Migration().HasRun());
+        Assert.Null(new FilterStore(_database, _time).Find("r-door"));
+
+        _database.Write((connection, transaction) =>
+        {
+            Execute(connection, transaction, $"INSERT INTO meta (key, value) VALUES ('{DayOneMigration.DoneKey}', '1');");
+            return 0;
+        });
+
+        Assert.NotNull(Migration().Run());
+    }
+
+    [Fact]
     public void A_copy_that_does_not_check_out_writes_nothing()
     {
         // A public filter of a view's id: the copy skips it, and the check then refuses, since it is not a private filter of the view's owner.
@@ -273,6 +295,7 @@ public sealed class FilterMigrationTests : IDisposable
             View(connection, transaction, "v-anna-cars", "anna", "Urgent cars", 1,
                 new FeedFilter(RuleConditions.Any with { Labels = Pick.Only("car") }, Pick.Only("r-cars"), Priority.Urgent));
             View(connection, transaction, "v-ivan-people", "ivan", "People", 0, new FeedFilter(RuleConditions.Any with { Labels = Pick.Only("person") }, Pick.Any<string>(), null));
+            Execute(connection, transaction, $"INSERT INTO meta (key, value) VALUES ('{DayOneMigration.DoneKey}', '1');");
             Execute(connection, transaction, "INSERT INTO rule_mutes (user_id, rule_id, until_ms) VALUES ('anna', 'r-door', 9999999999999), ('ivan', 'r-cars', 9999999999999);");
             Execute(connection, transaction, "INSERT INTO notification_rules (user_id, trigger, push, email) VALUES ('anna', 'alert_rule.r-door', 1, 0), ('ivan', 'alert_rule.r-door', 0, 1);");
             return 0;
