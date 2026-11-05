@@ -17,7 +17,7 @@ import { ruleHref } from '../screens/alerts/alertsAddress';
 import { dayHeading } from '../screens/search/EventResults';
 import { type CameraNaming, nameOf, namesEach } from '../screens/timeline/cameraNaming';
 import type { ZoneClock } from '../screens/zoneClock';
-import { durationWords, rowEvent } from './feedRows';
+import { durationWords, rowEvent, sameWords } from './feedRows';
 import styles from './feed.module.css';
 
 /** About a screen of rows stands in for the first page while it is on its way. */
@@ -164,7 +164,7 @@ export function FeedList({
 
   const waiting = count === 0 && !done && !failed;
   return (
-    <div ref={list} className={styles.feedList} data-testid="feed-list">
+    <div ref={list} className={styles.feedList} data-testid="feed-list" data-show={show}>
       {waiting && (
         <SkeletonGroup label={`Loading ${noun.many}…`}>
           <div className={styles.feedRows}>
@@ -295,8 +295,10 @@ function Row({
   const look = kindLook(event.source, event.kind);
   const time = clock.clock(Date.parse(row.start));
   const camera = nameOf(cameraName, event);
-  const each = namesEach(cameraName);
   const alert = row.show === 'alert';
+  // A rule named as its camera says the camera already: the name once, with how long it lasted.
+  const ruleSaysCamera = alert && sameWords(row.ruleName, camera);
+  const each = namesEach(cameraName) && !ruleSaysCamera;
   const urgent = row.priority === 'urgent';
   const lasted = durationWords(row);
   const spoken = [
@@ -327,6 +329,7 @@ function Row({
             time={time}
             still={still}
             words={(ms) => clock.clock(ms)}
+            minuteWords={(ms) => clock.minute(ms)}
             preview={preview.clip}
           />
         </span>
@@ -336,15 +339,16 @@ function Row({
             <span className={styles.feedKind}>{look.label}</span>
           </span>
           {alert ? (
-            <span className={styles.feedMeta} data-testid="feed-rule">
+            <span className={cx(styles.feedMeta, styles.feedRule)} data-testid="feed-rule">
               {urgent && <span className={styles.feedUrgent}>Urgent</span>}
               {urgent && ' · '}
               {row.ruleName}
+              {ruleSaysCamera && lasted !== null && ` · ${lasted}`}
             </span>
           ) : (
             <span className={styles.feedMeta}>{look.sourceLabel}</span>
           )}
-          {(each || lasted !== null) && (
+          {!ruleSaysCamera && (each || lasted !== null) && (
             <span className={styles.feedMeta}>
               {each && <span data-testid="feed-camera">{camera}</span>}
               {each && lasted !== null && ' · '}
@@ -379,6 +383,7 @@ function RowMenu({
   const options = isAdmin && row.ruleId !== undefined ? [...ROW_MENU, EDIT_RULE] : ROW_MENU;
   return (
     <MenuButton
+      rowAction
       label="More"
       menuLabel="Alert"
       options={options}
