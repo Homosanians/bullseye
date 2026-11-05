@@ -8,6 +8,7 @@ import {
   drawable,
   due,
   joinSpans,
+  shownBlocks,
   wantedBlocks,
   type BlockState,
   type HeldSpan,
@@ -113,12 +114,14 @@ export function useTimeBlocks<T>(
     const timer = setTimeout(() => {
       const now = Date.now();
       const nowBlock = Math.floor(now / lengthMs) * lengthMs;
+      // The block before the view too: an event still on in the view may have begun there.
+      const shown = shownBlocks(wanted.visible, lengthMs, true);
       for (const start of starts) {
         const key = keyOf(start);
         // The socket brings what is new: no live refresh on a clock, only when it says so.
         const block = {
           holdsNow: start === nowBlock,
-          shown: wanted.visible.includes(start),
+          shown: shown.includes(start),
           live: false,
           saidMs,
         };

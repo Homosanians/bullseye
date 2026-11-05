@@ -30,22 +30,46 @@ public sealed class RecordingWatchTests
     private const Wire.StreamStatusState Reconnecting = Wire.StreamStatusState.Reconnecting;
 
     [Fact]
-    public void The_first_status_tells_nothing_and_a_stream_that_stops_writing_is_told_stopped_then_started()
+    public void A_stream_first_seen_is_unknown_until_its_second_status_and_one_that_receives_without_writing_tells_nothing()
+    {
+        var watch = new RecordingWatch();
+        // Receiving, with frames written before (a camera whose recording was turned off since).
+        Assert.Empty(watch.Observe(Status(("gate", Receiving, 100)), At));
+        Assert.Empty(watch.Observe(Status(("gate", Receiving, 100)), At.AddSeconds(5)));
+        Assert.Empty(watch.Observe(Status(("gate", Receiving, 100)), At.AddSeconds(10)));
+        Assert.Empty(watch.Observe(Status(("gate", Receiving, 100)), At.AddSeconds(25)));
+    }
+
+    [Fact]
+    public void A_stream_that_writes_once_a_fragment_does_not_flap_and_one_that_stops_writing_is_told_stopped_then_started()
     {
         var watch = new RecordingWatch();
         Assert.Empty(watch.Observe(Status(("gate", Receiving, 100)), At));
-        // Still writing.
         Assert.Empty(watch.Observe(Status(("gate", Receiving, 225)), At.AddSeconds(5)));
+        // A fragment of 8 s: one pass without growth is no stop.
+        Assert.Empty(watch.Observe(Status(("gate", Receiving, 225)), At.AddSeconds(10)));
+        Assert.Empty(watch.Observe(Status(("gate", Receiving, 400)), At.AddSeconds(15)));
 
-        // It wrote nothing in the pass: stopped.
-        RecordingChange stopped = Assert.Single(watch.Observe(Status(("gate", Receiving, 225)), At.AddSeconds(10)));
-        Assert.Equal(new RecordingChange("gate", "main", false, At.AddSeconds(10)), stopped);
-        // It lost its camera: nothing more to tell.
-        Assert.Empty(watch.Observe(Status(("gate", Reconnecting, 225)), At.AddSeconds(15)));
+        // No growth for two passes and more than 15 s: stopped, told once.
+        Assert.Empty(watch.Observe(Status(("gate", Receiving, 400)), At.AddSeconds(20)));
+        Assert.Empty(watch.Observe(Status(("gate", Receiving, 400)), At.AddSeconds(25)));
+        RecordingChange stopped = Assert.Single(watch.Observe(Status(("gate", Receiving, 400)), At.AddSeconds(31)));
+        Assert.Equal(new RecordingChange("gate", "main", false, At.AddSeconds(31)), stopped);
+        Assert.Empty(watch.Observe(Status(("gate", Reconnecting, 400)), At.AddSeconds(36)));
 
         // Back, and writing (its count started again from nothing).
-        RecordingChange started = Assert.Single(watch.Observe(Status(("gate", Receiving, 40)), At.AddSeconds(20)));
+        RecordingChange started = Assert.Single(watch.Observe(Status(("gate", Receiving, 40)), At.AddSeconds(41)));
         Assert.True(started.Started);
+    }
+
+    [Fact]
+    public void A_stream_that_loses_its_camera_while_writing_is_told_stopped_at_once()
+    {
+        var watch = new RecordingWatch();
+        watch.Observe(Status(("gate", Receiving, 100)), At);
+        watch.Observe(Status(("gate", Receiving, 200)), At.AddSeconds(5));
+        RecordingChange stopped = Assert.Single(watch.Observe(Status(("gate", Reconnecting, 200)), At.AddSeconds(10)));
+        Assert.False(stopped.Started);
     }
 
     [Fact]
@@ -62,6 +86,21 @@ public sealed class RecordingWatchTests
         Assert.Equal(("gate", false), (lost.CameraId, lost.Started));
         // Back again: learnt afresh, nothing told.
         Assert.Empty(watch.Observe(Status(("gate", Receiving, 400)), At.AddSeconds(20)));
+        Assert.Empty(watch.Observe(Status(("gate", Receiving, 500)), At.AddSeconds(25)));
+    }
+
+    [Fact]
+    public void A_listener_that_throws_costs_the_others_and_the_pass_nothing()
+    {
+        var watch = new RecordingWatch();
+        var heard = new List<RecordingChange>();
+        using IDisposable bad = watch.Subscribe(_ => throw new InvalidOperationException("listener broke"));
+        using IDisposable good = watch.Subscribe(heard.Add);
+        watch.Observe(Status(("gate", Receiving, 100)), At);
+        watch.Observe(Status(("gate", Receiving, 200)), At.AddSeconds(5));
+
+        Assert.Single(watch.Observe(Status(("gate", Reconnecting, 200)), At.AddSeconds(10)));
+        Assert.Single(heard);
     }
 
     [Fact]
@@ -79,7 +118,8 @@ public sealed class RecordingWatchTests
         using var liveFeed = new EventStreamFeed(harness.Bus, liveOnly, json, EventsApi.StreamQueueLength, () => { }, watch);
 
         watch.Observe(Status(("gate", Receiving, 100)), At);
-        watch.Observe(Status(("gate", Receiving, 100)), At.AddSeconds(5));
+        watch.Observe(Status(("gate", Receiving, 200)), At.AddSeconds(5));
+        watch.Observe(Status(("gate", Reconnecting, 200)), At.AddSeconds(10));
 
         Assert.True(adminFeed.Messages.TryRead(out byte[]? sent));
         using JsonDocument message = JsonDocument.Parse(Encoding.UTF8.GetString(sent!));
@@ -88,7 +128,7 @@ public sealed class RecordingWatchTests
         Assert.Equal("gate", recording.GetProperty("cameraId").GetString());
         Assert.Equal("main", recording.GetProperty("role").GetString());
         Assert.Equal("stopped", recording.GetProperty("state").GetString());
-        Assert.Equal(At.AddSeconds(5), recording.GetProperty("at").GetDateTimeOffset());
+        Assert.Equal(At.AddSeconds(10), recording.GetProperty("at").GetDateTimeOffset());
         Assert.False(porchFeed.Messages.TryRead(out _));
         Assert.False(liveFeed.Messages.TryRead(out _));
     }

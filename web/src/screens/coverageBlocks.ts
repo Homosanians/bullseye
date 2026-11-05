@@ -12,7 +12,7 @@ import { unionCoverage } from './gridCoverage';
 import type { LoadedCoverage } from './nextFootage';
 import { useRecordingsIndexing } from './recordingsIndexing';
 import { useTravel } from './timeline/useTimeBlocks';
-import { recordingWordOf, useRecordingWordsVersion } from './recordingWords';
+import { lastWordMs, useRecordingWordsVersion } from './recordingWords';
 import { mergeSpans } from './scrollerTrack';
 import type { Window } from './scrollerLoading';
 import { spanOf, type ScaleView } from './timeScale';
@@ -148,16 +148,19 @@ export function readBlocks(
     const held = run.flatMap((block) =>
       block.drawn[at] && block.states[at]?.held !== undefined ? [block.states[at].held] : [],
     );
-    const askedMs = Math.min(...held.map((block) => block.fetchedMs));
     const lastHeld = run.at(-1)?.states[at]?.held;
-    return {
+    // A camera of the grid with no block drawn has no time of ask (and adds no live edge).
+    const askedMs =
+      lastHeld?.fetchedMs ??
+      (held.length > 0 ? Math.min(...held.map((block) => block.fetchedMs)) : undefined);
+    const one: LoadedCoverage = {
       deviceId: id,
       fromMs,
       // The block of now is known up to when it was asked.
       toMs: Math.min(end, lastHeld?.fetchedMs ?? end),
-      askedMs: lastHeld?.fetchedMs ?? askedMs,
       value: joinCoverage(held.map((block) => block.value)),
-    } satisfies LoadedCoverage;
+    };
+    return askedMs === undefined ? one : { ...one, askedMs };
   });
   if (cameras === undefined) {
     const one = each[0];
@@ -168,6 +171,7 @@ export function readBlocks(
       failed,
     };
   }
+  const asks = each.flatMap((one) => (one.askedMs === undefined ? [] : [one.askedMs]));
   const value = unionCoverage(
     each.map((one, at) => ({
       id: one.deviceId,
@@ -180,7 +184,7 @@ export function readBlocks(
       deviceId: footageKey,
       fromMs,
       toMs: Math.min(...each.map((one) => one.toMs)),
-      askedMs: Math.min(...each.map((one) => one.askedMs)),
+      ...(asks.length > 0 ? { askedMs: Math.min(...asks) } : {}),
       value,
       each,
     },
@@ -249,7 +253,7 @@ export function useCoverageBlocks(
       for (const start of starts) {
         for (const id of ids) {
           const key = keyOf(id, lengthMs, start);
-          const said = recordingWordOf(id)?.atMs ?? 0;
+          const said = lastWordMs(id);
           const block = {
             holdsNow: start === nowBlock,
             shown: wanted.visible.includes(start),

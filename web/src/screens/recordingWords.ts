@@ -6,12 +6,18 @@
  * (the marks', the feed's, the logs') keeps it (`useEventStream`), so no socket is opened for it.
  */
 import { useSyncExternalStore } from 'react';
-import type { RecordingChange } from '../api/types';
+import { STREAM_ROLES, type RecordingChange, type StreamRole } from '../api/types';
 
-/** The last word of one camera: recording or not, since when. */
+/**
+ * The last word of one stream of a camera: recording or not, when the box saw it (`atMs`, the
+ * box's clock: it orders the words), and when this browser heard it (`receivedMs`, this browser's
+ * clock: what the live edge and the asks compare it with, so a box clock that runs ahead or behind
+ * changes nothing).
+ */
 export interface RecordingWord {
   recording: boolean;
   atMs: number;
+  receivedMs: number;
 }
 
 const words = new Map<string, RecordingWord>();
@@ -32,18 +38,29 @@ function subscribe(listener: () => void) {
 
 const read = () => version;
 
-/** The last word the socket said of a camera, or undefined when it said none. */
-export function recordingWordOf(cameraId: string): RecordingWord | undefined {
-  return words.get(cameraId);
+const keyOf = (cameraId: string, role: StreamRole) => `${cameraId}|${role}`;
+
+/** The last word the socket said of one stream of a camera, or undefined when it said none. */
+export function recordingWordOf(cameraId: string, role: StreamRole): RecordingWord | undefined {
+  return words.get(keyOf(cameraId, role));
 }
 
-/** Keeps what one message says. A word older than the one held changes nothing. */
-export function noteRecording(change: RecordingChange): void {
+/** When this browser last heard a word of any stream of a camera (0: none). */
+export function lastWordMs(cameraId: string): number {
+  return Math.max(
+    0,
+    ...STREAM_ROLES.map((role) => recordingWordOf(cameraId, role)?.receivedMs ?? 0),
+  );
+}
+
+/** Keeps what one message says, heard at `receivedMs`. A word older than the one held changes nothing. */
+export function noteRecording(change: RecordingChange, receivedMs: number = Date.now()): void {
   const atMs = Date.parse(change.at);
   if (!Number.isFinite(atMs)) return;
-  const held = words.get(change.cameraId);
+  const key = keyOf(change.cameraId, change.role);
+  const held = words.get(key);
   if (held !== undefined && held.atMs > atMs) return;
-  words.set(change.cameraId, { recording: change.state === 'started', atMs });
+  words.set(key, { recording: change.state === 'started', atMs, receivedMs });
   publish();
 }
 

@@ -13,6 +13,7 @@ import {
   drawable,
   due,
   joinSpans,
+  shownBlocks,
   wantedBlocks,
   type BlockState,
 } from './timeBlocks';
@@ -242,5 +243,33 @@ describe('the owner’s age rule, block by block', () => {
     expect(due(held(0, { failures: 1, failedMs: 0 }), 1_999, shown)).toBe(false);
     expect(due(held(0, { failures: 1, failedMs: 0 }), 2_000, shown)).toBe(true);
     expect(due(held(0, { failures: 1, failedMs: 0, again: false }), 60_000, shown)).toBe(false);
+  });
+});
+
+describe('what is kept fresh, and a clear', () => {
+  it('the marks keep the block before the view fresh too: an event still on may have begun there', () => {
+    expect(shownBlocks([12, 6], 6, true)).toEqual([12, 6, 0]);
+    expect(shownBlocks([12, 6], 6, false)).toEqual([12, 6]);
+  });
+
+  it('after a clear, the asks still on their way hold their places: never more than the limit at once', async () => {
+    const store = new BlockStore(10, 2);
+    const old = [deferred<number>(), deferred<number>()];
+    old.forEach((answer, at) => {
+      store.ask(`old${String(at)}`, () => answer.promise);
+    });
+    store.clear();
+    let started = 0;
+    for (const key of ['a', 'b']) {
+      store.ask(key, () => {
+        started += 1;
+        return new Promise<number>(() => undefined);
+      });
+    }
+    expect(started).toBe(0);
+    old[0]?.resolve(0);
+    await settle();
+    expect(started).toBe(1);
+    expect(store.read('old0').held).toBeUndefined();
   });
 });

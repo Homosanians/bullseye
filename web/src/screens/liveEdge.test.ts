@@ -157,12 +157,45 @@ test('with no live picture, a stream the box was recording when asked runs on to
 test('the socket’s word of a stop ends the line where the camera stopped; a start after the ask draws nothing', () => {
   const none = () => undefined;
   const loaded = answer(T - 2 * SECOND, T);
-  noteRecording({ cameraId: 'gate', role: 'main', state: 'stopped', at: iso(T + 8 * SECOND) });
-  expect(endOf(withLiveEdge(loaded, T + 30 * SECOND, undefined, none))).toBe(T + 8 * SECOND);
-  noteRecording({ cameraId: 'gate', role: 'main', state: 'started', at: iso(T + 20 * SECOND) });
-  expect(recordedFramesOf('gate', T).sinceMs).toBe(T + 20 * SECOND);
-  expect(withLiveEdge(loaded, T + 30 * SECOND, undefined, none)).toBe(loaded);
+  // Heard by this browser 8 s after the ask; the box's own time is another clock.
+  const said = (state: 'started' | 'stopped', boxMs: number, heardMs: number) => {
+    noteRecording({ cameraId: 'gate', role: 'main', state, at: iso(boxMs) }, heardMs);
+  };
+  said('stopped', T + 8 * SECOND, T + 8 * SECOND);
+  expect(endOf(withLiveEdge(loaded, T + 30 * SECOND, undefined, none), 'main')).toBe(
+    T + 8 * SECOND,
+  );
+  said('started', T + 20 * SECOND, T + 20 * SECOND);
+  expect(recordedFramesOf('gate', 'main', T).sinceMs).toBe(T + 20 * SECOND);
+  expect(endOf(withLiveEdge(loaded, T + 30 * SECOND, undefined, none), 'main')).toBe(
+    T - 2 * SECOND,
+  );
   // An older word than the one held changes nothing.
-  noteRecording({ cameraId: 'gate', role: 'main', state: 'stopped', at: iso(T + 10 * SECOND) });
-  expect(recordedFramesOf('gate', T).sinceMs).toBe(T + 20 * SECOND);
+  said('stopped', T + 10 * SECOND, T + 25 * SECOND);
+  expect(recordedFramesOf('gate', 'main', T).sinceMs).toBe(T + 20 * SECOND);
+});
+
+test('a word is one stream’s: the sub stream stopping leaves the main stream’s line running', () => {
+  const none = () => undefined;
+  const loaded = answer(T - 2 * SECOND, T);
+  noteRecording(
+    { cameraId: 'gate', role: 'sub', state: 'stopped', at: iso(T + 5 * SECOND) },
+    T + 5 * SECOND,
+  );
+  const edged = withLiveEdge(loaded, T + 30 * SECOND, undefined, none);
+  expect(endOf(edged, 'main')).toBe(T + 30 * SECOND);
+  expect(endOf(edged, 'sub')).toBe(T + 5 * SECOND);
+});
+
+test('the box’s clock does not count: a word is placed by when this browser heard it', () => {
+  const none = () => undefined;
+  const loaded = answer(T - 2 * SECOND, T);
+  // The box's clock runs ten minutes ahead; the stop was heard 6 s after the ask.
+  noteRecording(
+    { cameraId: 'gate', role: 'main', state: 'stopped', at: iso(T + 10 * 60 * SECOND) },
+    T + 6 * SECOND,
+  );
+  expect(endOf(withLiveEdge(loaded, T + 30 * SECOND, undefined, none), 'main')).toBe(
+    T + 6 * SECOND,
+  );
 });

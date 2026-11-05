@@ -87,6 +87,21 @@ export function wantedBlocks(
   return { visible, ahead };
 }
 
+/**
+ * The blocks kept fresh for a view, as `due` reads `shown`: the ones it shows (`visible`, newest
+ * first) and, with `withBefore`, the block just before them, where an event that is still on in
+ * the view may have begun (the marks, the offline bands); the other blocks around the view wait
+ * for it.
+ */
+export function shownBlocks(
+  visible: readonly number[],
+  lengthMs: number,
+  withBefore: boolean,
+): number[] {
+  const oldest = visible.at(-1);
+  return withBefore && oldest !== undefined ? [...visible, oldest - lengthMs] : [...visible];
+}
+
 /** A failure that asking again may mend: not a refusal of the request itself (4xx, but 408 and 429). */
 export function worthAskingAgain(error: unknown): boolean {
   if (!(error instanceof ApiError)) return true;
@@ -208,12 +223,14 @@ export class BlockStore {
     }
   }
 
-  /** Forgets every block; answers still on their way are ignored. */
+  /**
+   * Forgets every block; answers still on their way are ignored, though each still frees its
+   * place when it comes, so never more than `concurrency` are asked at once.
+   */
   clear(): void {
     this.generation += 1;
     this.slots.clear();
     this.waiting.length = 0;
-    this.running = 0;
     this.publish();
   }
 
@@ -241,16 +258,15 @@ export class BlockStore {
   }
 
   private done(generation: number, key: string, change: (slot: Slot<unknown>) => void) {
-    if (generation !== this.generation) return;
     this.running = Math.max(0, this.running - 1);
-    const slot = this.slots.get(key);
+    const slot = generation === this.generation ? this.slots.get(key) : undefined;
     if (slot !== undefined) {
       slot.asking = false;
       change(slot);
     }
     const next = this.waiting.shift();
     if (next !== undefined) next.run();
-    this.publish();
+    if (slot !== undefined || next !== undefined) this.publish();
   }
 
   /** Over the limit: the blocks used longest ago go, never one on its way. */
