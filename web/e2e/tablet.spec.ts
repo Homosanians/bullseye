@@ -31,6 +31,27 @@ test.describe('at the narrowest tablet, 600 px', () => {
       await expectScreenFits(page, screen);
     }
   });
+
+  // The Space limit's three choices scrolled storage sideways by 9 px.
+  test("the Space limit's three choices fit their line and each stays whole", async ({ page }) => {
+    await page.goto('./#/settings/storage');
+    const group = page.getByRole('radiogroup', { name: 'Space limit as' });
+    await expect(group).toBeVisible();
+    const fit = await group.evaluate((track) => {
+      const line = track.parentElement?.parentElement?.getBoundingClientRect();
+      const box = track.getBoundingClientRect();
+      const words = Array.from(track.querySelectorAll('label')).map((label) => {
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        const text = range.getBoundingClientRect();
+        const item = label.getBoundingClientRect();
+        return text.left >= item.left && text.right <= item.right;
+      });
+      return { inside: line !== undefined && box.right <= line.right + 0.5, words };
+    });
+    expect(fit.inside).toBe(true);
+    expect(fit.words).toEqual([true, true, true]);
+  });
 });
 
 test('held upright the one-camera view stacks: the picture, the standing scroller, the other cameras', async ({

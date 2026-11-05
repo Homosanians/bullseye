@@ -36,9 +36,31 @@
 .track .item {
   /* The track's 2 px padding leaves 28 px: the measured pill height. */
   height: var(--size-control-sm);
-  padding: 0 var(--space-4);
+  padding: 0 var(--space-1-5);
   border-radius: var(--radius-control);
   color: var(--color-text-secondary);
+}
+
+/*
+ * A track never runs past its line (Space limit's "Share | Fixed size | All the
+ * space" scrolled the 600 px tablet sideways). With room each item has `--space-4` either side of
+ * its words (`--space-1-5` of padding and a spacer); short of room the spacers give way first,
+ * down to the padding, before the control overflows. The words never shrink or wrap.
+ */
+.track {
+  max-width: 100%;
+}
+
+.track .item {
+  min-width: 0;
+}
+
+.track .item::before,
+.track .item::after {
+  flex: 0 1 auto;
+  width: calc(var(--space-4) - var(--space-1-5));
+  min-width: 0;
+  content: '';
 }
 
 .track .selected {
