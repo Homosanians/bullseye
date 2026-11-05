@@ -116,6 +116,27 @@ test('each camera has its sizes with how long they last, and its oldest footage;
   expect(cells(/^Yard/).slice(1, 3)).toEqual(['20.0 GB, not recording', '–']);
 });
 
+/** A cell's visible lines: the size first, then its second fact. */
+function lines(name: RegExp, column: number): string[] {
+  const row = within(table()).getByRole('cell', { name }).closest('tr');
+  const cell = row === null ? undefined : within(row).getAllByRole('cell')[column];
+  if (cell === undefined) throw new Error('no cell');
+  return [...cell.querySelectorAll('[data-cell-line]')].map((line) => line.textContent);
+}
+
+test('a size cell is two lines: the size, then how long it lasts or its state', async () => {
+  // 
+  const user = userEvent.setup();
+  renderSection();
+  await user.click(toggle());
+  await within(table()).findByRole('cell', { name: /^Gate/ });
+
+  expect(lines(/^Gate/, 1)).toEqual(['30.0 GB', '≈ 10 days']);
+  expect(lines(/^Gate/, 2)).toEqual(['10.0 GB', 'estimating…']);
+  expect(lines(/^Yard/, 1)).toEqual(['20.0 GB', 'not recording']);
+  expect(lines(/^Bakery/, 1)).toEqual(['7.00 GB', 'goes first for space']);
+});
+
 test('a deleted camera comes last, marked, and its footage goes first for space', async () => {
   const user = userEvent.setup();
   renderSection();
@@ -171,6 +192,7 @@ test('the event columns show only when some camera keeps event footage', async (
   ).toEqual(['Camera', 'High quality', 'Low quality', 'Events HQ', 'Events LQ', 'Oldest footage']);
   await within(table()).findByRole('cell', { name: /^Gate/ });
   expect(cells(/^Gate/).slice(3, 5)).toEqual(['8.20 GB, ≈ 3.4 days', '–']);
+  expect(lines(/^Gate/, 3)).toEqual(['8.20 GB', '≈ 3.4 days']);
 });
 
 test('under fixed days the sizes go with how far back the footage reaches', async () => {
