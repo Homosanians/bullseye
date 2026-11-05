@@ -543,7 +543,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     card: 'storage.space',
     label: 'Space limit',
     help: 'Recordings never use more than this. The real limit is the smaller of this and what the disk has; when it fills, the oldest footage goes first.',
-    options: ['Share of the disk', 'Fixed size'],
+    options: ['Share', 'Fixed size', 'All the space'],
     alsoPaths: ['storage.space_limit_bytes'],
     keywords: [
       'disk space',
