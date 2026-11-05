@@ -1,5 +1,7 @@
 using System.Diagnostics.Metrics;
+using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Media;
@@ -193,6 +195,30 @@ public sealed class CameraEventWatchTests
         Assert.Equal("person", person.Data[CameraEventData.ObjectClass]);
         Assert.Equal("0.87", person.Data[CameraEventData.Confidence]);
         Assert.Equal("Dune", person.Data[CameraEventData.Rule]);
+    }
+
+    [Fact]
+    public async Task A_line_the_camera_saw_crossed_is_a_fact_of_its_event()
+    {
+        // R3 (F2): the crossing is written with the event, once, and the "line crossed" condition reads it.
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate", manufacturer: "CameraSim");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+        DateTimeOffset at = rig.Now;
+
+        camera.Send(new CameraNotification("tns1:RuleEngine/LineDetector/Crossed", at, PropertyOperation.None,
+            [new("VideoSourceConfigurationToken", "source"), new("Rule", "Fence")], [new("ObjectId", "7")]));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1);
+
+        BoxEvent e = Assert.Single(rig.Logs.Open.Open());
+        Assert.Equal(CameraEventKinds.LineCross, e.Kind);
+        LineFact crossing = Assert.Single(EventFacts.Lines(e.Data));
+        Assert.Equal(new LineFact("Fence", LineCrossedCondition.FromCamera, null, e.StartUtc.ToUnixTimeMilliseconds()), crossing);
+        var filterEvent = new FilterEvent(e.Id, e.CameraId, e.Source, e.Kind, e.StartUtc, [], e.Data);
+        var context = new FilterContext([], TimeZoneInfo.Utc);
+        Assert.True(new LineCrossedCondition(Pick.Only("Fence")).Passes(filterEvent, context));
+        Assert.False(new LineCrossedCondition(Pick.Only("Fence"), LineCrossedCondition.AToB).Passes(filterEvent, context));
     }
 
     [Fact]
