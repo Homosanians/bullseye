@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { StorageHealth, StreamEstimate } from '../../api/types';
+import { CellStack } from '../../components/CellStack';
 import { Collapsible } from '../../components/Collapsible';
 import { SearchField } from '../../components/SearchField';
 import { Table, type SortState, type TableColumn } from '../../components/Table';
@@ -61,30 +62,39 @@ function age(start: string | null | undefined, now: number): number | null {
 function qualityText(
   stream: StreamEstimate | undefined,
   options: { deleted: boolean; strategy: StorageHealth['strategy']; now: number },
-): string {
+): ReactNode {
   if (stream === undefined) return '–';
   const size = formatBytes(stream.usedBytes);
-  if (options.deleted) return `${size}, ${DELETED_ESTIMATE}`;
-  if (stream.settled) return `${size}, not recording`;
+  if (options.deleted) return <CellStack value={size} detail={DELETED_ESTIMATE} />;
+  if (stream.settled) return <CellStack value={size} detail="not recording" />;
   if (options.strategy === 'days') {
     const days = age(stream.oldest, options.now);
-    return days === null ? size : `${size}, ≈ ${formatHistory(days)}`;
+    return <CellStack value={size} detail={days === null ? null : `≈ ${formatHistory(days)}`} />;
   }
-  return stream.estimatedDays === null
-    ? `${size}, estimating…`
-    : `${size}, ≈ ${formatHistory(stream.estimatedDays)}`;
+  return (
+    <CellStack
+      value={size}
+      detail={
+        stream.estimatedDays === null ? 'estimating…' : `≈ ${formatHistory(stream.estimatedDays)}`
+      }
+    />
+  );
 }
 
 /**
  * The event footage a stream keeps under its mode and how far back it reaches:
  * "8.20 GB, ≈ 3.4 days"; a dash when the mode keeps none of the stream's.
  */
-function eventText(stream: StreamEstimate | undefined, now: number): string {
+function eventText(stream: StreamEstimate | undefined, now: number): ReactNode {
   const kept = stream?.eventUsedBytes;
   if (typeof kept !== 'number') return '–';
   const days = age(stream?.eventOldest, now);
-  const size = formatBytes(kept);
-  return days === null ? size : `${size}, ≈ ${formatHistory(days)}`;
+  return (
+    <CellStack
+      value={formatBytes(kept)}
+      detail={days === null ? null : `≈ ${formatHistory(days)}`}
+    />
+  );
 }
 
 function oldestOf(row: CameraFootageRow): string | undefined {
@@ -194,7 +204,6 @@ export function StoragePerCamera({ storage, now: at }: { storage: StorageHealth;
         header: 'High quality',
         sortable: true,
         width: 140,
-        wrap: true,
         render: (row) => quality(row, row.mainStream),
       },
       {
@@ -202,7 +211,6 @@ export function StoragePerCamera({ storage, now: at }: { storage: StorageHealth;
         header: 'Low quality',
         sortable: true,
         width: 140,
-        wrap: true,
         render: (row) => quality(row, row.subStream),
       },
       ...(keepsEvents
@@ -213,7 +221,6 @@ export function StoragePerCamera({ storage, now: at }: { storage: StorageHealth;
               info: EVENTS_COLUMN_INFO,
               sortable: true,
               width: 130,
-              wrap: true,
               render: (row: CameraFootageRow) => eventText(row.mainStream, now),
             },
             {
@@ -222,7 +229,6 @@ export function StoragePerCamera({ storage, now: at }: { storage: StorageHealth;
               info: EVENTS_COLUMN_INFO,
               sortable: true,
               width: 130,
-              wrap: true,
               render: (row: CameraFootageRow) => eventText(row.subStream, now),
             },
           ]

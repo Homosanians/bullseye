@@ -52,6 +52,7 @@ import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import { Slider } from '../components/Slider';
 import { StatusDot } from '../components/StatusDot';
 import { Switch } from '../components/Switch';
+import { CellStack } from '../components/CellStack';
 import { Table, type TableColumn } from '../components/Table';
 import { Tabs } from '../components/Tabs';
 import { ChartCrosshair, TimeChart } from '../components/TimeChart';
@@ -1065,6 +1066,9 @@ function Organisms() {
         <div className={styles.panel}>
           <ExpandableTable />
         </div>
+        <div className={styles.panel}>
+          <SizeTable />
+        </div>
         <ChartCrosshair>
           <div className={styles.grid}>
             <Card title="CPU">
@@ -1168,6 +1172,39 @@ const EXPANDABLE_COLUMNS: readonly TableColumn<Camera>[] = [
   { key: 'status', header: 'Status', group: 'Now', render: (row: Camera) => row.status },
   { key: 'model', header: 'Model', group: 'Hardware', render: (row: Camera) => row.model },
 ];
+
+const SIZE_COLUMNS: readonly TableColumn<Camera>[] = [
+  { key: 'name', header: 'Camera', render: (row: Camera) => row.name },
+  {
+    key: 'high',
+    header: 'High quality',
+    width: 140,
+    render: (row: Camera) =>
+      row.status === 'Online' ? (
+        <CellStack value="43.6 GB" detail="≈ 3.1 days" />
+      ) : (
+        <CellStack value="52.6 MB" detail="goes first for space" />
+      ),
+  },
+  {
+    key: 'low',
+    header: 'Low quality',
+    width: 140,
+    render: () => <CellStack value="8.20 GB" detail="≈ 12 days" />,
+  },
+];
+
+/** Two facts in a cell (Storage per camera): the size, and under it how long it lasts, smaller and muted. */
+function SizeTable() {
+  return (
+    <Table
+      label="Storage per camera"
+      columns={SIZE_COLUMNS}
+      rows={CAMERAS}
+      rowKey={(row) => row.name}
+    />
+  );
+}
 
 /** A table whose rows open onto a details row (the System page's camera flow paths). */
 function ExpandableTable() {
