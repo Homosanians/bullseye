@@ -47,33 +47,6 @@
   scrollbar-width: none;
 }
 
-.feedChip {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  height: var(--size-control);
-  padding: 0 var(--space-3);
-  border: var(--border-width) solid var(--color-border-control);
-  border-radius: var(--radius-round);
-  background: var(--color-surface-raised);
-  color: var(--color-text-primary);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.feedChip[aria-pressed='true'] {
-  border-color: var(--color-accent);
-  background: var(--color-accent-subtle);
-  color: var(--color-accent);
-}
-
-.feedChip:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
-}
-
 /* ---------- The list ---------- */
 .feedList {
   --feed-still-width: 96px;
@@ -224,41 +197,10 @@
   gap: var(--space-row);
 }
 
-/* ---------- Menus: a row's and the view's "⋯" ---------- */
+/* ---------- The view's "⋯" (a `MenuButton`, as a row's) ---------- */
 .feedMore {
   display: inline-flex;
   flex: none;
-}
-
-.feedMenu {
-  display: flex;
-  flex-direction: column;
-  min-width: 180px;
-  max-height: var(--popover-room);
-  padding: var(--space-1) 0;
-  overflow-y: auto;
-  border-radius: var(--radius-control);
-  background: var(--color-surface-menu);
-  box-shadow: var(--shadow-popover);
-}
-
-.feedMenuItem {
-  display: flex;
-  align-items: center;
-  min-height: var(--size-control);
-  padding: 0 var(--space-3);
-  border: 0;
-  background: transparent;
-  color: var(--color-text-primary);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.feedMenuItem:hover,
-.feedMenuItem:focus-visible {
-  background: var(--color-surface-menu-active);
-  outline: none;
 }
 
 /* ---------- The filter sheet ---------- */

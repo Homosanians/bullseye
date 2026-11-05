@@ -1,0 +1,123 @@
+import { Ellipsis, type LucideIcon } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Button } from './Button';
+import { cx } from './cx';
+import { Icon } from './Icon';
+import { ListMenu, type ListMenuOption } from './ListMenu';
+import styles from './MenuButton.module.css';
+
+/** About one row of the list menu and its insets: enough to tell whether it fits below. */
+const ROW_PX = 48;
+
+export interface MenuButtonProps {
+  /** The button's accessible name and tooltip. */
+  label: string;
+  /** Names the menu for assistive technology. */
+  menuLabel: string;
+  /** The commands, in order; none is checked. */
+  options: readonly ListMenuOption[];
+  /** A command was picked: the menu is already closed. */
+  onChoose: (value: string) => void;
+  /** The button's icon: "⋯" by default. */
+  icon?: LucideIcon;
+  /** Which edge of the button the menu lines up with. */
+  align?: 'start' | 'end';
+  className?: string;
+}
+
+/** The nearest box that scrolls up and down, whose edges the menu must stay inside. */
+function scrollerOf(element: HTMLElement): HTMLElement | null {
+  for (let at = element.parentElement; at !== null; at = at.parentElement) {
+    const { overflowY } = getComputedStyle(at);
+    if (overflowY === 'auto' || overflowY === 'scroll') return at;
+  }
+  return null;
+}
+
+/**
+ * An icon button ("⋯") that opens a short menu of commands (`ListMenu`, plain): a click opens it
+ * and shuts it, a pick or a press outside closes it, Escape and Tab close it and give the focus
+ * back. It hangs below the button, or above it where the list would not fit below.
+ */
+export function MenuButton({
+  label,
+  menuLabel,
+  options,
+  onChoose,
+  icon = Ellipsis,
+  align = 'end',
+  className,
+}: MenuButtonProps) {
+  const root = useRef<HTMLSpanElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState<'pointer' | 'keyboard' | null>(null);
+  const [side, setSide] = useState<'above' | 'below'>('below');
+
+  const close = useCallback((byKeyboard: boolean) => {
+    setOpen(null);
+    if (byKeyboard) button.current?.focus();
+  }, []);
+
+  // Below when the list fits there, in the box that scrolls or the window; else above.
+  useLayoutEffect(() => {
+    const element = button.current;
+    if (open === null || element === null) return;
+    const box = element.getBoundingClientRect();
+    const scroller = scrollerOf(element);
+    const bottom = scroller === null ? window.innerHeight : scroller.getBoundingClientRect().bottom;
+    const top = scroller === null ? 0 : scroller.getBoundingClientRect().top;
+    const need = options.length * ROW_PX;
+    setSide(bottom - box.bottom >= need || box.top - top < need ? 'below' : 'above');
+  }, [open, options.length]);
+
+  // A press outside the button and its menu closes it.
+  useEffect(() => {
+    if (open === null) return;
+    const onDown = (event: PointerEvent) => {
+      const element = root.current;
+      if (element !== null && event.target instanceof Node && !element.contains(event.target)) {
+        close(false);
+      }
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+    };
+  }, [open, close]);
+
+  return (
+    <span ref={root} className={cx(styles.menuButton, className)}>
+      <Button
+        ref={button}
+        icon
+        aria-label={label}
+        title={label}
+        aria-haspopup="menu"
+        aria-expanded={open !== null}
+        onClick={(event) => {
+          // A click from the keyboard (Enter, Space) has no pointer: the menu takes the focus.
+          setOpen((was) => (was !== null ? null : event.detail === 0 ? 'keyboard' : 'pointer'));
+        }}
+      >
+        <Icon icon={icon} />
+      </Button>
+      {open !== null && (
+        <ListMenu
+          label={menuLabel}
+          options={options}
+          value=""
+          plain
+          side={side}
+          align={align}
+          takeFocus={open === 'keyboard'}
+          className={styles.menuButtonList}
+          onChoose={(value) => {
+            setOpen(null);
+            onChoose(value);
+          }}
+          onClose={close}
+        />
+      )}
+    </span>
+  );
+}

@@ -1,10 +1,8 @@
-import { Ellipsis } from 'lucide-react';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { FeedRow, FeedShow } from '../api/types';
 import { Button } from '../components/Button';
 import { cx } from '../components/cx';
-import { Icon } from '../components/Icon';
-import { Popover } from '../components/Popover';
+import { MenuButton } from '../components/MenuButton';
 import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import { KindGlyphSlot } from '../events/EventGlyph';
 import { kindLook } from '../events/eventKinds';
@@ -15,7 +13,6 @@ import { useHoverPreview } from '../search/useHoverPreview';
 import { useEventStill } from '../search/useStill';
 import { dayHeading } from '../screens/search/EventResults';
 import { type CameraNaming, nameOf, namesEach } from '../screens/timeline/cameraNaming';
-import { useDismiss } from '../screens/useDismiss';
 import type { ZoneClock } from '../screens/zoneClock';
 import { durationWords, rowEvent } from './feedRows';
 import styles from './feed.module.css';
@@ -355,6 +352,11 @@ function Row({
   );
 }
 
+const ROW_MENU = [
+  { value: 'why', label: 'Why is this here?' },
+  { value: 'mute', label: 'Mute this rule for 1 h' },
+];
+
 /** An alert row's "⋯": why it is here, and the rule muted for an hour. */
 function RowMenu({
   row,
@@ -365,65 +367,15 @@ function RowMenu({
   onWhy: (row: FeedRow) => void;
   onMute: (row: FeedRow) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLSpanElement>(null);
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  const menuId = useId();
-  const close = useCallback(
-    (byKeyboard: boolean) => {
-      setOpen(false);
-      if (byKeyboard) anchor?.focus();
-    },
-    [anchor],
-  );
-  useDismiss(open, root, close);
-  const pick = (act: (row: FeedRow) => void) => () => {
-    setOpen(false);
-    act(row);
-  };
   return (
-    <span ref={root} className={styles.feedMore}>
-      <Button
-        ref={setAnchor}
-        icon
-        aria-label="More"
-        title="More"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => {
-          setOpen((last) => !last);
-        }}
-      >
-        <Icon icon={Ellipsis} />
-      </Button>
-      {open && (
-        <Popover
-          anchor={anchor}
-          id={menuId}
-          placement="bottom-end"
-          className={styles.feedMenu}
-          role="menu"
-          aria-label="Alert"
-        >
-          <button
-            type="button"
-            role="menuitem"
-            className={styles.feedMenuItem}
-            onClick={pick(onWhy)}
-          >
-            Why is this here?
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className={styles.feedMenuItem}
-            onClick={pick(onMute)}
-          >
-            Mute this rule for 1 h
-          </button>
-        </Popover>
-      )}
-    </span>
+    <MenuButton
+      label="More"
+      menuLabel="Alert"
+      options={ROW_MENU}
+      onChoose={(value) => {
+        if (value === 'why') onWhy(row);
+        else onMute(row);
+      }}
+    />
   );
 }

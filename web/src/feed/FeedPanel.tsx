@@ -1,5 +1,5 @@
-import { Ellipsis, SlidersHorizontal } from 'lucide-react';
-import { useCallback, useId, useMemo, useRef, useState, type SubmitEvent } from 'react';
+import { SlidersHorizontal } from 'lucide-react';
+import { useCallback, useMemo, useState, type SubmitEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useApi } from '../api/context';
 import type { AlertWhy, BoxEventModel, FeedRow } from '../api/types';
@@ -8,13 +8,12 @@ import { Button } from '../components/Button';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Icon } from '../components/Icon';
 import { Modal, ModalActions } from '../components/Modal';
-import { Popover } from '../components/Popover';
+import { MenuButton } from '../components/MenuButton';
 import { KeyValueList } from '../components/SidePanel';
 import { TextInput } from '../components/TextInput';
 import { Toast, ToastRow } from '../components/Toast';
 import { describeError } from '../screens/errors';
 import type { CameraNaming } from '../screens/timeline/cameraNaming';
-import { useDismiss } from '../screens/useDismiss';
 import type { ZoneClock } from '../screens/zoneClock';
 import { viewChoice } from './feedChoice';
 import { conditionCount, rowEvent } from './feedRows';
@@ -271,80 +270,35 @@ function WhyAnswer({ why }: { why: { row: FeedRow; answer: AlertWhy | null; fail
 
 /** The "⋯" beside the picker: save the filter as a view; on a view, save its changes, rename it, delete it. */
 function ViewMenu({ state }: { state: FeedState }) {
-  const [open, setOpen] = useState(false);
   const [naming, setNaming] = useState<'new' | 'rename' | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const root = useRef<HTMLSpanElement>(null);
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  const menuId = useId();
-  const close = useCallback(
-    (byKeyboard: boolean) => {
-      setOpen(false);
-      if (byKeyboard) anchor?.focus();
-    },
-    [anchor],
-  );
-  useDismiss(open, root, close);
   const { view } = state;
   // A view lists detections: a view is saved from Detections, or from another view.
   const canSave = state.choice === 'detections' || view !== null;
   if (!canSave) return null;
-  const item = (label: string, act: () => void) => (
-    <button
-      type="button"
-      role="menuitem"
-      className={styles.feedMenuItem}
-      onClick={() => {
-        setOpen(false);
-        act();
-      }}
-    >
-      {label}
-    </button>
-  );
+  const options = [
+    ...(view !== null && state.changed ? [{ value: 'save', label: 'Save changes' }] : []),
+    { value: 'new', label: 'Save as view' },
+    ...(view !== null
+      ? [
+          { value: 'rename', label: 'Rename view' },
+          { value: 'delete', label: 'Delete view' },
+        ]
+      : []),
+  ];
   return (
-    <span ref={root} className={styles.feedMore}>
-      <Button
-        ref={setAnchor}
-        icon
-        aria-label="View"
-        title="View"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => {
-          setOpen((last) => !last);
+    <span className={styles.feedMore}>
+      <MenuButton
+        label="View"
+        menuLabel="View"
+        options={options}
+        onChoose={(value) => {
+          if (value === 'save' && view !== null) void state.views.update(view, state.filter);
+          else if (value === 'new') setNaming('new');
+          else if (value === 'rename') setNaming('rename');
+          else if (value === 'delete') setDeleting(true);
         }}
-      >
-        <Icon icon={Ellipsis} />
-      </Button>
-      {open && (
-        <Popover
-          anchor={anchor}
-          id={menuId}
-          placement="bottom-end"
-          className={styles.feedMenu}
-          role="menu"
-          aria-label="View"
-        >
-          {view !== null &&
-            state.changed &&
-            item('Save changes', () => {
-              void state.views.update(view, state.filter);
-            })}
-          {item('Save as view', () => {
-            setNaming('new');
-          })}
-          {view !== null &&
-            item('Rename view', () => {
-              setNaming('rename');
-            })}
-          {view !== null &&
-            item('Delete view', () => {
-              setDeleting(true);
-            })}
-        </Popover>
-      )}
+      />
       {naming !== null && (
         <NameDialog
           title={naming === 'new' ? 'Save as view' : 'Rename view'}

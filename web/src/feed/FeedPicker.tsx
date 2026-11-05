@@ -1,5 +1,6 @@
 import type { FeedView } from '../api/types';
 import { Select } from '../components/Select';
+import { ToggleChip } from '../components/ToggleChip';
 import { FEED_CHOICES, type FeedChoice, viewChoice } from './feedChoice';
 import styles from './feed.module.css';
 
@@ -25,17 +26,15 @@ export function FeedPicker({ choice, onChoose, views, chips }: FeedPickerProps) 
     return (
       <div className={styles.feedChips} role="group" aria-label="Show">
         {options.map((option) => (
-          <button
+          <ToggleChip
             key={option.value}
-            type="button"
-            className={styles.feedChip}
-            aria-pressed={option.value === choice}
-            onClick={() => {
+            pressed={option.value === choice}
+            onPress={() => {
               onChoose(option.value);
             }}
           >
             {option.label}
-          </button>
+          </ToggleChip>
         ))}
       </div>
     );

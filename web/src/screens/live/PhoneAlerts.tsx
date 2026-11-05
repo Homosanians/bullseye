@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import type { BoxEventModel, FeedShow } from '../../api/types';
 import { EventGlyph, KindPictureBadge } from '../../events/EventGlyph';
+import { ToggleChip } from '../../components/ToggleChip';
 import { kindLook } from '../../events/eventKinds';
 import { playFromMs, useEventLeadIn } from '../../events/playFrom';
 import { StillImage } from '../../search/StillImage';
@@ -154,17 +155,11 @@ function AlertChip({
 }) {
   const count = `${String(type.count)}${more ? '+' : ''}`;
   return (
-    <button
-      type="button"
-      className={screens.alertChip}
-      aria-pressed={pressed}
-      aria-label={`${type.label}, ${count} today`}
-      onClick={onPress}
-    >
+    <ToggleChip pressed={pressed} aria-label={`${type.label}, ${count} today`} onPress={onPress}>
       <EventGlyph look={kindLook(type.source, type.kind)} />
       <span>{type.label}</span>
       <span className={screens.alertChipCount}>{count}</span>
-    </button>
+    </ToggleChip>
   );
 }
 
