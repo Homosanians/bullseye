@@ -159,6 +159,67 @@ public sealed class SystemEventWatchTests
     }
 
     [Fact]
+    public async Task A_start_whose_recorder_takes_65_s_to_answer_records_the_event_quiet_and_notifies_nobody()
+    {
+        // Found on the box, 2026-11-05: after an update the recorder takes about 65 s to answer. A planned restart of our own processes is
+        // recorded, marked quiet, and told to no one (as a quiet bullseye_offline).
+        using var rig = new Rig();
+        rig.Media.Down = true;
+        for (int pass = 0; pass < 13; pass++)
+        {
+            await rig.PassAsync();
+            rig.Advance(TimeSpan.FromSeconds(5));
+        }
+
+        BoxEvent started = Assert.Single(rig.Open());
+        Assert.Equal(SystemEventKinds.RecorderUnreachable, started.Kind);
+        Assert.Equal("true", started.Data.GetValueOrDefault(OutageData.Quiet));
+        Assert.Null(Bullseye.Control.Domain.Notifications.NotificationRules.TriggerOf(new EventChange(started, EventPhase.Started)));
+
+        rig.Media.Down = false;
+        await rig.PassAsync();
+        Assert.Empty(rig.Open());
+    }
+
+    [Fact]
+    public async Task A_start_whose_recorder_never_answers_is_told_once_the_planned_start_is_past()
+    {
+        using var rig = new Rig();
+        rig.Media.Down = true;
+        while (rig.Now - rig.Started < SystemEventWatch.PlannedStartLimit + TimeSpan.FromSeconds(10))
+        {
+            await rig.PassAsync();
+            rig.Advance(TimeSpan.FromSeconds(5));
+        }
+
+        BoxEvent loud = Assert.Single(rig.Open());
+        Assert.Equal(SystemEventKinds.RecorderUnreachable, loud.Kind);
+        Assert.False(loud.Data.ContainsKey(OutageData.Quiet));
+        Assert.Equal(Bullseye.Control.Domain.Notifications.NotificationTriggers.RecorderUnreachable,
+            Bullseye.Control.Domain.Notifications.NotificationRules.TriggerOf(new EventChange(loud, EventPhase.Started)));
+        BoxEvent quiet = Assert.Single(rig.Logs.Events.List(new EventQuery(null, null, EventSources.System, SystemEventKinds.RecorderUnreachable, null, null, 10)),
+            e => e.Data.ContainsKey(OutageData.Quiet));
+        Assert.NotNull(quiet.EndUtc);
+    }
+
+    [Fact]
+    public async Task A_recorder_that_stops_answering_after_it_answered_once_is_told_as_before()
+    {
+        using var rig = new Rig();
+        rig.Receiving();
+        await rig.PassAsync();
+        rig.Media.Down = true;
+        for (int pass = 0; pass < 14; pass++)
+        {
+            rig.Advance(TimeSpan.FromSeconds(5));
+            await rig.PassAsync();
+        }
+
+        BoxEvent loud = Assert.Single(rig.Open());
+        Assert.False(loud.Data.ContainsKey(OutageData.Quiet));
+    }
+
+    [Fact]
     public async Task After_the_recorder_comes_back_cameras_get_a_fresh_delay_before_counting_as_offline()
     {
         using var rig = new Rig();
@@ -368,6 +429,7 @@ public sealed class SystemEventWatchTests
             Media = new FakeMediaCore();
             Link = new MediaLink(Media, _control, Cameras, Settings, Logs.Time, Logs.Loggers, _meter);
             Watch = new SystemEventWatch(Link, Cameras, Settings, Logs.Open, new OutageRecorder(Link, Logs.Events, Logs.Open, Logs.Time, Logs.Loggers), Logs.Time, Logs.Loggers);
+            Started = Logs.Time.GetUtcNow();
         }
 
         private Rig(Rig before)
@@ -383,6 +445,7 @@ public sealed class SystemEventWatchTests
             var reopened = new OpenEvents(Logs.Events, Logs.Bus, Logs.Time, Logs.Loggers);
             Reopened = reopened;
             Watch = new SystemEventWatch(Link, Cameras, Settings, reopened, new OutageRecorder(Link, Logs.Events, reopened, Logs.Time, Logs.Loggers), Logs.Time, Logs.Loggers);
+            Started = Logs.Time.GetUtcNow();
         }
 
         public LogsHarness Logs { get; }
@@ -398,6 +461,9 @@ public sealed class SystemEventWatchTests
         public SystemEventWatch Watch { get; }
 
         public DateTimeOffset Now => Logs.Time.GetUtcNow();
+
+        /// <summary>When this process (the watch) started.</summary>
+        public DateTimeOffset Started { get; }
 
         private OpenEvents? Reopened { get; }
 

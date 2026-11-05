@@ -59,6 +59,12 @@ public sealed class SystemEventWatch : BackgroundService
     private DateTimeOffset? _unreachableFrom;
     private bool _wasUnreachable;
 
+    /// <summary>When this process started: a recorder silent since then is one of our own processes starting with it.</summary>
+    private readonly DateTimeOffset _started;
+
+    /// <summary>True once the media core has answered since this process started.</summary>
+    private bool _answered;
+
     public SystemEventWatch(MediaLink link, CameraStore cameras, SettingsStore settings, OpenEvents events, OutageRecorder outages, TimeProvider time, ILoggerFactory loggers)
     {
         ArgumentNullException.ThrowIfNull(link);
@@ -75,7 +81,15 @@ public sealed class SystemEventWatch : BackgroundService
         _outages = outages;
         _time = time;
         _logger = loggers.CreateLogger(ControlLog.HostCategory);
+        _started = time.GetUtcNow();
     }
+
+    /// <summary>
+    /// How long after this process starts a recorder that has not answered yet is a planned restart of Bullseye's own processes (an update, a
+    /// start; found on the box, 2026-11-05: after an update it takes about 65 s): its <c>recorder_unreachable</c> is recorded marked
+    /// <see cref="OutageData.Quiet"/> and told to no one. Still silent past this, it is an outage: the quiet event ends and a loud one starts.
+    /// </summary>
+    public static readonly TimeSpan PlannedStartLimit = TimeSpan.FromMinutes(5);
 
     /// <summary>A test hook, called when a pass of the loop is over.</summary>
     internal Action? Passed { get; set; }
@@ -144,8 +158,17 @@ public sealed class SystemEventWatch : BackgroundService
         DateTimeOffset since = snapshot.UnreachableSince ?? (_unreachableFrom ??= now);
         if (now - since >= RecorderGrace)
         {
+            bool planned = !_answered && now - _started < PlannedStartLimit;
+            if (!planned && _events.Find(EventSources.System, SystemEventKinds.RecorderUnreachable, null, RecorderKey) is { } open
+                && open.Data.ContainsKey(OutageData.Quiet))
+            {
+                // The planned start is past and the recorder is still silent: no longer ours, so it is told from now.
+                _events.Close(EventSources.System, SystemEventKinds.RecorderUnreachable, null, RecorderKey, now);
+            }
+
             bool known = _events.OpenOf(EventSources.System, SystemEventKinds.RecorderUnreachable).Count > 0;
-            _events.Ensure(EventSources.System, SystemEventKinds.RecorderUnreachable, null, RecorderKey, EventSeverity.Error, "The recorder process does not answer.");
+            _events.Ensure(EventSources.System, SystemEventKinds.RecorderUnreachable, null, RecorderKey, EventSeverity.Error, "The recorder process does not answer.",
+                data: planned ? new Dictionary<string, string>(StringComparer.Ordinal) { [OutageData.Quiet] = "true" } : null);
             if (!known)
             {
                 ControlLog.RecorderUnreachableEvent(_logger, (int)(now - since).TotalSeconds);
@@ -155,6 +178,7 @@ public sealed class SystemEventWatch : BackgroundService
 
     private void Reachable(DateTimeOffset now, MediaLinkSnapshot snapshot)
     {
+        _answered = true;
         _unreachableFrom = null;
 
         // First the outages: one that covers the recorder_unreachable event ends it where the outage ended, not now.

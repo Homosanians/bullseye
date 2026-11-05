@@ -168,7 +168,7 @@ public static class NotificationRules
 
     /// <summary>
     /// <c>camera_offline</c> Started gives <c>camera_offline</c>; <c>camera_offline</c> Ended gives <c>camera_online</c>;
-    /// <c>recorder_unreachable</c> and <c>storage_problem</c> Started give their own name; <c>bullseye_offline</c> Ended gives its own unless the
+    /// <c>recorder_unreachable</c> Started gives its own name unless it is quiet (a planned restart of our own processes); <c>storage_problem</c> Started gives its own name; <c>bullseye_offline</c> Ended gives its own unless the
     /// outage is quiet; a camera event's start gives its <c>&lt;source&gt;.&lt;kind&gt;</c> row. A <c>server_analytics</c> event gives its row only
     /// on the update that brings its alert (<see cref="AlertData.Zone"/> among <see cref="EventChange.NewFacts"/>), which the alert rule writes once. Anything else (another update,
     /// another source, an event about a camera that names none) gives null. Whether a camera event may alert on its camera is
@@ -209,7 +209,7 @@ public static class NotificationRules
         {
             (SystemEventKinds.CameraOffline, EventPhase.Started) when e.CameraId is not null => NotificationTriggers.CameraOffline,
             (SystemEventKinds.CameraOffline, EventPhase.Ended) when e.CameraId is not null => NotificationTriggers.CameraOnline,
-            (SystemEventKinds.RecorderUnreachable, EventPhase.Started) => NotificationTriggers.RecorderUnreachable,
+            (SystemEventKinds.RecorderUnreachable, EventPhase.Started) when e.Data.GetValueOrDefault(OutageData.Quiet) != "true" => NotificationTriggers.RecorderUnreachable,
             (SystemEventKinds.StorageProblem, EventPhase.Started) => NotificationTriggers.StorageProblem,
             (SystemEventKinds.BullseyeOffline, EventPhase.Ended) when e.Data.GetValueOrDefault(OutageData.Quiet) != "true" => NotificationTriggers.BullseyeOffline,
             _ => null,

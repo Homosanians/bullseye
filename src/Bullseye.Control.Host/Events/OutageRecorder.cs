@@ -204,7 +204,8 @@ public sealed class OutageRecorder
     }
 
     /// <summary>
-    /// True when a <c>recorder_unreachable</c> event started within the outage: users were told already. That event, if still open, ends
+    /// True when a <c>recorder_unreachable</c> event started within the outage: users were told already, or, for a quiet one (a planned
+    /// restart of our own processes, <see cref="SystemEventWatch.PlannedStartLimit"/>), are told nothing of it. That event, if still open, ends
     /// where the outage did.
     /// </summary>
     private bool QuietenUnreachable(DateTimeOffset start, DateTimeOffset end)
