@@ -19,10 +19,11 @@ interface FeedBlock {
 
 /**
  * The marks of a timeline from the feed: the Alerts or the Detections of its
- * cameras for the time it shows and a span either side, read once the view has rested, as events
- * (`rowEvents`), so the scale, the pictures and the phone strip draw them as they draw any event.
- * One reading for every screen that marks alerts: the one camera's scale, the grid's and the
- * phone's strip. A new event on the socket reads the range again.
+ * cameras for the time it shows, read in blocks of time kept for the page's life (timeBlocks.ts:
+ * the blocks shown, one either side, one more the way the view travels, and again by the owner's
+ * age rule), as events (`rowEvents`), so the scale, the pictures and the phone strip draw them as
+ * they draw any event. One reading for every screen that marks alerts: the one camera's scale, the
+ * grid's and the phone's strip. A new event on the socket reads the block of now again.
  */
 export function useFeedMarks(
   show: FeedShow,

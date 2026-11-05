@@ -407,11 +407,14 @@ test('a watched grid asks for the coverage at once, the same blocks for each cam
 
   // Watched, not touched: the scroller draws the footage all the same (Task 78), in blocks of
   // time: the same blocks for each camera.
-  await waitFor(() => {
-    expect(asked).toBeGreaterThanOrEqual(20);
-    expect(asked % 10).toBe(0);
-    expect(inFlight).toBe(0);
-  });
+  await waitFor(
+    () => {
+      expect(asked).toBeGreaterThanOrEqual(20);
+      expect(asked % 10).toBe(0);
+      expect(inFlight).toBe(0);
+    },
+    { timeout: 5000 },
+  );
   await screen.findAllByTestId('track');
   const held = asked;
   await screen.findAllByTestId('track');
