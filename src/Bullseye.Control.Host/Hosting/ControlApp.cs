@@ -447,6 +447,7 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new FilterQuery(services.GetRequiredService<LogDatabase>()));
         builder.Services.AddSingleton(services => new FilterMigration(
             services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<LogDatabase>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddHostedService(services => services.GetRequiredService<FilterMigration>());

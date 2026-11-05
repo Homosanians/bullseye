@@ -881,6 +881,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "Filters: the copy of alert rules and feed views failed ({ErrorType}); nothing was changed, and the next start tries again")]
     public static partial void FiltersMigrationFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Filters: the feed view {View} has a rule or priority list that no filter condition says yet; it is left for the filters sync (F5)")]
+    public static partial void FilterViewPending(ILogger logger, string view);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "The zones of {Camera} changed their alert rules: {Made} made, {Changed} changed, {Removed} removed")]
     public static partial void AlertRulesFollowedZones(ILogger logger, string camera, int made, int changed, int removed);
 

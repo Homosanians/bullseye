@@ -79,12 +79,33 @@ public sealed class FilterStoreTests : IDisposable
     {
         Filter mine = _filters.AddPrivate("anna", "Mine", People).Filter!;
 
-        Assert.Equal([new FilterPlace(mine.Id, 0, false, false)], _filters.Places("anna"));
+        Assert.Equal(new FilterPlace(mine.Id, 2, false, false), _filters.Places("anna")[^1]);
         Assert.Equal((1, "anna", "anna"), (mine.Revision, mine.OwnerUserId, mine.CreatedBy));
         Assert.DoesNotContain(_filters.Usable("ivan"), filter => filter.Id == mine.Id);
 
         SqliteException refused = Assert.Throws<SqliteException>(() => _database.Write((connection, transaction) => FilterStore.Place(connection, transaction, "ivan", mine.Id)));
         Assert.Contains("placed by its owner only", refused.Message, StringComparison.Ordinal);
+
+        // Nor moved to someone else.
+        SqliteException moved = Assert.Throws<SqliteException>(() => Execute($"UPDATE filter_places SET user_id = 'ivan' WHERE filter_id = '{mine.Id}';"));
+        Assert.Contains("placed by its owner only", moved.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_new_user_gets_places_for_the_built_ins_and_the_public_filters()
+    {
+        _database.Write((connection, transaction) =>
+        {
+            FilterStore.Insert(connection, transaction, new Filter("f-public", "Shared", null, FilterVisibility.Public, null, People, 1, "anna", Now, Now));
+            return 0;
+        });
+        Filter annas = _filters.AddPrivate("anna", "Mine", People).Filter!;
+
+        Execute("INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES ('olga', 'olga', 'olga', 'x', 'viewer', 0);");
+
+        Assert.Equal([BuiltInFilters.AllEventsId, BuiltInFilters.DetectionsId, "f-public"], _filters.Places("olga").Select(place => place.FilterId));
+        Assert.Equal([0, 1, 2], _filters.Places("olga").Select(place => place.Position));
+        Assert.DoesNotContain(_filters.Places("olga"), place => place.FilterId == annas.Id);
     }
 
     [Fact]

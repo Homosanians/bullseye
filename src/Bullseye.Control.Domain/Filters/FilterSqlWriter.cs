@@ -4,15 +4,15 @@ namespace Bullseye.Control.Domain.Filters;
 
 /// <summary>
 /// Collects the query form of a filter's conditions: SQL text over <c>events</c> and <c>objects</c> of the log database, every value a named
-/// parameter (<see cref="Parameters"/>) that the caller binds. The domain writes no database code; the host binds the values and registers
-/// <see cref="WeekOnFunction"/> on the connection. One writer per statement.
+/// parameter (<see cref="Parameters"/>) that the caller binds. The domain writes no database code; the host binds the values, and every log
+/// database connection has <see cref="WeekOnFunction"/>. One writer per statement.
 /// </summary>
 public sealed class FilterSqlWriter(string prefix = "$fc")
 {
     /// <summary>
-    /// The SQL function the time condition calls: <c>bullseye_week_on(days, start_ms)</c> is 1 when the hour of <c>start_ms</c> on the box's
-    /// wall clock is on in <c>days</c> (the seven strings of a <c>WeekSchedule</c>, joined), else 0. SQLite's own <c>localtime</c> is the
-    /// server's zone, not the box's <c>time.zone</c>, so the host gives this one, which calls <c>WeekSchedule.IsOn</c>.
+    /// The SQL function the time condition calls: <c>bullseye_week_on(days, start_ms, zone)</c> is 1 when the hour of <c>start_ms</c> on the
+    /// wall clock of the time zone <c>zone</c> (the box's <c>time.zone</c>) is on in <c>days</c> (the seven strings of a <c>WeekSchedule</c>,
+    /// joined), else 0. SQLite's own <c>localtime</c> is the server's zone, so the host gives this one, which calls <c>WeekSchedule.IsOn</c>.
     /// </summary>
     public const string WeekOnFunction = "bullseye_week_on";
 

@@ -477,7 +477,8 @@ public sealed class ControlDatabase : IDisposable
         // of them. A private filter has its owner and goes with them (the key cascades); a public one belongs to the box (no owner) and keeps
         // created_by for the record, with no key, so it stays when its creator goes. Built-in filters are rows with fixed ids, never deleted.
         // Each user places filters for themselves (filter_places: order, pin, hide), never someone else's private one. At most 100 private
-        // filters per user (R10). Today's rules and views are copied in by the one-shot FilterMigration (SQL cannot read their JSON or know
+        // filters per user (R10). A new user is placed the built-in and public filters. (F5: making a public filter private must clear the other
+        // users' places of it; the place triggers only guard new and moved places.) Today's rules and views are copied in by the one-shot FilterMigration (SQL cannot read their JSON or know
         // day one has run); alert_rules and feed_views stay, read by their routes until F5.
         """
         CREATE TABLE filters (
@@ -526,6 +527,19 @@ public sealed class ControlDatabase : IDisposable
             AND (SELECT owner_user_id FROM filters WHERE id = NEW.filter_id) <> NEW.user_id
         BEGIN
             SELECT RAISE(ABORT, 'A private filter is placed by its owner only.');
+        END;
+        CREATE TRIGGER filter_places_own_or_public_on_change BEFORE UPDATE OF user_id, filter_id ON filter_places
+        WHEN (SELECT owner_user_id FROM filters WHERE id = NEW.filter_id) IS NOT NULL
+            AND (SELECT owner_user_id FROM filters WHERE id = NEW.filter_id) <> NEW.user_id
+        BEGIN
+            SELECT RAISE(ABORT, 'A private filter is placed by its owner only.');
+        END;
+        CREATE TRIGGER users_get_filter_places AFTER INSERT ON users
+        BEGIN
+            INSERT INTO filter_places (user_id, filter_id, position)
+            SELECT NEW.id, id, ROW_NUMBER() OVER (
+                    ORDER BY CASE built_in WHEN 'all_events' THEN 0 WHEN 'detections' THEN 1 ELSE 2 END, created_ms, id) - 1
+            FROM filters WHERE owner_user_id IS NULL;
         END;
         INSERT INTO filters (id, name, owner_user_id, visibility, built_in, conditions, revision, created_by, created_ms, updated_ms)
         VALUES

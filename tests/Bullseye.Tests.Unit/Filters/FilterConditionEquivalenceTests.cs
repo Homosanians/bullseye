@@ -165,6 +165,18 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
     }
 
     [Fact]
+    public void A_fresh_connection_runs_a_time_condition_in_the_zone_it_is_given()
+    {
+        var nights = new FilterConditions([new TimeCondition(Week(_ => true, hour => hour >= 22 || hour < 6))]);
+        var inTokyo = new FilterContext(Context.Zones, TimeZoneInfo.FindSystemTimeZoneById("Asia/Tokyo"));
+
+        string[] byQuery = Query(sql => nights.Sql(sql, inTokyo));
+
+        Assert.Equal([.. Events.Where(e => nights.Passes(e, inTokyo)).Select(e => e.Id).Order(StringComparer.Ordinal)], byQuery);
+        Assert.NotEqual(Query(sql => nights.Sql(sql, Context)), byQuery);
+    }
+
+    [Fact]
     public void Unreadable_conditions_let_nothing_through_in_both_forms()
     {
         var filter = new Filter("f", "Later", null, FilterVisibility.Public, null, null, 1, null, Base, Base);
@@ -184,8 +196,8 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
 
     private string[] Query(Func<FilterSqlWriter, string> where)
     {
+        // Every log database connection has the filter functions; nothing is registered here.
         using SqliteConnection connection = _database.Connect();
-        FilterSqlFunctions.Register(connection, Berlin);
         using SqliteCommand command = connection.CreateCommand();
         var sql = new FilterSqlWriter();
         command.CommandText = $"SELECT e.id FROM events e WHERE {where(sql)} ORDER BY e.id;";

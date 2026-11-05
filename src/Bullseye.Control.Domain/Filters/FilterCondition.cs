@@ -95,7 +95,8 @@ public sealed record TimeCondition(WeekSchedule Hours) : EventCondition
     public override string Sql(FilterSqlWriter sql, FilterContext context, string e)
     {
         ArgumentNullException.ThrowIfNull(sql);
-        return $"{FilterSqlWriter.WeekOnFunction}({sql.Value(string.Concat(Hours.Days))}, {e}.start_ms) = 1";
+        ArgumentNullException.ThrowIfNull(context);
+        return $"{FilterSqlWriter.WeekOnFunction}({sql.Value(string.Concat(Hours.Days))}, {e}.start_ms, {sql.Value(context.BoxZone.Id)}) = 1";
     }
 }
 

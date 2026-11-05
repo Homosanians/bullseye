@@ -283,6 +283,9 @@ public sealed class LogDatabase : IDisposable
 
             // Not kept in the file: every connection has to be told.
             Execute(connection, null, "PRAGMA synchronous = NORMAL;");
+
+            // Any statement may carry a filter's query form.
+            FilterSqlFunctions.Register(connection);
             return connection;
         }
         catch

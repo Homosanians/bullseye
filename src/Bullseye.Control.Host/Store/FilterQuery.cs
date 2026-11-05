@@ -19,7 +19,6 @@ public sealed class FilterQuery(LogDatabase database)
         ArgumentNullException.ThrowIfNull(reader);
         ArgumentNullException.ThrowIfNull(context);
         using SqliteConnection connection = database.Connect();
-        FilterSqlFunctions.Register(connection, context.BoxZone);
         using SqliteCommand command = connection.CreateCommand();
         var sql = new FilterSqlWriter();
         string where = filter.Sql(sql, reader, context);
@@ -46,16 +45,34 @@ public static class FilterSqlFunctions
 {
     private static readonly ConcurrentDictionary<string, WeekSchedule?> Schedules = new(StringComparer.Ordinal);
 
-    /// <summary>Gives the connection <see cref="FilterSqlWriter.WeekOnFunction"/>, read on the wall clock of <paramref name="boxZone"/>.</summary>
-    public static void Register(SqliteConnection connection, TimeZoneInfo boxZone)
+    private static readonly ConcurrentDictionary<string, TimeZoneInfo?> Zones = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Gives the connection <see cref="FilterSqlWriter.WeekOnFunction"/>: <c>(days, start_ms, zone)</c>, read on the wall clock of the zone
+    /// named (the box's <c>time.zone</c>, a statement's parameter). A zone this machine does not know is never on. Every log database
+    /// connection has it (<see cref="LogDatabase.Connect"/>).
+    /// </summary>
+    public static void Register(SqliteConnection connection)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        ArgumentNullException.ThrowIfNull(boxZone);
         connection.CreateFunction(
             FilterSqlWriter.WeekOnFunction,
-            (string days, long startMs) => Schedule(days) is { } schedule && schedule.IsOn(DateTimeOffset.FromUnixTimeMilliseconds(startMs), boxZone) ? 1L : 0L,
+            (string days, long startMs, string zone) =>
+                Schedule(days) is { } schedule && Zone(zone) is { } wallClock && schedule.IsOn(DateTimeOffset.FromUnixTimeMilliseconds(startMs), wallClock) ? 1L : 0L,
             isDeterministic: true);
     }
+
+    private static TimeZoneInfo? Zone(string id) => Zones.GetOrAdd(id, name =>
+    {
+        try
+        {
+            return TimeZoneInfo.FindSystemTimeZoneById(name);
+        }
+        catch (Exception error) when (error is TimeZoneNotFoundException or InvalidTimeZoneException)
+        {
+            return null;
+        }
+    });
 
     /// <summary>Binds the writer's values to the command.</summary>
     public static void Bind(SqliteCommand command, FilterSqlWriter sql)
