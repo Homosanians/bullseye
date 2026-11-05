@@ -35,8 +35,10 @@ export function rowEvents(rows: readonly FeedRow[]): BoxEventModel[] {
  * named as its camera is said once.
  */
 export function sameWords(a: string | undefined, b: string | undefined): boolean {
-  const one = a?.trim().toLocaleLowerCase() ?? '';
-  return one !== '' && one === (b?.trim().toLocaleLowerCase() ?? '');
+  const said = (name: string | undefined) =>
+    (name ?? '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+  const one = said(a);
+  return one !== '' && one === said(b);
 }
 
 /** A row's length in words: "12 s", "3 min", "1 h 5 min"; null while it lasts or for a moment. */

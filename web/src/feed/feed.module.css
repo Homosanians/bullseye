@@ -174,7 +174,7 @@
 /* A rule's name takes two lines before it ends in an ellipsis. */
 .feedRule {
   display: -webkit-box;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   white-space: normal;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;

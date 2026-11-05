@@ -74,8 +74,9 @@
 
 /*
  * The smallest pictures (96 px: the search rows, the Detections rows, the timeline strip) are
- * narrower than an Alert's picture (`--size-alert-picture`): the chip sits closer to the corner and
- * pads less, so that a twelve-hour time with its seconds stays whole.
+ * narrower than an Alert's picture (`--size-alert-picture`): the chip is the small one, closer to
+ * the corner, padding less and saying the time to the minute (below), one rule for every small
+ * picture in the app.
  */
 .stillPicture {
   container-type: inline-size;
