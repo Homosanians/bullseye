@@ -1,0 +1,22 @@
+/*
+ * Two facts in a table cell: the value on its line, the second fact under it, smaller and muted.
+ * Each line keeps to one line and ends in an ellipsis rather than wrap mid-fact.
+ */
+.cellStack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cellStackValue,
+.cellStackDetail {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cellStackDetail {
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  color: var(--color-text-tertiary-small);
+}
