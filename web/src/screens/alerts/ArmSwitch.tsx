@@ -22,11 +22,14 @@ export function ArmSwitch({
   className,
   wide = false,
   bare = false,
+  tipless = false,
 }: {
   className?: string;
   wide?: boolean;
   /** In a setting row, which names it and holds its (i): the switch alone. */
   bare?: boolean;
+  /** The switch alone, its name a tooltip, where the room is short (a tablet's top bar, as the rail's names); More and the Rules tab keep its words and (i). */
+  tipless?: boolean;
 }) {
   const api = useApi();
   const { has } = usePermissions();
@@ -52,7 +55,8 @@ export function ArmSwitch({
     <span className={cx(styles.armSwitch, className)} data-testid="arm-switch">
       <Switch
         label="Armed"
-        hideLabel={bare}
+        hideLabel={bare || tipless}
+        title={tipless ? 'Armed' : undefined}
         labelPlacement={wide ? 'start' : 'end'}
         checked={state.armed}
         disabled={!may || saving}
@@ -72,7 +76,7 @@ export function ArmSwitch({
           );
         }}
         after={
-          bare ? undefined : (
+          bare || tipless ? undefined : (
             <InfoTip about="Armed" placement="bottom">
               {may ? ARMED_INFO : `${ARMED_INFO} ${LOCKED_INFO}`}
             </InfoTip>

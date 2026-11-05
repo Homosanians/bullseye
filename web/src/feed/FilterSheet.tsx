@@ -352,7 +352,7 @@ export function FilterFields({ for: show, filter, onChange, cameras }: FilterFie
           options={kindOptions.map((entry) => ({
             value: entry.kind,
             label: (
-              <span className={styles.feedSheetKind}>
+              <span className={styles.feedSheetKind} title={entry.words}>
                 <KindGlyphSlot source={entry.source} kind={entry.kind} />
                 {entry.words}
               </span>

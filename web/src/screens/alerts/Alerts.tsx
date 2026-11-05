@@ -3,6 +3,7 @@ import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import type { Device } from '../../api/types';
 import { TabPanel, Tabs } from '../../components/Tabs';
+import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { useEventLeadIn } from '../../events/playFrom';
 import { FeedPanel } from '../../feed/FeedPanel';
 import { useFeedState } from '../../feed/useFeedState';
@@ -95,6 +96,8 @@ function AlertsFeed({ cameras }: { cameras: readonly Device[] }) {
   );
   const cameraIds = useMemo(() => cameras.map((one) => one.id), [cameras]);
   const mayPlay = has('playback');
+  // On a phone the picker is chips, as the phone's strip has it.
+  const phone = useMediaQuery(PHONE_QUERY);
   return (
     <FeedPanel
       state={state}
@@ -110,6 +113,7 @@ function AlertsFeed({ cameras }: { cameras: readonly Device[] }) {
       now={now}
       day={null}
       enabled={cameras.length > 0}
+      chips={phone}
     />
   );
 }

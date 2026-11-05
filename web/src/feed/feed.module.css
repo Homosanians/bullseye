@@ -245,10 +245,14 @@
 }
 
 /* A kind's tick: its pictogram, then its name (one label for both). */
+/* Inline, so that a long kind's words end in the tick's ellipsis; its title says them whole. */
 .feedSheetKind {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
+  display: inline;
+}
+
+.feedSheetKind > :first-child {
+  margin-right: var(--space-1);
+  vertical-align: middle;
 }
 
 /* The time's Select on the title's row, as the other sections' switch, and no wider. */

@@ -7,6 +7,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { BottomNav } from './components/BottomNav';
 import { IconRail, type RailItem } from './components/IconRail';
 import { PHONE_QUERY, useMediaQuery } from './components/useMediaQuery';
+import { TABLET_QUERY } from './breakpoints';
 import { ThemeToggle } from './components/ThemeToggle';
 import { TopBar } from './components/TopBar';
 import { TopBarSlotsProvider, useTopBarSlotTargets } from './components/TopBarSlots';
@@ -94,9 +95,11 @@ function ShellTopBar({
   onSignOut: () => void;
 }) {
   const slots = useTopBarSlotTargets();
+  // A tablet's bar is short of room: Armed without its (i) there.
+  const tablet = useMediaQuery(TABLET_QUERY);
   return (
     <TopBar siteName={siteName} className={styles.topbar} {...slots}>
-      {!phone && <ArmSwitch />}
+      {!phone && <ArmSwitch tipless={tablet} />}
       <HealthIndicator />
       {!phone && <ThemeToggle />}
       {!phone && <UserMenu userName={userName} onSignOut={onSignOut} />}

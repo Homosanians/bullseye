@@ -1,11 +1,13 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiContext } from '../api/context';
+import { ADMIN_ME, AsAdmin } from '../test/asAdmin';
 import type { FeedRow } from '../api/types';
 import { ZoneClock } from '../screens/zoneClock';
 import { LiveSocketContext } from '../video/context';
 import { fakeSockets } from '../video/fakes';
-import { FAKE_NOW, fakeFeedBox } from './feedFakeBox';
+import { FAKE_ALERTS, FAKE_NOW, fakeFeedBox } from './feedFakeBox';
 import { FeedList } from './FeedList';
 
 beforeEach(() => {
@@ -68,4 +70,53 @@ test('a day is listed once even when its rows are not side by side', () => {
   expect(screen.getAllByTestId('feed-row')).toHaveLength(4);
   expect(errors.mock.calls.some((call) => String(call[0]).includes('same key'))).toBe(false);
   errors.mockRestore();
+});
+
+test('an alert row offers edit rule to an administrator only', async () => {
+  vi.useRealTimers();
+  const user = userEvent.setup();
+  const list = (isAdmin: boolean) => (
+    <ApiContext value={fakeFeedBox().api}>
+      <AsAdmin me={{ ...ADMIN_ME, isAdmin }}>
+        <LiveSocketContext value={fakeSockets().create}>
+          <FeedList
+            show="alerts"
+            rows={FAKE_ALERTS}
+            cameraName="Gate"
+            clock={clock}
+            leadInMs={0}
+            onPlay={vi.fn()}
+            loading={false}
+            done
+            failed={false}
+            onMore={vi.fn()}
+            now={FAKE_NOW}
+            day={null}
+            onWhy={vi.fn()}
+            onMute={vi.fn()}
+          />
+        </LiveSocketContext>
+      </AsAdmin>
+    </ApiContext>
+  );
+  const view = render(list(true));
+  await user.click(screen.getAllByRole('button', { name: 'More' })[0] as HTMLElement);
+  const menu = await screen.findByRole('menu', { name: 'Alert' });
+  expect(
+    within(menu)
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent),
+  ).toEqual(['Why is this here?', 'Mute this rule for 1 h', 'Edit rule']);
+  await user.click(within(menu).getByRole('menuitem', { name: 'Edit rule' }));
+  expect(window.location.hash).toBe('#/alerts/rules/rule-door');
+  view.unmount();
+
+  render(list(false));
+  await user.click(screen.getAllByRole('button', { name: 'More' })[0] as HTMLElement);
+  expect(
+    within(await screen.findByRole('menu', { name: 'Alert' })).queryByRole('menuitem', {
+      name: 'Edit rule',
+    }),
+  ).toBeNull();
+  window.location.hash = '';
 });

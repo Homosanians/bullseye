@@ -14,7 +14,7 @@ test('the camera health names has an alert badge after its name, with the alert 
   const workshop = table.getByRole('row', { name: /Workshop/ });
   const badge = workshop.getByRole('button', { name: 'Warning on Workshop' });
   await expect(badge).toBeVisible();
-  await expect(badge).toHaveText('Alert');
+  await expect(badge).toHaveText('Warning');
   // The state is still the connection; the dot is not turned into a warning.
   await expect(workshop.locator('[data-tone]')).toHaveAttribute('data-tone', 'neutral');
   // No other camera has one.
