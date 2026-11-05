@@ -79,7 +79,7 @@ const listOf = (filters: Partial<DeviceFilters>) =>
 
 /**
  * Where each count leads: the Devices list filtered by that state. The alerts have a filter of
- * their own ("With alerts"), apart from the states, so that the count and the list agree.
+ * their own ("With warnings"), apart from the states, so that the count and the list agree.
  */
 export function stateHrefs(): Record<keyof CameraStates, string> {
   return {

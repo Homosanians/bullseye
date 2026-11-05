@@ -82,7 +82,7 @@ test('with everything served: the clock, storage, the oldest recording, cameras 
     ['1Unreachable', '#/devices?status=unreachable'],
     // Cellar is connecting and has never dropped, so no alert; the states add up to the ten cameras.
     ['0Needs attention', '#/devices?status=needs-attention'],
-    ['0With alerts', '#/devices?alerts=with'],
+    ['0With warnings', '#/devices?alerts=with'],
   ]);
   const chips = within(cards).getByRole('list', { name: 'By resolution' });
   expect(
@@ -232,7 +232,7 @@ test('the cameras the health report has an alert about need attention, and lead 
       ]),
     }),
   );
-  expect(await within(login).findByRole('link', { name: '2 With alerts' })).toHaveAttribute(
+  expect(await within(login).findByRole('link', { name: '2 With warnings' })).toHaveAttribute(
     'href',
     '#/devices?alerts=with',
   );
@@ -244,7 +244,7 @@ test('the cameras the health report has an alert about need attention, and lead 
       health: health([alert('workshop', 'camera-needs-login'), alert('yard', 'camera-refused')]),
     }),
   );
-  expect(await within(mixed).findByRole('link', { name: '2 With alerts' })).toHaveAttribute(
+  expect(await within(mixed).findByRole('link', { name: '2 With warnings' })).toHaveAttribute(
     'href',
     '#/devices?alerts=with',
   );
@@ -266,10 +266,10 @@ test('an info alert about a camera is not counted as an alert, a warning is', as
       storage: null,
     });
   const info = await renderCards(boxWith({ health: health('info') }));
-  expect(await within(info).findByRole('link', { name: '0 With alerts' })).toBeInTheDocument();
+  expect(await within(info).findByRole('link', { name: '0 With warnings' })).toBeInTheDocument();
   cleanup();
   const warning = await renderCards(boxWith({ health: health('warning') }));
-  expect(await within(warning).findByRole('link', { name: '1 With alerts' })).toBeInTheDocument();
+  expect(await within(warning).findByRole('link', { name: '1 With warnings' })).toBeInTheDocument();
 });
 
 test('the oldest recording is one footage extent per camera, and no coverage', async () => {
@@ -415,7 +415,7 @@ test('seven cameras, one of them dropped: the card counts seven and the alert na
   const section = await within(cards).findByRole('region', { name: 'Cameras (7)' });
   expect(within(section).getByRole('link', { name: '6 Online' })).toBeVisible();
   expect(within(section).getByRole('link', { name: '1 Connecting' })).toBeVisible();
-  expect(within(section).getByRole('link', { name: '1 With alerts' })).toBeVisible();
+  expect(within(section).getByRole('link', { name: '1 With warnings' })).toBeVisible();
 });
 
 test('cameras by state, and by the class of their main stream', () => {

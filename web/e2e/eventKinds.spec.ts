@@ -148,10 +148,10 @@ for (const [name, size] of [
     const keep = await centre('Keep footage Tamper');
     expect(await centre('Keep footage Person, Bullseye detections')).toBe(keep);
     expect(Math.abs((await header('Keep')) - keep)).toBeLessThanOrEqual(1);
-    // Alert: a camera's box, and Bullseye's "By zone" centred in the same column.
+    // Alert: a camera's box, and Bullseye's "By rule" centred in the same column.
     const alert = await centre('Alert Tamper');
     const zone = await table
-      .getByRole('link', { name: 'By zone, Bullseye detections' })
+      .getByRole('link', { name: 'By rule, Bullseye detections' })
       .boundingBox();
     expect(
       Math.abs(Math.round((zone?.x ?? 0) + (zone?.width ?? 0) / 2) - alert),

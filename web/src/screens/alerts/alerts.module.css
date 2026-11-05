@@ -1,0 +1,205 @@
+/* The Alerts page: the feed, the Rules tab, the rule editor and the Armed switch.
+   Class names start with `alerts`, `rule`, `rules` or `arm` (unit tests load CSS modules unscoped).
+   Layout only; the parts come from the components. */
+
+.alertsPage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-4);
+  box-sizing: border-box;
+}
+
+/* The feed fills the page; its list scrolls alone. */
+.alertsFeed {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  max-width: var(--size-settings-content);
+  min-height: 0;
+}
+
+.alertsRules {
+  flex: 1;
+  width: 100%;
+  max-width: var(--size-settings-content);
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.alertsNote {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-control);
+  margin: 0;
+  color: var(--color-text-tertiary-small);
+}
+
+.alertsError {
+  margin: 0;
+  color: var(--color-text-danger);
+}
+
+.alertsLink {
+  color: var(--color-text-accent);
+}
+
+/* ---------- Armed ---------- */
+.armSwitch {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+/* ---------- The rules ---------- */
+.rulesList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-group);
+}
+
+.rulesHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.rulesTitle {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+}
+
+.rulesRows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A rule: its switch, its words (name, summary, facts) and its "⋯", a line between rules. */
+.ruleRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-2) 0;
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.ruleRow > :first-child,
+.ruleRow > :last-child {
+  flex: none;
+}
+
+.ruleRowWords {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ruleRowName {
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-primary);
+}
+
+.ruleRow[data-off] .ruleRowName,
+.ruleRow[data-off] .ruleRowSummary {
+  color: var(--color-text-tertiary);
+}
+
+.ruleRowSummary {
+  color: var(--color-text-secondary);
+}
+
+.ruleRowFacts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+/* ---------- The editor ---------- */
+.ruleEditor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-group);
+  min-width: 0;
+}
+
+/* The filter's sections inside the card: as in the sheet, one under another. */
+.ruleFilter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-group);
+  min-width: 0;
+}
+
+.ruleWords {
+  margin: 0;
+  font-weight: var(--font-weight-bold);
+  overflow-wrap: anywhere;
+}
+
+.rulePreviewCount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.rulePreviewRows {
+  display: flex;
+  flex-direction: column;
+  max-height: var(--size-side-panel);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.rulePreviewRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-height: var(--size-list-row);
+  align-items: center;
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.rulePreviewTime {
+  font-variant-numeric: tabular-nums;
+}
+
+.rulePreviewLabel {
+  color: var(--color-text-secondary);
+}
+
+.ruleActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ruleActionsEnd {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-left: auto;
+}

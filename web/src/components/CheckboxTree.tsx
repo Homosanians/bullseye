@@ -69,7 +69,7 @@ export interface CheckboxTreeColumn {
   disabled?: (item: CheckboxTreeItem) => boolean;
   /**
    * What a row shows in this column instead of a box, or undefined for the box: words or a link
-   * ("By zone"), centred in the cell. The row then has no box of this column.
+   * ("By rule"), centred in the cell. The row then has no box of this column.
    */
   cell?: (item: CheckboxTreeItem) => ReactNode;
 }

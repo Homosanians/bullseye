@@ -1384,7 +1384,7 @@ test('System lists the alerts with their severity and has no log level row, whic
       : undefined,
   );
 
-  const table = await screen.findByRole('table', { name: 'Alerts' });
+  const table = await screen.findByRole('table', { name: 'Warnings' });
   expect(within(table).getByRole('columnheader', { name: 'Alert' })).toBeInTheDocument();
   expect(await within(table).findByText('The disk is too slow for the main stream.')).toBeVisible();
   expect(within(table).getByRole('img', { name: 'Severity: Warning, 3 of 4' })).toBeInTheDocument();

@@ -38,7 +38,16 @@ export const SCREENS: readonly Screen[] = [
         .first(),
   },
   { hash: '#/search', ready: (page) => page.getByRole('region', { name: 'Search' }) },
-  { hash: '#/rules', ready: (page) => page.getByRole('region', { name: 'Rules' }) },
+  { hash: '#/alerts', ready: (page) => page.getByTestId('feed-panel') },
+  {
+    hash: '#/alerts/rules',
+    ready: (page) => page.getByRole('list', { name: 'Alert rules' }),
+  },
+  {
+    hash: '#/alerts/rules/new',
+    ready: (page) => page.getByRole('form', { name: 'New alert rule' }),
+  },
+  { hash: '#/automations', ready: (page) => page.getByRole('region', { name: 'Automations' }) },
   {
     hash: '#/cases/shed-break-in',
     ready: (page) => page.getByRole('textbox', { name: 'Case title' }),

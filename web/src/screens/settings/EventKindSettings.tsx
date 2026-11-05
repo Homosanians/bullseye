@@ -1,5 +1,7 @@
 import { useContext, useEffect, useId, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
+import { usePermissions } from '../../api/permissions';
+import { RULES_HREF } from '../alerts/alertsAddress';
 import type { CameraEventPath } from '../../api/types';
 import { CheckboxTree, type CheckboxTreeItem } from '../../components/CheckboxTree';
 import { InfoTip } from '../../components/InfoTip';
@@ -57,8 +59,8 @@ import type { SettingsScope } from './useSettingsScope';
  * One table, one header row: Type, Detect, Keep footage, Alert, the same columns for every group.
  * A camera's row ticks Alert, its place in `events.counted`, which keeps its footage and lets it
  * alert; its Keep footage box shows that, set by Alert. Bullseye's rows tick Keep footage (their
- * place in the list only keeps their footage) and show Alert as "By zone": the detector's alerts
- * come from its zones. Unticking their Detect leaves the list alone.
+ * place in the list only keeps their footage) and show Alert as "By rule": the detector's alerts
+ * come from the alert rules, a link to the Rules tab for an administrator. Unticking their Detect leaves the list alone.
  */
 
 const COUNTED = 'events.counted';
@@ -218,10 +220,6 @@ function useEventPath(cameraId: string | undefined): CameraEventPath | null {
 export interface EventTypesTableProps {
   scope: SettingsScope;
   layer: Layer;
-  /** Where "By zone" goes: the camera's zones in its panel, the cameras on the global page. */
-  zonesHref: string;
-  /** In a camera's panel: opens its Zones tab in place, instead of following the address. */
-  onZones?: () => void;
   /** The camera of a panel: its (i) also say whether it offers each profile. */
   cameraId?: string;
 }
@@ -230,14 +228,9 @@ export interface EventTypesTableProps {
  * The table of a scope: one header row, Type, Detect, Keep footage and Alert, the
  * same columns for every group, so they line up.
  */
-export function EventTypesTable({
-  scope,
-  layer,
-  zonesHref,
-  onZones,
-  cameraId,
-}: EventTypesTableProps) {
+export function EventTypesTable({ scope, layer, cameraId }: EventTypesTableProps) {
   const { classes } = useEventKinds();
+  const { isAdmin } = usePermissions();
   const eventPath = useEventPath(cameraId);
   const captionId = useId();
   // A search lights the rows it found, as a setting row does.
@@ -426,7 +419,7 @@ export function EventTypesTable({
                   },
                 },
                 {
-                  // Bullseye's alerts come from the detector's zones: "By zone", a link to them.
+                  // Bullseye's alerts come from the alert rules: "By rule", a link to the Rules tab.
                   key: 'alert',
                   label: 'Alert',
                   checked: alerting,
@@ -438,20 +431,12 @@ export function EventTypesTable({
                   describedBy: alertCaption?.description !== undefined ? captionId : undefined,
                   // Every Bullseye row, so none reads as one that does not alert.
                   cell: (item) =>
-                    isCameraItem(item) ? undefined : (
-                      <a
-                        href={zonesHref}
-                        aria-label={`By zone, ${item.title ?? ''}`}
-                        onClick={
-                          onZones &&
-                          ((event) => {
-                            event.preventDefault();
-                            onZones();
-                          })
-                        }
-                      >
-                        By zone
+                    isCameraItem(item) ? undefined : isAdmin ? (
+                      <a href={RULES_HREF} aria-label={`By rule, ${item.title ?? ''}`}>
+                        By rule
                       </a>
+                    ) : (
+                      <span aria-label={`By rule, ${item.title ?? ''}`}>By rule</span>
                     ),
                 },
               ]

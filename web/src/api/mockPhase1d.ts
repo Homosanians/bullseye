@@ -356,9 +356,12 @@ function makeRules(): AlertRule[] {
   const rules = MOCK_ALERT_RULES.map((rule, at) => base(rule.id, rule.name, at));
   const gate = rules.find((rule) => rule.id === 'rule-gate');
   if (gate) {
+    // Made from the Gate's alert zone on day one: its labels and hours.
     gate.conditions.cameras.include = ['gate'];
     gate.conditions.zones.include = [{ name: null, id: GATE_ZONES[0]?.id ?? 'zone-gate' }];
-    gate.summary = 'Any object enters the Gate, on 1 camera';
+    gate.conditions.labels.include = [...(GATE_ZONES[0]?.labels ?? [])];
+    gate.schedule = GATE_ZONES[0]?.schedule ? [...GATE_ZONES[0].schedule] : null;
+    gate.summary = 'Person enters Gate, on 1 camera';
   }
   const builtin = base('rule-camera-events', 'Camera events ticked Alert', rules.length);
   builtin.builtin = 'camera_events';
@@ -417,6 +420,62 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
     ['gate', GATE_ZONES.map((zone) => structuredClone(zone))],
   ]);
   let nextZone = 1;
+  // The alert zones' rules: the rule made from each, while it still names that zone alone.
+  const fromZone = new Map<string, string>([[GATE_ZONES[0]?.id ?? 'zone-gate', 'rule-gate']]);
+  const ruleOfZone = (cameraId: string, zoneId: string): AlertRule | null => {
+    const rule = rules.find((one) => one.id === fromZone.get(zoneId));
+    if (!rule) return null;
+    const { cameras, zones: picked } = rule.conditions;
+    const alone =
+      cameras.include.length === 1 &&
+      cameras.include[0] === cameraId &&
+      cameras.leaveOut.length === 0 &&
+      picked.include.length === 1 &&
+      picked.include[0]?.id === zoneId &&
+      picked.leaveOut.length === 0;
+    return alone ? rule : null;
+  };
+  const zoneModel = (cameraId: string, zone: Zone): Zone => {
+    const rule = zone.kind === 'alert' ? ruleOfZone(cameraId, zone.id) : null;
+    if (rule === null) return structuredClone(zone);
+    return {
+      ...structuredClone(zone),
+      labels: [...rule.conditions.labels.include] as Zone['labels'],
+      schedule: rule.schedule === null ? null : [...rule.schedule],
+      ruleId: rule.id,
+    };
+  };
+  const zoneRule = (cameraId: string, zone: Zone): AlertRule => {
+    const taken = (name: string) =>
+      rules.some((rule) => rule.name.toLowerCase() === name.toLowerCase());
+    let name = zone.name;
+    for (let n = 2; taken(name); n++) name = `${zone.name} ${String(n)}`;
+    return {
+      position: rules.length,
+      id: `rule-${String(nextRule++)}`,
+      name,
+      enabled: true,
+      builtin: null,
+      conditions: {
+        cameras: { include: [cameraId], leaveOut: [] },
+        zones: { include: [{ name: null, id: zone.id }], leaveOut: [] },
+        labels: { include: [...zone.labels], leaveOut: [] },
+        sources: { include: [], leaveOut: [] },
+        kinds: { include: [], leaveOut: [] },
+      },
+      trigger: { kind: 'enters', staysSeconds: null },
+      schedule: zone.schedule === null ? null : [...zone.schedule],
+      minScore: null,
+      priority: 'normal',
+      push: true,
+      cooldownSeconds: null,
+      armedOnly: false,
+      ptzAwayWholeFrame: false,
+      summary: `Any object enters ${zone.name}, on 1 camera`,
+      hiddenCameras: 0,
+      mutedUntil: null,
+    };
+  };
 
   /** Wrong-detection ids (review item ids), each under the user who marked them. */
   const wrong = new Map<string, Set<string>>([
@@ -620,7 +679,10 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
     'GET devices/{id}/zones': (_request, id) => {
       if (!env.hasCamera(id)) return notFound('No such camera');
       if (!env.maySeeCamera(id)) return forbidden();
-      return ok(200, structuredClone(zones.get(id) ?? []));
+      return ok(
+        200,
+        (zones.get(id) ?? []).map((zone) => zoneModel(id, zone)),
+      );
     },
 
     'PUT devices/{id}/zones': (request, id) => {
@@ -631,13 +693,66 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
       }
       const errors = zoneErrors(request);
       if (errors.length > 0) return invalid('The zones cannot be used', errors);
-      const kept = request.map((zone) => ({
-        ...structuredClone(zone),
-        name: zone.name.trim(),
-        id: zone.id === '' ? `zone-new-${String(nextZone++)}` : zone.id,
-      }));
+      // A saved alert zone's labels and hours are its rule's (15f): others are refused at the field.
+      const before = zones.get(id) ?? [];
+      const wasAlert = (zoneId: string) =>
+        before.some((zone) => zone.id === zoneId && zone.kind === 'alert');
+      const owned: FieldError[] = [];
+      request.forEach((zone, at) => {
+        const rule = zone.kind === 'alert' && wasAlert(zone.id) ? ruleOfZone(id, zone.id) : null;
+        if (rule === null) return;
+        // The rule's values, or the zone's stored ones (a tab read before the rule was edited), change nothing.
+        const stored = before.find((one) => one.id === zone.id);
+        const words = `Edit it in the alert rule ${rule.name}.`;
+        const sorted = (labels: readonly string[]) => JSON.stringify([...labels].sort());
+        const sent = sorted(zone.labels);
+        if (
+          sent !== sorted(rule.conditions.labels.include) &&
+          sent !== sorted(stored?.labels ?? [])
+        ) {
+          owned.push({ path: `zones[${String(at)}].labels`, message: words });
+        }
+        const hours = JSON.stringify(zone.schedule);
+        if (
+          hours !== JSON.stringify(rule.schedule) &&
+          hours !== JSON.stringify(stored?.schedule ?? null)
+        ) {
+          owned.push({ path: `zones[${String(at)}].schedule`, message: words });
+        }
+      });
+      if (owned.length > 0) return invalid('The zones cannot be used', owned);
+      const kept = request.map((zone) => {
+        const wire: Zone = structuredClone(zone);
+        delete wire.ruleId;
+        return {
+          ...wire,
+          name: zone.name.trim(),
+          id: zone.id === '' ? `zone-new-${String(nextZone++)}` : zone.id,
+        };
+      });
+      // A removed alert zone takes its rule; a new one makes its own, push on.
+      for (const zone of before) {
+        if (zone.kind !== 'alert' || kept.some((one) => one.id === zone.id && one.kind === 'alert'))
+          continue;
+        const rule = ruleOfZone(id, zone.id);
+        if (rule) rules.splice(rules.indexOf(rule), 1);
+        fromZone.delete(zone.id);
+      }
+      for (const zone of kept) {
+        if (zone.kind !== 'alert' || wasAlert(zone.id) || fromZone.has(zone.id)) continue;
+        if (rules.length >= ALERT_RULES_MAX) break;
+        const rule = zoneRule(id, zone);
+        rules.splice(rules.length - 1, 0, rule);
+        rules.forEach((one, position) => {
+          one.position = position;
+        });
+        fromZone.set(zone.id, rule.id);
+      }
       zones.set(id, kept);
-      return ok(200, structuredClone(kept));
+      return ok(
+        200,
+        kept.map((zone) => zoneModel(id, zone)),
+      );
     },
 
     'DELETE intelligence/wrong-detections': () => {
@@ -724,10 +839,46 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
       if (!env.mayManageSystem()) return forbidden();
       const errors = ruleErrors({ ...request, name: request.name || 'Draft' }, []);
       if (errors.length > 0) return invalid('The alert rule cannot be used', errors);
+      // The stored detections of the last 24 h that the drafted conditions pass, newest first.
+      const since = env.now - 86_400_000;
+      const passesPick = (pick: { include: string[]; leaveOut: string[] }, value: string | null) =>
+        (pick.include.length === 0 || (value !== null && pick.include.includes(value))) &&
+        (value === null || !pick.leaveOut.includes(value));
+      const inZone = (pick: { name: string | null; id: string | null }, ids: string[]) =>
+        ids.some((id) =>
+          pick.id !== null
+            ? pick.id === id
+            : zoneName(id).toLowerCase() === (pick.name ?? '').toLowerCase(),
+        );
+      const { cameras, zones: picked, labels } = request.conditions;
+      const matched =
+        request.builtin != null
+          ? []
+          : feedRows
+              .filter(
+                (row) =>
+                  Date.parse(row.start) >= since &&
+                  row.cameraId !== null &&
+                  env.maySeeCamera(row.cameraId) &&
+                  passesPick(cameras, row.cameraId) &&
+                  passesPick(labels, row.label) &&
+                  (picked.include.length === 0 ||
+                    picked.include.some((pick) => inZone(pick, row.zones))) &&
+                  !picked.leaveOut.some((pick) => inZone(pick, row.zones)),
+              )
+              .sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
       return ok(200, {
-        count: 0,
+        count: matched.length,
         estimated: false,
-        rows: [],
+        rows: matched.slice(0, 50).map((row) => ({
+          cameraId: row.cameraId ?? '',
+          at: row.start,
+          trigger: picked.include.length > 0 ? request.trigger.kind : 'no_zone',
+          label: row.label ?? '',
+          zones: [...row.zones],
+          objectId: row.objectId,
+          eventId: row.eventId ?? row.id,
+        })),
         staysApproximate: request.trigger.kind === 'stays',
       });
     },

@@ -14,7 +14,7 @@ vi.mock('./screens/Placeholder', () => ({
 
 test('a screen that throws leaves the shell working, and another area clears the error', async () => {
   const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  window.location.hash = '#/rules';
+  window.location.hash = '#/automations';
   render(
     <ApiContext value={createApiClient({ fetch: createMockControlPlane().fetch })}>
       <App />
@@ -24,7 +24,7 @@ test('a screen that throws leaves the shell working, and another area clears the
   expect(screen.getByRole('alert')).toHaveTextContent('This screen stopped working');
   expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument();
   expect(screen.getByRole('banner')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Rules' })).toHaveAttribute('aria-current', 'page');
+  expect(screen.getByRole('link', { name: 'Automations' })).toHaveAttribute('aria-current', 'page');
 
   act(() => {
     window.location.hash = '#/devices';

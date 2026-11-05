@@ -38,12 +38,16 @@ import { RadioGroup } from '../components/Radio';
 import { SearchField } from '../components/SearchField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { ApiContext } from '../api/context';
-import type { FeedFilter } from '../api/types';
+import { PERMISSIONS, type FeedFilter, type Me } from '../api/types';
 import { FeedList } from '../feed/FeedList';
 import { FeedPicker } from '../feed/FeedPicker';
 import { FAKE_ALERTS, FAKE_NOW, fakeFeedBox } from '../feed/feedFakeBox';
 import { conditionCount, type FeedTime } from '../feed/feedRows';
 import { FilterSheet } from '../feed/FilterSheet';
+import { createApiClient } from '../api/client';
+import { createMockControlPlane } from '../api/mock';
+import { MeContext } from '../api/permissions';
+import { RulesList } from '../screens/alerts/RulesList';
 import { ZoneClock } from '../screens/zoneClock';
 import type { FeedChoice } from '../feed/feedChoice';
 import { Select } from '../components/Select';
@@ -317,6 +321,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['settings', 'Settings card'],
       ['options', 'Options panel'],
       ['feed', 'Feed and filter sheet'],
+      ['alert-rules', 'Alert rules'],
       ['feedback', 'Feedback'],
     ],
   },
@@ -632,6 +637,7 @@ export function DesignSystemPage() {
         <ModulesPattern />
         <OptionsPattern />
         <FeedPattern />
+        <AlertRulesPattern />
         <TalkPattern />
         <FeedbackPattern />
       </main>
@@ -1383,8 +1389,8 @@ function EventTypesPattern() {
               onChange: setCounted,
               cell: (item) =>
                 isCamera(item.id) ? undefined : item.id === 'ours' ? (
-                  <a href="#event-types" aria-label="By zone, Bullseye detections">
-                    By zone
+                  <a href="#alert-rules" aria-label="By rule, Bullseye detections">
+                    By rule
                   </a>
                 ) : null,
             },
@@ -1817,6 +1823,36 @@ function FeedPattern() {
           )}
         </Block>
       </StillLoaderContext>
+    </ApiContext>
+  );
+}
+
+/** The Rules tab over an in-memory box: its day-one rules, the built-in one among them. */
+const DS_RULES_API = createApiClient({ fetch: createMockControlPlane().fetch });
+const DS_ADMIN: Me = {
+  id: 'admin',
+  name: 'Admin',
+  email: null,
+  level: 'full',
+  permissions: [...PERMISSIONS],
+  isAdmin: true,
+  mustChangePassword: false,
+};
+
+function AlertRulesPattern() {
+  return (
+    <ApiContext value={DS_RULES_API}>
+      <MeContext value={DS_ADMIN}>
+        <Block
+          id="alert-rules"
+          title="Alert rules"
+          rule="The Rules tab of the Alerts page (an administrator's): Armed and its hours, then each rule a row: its on/off Switch, its name (a link to the editor), the summary in words, and Priority · Pushes · matches today; the ⋯ edits, moves up or down and deletes. The built-in rule links to Event types and has no Delete."
+        >
+          <div className={styles.feedDemo}>
+            <RulesList />
+          </div>
+        </Block>
+      </MeContext>
     </ApiContext>
   );
 }

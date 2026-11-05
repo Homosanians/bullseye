@@ -1,7 +1,7 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import type { WeekSchedule } from '../../api/types';
-import { cx } from '../../components/cx';
-import styles from './zones.module.css';
+import type { WeekSchedule } from '../api/types';
+import { cx } from './cx';
+import styles from './WeekScheduleField.module.css';
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
@@ -30,7 +30,7 @@ export interface WeekScheduleFieldProps {
 }
 
 /**
- * The hours of a week an alert zone alerts: days as rows, hours as columns. A tap turns an hour
+ * The hours of a week an alert rule alerts, or the box is armed: days as rows, hours as columns. A tap turns an hour
  * on or off and a drag paints the hours it passes the same way (a finger or a mouse). From the
  * keyboard it is one stop: the arrow keys move, Home and End go to the day's ends, and Space or
  * Enter turns the hour on or off. An hour that is on is filled and one that is off is an outline,

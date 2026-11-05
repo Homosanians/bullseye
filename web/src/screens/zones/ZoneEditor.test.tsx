@@ -143,28 +143,46 @@ test('the zones of the camera are drawn with their names', async () => {
   expect(within(picture).getAllByRole('button', { name: /^Corner \d of Gate$/ })).toHaveLength(4);
 });
 
-test('an alert zone shows labels and schedule and an exclusion zone does not', async () => {
+test('a saved alert zone names its rule in place of its labels and hours', async () => {
   const { user, zones } = await openZones('gate');
   await choose(user, zones, 'Gate');
-  const look = within(zones).getByRole('group', { name: 'Look for' });
-  expect(within(look).getByRole('checkbox', { name: 'Person' })).toBeChecked();
-  expect(within(look).getByRole('checkbox', { name: 'Vehicle' })).not.toBeChecked();
-  expect(within(zones).getByRole('radiogroup', { name: 'Schedule' })).toBeInTheDocument();
-  // Evenings: the week grid is open, 18:00 on Monday painted, 08:00 not.
-  const week = within(zones).getByRole('grid', { name: 'Hours of the week' });
-  expect(within(week).getByRole('gridcell', { name: 'Monday 18:00' })).toHaveAttribute(
-    'aria-selected',
-    'true',
+  // Since the Rules tab the labels and hours are the rule's, edited there alone.
+  expect(await within(zones).findByText('Through the rule Gate')).toBeInTheDocument();
+  expect(within(zones).getByRole('link', { name: 'Edit in Rules' })).toHaveAttribute(
+    'href',
+    '#/alerts/rules/rule-gate',
   );
-  expect(within(week).getByRole('gridcell', { name: 'Monday 08:00' })).toHaveAttribute(
-    'aria-selected',
-    'false',
-  );
-
-  await choose(user, zones, 'Street');
   expect(within(zones).queryByRole('group', { name: 'Look for' })).toBeNull();
   expect(within(zones).queryByRole('radiogroup', { name: 'Schedule' })).toBeNull();
+
+  await choose(user, zones, 'Street');
+  expect(within(zones).queryByTestId('zone-rule')).toBeNull();
+  expect(within(zones).queryByRole('group', { name: 'Look for' })).toBeNull();
   expect(within(zones).queryByRole('grid', { name: 'Hours of the week' })).toBeNull();
+});
+
+test('saving the zones tab after a rule edit keeps the rule labels and schedule', async () => {
+  const { user, zones, panel, puts, client } = await openZones('gate');
+  // The Gate's rule is edited in Rules: vehicles too, at all hours.
+  const gate = (await client.listAlertRules()).find((rule) => rule.id === 'rule-gate');
+  if (!gate) throw new Error('no Gate rule');
+  await client.updateAlertRule(gate.id, {
+    ...gate,
+    conditions: { ...gate.conditions, labels: { include: ['person', 'vehicle'], leaveOut: [] } },
+    schedule: null,
+  });
+  await choose(user, zones, 'Street');
+  const name = within(zones).getByRole('textbox', { name: 'Name' });
+  await user.type(name, ' 2');
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(puts).toHaveLength(1);
+  });
+  // The zones went back as read (the rule's labels and hours), and the rule kept its edit.
+  const after = (await client.listAlertRules()).find((rule) => rule.id === 'rule-gate');
+  expect(after?.conditions.labels.include).toEqual(['person', 'vehicle']);
+  expect(after?.schedule).toBeNull();
+  expect(within(panel).queryByText(/Edit it in the alert rule/)).toBeNull();
 });
 
 test('the zones have no save of their own: the panel save bar is the one save', async () => {
