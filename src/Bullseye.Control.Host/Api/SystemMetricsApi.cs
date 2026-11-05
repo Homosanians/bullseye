@@ -48,6 +48,9 @@ public sealed record CameraFiguresModel(
 /// <summary>A codec in the Codecs table: <paramref name="Codec"/> is <c>h264</c>, <c>h265</c> or <c>av1</c>; <paramref name="BoxDecodes"/> is <c>hardware</c>, <c>software</c> or null (not measured yet).</summary>
 public sealed record CodecModel(string Codec, bool Records, string? BoxDecodes);
 
+/// <summary>The Codecs table alone, which every signed-in user may read.</summary>
+public sealed record CodecsModel(IReadOnlyList<CodecModel> Codecs);
+
 /// <summary>
 /// The box. <paramref name="CpuLimit"/> is the CPUs its container may use (null: no limit); <paramref name="DiskBytes"/> the size of the
 /// recordings drive; <paramref name="DaysKept"/> how far back the oldest footage goes; <paramref name="GpuBusy"/> a share (0–1). Null:
@@ -157,6 +160,12 @@ public static class SystemMetricsApi
         .RequireAccess(AccessAction.ChangeSystemSettings)
         .Produces<SystemMetricsModel>()
         .ProducesProblem(StatusCodes.Status400BadRequest);
+
+        // What the box records and decodes, and so what a browser can play: no figures of the box's load, so not an admin's only.
+        api.MapGet("system/codecs", (SystemFacts facts) => Results.Ok(new CodecsModel(CodecsOf(facts.Latest.Ai))))
+        .WithName("GetSystemCodecs").WithTags("System")
+        .RequireAccess(AccessAction.UseApp)
+        .Produces<CodecsModel>();
     }
 
     /// <summary>A range of the page: how far back it reaches, the tier that serves it and that tier's step.</summary>

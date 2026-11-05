@@ -320,7 +320,10 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
     [devices],
   );
   const storageTab: StorageTabId = sub === 'retention' ? 'retention' : 'storage';
-  const needsGlobal = !['cameras', 'users'].includes(section?.id ?? '');
+  // The server-wide settings are an admin's (403 to others): a user's own pages never wait on them.
+  const needsGlobal =
+    !['cameras', 'users'].includes(section?.id ?? '') &&
+    (isAdmin || section?.id !== 'notifications');
   const shownPaths = searching
     ? Array.from(pathsOf(search.hits))
     : (SECTION_PATHS[section?.id === 'storage' ? storageTab : (section?.id ?? '')] ?? []);

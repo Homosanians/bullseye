@@ -27,6 +27,26 @@ public sealed class SystemMetricsApiTests
         CpuSystem: null);
 
     [Fact]
+    public async Task Every_signed_in_user_reads_the_codecs_and_only_admins_the_metrics()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        await UsersApiTests.CreateAsync(host.Client, new { name = "Vera", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = "a-long-enough-password" });
+        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(vera, "Vera");
+
+        using HttpResponseMessage codecs = await vera.GetAsync("api/v1/system/codecs");
+        using HttpResponseMessage metrics = await vera.GetAsync("api/v1/system/metrics?range=1h");
+        using HttpResponseMessage nobody = await host.NewBrowser(IPAddress.Parse("192.0.2.21")).GetAsync("api/v1/system/codecs");
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.Forbidden, HttpStatusCode.Unauthorized), (codecs.StatusCode, metrics.StatusCode, nobody.StatusCode));
+        JsonElement list = (await codecs.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("codecs");
+        Assert.Equal(["h264", "h265", "av1"], list.EnumerateArray().Select(codec => codec.GetProperty("codec").GetString()));
+        Assert.True(list[0].GetProperty("records").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, list[0].GetProperty("boxDecodes").ValueKind);
+    }
+
+    [Fact]
     public async Task The_hour_range_serves_fine_points()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

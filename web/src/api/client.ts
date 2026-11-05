@@ -6,6 +6,7 @@ import {
   isFootageDays,
   isIntelligenceStatus,
   isSystemMetrics,
+  isSystemCodecs,
   isZoneList,
   isAlertRule,
   isAlertRuleList,
@@ -93,6 +94,7 @@ import {
 import { PROBLEM_PASSWORD_CHANGE_REQUIRED, SHARE_HEADER } from './types';
 import type {
   Adoption,
+  CodecFigures,
   AuditEntryModel,
   AuditQuery,
   BoxEventModel,
@@ -596,6 +598,8 @@ export interface ApiClient {
   orderFeedViews(ids: string[]): Promise<FeedView[]>;
   /** The System page's figures for the range; with `since` (Unix ms) only the series points after it. Needs `ChangeSystemSettings`. */
   getSystemMetrics(range: MetricsRange, since?: number): Promise<SystemMetrics>;
+  /** The Codecs table alone: what the box records and decodes. Every signed-in user. */
+  getSystemCodecs(): Promise<{ codecs: CodecFigures[] }>;
 
   // ---------- Phase 1f ----------
 
@@ -750,6 +754,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'DELETE feed-views/{id}': null,
   'PUT feed-views/order': isFeedViewList,
   'GET system/metrics': isSystemMetrics,
+  'GET system/codecs': isSystemCodecs,
   'GET events/kinds': isListOf(isEventKind),
   'GET events/counted': isListOf(isCameraCounted),
   'GET logs/audit': isListOf(isAuditEntry),
@@ -1595,6 +1600,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
       const query = new URLSearchParams({ range });
       if (since !== undefined) query.set('since', String(Math.trunc(since)));
       return call('GET system/metrics', null, undefined, query);
+    },
+    getSystemCodecs() {
+      return call('GET system/codecs', null, undefined);
     },
     listModules() {
       return call('GET modules', null, undefined);

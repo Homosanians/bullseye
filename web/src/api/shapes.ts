@@ -74,6 +74,7 @@ import {
   type UserSummary,
   type CameraCertificate,
   type CodecOptions,
+  type CodecFigures,
   type Coverage,
   type Device,
   type DeviceStream,
@@ -1798,14 +1799,21 @@ const isSystemHardware = (value: unknown) =>
   isNullable(isString)(value.gpuName) &&
   isNullable(isNumber)(value.gpuBusy) &&
   isNullable(isNumber)(value.gpuMemoryBytes) &&
-  Array.isArray(value.codecs) &&
-  value.codecs.every(
+  isCodecList(value.codecs);
+
+const isCodecList = (value: unknown) =>
+  Array.isArray(value) &&
+  value.every(
     (codec: unknown) =>
       isRecord(codec) &&
       isString(codec.codec) &&
       isBoolean(codec.records) &&
       isNullable(isString)(codec.boxDecodes),
   );
+
+/** `GET system/codecs`: the Codecs table alone. */
+export const isSystemCodecs = (value: unknown): value is { codecs: CodecFigures[] } =>
+  isRecord(value) && isCodecList(value.codecs);
 
 const isMetricsSeries = (value: unknown) =>
   isRecord(value) &&
