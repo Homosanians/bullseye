@@ -107,6 +107,61 @@ public sealed class FilterMigrationTests : IDisposable
     }
 
     [Fact]
+    public void The_backfill_gives_each_rule_filter_its_facts_by_id_and_raises_its_revision_once()
+    {
+        // F2, the controller's ruling after F1: Stays gets its dwell, Enters "entered moving", a rule with no zone its first confirmed step,
+        // the schedule is read at the moment of the match, the built-in rule is counted.
+        FilterFactsBackfill backfill = Backfill();
+        Assert.Null(backfill.Run());
+        Migration().Run();
+
+        Assert.Equal(4, backfill.Run());
+
+        var filters = new FilterStore(_database, _time).All().ToDictionary(filter => filter.Id);
+        foreach (Rule rule in Rules)
+        {
+            Assert.Equal((2, FilterMigrationMap.WithFacts(rule).ToJson()), (filters[rule.Id].Revision, filters[rule.Id].Conditions!.ToJson()));
+        }
+
+        Assert.Equal(
+            """{"version":1,"all":[{"kind":"camera","include":["door"],"leaveOut":[]},{"kind":"label","include":["person"],"leaveOut":[]},{"kind":"zone","include":[{"name":"Porch"}],"leaveOut":[],"wholeFrameWhenPtzAway":true},{"kind":"moving","zones":[{"name":"Porch"}],"wholeFrameWhenPtzAway":true}]}""",
+            filters["r-door"].Conditions!.ToJson());
+        Assert.Equal(
+            """{"version":1,"all":[{"kind":"camera","include":[],"leaveOut":["yard"]},{"kind":"label","include":["car"],"leaveOut":[],"minConfidence":0.6},{"kind":"first_step","days":["111111000000000000000011","111111000000000000000011","111111000000000000000011","111111000000000000000011","111111000000000000000011","111111000000000000000011","111111000000000000000011"]}]}""",
+            filters["r-cars"].Conditions!.ToJson());
+        Assert.Equal(
+            """{"version":1,"all":[{"kind":"zone","include":[{"id":"z-drive"}],"leaveOut":[]},{"kind":"dwell","zones":[{"id":"z-drive"}],"seconds":30}]}""",
+            filters["r-stays"].Conditions!.ToJson());
+        Assert.Equal("""{"version":1,"all":[{"kind":"counted"}]}""", filters["r-events"].Conditions!.ToJson());
+
+        // Once: a second start changes nothing, and the views and built-ins were never touched.
+        Assert.Null(backfill.Run());
+        Assert.Equal(0, _database.Write((connection, transaction) => FilterFactsBackfill.Fill(connection, transaction, _time.GetUtcNow())));
+        Assert.All(new FilterStore(_database, _time).All().Where(filter => !Rules.Any(rule => rule.Id == filter.Id)), filter => Assert.Equal(1, filter.Revision));
+    }
+
+    [Fact]
+    public void The_backfill_reads_the_rule_of_the_moment_and_leaves_a_filter_whose_rule_is_gone()
+    {
+        Migration().Run();
+        _database.Write((connection, transaction) =>
+        {
+            AlertRuleStore store = new(_database, _time);
+            store.Update(connection, transaction, Rules[2] with { Trigger = new RuleTrigger(RuleTriggerKind.Stays, 45) });
+            Execute(connection, transaction, "DELETE FROM alert_rules WHERE id = 'r-cars';");
+            return 0;
+        });
+
+        Assert.Equal(3, Backfill().Run());
+
+        var filters = new FilterStore(_database, _time).All().ToDictionary(filter => filter.Id);
+        Assert.Contains("\"seconds\":45", filters["r-stays"].Conditions!.ToJson(), StringComparison.Ordinal);
+        Assert.Equal(1, filters["r-cars"].Revision);
+    }
+
+    private FilterFactsBackfill Backfill() => new(_database, _time, NullLogger.Instance);
+
+    [Fact]
     public void A_rule_s_creator_is_read_from_the_audit_s_created_entry()
     {
         Migration().Run();
