@@ -584,6 +584,26 @@ test('the Notifications page is in the settings, with the offline time for an ad
   expect(screen.getByRole('heading', { name: 'What to notify' })).toBeVisible();
 });
 
+test('a user who is not an admin opens the Notifications page: their own rules, no server settings', async () => {
+  // The server-wide settings are for admins only (403 to others): the page must not wait on them.
+  const harness = setup({ as: 'live', me: LIVE_ONLY });
+  const forbidden: Fetch = (input, init) =>
+    input.replace(/^api\/v1\//, '') === 'settings' && (init?.method ?? 'GET') === 'GET'
+      ? Promise.resolve(
+          new Response(JSON.stringify({ status: 403, title: 'Forbidden' }), {
+            status: 403,
+            headers: { 'content-type': 'application/problem+json' },
+          }),
+        )
+      : harness.box.fetch(input, init);
+  show(<Routed />, { ...harness, api: createApiClient({ fetch: forbidden }) });
+
+  expect(await screen.findByRole('heading', { name: 'What to notify' })).toBeVisible();
+  expect(screen.queryByText('Loading settings…')).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Mail server' })).toBeNull();
+  expect(screen.queryByRole('spinbutton', { name: 'Camera counts as offline after' })).toBeNull();
+});
+
 /** The settings save bar's Save: the button beside the unsaved count, not a card's own. */
 function barSave() {
   const row = screen.getByText(/^\d+ unsaved changes?$/).parentElement;
