@@ -74,6 +74,10 @@ async function start() {
       // screen, fewer for a small grid.
       ...(cameraCount > 0 ? { cameras: cameraCount } : {}),
       ...(eventCount > 0 ? { events: eventCount } : {}),
+      // ?growing=1 has the segment being written grow with the clock, as a recording camera's does.
+      ...(new URLSearchParams(window.location.search).get('growing') === '1'
+        ? { growing: true }
+        : {}),
       // The demo box starts with times the way this browser shows them (its zone, a 12-hour clock,
       // month first); the Time page changes them, and the settings and the drawn times agree.
       timeDefaults: { zone: browserZone(), clockFormat: '12h', dateFormat: 'mdy' },
@@ -176,6 +180,15 @@ async function start() {
         );
       }
       return covering(input, init);
+    };
+    // The coverage calls in the order asked (`window.__coverageLog`), for a browser test to count
+    // how often the time scroller asks while it is scrolled.
+    const coverageLog: string[] = [];
+    (window as unknown as { __coverageLog: string[] }).__coverageLog = coverageLog;
+    const counting = mockFetch;
+    mockFetch = (input, init) => {
+      if (input.includes('/coverage')) coverageLog.push(input);
+      return counting(input, init);
     };
     const mockLive = await import('./video/mockLive');
     mockSocket = mockLive.createMockLiveSocket;

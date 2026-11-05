@@ -138,6 +138,8 @@ public static class ControlApp
             services.GetRequiredService<ControlOptions>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
+        // Which streams write their recordings, from each status the link reads: the events socket tells the browsers.
+        builder.Services.AddSingleton<RecordingWatch>();
         builder.Services.AddSingleton(services => new MediaLink(
             services.GetRequiredService<IMediaCore>(),
             services.GetRequiredService<ControlDatabase>(),
@@ -148,7 +150,8 @@ public static class ControlApp
             services.GetRequiredService<Meter>(),
             services.GetRequiredService<CaseStore>(),
             services.GetRequiredService<EventStore>(),
-            services.GetRequiredService<IEventBus>()));
+            services.GetRequiredService<IEventBus>(),
+            services.GetRequiredService<RecordingWatch>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<MediaLink>());
         // The video relay (Task 28): the tickets it hands the media core, signed with the key file the core checks them with.
         builder.Services.AddSingleton(services => new MediaTickets(

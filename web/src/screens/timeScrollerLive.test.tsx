@@ -84,6 +84,14 @@ function recordingBox(fail: () => boolean | number = () => false) {
   return { fetch, asked, times };
 }
 
+/** The asks of one block: the block of now (the newest `from` asked) unless another is named. */
+function asksOf(box: { asked: string[]; times: number[] }, from?: string) {
+  const fromOf = (url: string) => new URL(url, 'http://box/').searchParams.get('from') ?? '';
+  const froms = box.asked.map(fromOf);
+  const wanted = from ?? [...froms].sort().at(-1);
+  return box.times.filter((_, at) => froms[at] === wanted);
+}
+
 async function run(ms: number) {
   for (let spent = 0; spent < ms; spent += 1000) {
     await act(async () => {
@@ -191,7 +199,8 @@ test('the retry waits 2 s, then doubles, and never more than 30 s', async () => 
   const box = recordingBox(() => true);
   render(scrollerOf(createApiClient({ fetch: box.fetch })));
   await run(31_000);
-  const gaps = box.times.slice(1).map((time, at) => time - (box.times[at] ?? 0));
+  const times = asksOf(box);
+  const gaps = times.slice(1).map((time, at) => time - (times[at] ?? 0));
   // Each is the delay, plus at most one step of the test's clock (the state is flushed between steps).
   expect(gaps).toHaveLength(4);
   [2000, 4000, 8000, 16000].forEach((delay, at) => {
@@ -211,7 +220,7 @@ test('a refusal of the request (4xx) is not asked again; 408 and 429 are', async
     const box = recordingBox(() => status);
     const view = render(scrollerOf(createApiClient({ fetch: box.fetch })));
     await run(20_000);
-    expect(box.asked.length > 1, `status ${String(status)}`).toBe(again);
+    expect(asksOf(box).length > 1, `status ${String(status)}`).toBe(again);
     // Told either way.
     expect(screen.getByTestId('coverage-note')).toBeInTheDocument();
     view.unmount();
@@ -222,26 +231,26 @@ test('the count starts again after a success: the next failure waits 2 s', async
   let broken = true;
   const box = recordingBox(() => broken);
   const api = createApiClient({ fetch: box.fetch });
-  const view = render(scrollerOf(api));
+  render(scrollerOf(api));
   await run(8000);
-  expect(box.asked.length).toBeGreaterThanOrEqual(3);
+  expect(asksOf(box).length).toBeGreaterThanOrEqual(3);
   broken = false;
   await run(10_000);
   expect(screen.queryByTestId('coverage-note')).toBeNull();
 
-  // Another window (another zoom), failing again: the first retry is after 2 s, not 8 or 16.
+  // The block of now asked again (its live refresh), failing again: the first retry is after
+  // 2 s, not 8 or 16.
   broken = true;
-  const before = box.times.length;
-  view.rerender(scrollerOf(api, 5));
-  await run(5000);
-  const mine = box.times.slice(before);
+  const before = asksOf(box).length;
+  await run(30_000);
+  const mine = asksOf(box).slice(before);
   expect(mine.length).toBeGreaterThanOrEqual(2);
   const wait = (mine[1] ?? 0) - (mine[0] ?? 0);
   expect(wait).toBeGreaterThanOrEqual(2000);
   expect(wait).toBeLessThanOrEqual(3000);
 });
 
-test('a window that changes while a retry waits is asked for at once, and the old retry is gone', async () => {
+test('blocks of another zoom are asked for at once, and the old blocks’ retry is gone', async () => {
   let broken = true;
   const box = recordingBox(() => broken);
   const api = createApiClient({ fetch: box.fetch });
@@ -249,14 +258,22 @@ test('a window that changes while a retry waits is asked for at once, and the ol
   // Failed twice, the third try (after 4 s) is waiting.
   await run(3000);
   broken = false;
-  const before = box.asked.length;
-  view.rerender(scrollerOf(api, 5));
+  const sixHours = (url: string) => {
+    const query = new URL(url, 'http://box/').searchParams;
+    return (
+      Date.parse(query.get('to') ?? '') - Date.parse(query.get('from') ?? '') === 6 * 60 * MINUTE
+    );
+  };
+  const before = box.asked.filter(sixHours).length;
+  const all = box.asked.length;
+  // A day on the scale: blocks of a day.
+  view.rerender(scrollerOf(api, 7));
   await run(1000);
-  expect(box.asked.length - before).toBe(1);
+  expect(box.asked.length - all).toBeGreaterThan(0);
   expect(screen.queryAllByTestId('track').length).toBeGreaterThan(0);
   // Nothing of the old retry comes later.
   await run(30_000);
-  expect(box.asked.length - before).toBe(1);
+  expect(box.asked.filter(sixHours).length).toBe(before);
 });
 
 test('nothing is left waiting when the scroller goes away', async () => {
@@ -278,7 +295,7 @@ const coverageEnd = (loaded: LoadedCoverage | null | undefined) =>
   );
 
 for (const live of [false, true]) {
-  test(`in live the footage handed to the view ${live ? 'keeps up with now while the live picture receives frames' : 'is the box’s answer, which stands still between asks'}`, async () => {
+  test(`in live the footage handed to the view ${live ? 'keeps up with now while the live picture receives frames' : 'keeps up with now from the box’s answer while it records'}`, async () => {
     resetLiveFrames();
     const mark = liveFramesMark('gate');
     if (live) mark.receiving(true);
@@ -301,9 +318,9 @@ for (const live of [false, true]) {
       await run(5000);
       worst = Math.max(worst, Date.now() - coverageEnd(onCoverage.mock.lastCall?.[0]));
     }
-    if (live) expect(worst).toBeLessThanOrEqual(LIVE_EDGE_SHARE_MS + 1000);
-    // Without frames the box's answers, a minute apart, are all there is: up to a minute short.
-    else expect(worst).toBeGreaterThan(30_000);
+    // With frames, or without them from the box's own answer while it records (owner,
+    // 2026-11-05: "Player just plays beyond lines"), the edge keeps up with now.
+    expect(worst).toBeLessThanOrEqual(LIVE_EDGE_SHARE_MS + 1000);
     mark.receiving(false);
     resetLiveFrames();
   });

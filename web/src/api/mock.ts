@@ -585,6 +585,11 @@ export interface MockOptions {
   timeDefaults?: { zone: string; clockFormat: '24h' | '12h'; dateFormat: 'dmy' | 'mdy' | 'ymd' };
   /** Modules beyond plates, answered by `GET modules` as given (a faces module that is on). */
   modules?: readonly ModuleInfo[];
+  /**
+   * The segment being written grows with the clock: coverage reaches the moment it is asked, as a
+   * recording camera's does, instead of the moment the box was made.
+   */
+  growing?: boolean;
 }
 
 export function createMockControlPlane(
@@ -1242,8 +1247,12 @@ export function createMockControlPlane(
             start: iso(Math.max(start, from)),
             end: iso(Math.min(end, to)),
           }));
-      const whole = within(footageOf(id));
-      const split = within(withoutStalls(footageOf(id)));
+      const footage = footageOf(id).map(([start, end]): [number, number] => [
+        start,
+        options.growing === true && end === now ? Math.max(now, Date.now()) : end,
+      ]);
+      const whole = within(footage);
+      const split = within(withoutStalls(footage));
       return ok(200, {
         streams: STREAM_ROLES.map((role) => ({ role, ranges: role === 'main' ? split : whole })),
         drops: dropped

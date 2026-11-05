@@ -377,7 +377,7 @@ test('only as many tiles play recordings as the connection places allow; the oth
   expect(screen.getByRole('figure', { name: 'yard' })).not.toHaveAttribute('data-state', 'limit');
 });
 
-test('a watched grid asks for the coverage at once, once for each camera, four at a time', async () => {
+test('a watched grid asks for the coverage at once, the same blocks for each camera, four at a time', async () => {
   const user = userEvent.setup();
   vi.stubGlobal('MediaSource', fakeSourceClass().Source);
   const sockets = fakeSockets();
@@ -405,10 +405,15 @@ test('a watched grid asks for the coverage at once, once for each camera, four a
   );
   await screen.findByRole('figure', { name: 'Gate' });
 
-  // Watched, not touched: the scroller draws the footage all the same (Task 78).
+  // Watched, not touched: the scroller draws the footage all the same (Task 78), in blocks of
+  // time: the same blocks for each camera.
   await waitFor(() => {
-    expect(asked).toBe(10);
+    expect(asked).toBeGreaterThanOrEqual(20);
+    expect(asked % 10).toBe(0);
+    expect(inFlight).toBe(0);
   });
+  await screen.findAllByTestId('track');
+  const held = asked;
   await screen.findAllByTestId('track');
 
   act(() => {
@@ -429,7 +434,7 @@ test('a watched grid asks for the coverage at once, once for each camera, four a
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1000);
   });
-  expect(asked).toBe(10);
+  expect(asked).toBe(held);
 });
 
 test('a grid opened in Playback asks for the coverage at once', async () => {

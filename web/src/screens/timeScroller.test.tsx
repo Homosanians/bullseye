@@ -513,7 +513,7 @@ test('while coverage loads the track is a skeleton, and the real track replaces 
   expect(screen.getAllByTestId('skeleton').length).toBeGreaterThan(0);
   expect(screen.queryAllByTestId('track')).toHaveLength(0);
   await waitFor(() => {
-    expect(slow.asked).toHaveLength(1);
+    expect(slow.asked.length).toBeGreaterThan(0);
   });
 
   slow.release();
@@ -521,7 +521,7 @@ test('while coverage loads the track is a skeleton, and the real track replaces 
   expect(screen.queryAllByTestId('skeleton')).toHaveLength(0);
 });
 
-test('coverage is asked for the view and one view above it, never past now', async () => {
+test('coverage is asked in blocks aligned to the clock: the day shown, the day before, never past now', async () => {
   const slow = slowCoverage();
   render(
     <ApiContext value={createApiClient({ fetch: slow.fetch })}>
@@ -529,12 +529,19 @@ test('coverage is asked for the view and one view above it, never past now', asy
     </ApiContext>,
   );
   await waitFor(() => {
-    expect(slow.asked).toHaveLength(1);
+    expect(slow.asked.length).toBeGreaterThanOrEqual(2);
   });
-  const query = new URL(slow.asked[0] ?? '', 'http://box/').searchParams;
-  // Three hours on the scale, live: six hours back, and to this minute.
-  expect(query.get('from')).toBe(new Date(NOW - 6 * 60 * MINUTE).toISOString());
-  expect(query.get('to')).toBe(new Date(NOW).toISOString());
+  const ranges = slow.asked.map((url) => {
+    const query = new URL(url, 'http://box/').searchParams;
+    return [Date.parse(query.get('from') ?? ''), Date.parse(query.get('to') ?? '')];
+  });
+  // Three hours on the scale, live: whole days (UTC), the one of now first, then the one before.
+  const day = 24 * 60 * MINUTE;
+  const today = Math.floor(Date.now() / day) * day;
+  expect(ranges).toEqual([
+    [today, today + day],
+    [today - day, today],
+  ]);
   slow.release();
 });
 

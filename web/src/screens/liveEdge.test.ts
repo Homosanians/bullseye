@@ -2,14 +2,17 @@ import { afterEach, expect, test } from 'vitest';
 import type { Coverage } from '../api/types';
 import { gridCoverageId } from './gridCoverage';
 import {
+  LIVE_EDGE_HOLD_MS,
   LIVE_EDGE_SLACK_MS,
   liveFramesMark,
   liveFramesOf,
+  recordedFramesOf,
   resetLiveFrames,
   withLiveEdge,
   type LiveFrames,
 } from './liveEdge';
 import type { LoadedCoverage } from './nextFootage';
+import { noteRecording, resetRecordingWords } from './recordingWords';
 
 const T = Date.parse('2026-11-03T12:00:00Z');
 const SECOND = 1000;
@@ -17,6 +20,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 
 afterEach(() => {
   resetLiveFrames();
+  resetRecordingWords();
 });
 
 /** A camera recording both streams from an hour ago up to `endMs`, asked at `askedMs`. */
@@ -76,9 +80,10 @@ test('frames that began long after the box’s last end say nothing of the time 
   expect(withLiveEdge(loaded, T + 45 * SECOND, undefined, frames(T + 30 * SECOND))).toBe(loaded);
 });
 
-test('without frames, or without the time of the ask, the coverage is the box’s', () => {
+test('without frames or a recording, or without the time of the ask, the coverage is the box’s', () => {
   const loaded = answer(T - 2 * SECOND, T);
-  expect(withLiveEdge(loaded, T + 45 * SECOND, undefined, () => undefined)).toBe(loaded);
+  const none = () => undefined;
+  expect(withLiveEdge(loaded, T + 45 * SECOND, undefined, none, none)).toBe(loaded);
   const unasked = { ...loaded, askedMs: undefined };
   expect(withLiveEdge(unasked, T + 45 * SECOND, undefined, frames(T - 30 * SECOND))).toBe(unasked);
 });
@@ -110,6 +115,7 @@ test('the grid draws each camera on by its own frames, and the union with them',
       { id: 'yard', streams: ['main', 'sub'] },
     ],
     (id) => (id === 'yard' ? { sinceMs: T - 30 * SECOND, untilMs: null } : undefined),
+    () => undefined,
   );
   expect(endOf(edged.each?.[0] as LoadedCoverage)).toBe(T - 2 * SECOND);
   expect(endOf(edged.each?.[1] as LoadedCoverage)).toBe(now);
@@ -133,4 +139,30 @@ test('a camera is receiving while any of its tiles is, and from when the first b
   now += 5 * SECOND;
   stage.receiving(true);
   expect(liveFramesOf('gate')).toMatchObject({ sinceMs: T + 15 * SECOND, untilMs: null });
+});
+
+test('with no live picture, a stream the box was recording when asked runs on to now, for a while', () => {
+  const none = () => undefined;
+  const loaded = answer(T - 2 * SECOND, T);
+  expect(endOf(withLiveEdge(loaded, T + 20 * SECOND, undefined, none))).toBe(T + 20 * SECOND);
+  // Not past the hold: a box that stopped answering does not have the line run on for ever.
+  expect(endOf(withLiveEdge(loaded, T + 10 * 60 * SECOND, undefined, none))).toBe(
+    T + LIVE_EDGE_HOLD_MS,
+  );
+  // A stream whose footage ended well before the ask was not recording: it is not drawn on.
+  const stopped = answer(T - 60 * SECOND, T);
+  expect(withLiveEdge(stopped, T + 20 * SECOND, undefined, none)).toBe(stopped);
+});
+
+test('the socket’s word of a stop ends the line where the camera stopped; a start after the ask draws nothing', () => {
+  const none = () => undefined;
+  const loaded = answer(T - 2 * SECOND, T);
+  noteRecording({ cameraId: 'gate', role: 'main', state: 'stopped', at: iso(T + 8 * SECOND) });
+  expect(endOf(withLiveEdge(loaded, T + 30 * SECOND, undefined, none))).toBe(T + 8 * SECOND);
+  noteRecording({ cameraId: 'gate', role: 'main', state: 'started', at: iso(T + 20 * SECOND) });
+  expect(recordedFramesOf('gate', T).sinceMs).toBe(T + 20 * SECOND);
+  expect(withLiveEdge(loaded, T + 30 * SECOND, undefined, none)).toBe(loaded);
+  // An older word than the one held changes nothing.
+  noteRecording({ cameraId: 'gate', role: 'main', state: 'stopped', at: iso(T + 10 * SECOND) });
+  expect(recordedFramesOf('gate', T).sinceMs).toBe(T + 20 * SECOND);
 });
