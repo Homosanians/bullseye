@@ -1,9 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Host.Store;
 using Microsoft.Extensions.DependencyInjection;
+using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
@@ -11,6 +13,10 @@ namespace Bullseye.Tests.Unit.ControlHost;
 public sealed class ZonesApiTests
 {
     private const string GateZones = "api/v1/devices/gate/zones";
+
+    private static readonly string[] PersonOnly = ["person"];
+
+    private static readonly string[] Days = [.. Enumerable.Repeat("000000001111111111000000", 7)];
 
     private static readonly object[] TwoZones =
     [
@@ -201,5 +207,45 @@ public sealed class ZonesApiTests
 
         Assert.Equal(driveId, Assert.Single(second.EnumerateArray()).GetProperty("id").GetString());
         Assert.Equal([ZoneKind.Alert], host.Services.GetRequiredService<ZoneStore>().List("gate").Select(zone => zone.Kind));
+    }
+
+    [Fact]
+    public async Task Saving_the_zones_tab_after_a_rule_edit_keeps_the_rules_labels_and_schedule()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        JsonElement first = await JsonOf(await host.Client.PutAsJsonAsync(GateZones, TwoZones));
+        string ruleId = first[0].GetProperty("ruleId").GetString()!;
+        AlertRuleStore rules = host.Services.GetRequiredService<AlertRuleStore>();
+        Rule rule = rules.List().Single(one => one.Id == ruleId);
+        // The rule is edited in Rules: animals only, at all hours.
+        host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
+        {
+            rules.Update(connection, transaction, rule with { Conditions = rule.Conditions with { Labels = new Pick<string>(["animal"], []) }, Schedule = null });
+            return 0;
+        });
+
+        // The zones tab reads the rule's labels and schedule, and sends them back as it read them.
+        JsonElement read = await JsonOf(await host.Client.GetAsync(GateZones));
+        Assert.Equal(["animal"], read[0].GetProperty("labels").EnumerateArray().Select(label => label.GetString()));
+        Assert.Equal(JsonValueKind.Null, read[0].GetProperty("schedule").ValueKind);
+        object[] back = [.. read.EnumerateArray().Select(zone => (object)JsonSerializer.Deserialize<Dictionary<string, object>>(zone.GetRawText())!)];
+        using HttpResponseMessage saved = await host.Client.PutAsJsonAsync(GateZones, back);
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        Rule after = rules.List().Single(one => one.Id == ruleId);
+        Assert.Equal(["animal"], after.Conditions.Labels.Include);
+        Assert.Null(after.Schedule);
+
+        // Other labels or hours on that zone are refused, at the field, pointing to the rule.
+        Dictionary<string, object> changed = JsonSerializer.Deserialize<Dictionary<string, object>>(read[0].GetRawText())!;
+        changed["labels"] = PersonOnly;
+        changed["schedule"] = Days;
+        using HttpResponseMessage refused = await host.Client.PutAsJsonAsync(GateZones, new object[] { changed });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        JsonElement problem = await JsonOf(refused);
+        Assert.Equal(
+            ["zones[0].labels", "zones[0].schedule"],
+            problem.GetProperty("errors").EnumerateArray().Select(error => error.GetProperty("path").GetString()));
+        Assert.Contains("Drive", problem.GetProperty("errors")[0].GetProperty("message").GetString(), StringComparison.Ordinal);
+        Assert.Equal(["animal"], rules.List().Single(one => one.Id == ruleId).Conditions.Labels.Include);
     }
 }

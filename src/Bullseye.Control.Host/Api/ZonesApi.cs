@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
@@ -22,8 +23,8 @@ public sealed record ZonePointModel(double X, double Y);
 /// <c>0</c>/<c>1</c>, Monday first, in the box's time zone; null is always) belong to an alert zone; <paramref name="MinBoxHeight"/>
 /// is percent of the picture's height, null for the camera's <c>detection.min_box_height</c>; <paramref name="Color"/> names a
 /// colour token. A zone sent without an id, or with one this camera's zones do not have, is given a new id. <paramref name="RuleId"/>,
-/// in an answer only: the alert rule made from an alert zone, which its labels and schedule are written through to until the
-/// Rules tab ships; null for any other zone, or when the rule was edited to name other zones.
+/// in an answer only: the alert rule made from an alert zone, whose labels and schedule the zone answers and which alone
+/// edits them since the Rules tab (15f); null for any other zone, or when the rule was edited to name other zones.
 /// </summary>
 public sealed record ZoneModel(
     string Id,
@@ -107,7 +108,7 @@ public static class ZonesApi
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
     }
 
-    private static IResult List(string id, ZoneStore zones, HttpContext context) => Results.Ok(Models(zones.List(id), context));
+    private static IResult List(string id, ZoneStore zones, HttpContext context) => Results.Ok(Models(id, zones.List(id), context));
 
     private static async Task<IResult> PutAsync(string id, HttpContext context, ZoneStore zones, CameraStore cameras, TimeProvider time, ILoggerFactory loggers)
     {
@@ -123,6 +124,12 @@ public static class ZonesApi
             return Problems.Invalid([.. check.Problems.Select(found => new FieldError(found.Path, found.Message))]);
         }
 
+        List<FieldError> owned = RuleOwned(id, zones.List(id), check.Zones, context);
+        if (owned.Count > 0)
+        {
+            return Problems.Invalid([.. owned]);
+        }
+
         if (!zones.Replace(id, check.Zones))
         {
             return Problems.Missing("The device");
@@ -133,7 +140,7 @@ public static class ZonesApi
         ControlLog.ZonesSaved(logger, id, check.Zones.Count, points);
         string camera = cameras.Find(id)?.Name ?? id;
         context.Record(AuditActions.SettingsChanged, string.Create(CultureInfo.InvariantCulture, $"{context.SignedInUser()?.Name ?? "A user"} changed the zones of {camera}: {check.Zones.Count} zones."), id);
-        return Results.Ok(Models(zones.List(id), context));
+        return Results.Ok(Models(id, zones.List(id), context));
     }
 
     /// <summary>
@@ -220,28 +227,69 @@ public static class ZonesApi
         return null;
     }
 
-    /// <summary>The zones as answered, each alert zone with the rule made from it that still names it alone (the write-through's).</summary>
-    private static List<ZoneModel> Models(IReadOnlyList<Zone> zones, HttpContext context)
+    /// <summary>
+    /// The zones as answered. An alert zone with a rule made from it that still names it alone answers that rule's id, and the rule's
+    /// labels and schedule (since 15f the rule is their one place; a zone split by label answers its rules' labels together).
+    /// </summary>
+    private static List<ZoneModel> Models(string cameraId, IReadOnlyList<Zone> zones, HttpContext context)
     {
         IReadOnlyList<Domain.Alerts.AlertRule> rules = context.RequestServices.GetService<AlertRuleStore>()?.List() ?? [];
-        return
-        [
-            .. zones.Select(zone => Model(zone, zone.Kind == ZoneKind.Alert
-                ? rules.FirstOrDefault(rule => rule.FromZoneId == zone.Id && rule.Conditions.Zones.Include is [{ Id: { } id }] && id == zone.Id)?.Id
-                : null)),
-        ];
+        return [.. zones.Select(zone => Model(zone, zone.Kind == ZoneKind.Alert ? ZoneRuleShim.RulesOf(rules, cameraId, zone.Id) : []))];
     }
 
-    private static ZoneModel Model(Zone zone, string? ruleId) => new(
+    /// <summary>The labels an alert zone answers from its rules: their labels together, in the order the rules name them.</summary>
+    private static List<string> LabelsOf(IReadOnlyList<Domain.Alerts.AlertRule> rules) =>
+        [.. rules.SelectMany(rule => rule.Conditions.Labels.Include).Distinct(StringComparer.Ordinal)];
+
+    private static ZoneModel Model(Zone zone, IReadOnlyList<Domain.Alerts.AlertRule> rules) => new(
         zone.Id,
         zone.Name,
         ZoneRules.NameOf(zone.Kind),
         [.. zone.Points.Select(point => new ZonePointModel(point.X, point.Y))],
-        zone.Labels,
-        zone.Schedule?.Days,
+        rules.Count > 0 ? LabelsOf(rules) : zone.Labels,
+        rules.Count > 0 ? rules[0].Schedule?.Days : zone.Schedule?.Days,
         zone.MinBoxHeight,
         zone.Color,
-        ruleId);
+        rules.Count > 0 ? rules[0].Id : null);
+
+    /// <summary>
+    /// The field errors of a save that changes the labels or the schedule of a saved alert zone whose rule holds them (15f): those are
+    /// edited in the rule. The values the zones route answered are taken back as they are.
+    /// </summary>
+    private static List<FieldError> RuleOwned(string cameraId, IReadOnlyList<Zone> before, IReadOnlyList<Zone> after, HttpContext context)
+    {
+        var errors = new List<FieldError>();
+        IReadOnlyList<Domain.Alerts.AlertRule> rules = context.RequestServices.GetService<AlertRuleStore>()?.List() ?? [];
+        for (int i = 0; i < after.Count; i++)
+        {
+            Zone zone = after[i];
+            if (zone.Kind != ZoneKind.Alert || !before.Any(old => old.Id == zone.Id && old.Kind == ZoneKind.Alert))
+            {
+                continue;
+            }
+
+            IReadOnlyList<Domain.Alerts.AlertRule> mine = ZoneRuleShim.RulesOf(rules, cameraId, zone.Id);
+            if (mine.Count == 0)
+            {
+                continue;
+            }
+
+            string path = string.Create(CultureInfo.InvariantCulture, $"zones[{i}]");
+            string words = $"Edit it in the alert rule {mine[0].Name}.";
+            if (!LabelsOf(mine).Order(StringComparer.Ordinal).SequenceEqual(zone.Labels.Order(StringComparer.Ordinal), StringComparer.Ordinal))
+            {
+                errors.Add(new FieldError(path + ".labels", words));
+            }
+
+            string[]? schedule = mine[0].Schedule?.Days is { } days ? [.. days] : null;
+            if ((schedule is null) != (zone.Schedule is null) || (schedule is not null && !schedule.SequenceEqual(zone.Schedule!.Days, StringComparer.Ordinal)))
+            {
+                errors.Add(new FieldError(path + ".schedule", words));
+            }
+        }
+
+        return errors;
+    }
 
     /// <summary>A zone as sent, with whatever is missing left null for the rules to name.</summary>
     private static ZoneDraft? Draft(ZoneRequest? model) => model is null
