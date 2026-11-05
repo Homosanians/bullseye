@@ -1008,8 +1008,8 @@ public sealed class MediaControl
 
     /// <summary>The retention pass's alerts, by the kinds the contract lists.</summary>
     /// <summary>
-    /// Says how much less space there is than asked for: "The space limit is 90% of the disk (1.80 TB), but only 410 GB
-    /// is free for recordings, so 405 GB is used." The free figure is what the location holds beside its other data and
+    /// Says how much less space there is than asked for: "The space limit is 90% of the disk (1.80 TB), but this disk holds
+    /// at most 410 GB of recordings, so 405 GB is used." The figure held is what the location holds beside its other data and
     /// the reserve; the used one is the effective limit, less the margin kept for what is written before the next pass.
     /// </summary>
     internal static string LimitUnreachableMessage(RetentionReport report)
@@ -1027,7 +1027,7 @@ public sealed class MediaControl
         string asked = report.ConfiguredLimitPercent is { } percent
             ? string.Create(CultureInfo.InvariantCulture, $"{percent:0.##}% of the disk ({Bytes(configured)})")
             : Bytes(configured);
-        return string.Create(CultureInfo.InvariantCulture, $"The space limit is {asked}, but only {Bytes(holds)} is free for recordings, so {Bytes(limit)} is used.");
+        return string.Create(CultureInfo.InvariantCulture, $"The space limit is {asked}, but this disk holds at most {Bytes(holds)} of recordings, so {Bytes(limit)} is used.");
     }
 
     /// <summary>Bytes in decimal units, as the web app shows them: 950 GB, 1.80 TB, 12.3 GB.</summary>

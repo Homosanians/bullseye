@@ -805,7 +805,7 @@ const withCappedHealth = (alerts: unknown[]) => (method: string, path: string) =
     : undefined;
 
 const UNREACHABLE =
-  'The space limit is 90% of the disk (1.80 TB), but only 1.00 TB is free for recordings, so 1.00 TB is used.';
+  'The space limit is 90% of the disk (1.80 TB), but this disk holds at most 1.00 TB of recordings, so 1.00 TB is used.';
 
 test('a limit capped by free space is labelled so in the figures and on the bar', async () => {
   window.location.hash = '#/settings/storage';
@@ -818,7 +818,7 @@ test('a limit capped by free space is labelled so in the figures and on the bar'
     screen.getByRole('button', { name: /Space limit \(limited by free space\) 1 TB/ }),
   ).toBeInTheDocument();
   // The warning is the media core's alert: without it, the label stands alone.
-  expect(screen.queryByText(/is free for recordings/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/holds at most/)).not.toBeInTheDocument();
 });
 
 test('a space limit the disk cannot hold is a warning on the storage page, in the alerts words', async () => {
