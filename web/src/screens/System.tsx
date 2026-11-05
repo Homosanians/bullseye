@@ -1,6 +1,7 @@
-import { useCallback, useMemo, useRef, useState, type JSX } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
-import type { MetricsRange } from '../api/types';
+import type { CodecFigures, MetricsRange } from '../api/types';
 import { TABLET_QUERY } from '../breakpoints';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
@@ -12,7 +13,7 @@ import { PHONE_QUERY, useMediaQuery } from '../components/useMediaQuery';
 import { describeError } from './errors';
 import { CameraFiguresView } from './system/CameraFigures';
 import { Charts } from './system/Charts';
-import { Hardware } from './system/Hardware';
+import { CodecsCard, Hardware } from './system/Hardware';
 import { useSystemMetrics } from './system/useSystemMetrics';
 import { Verdicts, type VerdictName } from './system/Verdicts';
 import { cameras as camerasWords } from './system/systemWords';
@@ -151,16 +152,44 @@ function SystemPage(): JSX.Element {
 /**
  * The System page: what the bottleneck is and what leads to bad recording or detection. Two
  * verdicts name it, charts over a shared range show the evidence, the cameras table shows where,
- * and the hardware cards what the box has. Administrators only.
+ * and the hardware cards what the box has. Administrators see it all; everyone else sees the Codecs
+ * table alone.
  */
 export function System(): JSX.Element {
   const { isAdmin } = usePermissions();
-  if (!isAdmin) {
-    return (
-      <div className={styles.page}>
-        <p className={styles.quiet}>The System page is for administrators.</p>
-      </div>
+  return isAdmin ? <SystemPage /> : <CodecsPage />;
+}
+
+/** The System page of a user who is not an admin: what the box records and decodes. */
+function CodecsPage(): JSX.Element {
+  const api = useApi();
+  const [codecs, setCodecs] = useState<CodecFigures[] | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  useEffect(() => {
+    let current = true;
+    api.getSystemCodecs().then(
+      (answer) => {
+        if (current) setCodecs(answer.codecs);
+      },
+      (error: unknown) => {
+        if (current) setFailed(describeError(error).title);
+      },
     );
-  }
-  return <SystemPage />;
+    return () => {
+      current = false;
+    };
+  }, [api]);
+  return (
+    <div className={styles.page}>
+      {failed !== null ? (
+        <p role="alert">The codecs could not be loaded. {failed}.</p>
+      ) : codecs === null ? (
+        <SkeletonGroup label="Loading codecs">
+          <Skeleton height={160} />
+        </SkeletonGroup>
+      ) : (
+        <CodecsCard codecs={codecs} />
+      )}
+    </div>
+  );
 }

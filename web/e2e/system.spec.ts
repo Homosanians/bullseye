@@ -84,10 +84,14 @@ for (const theme of ['light', 'dark'] as const) {
   }
 }
 
-test('a user who is not an administrator has no System entry in the rail', async ({ page }) => {
-  // ?as=live signs the mocked box in as a live-only user.
+test('a user who is not an administrator sees only the Codecs table on the System page', async ({
+  page,
+}) => {
+  // ?as=live signs the mocked box in as a live-only user (codecs for everyone).
   await page.goto('./?as=live#/live');
   const rail = page.getByRole('navigation', { name: 'Main' });
-  await expect(rail.getByRole('link', { name: 'Live' })).toBeVisible();
-  await expect(rail.getByRole('link', { name: 'System' })).toHaveCount(0);
+  await rail.getByRole('link', { name: 'System' }).click();
+  await expect(page.getByRole('table', { name: 'Codecs' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Box' })).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'Detection path' })).toHaveCount(0);
 });

@@ -97,7 +97,6 @@ export const AREAS: readonly Area[] = [
     icon: Activity,
     group: 'footer',
     screen: System,
-    needs: 'admin',
   },
 ];
 

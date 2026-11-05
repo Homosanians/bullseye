@@ -184,6 +184,17 @@ const CODEC_COLUMNS: readonly TableColumn<CodecRow>[] = [
   },
 ];
 
+/** The Codecs table in its card: what the box records and decodes, and what this browser decodes. */
+export function CodecsCard({ codecs }: { codecs: readonly CodecFigures[] }): JSX.Element {
+  const browser = useBrowserDecodes(codecs.map((c) => c.codec));
+  const rows: CodecRow[] = codecs.map((c) => ({ ...c, browser: browser[c.codec] ?? null }));
+  return (
+    <Card title="Codecs" className={styles.codecs}>
+      <Table label="Codecs" columns={CODEC_COLUMNS} rows={rows} rowKey={(row) => row.codec} />
+    </Card>
+  );
+}
+
 /** The box and what speeds it up: Box and Acceleration facts, and the Codecs table. */
 export function Hardware({
   hardware,
@@ -192,11 +203,6 @@ export function Hardware({
   hardware: SystemHardware;
   cameras: readonly CameraFigures[];
 }): JSX.Element {
-  const browser = useBrowserDecodes(hardware.codecs.map((c) => c.codec));
-  const rows: CodecRow[] = hardware.codecs.map((c) => ({
-    ...c,
-    browser: browser[c.codec] ?? null,
-  }));
   return (
     <div className={styles.hardwareBox}>
       <div className={styles.hardware}>
@@ -206,9 +212,7 @@ export function Hardware({
         <Card title="Acceleration">
           <KeyValueList items={accelerationItems(hardware, cameras)} />
         </Card>
-        <Card title="Codecs" className={styles.codecs}>
-          <Table label="Codecs" columns={CODEC_COLUMNS} rows={rows} rowKey={(row) => row.codec} />
-        </Card>
+        <CodecsCard codecs={hardware.codecs} />
       </div>
     </div>
   );

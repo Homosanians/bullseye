@@ -19,6 +19,7 @@ import {
   SYSTEM_ROUTES,
   type ApiRoutes,
   type CameraFigures,
+  type CodecFigures,
   type MetricsRange,
   type MetricsSeries,
   type SystemMetrics,
@@ -325,19 +326,22 @@ function metricsOf(now: number, range: MetricsRange, since: number | null): Syst
       gpuName: null,
       gpuBusy: null,
       gpuMemoryBytes: null,
-      codecs: [
-        { codec: 'h264', records: true, boxDecodes: 'hardware' },
-        { codec: 'h265', records: true, boxDecodes: 'hardware' },
-        { codec: 'av1', records: false, boxDecodes: 'software' },
-      ],
+      codecs: CODECS,
     },
     cameras: CAMERAS.map(figuresOf),
     series: seriesOf(now, range, since),
   };
 }
 
+const CODECS: CodecFigures[] = [
+  { codec: 'h264', records: true, boxDecodes: 'hardware' },
+  { codec: 'h265', records: true, boxDecodes: 'hardware' },
+  { codec: 'av1', records: false, boxDecodes: 'software' },
+];
+
 export function createMockSystem(env: SystemEnv): { handlers: SystemHandlers } {
   const handlers: SystemHandlers = {
+    'GET system/codecs': () => ok(200, { codecs: CODECS }),
     'GET system/metrics': (_request, _id, query) => {
       if (!env.mayChangeSystemSettings()) return forbidden();
       const range = query.get('range');
