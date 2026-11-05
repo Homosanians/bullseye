@@ -55,6 +55,9 @@ public sealed class TrackFacts
     /// <summary>The track's facts now.</summary>
     public TrackFact Track => _track;
 
+    /// <summary>The visits of a zone as written so far.</summary>
+    public IReadOnlyList<ZoneVisitFact> Visits(string zoneId) => _visits.TryGetValue(zoneId, out List<ZoneVisitFact>? list) ? list : [];
+
     /// <summary>Applies one step; returns the facts it changed, by key, as the event keeps them (none: nothing to write).</summary>
     public IReadOnlyDictionary<string, string> Step(TrackStep step)
     {
@@ -67,7 +70,11 @@ public sealed class TrackFacts
                 continue;
             }
 
-            (List<ZoneVisitFact> list, int at) = Visit(zone, inMs, step, touched);
+            if (Visit(zone, inMs, step, touched) is not (List<ZoneVisitFact> list, int at))
+            {
+                continue;
+            }
+
             ZoneVisitFact visit = list[at];
             long? final = outMs > 0 ? outMs - inMs : step.EndMs is { } end ? end - inMs : null;
             long dwell = final ?? (step.Away ? visit.DwellMs : step.NowMs - inMs);
@@ -83,8 +90,7 @@ public sealed class TrackFacts
             foreach (string zone in step.Entered.Where(zone => EventFacts.ZoneKey(zone) is not null))
             {
                 long inMs = step.Visits.Where(visit => visit.Zone == zone).Select(visit => (long?)visit.InMs).LastOrDefault() ?? step.NowMs;
-                (List<ZoneVisitFact> list, int at) = Visit(zone, inMs, step, touched);
-                if (!list[at].Moving)
+                if (Visit(zone, inMs, step, touched) is (List<ZoneVisitFact> list, int at) && !list[at].Moving)
                 {
                     list[at] = list[at] with { Moving = true };
                     touched.Add(zone);
@@ -133,8 +139,12 @@ public sealed class TrackFacts
         return changed;
     }
 
-    /// <summary>The visit of the zone with this in time, made when new (with the objects inside counted); the newest replaces the last past <see cref="EventFacts.MaxVisits"/>.</summary>
-    private (List<ZoneVisitFact> List, int At) Visit(string zone, long inMs, TrackStep step, HashSet<string> touched)
+    /// <summary>
+    /// The visit of the zone with this in time, made when new (with the objects inside counted). Past <see cref="EventFacts.MaxVisits"/> a newer
+    /// visit replaces the last; an older one, which the AI host sends again with every change (up to 64 per track), is none: null, so it writes
+    /// nothing and never overwrites the newest.
+    /// </summary>
+    private (List<ZoneVisitFact> List, int At)? Visit(string zone, long inMs, TrackStep step, HashSet<string> touched)
     {
         if (!_visits.TryGetValue(zone, out List<ZoneVisitFact>? list))
         {
@@ -151,6 +161,11 @@ public sealed class TrackFacts
         var visit = new ZoneVisitFact(inMs, 0, false, 1 + step.OthersInside(zone));
         if (list.Count >= EventFacts.MaxVisits)
         {
+            if (inMs < list[^1].InMs)
+            {
+                return null;
+            }
+
             list[^1] = visit;
         }
         else

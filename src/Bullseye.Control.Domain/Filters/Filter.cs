@@ -150,7 +150,8 @@ public static class FilterMigrationMap
         IReadOnlyList<ZonePick> zones = conditions.Zones.Include;
         if (rule.Trigger.Kind == RuleTriggerKind.Stays)
         {
-            all.Add(new DwellCondition(zones, rule.Trigger.StaysSeconds ?? AlertRuleRules.DefaultStaysSeconds, rule.Schedule));
+            // A Stays rule without its seconds never matched (the editor refuses it): its filter matches nothing, as an OR group of none.
+            all.Add(rule.Trigger.StaysSeconds is > 0 and var seconds ? new DwellCondition(zones, seconds, rule.Schedule) : new AnyOfCondition([]));
         }
         else if (zones.Count == 0)
         {

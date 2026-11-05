@@ -222,6 +222,23 @@ public sealed class CameraEventWatchTests
     }
 
     [Fact]
+    public async Task A_line_crossing_that_names_no_line_keeps_no_crossing_fact()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate", manufacturer: "CameraSim");
+        rig.Watch.Pass();
+        await Rig.UntilAsync(() => camera.Subscribes == 1);
+
+        camera.Send(new CameraNotification("tns1:RuleEngine/LineDetector/Crossed", rig.Now, PropertyOperation.None,
+            [new("VideoSourceConfigurationToken", "source")], [new("ObjectId", "7")]));
+        await Rig.UntilAsync(() => rig.Logs.Open.Open().Count == 1);
+
+        BoxEvent e = Assert.Single(rig.Logs.Open.Open());
+        Assert.Equal(CameraEventKinds.LineCross, e.Kind);
+        Assert.False(e.Data.ContainsKey(EventFacts.LinesKey));
+    }
+
+    [Fact]
     public async Task A_busy_scene_is_one_event_and_it_ends_ten_seconds_after_its_last_pulse()
     {
         using var rig = new Rig();

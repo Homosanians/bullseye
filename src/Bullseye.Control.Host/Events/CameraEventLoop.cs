@@ -1115,11 +1115,11 @@ internal sealed class CameraEventLoop(
             data[CameraEventData.Confidence] = confidence.ToString("0.####", CultureInfo.InvariantCulture);
         }
 
-        if (rule.Kind == CameraEventKinds.LineCross)
+        if (rule.Kind == CameraEventKinds.LineCross && data.GetValueOrDefault(CameraEventData.Rule) is { Length: > 0 } line)
         {
             // R3: the camera's own line crossing is a fact of its event, written with it, read by the "line crossed" condition.
-            // ONVIF names no way of crossing, so none is kept: a condition asking one way never matches a camera's crossing.
-            string line = data.GetValueOrDefault(CameraEventData.Rule) ?? string.Empty;
+            // ONVIF names no way of crossing, so none is kept: a condition asking one way never matches a camera's crossing. A crossing that
+            // names no line is no fact: no condition could name it.
             data[EventFacts.LinesKey] = EventFacts.LinesJson([new LineFact(line, LineCrossedCondition.FromCamera, null, time.At.ToUnixTimeMilliseconds())]);
         }
 

@@ -117,4 +117,21 @@ public sealed class FilterConditionsTests
             ["conditions[0].seconds", "conditions[1].seconds", "conditions[2].zones", "conditions[3].atLeast", "conditions[4].direction", "conditions[4].source", "conditions[5].zones[0]"],
             FilterConditions.Check(conditions).Select(problem => problem.Path));
     }
+
+    [Fact]
+    public void A_stays_rule_without_its_seconds_is_refused_and_if_stored_its_filter_matches_nothing()
+    {
+        // Today such a rule never matches (AlertRules.MatchStays asks seconds > 0); the rule editor refuses it. A row held anyway must not
+        // become a filter that matches every visit of the zone, nor one that waits a default 30 s.
+        var rule = new Bullseye.Control.Domain.Alerts.AlertRule("r", "Loitering", true, null, RuleConditions.Any with { Zones = Pick.Only(ZonePick.ById("z")) },
+            new RuleTrigger(RuleTriggerKind.Stays), null, null, Priority.Normal, true, null, false, false, null, [], 0);
+        var e = new FilterEvent("e", "door", AnalysisSources.ServerAnalytics, "person", DateTimeOffset.UnixEpoch, [new("person", 0.9, ["z"])],
+            new Dictionary<string, string> { ["fact.zone.z"] = """[{"in":0,"dwell":600000,"moving":true,"count":1}]""" });
+
+        Assert.Contains(AlertRuleRules.Check([rule]), problem => problem.Path.EndsWith("staysSeconds", StringComparison.Ordinal));
+        FilterConditions conditions = FilterMigrationMap.WithFacts(rule);
+        Assert.DoesNotContain(conditions.All, condition => condition is DwellCondition);
+        Assert.False(conditions.Passes(e, new FilterContext([], TimeZoneInfo.Utc)));
+        Assert.True(FilterMigrationMap.WithFacts(rule with { Trigger = new RuleTrigger(RuleTriggerKind.Stays, 30) }).Passes(e, new FilterContext([], TimeZoneInfo.Utc)));
+    }
 }

@@ -83,6 +83,9 @@ public sealed class AnalysisResultsIngest : IDisposable
     // The objects table keeps the zones' ids only, so the visits' in times live here; a restart rebuilds them from the next change. Under _gate.
     private readonly Dictionary<string, Followed> _followed = new(StringComparer.Ordinal);
 
+    // The live filters of each camera, mapped once while its rules and zones stay the same (F2). Under _gate.
+    private readonly LiveFilterCache _live = new();
+
     // The detector wakes decided under _gate, sent once it is let go: nothing is sent to the AI host while the lock is held.
     private readonly List<(string Camera, DateTimeOffset Until)> _wakes = [];
     private readonly WarningLimit _wakeFailed = new();
@@ -186,19 +189,16 @@ public sealed class AnalysisResultsIngest : IDisposable
                     }
 
                     // F2, R3: the sweep writes the dwells per zone the live filters ask for, once each, then today's stays rules match.
-                    IReadOnlyList<DwellThreshold> thresholds = LiveFilters.Thresholds(LiveFilters.FromRules(setup.Rules), ContextOf(camera, setup));
+                    IReadOnlyList<DwellThreshold> thresholds = _live.For(camera, setup.Rules, ContextOf(camera, setup)).Thresholds;
                     bool stays = setup.Rules.Any(rule => rule.Trigger.Kind == RuleTriggerKind.Stays);
+                    if (thresholds.Count == 0 && !stays)
+                    {
+                        continue;
+                    }
+
                     foreach (Followed followed in group)
                     {
-                        if (thresholds.Count > 0)
-                        {
-                            SweepDwell(followed, setup, thresholds, now);
-                        }
-
-                        if (stays)
-                        {
-                            made += SweepStays(followed, setup, now);
-                        }
+                        made += Sweep(followed, setup, thresholds, stays, now);
                     }
                 }
             }
@@ -211,20 +211,11 @@ public sealed class AnalysisResultsIngest : IDisposable
         return made;
     }
 
-    /// <summary>One pass of the dwell writer for an open object seen lately: the dwells that came of age since the last pass.</summary>
-    private void SweepDwell(Followed followed, CameraAlerting setup, IReadOnlyList<DwellThreshold> thresholds, DateTimeOffset now)
-    {
-        if (now - followed.LastSeen > AlertRules.StaysWakeMargin
-            || _objects.ByTrack(followed.CameraId, followed.TrackId, followed.Start) is not { End: null } row
-            || !Records(row.CameraId, AnalysisSources.ServerAnalytics, row.Label))
-        {
-            return;
-        }
-
-        WriteFacts(row, followed, setup, thresholds, null, seenMoving: false, end: null, now);
-    }
-
-    private int SweepStays(Followed followed, CameraAlerting setup, DateTimeOffset now)
+    /// <summary>
+    /// One pass for an open object seen lately, its row read once: the dwells that came of age since the last pass (the dwell writer, F2),
+    /// then today's stays rules. Returns how many stays matches were made.
+    /// </summary>
+    private int Sweep(Followed followed, CameraAlerting setup, IReadOnlyList<DwellThreshold> thresholds, bool stays, DateTimeOffset now)
     {
         if (now - followed.LastSeen > AlertRules.StaysWakeMargin)
         {
@@ -232,7 +223,18 @@ public sealed class AnalysisResultsIngest : IDisposable
             return 0;
         }
 
-        if (_objects.ByTrack(followed.CameraId, followed.TrackId, followed.Start) is not { End: null, ReviewItemId: { } item } row)
+        ObjectRow? row = _objects.ByTrack(followed.CameraId, followed.TrackId, followed.Start);
+        if (thresholds.Count > 0 && row is { End: null } open && Records(open.CameraId, AnalysisSources.ServerAnalytics, open.Label))
+        {
+            WriteFacts(open, followed, setup, thresholds, null, seenMoving: false, end: null, now);
+        }
+
+        return stays ? SweepStays(followed, row, setup, now) : 0;
+    }
+
+    private int SweepStays(Followed followed, ObjectRow? read, CameraAlerting setup, DateTimeOffset now)
+    {
+        if (read is not { End: null, ReviewItemId: { } item } row)
         {
             _followed.Remove(followed.ObjectId);
             return 0;
@@ -756,8 +758,9 @@ public sealed class AnalysisResultsIngest : IDisposable
         DateTimeOffset now = _time.GetUtcNow();
         followed.WokenUntil ??= DateTimeOffset.MinValue;
         // F2: a zone is kept awake while some live filter has a dwell condition on it (today's rule, re-keyed from the stays rules).
-        if (LiveFilters.WakeUntil(LiveFilters.FromRules(setup.Rules), FilterEventOf(row), followed.Inside, followed.PtzAway, setup.Zones,
-            ContextOf(row.CameraId, setup), now) is { } until)
+        FilterContext context = ContextOf(row.CameraId, setup);
+        if (LiveFilters.WakeUntil(_live.For(row.CameraId, setup.Rules, context).Filters, FilterEventOf(row), followed.Inside, followed.PtzAway, setup.Zones,
+            context, now) is { } until)
         {
             followed.WokenUntil = until;
             _wakes.Add((row.CameraId, until));
@@ -778,7 +781,7 @@ public sealed class AnalysisResultsIngest : IDisposable
             return;
         }
 
-        IReadOnlyList<DwellThreshold> thresholds = LiveFilters.Thresholds(LiveFilters.FromRules(setup.Rules), ContextOf(row.CameraId, setup));
+        IReadOnlyList<DwellThreshold> thresholds = _live.For(row.CameraId, setup.Rules, ContextOf(row.CameraId, setup)).Thresholds;
         WriteFacts(row, followed, setup, thresholds, change, seenMoving, end, _time.GetUtcNow());
     }
 
