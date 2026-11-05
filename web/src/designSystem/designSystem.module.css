@@ -412,3 +412,15 @@
   flex-direction: column;
   max-width: var(--size-side-panel);
 }
+
+/* One camera's docked time panel, its narrowest (128 + 40 + 96 px), as the camera view draws it. */
+.feedDemoNarrow {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: calc(128px + 40px + 96px);
+  padding: calc(var(--space-2) - var(--border-width));
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+}

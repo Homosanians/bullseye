@@ -38,7 +38,7 @@ import { RadioGroup } from '../components/Radio';
 import { SearchField } from '../components/SearchField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { ApiContext } from '../api/context';
-import { PERMISSIONS, type FeedFilter, type Me } from '../api/types';
+import { PERMISSIONS, type FeedFilter, type FeedRow, type Me } from '../api/types';
 import { FeedList } from '../feed/FeedList';
 import { FeedPicker } from '../feed/FeedPicker';
 import { FAKE_ALERTS, FAKE_NOW, fakeFeedBox } from '../feed/feedFakeBox';
@@ -1766,6 +1766,30 @@ const DS_FEED_CAMERAS = [
   { id: 'door', name: 'Door' },
 ];
 
+/**
+ * The narrow docked panel's rows: a long rule's name on
+ * two lines, and a rule named as its camera said once, with how long it lasted.
+ */
+const DS_NARROW_ALERTS: FeedRow[] = [
+  ...FAKE_ALERTS,
+  {
+    ...(FAKE_ALERTS[1] as FeedRow),
+    id: 'a-long',
+    eventId: 'event-a-long',
+    cameraId: 'yard',
+    ruleId: 'rule-anywhere',
+    ruleName: 'Objects anywhere in the yard after dark',
+  },
+  {
+    ...(FAKE_ALERTS[1] as FeedRow),
+    id: 'a-same',
+    eventId: 'event-a-same',
+    cameraId: 'door',
+    ruleId: 'rule-door-only',
+    ruleName: 'Door',
+  },
+];
+
 function FeedPattern() {
   const [sheet, setSheet] = useState(false);
   const [filter, setFilter] = useState<FeedFilter>({});
@@ -1777,7 +1801,7 @@ function FeedPattern() {
         <Block
           id="feed"
           title="Feed and filter sheet"
-          rule="The Feed's list (FeedList): urgent alerts first under Urgent, then the days; each row its picture with its time, the kind's pictogram and name, the rule (Urgent in words) or the source, the camera on the grid and how long it lasted; an alert's ⋯ is a MenuButton. The filter sheet (FilterSheet, a Modal): cameras, zones under their camera and by name, labels, sources, kinds with their pictograms, on Alerts the rules and the priority, then the time; each list Only these or Leave out."
+          rule="The Feed's list (FeedList): urgent alerts first under Urgent, then the days; each row its picture with its time, the kind's pictogram and name, the rule (Urgent in words) or the source, the camera on the grid and how long it lasted (a rule named as its camera is said once, with how long it lasted); every line the list's small type, only the kind bold, in the accent on Alerts; a rule's name takes two lines before its ellipsis; an alert's ⋯ is a MenuButton row action, drawn small, a finger's target on touch. In the narrow docked panel the pictures and day labels start at the date's edge and the scrollbar keeps its own gutter (ui/layout issues). The filter sheet (FilterSheet, a Modal): cameras, zones under their camera and by name, labels, sources, kinds with their pictograms, on Alerts the rules and the priority, then the time; each list Only these or Leave out."
         >
           <div className={styles.stack}>
             <Button
@@ -1793,6 +1817,29 @@ function FeedPattern() {
               <FeedList
                 show="alerts"
                 rows={FAKE_ALERTS}
+                cameraName={(id) => DS_FEED_CAMERAS.find((camera) => camera.id === id)?.name ?? ''}
+                clock={DS_FEED_CLOCK}
+                leadInMs={0}
+                onPlay={() => undefined}
+                loading={false}
+                done
+                failed={false}
+                onMore={() => undefined}
+                now={FAKE_NOW}
+                day={null}
+                onWhy={() => undefined}
+                onMute={() => undefined}
+              />
+            </div>
+            <p className={styles.caption}>
+              The narrowest docked panel (one camera's, 264 px): the pictures start at the panel's
+              edge, a rule's name takes two lines, a rule named as its camera is said once, and the
+              ⋯ is a quiet row action.
+            </p>
+            <div className={styles.feedDemoNarrow}>
+              <FeedList
+                show="alerts"
+                rows={DS_NARROW_ALERTS}
                 cameraName={(id) => DS_FEED_CAMERAS.find((camera) => camera.id === id)?.name ?? ''}
                 clock={DS_FEED_CLOCK}
                 leadInMs={0}

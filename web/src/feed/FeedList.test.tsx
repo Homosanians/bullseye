@@ -72,6 +72,53 @@ test('a day is listed once even when its rows are not side by side', () => {
   errors.mockRestore();
 });
 
+test('a rule named as its camera is said once, with how long it lasted', () => {
+  // The grid names each row's camera; a rule named "Dune" on the camera Dune would read
+  // "Dune / Dune · 12 s".
+  const alert: FeedRow = {
+    ...row('a-same', 1),
+    show: 'alert',
+    cameraId: 'dune',
+    end: new Date(FAKE_NOW - HOUR + 12_000).toISOString(),
+    ruleId: 'rule-dune',
+    ruleName: 'Dune',
+    priority: 'normal',
+  };
+  const other: FeedRow = { ...alert, id: 'a-other', ruleName: 'Gate vehicles', cameraId: 'gate' };
+  render(
+    <ApiContext value={fakeFeedBox().api}>
+      <LiveSocketContext value={fakeSockets().create}>
+        <FeedList
+          show="alerts"
+          rows={[alert, other]}
+          cameraName={(id) => (id === 'dune' ? 'Dune' : 'Gate')}
+          clock={clock}
+          leadInMs={0}
+          onPlay={vi.fn()}
+          loading={false}
+          done
+          failed={false}
+          onMore={vi.fn()}
+          now={FAKE_NOW}
+          day={null}
+          onWhy={vi.fn()}
+          onMute={vi.fn()}
+        />
+      </LiveSocketContext>
+    </ApiContext>,
+  );
+  const [same, differs] = screen.getAllByTestId('feed-row') as [HTMLElement, HTMLElement];
+  const words = (item: HTMLElement) =>
+    (item.querySelector('button > span:last-child')?.textContent ?? '').match(/Dune/g) ?? [];
+  expect(words(same)).toHaveLength(1);
+  expect(within(same).getByTestId('feed-rule').textContent).toBe('Dune · 12 s');
+  expect(within(same).queryByTestId('feed-camera')).toBeNull();
+  const play = within(same).getByRole('button', { name: /Play$/ });
+  expect(play.getAttribute('aria-label')?.match(/Dune/g)).toHaveLength(1);
+  // A rule of another name keeps the camera's line.
+  expect(within(differs).getByTestId('feed-camera').textContent).toBe('Gate');
+});
+
 test('an alert row offers edit rule to an administrator only', async () => {
   vi.useRealTimers();
   const user = userEvent.setup();

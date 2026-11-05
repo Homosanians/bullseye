@@ -22,6 +22,12 @@ export interface MenuButtonProps {
   icon?: LucideIcon;
   /** Which edge of the button the menu lines up with. */
   align?: 'start' | 'end';
+  /**
+   * A row's own action in a narrow list (a feed row's "⋯"): a quiet icon drawn at `--size-chip`,
+   * so the row's words keep the room. On touch its target is still a finger's, grown toward the
+   * row, never past its end.
+   */
+  rowAction?: boolean;
   className?: string;
 }
 
@@ -46,6 +52,7 @@ export function MenuButton({
   onChoose,
   icon = Ellipsis,
   align = 'end',
+  rowAction = false,
   className,
 }: MenuButtonProps) {
   const root = useRef<HTMLSpanElement>(null);
@@ -90,6 +97,8 @@ export function MenuButton({
       <Button
         ref={button}
         icon
+        variant={rowAction ? 'text' : 'secondary'}
+        className={rowAction ? styles.menuButtonRowAction : undefined}
         aria-label={label}
         title={label}
         aria-haspopup="menu"
@@ -99,7 +108,7 @@ export function MenuButton({
           setOpen((was) => (was !== null ? null : event.detail === 0 ? 'keyboard' : 'pointer'));
         }}
       >
-        <Icon icon={icon} />
+        <Icon icon={icon} size={rowAction ? 'sm' : 'md'} />
       </Button>
       {open !== null && (
         <ListMenu

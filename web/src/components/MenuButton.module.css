@@ -9,3 +9,29 @@
 .menuButtonList {
   min-width: max-content;
 }
+
+/*
+ * A row's own action (`rowAction`, a feed row's "⋯"): a quiet icon in a `--size-chip` square, so
+ * a narrow row's words keep the room. Two classes, to beat
+ * the icon button's own square.
+ */
+.menuButtonRowAction.menuButtonRowAction {
+  position: relative;
+  width: var(--size-chip);
+  height: var(--size-chip);
+}
+
+/*
+ * Touch: the target is a finger's (`--size-control`, 44 px) though the icon is drawn small. It
+ * grows up, down and toward the row's words, which it overlaps, never past the row's end, where
+ * the list would scroll sideways to hold it.
+ */
+@media (pointer: coarse) {
+  .menuButtonRowAction.menuButtonRowAction::after {
+    position: absolute;
+    inset: calc((var(--size-chip) - var(--size-control)) / 2) 0
+      calc((var(--size-chip) - var(--size-control)) / 2)
+      calc(var(--size-chip) - var(--size-control));
+    content: '';
+  }
+}
