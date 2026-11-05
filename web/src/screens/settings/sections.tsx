@@ -1166,14 +1166,19 @@ const THEMES: { value: ThemeChoice; label: string }[] = [
 ];
 
 export function GeneralSection({ scope }: SectionProps) {
+  // The live view and privacy are the box's settings, an admin's; anyone else sees this browser's own
+  // cards.
+  const { isAdmin } = usePermissions();
   return (
     <>
       <ThemeCard />
       <TalkCard />
-      <SectionForm scope={scope} name="General">
-        <LiveViewCard scope={scope} />
-        <GeneralPrivacyCard scope={scope} />
-      </SectionForm>
+      {isAdmin && (
+        <SectionForm scope={scope} name="General">
+          <LiveViewCard scope={scope} />
+          <GeneralPrivacyCard scope={scope} />
+        </SectionForm>
+      )}
     </>
   );
 }
