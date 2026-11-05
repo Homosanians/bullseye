@@ -713,6 +713,19 @@ export function createMockControlPlane(
     mayManageSystem: () => phase1b.mayManageSystem(),
     userId: () => phase1b.userId(),
     hasCamera: (cameraId) => findDevice(cameraId) !== undefined,
+    cameraEvents: () => phase1c.events(),
+    countsEvent: (cameraId, source, kind) => {
+      const list = settingsStore.cameraValue(cameraId, 'events.counted');
+      return (
+        Array.isArray(list) &&
+        list.some(
+          (item) =>
+            typeof item === 'object' &&
+            item.source === source &&
+            (item.kind === undefined || item.kind === kind),
+        )
+      );
+    },
   });
 
   /** The System page's route: administrators only (the 1b mock gives them every right). */

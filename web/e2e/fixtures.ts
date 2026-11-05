@@ -10,9 +10,39 @@ const SLOW_CLOSE_MS = 15_000;
  * outside its own origin (the API is answered in memory by the mock), and it
  * logs no error.
  */
-export const test = base.extend<{ offlineRules: undefined; allowedErrors: RegExp[] }>({
+export const test = base.extend<{
+  offlineRules: undefined;
+  allowedErrors: RegExp[];
+  feedChoice: string | null;
+  feedChoiceSet: undefined;
+}>({
   /** Console errors a test says are its own doing (say why where it is set); none by default. */
   allowedErrors: [[], { option: true }],
+  /*
+   * What the Feed's picker starts on for a user with no choice of their own. The
+   * timeline specs were written for one camera's scale marking every event, so they start on All
+   * events; the feed's own specs set null to see the app's default, Alerts.
+   */
+  feedChoice: ['all', { option: true }],
+  feedChoiceSet: [
+    async ({ page, feedChoice }, use) => {
+      if (feedChoice !== null) {
+        await page.addInitScript((choice) => {
+          const proto = Storage.prototype;
+          const read = Object.getOwnPropertyDescriptor(proto, 'getItem')?.value as (
+            this: Storage,
+            key: string,
+          ) => string | null;
+          proto.getItem = function (this: Storage, key: string) {
+            const held = read.call(this, key);
+            return held === null && key.startsWith('bullseye.feedChoice.') ? choice : held;
+          };
+        }, feedChoice);
+      }
+      await use(undefined);
+    },
+    { auto: true },
+  ],
   /*
    * On a loaded machine a Chrome now and then stops answering for half a minute, and the close
    * of the context of a test whose steps had all passed took the whole 30 s slot Playwright

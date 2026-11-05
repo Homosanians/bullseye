@@ -1,0 +1,264 @@
+/* The feed: the Feed tab beside the timeline, its picker, the filter sheet and the
+   rows. Class names start with `feed` (unit tests load CSS modules unscoped). */
+
+/* The panel: the bar (picker, filter, view menu) over the list, which scrolls alone. */
+.feedPanel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-row);
+  min-height: 0;
+}
+
+.feedBar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.feedSelect {
+  flex: 1;
+  min-width: 0;
+}
+
+.feedBarActions {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-1);
+}
+
+/* The count of conditions set, beside the filter's icon. */
+.feedCount {
+  margin-left: var(--space-1);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+/* On a phone the picker is chips in one row that scrolls sideways (a strip). */
+.feedChips {
+  display: flex;
+  flex: 1;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+/* ---------- The list ---------- */
+.feedList {
+  --feed-still-width: 96px;
+
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.feedRows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A row: the play button (picture and words), then an alert's "⋯". */
+.feedItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.feedRow {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.feedRow:hover {
+  background: var(--color-surface-hover);
+}
+
+.feedRow:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.feedPicture {
+  position: relative;
+  display: block;
+  flex: none;
+  width: var(--feed-still-width);
+  border-radius: var(--radius-control);
+}
+
+/* A day's label, kept at the top while its rows scroll; "Urgent" heads the urgent alerts. */
+.feedDay {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--color-surface-raised);
+}
+
+.feedDayLabel {
+  margin: 0;
+  padding: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-sm);
+}
+
+.feedWords {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.feedKindLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.feedKind {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feedMeta {
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* "Urgent" in words, in the danger colour (a colour always with a word). */
+.feedUrgent {
+  color: var(--color-status-danger);
+  font-weight: var(--font-weight-bold);
+}
+
+.feedEmpty {
+  margin: 0;
+  padding: var(--space-2) var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  list-style: none;
+}
+
+.feedNote {
+  margin: 0;
+  color: var(--color-status-danger);
+  font-size: var(--font-size-sm);
+}
+
+.feedBoneRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1);
+}
+
+.feedStillBone {
+  flex: none;
+  width: var(--feed-still-width);
+  aspect-ratio: 16 / 9;
+}
+
+.feedFoot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-row);
+}
+
+/* ---------- The view's "⋯" (a `MenuButton`, as a row's) ---------- */
+.feedMore {
+  display: inline-flex;
+  flex: none;
+}
+
+/* ---------- The filter sheet ---------- */
+.feedSheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-group);
+}
+
+.feedSheetSection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+}
+
+/* A section's title left, its "Only these | Leave out" right (label left, control right). */
+.feedSheetHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.feedSheetTitle {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.feedSheetSub {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+}
+
+.feedSheetGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+}
+
+/* A kind's tick: its pictogram, then its name (one label for both). */
+.feedSheetKind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* The time's Select on the title's row, as the other sections' switch, and no wider. */
+.feedSheetTime {
+  flex: none;
+}
+
+.feedToastCorner {
+  position: fixed;
+  right: var(--space-4);
+  bottom: calc(var(--space-4) + var(--shell-bottom));
+  z-index: var(--z-toast);
+}

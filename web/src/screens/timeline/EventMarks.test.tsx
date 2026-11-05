@@ -7,6 +7,7 @@ import { createMockControlPlane } from '../../api/mock';
 import type { BoxEventModel } from '../../api/types';
 import { LiveSocketContext } from '../../video/context';
 import { fakeSockets } from '../../video/fakes';
+import { rememberFeedChoice } from '../../feed/feedChoice';
 import { TimeScroller, type TimeScrollerProps } from '../TimeScroller';
 import { TimeCell } from '../playback';
 import { EVENT_LEAD_IN_MS, playFromMs } from '../../events/playFrom';
@@ -19,6 +20,9 @@ const HOUR = 60 * MINUTE;
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
+  window.localStorage.clear();
+  // These marks are every event of the camera: the Feed's picker on All events.
+  rememberFeedChoice(null, 'all');
 });
 
 afterEach(() => {

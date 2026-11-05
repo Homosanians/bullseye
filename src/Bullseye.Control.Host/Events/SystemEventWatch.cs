@@ -242,7 +242,7 @@ public sealed class SystemEventWatch : BackgroundService
     private void Storage(Wire.StatusReply status)
     {
         HashSet<string> present = new(StringComparer.Ordinal);
-        foreach (Wire.Alert alert in status.Alerts.Where(alert => StorageAlerts.Contains(alert.Kind)))
+        foreach (Wire.Alert alert in status.Alerts.Where(alert => StorageAlerts.Contains(alert.Kind) && !SpaceLimitAlerts.Hidden(alert, status, _settings)))
         {
             if (!present.Add(alert.Kind))
             {

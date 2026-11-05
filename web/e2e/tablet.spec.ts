@@ -51,7 +51,14 @@ test('held upright the one-camera view stacks: the picture, the standing scrolle
   expect(scaleBox.height).toBeGreaterThan(scaleBox.width);
   expect(scroller.y).toBeGreaterThanOrEqual(picture.y + picture.height - 1);
   expect(other.y).toBeGreaterThanOrEqual(scroller.y + scroller.height - 1);
-  // The pictures beside the scale take the room: bigger than the desktop column's 96 px.
+  // The pictures beside the scale take the room: bigger than the desktop column's 96 px. The marks
+  // follow the Feed's picker: All events, the camera's every event.
+  const time = page.getByRole('region', { name: 'Time' });
+  await time.getByRole('tab', { name: 'Feed' }).click();
+  await time.getByRole('combobox', { name: 'Show' }).click();
+  await page.getByRole('option', { name: 'All events' }).click();
+  await time.getByRole('tab', { name: 'Timeline' }).click();
+  await expect(page.getByTestId('event-thumb').first()).toBeVisible();
   const thumb = await page.getByTestId('event-thumb').first().boundingBox();
   expect(thumb?.width).toBeGreaterThan(96);
 });

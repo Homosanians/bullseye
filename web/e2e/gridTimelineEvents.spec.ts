@@ -48,12 +48,14 @@ test('view options turn the grid timeline’s marks off, and leave a camera out,
 
   await page.getByRole('button', { name: 'View options' }).click();
   const options = page.getByRole('dialog', { name: 'View options' });
-  const show = options.getByRole('radiogroup', { name: 'Timeline events' });
-  await expect(show.getByRole('radio', { name: 'Alerts' })).toBeChecked();
-  await show.getByText('Off', { exact: true }).click();
+  const show = options.getByRole('combobox', { name: 'Timeline events' });
+  await expect(show).toHaveText(/Alerts/);
+  await show.click();
+  await page.getByRole('option', { name: 'Off' }).click();
   await expect(marks(page)).toHaveCount(0);
 
-  await show.getByText('Alerts', { exact: true }).click();
+  await show.click();
+  await page.getByRole('option', { name: 'Alerts' }).click();
   await expect(marks(page)).toHaveCount(before);
   // Every camera cleared: no marks, and it is kept over a reload.
   await options.getByRole('checkbox', { name: 'All cameras' }).click();
@@ -117,7 +119,7 @@ test('the grid’s standing scroller gives the zoom slider a track a mouse can u
   const width = async (locator: Locator) => (await locator.boundingBox())?.width ?? 0;
   expect(await width(zoom)).toBeGreaterThanOrEqual(96);
   expect(await width(zoom.locator('> span').first())).toBeGreaterThanOrEqual(80);
-  // The span is read out; with the Timeline and Detections tabs the column is
+  // The span is read out; with the Timeline and Feed tabs the column is
   // as wide as one camera's panel, and the span is written too.
   await expect(zoom).toHaveAttribute('aria-valuetext', '1 h on the scale');
   await expect(zoom.getByText('1 h')).toBeVisible();

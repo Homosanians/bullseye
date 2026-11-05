@@ -37,6 +37,15 @@ import { PressureStrip } from '../components/PressureStrip';
 import { RadioGroup } from '../components/Radio';
 import { SearchField } from '../components/SearchField';
 import { SegmentedControl } from '../components/SegmentedControl';
+import { ApiContext } from '../api/context';
+import type { FeedFilter } from '../api/types';
+import { FeedList } from '../feed/FeedList';
+import { FeedPicker } from '../feed/FeedPicker';
+import { FAKE_ALERTS, FAKE_NOW, fakeFeedBox } from '../feed/feedFakeBox';
+import { conditionCount, type FeedTime } from '../feed/feedRows';
+import { FilterSheet } from '../feed/FilterSheet';
+import { ZoneClock } from '../screens/zoneClock';
+import type { FeedChoice } from '../feed/feedChoice';
 import { Select } from '../components/Select';
 import {
   SettingGroup,
@@ -71,6 +80,9 @@ import { cameraFootage } from '../screens/settings/storageSegments';
 import notifyStyles from '../screens/settings/notifications.module.css';
 import type { StreamEstimate } from '../api/types';
 import styles from './designSystem.module.css';
+
+/** A user's views in the Feed's picker, after All events. */
+const DS_VIEWS = [{ id: 'street', name: 'No street', filter: {}, position: 0 }];
 
 function sampleStream(
   cameraId: string,
@@ -304,6 +316,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
     items: [
       ['settings', 'Settings card'],
       ['options', 'Options panel'],
+      ['feed', 'Feed and filter sheet'],
       ['feedback', 'Feedback'],
     ],
   },
@@ -618,6 +631,7 @@ export function DesignSystemPage() {
         <NotificationMatrixPattern />
         <ModulesPattern />
         <OptionsPattern />
+        <FeedPattern />
         <TalkPattern />
         <FeedbackPattern />
       </main>
@@ -818,6 +832,7 @@ function Molecules() {
   const [quality, setQuality] = useState('auto');
   const [range, setRange] = useState('1d');
   const [tab, setTab] = useState('timeline');
+  const [feedChoice, setFeedChoice] = useState<FeedChoice>('alerts');
   return (
     <Block
       id="molecules"
@@ -854,11 +869,19 @@ function Molecules() {
               idBase="ds-tabs"
               tabs={[
                 { value: 'timeline', label: 'Timeline' },
-                { value: 'detections', label: 'Detections' },
+                { value: 'feed', label: 'Feed' },
               ]}
               value={tab}
               onChange={setTab}
             />
+            {/* The Feed's picker: a select in a panel, chips on a phone. */}
+            <FeedPicker
+              chips={false}
+              choice={feedChoice}
+              onChoose={setFeedChoice}
+              views={DS_VIEWS}
+            />
+            <FeedPicker chips choice={feedChoice} onChoose={setFeedChoice} views={DS_VIEWS} />
             <ActionLinks>
               <Button variant="link">Create new</Button>
               <Button variant="link">Manage</Button>
@@ -1662,18 +1685,21 @@ function OptionsPattern() {
               />
             </Group>
             <Group label="Timeline events">
-              <SegmentedControl
+              <Select
                 label="Timeline events"
-                variant="track"
-                fill
+                hideLabel
                 options={[
                   { value: 'off', label: 'Off' },
                   { value: 'alerts', label: 'Alerts' },
+                  { value: 'detections', label: 'Detections' },
+                  { value: 'all', label: 'All events' },
                 ]}
                 value={events}
-                onChange={setEvents}
+                onChange={(event) => {
+                  setEvents(event.target.value);
+                }}
               />
-              {events === 'alerts' && (
+              {events !== 'off' && (
                 <CameraFilterGroup
                   plain
                   cameras={[
@@ -1721,6 +1747,76 @@ function OptionsPattern() {
         </Groups>
       </div>
     </Block>
+  );
+}
+
+/** The demo's feed: a few alerts, the zones of three cameras and the box's kinds, in memory. */
+const DS_FEED_BOX = fakeFeedBox();
+const DS_FEED_CLOCK = new ZoneClock('UTC', { clockFormat: '24h', dateFormat: 'dmy' });
+const DS_FEED_CAMERAS = [
+  { id: 'gate', name: 'Gate' },
+  { id: 'yard', name: 'Yard' },
+  { id: 'door', name: 'Door' },
+];
+
+function FeedPattern() {
+  const [sheet, setSheet] = useState(false);
+  const [filter, setFilter] = useState<FeedFilter>({});
+  const [time, setTime] = useState<FeedTime>('any');
+  const loader = useMemo(() => new StillLoader({ fetch: mockStillFetch }), []);
+  return (
+    <ApiContext value={DS_FEED_BOX.api}>
+      <StillLoaderContext value={loader}>
+        <Block
+          id="feed"
+          title="Feed and filter sheet"
+          rule="The Feed's list (FeedList): urgent alerts first under Urgent, then the days; each row its picture with its time, the kind's pictogram and name, the rule (Urgent in words) or the source, the camera on the grid and how long it lasted; an alert's ⋯ is a MenuButton. The filter sheet (FilterSheet, a Modal): cameras, zones under their camera and by name, labels, sources, kinds with their pictograms, on Alerts the rules and the priority, then the time; each list Only these or Leave out."
+        >
+          <div className={styles.stack}>
+            <Button
+              onClick={() => {
+                setSheet(true);
+              }}
+            >
+              {conditionCount(filter, time) > 0
+                ? `Open the filter sheet, ${String(conditionCount(filter, time))} set`
+                : 'Open the filter sheet'}
+            </Button>
+            <div className={styles.feedDemo}>
+              <FeedList
+                show="alerts"
+                rows={FAKE_ALERTS}
+                cameraName={(id) => DS_FEED_CAMERAS.find((camera) => camera.id === id)?.name ?? ''}
+                clock={DS_FEED_CLOCK}
+                leadInMs={0}
+                onPlay={() => undefined}
+                loading={false}
+                done
+                failed={false}
+                onMore={() => undefined}
+                now={FAKE_NOW}
+                day={null}
+                onWhy={() => undefined}
+                onMute={() => undefined}
+              />
+            </div>
+          </div>
+          {sheet && (
+            <FilterSheet
+              show="alerts"
+              filter={filter}
+              onChange={setFilter}
+              time={time}
+              onTimeChange={setTime}
+              cameras={DS_FEED_CAMERAS}
+              onClose={() => {
+                setSheet(false);
+              }}
+            />
+          )}
+        </Block>
+      </StillLoaderContext>
+    </ApiContext>
   );
 }
 

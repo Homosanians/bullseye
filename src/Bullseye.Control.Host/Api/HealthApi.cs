@@ -100,7 +100,7 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
         }
         else
         {
-            foreach (Wire.Alert alert in status.Alerts.Where(alert => alert.Kind.Length > 0))
+            foreach (Wire.Alert alert in status.Alerts.Where(alert => alert.Kind.Length > 0 && !Media.SpaceLimitAlerts.Hidden(alert, status, settings)))
             {
                 string message = alert.Message.Length > 0 ? alert.Message : "The recorder reports a problem.";
                 DateTimeOffset? since = alert.SinceUnixMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(alert.SinceUnixMs) : null;

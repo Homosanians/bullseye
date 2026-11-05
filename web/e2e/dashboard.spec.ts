@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures';
 import type { Page } from '@playwright/test';
+import { THUMBS_BOTTOM_MAX_PX } from '../src/breakpoints';
 
 /*
  * The live dashboard's system cards and the one-camera view's frame (Task 44), in a real
@@ -106,7 +107,7 @@ test('on a phone the cards open in a sheet from the menu of the header', async (
   await expectNoSidewaysScroll(page);
 });
 
-for (const width of [1280, 375]) {
+for (const width of [1440, 1280, 375]) {
   test(`nothing scrolls sideways at ${width} px, on the grid and in the one-camera view`, async ({
     page,
   }) => {
@@ -132,8 +133,9 @@ for (const width of [1280, 375]) {
       await expect(page.getByRole('button', { name: 'Show Hall large' })).toBeVisible();
       await expectNoSidewaysScroll(page);
     }
-    // On a phone the thumbnail list itself is a strip that scrolls sideways, the only sideways
-    // scroll; what is around it does not. Read until it is so: the strip is laid out after the heading.
+    // On a phone, and at THUMBS_BOTTOM_MAX_PX or less, the thumbnail list itself is a strip under
+    // the picture that scrolls sideways, the only sideways scroll; what is around
+    // it does not. Read until it is so: the strip is laid out after the heading.
     await expect
       .poll(() =>
         list.evaluate((element) => {
@@ -146,7 +148,7 @@ for (const width of [1280, 375]) {
         }),
       )
       .toMatchObject(
-        width === 375
+        width <= THUMBS_BOTTOM_MAX_PX
           ? { sideways: true, overflowX: 'auto', around: false }
           : { sideways: false, around: false },
       );

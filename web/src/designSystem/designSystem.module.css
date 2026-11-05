@@ -405,3 +405,10 @@
     padding: var(--space-4);
   }
 }
+
+/* The Feed list as it stands in a side panel: the panel width at most, its rows as drawn there. */
+.feedDemo {
+  display: flex;
+  flex-direction: column;
+  max-width: var(--size-side-panel);
+}

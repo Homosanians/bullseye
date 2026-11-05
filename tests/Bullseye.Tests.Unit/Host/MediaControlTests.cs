@@ -825,7 +825,7 @@ public sealed class MediaControlTests : IAsyncDisposable
         Assert.True(status.Storage.LimitCapped);
         Wire.Alert alert = Assert.Single(status.Alerts, a => a.Kind == "retention-limit-unreachable");
         string asked = explicitLimit ? "1.80 TB" : "90% of the disk (1.80 TB)";
-        Assert.Equal($"The space limit is {asked}, but only 410 GB is free for recordings, so 410 GB is used.", alert.Message);
+        Assert.Equal($"The space limit is {asked}, but this disk holds at most 410 GB of recordings, so 410 GB is used.", alert.Message);
         Assert.Equal(Wire.AlertSeverity.Warning, alert.Severity);
     }
 

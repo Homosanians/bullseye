@@ -1,0 +1,177 @@
+import { createApiClient, type Fetch } from '../api/client';
+import type { AlertWhy, EventKind, FeedRow, FeedView, Zone } from '../api/types';
+
+/*
+ * A box for the feed's tests: the feed's three lists, the user's views, zones per camera and the
+ * rule routes the feed calls, each request kept. Not part of the app.
+ */
+
+export const FAKE_NOW = Date.parse('2026-11-05T12:00:00Z');
+const MINUTE = 60_000;
+
+const at = (minutesAgo: number) => new Date(FAKE_NOW - minutesAgo * MINUTE).toISOString();
+
+function row(id: string, minutesAgo: number, extra: Partial<FeedRow>): FeedRow {
+  return {
+    id,
+    show: 'detection',
+    cameraId: 'gate',
+    start: at(minutesAgo),
+    end: new Date(FAKE_NOW - minutesAgo * MINUTE + 12_000).toISOString(),
+    eventId: `event-${id}`,
+    objectId: `object-${id}`,
+    reviewItemId: null,
+    source: 'server_analytics',
+    kind: null,
+    label: 'person',
+    score: 0.9,
+    zones: [],
+    ...extra,
+  };
+}
+
+export const FAKE_ALERTS: FeedRow[] = [
+  row('a-urgent', 30, {
+    show: 'alert',
+    ruleId: 'rule-door',
+    ruleName: 'Front door people',
+    priority: 'urgent',
+    trigger: 'enters',
+    pushed: true,
+    reviewed: false,
+  }),
+  row('a-normal', 5, {
+    show: 'alert',
+    label: 'vehicle',
+    ruleId: 'rule-gate',
+    ruleName: 'Gate vehicles',
+    priority: 'normal',
+    trigger: 'enters',
+    pushed: false,
+    reviewed: false,
+  }),
+];
+
+export const FAKE_DETECTIONS: FeedRow[] = [
+  row('d-person', 3, {}),
+  row('d-car', 8, { label: 'vehicle' }),
+];
+
+export const FAKE_ALL: FeedRow[] = [
+  ...FAKE_DETECTIONS.map((one) => ({ ...one, show: 'event' as const })),
+  row('e-motion', 4, {
+    show: 'event',
+    source: 'server_motion',
+    kind: 'motion',
+    label: null,
+    objectId: null,
+    score: null,
+  }),
+];
+
+/** The box's kinds: a camera's person and tamper, our person and motion, a status report. */
+export const FAKE_KINDS: EventKind[] = [
+  { source: 'onvif_profile_m', kind: 'person', class: 'alarm' },
+  { source: 'server_analytics', kind: 'person', class: 'alarm' },
+  { source: 'onvif_profile_t', kind: 'tamper', class: 'alarm' },
+  { source: 'server_motion', kind: 'motion', class: 'alarm' },
+  { source: 'onvif_profile_t', kind: 'vendor.Monitoring/ProcessorUsage', class: 'status' },
+];
+
+export const FAKE_ZONES: Record<string, Zone[]> = {
+  gate: [zone('z-gate-street', 'Street'), zone('z-gate-drive', 'Drive')],
+  yard: [zone('z-yard-street', 'street')],
+  door: [],
+};
+
+function zone(id: string, name: string): Zone {
+  return {
+    id,
+    name,
+    kind: 'alert',
+    points: [
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 1, y: 1 },
+    ],
+    labels: [],
+    schedule: null,
+    minBoxHeight: null,
+    color: 'zone-1',
+  };
+}
+
+export const FAKE_WHY: AlertWhy = {
+  alertId: 'a-urgent',
+  ruleId: 'rule-door',
+  ruleName: 'Front door people',
+  ruleExists: true,
+  conditions: 'People entering Door',
+  priority: 'urgent',
+  matched: {
+    zones: [{ id: 'z-door', name: 'Door' }],
+    label: 'person',
+    score: 0.91,
+    trigger: 'enters',
+    scheduled: true,
+  },
+  push: { state: 'not-sent', reasons: ['muted'] },
+};
+
+export function fakeFeedBox(options: { views?: FeedView[] } = {}) {
+  const asked: { method: string; path: string; query: URLSearchParams; body?: unknown }[] = [];
+  let views: FeedView[] = [...(options.views ?? [])];
+  let nextView = views.length + 1;
+  const json = (body: unknown, status = 200) => Response.json(body, { status });
+  const fetch: Fetch = (input, init) => {
+    const url = new URL(input, 'https://box.example');
+    const method = init?.method ?? 'GET';
+    const path = url.pathname.replace(/^\/api\/v1\//, '');
+    const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined;
+    asked.push({ method, path, query: url.searchParams, ...(body === undefined ? {} : { body }) });
+    const route = `${method} ${path}`;
+    if (route === 'GET feed') {
+      const show = url.searchParams.get('show');
+      const rows =
+        show === 'alerts' ? FAKE_ALERTS : show === 'detections' ? FAKE_DETECTIONS : FAKE_ALL;
+      return Promise.resolve(json({ items: rows }));
+    }
+    if (route === 'GET feed-views') return Promise.resolve(json(views));
+    if (route === 'POST feed-views') {
+      const draft = body as { name: string; filter?: object };
+      const view: FeedView = {
+        id: `view-${String(nextView++)}`,
+        name: draft.name,
+        filter: draft.filter ?? {},
+        position: views.length,
+      };
+      views = [...views, view];
+      return Promise.resolve(json(view, 201));
+    }
+    const viewId = /^feed-views\/([^/]+)$/.exec(path)?.[1];
+    if (viewId !== undefined && method === 'PUT') {
+      const draft = body as { name: string; filter?: object };
+      const kept = views.find((one) => one.id === viewId);
+      if (!kept) return Promise.resolve(json({ title: 'Not found', status: 404 }, 404));
+      const changed = { ...kept, name: draft.name, filter: draft.filter ?? {} };
+      views = views.map((one) => (one.id === viewId ? changed : one));
+      return Promise.resolve(json(changed));
+    }
+    if (viewId !== undefined && method === 'DELETE') {
+      views = views.filter((one) => one.id !== viewId);
+      return Promise.resolve(new Response(null, { status: 204 }));
+    }
+    const zonesOf = /^devices\/([^/]+)\/zones$/.exec(path)?.[1];
+    if (zonesOf !== undefined) return Promise.resolve(json(FAKE_ZONES[zonesOf] ?? []));
+    if (route === 'GET alert-rules') return Promise.resolve(json([]));
+    if (route === 'GET events/kinds') return Promise.resolve(json({ items: FAKE_KINDS }));
+    if (/^alert-rules\/[^/]+\/mute$/.test(path) && method === 'PUT') {
+      return Promise.resolve(json({ mutedUntil: new Date(FAKE_NOW + 60 * MINUTE).toISOString() }));
+    }
+    if (/^feed\/[^/]+\/why$/.test(path)) return Promise.resolve(json(FAKE_WHY));
+    return Promise.resolve(json({ title: 'Not found', status: 404 }, 404));
+  };
+  const api = createApiClient({ fetch });
+  const feedAsks = () => asked.filter((one) => one.method === 'GET' && one.path === 'feed');
+  return { api, fetch, asked, feedAsks, views: () => views };
+}
