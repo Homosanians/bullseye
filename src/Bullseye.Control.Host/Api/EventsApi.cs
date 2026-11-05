@@ -441,10 +441,10 @@ internal sealed class EventStreamFeed : IDisposable
             return ValueTask.CompletedTask;
         });
 
-        // A camera's recording follows the camera, as its events do: only a viewer who may see the camera hears of it.
+        // When a camera records is a fact of its recordings: only a viewer who may see them hears of it.
         _recordingSubscription = recording?.Subscribe(change =>
         {
-            if (Volatile.Read(ref _tooSlow) == 0 && AccessControl.Decide(viewer, AccessAction.ViewEvents, change.CameraId).Allowed)
+            if (Volatile.Read(ref _tooSlow) == 0 && AccessControl.Decide(viewer, AccessAction.ViewRecordings, change.CameraId).Allowed)
             {
                 var model = new RecordingChangeModel(change.CameraId, change.Role, change.Started ? "started" : "stopped", change.At);
                 byte[] message = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new RecordingStreamMessage("recording", model), json));
