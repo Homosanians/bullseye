@@ -67,7 +67,10 @@ import { useFitRoom } from './live/useFitRoom';
 import { useScreenSteps } from './live/useScreenSteps';
 import { GridTimelineDock } from './live/GridTimelineDock';
 import { AlertTypeChips, PhoneAlerts, TODAY_TICK_MS, useTodayAlerts } from './live/PhoneAlerts';
-import { useGridEventMarks } from './timeline/useGridEventMarks';
+import { FeedPicker } from '../feed/FeedPicker';
+import { conditionCount } from '../feed/feedRows';
+import { useFeedMarks } from '../feed/useFeedMarks';
+import { useFeedState } from '../feed/useFeedState';
 import { StageMenuSlotContext } from './timeline/stageMenuSlot';
 import { useCameraSettings } from './live/LiveCameraSettings';
 import { LiveHeader } from './live/LiveHeader';
@@ -465,6 +468,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     if (load.status !== 'ready' || timelineEvents === 'off') return null;
     const hidden = new Set(eventsHidden);
     return {
+      show: timelineEvents,
       cameraIds: load.devices.filter((device) => !hidden.has(device.id)).map((device) => device.id),
       nameOf: (cameraId: string) =>
         load.devices.find((device) => device.id === cameraId)?.name ?? cameraId,
@@ -1059,8 +1063,17 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   // The grid's standing scale on a phone held upright (live/phoneLayout.ts): the cameras are a
   // compact block over it, and its pictures are the Alerts of the same reading.
   const phoneGrid = !stagedMode && layout.gridScroller === 'phoneVertical';
-  const shareAlerts = alertsShown && phoneGrid;
-  const alertMarks = useGridEventMarks(
+  // The strip is the phone's feed: its chips choose Alerts, Detections, All events
+  // or a view, as the Feed tab's picker does.
+  const phoneFeed = useFeedState(alertsShown);
+  const shareAlerts =
+    alertsShown &&
+    phoneGrid &&
+    timelineEvents === phoneFeed.show &&
+    conditionCount(phoneFeed.filter) === 0;
+  const alertMarks = useFeedMarks(
+    phoneFeed.show,
+    phoneFeed.filter,
     alertCameraIds,
     alertsShown,
     shareAlerts && shownFromMs !== null ? Math.min(todayFromMs, shownFromMs) : todayFromMs,
@@ -1492,6 +1505,15 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           <>
             {layout.alertsOverGrid && (
               <PhoneAlerts
+                show={phoneFeed.show}
+                picker={
+                  <FeedPicker
+                    chips
+                    choice={phoneFeed.choice}
+                    onChoose={phoneFeed.choose}
+                    views={phoneFeed.views.views}
+                  />
+                }
                 today={todayAlerts}
                 nameOf={nameOfCamera}
                 clock={clock}

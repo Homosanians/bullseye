@@ -1,3 +1,4 @@
+import type { FeedShow } from '../../api/types';
 import { ZoneClock } from '../zoneClock';
 
 /*
@@ -29,6 +30,8 @@ export interface EventSearchState {
    * again. With no camera named and not this, every camera is searched (and ticked).
    */
   noCameras?: boolean;
+  /** Alerts, Detections or All events; absent is All events. */
+  show?: FeedShow;
 }
 
 /** Nothing can match: every event type or every camera was cleared. */
@@ -101,6 +104,8 @@ export function parseSearch(query: string): SearchAddress {
   }
   // An empty `camera=` is every camera cleared; it cannot be a camera's id.
   if (params.has('camera') && cameras.length === 0) events.noCameras = true;
+  const show = params.get('show');
+  if (show === 'alerts' || show === 'detections') events.show = show;
   const mode = params.get('mode') === 'days' ? 'days' : 'moment';
   const at = milliseconds(params.get('at'));
   const from = params.get('from');
@@ -138,6 +143,7 @@ export function searchHref(state: {
       for (const source of events.sources) query.append('source', source);
       for (const type of events.types) query.append('type', type);
       if (events.none === true) query.append('type', 'none');
+      if (events.show !== undefined && events.show !== 'all') query.set('show', events.show);
     }
   } else {
     const footage = state.footage;

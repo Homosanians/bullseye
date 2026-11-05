@@ -668,92 +668,99 @@ for (const size of SIZES) {
       await expect(figure).not.toHaveAttribute('data-full');
     });
 
-    test('the Live grid is the strip of Alerts, the camera count and one column, with no timeline', async ({
-      page,
-    }) => {
-      await page.goto('./#/live');
-      const tiles = page.locator('ul[aria-label="Cameras"] figure[data-device]');
-      await expect(tiles.first()).toBeVisible();
-      const strip = page.getByRole('list', { name: 'Recent alerts' });
-      await expect(strip.getByRole('button').first()).toBeVisible();
-      // Each picture's time is written under it, so the picture has no time chip of its own.
-      await expect(strip.locator('[data-still="picture"]').first()).toBeVisible();
-      await expect(strip.locator('time').first()).toBeVisible();
-      await expect(strip.locator('[data-still-caption]')).toHaveCount(0);
-      const label = page.getByRole('heading', { level: 2, name: /^Cameras \d+$/ });
-      await expect(label).toHaveText(`Cameras ${String(await tiles.count())}`);
+    test.describe('the strip of Alerts', () => {
+      // The strip opens on the app's own default, Alerts, not the older specs' All events.
+      test.use({ feedChoice: null });
 
-      // The chips and "System status" are in the header's "⋯", not on the page.
-      await expect(page.getByRole('group', { name: 'Alert types' })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'System status', exact: true })).toHaveCount(0);
-      // Top to bottom: the strip, the label, the cameras.
-      const top = async (locator: ReturnType<typeof page.locator>) =>
-        (await locator.first().boundingBox())?.y ?? Number.NaN;
-      expect(await top(strip)).toBeLessThan(await top(label));
-      expect(await top(label)).toBeLessThan(await top(tiles));
+      test('the Live grid is the strip of Alerts, the camera count and one column, with no timeline', async ({
+        page,
+      }) => {
+        await page.goto('./#/live');
+        const tiles = page.locator('ul[aria-label="Cameras"] figure[data-device]');
+        await expect(tiles.first()).toBeVisible();
+        const strip = page.getByRole('list', { name: 'Recent alerts' });
+        await expect(strip.getByRole('button').first()).toBeVisible();
+        // Each picture's time is written under it, so the picture has no time chip of its own.
+        await expect(strip.locator('[data-still="picture"]').first()).toBeVisible();
+        await expect(strip.locator('time').first()).toBeVisible();
+        await expect(strip.locator('[data-still-caption]')).toHaveCount(0);
+        const label = page.getByRole('heading', { level: 2, name: /^Cameras \d+$/ });
+        await expect(label).toHaveText(`Cameras ${String(await tiles.count())}`);
 
-      // One column.
-      const boxes = await tiles.evaluateAll((figures) =>
-        figures.slice(0, 4).map((figure) => {
-          const rect = figure.getBoundingClientRect();
-          return { left: Math.round(rect.left), top: Math.round(rect.top) };
-        }),
-      );
-      expect(new Set(boxes.map((each) => each.left)).size).toBe(1);
-      expect(new Set(boxes.map((each) => each.top)).size).toBe(boxes.length);
+        // The chips and "System status" are in the header's "⋯", not on the page.
+        await expect(page.getByRole('group', { name: 'Alert types' })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'System status', exact: true })).toHaveCount(
+          0,
+        );
+        // Top to bottom: the strip, the label, the cameras.
+        const top = async (locator: ReturnType<typeof page.locator>) =>
+          (await locator.first().boundingBox())?.y ?? Number.NaN;
+        expect(await top(strip)).toBeLessThan(await top(label));
+        expect(await top(label)).toBeLessThan(await top(tiles));
 
-      // No scroller in sight, and no button for one.
-      await expect(page.getByRole('slider', { name: 'Time on the scale' })).toBeHidden();
-      await expect(page.getByRole('button', { name: 'Timeline' })).toHaveCount(0);
+        // One column.
+        const boxes = await tiles.evaluateAll((figures) =>
+          figures.slice(0, 4).map((figure) => {
+            const rect = figure.getBoundingClientRect();
+            return { left: Math.round(rect.left), top: Math.round(rect.top) };
+          }),
+        );
+        expect(new Set(boxes.map((each) => each.left)).size).toBe(1);
+        expect(new Set(boxes.map((each) => each.top)).size).toBe(boxes.length);
 
-      await expectNoSidewaysScroll(page, 'the grid');
-      if (SHOTS) {
-        await page.screenshot({ path: `${SHOTS}/live-option-off-${String(size.width)}.png` });
-      }
+        // No scroller in sight, and no button for one.
+        await expect(page.getByRole('slider', { name: 'Time on the scale' })).toBeHidden();
+        await expect(page.getByRole('button', { name: 'Timeline' })).toHaveCount(0);
 
-      // A chip is one type: pressed, the strip shows that type only; pressed again, all of them.
-      const all = await strip.getByRole('button').count();
-      await page.getByRole('button', { name: 'More Live options' }).tap();
-      const sheet = page.getByRole('dialog', { name: 'More Live options' });
-      const chips = sheet.getByRole('group', { name: 'Alert types' }).getByRole('button');
-      await expect(chips.first()).toBeVisible();
-      // Above the sheet's rows.
-      expect(await top(chips)).toBeLessThan(
-        await top(sheet.getByRole('button', { name: 'System status', exact: true })),
-      );
-      const first = chips.first();
-      const name = (await first.getAttribute('aria-label')) ?? '';
-      const kind = name.slice(0, name.lastIndexOf(','));
-      const count = Number(/(\d+)\+? today$/.exec(name)?.[1]);
-      await first.tap();
-      await expect(first).toHaveAttribute('aria-pressed', 'true');
-      await expect(strip.getByRole('button')).toHaveCount(Math.min(count, all));
-      for (const label of await strip
-        .getByRole('button')
-        .evaluateAll((items) => items.map((item) => item.getAttribute('aria-label') ?? ''))) {
-        expect(label.startsWith(`${kind},`)).toBe(true);
-      }
-      await first.tap();
-      await expect(strip.getByRole('button')).toHaveCount(all);
-    });
+        await expectNoSidewaysScroll(page, 'the grid');
+        if (SHOTS) {
+          await page.screenshot({ path: `${SHOTS}/live-option-off-${String(size.width)}.png` });
+        }
 
-    test('an Alert tapped in the strip opens its camera at its time', async ({ page }) => {
-      await page.goto('./#/live');
-      const alert = page.getByRole('list', { name: 'Recent alerts' }).getByRole('button').first();
-      await expect(alert).toBeVisible();
-      const name = (await alert.getAttribute('aria-label')) ?? '';
-      const camera = /^[^,]+, ([^,]+), /.exec(name)?.[1] ?? '';
-      expect(camera).not.toBe('');
-      // The Alert's own start: the camera opens there, less its lead-in.
-      const start = Date.parse((await alert.locator('time').getAttribute('datetime')) ?? '');
-      await alert.tap();
-      await expect(page).toHaveURL(/#\/live\/[\w-]+\?at=\d+$/);
-      await expect(page.getByRole('heading', { level: 2, name: camera })).toBeVisible();
-      const at = Number(new URL(page.url()).hash.split('at=')[1]);
-      expect(at).toBeLessThanOrEqual(start);
-      expect(start - at).toBeLessThan(60_000);
-      await expect(page.locator(`figure[data-device]`).first()).toBeAttached();
-      await expectNoSidewaysScroll(page, 'a camera opened from an Alert');
+        // A chip is one type: pressed, the strip shows that type only; pressed again, all of them.
+        const all = await strip.getByRole('button').count();
+        await page.getByRole('button', { name: 'More Live options' }).tap();
+        const sheet = page.getByRole('dialog', { name: 'More Live options' });
+        const chips = sheet.getByRole('group', { name: 'Alert types' }).getByRole('button');
+        await expect(chips.first()).toBeVisible();
+        // Above the sheet's rows.
+        expect(await top(chips)).toBeLessThan(
+          await top(sheet.getByRole('button', { name: 'System status', exact: true })),
+        );
+        const first = chips.first();
+        const name = (await first.getAttribute('aria-label')) ?? '';
+        const kind = name.slice(0, name.lastIndexOf(','));
+        const count = Number(/(\d+)\+? today$/.exec(name)?.[1]);
+        await first.tap();
+        await expect(first).toHaveAttribute('aria-pressed', 'true');
+        await expect(strip.getByRole('button')).toHaveCount(Math.min(count, all));
+        for (const label of await strip
+          .getByRole('button')
+          .evaluateAll((items) => items.map((item) => item.getAttribute('aria-label') ?? ''))) {
+          expect(label.startsWith(`${kind},`)).toBe(true);
+        }
+        await first.tap();
+        await expect(strip.getByRole('button')).toHaveCount(all);
+      });
+
+      test('an Alert tapped in the strip opens its camera at its time', async ({ page }) => {
+        await page.goto('./#/live');
+        const alert = page.getByRole('list', { name: 'Recent alerts' }).getByRole('button').first();
+        await expect(alert).toBeVisible();
+        const name = (await alert.getAttribute('aria-label')) ?? '';
+        const camera = /^[^,]+, ([^,]+), /.exec(name)?.[1] ?? '';
+        expect(camera).not.toBe('');
+        // The Alert's own start: the camera opens there, less its lead-in.
+        const start = Date.parse((await alert.locator('time').getAttribute('datetime')) ?? '');
+        await alert.tap();
+        await expect(page).toHaveURL(/#\/live\/[\w-]+\?at=\d+$/);
+        await expect(page.getByRole('heading', { level: 2, name: camera })).toBeVisible();
+        const at = Number(new URL(page.url()).hash.split('at=')[1]);
+        expect(at).toBeLessThanOrEqual(start);
+        expect(start - at).toBeLessThan(60_000);
+        await expect(page.locator(`figure[data-device]`).first()).toBeAttached();
+        await expectNoSidewaysScroll(page, 'a camera opened from an Alert');
+      });
     });
 
     test('in the grid in Playback the cameras are a block over the bar, and the standing scale has Back to live', async ({

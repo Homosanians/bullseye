@@ -1,8 +1,61 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/client';
-import type { BoxEventModel, EventClass, EventHit } from '../../api/types';
+import {
+  FEED_MAX_LIMIT,
+  type BoxEventModel,
+  type EventClass,
+  type EventHit,
+  type EventSearchQuery,
+  type EventSearchResponse,
+  type FeedFilter,
+} from '../../api/types';
+import { rowEvent } from '../../feed/feedRows';
 import { isCameraStatus } from '../../events/eventWords';
 import { rangeOf, searchesNothing, type EventSearchState } from './searchAddress';
+
+/**
+ * One page of the search: every event (`GET search/events`), or the Alerts or the Detections
+ * from the feed, as results. A feed row's rule and label are its details; the
+ * feed pages by its own cursor, and counts no total.
+ */
+export async function searchPage(
+  api: ApiClient,
+  state: Pick<EventSearchState, 'show'>,
+  query: EventSearchQuery,
+): Promise<EventSearchResponse> {
+  const show = state.show ?? 'all';
+  if (show === 'all') return api.searchEvents(query);
+  const kinds = (query.types ?? []).map((type) => type.slice(type.indexOf('.') + 1));
+  const filter: FeedFilter = {
+    ...(query.cameras && query.cameras.length > 0
+      ? { cameras: { include: [...query.cameras], leaveOut: [] } }
+      : {}),
+    ...(query.sources && query.sources.length > 0
+      ? { sources: { include: [...query.sources], leaveOut: [] } }
+      : {}),
+    ...(kinds.length > 0 ? { kinds: { include: kinds, leaveOut: [] } } : {}),
+  };
+  const page = await api.getFeed(show, filter, {
+    ...(query.from ? { from: query.from } : {}),
+    ...(query.to ? { to: query.to } : {}),
+    ...(query.before ? { before: query.before } : {}),
+    limit: Math.min(query.limit ?? PAGE_SIZE, FEED_MAX_LIMIT),
+  });
+  return {
+    items: page.items.map((row): EventHit => ({
+      event: { ...rowEvent(row), id: row.id },
+      details: {
+        rule: row.ruleName ?? null,
+        objectClass: row.label,
+        confidence: row.score,
+        timeSource: null,
+      },
+      footage: 'available',
+      ...(row.priority === 'urgent' ? { urgent: true } : {}),
+    })),
+    ...(page.next ? { next: page.next } : {}),
+  };
+}
 
 /** One page of the search; the server allows 200 at most. */
 export const PAGE_SIZE = 50;
@@ -154,47 +207,45 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
     const toIso = new Date(to).toISOString();
     // Every event type or every camera cleared: nothing to ask for (the answer is made below).
     if (searchesNothing(state)) return;
-    api
-      .searchEvents({
-        from: fromIso,
-        to: toIso,
-        cameras: state.cameras,
-        sources: state.sources,
-        types: state.types,
-        limit: PAGE_SIZE,
-      })
-      .then(
-        (page) => {
-          if (!current) return;
-          setHeld({
-            key,
-            state,
-            items: page.items,
-            next: page.next ?? null,
-            total: page.total ?? null,
-            from: fromIso,
-            to: toIso,
-            capped: false,
-            failed: null,
-            fresh: NONE_FRESH,
-          });
-        },
-        (error: unknown) => {
-          if (!current) return;
-          setHeld({
-            key,
-            state,
-            items: [],
-            next: null,
-            total: null,
-            from: fromIso,
-            to: toIso,
-            capped: false,
-            failed: error,
-            fresh: NONE_FRESH,
-          });
-        },
-      );
+    searchPage(api, state, {
+      from: fromIso,
+      to: toIso,
+      cameras: state.cameras,
+      sources: state.sources,
+      types: state.types,
+      limit: PAGE_SIZE,
+    }).then(
+      (page) => {
+        if (!current) return;
+        setHeld({
+          key,
+          state,
+          items: page.items,
+          next: page.next ?? null,
+          total: page.total ?? null,
+          from: fromIso,
+          to: toIso,
+          capped: false,
+          failed: null,
+          fresh: NONE_FRESH,
+        });
+      },
+      (error: unknown) => {
+        if (!current) return;
+        setHeld({
+          key,
+          state,
+          items: [],
+          next: null,
+          total: null,
+          from: fromIso,
+          to: toIso,
+          capped: false,
+          failed: error,
+          fresh: NONE_FRESH,
+        });
+      },
+    );
     return () => {
       current = false;
     };
@@ -210,39 +261,37 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
     const next = now.next;
     setLoadingFor(base.key);
     setMoreFailed(null);
-    api
-      .searchEvents({
-        from: base.from,
-        to: base.to,
-        cameras: base.state.cameras,
-        sources: base.state.sources,
-        types: base.state.types,
-        before: next,
-        limit: PAGE_SIZE,
-      })
-      .then(
-        (page) => {
-          setHeld((last) => {
-            // The same search, and the same end of it (a refresh of the top can start the list over).
-            if (last?.key !== base.key || last.next !== next) return last;
-            // A late event can come on a second page too: no result is kept twice.
-            const seen = new Set(last.items.map((hit) => hit.event.id));
-            const merged = [...last.items, ...page.items.filter((hit) => !seen.has(hit.event.id))];
-            const over = merged.length >= KEEP_MAX;
-            return {
-              ...last,
-              items: merged.slice(0, KEEP_MAX),
-              next: over ? null : (page.next ?? null),
-              capped: over && (merged.length > KEEP_MAX || page.next !== undefined),
-            };
-          });
-          setLoadingFor(null);
-        },
-        (error: unknown) => {
-          setMoreFailed({ key: base.key, error });
-          setLoadingFor(null);
-        },
-      );
+    searchPage(api, base.state, {
+      from: base.from,
+      to: base.to,
+      cameras: base.state.cameras,
+      sources: base.state.sources,
+      types: base.state.types,
+      before: next,
+      limit: PAGE_SIZE,
+    }).then(
+      (page) => {
+        setHeld((last) => {
+          // The same search, and the same end of it (a refresh of the top can start the list over).
+          if (last?.key !== base.key || last.next !== next) return last;
+          // A late event can come on a second page too: no result is kept twice.
+          const seen = new Set(last.items.map((hit) => hit.event.id));
+          const merged = [...last.items, ...page.items.filter((hit) => !seen.has(hit.event.id))];
+          const over = merged.length >= KEEP_MAX;
+          return {
+            ...last,
+            items: merged.slice(0, KEEP_MAX),
+            next: over ? null : (page.next ?? null),
+            capped: over && (merged.length > KEEP_MAX || page.next !== undefined),
+          };
+        });
+        setLoadingFor(null);
+      },
+      (error: unknown) => {
+        setMoreFailed({ key: base.key, error });
+        setLoadingFor(null);
+      },
+    );
   }, [api]);
 
   const reload = useCallback(() => {
@@ -271,27 +320,25 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
           run();
         }
       };
-      api
-        .searchEvents({
-          from: base.from,
-          to: toIso > base.to ? toIso : base.to,
-          cameras: base.state.cameras,
-          sources: base.state.sources,
-          types: base.state.types,
-          limit: PAGE_SIZE,
-        })
-        .then(
-          (page) => {
-            setHeld((last) =>
-              last?.key !== base.key || last.failed !== null
-                ? last
-                : { ...last, ...mergeTop(last, page) },
-            );
-            done();
-          },
-          // A refresh that failed leaves the results as they are; the next new event asks again.
-          done,
-        );
+      searchPage(api, base.state, {
+        from: base.from,
+        to: toIso > base.to ? toIso : base.to,
+        cameras: base.state.cameras,
+        sources: base.state.sources,
+        types: base.state.types,
+        limit: PAGE_SIZE,
+      }).then(
+        (page) => {
+          setHeld((last) =>
+            last?.key !== base.key || last.failed !== null
+              ? last
+              : { ...last, ...mergeTop(last, page) },
+          );
+          done();
+        },
+        // A refresh that failed leaves the results as they are; the next new event asks again.
+        done,
+      );
     }
     run();
   }, [api, zone]);

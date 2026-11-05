@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react';
-import type { BoxEventModel } from '../../api/types';
+import { useMemo, useState, type ReactNode } from 'react';
+import type { BoxEventModel, FeedShow } from '../../api/types';
 import { EventGlyph, KindPictureBadge } from '../../events/EventGlyph';
+import { ToggleChip } from '../../components/ToggleChip';
 import { kindLook } from '../../events/eventKinds';
+import { kindLabelsInGroup } from '../../events/eventWords';
 import { playFromMs, useEventLeadIn } from '../../events/playFrom';
 import { StillImage } from '../../search/StillImage';
 import { useEventStill } from '../../search/useStill';
@@ -78,7 +80,18 @@ export function AlertTypeChips({ today }: { today: TodayAlerts }) {
   );
 }
 
+/** What the strip calls what it lists. */
+const STRIP_WORDS: Record<FeedShow, { label: string; many: string }> = {
+  alerts: { label: 'Alerts', many: 'alerts' },
+  detections: { label: 'Detections', many: 'detections' },
+  all: { label: 'Events', many: 'events' },
+};
+
 export interface PhoneAlertsProps {
+  /** What the strip lists, as its chips chose. */
+  show?: FeedShow;
+  /** The chips over the strip: Alerts, Detections, All events and the user's views. */
+  picker?: ReactNode;
   today: TodayAlerts;
   nameOf: (cameraId: string) => string;
   clock: ZoneClock;
@@ -93,18 +106,30 @@ export interface PhoneAlertsProps {
  * one still loader. The strip keeps its height from the first paint: the cameras under it never
  * move.
  */
-export function PhoneAlerts({ today, nameOf, clock, onOpen }: PhoneAlertsProps) {
+export function PhoneAlerts({
+  show = 'alerts',
+  picker,
+  today,
+  nameOf,
+  clock,
+  onOpen,
+}: PhoneAlertsProps) {
   const { alerts, filter } = today;
   const shown = filter === null ? alerts : alerts.filter((event) => alertTypeKey(event) === filter);
+  const words = STRIP_WORDS[show];
+  // A picture is named as its chip is: the kind, with the source where two sources share it.
+  const kindWords = useMemo(() => kindLabelsInGroup(alerts), [alerts]);
 
   return (
-    <section className={screens.phoneAlerts} aria-label="Alerts today">
+    <section className={screens.phoneAlerts} aria-label={`${words.label} today`}>
+      {picker}
       {shown.length > 0 ? (
-        <ul className={screens.alertStrip} aria-label="Recent alerts">
+        <ul className={screens.alertStrip} aria-label={`Recent ${words.many}`}>
           {shown.map((event) => (
             <AlertPicture
               key={event.id}
               event={event}
+              kindWords={kindWords.get(alertTypeKey(event))}
               cameraName={event.cameraId === null ? '' : nameOf(event.cameraId)}
               clock={clock}
               onOpen={onOpen}
@@ -113,7 +138,7 @@ export function PhoneAlerts({ today, nameOf, clock, onOpen }: PhoneAlertsProps) 
         </ul>
       ) : (
         <p className={screens.alertsEmpty}>
-          {today.failed ? 'The alerts could not be loaded.' : 'No alerts today.'}
+          {today.failed ? `The ${words.many} could not be loaded.` : `No ${words.many} today.`}
         </p>
       )}
     </section>
@@ -134,27 +159,24 @@ function AlertChip({
 }) {
   const count = `${String(type.count)}${more ? '+' : ''}`;
   return (
-    <button
-      type="button"
-      className={screens.alertChip}
-      aria-pressed={pressed}
-      aria-label={`${type.label}, ${count} today`}
-      onClick={onPress}
-    >
+    <ToggleChip pressed={pressed} aria-label={`${type.label}, ${count} today`} onPress={onPress}>
       <EventGlyph look={kindLook(type.source, type.kind)} />
       <span>{type.label}</span>
       <span className={screens.alertChipCount}>{count}</span>
-    </button>
+    </ToggleChip>
   );
 }
 
 function AlertPicture({
   event,
+  kindWords,
   cameraName,
   clock,
   onOpen,
 }: {
   event: BoxEventModel;
+  /** The kind's words, as its chip says them; the kind's own when absent. */
+  kindWords: string | undefined;
   cameraName: string;
   clock: ZoneClock;
   onOpen: (cameraId: string, atMs: number) => void;
@@ -170,7 +192,7 @@ function AlertPicture({
       <button
         type="button"
         className={screens.alertPicture}
-        aria-label={`${look.label}, ${cameraName}, ${time}. Open ${cameraName} at this time`}
+        aria-label={`${kindWords ?? look.label}, ${cameraName}, ${time}. Open ${cameraName} at this time`}
         disabled={cameraId === null}
         onClick={() => {
           if (cameraId !== null) onOpen(cameraId, Math.round(playFromMs(startMs, leadInMs)));

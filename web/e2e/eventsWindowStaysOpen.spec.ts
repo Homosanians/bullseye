@@ -11,10 +11,14 @@ const START = new Date('2026-10-13T12:00:05Z');
 
 const named = (count: number) => (count === 1 ? 'Camera event' : `${String(count)} camera events`);
 
-/** Gate's camera says a tamper (an Alert, so the grid marks it too) a second after `afterMs`. */
+/**
+ * Gate's camera says a tamper (an Alert, so the grid marks it too) a second after `afterMs`: kept
+ * by the box and said on the socket, as the server's ingest does, so the grid's Alerts read again
+ * from the feed find it.
+ */
 async function tamperAfter(page: Page, afterMs: number) {
   await page.evaluate((start) => {
-    (window as unknown as { __emitBoxEvent: (event: unknown) => void }).__emitBoxEvent({
+    (window as unknown as { __cameraSays: (event: unknown) => boolean }).__cameraSays({
       id: 'e2e-joins-the-fold',
       source: 'onvif_profile_t',
       kind: 'tamper',

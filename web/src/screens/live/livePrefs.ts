@@ -20,8 +20,18 @@ const OTHER_STRIP_KEY = 'bullseye.liveOtherStrip';
 /** Where the other cameras sit beside one camera shown large, on a wide screen. */
 export type ThumbsPlace = 'left' | 'bottom';
 
-/** What the grid's timeline marks: nothing, or the Alerts of its cameras. */
-export type TimelineEvents = 'off' | 'alerts';
+/**
+ * What the grid's timeline marks: nothing, or the Alerts of its cameras, their
+ * Detections or All events.
+ */
+export type TimelineEvents = 'off' | 'alerts' | 'detections' | 'all';
+
+const TIMELINE_EVENTS: readonly TimelineEvents[] = ['off', 'alerts', 'detections', 'all'];
+
+/** A stored choice; Alerts for none, or for one this build does not know. */
+export function parseTimelineEvents(value: string | null): TimelineEvents {
+  return TIMELINE_EVENTS.find((one) => one === value) ?? 'alerts';
+}
 
 export interface LivePrefs {
   columns: ColumnsChoice;
@@ -110,7 +120,7 @@ function storedOrNull(): LivePrefs | null {
       columns: parseColumnsChoice(storage.getItem(COLUMNS_KEY)),
       list: storage.getItem(LIST_KEY) === '1',
       thumbs: storage.getItem(THUMBS_KEY) === 'bottom' ? 'bottom' : 'left',
-      events: storage.getItem(MARKS_KEY) === 'off' ? 'off' : 'alerts',
+      events: parseTimelineEvents(storage.getItem(MARKS_KEY)),
       eventsHidden: parseHidden(storage.getItem(MARKS_HIDDEN_KEY)),
       gridTimeline: storage.getItem(GRID_TIMELINE_KEY) === '1',
       otherStrip: storage.getItem(OTHER_STRIP_KEY) === '1',
