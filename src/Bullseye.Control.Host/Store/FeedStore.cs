@@ -214,6 +214,32 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
         return (Math.Min(count, CountCap), count > CountCap);
     }
 
+    /// <summary>The query plan of one lane's page (a test's look at what it reads: an index, never every alert row).</summary>
+    internal string LanePlan(FeedQuery query, Priority lane)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = LaneCommand(connection, query, lane, query.Limit);
+        command.CommandText = "EXPLAIN QUERY PLAN " + command.CommandText;
+        var lines = new List<string>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            lines.Add(reader.GetString(3));
+        }
+
+        return string.Join('\n', lines);
+    }
+
+    private SqliteCommand LaneCommand(SqliteConnection connection, FeedQuery query, Priority lane, int take)
+    {
+        SqliteCommand command = connection.CreateCommand();
+        string where = AlertWhere(command, query, lane);
+        command.CommandText = $"SELECT {AlertColumns} FROM alert_matches m LEFT JOIN events e ON e.id = m.event_id LEFT JOIN objects o ON o.id = m.object_id WHERE {where} ORDER BY m.id DESC LIMIT $take;";
+        command.Parameters.AddWithValue("$user", query.UserId);
+        command.Parameters.AddWithValue("$take", take);
+        return command;
+    }
+
     private (IReadOnlyList<FeedRow>, string?) Alerts(FeedQuery query)
     {
         // Urgent first, then newest: the urgent rows below the cursor, then the normal ones from the top. A cursor on a normal row reads
@@ -235,11 +261,7 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
             }
 
             using SqliteConnection connection = database.Connect();
-            using SqliteCommand command = connection.CreateCommand();
-            string where = AlertWhere(command, query with { Before = below }, priority);
-            command.CommandText = $"SELECT {AlertColumns} FROM alert_matches m LEFT JOIN events e ON e.id = m.event_id LEFT JOIN objects o ON o.id = m.object_id WHERE {where} ORDER BY m.id DESC LIMIT $take;";
-            command.Parameters.AddWithValue("$user", query.UserId);
-            command.Parameters.AddWithValue("$take", query.Limit - rows.Count);
+            using SqliteCommand command = LaneCommand(connection, query with { Before = below }, priority, query.Limit - rows.Count);
             rows.AddRange(ReadAlerts(command));
             if (rows.Count >= query.Limit)
             {
@@ -262,6 +284,29 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
             + (Asked(filter.Kinds) || source ? "LEFT JOIN events e ON e.id = m.event_id " : string.Empty);
     }
 
+    /// <summary>
+    /// The lane's test: today's, the match's priority (<c>alert_matches_by_priority</c>). Once switched (review finding 5), urgent is a row
+    /// whose event has an urgent verdict naming the row's rule (found through the partial index <c>event_verdicts_urgent</c>, then
+    /// <c>alert_matches_by_event</c>), or, from before the switch with no verdict, a match given urgent (<c>alert_matches_by_priority</c>);
+    /// normal is every other row. Each side of the OR has its index, so a box with few urgent rows never walks every alert row for the lane.
+    /// </summary>
+    private string Lane(SqliteCommand command, Priority lane)
+    {
+        if (verdictsFrom?.Invoke() is not { } from)
+        {
+            command.Parameters.AddWithValue("$priority", FeedFilter.PriorityName(lane));
+            return "m.priority = $priority";
+        }
+
+        command.Parameters.AddWithValue("$switched", from.ToUnixTimeMilliseconds());
+        const string Urgent = """
+            ((m.event_id IN (SELECT event_id FROM event_verdicts WHERE urgent <> '[]')
+                AND EXISTS (SELECT 1 FROM event_verdicts v, json_each(v.urgent) u WHERE v.event_id = m.event_id AND u.value = m.rule_id))
+             OR (m.priority = 'urgent' AND m.start_ms < $switched AND NOT EXISTS (SELECT 1 FROM event_verdicts v WHERE v.event_id = m.event_id)))
+            """;
+        return lane == Priority.Urgent ? Urgent : $"NOT {Urgent}";
+    }
+
     private Priority? PriorityOfRow(string id)
     {
         using SqliteConnection connection = database.Connect();
@@ -275,15 +320,9 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
     {
         var sql = new FilterSql(command, "$f");
         var where = new List<string>();
-        if (priority is { } p)
+        if ((priority ?? query.Priority) is { } lane)
         {
-            where.Add($"{PriorityOf("m")} = $priority");
-            command.Parameters.AddWithValue("$priority", FeedFilter.PriorityName(p));
-        }
-        else if (query.Priority is { } asked)
-        {
-            where.Add($"{PriorityOf("m")} = $priority");
-            command.Parameters.AddWithValue("$priority", FeedFilter.PriorityName(asked));
+            where.Add(Lane(command, lane));
         }
 
         Common(command, sql, where, query, "m.id", "m.start_ms", "m.camera_id");

@@ -24,6 +24,20 @@ public sealed class FeedScaleTests(ITestOutputHelper output) : IDisposable
     public void Dispose() => _harness.Dispose();
 
     [Fact]
+    public void Once_switched_the_urgent_lane_reads_through_an_index_never_every_alert_row()
+    {
+        // Review finding 5: the lane's test is indexed (the urgent verdicts, the matches by event; before the switch, by priority).
+        var feed = new FeedStore(_harness.Database, () => DateTimeOffset.FromUnixTimeMilliseconds(1700000000000));
+        var query = new FeedQuery("ann", null, FeedFilter.Any.Resolve([]), FeedFilter.Any.Rules, null, false, null, null, null, 50);
+
+        string plan = feed.LanePlan(query, Priority.Urgent);
+        output.WriteLine(plan);
+
+        Assert.DoesNotContain(plan.Split('\n'), line => line.StartsWith("SCAN m", StringComparison.Ordinal));
+        Assert.Contains("event_verdicts_urgent", plan, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_feed_page_over_a_million_objects_and_fifty_thousand_alerts_answers_within_its_budget()
     {
         if (Environment.GetEnvironmentVariable("BULLSEYE_FEED_SCALE") != "1")
@@ -34,15 +48,15 @@ public sealed class FeedScaleTests(ITestOutputHelper output) : IDisposable
         Seed();
         var feed = new FeedStore(_harness.Database);
 
-        // F5b: once switched, the urgent lane reads each row's kept verdict; half the log is from before the switch, and every tenth event
-        // after it has a verdict.
+        // F5b: once switched, the urgent lane reads each row's kept verdict; half the log is from before the switch, and about one event in a
+        // thousand after it has an urgent verdict (a rare-urgent box, review finding 5).
         DateTimeOffset switchedAt = DateTimeOffset.FromUnixTimeMilliseconds(1700000000000 + (Objects / 2 * 1000L));
         var switched = new FeedStore(_harness.Database, () => switchedAt);
         _harness.Database.Write((connection, transaction) =>
         {
             Run(connection, transaction, $"""
                 INSERT INTO event_verdicts (event_id, priority, keeps, filters, urgent, updated_ms)
-                SELECT id, 'urgent', 1, '[]', '["r0"]', 1 FROM events WHERE start_ms >= {switchedAt.ToUnixTimeMilliseconds()} AND (start_ms / 1000) % 10 = 0;
+                SELECT id, 'urgent', 1, '[]', '["r0"]', 1 FROM events WHERE start_ms >= {switchedAt.ToUnixTimeMilliseconds()} AND (start_ms / 1000) % 1000 = 0;
                 """);
             return 0;
         });

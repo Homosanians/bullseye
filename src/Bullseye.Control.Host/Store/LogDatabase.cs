@@ -260,6 +260,11 @@ public sealed class LogDatabase : IDisposable
             urgent TEXT NOT NULL DEFAULT '[]',
             updated_ms INTEGER NOT NULL) WITHOUT ROWID;
         """,
+
+        // F5b review: the feed's urgent lane finds the few urgent verdicts through their own index, never by walking every alert row.
+        """
+        CREATE INDEX event_verdicts_urgent ON event_verdicts (event_id) WHERE urgent <> '[]';
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;
