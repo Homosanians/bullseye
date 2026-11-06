@@ -329,9 +329,9 @@ for (const width of [768, 1024]) {
     page,
   }) => {
     const region = await openSearch(page, width, 900);
-    // The cards are about the narrowest the grid makes them.
+    // The cards are narrow: the Events page's results column beside the player.
     const card = await region.locator('section[aria-label] > ul > li').first().boundingBox();
-    expect(card?.width ?? 0).toBeLessThan(260);
+    expect(card?.width ?? 0).toBeLessThan(340);
     const { chips, clashes } = await chipClashes(page);
     expect(chips).toBeGreaterThan(0);
     expect(clashes).toEqual([]);

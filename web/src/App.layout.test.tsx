@@ -61,7 +61,8 @@ test('events is second in the rail and on the phone bar', async () => {
   ).toEqual(['Live', 'Events', 'Recordings']);
   expect(within(nav).getByRole('button', { name: 'More' })).toBeInTheDocument();
   expect(within(nav).getByRole('link', { name: 'Events' })).toHaveAttribute('aria-current', 'page');
-  expect(window.location.hash).toBe('#/events');
+  // The page names the list it opened on: the one chosen last, Alerts before any.
+  expect(window.location.hash).toBe('#/events?show=alerts');
   // One navigation only, and the top bar keeps to the title and the health indicator.
   expect(screen.getAllByRole('navigation')).toHaveLength(1);
   expect(within(screen.getByRole('banner')).getByText('Events')).toBeInTheDocument();

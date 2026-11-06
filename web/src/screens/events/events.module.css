@@ -80,6 +80,23 @@
 }
 
 /* ---------- The left column: the lists, then the time ---------- */
+.eventsColumnTop {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+
+/* On a mid width the picker sits in the header's row; a phone's chips have a row of their own. */
+.eventsPicker {
+  display: flex;
+  min-width: 0;
+}
+
+.eventsPicker[data-chips] {
+  flex: 1 1 100%;
+}
+
 .eventsLists ul {
   display: flex;
   flex-direction: column;

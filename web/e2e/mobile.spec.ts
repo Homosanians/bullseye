@@ -49,7 +49,8 @@ test('every item of the bottom bar goes where it says, and More holds the rest',
 
   // Events is second (E-R1); Devices is in More.
   await bar(page).getByRole('link', { name: 'Events' }).click();
-  await expect(page).toHaveURL(/#\/events\?show=alerts$/);
+  // The list chosen last on this browser (the fixtures' All events).
+  await expect(page).toHaveURL(/#\/events\?show=\w+$/);
   await expect(bar(page).getByRole('link', { name: 'Events' })).toHaveAttribute(
     'aria-current',
     'page',

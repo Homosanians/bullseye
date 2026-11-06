@@ -1,5 +1,5 @@
 import { LayoutGrid, List, ListFilter, SlidersHorizontal } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
 import {
   PROFILE_M_KINDS,
@@ -200,12 +200,11 @@ export function EventsBrowser({ path, devices }: { path: string; devices: readon
 
   // The address says the list and its conditions; it is put in place, not added to the history.
   const addressKey = eventsHref(list, conditions);
-  const addressSeen = useRef<string | null>(null);
   useEffect(() => {
-    if (pending || addressSeen.current === addressKey) return;
-    addressSeen.current = addressKey;
+    // After every change, and after the shell put an old address's redirect in place.
+    if (pending || window.location.hash === addressKey) return;
     replaceAddress(addressKey);
-  }, [addressKey, pending]);
+  });
 
   const cameraNames = useMemo(
     () => new Map(devices.map((device) => [device.id, device.name])),
@@ -437,11 +436,11 @@ export function EventsBrowser({ path, devices }: { path: string; devices: readon
           layout === 'wide'
             ? filters(
                 false,
-                <>
+                <div className={styles.eventsColumnTop}>
                   {lists}
                   {timeSelect}
                   {rangeLine}
-                </>,
+                </div>,
               )
             : null
         }
@@ -450,12 +449,14 @@ export function EventsBrowser({ path, devices }: { path: string; devices: readon
             {layout === 'wide' ? (
               <h2 className={styles.eventsTitle}>{listWords(list, feedState)}</h2>
             ) : (
-              <FeedPicker
-                choice={list}
-                onChoose={chooseList}
-                views={feedState.views.views}
-                chips={phone}
-              />
+              <div className={styles.eventsPicker} data-chips={phone || undefined}>
+                <FeedPicker
+                  choice={list}
+                  onChoose={chooseList}
+                  views={feedState.views.views}
+                  chips={phone}
+                />
+              </div>
             )}
             {layout !== 'wide' && timeSelect}
             {layout !== 'wide' && (

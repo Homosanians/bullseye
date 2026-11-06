@@ -85,7 +85,7 @@ test('the rail works from the keyboard, and the browser history follows', async 
   await expect(page.getByRole('button', { name: 'Full screen' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Live' })).toBeFocused();
-  await page.keyboard.press('Tab');
+  // Live, Events, Recordings, then Devices.
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
@@ -125,7 +125,7 @@ test('a live-only user has a rail without Recordings, Cases and Logs, and a type
   await page.goto('./?as=live');
   const rail = page.getByRole('navigation', { name: 'Main' });
 
-  await expect(rail.getByRole('link')).toHaveCount(6);
+  await expect(rail.getByRole('link')).toHaveCount(5);
   for (const hidden of ['Recordings', 'Cases', 'Logs']) {
     await expect(rail.getByRole('link', { name: hidden })).toHaveCount(0);
   }

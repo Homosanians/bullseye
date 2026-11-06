@@ -30,6 +30,16 @@ export function useSelection(ids: readonly string[], key: string, enabled: boole
   const [held, setHeld] = useState<{ key: string; id: string | null }>({ key, id: null });
   if (held.key !== key) setHeld({ key, id: null });
   const asked = held.key === key ? held.id : null;
+  // The first selected is held as chosen, so a new result above it does not take its place.
+  const first = ids[0];
+  if (
+    enabled &&
+    held.key === key &&
+    (asked === null || !ids.includes(asked)) &&
+    first !== undefined
+  ) {
+    setHeld({ key, id: first });
+  }
   const selectedId = !enabled
     ? null
     : asked !== null && ids.includes(asked)

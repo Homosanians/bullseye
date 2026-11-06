@@ -1,4 +1,12 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import {
+  Suspense,
+  lazy,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from 'react';
 // Registers the leave guard's address listener before the shell subscribes to the address.
 import { navigate, parseRoute } from './navigation';
 import styles from './App.module.css';
@@ -129,7 +137,9 @@ export function App({
   const target = redirect === null ? route : parseRoute(redirect);
   const areaId = target.areaId;
   const path = target.path;
-  useEffect(() => {
+  // Before the screen's own effects, so that a screen that writes its address (Events names its
+  // list) has the last word.
+  useLayoutEffect(() => {
     if (redirect === null) return;
     window.history.replaceState(window.history.state, '', redirect);
   }, [redirect]);

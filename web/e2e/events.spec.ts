@@ -73,7 +73,8 @@ for (const { width, layout } of LAYOUTS) {
 }
 
 test.describe('on a wide screen', () => {
-  test.use({ viewport: { width: 1600, height: 1000 } });
+  // No list chosen before on this browser: the Alerts page opened on Alerts.
+  test.use({ viewport: { width: 1600, height: 1000 }, feedChoice: null });
 
   test('an old alerts link opens the alerts, and a search kept becomes a view on the left', async ({
     page,
