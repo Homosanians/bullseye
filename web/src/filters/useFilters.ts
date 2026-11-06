@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { ApiClient } from '../api/client';
-import { useApi } from '../api/context';
+import { ApiContext } from '../api/context';
 import {
   FILTER_ALL_EVENTS_ID,
   FILTER_DETECTIONS_ID,
@@ -40,8 +40,16 @@ interface Store {
 }
 
 const stores = new WeakMap<ApiClient, Store>();
+/** No client above (a part shown alone): All events and Detections, never read. */
+const NO_CLIENT: Store = {
+  snapshot: { ...EMPTY, loaded: true, failed: true },
+  listeners: new Set(),
+  reading: null,
+  ticket: 0,
+};
 
-function storeOf(api: ApiClient): Store {
+function storeOf(api: ApiClient | null): Store {
+  if (api === null) return NO_CLIENT;
   let store = stores.get(api);
   if (!store) {
     store = { snapshot: EMPTY, listeners: new Set(), reading: null, ticket: 0 };
@@ -166,7 +174,7 @@ export interface Filters extends FiltersSnapshot {
 
 /** The saved filters and my places, read once and shared (see the file's note). */
 export function useFilters(enabled = true): Filters {
-  const api = useApi();
+  const api = useContext(ApiContext);
   const store = storeOf(api);
   const subscribe = useCallback(
     (listener: () => void) => {
@@ -179,12 +187,13 @@ export function useFilters(enabled = true): Filters {
   );
   const snapshot = useSyncExternalStore(subscribe, () => store.snapshot);
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || api === null) return;
     if (!store.snapshot.loaded && store.reading === null) void readFilters(api);
   }, [api, enabled, store]);
-  const reload = useCallback(() => readFilters(api), [api]);
+  const reload = useCallback(() => (api === null ? Promise.resolve() : readFilters(api)), [api]);
   const place = useCallback<Filters['place']>(
     async (places) => {
+      if (api === null) return;
       // Shown at once; the server's answer is the order kept.
       publish(store, {
         ...store.snapshot,

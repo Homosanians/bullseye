@@ -1,9 +1,20 @@
 import { createApiClient, type Fetch } from '../api/client';
-import type { AlertWhy, EventKind, FeedRow, FeedView, Zone } from '../api/types';
+import {
+  FILTER_ALL_EVENTS_ID,
+  FILTER_DETECTIONS_ID,
+  type AlertWhy,
+  type EventKind,
+  type FeedRow,
+  type FeedView,
+  type FilterPlace,
+  type SavedFilter,
+  type Zone,
+} from '../api/types';
 
 /*
- * A box for the feed's tests: the feed's three lists, the user's views, zones per camera and the
- * rule routes the feed calls, each request kept. Not part of the app.
+ * A box for the feed's tests: the feed's three lists, the user's views, the saved filters (decision
+ * 76) and the feed under one (`filter=`: its rows of a person), zones per camera and the rule
+ * routes the feed calls, each request kept. Not part of the app.
  */
 
 export const FAKE_NOW = Date.parse('2026-11-05T12:00:00Z');
@@ -118,9 +129,46 @@ export const FAKE_WHY: AlertWhy = {
   push: { state: 'not-sent', reasons: ['muted'] },
 };
 
-export function fakeFeedBox(options: { views?: FeedView[] } = {}) {
+function savedFilter(id: string, name: string, extra: Partial<SavedFilter> = {}): SavedFilter {
+  return {
+    id,
+    name,
+    visibility: 'public',
+    builtIn: null,
+    ownerUserId: null,
+    createdBy: null,
+    conditions: { version: 1, all: [] },
+    revision: 1,
+    created: at(60 * 24),
+    updated: at(60 * 24),
+    hiddenCameras: 0,
+    ...extra,
+  };
+}
+
+/** The built-ins, then a rule's public filter (same id as the rule) and a user's private one. */
+export const FAKE_FILTERS: SavedFilter[] = [
+  savedFilter(FILTER_ALL_EVENTS_ID, 'All events', { builtIn: 'all_events' }),
+  savedFilter(FILTER_DETECTIONS_ID, 'Detections', {
+    builtIn: 'detections',
+    conditions: { version: 1, all: [{ kind: 'label', include: [], leaveOut: [] }] },
+  }),
+  savedFilter('rule-door', 'Front door people', {
+    conditions: { version: 1, all: [{ kind: 'label', include: ['person'], leaveOut: [] }] },
+  }),
+  savedFilter('mine', 'My cars', {
+    visibility: 'private',
+    ownerUserId: 'u1',
+    createdBy: 'u1',
+    conditions: { version: 1, all: [{ kind: 'label', include: ['vehicle'], leaveOut: [] }] },
+  }),
+];
+
+export function fakeFeedBox(options: { views?: FeedView[]; filters?: SavedFilter[] } = {}) {
   const asked: { method: string; path: string; query: URLSearchParams; body?: unknown }[] = [];
   let views: FeedView[] = [...(options.views ?? [])];
+  const filters = options.filters ?? FAKE_FILTERS;
+  let places: FilterPlace[] = [];
   let nextView = views.length + 1;
   const json = (body: unknown, status = 200) => Response.json(body, { status });
   const fetch: Fetch = (input, init) => {
@@ -132,9 +180,28 @@ export function fakeFeedBox(options: { views?: FeedView[] } = {}) {
     const route = `${method} ${path}`;
     if (route === 'GET feed') {
       const show = url.searchParams.get('show');
+      const saved = url.searchParams.get('filter');
       const rows =
-        show === 'alerts' ? FAKE_ALERTS : show === 'detections' ? FAKE_DETECTIONS : FAKE_ALL;
+        saved !== null
+          ? FAKE_ALL.filter((one) => one.label === (saved === 'mine' ? 'vehicle' : 'person'))
+          : show === 'alerts'
+            ? FAKE_ALERTS
+            : show === 'detections'
+              ? FAKE_DETECTIONS
+              : FAKE_ALL;
       return Promise.resolve(json({ items: rows }));
+    }
+    if (route === 'GET filters') return Promise.resolve(json({ filters }));
+    if (route === 'GET filters/places') return Promise.resolve(json(places));
+    if (route === 'PUT filters/places') {
+      const draft = body as { places: { filterId: string; pinned?: boolean; hidden?: boolean }[] };
+      places = draft.places.map((one, position) => ({
+        filterId: one.filterId,
+        position,
+        pinned: one.pinned ?? false,
+        hidden: one.hidden ?? false,
+      }));
+      return Promise.resolve(json(places));
     }
     if (route === 'GET feed-views') return Promise.resolve(json(views));
     if (route === 'POST feed-views') {

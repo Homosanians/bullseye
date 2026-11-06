@@ -119,7 +119,7 @@ test('a rule named as its camera is said once, with how long it lasted', () => {
   expect(within(differs).getByTestId('feed-camera').textContent).toBe('Gate');
 });
 
-test('an alert row offers edit rule to an administrator only', async () => {
+test('an alert row offers edit its filter to an administrator only', async () => {
   vi.useRealTimers();
   const user = userEvent.setup();
   const list = (isAdmin: boolean) => (
@@ -153,16 +153,16 @@ test('an alert row offers edit rule to an administrator only', async () => {
     within(menu)
       .getAllByRole('menuitem')
       .map((item) => item.textContent),
-  ).toEqual(['Why is this here?', 'Mute this rule for 1 h', 'Edit rule']);
-  await user.click(within(menu).getByRole('menuitem', { name: 'Edit rule' }));
-  expect(window.location.hash).toBe('#/events/rules/rule-door');
+  ).toEqual(['Why is this here?', 'Mute this rule for 1 h', 'Edit its filter']);
+  await user.click(within(menu).getByRole('menuitem', { name: 'Edit its filter' }));
+  expect(window.location.hash).toBe('#/events?filter=rule-door');
   view.unmount();
 
   render(list(false));
   await user.click(screen.getAllByRole('button', { name: 'More' })[0] as HTMLElement);
   expect(
     within(await screen.findByRole('menu', { name: 'Alert' })).queryByRole('menuitem', {
-      name: 'Edit rule',
+      name: 'Edit its filter',
     }),
   ).toBeNull();
   window.location.hash = '';

@@ -76,36 +76,49 @@ async function choose(label: string) {
   await userEvent.click(await screen.findByRole('option', { name: label }));
 }
 
-test('the feed opens on alerts and remembers the choice per user', async () => {
+test('the feed opens on detections and remembers the choice per user', async () => {
   const box = fakeFeedBox();
   const first = show(box);
-  await screen.findByRole('list', { name: 'Alerts' });
-  expect(box.feedAsks()[0]?.query.get('show')).toBe('alerts');
-  await choose('Detections');
   await screen.findByRole('list', { name: 'Detections' });
+  expect(box.feedAsks()[0]?.query.get('show')).toBe('detections');
+  await choose('All events');
+  await screen.findByRole('list', { name: 'All events' });
   first.unmount();
 
-  // The same user again: Detections. Another user on this browser: Alerts, their default.
+  // The same user again: All events. Another user on this browser: Detections, the default.
   show(box, 'u1').unmount();
-  expect(box.feedAsks().at(-1)?.query.get('show')).toBe('detections');
+  expect(box.feedAsks().at(-1)?.query.get('show')).toBe('all');
   show(box, 'u2');
-  await screen.findByRole('list', { name: 'Alerts' });
-  expect(box.feedAsks().at(-1)?.query.get('show')).toBe('alerts');
+  await screen.findByRole('list', { name: 'Detections' });
+  expect(box.feedAsks().at(-1)?.query.get('show')).toBe('detections');
 });
 
-test('alerts list urgent first, each with its rule and urgent in words', async () => {
+test('the picker lists all events, detections, then my filters, as the events page does', async () => {
   show(fakeFeedBox());
-  const list = await screen.findByRole('list', { name: 'Alerts' });
-  const rows = within(list).getAllByTestId('feed-row');
-  expect(rows[0]).toHaveTextContent(/Urgent · Front door people/);
-  expect(within(list).getByRole('heading', { name: 'Urgent' })).toBeInTheDocument();
-  expect(rows[1]).toHaveTextContent('Gate vehicles');
+  await screen.findByRole('list', { name: 'Detections' });
+  await userEvent.click(picker());
+  await waitFor(async () => {
+    const names = (await screen.findAllByRole('option')).map((option) => option.textContent);
+    expect(names).toEqual(['All events', 'Detections', 'Front door people', 'My cars']);
+  });
+});
+
+test('a saved filter reads the feed under it: every event that passes it', async () => {
+  const box = fakeFeedBox();
+  show(box);
+  await screen.findByRole('list', { name: 'Detections' });
+  await choose('My cars');
+  await waitFor(() => {
+    expect(box.feedAsks().at(-1)?.query.get('filter')).toBe('mine');
+  });
+  expect(box.feedAsks().at(-1)?.query.get('show')).toBe('all');
+  const list = await screen.findByRole('list', { name: 'All events' });
+  expect(within(list).getAllByTestId('feed-row')).toHaveLength(1);
 });
 
 test('detections never shows motion or system events', async () => {
   const box = fakeFeedBox();
   show(box);
-  await choose('Detections');
   const list = await screen.findByRole('list', { name: 'Detections' });
   expect(box.feedAsks().at(-1)?.query.get('show')).toBe('detections');
   expect(within(list).getAllByTestId('feed-row')).toHaveLength(2);
@@ -115,49 +128,9 @@ test('detections never shows motion or system events', async () => {
   expect(within(all).getAllByTestId('feed-row')).toHaveLength(3);
 });
 
-test("the picker lists the user's views after all events", async () => {
-  show(fakeFeedBox({ views: [{ id: 'v1', name: 'No street', filter: {}, position: 0 }] }));
-  await screen.findByRole('list', { name: 'Alerts' });
-  await userEvent.click(picker());
-  const names = (await screen.findAllByRole('option')).map((option) => option.textContent);
-  expect(names).toEqual(['Alerts', 'Detections', 'All events', 'No street']);
-});
-
-test('save as view adds a tab and its menu renames and deletes it', async () => {
-  const box = fakeFeedBox();
-  show(box);
-  await choose('Detections');
-  await userEvent.click(await screen.findByRole('button', { name: 'View' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Save as view' }));
-  await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Mine');
-  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-  await waitFor(() => {
-    expect(picker()).toHaveTextContent('Mine');
-  });
-  expect(box.views().map((view) => view.name)).toEqual(['Mine']);
-
-  await userEvent.click(screen.getByRole('button', { name: 'View' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Rename view' }));
-  const name = screen.getByRole('textbox', { name: 'Name' });
-  await userEvent.clear(name);
-  await userEvent.type(name, 'Ours');
-  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-  await waitFor(() => {
-    expect(picker()).toHaveTextContent('Ours');
-  });
-
-  await userEvent.click(screen.getByRole('button', { name: 'View' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Delete view' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
-  await waitFor(() => {
-    expect(picker()).toHaveTextContent('Detections');
-  });
-  expect(box.views()).toEqual([]);
-});
-
 test('zones are listed under their camera and once by name with a camera count', async () => {
   show(fakeFeedBox(), 'u1', CAMERAS);
-  await screen.findByRole('list', { name: 'Alerts' });
+  await screen.findByRole('list', { name: 'Detections' });
   await userEvent.click(screen.getByRole('button', { name: 'Filter' }));
   const zones = await screen.findByRole('region', { name: 'Zones' });
   const byName = await within(zones).findByRole('group', { name: 'By name' });
@@ -176,7 +149,7 @@ test('zones are listed under their camera and once by name with a camera count',
 test('leave out street on two cameras hides only those', async () => {
   const box = fakeFeedBox();
   show(box, 'u1', CAMERAS);
-  await screen.findByRole('list', { name: 'Alerts' });
+  await screen.findByRole('list', { name: 'Detections' });
   await userEvent.click(screen.getByRole('button', { name: 'Filter' }));
   const zones = await screen.findByRole('region', { name: 'Zones' });
   await userEvent.click(within(zones).getByRole('radio', { name: 'Leave out' }));
@@ -192,36 +165,12 @@ test('leave out street on two cameras hides only those', async () => {
   expect(screen.getByRole('button', { name: 'Filter, 1 set' })).toBeInTheDocument();
 });
 
-test('why is this here names the rule', async () => {
-  show(fakeFeedBox());
-  const list = await screen.findByRole('list', { name: 'Alerts' });
-  const [urgent] = within(list).getAllByTestId('feed-row');
-  await userEvent.click(within(urgent as HTMLElement).getByRole('button', { name: 'More' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Why is this here?' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Why is this here?' });
-  expect(await within(dialog).findByText('Front door people')).toBeInTheDocument();
-  expect(within(dialog).getByText('People entering Door')).toBeInTheDocument();
-  expect(within(dialog).getByText('Not sent: you muted the rule')).toBeInTheDocument();
-});
-
-test('mute asks nothing and says muted until', async () => {
-  const box = fakeFeedBox();
-  show(box);
-  const list = await screen.findByRole('list', { name: 'Alerts' });
-  const [urgent] = within(list).getAllByTestId('feed-row');
-  await userEvent.click(within(urgent as HTMLElement).getByRole('button', { name: 'More' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Mute this rule for 1 h' }));
-  expect(await screen.findByText('Muted until 13:00')).toBeInTheDocument();
-  expect(screen.queryByRole('dialog')).toBeNull();
-  const mute = box.asked.find((one) => one.path === 'alert-rules/rule-door/mute');
-  expect(mute?.method).toBe('PUT');
-  expect(mute?.body).toEqual({ minutes: 60 });
-});
-
 test('the sheet offers the box kinds once each by name with their pictograms and filters by kind', async () => {
   const box = fakeFeedBox();
   show(box);
-  await screen.findByRole('list', { name: 'Alerts' });
+  await screen.findByRole('list', { name: 'Detections' });
+  await choose('All events');
+  await screen.findByRole('list', { name: 'All events' });
   await userEvent.click(screen.getByRole('button', { name: 'Filter' }));
   const kinds = await screen.findByRole('region', { name: 'Kinds' });
   const ticks = await within(kinds).findAllByRole('checkbox');
@@ -241,7 +190,7 @@ test('the sheet offers the box kinds once each by name with their pictograms and
 test('the sheet time keeps the list to the last hour and counts as a condition', async () => {
   const box = fakeFeedBox();
   show(box);
-  await screen.findByRole('list', { name: 'Alerts' });
+  await screen.findByRole('list', { name: 'Detections' });
   expect(box.feedAsks().at(-1)?.query.get('from')).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Filter' }));
   const time = await screen.findByRole('region', { name: 'Time' });
