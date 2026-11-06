@@ -217,7 +217,7 @@ test('the playback row: play, frame back, frame forward and the speed, then the 
   // The speaker sits before the quality where the footage has sound (its own test, below).
   expect(
     names(bar)
-      .filter((name) => !name?.startsWith('Turn sound'))
+      .filter((name) => !name.startsWith('Turn sound'))
       .map((name) => (name === 'Play' ? 'Pause' : name)),
   ).toEqual([
     'Pause',
