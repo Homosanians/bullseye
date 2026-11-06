@@ -88,13 +88,7 @@ test('a live-only user sees no timeline, cases or logs in the rail, and System f
 
   const links = names(within(await rail()).getAllByRole('link'));
 
-  expect(links).toEqual([
-    'Live',
-    'Events',
-    'Devices',
-    'Settings',
-    'System',
-  ]);
+  expect(links).toEqual(['Live', 'Events', 'Devices', 'Settings', 'System']);
 });
 
 test('an administrator sees every area in the rail, Cases after Devices', async () => {
