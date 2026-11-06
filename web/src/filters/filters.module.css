@@ -381,18 +381,17 @@
   font-size: var(--font-size-sm);
 }
 
-/* In the middle column, at 1280 px and up: its parts in two columns where they fit. */
-@media (min-width: 1280px) {
-  .filtersEditor[data-wide] {
-    display: block;
-    columns: 2;
-    column-gap: var(--space-group);
-  }
+/* Two columns only where two fit (about 1280 px and up): a column is at least 9 controls wide. */
+.filtersEditor[data-wide] {
+  display: block;
+  column-width: calc(9 * var(--size-control));
+  column-count: 2;
+  column-gap: var(--space-group);
+}
 
-  .filtersEditor[data-wide] > * {
-    margin-bottom: var(--space-row);
-    break-inside: avoid;
-  }
+.filtersEditor[data-wide] > * {
+  margin-bottom: var(--space-row);
+  break-inside: avoid;
 }
 
 /* The editor's fold: its toggle over the editor, the column's width, never a row. */
