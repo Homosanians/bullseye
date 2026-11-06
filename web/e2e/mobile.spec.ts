@@ -47,22 +47,15 @@ test('every item of the bottom bar goes where it says, and More holds the rest',
   await page.goto('./#/live');
   await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
 
-  // Alerts is second; Devices is in More.
-  await bar(page).getByRole('link', { name: 'Alerts' }).click();
-  await expect(page).toHaveURL(/#\/alerts$/);
-  await expect(bar(page).getByRole('link', { name: 'Alerts' })).toHaveAttribute(
+  // Events is second (E-R1); Devices is in More.
+  await bar(page).getByRole('link', { name: 'Events' }).click();
+  await expect(page).toHaveURL(/#\/events\?show=alerts$/);
+  await expect(bar(page).getByRole('link', { name: 'Events' })).toHaveAttribute(
     'aria-current',
     'page',
   );
-  await expect(page.getByTestId('feed-panel')).toBeVisible();
-  await expect(page.getByRole('banner')).toContainText('Alerts');
-
-  await bar(page).getByRole('link', { name: 'Search' }).click();
-  await expect(page).toHaveURL(/#\/search$/);
-  await expect(bar(page).getByRole('link', { name: 'Search' })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
+  await expect(page.getByRole('region', { name: 'Events' })).toBeVisible();
+  await expect(page.getByRole('banner')).toContainText('Events');
 
   await bar(page).getByRole('link', { name: 'Recordings' }).click();
   await expect(page).toHaveURL(/#\/live\?at=\d+$/);

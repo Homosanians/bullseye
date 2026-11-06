@@ -185,6 +185,12 @@
   max-width: 100%;
 }
 
+.eventsChips li > span {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .eventsSheetBody {
   margin-bottom: var(--space-3);
 }

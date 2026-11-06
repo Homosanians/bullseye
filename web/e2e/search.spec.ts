@@ -14,7 +14,7 @@ const NOW = new Date('2026-10-24T12:00:00Z');
 async function open(page: Page, address = './#/search') {
   await page.clock.setFixedTime(NOW);
   await page.goto(address);
-  const region = page.getByRole('region', { name: 'Search' });
+  const region = page.getByRole('region', { name: 'Events' });
   await expect(region.getByText(/^[\d,]+\+? results?$/)).toBeVisible();
   return region;
 }

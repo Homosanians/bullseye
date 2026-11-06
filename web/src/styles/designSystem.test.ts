@@ -142,7 +142,7 @@ const SPACING_KNOWN = [
   'components/SplitControl.module.css: margin: -16px',
   'components/SplitControl.module.css: margin-top: -14px',
   'screens/ptz/ptz.module.css: margin: -22px',
-  'screens/search/search.module.css: margin: -10px',
+  'screens/events/events.module.css: margin: -10px -12px -10px 0',
   'screens/search/search.module.css: inset: calc(50% - 4px)',
 ];
 
