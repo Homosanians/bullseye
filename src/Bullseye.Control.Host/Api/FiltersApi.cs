@@ -34,7 +34,8 @@ public sealed record FilterModel(
     int Revision,
     DateTimeOffset Created,
     DateTimeOffset Updated,
-    int HiddenCameras);
+    int HiddenCameras,
+    string? Note = null);
 
 /// <summary>
 /// The filters the user may use, placed ones first in their order, then the rest (system filters last). <paramref name="Others"/>: for an admin,
@@ -1267,7 +1268,8 @@ public static class FiltersApi
             filter.Revision,
             filter.Created,
             filter.Updated,
-            hidden.Count);
+            hidden.Count,
+            filter.Note);
     }
 
     private static SubscriptionModel Model(Subscription subscription) => new(

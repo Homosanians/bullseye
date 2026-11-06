@@ -98,12 +98,15 @@ public sealed class FilterSyncTests
         (await vic.PutAsJsonAsync($"api/v1/feed-views/{id}", new { name = "Gate cars", filter = new { cameras = new { include = GateAndYard } } })).EnsureSuccessStatusCode();
         Assert.Equal(2, filters.Find(id)!.Revision);
 
-        // A view with a rule list has no filter form: it stays pending, never a filter that shows something else.
+        // F5b, the owner's ruling: once switched, a view with a rule or priority list becomes a filter without those lists, with a note that
+        // says so (urgent events have their own lane); it is never pending again.
         string withRules = (await FiltersApiTests.JsonOf(await vic.PostAsJsonAsync("api/v1/feed-views", new { name = "Urgent", filter = new { priority = "urgent" } }))).GetProperty("id").GetString()!;
-        Assert.Null(filters.Find(withRules));
+        Assert.Equal("Urgent limit removed: urgent events have their own lane.", filters.Find(withRules)!.Note);
+        JsonElement listed = await FiltersApiTests.JsonOf(await vic.GetAsync($"api/v1/filters/{withRules}"));
+        Assert.Equal("Urgent limit removed: urgent events have their own lane.", listed.GetProperty("note").GetString());
         using (Microsoft.Data.Sqlite.SqliteConnection connection = host.Services.GetRequiredService<ControlDatabase>().Connect())
         {
-            Assert.Contains(withRules, FilterMigration.PendingViews(connection, null));
+            Assert.DoesNotContain(withRules, FilterMigration.PendingViews(connection, null));
         }
 
         // F5b: once switched, a view's filter may be deleted through the filters route, and its view goes with it.

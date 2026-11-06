@@ -908,6 +908,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "Filters: the switch's re-run failed ({ErrorType}); nothing was changed, the box stays on today's paths, and the next start tries again")]
     public static partial void SwitchoverFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Filters: the switch's re-run made {Count} feed views with a rule or priority list their owners' filters, the lists dropped with a note on each")]
+    public static partial void SwitchoverViewsMapped(ILogger logger, int count);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Notifications: the admins' armed-only notice failed on {Channel} ({ErrorType}); it is not sent again")]
     public static partial void ArmedOnlyNoticeFailed(ILogger logger, string channel, string errorType);
 

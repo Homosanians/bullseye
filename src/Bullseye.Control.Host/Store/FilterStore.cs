@@ -41,7 +41,7 @@ public sealed record FilterPlace(string FilterId, int Position, bool Pinned, boo
 /// </summary>
 public sealed class FilterStore(ControlDatabase database, TimeProvider time)
 {
-    private const string Columns = "id, name, owner_user_id, visibility, built_in, conditions, revision, created_by, created_ms, updated_ms";
+    private const string Columns = "id, name, owner_user_id, visibility, built_in, conditions, revision, created_by, created_ms, updated_ms, note";
 
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
@@ -155,7 +155,7 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
         command.Transaction = transaction;
         command.CommandText = $"""
             INSERT INTO filters ({Columns})
-            VALUES ($id, $name, $owner, $visibility, $builtIn, $conditions, $revision, $createdBy, $created, $updated);
+            VALUES ($id, $name, $owner, $visibility, $builtIn, $conditions, $revision, $createdBy, $created, $updated, $note);
             """;
         command.Parameters.AddWithValue("$id", filter.Id);
         command.Parameters.AddWithValue("$name", filter.Name);
@@ -167,6 +167,7 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
         command.Parameters.AddWithValue("$createdBy", (object?)filter.CreatedBy ?? DBNull.Value);
         command.Parameters.AddWithValue("$created", filter.Created.ToUnixTimeMilliseconds());
         command.Parameters.AddWithValue("$updated", filter.Updated.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$note", (object?)filter.Note ?? DBNull.Value);
         command.ExecuteNonQuery();
     }
 
@@ -479,7 +480,10 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
                 reader.GetInt32(6),
                 reader.IsDBNull(7) ? null : reader.GetString(7),
                 DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(8)),
-                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(9))));
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(9)))
+            {
+                Note = reader.IsDBNull(10) ? null : reader.GetString(10),
+            });
         }
 
         return filters;

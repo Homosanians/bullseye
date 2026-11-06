@@ -2143,7 +2143,8 @@ export const isSavedFilter = (value: unknown): value is SavedFilter =>
   isNumber(value.revision) &&
   isIso(value.created) &&
   isIso(value.updated) &&
-  isNumber(value.hiddenCameras);
+  isNumber(value.hiddenCameras) &&
+  isOptionalString(value.note);
 
 export const isSavedFilterList = (value: unknown): value is SavedFilterList =>
   isRecord(value) &&

@@ -230,6 +230,41 @@ public sealed class SwitchoverTests
     }
 
     [Fact]
+    public void A_pending_view_drops_its_rule_and_priority_lists_with_a_note_and_keeps_its_other_conditions()
+    {
+        // Owner's ruling (F5b item 8): "we have a better replacement": each rule is its own filter, and urgent has its own lane.
+        using var box = new SwitchoverBox();
+        var withRule = new FeedFilter(RuleConditions.Any with { Cameras = Pick.Only("gate") }, Pick.Only("r-door"), null);
+        var urgentOnly = FeedFilter.Any with { Priority = Priority.Urgent };
+        box.Execute($"""
+            INSERT INTO feed_views (id, user_id, name, filter, position, updated_ms) VALUES
+                ('v-door', 'anna', 'Door at the gate', '{withRule.ToJson()}', 0, 0), ('v-urgent', 'anna', 'Urgent', '{urgentOnly.ToJson()}', 1, 0);
+            INSERT INTO meta (key, value) VALUES ('{FilterMigration.PendingKey}', '["v-door","v-urgent"]')
+                ON CONFLICT (key) DO UPDATE SET value = excluded.value;
+            """);
+        box.CopyAsF3AndF4();
+
+        SwitchoverCopy copy = box.Switchover().Run()!;
+
+        var filters = new FilterStore(box.Database, box.Time);
+        Filter door = filters.Find("v-door")!;
+        Filter urgent = filters.Find("v-urgent")!;
+        Assert.Equal(2, copy.Views);
+        Assert.Equal(("anna", FilterVisibility.Private, "Door at the gate"), (door.OwnerUserId, door.Visibility, door.Name));
+        Assert.Equal(FilterMigrationMap.FromView(withRule with { Rules = Pick.Any<string>() }).ToJson(), door.Conditions!.ToJson());
+        Assert.Equal("Rule limit removed: open the Front door filter instead.", door.Note);
+        Assert.Equal(FilterMigrationMap.FromView(FeedFilter.Any).ToJson(), urgent.Conditions!.ToJson());
+        Assert.Equal("Urgent limit removed: urgent events have their own lane.", urgent.Note);
+        Assert.Contains(filters.Places("anna"), place => place.FilterId == "v-door");
+        Assert.Null(box.Meta(FilterMigration.PendingKey));
+
+        // Idempotent: the re-run ran; nothing changes at the next start.
+        Assert.Null(box.Switchover().Run());
+        Filter again = filters.Find("v-door")!;
+        Assert.Equal((door.Conditions!.ToJson(), door.Revision, door.Note), (again.Conditions!.ToJson(), again.Revision, again.Note));
+    }
+
+    [Fact]
     public void A_rule_deleted_before_the_old_routes_synced_takes_its_filter_with_it_at_the_rerun()
     {
         using var box = new SwitchoverBox();

@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 20;
+    public const int SchemaVersion = 21;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -623,6 +623,12 @@ public sealed class ControlDatabase : IDisposable
         CREATE TRIGGER filter_rules_stamp_insert AFTER INSERT ON filter_rules BEGIN UPDATE filter_stamp SET stamp = stamp + 1; END;
         CREATE TRIGGER filter_rules_stamp_update AFTER UPDATE ON filter_rules BEGIN UPDATE filter_stamp SET stamp = stamp + 1; END;
         CREATE TRIGGER filter_rules_stamp_delete AFTER DELETE ON filter_rules BEGIN UPDATE filter_stamp SET stamp = stamp + 1; END;
+        """,
+
+        // 21: A project decision, F5b (owner's ruling): a filter's note, a short line about how it came to be, for example the limits a feed view
+        // had that filters dropped ("Rule limit removed: open the Front door filter instead."). Null for most filters.
+        """
+        ALTER TABLE filters ADD COLUMN note TEXT;
         """,
     ];
 

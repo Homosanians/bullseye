@@ -14,7 +14,8 @@ namespace Bullseye.Control.Host.Alerts;
 /// <param name="Gone">Rule filters removed because their alert rule is gone.</param>
 /// <param name="MuteOffs">Rules on filters whose <c>off_until</c> came from a mute, cleared (a mute is notifications only).</param>
 /// <param name="Subscriptions">Subscriptions made, changed or removed to match the matrix in effect.</param>
-public sealed record SwitchoverCopy(int Rules, int Gone, int MuteOffs, int Subscriptions);
+/// <param name="Views">Pending views with a rule or priority list made their owners' filters, the lists dropped with a note (owner's ruling).</param>
+public sealed record SwitchoverCopy(int Rules, int Gone, int MuteOffs, int Subscriptions, int Views = 0);
 
 /// <summary>
 /// Where the box is in the switch (F5b). The configured path (<see cref="NotificationPaths.Live"/>, <see cref="RulePaths.Live"/>)
@@ -156,6 +157,7 @@ public sealed class Switchover(ControlDatabase database, TimeProvider time, ILog
             if (Run() is { } copy)
             {
                 ControlLog.SwitchoverMade(logger, copy.Rules, copy.Gone, copy.MuteOffs, copy.Subscriptions);
+                ControlLog.SwitchoverViewsMapped(logger, copy.Views);
             }
         }
 #pragma warning disable CA1031 // A failed re-run writes nothing and is tried again at the next start; it must never stop the host.
@@ -214,11 +216,12 @@ public sealed class Switchover(ControlDatabase database, TimeProvider time, ILog
                 FilterSync.Muted(connection, transaction, user, rule, rule == cameraEvents?.Id, until, null, now);
             }
 
+            int views = FilterSync.PendingViews(connection, transaction, now);
             Delete(connection, transaction, SubscriptionMigration.PendingKey);
             string at = now.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
             Meta(connection, transaction, FilterRuleMigration.ResyncKey, at);
             Meta(connection, transaction, SubscriptionMigration.ResyncKey, at);
-            return new SwitchoverCopy(alertRules.Count, gone, muteOffs, subscriptions);
+            return new SwitchoverCopy(alertRules.Count, gone, muteOffs, subscriptions, views);
         });
     }
 
