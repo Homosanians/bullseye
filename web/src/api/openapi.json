@@ -12594,6 +12594,7 @@
         "tags": [
           "Events"
         ],
+        "description": "A WebSocket of text messages: {\u0022type\u0022:\u0022event\u0022,\u0022event\u0022:BoxEventModel} for each event the user may see as it opens, changes and ends, and {\u0022type\u0022:\u0022recording\u0022,\u0022recording\u0022:{\u0022cameraId\u0022,\u0022role\u0022,\u0022state\u0022:\u0022started\u0022|\u0022stopped\u0022,\u0022at\u0022}} when a stream of a camera the user may see starts or stops writing its recordings (read from the recorder\u0027s status, a few seconds after the fact). A reader ignores a message type it does not know.",
         "operationId": "WatchEvents",
         "responses": {
           "401": {

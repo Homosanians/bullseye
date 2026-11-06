@@ -1,48 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../api/context';
 import { FEED_MAX_LIMIT, type FeedFilter, type FeedRow, type FeedShow } from '../api/types';
-import {
-  EVENT_DELAY_MS,
-  EVENT_LOOKBACK_MS,
-  MARK_CAP,
-  type EventMarks,
-} from '../screens/timeline/useEventMarks';
+import { MARK_CAP, type EventMarks } from '../screens/timeline/useEventMarks';
+import { useTimeBlocks } from '../screens/timeline/useTimeBlocks';
 import { useEventStream } from '../screens/logsData';
 import { drawsMark, useEventKinds } from '../events/useKindClasses';
 import { filterFor, rowEvents, scopedFilter } from './feedRows';
 import { FEED_REFRESH_MS } from './useFeed';
 
-/** The most pages one view reads: past the cap's worth of marks. */
+/** The most pages one block reads: past the cap's worth of marks. */
 const MAX_PAGES = Math.ceil(MARK_CAP / FEED_MAX_LIMIT) + 1;
 
-interface Range {
-  key: string;
-  fromMs: number;
-  toMs: number;
-}
-
-interface Held {
-  key: string;
+/** One block's rows of the feed. */
+interface FeedBlock {
   rows: FeedRow[];
   tooMany: boolean;
-  failed: boolean;
-  loaded: { fromMs: number; toMs: number } | null;
 }
-
-const fresh = (key: string): Held => ({
-  key,
-  rows: [],
-  tooMany: false,
-  failed: false,
-  loaded: null,
-});
 
 /**
  * The marks of a timeline from the feed: the Alerts or the Detections of its
- * cameras for the time it shows and a span either side, read once the view has rested, as events
- * (`rowEvents`), so the scale, the pictures and the phone strip draw them as they draw any event.
- * One reading for every screen that marks alerts: the one camera's scale, the grid's and the
- * phone's strip. A new event on the socket reads the range again.
+ * cameras for the time it shows, read in blocks of time kept for the page's life (timeBlocks.ts:
+ * the blocks shown, one either side, one more the way the view travels, and again by the owner's
+ * age rule), as events (`rowEvents`), so the scale, the pictures and the phone strip draw them as
+ * they draw any event. One reading for every screen that marks alerts: the one camera's scale, the
+ * grid's and the phone's strip. A new event on the socket reads the block of now again.
  */
 export function useFeedMarks(
   show: FeedShow,
@@ -60,85 +41,34 @@ export function useFeedMarks(
   // No camera is no mark (an empty list would ask for every camera).
   const on = enabled && cameras.length > 0;
   const key = `${show}|${JSON.stringify(asked)}`;
-  const [held, setHeld] = useState<Held>(() => fresh(key));
-  const current = held.key === key ? held : fresh(key);
-  if (held.key !== key) setHeld(current);
-  const range = useRef<Range | null>(null);
-  const view = useRef({ fromMs, toMs });
-  const ticket = useRef(0);
-  const [attempt, setAttempt] = useState(0);
+  /** When an event of these cameras last came over the socket, or the socket came back. */
+  const [said, setSaid] = useState(0);
 
-  useEffect(() => {
-    view.current = { fromMs, toMs };
-  });
-
-  const run = useCallback(
-    (force: boolean) => {
-      const { fromMs: from, toMs: to } = view.current;
-      const last = range.current;
-      if (!force && last !== null && last.key === key && last.fromMs <= from && last.toMs >= to) {
-        return;
-      }
-      const span = Math.max(1, to - from);
-      const next: Range = { key, fromMs: from - span, toMs: to + span };
-      range.current = next;
-      const mine = ++ticket.current;
-      void (async () => {
-        const found: FeedRow[] = [];
-        let before: string | undefined;
-        let tooMany = false;
-        for (let page = 0; page < MAX_PAGES; page++) {
-          const answer = await api.getFeed(show, asked, {
-            from: new Date(next.fromMs - EVENT_LOOKBACK_MS).toISOString(),
-            to: new Date(next.toMs).toISOString(),
-            limit: FEED_MAX_LIMIT,
-            ...(before ? { before } : {}),
-          });
-          found.push(...answer.items);
-          before = answer.next;
-          if (before === undefined) break;
-          if (found.length >= MARK_CAP) {
-            tooMany = true;
-            break;
-          }
+  const fetchBlock = useCallback(
+    async (from: number, to: number): Promise<FeedBlock> => {
+      const found: FeedRow[] = [];
+      let before: string | undefined;
+      let tooMany = false;
+      for (let page = 0; page < MAX_PAGES; page++) {
+        const answer = await api.getFeed(show, asked, {
+          from: new Date(from).toISOString(),
+          to: new Date(to).toISOString(),
+          limit: FEED_MAX_LIMIT,
+          ...(before ? { before } : {}),
+        });
+        found.push(...answer.items);
+        before = answer.next;
+        if (before === undefined) break;
+        if (found.length >= MARK_CAP) {
+          tooMany = true;
+          break;
         }
-        return { found, tooMany };
-      })().then(
-        ({ found, tooMany }) => {
-          if (mine !== ticket.current) return;
-          setHeld({
-            key,
-            rows: found.slice(0, MARK_CAP),
-            tooMany,
-            failed: false,
-            loaded: { fromMs: next.fromMs, toMs: next.toMs },
-          });
-        },
-        () => {
-          if (mine !== ticket.current) return;
-          range.current = null;
-          setHeld((was) => (was.key === key ? { ...was, failed: true } : was));
-        },
-      );
+      }
+      return { rows: found.slice(0, MARK_CAP), tooMany };
     },
-    [api, show, asked, key],
+    [api, show, asked],
   );
-
-  // Off, the range is forgotten: turned on again, the marks are read afresh.
-  useEffect(() => {
-    if (!on) range.current = null;
-  }, [on]);
-
-  // Once the view has rested, as the coverage's; a range already read is not read again.
-  useEffect(() => {
-    if (!on) return;
-    const timer = setTimeout(() => {
-      run(false);
-    }, EVENT_DELAY_MS);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [on, run, fromMs, toMs, attempt]);
+  const blocks = useTimeBlocks(`feed|${key}`, on, fromMs, toMs, fetchBlock, said);
 
   const refresh = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inScope = useMemo(() => new Set(cameras), [cameras]);
@@ -146,16 +76,16 @@ export function useFeedMarks(
     (event: { cameraId: string | null }) => {
       if (event.cameraId === null || !inScope.has(event.cameraId)) return;
       if (refresh.current !== null) return;
+      // A new event reads the block of now again, once the feed has had time to take it.
       refresh.current = setTimeout(() => {
         refresh.current = null;
-        run(true);
+        setSaid(Date.now());
       }, FEED_REFRESH_MS);
     },
-    [inScope, run],
+    [inScope],
   );
   const onResync = useCallback(() => {
-    range.current = null;
-    setAttempt((count) => count + 1);
+    setSaid(Date.now());
   }, []);
   useEventStream(on, api.eventsSocketUrl(), onEvent, onResync);
   useEffect(
@@ -169,15 +99,25 @@ export function useFeedMarks(
   // Kept to the cameras asked for (a scope wider than one list names asks for every camera); on
   // All events, without the camera's status reports, as the marks of events always were.
   const { classes } = useEventKinds(on && show === 'all');
+  const rows = useMemo(() => {
+    const byId = new Map<string, FeedRow>();
+    for (const block of blocks.held) for (const row of block.value.rows) byId.set(row.id, row);
+    return [...byId.values()];
+  }, [blocks.held]);
   const events = useMemo(
     () =>
       on
         ? rowEvents(
-            current.rows.filter((row) => row.cameraId !== null && inScope.has(row.cameraId)),
+            rows.filter((row) => row.cameraId !== null && inScope.has(row.cameraId)),
           ).filter((event) => show !== 'all' || drawsMark(classes, event))
         : [],
-    [on, current.rows, inScope, show, classes],
+    [on, rows, inScope, show, classes],
   );
   if (!on) return { events, tooMany: false, failed: false, loaded: null };
-  return { events, tooMany: current.tooMany, failed: current.failed, loaded: current.loaded };
+  return {
+    events,
+    tooMany: blocks.held.some((block) => block.value.tooMany),
+    failed: blocks.failed,
+    loaded: blocks.settled,
+  };
 }

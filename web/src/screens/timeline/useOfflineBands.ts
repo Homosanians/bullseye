@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useApi } from '../../api/context';
 import type { BoxEventModel } from '../../api/types';
 import { useEventStream } from '../logsData';
 import { mergeGaps, type GapDetail } from './gapBands';
-import { EVENT_DELAY_MS, keepNewer } from './useEventMarks';
+import { keepNewer } from './useEventMarks';
+import { useTimeBlocks } from './useTimeBlocks';
 
 /**
  * A stretch when Bullseye was down (`system`/`bullseye_offline`, on every camera's timeline and
@@ -148,25 +149,16 @@ export function labelTop(
   return (visibleTop + visibleBottom) / 2 - labelPx / 2;
 }
 
-interface Asked {
-  deviceId: string | null;
-  fromMs: number;
-  toMs: number;
-}
-
 /** Whether an event lasts until `fromMs` or past it; one still open does. */
 const reaches = (event: BoxEventModel, fromMs: number) =>
   event.end === null || !(Date.parse(event.end) < fromMs);
 
-const covers = (asked: Asked | null, deviceId: string | null, fromMs: number, toMs: number) =>
-  asked !== null && asked.deviceId === deviceId && asked.fromMs <= fromMs && asked.toMs >= toMs;
-
 /**
  * The offline bands for the time the scale shows: Bullseye's outages, and with a camera that
- * camera's disconnects (`deviceId` null: the outages only, as on the grid). They are asked for as
- * the event marks are (once the view has rested, a span either side), but with no start bound:
- * the newest begun before the asked end, kept when they last into the asked span. The events
- * socket brings new and ended ones. An open one runs to `toMs`.
+ * camera's disconnects (`deviceId` null: the outages only, as on the grid). They are asked for in
+ * the event marks' blocks of time (timeBlocks.ts), but with no start bound: for each block, the
+ * newest begun before its end, kept when they last into it. The events socket brings new and
+ * ended ones. An open one runs to `toMs`.
  */
 export function useOfflineBands(
   deviceId: string | null,
@@ -174,92 +166,49 @@ export function useOfflineBands(
   toMs: number,
 ): OfflineBand[] {
   const api = useApi();
-  const [held, setHeld] = useState<{
+  const [heard, setHeard] = useState<{
     deviceId: string | null;
     events: ReadonlyMap<string, BoxEventModel>;
   }>({ deviceId, events: new Map() });
-  const asked = useRef<Asked | null>(null);
-  const view = useRef({ fromMs, toMs });
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** Which ask is the latest: an answer of an earlier one is ignored. */
-  const ticket = useRef(0);
-  const [attempt, setAttempt] = useState(0);
+  const [resync, setResync] = useState(0);
 
-  if (held.deviceId !== deviceId) setHeld({ deviceId, events: new Map() });
+  if (heard.deviceId !== deviceId) setHeard({ deviceId, events: new Map() });
 
-  useEffect(() => {
-    view.current = { fromMs, toMs };
-  });
-
-  const run = useCallback(() => {
-    const { fromMs: from, toMs: to } = view.current;
-    if (covers(asked.current, deviceId, from, to)) return;
-    const span = Math.max(1, to - from);
-    const range: Asked = { deviceId, fromMs: from - span, toMs: to + span };
-    asked.current = range;
-    const mine = ++ticket.current;
-    // No lower bound: an outage can have begun long before the view (a weekend's power cut seen
-    // on Sunday). The newest ones begun before the view's end are asked for, and those that end
-    // before it are let go. Outages are rare, so a page of them reaches far back.
-    const stretch = { to: new Date(range.toMs).toISOString(), limit: LIMIT };
-    void Promise.all([
-      api.listEvents({ source: 'system', kind: 'bullseye_offline', ...stretch }),
-      deviceId === null
-        ? Promise.resolve([])
-        : api.listEvents({
-            source: 'system',
-            kind: 'camera_offline',
-            camera: deviceId,
-            ...stretch,
-          }),
-    ]).then(
-      ([outages, disconnects]) => {
-        if (mine !== ticket.current) return;
-        setHeld((last) => {
-          if (last.deviceId !== deviceId) return last;
-          const next = new Map<string, BoxEventModel>();
-          for (const event of [...outages, ...disconnects]) {
-            if (
-              (isOutage(event) || isDisconnect(event, deviceId)) &&
-              reaches(event, range.fromMs)
-            ) {
-              next.set(event.id, keepNewer(last.events.get(event.id), event));
-            }
-          }
-          return { deviceId, events: next };
-        });
-      },
-      () => {
-        // Asked again with the next change of the view.
-        if (mine === ticket.current) asked.current = null;
-      },
-    );
-  }, [api, deviceId]);
-
-  useEffect(() => {
-    if (timer.current !== null) return;
-    if (covers(asked.current, deviceId, fromMs, toMs)) return;
-    timer.current = setTimeout(() => {
-      timer.current = null;
-      run();
-    }, EVENT_DELAY_MS);
-  }, [deviceId, fromMs, toMs, run, attempt]);
-
-  // Another camera: what was asked for and what is waiting is dropped.
-  useEffect(
-    () => () => {
-      if (timer.current !== null) clearTimeout(timer.current);
-      timer.current = null;
-      asked.current = null;
-      ticket.current += 1;
+  const fetchBlock = useCallback(
+    async (from: number, to: number): Promise<BoxEventModel[]> => {
+      // No lower bound: an outage can have begun long before the block (a weekend's power cut
+      // seen on Sunday). Outages are rare, so a page of them reaches far back.
+      const stretch = { to: new Date(to).toISOString(), limit: LIMIT };
+      const [outages, disconnects] = await Promise.all([
+        api.listEvents({ source: 'system', kind: 'bullseye_offline', ...stretch }),
+        deviceId === null
+          ? Promise.resolve([])
+          : api.listEvents({
+              source: 'system',
+              kind: 'camera_offline',
+              camera: deviceId,
+              ...stretch,
+            }),
+      ]);
+      return [...outages, ...disconnects].filter(
+        (event) => (isOutage(event) || isDisconnect(event, deviceId)) && reaches(event, from),
+      );
     },
-    [deviceId],
+    [api, deviceId],
+  );
+  const blocks = useTimeBlocks(
+    `offline|${deviceId ?? '*'}`,
+    true,
+    fromMs,
+    toMs,
+    fetchBlock,
+    resync,
   );
 
   const onEvent = useCallback(
     (event: BoxEventModel) => {
       if (!isOutage(event) && !isDisconnect(event, deviceId)) return;
-      setHeld((last) => {
+      setHeard((last) => {
         if (last.deviceId !== deviceId) return last;
         const next = new Map(last.events);
         next.set(event.id, event);
@@ -269,19 +218,26 @@ export function useOfflineBands(
     [deviceId],
   );
   const onResync = useCallback(() => {
-    asked.current = null;
-    setAttempt((count) => count + 1);
+    setResync(Date.now());
   }, []);
   useEventStream(true, api.eventsSocketUrl(), onEvent, onResync);
 
   return useMemo(() => {
-    if (held.deviceId !== deviceId) return [];
+    const events = new Map<string, BoxEventModel>();
+    for (const block of blocks.held) {
+      for (const event of block.value) events.set(event.id, keepNewer(events.get(event.id), event));
+    }
+    if (heard.deviceId === deviceId) {
+      for (const event of heard.events.values()) {
+        events.set(event.id, keepNewer(events.get(event.id), event));
+      }
+    }
     const bands: OfflineBand[] = [];
-    for (const event of held.events.values()) {
+    for (const event of events.values()) {
       const band = bandOf(event, deviceId, toMs);
       if (band !== null) bands.push(band);
     }
     // Bands that overlap are one gap with one label and its list of what happened.
     return mergeGaps(bands);
-  }, [held, deviceId, toMs]);
+  }, [blocks.held, heard, deviceId, toMs]);
 }

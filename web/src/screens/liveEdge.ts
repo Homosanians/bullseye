@@ -10,6 +10,8 @@ import { useSyncExternalStore } from 'react';
 import type { Coverage, StreamRole } from '../api/types';
 import { unionCoverage } from './gridCoverage';
 import type { LoadedCoverage } from './nextFootage';
+import { recordingWordOf } from './recordingWords';
+import { BLOCK_STALE_MS } from './timeline/timeBlocks';
 
 /**
  * How far before its ask the box's last footage of a stream may end and still say the stream was
@@ -97,6 +99,33 @@ export function useLiveFramesVersion(): number {
   return useSyncExternalStore(subscribe, read, read);
 }
 
+/**
+ * How long past the box's answer the line is drawn on without a live picture: the age past which
+ * the answer itself is no longer drawn (`BLOCK_STALE_MS`). The block that holds now is asked for
+ * again long before, so this bounds only a box that stopped answering.
+ */
+export const LIVE_EDGE_HOLD_MS = BLOCK_STALE_MS;
+
+/**
+ * What the box's own word says of a camera's frames when no live picture of it plays (owner,
+ * 2026-11-05: "Player just plays beyond lines"): a stream the box was recording when it was
+ * asked goes on being written until the socket says it stopped (`recordingWords.ts`), for at
+ * most `LIVE_EDGE_HOLD_MS`. A start said after the ask draws nothing: the box's next answer says
+ * where the footage resumed.
+ */
+export function recordedFramesOf(deviceId: string, role: StreamRole, askedMs: number): LiveFrames {
+  // The stream's own word, by when this browser heard it: `askedMs` is this browser's clock too.
+  const word = recordingWordOf(deviceId, role);
+  const hold = askedMs + LIVE_EDGE_HOLD_MS;
+  if (word === undefined || word.receivedMs <= askedMs - LIVE_EDGE_SLACK_MS) {
+    return { sinceMs: 0, untilMs: hold };
+  }
+  if (!word.recording) return { sinceMs: 0, untilMs: Math.min(hold, word.receivedMs) };
+  return word.receivedMs > askedMs
+    ? { sinceMs: word.receivedMs, untilMs: hold }
+    : { sinceMs: 0, untilMs: hold };
+}
+
 /** Where the live picture says a stream's footage reaches, past the box's last end; null when it does not say. */
 function liveEnd(
   lastEndMs: number,
@@ -113,19 +142,17 @@ function liveEnd(
   return end > lastEndMs ? end : null;
 }
 
-/** One camera's coverage, each stream drawn on to where its live frames say. */
+/** One camera's coverage, each stream drawn on to where its own evidence says. */
 function edgedCoverage(
   coverage: Coverage,
   askedMs: number,
-  frames: LiveFrames | undefined,
+  evidence: (role: StreamRole) => LiveFrames | undefined,
   nowMs: number,
 ): Coverage {
-  if (frames === undefined) return coverage;
-
   const streams = coverage.streams.map((stream) => {
     const last = stream.ranges.at(-1);
     if (last === undefined) return stream;
-    const end = liveEnd(Date.parse(last.end), askedMs, frames, nowMs);
+    const end = liveEnd(Date.parse(last.end), askedMs, evidence(stream.role), nowMs);
     if (end === null) return stream;
 
     return {
@@ -140,24 +167,35 @@ function edgedCoverage(
 
 /**
  * The coverage held, with the newest stretch drawn on to `nowMs` where a live picture of the
- * camera (each camera of the grid) receives frames: from the end of the box's answer, never over
- * it. Without `askedMs` (when the window was asked), nothing is added.
+ * camera (each camera of the grid) receives frames, or else where the box was recording it when
+ * asked and has not said it stopped: from the end of the box's answer, never over it. Without
+ * `askedMs` (when the window was asked), nothing is added.
  */
 export function withLiveEdge(
   loaded: LoadedCoverage,
   nowMs: number,
   grid?: readonly { id: string; streams: readonly StreamRole[] }[],
   framesOf: (deviceId: string) => LiveFrames | undefined = liveFramesOf,
+  recordedOf: (
+    deviceId: string,
+    role: StreamRole,
+    askedMs: number,
+  ) => LiveFrames | undefined = recordedFramesOf,
 ): LoadedCoverage {
   const askedMs = loaded.askedMs;
   if (askedMs === undefined) return loaded;
+  // A live picture's frames are the first evidence (the camera's); the box's word of each
+  // stream's recording the next.
+  const evidence = (deviceId: string, asked: number) => (role: StreamRole) =>
+    framesOf(deviceId) ?? recordedOf(deviceId, role, asked);
   if (loaded.each === undefined) {
-    const value = edgedCoverage(loaded.value, askedMs, framesOf(loaded.deviceId), nowMs);
+    const value = edgedCoverage(loaded.value, askedMs, evidence(loaded.deviceId, askedMs), nowMs);
     return value === loaded.value ? loaded : { ...loaded, value, toMs: reach(loaded, value) };
   }
 
   const each = loaded.each.map((one) => {
-    const value = edgedCoverage(one.value, askedMs, framesOf(one.deviceId), nowMs);
+    const asked = one.askedMs ?? askedMs;
+    const value = edgedCoverage(one.value, asked, evidence(one.deviceId, asked), nowMs);
     if (value === one.value) return one;
 
     return { ...one, value, toMs: reach(one, value) };

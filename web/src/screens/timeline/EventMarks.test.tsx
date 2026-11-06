@@ -180,9 +180,11 @@ test('An_event_that_began_before_the_view_and_ended_in_it_keeps_a_mark_at_the_ed
   expect(
     within(screen.getByRole('dialog')).getByText(/9:00:00 AM/, { selector: 'time' }),
   ).toBeInTheDocument();
-  // And it was asked for: from a lookback before the view, so that a long event is found.
-  const from = Date.parse(new URL(asked[0] ?? '', 'http://box/').searchParams.get('from') ?? '');
-  expect(from).toBeLessThanOrEqual(NOW - 2 * HOUR - 6 * HOUR);
+  // And it was found: the block before the view's is asked for too, at least six hours back.
+  const froms = asked.map((url) =>
+    Date.parse(new URL(url, 'http://box/').searchParams.get('from') ?? ''),
+  );
+  expect(Math.min(...froms)).toBeLessThanOrEqual(NOW - HOUR - 6 * HOUR);
 });
 
 test('A_camera_status_report_draws_no_mark_and_its_alarms_do', async () => {
@@ -439,22 +441,31 @@ test('Play_from_here_moves_the_player_to_the_start_and_keeps_the_focus', async (
   expect(slider()).toHaveFocus();
 });
 
-test('The_events_are_asked_for_once_for_the_camera_and_the_range_with_a_wait', async () => {
+test('The_events_are_asked_for_once_in_blocks_of_six_hours_aligned_to_the_clock_with_a_wait', async () => {
   const { asked } = scroller();
   expect(asked).toHaveLength(0);
   await marks();
-  expect(asked).toHaveLength(1);
-  const query = new URL(asked[0] ?? '', 'http://box/').searchParams;
-  expect(query.get('camera')).toBe('gate');
-  // The view (an hour to now) and an hour either side of it, and the lookback before that.
-  expect(Date.parse(query.get('to') ?? '')).toBe(NOW + HOUR);
-  expect(Date.parse(query.get('from') ?? '')).toBe(NOW - 2 * HOUR - 6 * HOUR);
-  expect(query.get('limit')).toBe('500');
+  // The view (an hour to now, noon) is in the block from 6:00; the blocks on either side are
+  // asked for too, the one of now included.
+  await waitFor(() => {
+    expect(asked).toHaveLength(3);
+  });
+  const ranges = asked.map((url) => {
+    const query = new URL(url, 'http://box/').searchParams;
+    expect(query.get('camera')).toBe('gate');
+    expect(query.get('limit')).toBe('500');
+    return [Date.parse(query.get('from') ?? ''), Date.parse(query.get('to') ?? '')];
+  });
+  expect(ranges).toEqual([
+    [NOW - 6 * HOUR, NOW],
+    [NOW - 12 * HOUR, NOW - 6 * HOUR],
+    [NOW, NOW + 6 * HOUR],
+  ]);
   // The picture ticking on does not ask again.
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 700));
   });
-  expect(asked).toHaveLength(1);
+  expect(asked).toHaveLength(3);
 });
 
 test('A_range_of_more_than_a_page_is_read_page_by_page_and_too_many_says_so', async () => {
@@ -476,9 +487,14 @@ test('A_range_of_more_than_a_page_is_read_page_by_page_and_too_many_says_so', as
       'Too many events to mark; narrow the time.',
     );
   });
-  // 2,000 marks at 500 a page: four asks, the later ones from the last id.
-  expect(calls).toBe(4);
-  expect(new URL(asked[1] ?? '', 'http://box/').searchParams.get('before')).toBe('e499');
+  // 2,000 marks at 500 a page: four asks for each of the three blocks, the later ones from the
+  // last id.
+  await waitFor(() => {
+    expect(calls).toBe(12);
+  });
+  expect(
+    asked.filter((url) => new URL(url, 'http://box/').searchParams.get('before') === 'e499'),
+  ).toHaveLength(3);
 });
 
 test('A_failed_ask_says_so_and_is_made_again', async () => {
@@ -489,13 +505,14 @@ test('A_failed_ask_says_so_and_is_made_again', async () => {
   await waitFor(() => {
     expect(screen.getByTestId('marks-note')).toHaveTextContent('Event marks could not be loaded.');
   });
-  expect(asked).toHaveLength(1);
+  const first = asked.length;
+  expect(first).toBeGreaterThan(0);
   failing = false;
   // The view moves (the next minute), the wait is over, and the ask is made again.
   vi.setSystemTime(NOW + 3 * MINUTE);
   await waitFor(
     () => {
-      expect(asked.length).toBeGreaterThan(1);
+      expect(asked.length).toBeGreaterThan(first);
     },
     { timeout: 6000 },
   );

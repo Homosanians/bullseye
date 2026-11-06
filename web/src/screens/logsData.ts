@@ -1,8 +1,9 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { sessionLost } from '../api/sessionLost';
 import { isBoxEvent } from '../api/shapes';
-import type { BoxEventModel } from '../api/types';
+import type { BoxEventModel, RecordingChange } from '../api/types';
 import { LiveSocketContext } from '../video/context';
+import { noteRecording } from './recordingWords';
 import type { WebSocketLike } from '../video/liveStream';
 
 /** How many matching rows one "page" of the logs aims for, and how many the server is asked for at once. */
@@ -177,6 +178,18 @@ export function useScannedList<T extends { id: string }>(
   };
 }
 
+/** A recording message the app can read: anything else is ignored, as a type it does not know is. */
+function isRecordingChange(value: unknown): value is RecordingChange {
+  if (typeof value !== 'object' || value === null) return false;
+  const change = value as Record<string, unknown>;
+  return (
+    typeof change.cameraId === 'string' &&
+    (change.role === 'main' || change.role === 'sub') &&
+    (change.state === 'started' || change.state === 'stopped') &&
+    typeof change.at === 'string'
+  );
+}
+
 const FIRST_DELAY_MS = 500;
 const MAX_DELAY_MS = 5000;
 
@@ -191,11 +204,12 @@ export function useEventStream(
   url: string,
   onEvent: (event: BoxEventModel) => void,
   onResync: () => void,
+  onRecording?: (change: RecordingChange) => void,
 ) {
   const factory = useContext(LiveSocketContext);
-  const latest = useRef({ onEvent, onResync });
+  const latest = useRef({ onEvent, onResync, onRecording });
   useEffect(() => {
-    latest.current = { onEvent, onResync };
+    latest.current = { onEvent, onResync, onRecording };
   });
 
   useEffect(() => {
@@ -234,6 +248,17 @@ export function useEventStream(
           isBoxEvent(parsed.event)
         ) {
           latest.current.onEvent(parsed.event);
+        } else if (
+          typeof parsed === 'object' &&
+          parsed !== null &&
+          'type' in parsed &&
+          parsed.type === 'recording' &&
+          'recording' in parsed &&
+          isRecordingChange(parsed.recording)
+        ) {
+          // Every socket keeps the page's word of each camera's recording (recordingWords.ts).
+          noteRecording(parsed.recording);
+          latest.current.onRecording?.(parsed.recording);
         }
       };
       opened.onclose = ({ code }) => {

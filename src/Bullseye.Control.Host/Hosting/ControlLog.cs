@@ -907,4 +907,7 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} wakes of a detector for a stays rule since the last warning, the latest for {Camera}, were not sent ({ErrorType}); the object's next change asks again")]
     public static partial void StaysWakeFailed(ILogger logger, int count, string camera, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A listener of the recording state of {Camera} failed; the others were told")]
+    public static partial void RecordingListenerFailed(ILogger logger, string camera, Exception error);
 }

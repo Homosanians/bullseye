@@ -156,6 +156,8 @@ public sealed class MediaLink : BackgroundService
     private readonly Counter<long> _footageSends;
     private readonly EventStore? _events;
     private readonly IDisposable? _eventSubscription;
+    // Told of each status, so that the browsers hear which streams start and stop writing.
+    private readonly RecordingWatch? _recording;
     private TaskCompletionSource _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _dirty;
 
@@ -183,8 +185,9 @@ public sealed class MediaLink : BackgroundService
 
     /// <param name="events">The event log the event footage set is built from; without it none is sent.</param>
     /// <param name="bus">Camera events published here mark the event footage set changed.</param>
-    public MediaLink(IMediaCore media, ControlDatabase database, CameraStore cameras, SettingsStore settings, TimeProvider time, ILoggerFactory loggers, Meter meter, CaseStore? cases = null, EventStore? events = null, IEventBus? bus = null)
+    public MediaLink(IMediaCore media, ControlDatabase database, CameraStore cameras, SettingsStore settings, TimeProvider time, ILoggerFactory loggers, Meter meter, CaseStore? cases = null, EventStore? events = null, IEventBus? bus = null, RecordingWatch? recording = null)
     {
+        _recording = recording;
         ArgumentNullException.ThrowIfNull(loggers);
         ArgumentNullException.ThrowIfNull(meter);
         _media = media ?? throw new ArgumentNullException(nameof(media));
@@ -422,6 +425,7 @@ public sealed class MediaLink : BackgroundService
         await ReleaseRetiredIdsAsync(status, cancellation).ConfigureAwait(false);
         Volatile.Write(ref _failures, 0);
         Publish(Snapshot with { Reachable = true, Status = status, UnreachableSince = null });
+        _recording?.Observe(status, _time.GetUtcNow());
         if (connected || !_everAnswered)
         {
             int revision = Wire.ContractRevision.Of(status);
@@ -915,6 +919,7 @@ public sealed class MediaLink : BackgroundService
     private void Unreachable(MediaUnavailableException error)
     {
         Interlocked.Increment(ref _failures);
+        _recording?.Lost(_time.GetUtcNow());
         MediaLinkSnapshot before = Snapshot;
         Publish(before with { Reachable = false, UnreachableSince = before.UnreachableSince ?? _time.GetUtcNow() });
         if (before.Reachable || (!_everAnswered && Volatile.Read(ref _failures) == 1))
