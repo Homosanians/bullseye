@@ -63,10 +63,22 @@ public sealed class FilterSyncTests
         Assert.Equal(2, filters.Find(id)!.Revision);
         Assert.Equal(2, rules.Of(id).Count);
 
-        // A name another public filter has: " (2)".
-        await FiltersApiTests.MakeAsync(host.Client, "Yard people", "public");
-        (await host.Client.PutAsJsonAsync($"{Rules}/{id}", Rule("Yard people", "normal", camera: "yard"))).EnsureSuccessStatusCode();
-        Assert.Equal("Yard people (2)", filters.Find(id)!.Name);
+        // Until F5b's flip the filter is the rule's: the filters routes do not write it, or its rules (409); the old route still syncs.
+        foreach (HttpResponseMessage refused in new[]
+        {
+            await host.Client.PutAsJsonAsync($"api/v1/filters/{id}", new { name = "Mine now", conditions = FiltersApiTests.Everything }),
+            await host.Client.PostAsJsonAsync($"api/v1/filters/{id}/rules", new { kind = "keep_footage" }),
+            await host.Client.PutAsJsonAsync($"api/v1/filters/{id}/rules/{rules.Of(id)[0].Id}", new { on = false }),
+            await host.Client.DeleteAsync($"api/v1/filters/{id}/rules/{rules.Of(id)[0].Id}"),
+        })
+        {
+            Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+            Assert.Equal("urn:bullseye:problem:filter-in-use", (await FiltersApiTests.JsonOf(refused)).GetProperty("type").GetString());
+        }
+
+        Assert.Equal("Gate people", filters.Find(id)!.Name);
+        (await host.Client.PutAsJsonAsync($"{Rules}/{id}", Rule("Gate people again", "normal", camera: "yard"))).EnsureSuccessStatusCode();
+        Assert.Equal("Gate people again", filters.Find(id)!.Name);
 
         // Never deleted through the filters route while it is a rule (409); deleted as a rule, its filter goes, with its rules.
         Assert.Equal(HttpStatusCode.Conflict, (await host.Client.DeleteAsync($"api/v1/filters/{id}")).StatusCode);
@@ -123,6 +135,7 @@ public sealed class FilterSyncTests
         (await vic.PutAsJsonAsync($"{Rules}/{id}/mute", new { minutes = 60 })).EnsureSuccessStatusCode();
         Assert.NotNull(Vics().PausedUntil);
         Assert.Null(Admins().PausedUntil);
+        Assert.NotEmpty(rules.Of(id));
         Assert.All(rules.Of(id), rule => Assert.Null(rule.OffUntil));
 
         // A mute is notifications only, for everyone, admins included; priority and keep footage stay on.
@@ -130,6 +143,7 @@ public sealed class FilterSyncTests
         (await host.Client.PutAsJsonAsync($"{Rules}/{id}/mute", new { minutes = 30 })).EnsureSuccessStatusCode();
         Assert.NotNull(Admins().PausedUntil);
         Assert.Null(Vics().PausedUntil);
+        Assert.NotEmpty(rules.Of(id));
         Assert.All(rules.Of(id), rule => Assert.True(rule.On && rule.OffUntil is null));
 
         (await host.Client.DeleteAsync($"{Rules}/{id}/mute")).EnsureSuccessStatusCode();
@@ -157,5 +171,44 @@ public sealed class FilterSyncTests
 
         (await vic.DeleteAsync($"{Rules}/{builtIn}/mute")).EnsureSuccessStatusCode();
         Assert.Null(subscriptions.List(vicId, cameraEvent).Single().PausedUntil);
+    }
+
+    [Fact]
+    public async Task A_rule_named_like_another_public_filter_is_saved_and_its_filter_gets_a_number()
+    {
+        await using ControlHostFixture host = await FiltersApiTests.HostAsync();
+        await FiltersApiTests.MakeAsync(host.Client, "Yard people", "public");
+
+        using HttpResponseMessage made = await host.Client.PostAsJsonAsync(Rules, Rule("Yard people", camera: "yard"));
+        string id = (await FiltersApiTests.JsonOf(made)).GetProperty("id").GetString()!;
+
+        Assert.Equal(HttpStatusCode.Created, made.StatusCode);
+        Assert.Equal("Yard people", host.Services.GetRequiredService<AlertRuleStore>().Find(id)!.Name);
+        Assert.Equal("Yard people (2)", host.Services.GetRequiredService<FilterStore>().Find(id)!.Name);
+    }
+
+    [Fact]
+    public async Task A_mute_never_shortens_a_pause_and_its_end_clears_only_the_pause_it_made()
+    {
+        await using ControlHostFixture host = await FiltersApiTests.HostAsync();
+        string id = (await FiltersApiTests.JsonOf(await host.Client.PostAsJsonAsync(Rules, Rule("At the gate")))).GetProperty("id").GetString()!;
+        HttpClient vic = host.NewBrowser(IPAddress.Parse("192.0.2.32"));
+        string vicId = await ScopedUser.ViewOnly("vic", "gate").SignInAsync(host, vic);
+        SubscriptionStore subscriptions = host.Services.GetRequiredService<SubscriptionStore>();
+        DateTimeOffset far = host.Time.GetUtcNow().AddDays(3);
+        (await vic.PutAsJsonAsync($"api/v1/filters/{id}/subscription", new { channels = Push, level = "normal", pausedUntil = far })).EnsureSuccessStatusCode();
+
+        // A pause set through the subscription outlasts the mute: it stays, and the mute's end does not clear it.
+        (await vic.PutAsJsonAsync($"{Rules}/{id}/mute", new { minutes = 60 })).EnsureSuccessStatusCode();
+        Assert.Equal(far.ToUnixTimeMilliseconds(), subscriptions.List(vicId, id).Single().PausedUntil!.Value.ToUnixTimeMilliseconds());
+        (await vic.DeleteAsync($"{Rules}/{id}/mute")).EnsureSuccessStatusCode();
+        Assert.Equal(far.ToUnixTimeMilliseconds(), subscriptions.List(vicId, id).Single().PausedUntil!.Value.ToUnixTimeMilliseconds());
+
+        // With no pause of its own, the mute pauses, and its end clears what it made.
+        (await vic.PutAsJsonAsync($"api/v1/filters/{id}/subscription", new { channels = Push, level = "normal" })).EnsureSuccessStatusCode();
+        (await vic.PutAsJsonAsync($"{Rules}/{id}/mute", new { minutes = 60 })).EnsureSuccessStatusCode();
+        Assert.NotNull(subscriptions.List(vicId, id).Single().PausedUntil);
+        (await vic.DeleteAsync($"{Rules}/{id}/mute")).EnsureSuccessStatusCode();
+        Assert.Null(subscriptions.List(vicId, id).Single().PausedUntil);
     }
 }
