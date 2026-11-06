@@ -2937,6 +2937,11 @@ export interface EventHit {
    * it does in the feed. The search route never sends it.
    */
   urgent?: boolean;
+  /**
+   * The feed's row a result was read from (Alerts, Detections, a view): its rule's actions ("Why
+   * is this here?", mute, edit) need it. The search route never sends it.
+   */
+  feedRow?: FeedRow;
 }
 export interface EventSearchResponse {
   items: EventHit[];

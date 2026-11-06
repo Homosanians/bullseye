@@ -13,7 +13,7 @@ import { TopBar } from './components/TopBar';
 import { TopBarSlotsProvider, useTopBarSlotTargets } from './components/TopBarSlots';
 import { MeContext, meets } from './api/permissions';
 import { PERMISSIONS, type Me, type Session } from './api/types';
-import { AREAS, DEFAULT_AREA_ID, RENAMED_AREAS, areaHref, type Area } from './screens/areas';
+import { AREAS, DEFAULT_AREA_ID, areaHref, redirectOf, type Area } from './screens/areas';
 import { atIn } from './screens/liveAddress';
 import { NotFound } from './screens/NotFound';
 import { HealthIndicator } from './screens/HealthIndicator';
@@ -66,10 +66,11 @@ function toRailItems(group: Area['group'], me: Me | null, on: ReadonlySet<string
 }
 
 /**
- * What the phone's bottom bar holds, in the rail's order; the fifth place is More. The rest of
- * the rail (the other main areas, then settings and logs) is what More lists.
+ * What the phone's bottom bar holds, in the rail's order; the last place is More. The rest of
+ * the rail (the other main areas, then settings and logs) is what More lists. Events took the
+ * places of Alerts and Search (E-R1); nothing moves up from More into the freed place.
  */
-const BAR_AREA_IDS = ['live', 'alerts', 'timeline', 'search'];
+const BAR_AREA_IDS = ['live', 'events', 'timeline'];
 
 /** Who the shell is for when it is given no session: every permission, as the first account has. */
 const FULL_ME: Me = {
@@ -122,15 +123,16 @@ export function App({
   );
   const hash = useSyncExternalStore(subscribeToHash, () => window.location.hash);
   const route = parseRoute(hash);
-  // An old address of a renamed area opens the new one, and the address says so.
-  const renamed = RENAMED_AREAS[route.areaId];
-  const areaId = renamed ?? route.areaId;
-  const path = route.path;
+  // An old address (a renamed area, the Alerts and Search pages Events replaced) opens the new
+  // one, and the address says so: the same results, without a new history entry.
+  const redirect = redirectOf(route.areaId, route.path);
+  const target = redirect === null ? route : parseRoute(redirect);
+  const areaId = target.areaId;
+  const path = target.path;
   useEffect(() => {
-    if (renamed === undefined) return;
-    const rest = path === '' ? '' : path.startsWith('?') ? path : `/${path}`;
-    window.history.replaceState(window.history.state, '', `${areaHref(renamed)}${rest}`);
-  }, [renamed, path]);
+    if (redirect === null) return;
+    window.history.replaceState(window.history.state, '', redirect);
+  }, [redirect]);
   // The gallery has a route but no rail entry.
   const showGallery = Gallery !== null && areaId === 'gallery';
   const me = session.me;

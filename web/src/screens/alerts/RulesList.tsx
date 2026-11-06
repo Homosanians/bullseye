@@ -13,7 +13,7 @@ import { Switch } from '../../components/Switch';
 import { ALL_WEEK, WeekScheduleField } from '../../components/WeekScheduleField';
 import { navigate } from '../../navigation';
 import { describeError } from '../errors';
-import { ruleHref } from './alertsAddress';
+import { ruleHref } from '../events/eventsAddress';
 import { ARMED_INFO, ArmSwitch } from './ArmSwitch';
 import { draftOf } from './ruleDraft';
 import { PRIORITY_WORDS } from './ruleWords';

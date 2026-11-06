@@ -1,20 +1,16 @@
 import { SlidersHorizontal } from 'lucide-react';
-import { useCallback, useMemo, useState, type SubmitEvent } from 'react';
-import { createPortal } from 'react-dom';
-import { useApi } from '../api/context';
+import { useMemo, useState, type SubmitEvent } from 'react';
 import { usePermissions } from '../api/permissions';
-import type { AlertWhy, BoxEventModel, FeedRow } from '../api/types';
+import type { BoxEventModel } from '../api/types';
 import { FEED_VIEW_NAME_MAX } from '../api/types';
 import { Button } from '../components/Button';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Icon } from '../components/Icon';
 import { Modal, ModalActions } from '../components/Modal';
 import { MenuButton } from '../components/MenuButton';
-import { KeyValueList } from '../components/SidePanel';
 import { TextInput } from '../components/TextInput';
-import { Toast, ToastRow } from '../components/Toast';
 import { navigate } from '../navigation';
-import { ruleHref } from '../screens/alerts/alertsAddress';
+import { ruleHref } from '../screens/events/eventsAddress';
 import { keepSeed } from '../screens/alerts/ruleDraft';
 import { describeError } from '../screens/errors';
 import type { CameraNaming } from '../screens/timeline/cameraNaming';
@@ -24,33 +20,12 @@ import { conditionCount, rowEvent } from './feedRows';
 import { FeedList, type ListDay } from './FeedList';
 import { FeedPicker } from './FeedPicker';
 import { FilterSheet, type SheetCamera } from './FilterSheet';
+import { useAlertActions } from './useAlertActions';
 import { useFeed } from './useFeed';
 import type { FeedState } from './useFeedState';
 import styles from './feed.module.css';
 
-/** How long a toast that names something stays (design-system/patterns/feedback.md). */
-const TOAST_MS = 8000;
-/** "Mute this rule for 1 h". */
-export const MUTE_MINUTES = 60;
-
-/** Why a push was not sent or was held, in words. */
-const REASON_WORDS: Record<AlertWhy['push']['reasons'][number], string> = {
-  'push-off': 'the rule does not push',
-  'armed-only': 'the rule pushes only while armed',
-  muted: 'you muted the rule',
-  cooldown: 'the rule waits between pushes',
-  'camera-break': "the camera's break between notices",
-  'already-pushed-for-track': 'you were already told of this object',
-  'not-opted-in': 'you have not turned on its notices',
-  'rule-deleted': 'the rule was deleted',
-};
-
-export function pushWords(push: AlertWhy['push']): string {
-  const reasons = push.reasons.map((reason) => REASON_WORDS[reason]).join('; ');
-  if (push.state === 'pushed') return reasons === '' ? 'Pushed' : `Pushed (${reasons})`;
-  if (push.state === 'held') return reasons === '' ? 'Held' : `Held: ${reasons}`;
-  return reasons === '' ? 'Not sent' : `Not sent: ${reasons}`;
-}
+export { MUTE_MINUTES, pushWords } from './useAlertActions';
 
 export interface FeedPanelProps {
   state: FeedState;
@@ -89,7 +64,6 @@ export function FeedPanel({
   chips = false,
   shows,
 }: FeedPanelProps) {
-  const api = useApi();
   const feed = useFeed(state.show, state.filter, cameraIds, enabled, state.time, clock);
   // The list keeps to the kinds the timeline's event filter shows.
   const shownRows = useMemo(
@@ -97,41 +71,8 @@ export function FeedPanel({
     [feed.rows, shows],
   );
   const [sheet, setSheet] = useState(false);
-  const [why, setWhy] = useState<{ row: FeedRow; answer: AlertWhy | null; failed: boolean } | null>(
-    null,
-  );
-  const [muted, setMuted] = useState<{ name: string; until: string } | null>(null);
   const count = conditionCount(state.filter, state.time);
-
-  const onWhy = useCallback(
-    (row: FeedRow) => {
-      setWhy({ row, answer: null, failed: false });
-      api.getAlertWhy(row.id).then(
-        (answer) => {
-          setWhy((was) => (was?.row.id === row.id ? { row, answer, failed: false } : was));
-        },
-        () => {
-          setWhy((was) => (was?.row.id === row.id ? { row, answer: null, failed: true } : was));
-        },
-      );
-    },
-    [api],
-  );
-  const onMute = useCallback(
-    (row: FeedRow) => {
-      if (row.ruleId === undefined) return;
-      const name = row.ruleName ?? 'The rule';
-      api.muteAlertRule(row.ruleId, MUTE_MINUTES).then(
-        ({ mutedUntil }) => {
-          setMuted({ name, until: clock.minute(Date.parse(mutedUntil)) });
-        },
-        () => {
-          setMuted({ name, until: '' });
-        },
-      );
-    },
-    [api, clock],
-  );
+  const { onWhy, onMute, layer } = useAlertActions(clock);
 
   return (
     <div className={styles.feedPanel} data-testid="feed-panel">
@@ -192,91 +133,21 @@ export function FeedPanel({
           }}
         />
       )}
-      {why && (
-        <Modal
-          title="Why is this here?"
-          onClose={() => {
-            setWhy(null);
-          }}
-        >
-          <WhyAnswer why={why} />
-          <ModalActions>
-            <Button
-              block
-              variant="primary"
-              onClick={() => {
-                setWhy(null);
-              }}
-            >
-              Close
-            </Button>
-          </ModalActions>
-        </Modal>
-      )}
-      {createPortal(
-        <div aria-live="polite" data-toasts="" className={styles.feedToastCorner}>
-          {muted && (
-            <Toast
-              title={
-                muted.until === '' ? 'The rule could not be muted' : `Muted until ${muted.until}`
-              }
-              dismissAfterMs={TOAST_MS}
-              onDismiss={() => {
-                setMuted(null);
-              }}
-            >
-              <ToastRow done={muted.until !== ''}>{muted.name}</ToastRow>
-            </Toast>
-          )}
-        </div>,
-        document.body,
-      )}
+      {layer}
     </div>
   );
-}
-
-function WhyAnswer({ why }: { why: { row: FeedRow; answer: AlertWhy | null; failed: boolean } }) {
-  if (why.failed) return <p className={styles.feedNote}>The reason could not be loaded.</p>;
-  const answer = why.answer;
-  if (answer === null) return <p className={styles.feedEmpty}>Loading…</p>;
-  const zones = answer.matched.zones.map((zone) => zone.name ?? zone.id).join(', ');
-  const items = [
-    {
-      key: 'rule',
-      label: 'Rule',
-      value: answer.ruleExists ? answer.ruleName : `${answer.ruleName} (deleted)`,
-    },
-    ...(answer.conditions
-      ? [{ key: 'conditions', label: 'Matches', value: answer.conditions }]
-      : []),
-    ...(zones === '' ? [] : [{ key: 'zones', label: 'Zones', value: zones }]),
-    ...(answer.matched.label === null
-      ? []
-      : [{ key: 'label', label: 'Label', value: answer.matched.label }]),
-    ...(answer.matched.score === null
-      ? []
-      : [
-          {
-            key: 'score',
-            label: 'Confidence',
-            value: `${String(Math.round(answer.matched.score * 100))}%`,
-          },
-        ]),
-    {
-      key: 'priority',
-      label: 'Priority',
-      value: answer.priority === 'urgent' ? 'Urgent' : 'Normal',
-    },
-    { key: 'push', label: 'Push', value: pushWords(answer.push) },
-  ];
-  return <KeyValueList items={items} />;
 }
 
 /**
  * The "⋯" beside the picker: save the filter as a view; on a view, save its changes, rename it,
  * delete it; for an administrator, "Make this an alert rule", the editor filled in with the filter.
+ * The Events page shows it beside its list's title, with the filter its conditions make.
  */
-function ViewMenu({ state }: { state: FeedState }) {
+export function ViewMenu({
+  state,
+}: {
+  state: Pick<FeedState, 'choice' | 'view' | 'changed' | 'filter' | 'views' | 'choose'>;
+}) {
   const { isAdmin } = usePermissions();
   const [naming, setNaming] = useState<'new' | 'rename' | null>(null);
   const [deleting, setDeleting] = useState(false);

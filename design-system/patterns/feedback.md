@@ -45,7 +45,9 @@ How the app answers an action. Quiet, where the eye already is, and gone when it
   - Only the first load of a list is a skeleton. A new search keeps the last results dimmed and busy, and "Load more" says so on its button.
 - **Not after a failure.** A failed load shows its error and Try again, never a skeleton that waits for ever.
 
-### On screen first (Search › Events)
+### On screen first (the Events page's results)
+
+Search is the Events page now ([events.md](events.md)); this holds for its results.
 
 
 

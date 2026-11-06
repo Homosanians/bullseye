@@ -1,28 +1,27 @@
 import {
   Activity,
-  Bell,
   Car,
   Cctv,
   ClipboardList,
   FolderOpen,
   History,
   LayoutGrid,
-  ScanSearch,
+  ListVideo,
   Settings,
   Workflow,
   type LucideIcon,
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { Permission } from '../api/types';
-import { Alerts } from './alerts/Alerts';
 import { Devices } from './Devices';
+import { Events } from './events/Events';
+import { legacyEventsHref } from './events/eventsAddress';
 import { Live } from './Live';
 import { Cases } from './Cases';
 import { Logs } from './Logs';
 import { Placeholder } from './Placeholder';
 import { Settings as SettingsScreen } from './Settings';
 import { Recordings } from './Recordings';
-import { Search } from './Search';
 import { System } from './System';
 
 export interface ScreenProps {
@@ -56,8 +55,9 @@ export interface Area {
  */
 export const AREAS: readonly Area[] = [
   { id: 'live', label: 'Live', icon: LayoutGrid, group: 'main', screen: Live },
-  // The alert rules' feed, second; its Rules tab is an administrator's.
-  { id: 'alerts', label: 'Alerts', icon: Bell, group: 'main', screen: Alerts },
+  // Search and the feed as one page, second (the events page plan, E-R1; it replaces Alerts and
+  // Search); its Rules tab is an administrator's.
+  { id: 'events', label: 'Events', icon: ListVideo, group: 'main', screen: Events },
   {
     id: 'timeline',
     label: 'Recordings',
@@ -66,7 +66,6 @@ export const AREAS: readonly Area[] = [
     screen: Recordings,
     needs: 'playback',
   },
-  { id: 'search', label: 'Search', icon: ScanSearch, group: 'main', screen: Search },
   // The plates module's screen (manifest `plates`, route `/plates`); the screen itself is 1f Task 17.
   {
     id: 'plates',
@@ -116,6 +115,20 @@ export const AREAS: readonly Area[] = [
  * rules, since the alert rules have their own tab on the Alerts page.
  */
 export const RENAMED_AREAS: Readonly<Record<string, string>> = { rules: 'automations' };
+
+/**
+ * Where an old address goes: a renamed area's (the rest of the address kept), or the Events
+ * page's for the Alerts and Search pages it replaced (`legacyEventsHref`: the same results). Null
+ * when the address is current.
+ */
+export function redirectOf(areaId: string, path: string): string | null {
+  const renamed = RENAMED_AREAS[areaId];
+  if (renamed !== undefined) {
+    const rest = path === '' ? '' : path.startsWith('?') ? path : `/${path}`;
+    return `${areaHref(renamed)}${rest}`;
+  }
+  return legacyEventsHref(areaId, path);
+}
 
 /** The live grid is the landing area. */
 export const DEFAULT_AREA_ID = 'live';

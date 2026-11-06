@@ -1,0 +1,695 @@
+import { LayoutGrid, List, ListFilter, SlidersHorizontal } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useApi } from '../../api/context';
+import {
+  PROFILE_M_KINDS,
+  PROFILE_T_KINDS,
+  type Device,
+  type EventClass,
+  type EventHit,
+  type EventKind,
+  type FeedFilter,
+  type FeedShow,
+} from '../../api/types';
+import { BottomSheet } from '../../components/BottomSheet';
+import { Button } from '../../components/Button';
+import { Chip } from '../../components/Chip';
+import { Icon } from '../../components/Icon';
+import { SegmentedControl } from '../../components/SegmentedControl';
+import { Select } from '../../components/Select';
+import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
+import { DESKTOP_QUERY, TABLET_QUERY } from '../../breakpoints';
+import { classesOf, isCameraStatus } from '../../events/eventWords';
+import { useEventKinds } from '../../events/useKindClasses';
+import { FEED_CHOICES, showOf, viewIdOf, type FeedChoice } from '../../feed/feedChoice';
+import { FeedPicker } from '../../feed/FeedPicker';
+import { ViewMenu } from '../../feed/FeedPanel';
+import { FilterSheet } from '../../feed/FilterSheet';
+import { conditionCount } from '../../feed/feedRows';
+import { useFeedState, type FeedState } from '../../feed/useFeedState';
+import { replaceAddress } from '../../navigation';
+import { formatClock, formatDateWords } from '../../time/boxTime';
+import { useNow } from '../useNow';
+import { useZoneClock } from '../useZoneClock';
+import type { ZoneClock } from '../zoneClock';
+import { neighboursOf } from '../search/clipWindow';
+import { CustomRange } from '../search/CustomRange';
+import { EventResults, daysOf, type ResultsView } from '../search/EventResults';
+import { QuickPlayer } from '../search/QuickPlayer';
+import { SearchFilters } from '../search/SearchFilters';
+import { searchesNothing, type EventSearchState, type RangePreset } from '../search/searchAddress';
+import {
+  kindGroupWords,
+  kindTag,
+  kindWords,
+  wholeSourceWords,
+  withoutDiagnostics,
+} from '../search/searchWords';
+import { searchZone } from '../search/searchZone';
+import { conditionsFilter, type EventSearch } from '../search/useEventSearch';
+import { EventDetails } from './EventDetails';
+import { LIST_AS_IS, eventsHref, isListAsIs, parseEvents } from './eventsAddress';
+import { useFeedResults, useLiveSearch } from './useEventsResults';
+import { useSelection } from './useSelection';
+import styles from './events.module.css';
+
+/** The page's three layouts (E-R2), from the design system's widths (`breakpoints.ts`). */
+export type EventsLayout = 'wide' | 'mid' | 'narrow';
+
+/**
+ * Wide (1024 px and up): the lists and conditions, the results and the player, in three columns.
+ * Mid (600 to 1023 px): the results and the player; the lists and conditions in a sheet behind
+ * Filters. Narrow (a phone, and a screen that cannot say its width): the results; the conditions
+ * in a sheet and the player in a sheet (a dialog where there is no phone), as Search was.
+ */
+export function useEventsLayout(): EventsLayout {
+  const wide = useMediaQuery(DESKTOP_QUERY);
+  const mid = useMediaQuery(TABLET_QUERY);
+  return wide ? 'wide' : mid ? 'mid' : 'narrow';
+}
+
+const RANGE_OPTIONS: readonly { value: RangePreset | 'any' | 'custom'; label: string }[] = [
+  { value: 'any', label: 'Any time' },
+  { value: '1h', label: 'Last hour' },
+  { value: '24h', label: 'Last 24 hours' },
+  { value: 'today', label: 'Today' },
+  { value: 'yesterday', label: 'Yesterday' },
+  { value: '7d', label: 'Last 7 days' },
+  { value: '30d', label: 'Last 30 days' },
+  { value: 'custom', label: 'Custom…' },
+];
+
+/** The camera kinds the contract names, for a server that cannot say which it holds (D16). */
+const KNOWN_KINDS: readonly EventKind[] = [
+  ...PROFILE_T_KINDS.map((kind) => ({ source: 'onvif_profile_t', kind, class: 'alarm' as const })),
+  ...PROFILE_M_KINDS.map((kind) => ({ source: 'onvif_profile_m', kind, class: 'alarm' as const })),
+];
+
+/** No classes from the server yet: only the server's own events can be told from a detection. */
+const NO_CLASSES: ReadonlyMap<string, EventClass> = new Map();
+const NO_FILTER: FeedFilter = {};
+/** The search while the feed is the source: nothing to ask. */
+const NOTHING: EventSearchState = { ...LIST_AS_IS, none: true };
+
+/**
+ * The chips of the chosen kinds, by their words: "Person · Camera analytics". Kinds one checkbox
+ * stands for are one chip; two sources with the same words stay two chips.
+ */
+function typeChips(
+  types: readonly string[],
+  classes: ReadonlyMap<string, EventClass>,
+): [string, string[]][] {
+  const chips = new Map<string, { label: string; types: string[] }>();
+  for (const type of types) {
+    const dot = type.indexOf('.');
+    const source = type.slice(0, dot);
+    const kind = type.slice(dot + 1);
+    const label = isCameraStatus(classes, source, kind)
+      ? kindWords(kind)
+      : `${kindWords(kind)} · ${kindGroupWords(source)}`;
+    const key = `${label}\n${source}`;
+    const chip = chips.get(key) ?? { label, types: [] };
+    chip.types.push(type);
+    chips.set(key, chip);
+  }
+  return [...chips.values()].map((chip) => [chip.label, chip.types]);
+}
+
+/** The words of a list: Alerts, Detections, All events or the view's name. */
+function listWords(choice: FeedChoice, state: FeedState): string {
+  const view = viewIdOf(choice);
+  if (view === null) return FEED_CHOICES.find((one) => one.value === choice)?.label ?? choice;
+  return state.views.views.find((one) => one.id === view)?.name ?? 'View';
+}
+
+/** Where the results come from (the seam E2's filters plug into). */
+type Source =
+  | { kind: 'wait' }
+  | { kind: 'feed'; show: FeedShow; filter: FeedFilter; time: EventSearchState['range'] }
+  | { kind: 'search'; state: EventSearchState };
+
+/** Nothing to show yet (a view not read yet): the results' first load. */
+const WAITING: EventSearch = {
+  status: 'loading',
+  stale: false,
+  items: [],
+  total: null,
+  hasMore: false,
+  capped: false,
+  error: null,
+  loadingMore: false,
+  moreError: null,
+  more: () => undefined,
+  reload: () => undefined,
+  refreshTop: () => undefined,
+  fresh: new Set(),
+};
+
+/**
+ * The Events tab: the lists (Alerts, Detections, All events and the user's views) and Search's
+ * conditions (time, cameras, source and kind), the results, and the player (E-R2 to E-R5). A list
+ * as it is reads the feed; a condition set makes it a search over the events-search route. The
+ * list and the conditions live in the address.
+ */
+export function EventsBrowser({ path, devices }: { path: string; devices: readonly Device[] }) {
+  const api = useApi();
+  const zone = searchZone();
+  const clock = useZoneClock();
+  const now = useNow(60_000);
+  const layout = useEventsLayout();
+  const phone = useMediaQuery(PHONE_QUERY);
+
+  // The list: the one the address names, else the one this user chose last (`useFeedState`).
+  const feedState = useFeedState(true);
+  const parsed = useMemo(() => parseEvents(path), [path]);
+  const [asked, setConditions] = useState<EventSearchState>(parsed.conditions);
+  // A new address (the first, a link, the rail, Back) puts its list and its conditions in place,
+  // before anything is asked of the server.
+  const [placed, setPlaced] = useState<string | null>(null);
+  if (placed !== path) {
+    setPlaced(path);
+    setConditions(parsed.conditions);
+    if (parsed.list !== null && parsed.list !== feedState.choice) feedState.choose(parsed.list);
+  }
+  const pending = placed !== path;
+  const list: FeedChoice = pending && parsed.list !== null ? parsed.list : feedState.choice;
+  const show = showOf(list);
+  const viewId = viewIdOf(list);
+  const view = feedState.view;
+
+  // The kinds and their classes, shared with Logs and the timeline.
+  const listed = useEventKinds();
+  const serverClasses = listed.settled && !listed.failed ? listed.classes : NO_CLASSES;
+  // An older address may name what is not a detection: it goes, silently, as the server drops it.
+  const conditions = useMemo(
+    () => withoutDiagnostics(asked, serverClasses),
+    [asked, serverClasses],
+  );
+  const { note } = listed;
+  const kinds = useMemo<readonly EventKind[]>(
+    () =>
+      !listed.settled
+        ? []
+        : listed.failed || listed.kinds.length === 0
+          ? KNOWN_KINDS
+          : listed.kinds,
+    [listed.settled, listed.failed, listed.kinds],
+  );
+  const classes = useMemo(() => classesOf(kinds), [kinds]);
+  const asIs = isListAsIs(conditions);
+
+  // The address says the list and its conditions; it is put in place, not added to the history.
+  const addressKey = eventsHref(list, conditions);
+  const addressSeen = useRef<string | null>(null);
+  useEffect(() => {
+    if (pending || addressSeen.current === addressKey) return;
+    addressSeen.current = addressKey;
+    replaceAddress(addressKey);
+  }, [addressKey, pending]);
+
+  const cameraNames = useMemo(
+    () => new Map(devices.map((device) => [device.id, device.name])),
+    [devices],
+  );
+  const cameraName = (id: string | null) =>
+    id === null ? 'The server' : (cameraNames.get(id) ?? id);
+  const sheetCameras = useMemo(
+    () =>
+      devices
+        .filter((device) => device.kind === 'camera')
+        .map((device) => ({ id: device.id, name: device.name })),
+    [devices],
+  );
+
+  // The list's own filter (a view's, or the filter sheet's: zones, labels, rules, priority) with
+  // the conditions over it: what is listed, and what "Save as view" keeps.
+  const ownFilter = feedState.filter;
+  const filtered = viewId !== null || conditionCount(ownFilter) > 0;
+  const listFilterJson = JSON.stringify(conditionsFilter(ownFilter, conditions));
+  const listFilter = useMemo(() => JSON.parse(listFilterJson) as FeedFilter, [listFilterJson]);
+
+  // Where the results come from (the seam E2's filters plug into): the feed for a list as it is
+  // and for a list under a filter the search cannot say; the events search for the conditions.
+  const source: Source =
+    pending || (viewId !== null && view === null)
+      ? { kind: 'wait' }
+      : searchesNothing(conditions)
+        ? { kind: 'search', state: { ...conditions, show } }
+        : filtered
+          ? { kind: 'feed', show, filter: listFilter, time: conditions.range }
+          : asIs
+            ? { kind: 'feed', show, filter: NO_FILTER, time: 'any' }
+            : { kind: 'search', state: { ...conditions, show } };
+  const sourceKey = `${source.kind}|${list}|${JSON.stringify(conditions)}|${listFilterJson}`;
+  const feedResults = useFeedResults(
+    source.kind === 'feed' ? source.show : show,
+    source.kind === 'feed' ? source.filter : NO_FILTER,
+    source.kind === 'feed' ? source.time : 'any',
+    clock,
+    source.kind === 'feed',
+  );
+  const searchJson = source.kind === 'search' ? JSON.stringify(source.state) : '';
+  const searchState = useMemo<EventSearchState>(
+    () => (searchJson === '' ? NOTHING : (JSON.parse(searchJson) as EventSearchState)),
+    [searchJson],
+  );
+  const searchResults = useLiveSearch(
+    api,
+    searchState,
+    zone,
+    classes,
+    note,
+    source.kind === 'search',
+  );
+  const search =
+    source.kind === 'feed' ? feedResults : source.kind === 'search' ? searchResults : WAITING;
+
+  const [sheet, setSheet] = useState(false);
+  const [filterSheet, setFilterSheet] = useState(false);
+  const [choosingRange, setChoosingRange] = useState(false);
+  const [open, setOpen] = useState(true);
+  const [view_, setView] = useState<ResultsView>('grid');
+
+  const chooseList = (next: FeedChoice) => {
+    // A list is shown as it is: its rows, at any time (E-R3).
+    feedState.choose(next);
+    setConditions(LIST_AS_IS);
+  };
+
+  const chips = [
+    ...conditions.cameras.map((id) => ({
+      id: `camera:${id}`,
+      label: cameraName(id),
+      remove: () => {
+        setConditions({
+          ...conditions,
+          cameras: conditions.cameras.filter((chosen) => chosen !== id),
+        });
+      },
+    })),
+    ...conditions.sources.map((one) => ({
+      id: `source:${one}`,
+      label: wholeSourceWords(one),
+      remove: () => {
+        setConditions({
+          ...conditions,
+          sources: conditions.sources.filter((chosen) => chosen !== one),
+        });
+      },
+    })),
+    ...typeChips(conditions.types, classes).map(([label, types]) => ({
+      id: `type:${types.join(',')}`,
+      label,
+      remove: () => {
+        setConditions({
+          ...conditions,
+          types: conditions.types.filter((chosen) => !types.includes(chosen)),
+        });
+      },
+    })),
+  ];
+  // Every event type or every camera cleared counts as a filter too: it is not the default.
+  const activeCount =
+    chips.length + (conditions.none === true ? 1 : 0) + (conditions.noCameras === true ? 1 : 0);
+  const clearFilters = () => {
+    setConditions({
+      ...conditions,
+      cameras: [],
+      sources: [],
+      types: [],
+      none: false,
+      noCameras: false,
+    });
+  };
+
+  const customRange = typeof conditions.range === 'string' ? null : conditions.range;
+  const rangeWords = customRange
+    ? `${formatDateWords(customRange.from, { timeZone: zone, year: false })}, ${formatClock(customRange.from, { timeZone: zone })} to ${formatDateWords(customRange.to, { timeZone: zone, year: false })}, ${formatClock(customRange.to, { timeZone: zone })}`
+    : null;
+
+  const timeSelect = (
+    <Select
+      label="Time"
+      hideLabel={layout !== 'wide'}
+      className={styles.eventsTime}
+      options={RANGE_OPTIONS}
+      value={typeof conditions.range === 'string' ? conditions.range : 'custom'}
+      onChange={(event) => {
+        if (event.target.value === 'custom') {
+          setChoosingRange(true);
+        } else {
+          setConditions({
+            ...conditions,
+            range: event.target.value as RangePreset | 'any',
+          });
+        }
+      }}
+    />
+  );
+
+  const filters = (inSheet: boolean, top?: ReactNode) => (
+    <SearchFilters
+      cameras={devices}
+      kinds={kinds}
+      classes={classes}
+      state={conditions}
+      onChange={setConditions}
+      sheet={inSheet}
+      open={open}
+      onOpenChange={setOpen}
+      activeCount={activeCount}
+      onClear={clearFilters}
+      top={top}
+    />
+  );
+
+  // The lists, as a list (E-R3: "a list and an editor, not a select").
+  const lists = (
+    <nav aria-label="Lists" className={styles.eventsLists}>
+      <ul>
+        {[
+          ...FEED_CHOICES,
+          ...feedState.views.views.map((one) => ({
+            value: `view:${one.id}` as FeedChoice,
+            label: one.name,
+          })),
+        ].map((option) => (
+          <li key={option.value}>
+            <button
+              type="button"
+              className={styles.eventsList}
+              aria-current={option.value === list ? 'true' : undefined}
+              onClick={() => {
+                chooseList(option.value);
+              }}
+            >
+              {option.label}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+
+  // The view's "⋯" (Save as view, Save changes, Rename, Delete, Make this an alert rule), over
+  // the filter the list and its conditions make; "Save as view" saves where today's sheet does.
+  const viewMenuState = {
+    choice: list,
+    view,
+    changed: view !== null && (feedState.changed || !isListAsIs({ ...conditions, range: 'any' })),
+    filter: listFilter,
+    views: feedState.views,
+    choose: chooseList,
+  };
+  const ownCount = conditionCount(ownFilter);
+
+  const rangeLine = rangeWords !== null && (
+    <p className={styles.eventsRangeWords}>
+      {rangeWords}{' '}
+      <Button
+        variant="link"
+        className={styles.eventsTouch}
+        onClick={() => {
+          setChoosingRange(true);
+        }}
+      >
+        Change
+      </Button>
+    </p>
+  );
+
+  return (
+    <>
+      <ResultsColumns
+        selectionKey={sourceKey}
+        search={search}
+        layout={layout}
+        zone={zone}
+        now={now}
+        clock={clock}
+        cameraName={cameraName}
+        devices={devices}
+        show={show}
+        noTypes={conditions.none === true}
+        noCameras={conditions.noCameras === true}
+        view={view_}
+        left={
+          layout === 'wide'
+            ? filters(
+                false,
+                <>
+                  {lists}
+                  {timeSelect}
+                  {rangeLine}
+                </>,
+              )
+            : null
+        }
+        header={
+          <div className={styles.eventsHeader}>
+            {layout === 'wide' ? (
+              <h2 className={styles.eventsTitle}>{listWords(list, feedState)}</h2>
+            ) : (
+              <FeedPicker
+                choice={list}
+                onChoose={chooseList}
+                views={feedState.views.views}
+                chips={phone}
+              />
+            )}
+            {layout !== 'wide' && timeSelect}
+            {layout !== 'wide' && (
+              <Button
+                className={styles.eventsFilterButton}
+                onClick={() => {
+                  setSheet(true);
+                }}
+              >
+                <Icon icon={ListFilter} />
+                Filters
+                {activeCount > 0 && <span className={styles.eventsFilterCount}>{activeCount}</span>}
+              </Button>
+            )}
+            <Button
+              icon
+              aria-label={ownCount === 0 ? 'Filter' : `Filter, ${String(ownCount)} set`}
+              title="Filter: zones, labels and the rest of the list's own conditions"
+              onClick={() => {
+                setFilterSheet(true);
+              }}
+            >
+              <Icon icon={SlidersHorizontal} />
+              {ownCount > 0 && (
+                <span className={styles.eventsFilterCount} aria-hidden="true">
+                  {ownCount}
+                </span>
+              )}
+            </Button>
+            <ViewMenu state={viewMenuState} />
+            {layout !== 'narrow' && (
+              <SegmentedControl
+                label="Show results as"
+                className={styles.eventsViewSwitch}
+                options={[
+                  { value: 'grid', label: <Icon icon={LayoutGrid} />, ariaLabel: 'Grid' },
+                  { value: 'list', label: <Icon icon={List} />, ariaLabel: 'List' },
+                ]}
+                value={view_}
+                onChange={setView}
+              />
+            )}
+          </div>
+        }
+        chips={
+          <>
+            {layout !== 'wide' && rangeLine}
+            {chips.length > 0 && (
+              <ul className={styles.eventsChips} aria-label="Active filters">
+                {chips.map((chip) => (
+                  <li key={chip.id}>
+                    <Chip label={chip.label} onRemove={chip.remove} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        }
+      />
+      {layout !== 'wide' && sheet && (
+        <BottomSheet
+          title="Filters"
+          onClose={() => {
+            setSheet(false);
+          }}
+        >
+          <div className={styles.eventsSheetBody}>{filters(true)}</div>
+          <Button
+            variant="primary"
+            block
+            className={styles.eventsTouch}
+            onClick={() => {
+              setSheet(false);
+            }}
+          >
+            {search.total === null
+              ? 'Show results'
+              : `Show ${search.total.count.toLocaleString('en-US')}${search.total.more ? '+' : ''} ${search.total.count === 1 && !search.total.more ? 'result' : 'results'}`}
+          </Button>
+        </BottomSheet>
+      )}
+      {filterSheet && (
+        <FilterSheet
+          show={show}
+          filter={feedState.filter}
+          onChange={feedState.setFilter}
+          time={typeof conditions.range === 'string' ? conditions.range : 'any'}
+          onTimeChange={(time) => {
+            setConditions({ ...conditions, range: time });
+          }}
+          cameras={sheetCameras}
+          onClose={() => {
+            setFilterSheet(false);
+          }}
+        />
+      )}
+      {choosingRange && (
+        <CustomRange
+          zone={zone}
+          now={now}
+          initial={customRange}
+          onCancel={() => {
+            setChoosingRange(false);
+          }}
+          onApply={(range) => {
+            setChoosingRange(false);
+            setConditions({ ...conditions, range });
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+interface ResultsColumnsProps {
+  selectionKey: string;
+  search: EventSearch;
+  layout: EventsLayout;
+  zone: string;
+  now: number;
+  clock: ZoneClock;
+  cameraName: (id: string | null) => string;
+  devices: readonly Device[];
+  show: FeedShow;
+  noTypes: boolean;
+  noCameras: boolean;
+  view: ResultsView;
+  left: ReactNode;
+  header: ReactNode;
+  chips: ReactNode;
+}
+
+/**
+ * The columns: the left one (wide), the results, and the player (E-R4, E-R5). On a wide and a mid
+ * screen the selected result plays in the pane; on a narrow one a result opens the player's sheet.
+ */
+function ResultsColumns({
+  selectionKey,
+  search,
+  layout,
+  zone,
+  now,
+  clock,
+  cameraName,
+  devices,
+  show,
+  noTypes,
+  noCameras,
+  view,
+  left,
+  header,
+  chips,
+}: ResultsColumnsProps) {
+  const paned = layout !== 'narrow';
+  // The results in the order they are shown: urgent alerts first, then each day, newest first.
+  const shown = useMemo(
+    () => daysOf(search.items, now, zone).flatMap((day) => day.hits),
+    [search.items, now, zone],
+  );
+  const ids = useMemo(() => shown.map((hit) => hit.event.id), [shown]);
+  const { selectedId, select } = useSelection(ids, selectionKey, paned);
+  const [opened, setOpened] = useState<EventHit | null>(null);
+  const selected = paned ? (shown.find((hit) => hit.event.id === selectedId) ?? null) : opened;
+  const neighbours = selected === null ? null : neighboursOf(shown, selected.event.id);
+  const go = (hit: EventHit) => {
+    if (paned) select(hit.event.id);
+    else setOpened(hit);
+  };
+  const streamsOf = (hit: EventHit) =>
+    devices.find((device) => device.id === hit.event.cameraId)?.streams;
+  // On a phone (and a narrow screen) the results are a list; the grid is a wider screen's.
+  const shownView = layout === 'narrow' ? 'list' : view;
+
+  return (
+    <div className={styles.eventsColumns} data-layout={layout}>
+      {left !== null && <div className={styles.eventsLeft}>{left}</div>}
+      <div className={styles.eventsResults}>
+        {header}
+        {chips}
+        <EventResults
+          search={search}
+          noTypes={noTypes}
+          noCameras={noCameras}
+          view={shownView}
+          zone={zone}
+          now={now}
+          cameraName={cameraName}
+          onOpen={go}
+          tagOf={(hit) => kindTag(hit.event.source)}
+          show={show}
+          selectedId={paned ? selectedId : null}
+        />
+      </div>
+      {paned && (
+        <aside className={styles.eventsPane} aria-label="Player">
+          {selected === null ? (
+            <p className={styles.eventsPaneEmpty}>
+              {search.status === 'loading' ? 'Loading…' : 'Choose an event to play it.'}
+            </p>
+          ) : (
+            <QuickPlayer
+              frame="pane"
+              hit={selected}
+              cameraName={cameraName(selected.event.cameraId)}
+              tag={kindTag(selected.event.source)}
+              streams={streamsOf(selected)}
+              previous={neighbours?.earlier ?? null}
+              next={neighbours?.later ?? null}
+              onGo={go}
+              onClose={() => undefined}
+              details={<EventDetails hit={selected} clock={clock} full />}
+            />
+          )}
+        </aside>
+      )}
+      {!paned && selected !== null && (
+        <QuickPlayer
+          hit={selected}
+          cameraName={cameraName(selected.event.cameraId)}
+          tag={kindTag(selected.event.source)}
+          streams={streamsOf(selected)}
+          previous={neighbours?.earlier ?? null}
+          next={neighbours?.later ?? null}
+          onGo={go}
+          onClose={() => {
+            setOpened(null);
+          }}
+          details={
+            selected.feedRow?.show === 'alert' ? (
+              <EventDetails hit={selected} clock={clock} full={false} />
+            ) : undefined
+          }
+        />
+      )}
+    </div>
+  );
+}

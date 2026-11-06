@@ -563,6 +563,27 @@ button.cardBody:focus-visible {
 }
 
 /* ---------- The quick player ---------- */
+/* As a pane in the page (the Events page's right column): its title, the player, its details. */
+.playerPane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.playerPane > .player {
+  margin-top: 0;
+}
+
+.playerPaneTitle {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .player {
   display: flex;
   flex-direction: column;
@@ -892,9 +913,17 @@ button.cardBody:focus-visible {
   contain-intrinsic-block-size: auto 140px;
 }
 
+/* The result playing in the Events page's player pane: the selected row's surface. */
+.row[aria-current='true'],
+.card[aria-current='true'] {
+  background: var(--color-surface-selected);
+}
+
 .row:hover,
 .row:focus-within,
 .row:has([aria-expanded='true']),
+.row[aria-current='true'],
+.card[aria-current='true'],
 .card:hover,
 .card:focus-within,
 .card:has([aria-expanded='true']),

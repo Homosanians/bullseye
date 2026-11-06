@@ -1,8 +1,10 @@
 import { expect, test } from 'vitest';
-import { parseSearch, rangeOf, searchHref, type EventSearchState } from './searchAddress';
+import { eventsHref } from '../events/eventsAddress';
+import { parseSearch, rangeOf, type EventSearchState } from './searchAddress';
 
 const DEFAULTS: EventSearchState = { range: '24h', cameras: [], sources: [], types: [] };
-const queryOf = (href: string) => href.slice('#/search?'.length);
+// Search's old addresses are read here; the Events page writes them now (`eventsHref`).
+const queryOf = (href: string) => href.slice(href.indexOf('?') + 1);
 
 test('a preset stays relative in the address and comes back the same', () => {
   const state: EventSearchState = {
@@ -11,9 +13,9 @@ test('a preset stays relative in the address and comes back the same', () => {
     sources: [],
     types: ['onvif_profile_m.person'],
   };
-  const href = searchHref({ tab: 'events', events: state });
+  const href = eventsHref('all', state);
   expect(href).toBe(
-    '#/search?tab=events&range=yesterday&camera=front-gate&camera=yard&type=onvif_profile_m.person',
+    '#/events?show=all&range=yesterday&camera=front-gate&camera=yard&type=onvif_profile_m.person',
   );
   expect(parseSearch(queryOf(href)).events).toEqual(state);
 });
@@ -50,8 +52,8 @@ test('a custom range is two instants in the address and comes back the same', ()
     ...DEFAULTS,
     range: { from: 1_700_000_000_000, to: 1_700_003_600_000 },
   };
-  const href = searchHref({ tab: 'events', events: state });
-  expect(href).toBe('#/search?tab=events&range=custom&from=1700000000000&to=1700003600000');
+  const href = eventsHref('all', state);
+  expect(href).toBe('#/events?show=all&range=custom&from=1700000000000&to=1700003600000');
   expect(parseSearch(queryOf(href)).events).toEqual(state);
 });
 
@@ -67,13 +69,11 @@ test('an address with an unknown parameter or a bad range falls back to the defa
 test('an empty camera is every camera cleared, and a named camera still filters as before', () => {
   const none = parseSearch('tab=events&range=24h&camera=').events;
   expect(none).toEqual({ ...DEFAULTS, noCameras: true });
-  expect(searchHref({ tab: 'events', events: none })).toBe('#/search?tab=events&range=24h&camera=');
+  expect(eventsHref('all', none)).toBe('#/events?show=all&range=24h&camera=');
   const old = parseSearch('tab=events&range=24h&camera=gate').events;
   expect(old.cameras).toEqual(['gate']);
   expect(old.noCameras).toBeUndefined();
-  expect(searchHref({ tab: 'events', events: old })).toBe(
-    '#/search?tab=events&range=24h&camera=gate',
-  );
+  expect(eventsHref('all', old)).toBe('#/events?show=all&range=24h&camera=gate');
 });
 
 test('a type with a vendor kind keeps its dots and slashes through the address', () => {
@@ -81,7 +81,7 @@ test('a type with a vendor kind keeps its dots and slashes through the address',
     ...DEFAULTS,
     types: ['onvif_profile_t.vendor.RuleEngine/CellMotion'],
   };
-  const href = searchHref({ tab: 'events', events: state });
+  const href = eventsHref('all', state);
   expect(parseSearch(queryOf(href)).events.types).toEqual(state.types);
 });
 
@@ -91,19 +91,14 @@ test('a whole source and the kinds of another source are kept apart', () => {
     sources: ['onvif_profile_m'],
     types: ['onvif_profile_t.motion'],
   };
-  const href = searchHref({ tab: 'events', events: state });
+  const href = eventsHref('all', state);
   expect(href).toContain('source=onvif_profile_m');
   expect(href).toContain('type=onvif_profile_t.motion');
   expect(parseSearch(queryOf(href)).events).toEqual(state);
 });
 
-test('the footage tab keeps its own state in the address', () => {
-  const href = searchHref({
-    tab: 'footage',
-    footage: { mode: 'days', from: '2026-10-01', to: '2026-10-07', cameras: ['gate'] },
-  });
-  expect(href).toBe('#/search?tab=footage&mode=days&from=2026-10-01&to=2026-10-07&camera=gate');
-  const parsed = parseSearch(queryOf(href));
+test('an old footage address is still read', () => {
+  const parsed = parseSearch('tab=footage&mode=days&from=2026-10-01&to=2026-10-07&camera=gate');
   expect(parsed.tab).toBe('footage');
   expect(parsed.footage).toEqual({
     mode: 'days',

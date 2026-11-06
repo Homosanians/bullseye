@@ -13,7 +13,7 @@ import { growHandlers, hoverGrowth } from '../search/hoverGrowth';
 import { useHoverPreview } from '../search/useHoverPreview';
 import { useEventStill } from '../search/useStill';
 import { navigate } from '../navigation';
-import { ruleHref } from '../screens/alerts/alertsAddress';
+import { ruleHref } from '../screens/events/eventsAddress';
 import { dayHeading } from '../screens/search/EventResults';
 import { type CameraNaming, nameOf, namesEach } from '../screens/timeline/cameraNaming';
 import type { ZoneClock } from '../screens/zoneClock';
@@ -369,8 +369,8 @@ const ROW_MENU = [
 /** An administrator's: the rule opened in the editor. */
 const EDIT_RULE = { value: 'edit', label: 'Edit rule' };
 
-/** An alert row's "⋯": why it is here, the rule muted for an hour, and for an admin "Edit rule". */
-function RowMenu({
+/** An alert row's "⋯": why it is here, the rule muted for an hour, and for an admin "Edit rule" (the feed's rows and the Events page's player pane). */
+export function RowMenu({
   row,
   onWhy,
   onMute,

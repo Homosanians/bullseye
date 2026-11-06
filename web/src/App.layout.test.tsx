@@ -43,11 +43,12 @@ test('alerts is second in the rail and on the phone bar', async () => {
     within(screen.getByRole('navigation', { name: 'Main' }))
       .getAllByRole('link')
       .map((link) => link.getAttribute('aria-label'))
-      .slice(0, 7),
-  ).toEqual(['Live', 'Alerts', 'Recordings', 'Search', 'Automations', 'Devices', 'Cases']);
+      .slice(0, 6),
+  ).toEqual(['Live', 'Events', 'Recordings', 'Automations', 'Devices', 'Cases']);
   wide.unmount();
 
-  // Under 600 px the navigation is a bottom bar of four areas and More, not the rail.
+  // Under 600 px the navigation is a bottom bar of three areas and More, not the rail. An old
+  // Alerts address opens Events (E-R1).
   window.location.hash = '#/alerts';
   viewportWidth(390);
   renderApp();
@@ -57,12 +58,13 @@ test('alerts is second in the rail and on the phone bar', async () => {
     within(nav)
       .getAllByRole('link')
       .map((link) => link.getAttribute('aria-label')),
-  ).toEqual(['Live', 'Alerts', 'Recordings', 'Search']);
+  ).toEqual(['Live', 'Events', 'Recordings']);
   expect(within(nav).getByRole('button', { name: 'More' })).toBeInTheDocument();
-  expect(within(nav).getByRole('link', { name: 'Alerts' })).toHaveAttribute('aria-current', 'page');
+  expect(within(nav).getByRole('link', { name: 'Events' })).toHaveAttribute('aria-current', 'page');
+  expect(window.location.hash).toBe('#/events');
   // One navigation only, and the top bar keeps to the title and the health indicator.
   expect(screen.getAllByRole('navigation')).toHaveLength(1);
-  expect(within(screen.getByRole('banner')).getByText('Alerts')).toBeInTheDocument();
+  expect(within(screen.getByRole('banner')).getByText('Events')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Dark theme' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Signed in as Admin' })).not.toBeInTheDocument();
   expect(await screen.findByRole('button', { name: /System health/ })).toBeInTheDocument();
@@ -125,7 +127,7 @@ test('at 1024 px and up the navigation is the icon rail, with the theme and acco
   renderApp();
 
   const rail = screen.getByRole('navigation', { name: 'Main' });
-  expect(within(rail).getAllByRole('link')).toHaveLength(10);
+  expect(within(rail).getAllByRole('link')).toHaveLength(9);
   expect(within(rail).queryByRole('button', { name: 'More' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Dark theme' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Signed in as Admin' })).toBeInTheDocument();
@@ -140,7 +142,7 @@ test('on a tablet the navigation is still the rail, its names tooltips', () => {
   renderApp();
 
   const rail = screen.getByRole('navigation', { name: 'Main' });
-  expect(within(rail).getAllByRole('link')).toHaveLength(10);
+  expect(within(rail).getAllByRole('link')).toHaveLength(9);
   expect(within(rail).getByRole('link', { name: 'Live' })).toHaveAttribute('title', 'Live');
 });
 

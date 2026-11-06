@@ -11,7 +11,8 @@ import { FakeSocket } from '../../video/fakes';
 import { RecordedPlayer } from '../../video/recordedPlayer';
 import { STILL_AT_HEADER, StillLoader, StillLoaderContext } from '../../search/stills';
 import { AREAS, type Area } from '../areas';
-import { Search } from '../Search';
+import { Events } from '../events/Events';
+import { legacyEventsHref } from '../events/eventsAddress';
 
 // The days of the box are the zone's: pinned here, whatever zone the test runs in.
 vi.mock('./searchZone', async (importOriginal) => ({
@@ -19,14 +20,21 @@ vi.mock('./searchZone', async (importOriginal) => ({
   searchZone: () => 'UTC',
 }));
 
-const area = AREAS.find((candidate) => candidate.id === 'search') as Area;
+const area = AREAS.find((candidate) => candidate.id === 'events') as Area;
+
+/**
+ * Search is the Events page now (E-R1): an old Search address opens it on the same results, so
+ * these tests give it the address an old `#/search?…` turns into.
+ */
+const eventsPathOf = (searchPath: string) =>
+  (legacyEventsHref('search', searchPath) ?? '').slice('#/events'.length);
 const NOW = Date.parse('2026-10-24T12:00:00Z');
 
 beforeEach(() => {
   // Only the clock is fixed: timers are real, so that waits keep working.
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
-  window.location.hash = '#/search';
+  window.location.hash = '#/events';
 });
 
 afterEach(() => {
@@ -97,7 +105,7 @@ function renderSearch({
             return socket;
           }}
         >
-          <Search area={area} path={path} />
+          <Events area={area} path={eventsPathOf(path)} />
         </LiveSocketContext>
       </StillLoaderContext>
     </ApiContext>,
@@ -209,7 +217,7 @@ test('an address that names a diagnostic drops it silently and searches what is 
   await loaded();
 
   await waitFor(() => {
-    expect(window.location.hash).toBe('#/search?tab=events&range=24h&type=onvif_profile_t.motion');
+    expect(window.location.hash).toBe('#/events?show=all&range=24h&type=onvif_profile_t.motion');
   });
   expect(last(sent).searchParams.getAll('type')).toEqual(['onvif_profile_t.motion']);
   expect(last(sent).searchParams.getAll('source')).toEqual([]);
@@ -234,7 +242,7 @@ test('an address with a status kind keeps it, without a group, until the kinds a
 
   answerKinds();
   await waitFor(() => {
-    expect(window.location.hash).toBe('#/search?tab=events&range=24h&type=onvif_profile_t.motion');
+    expect(window.location.hash).toBe('#/events?show=all&range=24h&type=onvif_profile_t.motion');
   });
   expect(screen.queryByRole('button', { name: /^Remove CPU usage/ })).toBeNull();
   expect(screen.getByRole('button', { name: 'Remove Motion · Camera alarms' })).toBeInTheDocument();
@@ -285,7 +293,7 @@ test('the default is every detection ticked, and it sends no filter', async () =
   await waitFor(() => {
     expect(last(sent).searchParams.getAll('source')).toEqual([]);
   });
-  expect(window.location.hash).toBe('#/search?tab=events&range=24h');
+  expect(window.location.hash).toBe('#/events?show=all&range=24h');
 
   // One kind out: Camera alarms is mixed; pressing it ticks all of it again.
   await user.click(within(sheet).getByRole('checkbox', { name: 'Tamper, Camera alarms' }));
@@ -313,7 +321,7 @@ test('clearing every event type finds nothing and says so, and Clear filters goe
   await user.click(within(sheet).getByRole('checkbox', { name: 'Camera analytics' }));
   await user.click(within(sheet).getByRole('checkbox', { name: 'Bullseye motion' }));
   await waitFor(() => {
-    expect(window.location.hash).toBe('#/search?tab=events&range=24h&type=none');
+    expect(window.location.hash).toBe('#/events?show=all&range=24h&type=none');
   });
   expect(within(sheet).getByRole('checkbox', { name: 'Camera alarms' })).not.toBeChecked();
   // Nothing chosen is not everything: no search for it.
@@ -325,7 +333,7 @@ test('clearing every event type finds nothing and says so, and Clear filters goe
   const again = await screen.findByRole('dialog', { name: 'Filters' });
   await user.click(within(again).getByRole('button', { name: 'Clear filters' }));
   await waitFor(() => {
-    expect(window.location.hash).toBe('#/search?tab=events&range=24h');
+    expect(window.location.hash).toBe('#/events?show=all&range=24h');
   });
   expect(within(again).getByRole('checkbox', { name: 'Camera alarms' })).toBeChecked();
 });
@@ -378,14 +386,14 @@ test('the cameras are a tree under All cameras, which ticks them all, shows some
   // A mixed box ticks all, which is no filter again; ticked, it clears all, which shows nothing.
   await user.click(all);
   await waitFor(() => {
-    expect(window.location.hash).toBe('#/search?tab=events&range=24h');
+    expect(window.location.hash).toBe('#/events?show=all&range=24h');
   });
   expect(all).toBeChecked();
   expect(last(sent).searchParams.getAll('camera')).toEqual([]);
   const asked = sent.length;
   await user.click(all);
   await waitFor(() => {
-    expect(window.location.hash).toBe('#/search?tab=events&range=24h&camera=');
+    expect(window.location.hash).toBe('#/events?show=all&range=24h&camera=');
   });
   for (const box of boxes()) expect(box).not.toBeChecked();
   expect(screen.getByText('No camera chosen')).toBeInTheDocument();
@@ -406,7 +414,7 @@ test('the cameras are a tree under All cameras, which ticks them all, shows some
   expect(boxes().map((box) => box.closest('label')?.textContent)).toEqual(['Gate', 'Yard']);
   await user.click(within(tree).getByRole('checkbox', { name: 'Gate' }));
   await waitFor(() => {
-    expect(window.location.hash).toBe('#/search?tab=events&range=24h&camera=');
+    expect(window.location.hash).toBe('#/events?show=all&range=24h&camera=');
   });
 });
 
@@ -419,7 +427,7 @@ test('filters are kept in the address and the address restores them', async () =
   await first.user.click(within(sheet).getByRole('checkbox', { name: 'All cameras' }));
   await first.user.click(within(sheet).getByRole('checkbox', { name: 'Gate' }));
   await waitFor(() => {
-    expect(window.location.hash).toBe('#/search?tab=events&range=yesterday&camera=gate');
+    expect(window.location.hash).toBe('#/events?show=all&range=yesterday&camera=gate');
   });
   first.unmount();
 
@@ -582,7 +590,7 @@ function renderFailing(status: number, title: string) {
   render(
     <ApiContext value={api}>
       <LiveSocketContext value={(url) => new FakeSocket(url)}>
-        <Search area={area} path="" />
+        <Events area={area} path={eventsPathOf('')} />
       </LiveSocketContext>
     </ApiContext>,
   );

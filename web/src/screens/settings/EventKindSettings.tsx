@@ -1,7 +1,7 @@
 import { useContext, useEffect, useId, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
-import { RULES_HREF } from '../alerts/alertsAddress';
+import { RULES_HREF } from '../events/eventsAddress';
 import type { CameraEventPath } from '../../api/types';
 import { CheckboxTree, type CheckboxTreeItem } from '../../components/CheckboxTree';
 import { InfoTip } from '../../components/InfoTip';

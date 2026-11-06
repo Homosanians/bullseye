@@ -53,8 +53,8 @@ export function useFeed(
   filter: FeedFilter,
   cameras: readonly string[] | null,
   enabled: boolean,
-  /** The sheet's time, read at each ask on the box's days (`clock`); any time by default. */
-  time: FeedTime = 'any',
+  /** The sheet's time, read at each ask on the box's days (`clock`); any time by default; or a custom range. */
+  time: FeedTime | { from: number; to: number } = 'any',
   clock: Pick<ZoneClock, 'day'> | null = null,
 ): Feed {
   const api = useApi();
@@ -62,7 +62,7 @@ export function useFeed(
     () => filterFor(show, scopedFilter(filter, cameras)),
     [show, filter, cameras],
   );
-  const key = `${show}|${time}|${JSON.stringify(asked)}`;
+  const key = `${show}|${JSON.stringify(time)}|${JSON.stringify(asked)}`;
   const clockRef = useRef(clock);
   useEffect(() => {
     clockRef.current = clock;

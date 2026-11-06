@@ -155,7 +155,7 @@ test('an alert row offers edit rule to an administrator only', async () => {
       .map((item) => item.textContent),
   ).toEqual(['Why is this here?', 'Mute this rule for 1 h', 'Edit rule']);
   await user.click(within(menu).getByRole('menuitem', { name: 'Edit rule' }));
-  expect(window.location.hash).toBe('#/alerts/rules/rule-door');
+  expect(window.location.hash).toBe('#/events/rules/rule-door');
   view.unmount();
 
   render(list(false));
