@@ -63,7 +63,8 @@ import {
   isFilterInUse,
   refusalWords,
 } from './problems';
-import { previewWords, useFilterPreview } from './useFilterPreview';
+import { PreviewStrip } from './PreviewStrip';
+import { useFilterPreview } from './useFilterPreview';
 import styles from './filters.module.css';
 
 /** The longest dwell a filter asks for: the old Stays rule's bound (`RULE_STAYS_MAX_SECONDS`). */
@@ -494,7 +495,7 @@ export function FilterEditor({
       <p className={styles.filtersAnd}>and</p>
       <div className={styles.filtersField}>
         <Switch
-          label="Only at some hours"
+          label="Schedule"
           checked={time !== null}
           onChange={(on) => {
             set(withTime(all, on ? [...ALL_WEEK] : null));
@@ -563,9 +564,7 @@ export function FilterEditor({
           {note}
         </p>
       ))}
-      <p role="status" className={styles.filtersPreview}>
-        {previewWords(preview)}
-      </p>
+      <PreviewStrip state={preview} cameraName={cameraNameOf} />
       {changed && (
         <p className={styles.filtersDraft}>Not saved: the results show the filter as saved.</p>
       )}

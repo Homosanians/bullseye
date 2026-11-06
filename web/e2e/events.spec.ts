@@ -155,7 +155,7 @@ for (const { width, layout } of LAYOUTS) {
       // The preview shows what it would have matched.
       await expect(
         door.getByText(
-          /^Would have matched [\d,]+\+? times? in the last 24 hours$|^Would have matched once/,
+          /^Would have matched [\d,]+\+? times? in the last 24 h$|^Would have matched once/,
         ),
       ).toBeVisible();
       await expect(door.getByRole('region', { name: 'Rules' })).toBeVisible();

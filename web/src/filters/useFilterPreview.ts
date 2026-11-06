@@ -94,7 +94,7 @@ export function useFilterPreview(
   };
 }
 
-/** The preview in words: "Would have matched 12 times in the last 24 hours". */
+/** The preview in words: "Would have matched 12 times in the last 24 h". */
 export function previewWords(state: PreviewState): string {
   const count = (preview: FilterPreview) => {
     const n = `${preview.count.toLocaleString('en-US')}${preview.capped ? '+' : ''}`;
@@ -105,10 +105,10 @@ export function previewWords(state: PreviewState): string {
       return '';
     case 'loading':
       return state.last === null
-        ? 'Counting the last 24 hours…'
-        : `Would have matched ${count(state.last)} in the last 24 hours (counting again…)`;
+        ? 'Counting the last 24 h…'
+        : `Would have matched ${count(state.last)} in the last 24 h (counting again…)`;
     case 'ready':
-      return `Would have matched ${count(state.preview)} in the last 24 hours`;
+      return `Would have matched ${count(state.preview)} in the last 24 h`;
     case 'busy':
       return `The box is counting other previews; trying again in ${String(state.retryInS)} s.`;
     case 'failed':

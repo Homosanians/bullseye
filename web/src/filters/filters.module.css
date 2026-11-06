@@ -245,9 +245,33 @@
   color: var(--color-text-secondary);
 }
 
+.filtersPreviewStrip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* The newest matches: the Events results' cards, two to a row in the column. */
+.filtersStrip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(calc(4 * var(--size-control)), 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.filtersStripSkeleton {
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-control);
+}
+
 .filtersPreview {
   margin: 0;
   color: var(--color-text-primary);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
   font-variant-numeric: tabular-nums;
 }
 

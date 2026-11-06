@@ -211,14 +211,14 @@ test('every condition shows: the lists, the least score, a stateful one counted 
   );
   // The saved filter's own preview.
   expect(
-    await screen.findByText('Would have matched 12 times in the last 24 hours'),
+    await screen.findByText('Would have matched 12 times in the last 24 h'),
   ).toBeInTheDocument();
 });
 
 test('a change is a draft: its preview is asked after a pause, and Save writes the conditions as they are', async () => {
   const box = stubBox();
   const { user, onChanged } = edit(DOOR, box);
-  await screen.findByText('Would have matched 12 times in the last 24 hours');
+  await screen.findByText('Would have matched 12 times in the last 24 h');
   await chooseOption('Add condition', 'Count in a zone', user);
   const count = screen.getByRole('group', { name: 'Count in a zone' });
   expect(within(count).getByText('Counted from when it was created.')).toBeInTheDocument();
@@ -230,7 +230,7 @@ test('a change is a draft: its preview is asked after a pause, and Save writes t
     { timeout: PREVIEW_WAIT_MS * 4 },
   );
   expect(
-    await screen.findByText('Would have matched 4 times in the last 24 hours'),
+    await screen.findByText('Would have matched 4 times in the last 24 h'),
   ).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => {
@@ -262,7 +262,7 @@ test('a busy box (429) is waited on calmly, the last count kept', async () => {
       : undefined,
   );
   const { user } = edit(DOOR, box);
-  await screen.findByText('Would have matched 12 times in the last 24 hours');
+  await screen.findByText('Would have matched 12 times in the last 24 h');
   await user.click(screen.getByRole('checkbox', { name: 'Detected objects only' }));
   expect(
     await screen.findByText('The box is counting other previews; trying again in 1 s.'),
@@ -270,7 +270,7 @@ test('a busy box (429) is waited on calmly, the last count kept', async () => {
   expect(screen.queryByRole('alert')).toBeNull();
   busy = false;
   expect(
-    await screen.findByText('Would have matched 4 times in the last 24 hours', undefined, {
+    await screen.findByText('Would have matched 4 times in the last 24 h', undefined, {
       timeout: 4000,
     }),
   ).toBeInTheDocument();
@@ -362,7 +362,7 @@ test('delete asks first; a viewer edits their own private filter, never a public
 
 test('a viewer reads a public filter: no Save, no Delete, no Rules', async () => {
   edit(DOOR, stubBox(), VIEWER);
-  await screen.findByText('Would have matched 12 times in the last 24 hours');
+  await screen.findByText('Would have matched 12 times in the last 24 h');
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
   expect(screen.queryByRole('region', { name: 'Rules' })).toBeNull();
@@ -494,4 +494,37 @@ test('rules, for an admin on a public filter: priority, keep footage, on or off 
     offUntil: off.offUntil,
     params: { level: 'normal' },
   });
+});
+
+test('the preview is a headline count over the newest matches as result cards; none says so', async () => {
+  const rows = [
+    {
+      eventId: 'e1',
+      cameraId: 'gate',
+      at: '2026-11-06T10:00:00.000Z',
+      source: 'server_analytics',
+      kind: 'person',
+      objectId: null,
+      label: 'person',
+      zones: [],
+    },
+  ];
+  const box = stubBox((sent) =>
+    sent.method === 'GET' && sent.path === 'filters/door/preview'
+      ? { status: 200, body: { count: 46, capped: false, rows } }
+      : sent.method === 'POST' && sent.path === 'filters/preview'
+        ? { status: 200, body: { count: 0, capped: false, rows: [] } }
+        : undefined,
+  );
+  const { user } = edit(DOOR, box);
+  expect(
+    await screen.findByText('Would have matched 46 times in the last 24 h'),
+  ).toBeInTheDocument();
+  const strip = screen.getByRole('list', { name: 'Newest matches' });
+  expect(within(strip).getAllByRole('listitem')).toHaveLength(1);
+  expect(strip).toHaveTextContent('Gate');
+  await user.click(screen.getByRole('checkbox', { name: 'Detected objects only' }));
+  expect(
+    await screen.findByText('No matches in the last 24 h', undefined, { timeout: 3000 }),
+  ).toBeInTheDocument();
 });
