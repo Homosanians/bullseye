@@ -6,6 +6,7 @@ using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Events;
 using Bullseye.Control.Host.Hosting;
@@ -672,7 +673,7 @@ internal sealed class AlertWalk : IAsyncDisposable
     /// <param name="path">The dispatcher's path (F3's gate test runs both); today's by default.</param>
     /// <param name="email">Register an e-mail channel too.</param>
     public static async Task<AlertWalk> StartAsync(bool ptzAwayAlerts = false, IReadOnlyList<string>? wake = null, bool alertZones = true,
-        NotificationPath path = NotificationPath.Matrix, bool email = false)
+        NotificationPath path = NotificationPath.Matrix, bool email = false, RulePath rules = RulePath.AlertRules)
     {
         var push = new FakeNotificationChannel("push");
         FakeNotificationChannel? mail = email ? new FakeNotificationChannel("email") : null;
@@ -685,6 +686,7 @@ internal sealed class AlertWalk : IAsyncDisposable
             }
 
             services.AddSingleton(new NotificationPathChoice(path));
+            services.AddSingleton(new RulePathChoice(rules));
         });
         AddCamera(host, "gate", "Gate");
         var layer = new SettingsLayer { DetectionEnabled = true, PtzAwayAlerts = ptzAwayAlerts, DetectionWake = wake ?? DetectorWake.Default };

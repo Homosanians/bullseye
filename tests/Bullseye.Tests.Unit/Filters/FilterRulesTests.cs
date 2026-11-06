@@ -1,0 +1,94 @@
+using Bullseye.Control.Domain.Alerts;
+using Bullseye.Control.Domain.Filters;
+
+namespace Bullseye.Tests.Unit.Filters;
+
+/// <summary>
+/// F4 (R5): the rules on filters. Their params are typed JSON with a version, a kind this release does not know is kept and does
+/// nothing, and the reader gives an event's priority and whether it keeps footage from the on rules and their filters' predicates only (R7).
+/// </summary>
+public sealed class FilterRulesTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 11, 6, 12, 0, 0, TimeSpan.Zero);
+    private static readonly FilterContext Context = new([], TimeZoneInfo.Utc);
+
+    private static Filter Filter(string id, string camera) =>
+        new(id, id, null, FilterVisibility.Public, null, new FilterConditions([new CameraCondition(Pick.Only(camera))]), 1, null, Now, Now);
+
+    private static FilterRule Rule(string filter, string kind, FilterRuleParams? @params, bool on = true, DateTimeOffset? offUntil = null) =>
+        new($"r-{filter}-{kind}", filter, kind, @params, on, offUntil, null, Now, Now);
+
+    private static FilterEvent On(string camera) => new("e1", camera, "server_analytics", "person", Now, [], new Dictionary<string, string>());
+
+    [Theory]
+    [InlineData(Priority.Normal, """{"version":1,"level":"normal"}""")]
+    [InlineData(Priority.Urgent, """{"version":1,"level":"urgent"}""")]
+    public void A_priority_rule_keeps_its_level_as_typed_json_with_a_version(Priority level, string json)
+    {
+        Assert.Equal(json, FilterRuleParams.ToJson(new PriorityParams(level)));
+        Assert.Equal(new PriorityParams(level), FilterRuleParams.FromJson(FilterRuleKinds.Priority, json));
+    }
+
+    [Fact]
+    public void Keep_footage_has_no_params_but_its_version()
+    {
+        Assert.Equal("""{"version":1}""", FilterRuleParams.ToJson(new KeepFootageParams()));
+        Assert.Equal(new KeepFootageParams(), FilterRuleParams.FromJson(FilterRuleKinds.KeepFootage, """{"version":1}"""));
+    }
+
+    [Theory]
+    [InlineData("priority", """{"version":2,"level":"urgent"}""")]
+    [InlineData("priority", """{"version":1,"level":"loud"}""")]
+    [InlineData("priority", "not json")]
+    [InlineData("webhook", """{"version":1,"url":"https://example.invalid/"}""")]
+    public void Params_this_release_cannot_read_are_null_and_their_rule_does_nothing(string kind, string json)
+    {
+        Assert.Null(FilterRuleParams.FromJson(kind, json));
+        RuleVerdict verdict = FilterRuleReader.Of([Rule("f", kind, null)], new Dictionary<string, Filter> { ["f"] = Filter("f", "gate") }, On("gate"), Context, Now);
+        Assert.Equal(RuleVerdict.None, verdict);
+    }
+
+    [Fact]
+    public void An_event_is_urgent_and_keeps_footage_when_a_filter_it_passes_carries_those_rules()
+    {
+        var filters = new Dictionary<string, Filter> { ["gate"] = Filter("gate", "gate"), ["yard"] = Filter("yard", "yard") };
+        FilterRule[] rules =
+        [
+            Rule("gate", FilterRuleKinds.Priority, new PriorityParams(Priority.Urgent)),
+            Rule("yard", FilterRuleKinds.Priority, new PriorityParams(Priority.Normal)),
+            Rule("yard", FilterRuleKinds.KeepFootage, new KeepFootageParams()),
+        ];
+
+        Assert.Equal(new RuleVerdict(Priority.Urgent, false), FilterRuleReader.Of(rules, filters, On("gate"), Context, Now));
+        Assert.Equal(new RuleVerdict(Priority.Normal, true), FilterRuleReader.Of(rules, filters, On("yard"), Context, Now));
+        Assert.Equal(RuleVerdict.None, FilterRuleReader.Of(rules, filters, On("drive"), Context, Now));
+    }
+
+    [Fact]
+    public void A_rule_that_is_off_or_off_until_later_does_nothing_and_comes_back_on_its_own()
+    {
+        var filters = new Dictionary<string, Filter> { ["gate"] = Filter("gate", "gate") };
+        FilterRule urgent = Rule("gate", FilterRuleKinds.Priority, new PriorityParams(Priority.Urgent));
+
+        Assert.Equal(RuleVerdict.None, FilterRuleReader.Of([urgent with { On = false }], filters, On("gate"), Context, Now));
+        FilterRule muted = urgent with { OffUntil = Now.AddHours(1) };
+        Assert.Equal(RuleVerdict.None, FilterRuleReader.Of([muted], filters, On("gate"), Context, Now));
+        Assert.Equal(Priority.Urgent, FilterRuleReader.Of([muted], filters, On("gate"), Context, Now.AddHours(1)).Priority);
+    }
+
+    [Fact]
+    public void Only_filters_that_carry_an_on_rule_are_checked()
+    {
+        var checkedFilters = new List<string>();
+        var filters = new Dictionary<string, Filter> { ["gate"] = Filter("gate", "gate"), ["plain"] = Filter("plain", "gate"), ["off"] = Filter("off", "gate") };
+        FilterRule[] rules =
+        [
+            Rule("gate", FilterRuleKinds.KeepFootage, new KeepFootageParams()),
+            Rule("off", FilterRuleKinds.KeepFootage, new KeepFootageParams(), on: false),
+        ];
+
+        Assert.Equal(["gate"], FilterRuleReader.Carrying(rules, Now));
+        Assert.True(FilterRuleReader.Of(rules, filters, On("gate"), Context, Now, checkedFilters.Add).KeepsFootage);
+        Assert.Equal(["gate"], checkedFilters);
+    }
+}
