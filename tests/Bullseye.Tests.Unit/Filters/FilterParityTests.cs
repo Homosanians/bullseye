@@ -198,8 +198,89 @@ public sealed class FilterParityTests(ITestOutputHelper output)
         Assert.True(FilterParity.MayAttachPush(enters with { Conditions = RuleConditions.Any, Schedule = OnlyHour(3) }));
         Assert.True(FilterParity.MayAttachPush(enters with { Builtin = BuiltinRules.CameraEvents, Conditions = RuleConditions.Any }));
         Assert.True(FilterParity.MayAttachPush(enters with { MinScore = 0.7 }));
-        Assert.False(FilterParity.MayAttachPush(enters with { Conditions = enters.Conditions with { Zones = new Pick<ZonePick>([], [ZonePick.ById("z")]) } }));
-        Assert.False(FilterParity.MayAttachPush(enters with { PtzAwayWholeFrame = true }));
+        Assert.True(FilterParity.MayAttachPush(enters with { Conditions = enters.Conditions with { Zones = new Pick<ZonePick>([], [ZonePick.ById("z")]) } }));
+        Assert.True(FilterParity.MayAttachPush(enters with { PtzAwayWholeFrame = true, MinScore = 0.7 }));
+    }
+
+    [Fact]
+    public async Task Zones_left_out_are_read_at_the_moment_of_the_match_by_the_rule_and_by_its_filter()
+    {
+        // F3 closes the second gap: today a zone left out is read against the zones of the match (taken out of the rule's own zones, or, with no
+        // zone, the zones the track is inside at that step); the filter read every zone the track ever entered.
+        await using Parity parity = await Parity.StartAsync();
+        Rule notDrive = parity.Add("Gate not drive", RuleConditions.Any with
+        {
+            Zones = new Pick<ZonePick>([ZonePick.ById(AlertWalk.GateZone), ZonePick.ById(AlertWalk.DriveZone)], [ZonePick.ById(AlertWalk.DriveZone)]),
+        }, RuleTrigger.Enters);
+        Rule notPorch = parity.Add("Anywhere not porch", RuleConditions.Any with { Zones = new Pick<ZonePick>([], [ZonePick.ById(AlertWalk.PorchZone)]) }, RuleTrigger.Enters);
+        Rule stayNotGate = parity.Add("Staying not at the gate", RuleConditions.Any with
+        {
+            Labels = Pick.Only("person"),
+            Zones = new Pick<ZonePick>([], [ZonePick.ById(AlertWalk.GateZone)]),
+        }, new RuleTrigger(RuleTriggerKind.Stays, 20));
+        parity.Backfill();
+
+        // Into the Gate, then on into the Drive: the Gate matches today though the Drive is left out; no zone was the Porch at the first step.
+        var person = new Walker(parity, 1);
+        DateTimeOffset gate = await person.WalkInAsync(AlertWalk.GateZone);
+        for (int i = 0; i < 12; i++)
+        {
+            await person.StandAsync(ptzAway: false, new Visit(AlertWalk.GateZone, gate));
+        }
+
+        // Then out of the Gate for good, still seen: "Staying not at the gate" comes of age while inside it and matches once it is out.
+        DateTimeOffset left = parity.Walk.Host.Time.GetUtcNow();
+        await person.MoveAsync(0.5f, 0.3f, [], new Visit(AlertWalk.GateZone, gate, left));
+        DateTimeOffset drive = await person.WalkInAsync(AlertWalk.DriveZone, new Visit(AlertWalk.GateZone, gate, left));
+        for (int i = 0; i < 3; i++)
+        {
+            await person.StandAsync(ptzAway: false, new Visit(AlertWalk.GateZone, gate, left), new Visit(AlertWalk.DriveZone, drive));
+        }
+
+        // Another is first seen standing in the Porch: no zone's first step was inside a zone left out.
+        var porch = new Walker(parity, 2);
+        DateTimeOffset inPorch = parity.Walk.Host.Time.GetUtcNow();
+        await porch.ConfirmAsync(0.5f, 0.6f, [AlertWalk.PorchZone], new Visit(AlertWalk.PorchZone, inPorch));
+        await porch.MoveAsync(0.52f, 0.66f, [], new Visit(AlertWalk.PorchZone, inPorch));
+        await porch.MoveAsync(0.56f, 0.72f, [], new Visit(AlertWalk.PorchZone, inPorch));
+
+        Dictionary<string, IReadOnlyList<string>> today = parity.Today();
+        Dictionary<string, IReadOnlyList<string>> filters = parity.ByFilters();
+        Assert.Single(today[notDrive.Id]);
+        Assert.Single(today[notPorch.Id]);
+        Assert.Single(today[stayNotGate.Id]);
+        foreach (Rule rule in new[] { notDrive, notPorch, stayNotGate })
+        {
+            Assert.True(today[rule.Id].SequenceEqual(filters[rule.Id]), $"{rule.Name}: today [{string.Join(", ", today[rule.Id])}], filter [{string.Join(", ", filters[rule.Id])}]");
+        }
+    }
+
+    [Fact]
+    public async Task The_whole_picture_while_away_is_read_at_each_step_by_the_rule_and_by_its_filter()
+    {
+        // F3 closes the third gap: today each step while the PTZ is away is asked, with the schedule of that step; the filter kept only the
+        // first. A track that moves while away before the rule's hour and on into it matches today, at the step inside the hour.
+        await using Parity parity = await Parity.StartAsync();
+        DateTimeOffset now = parity.Walk.Host.Time.GetUtcNow();
+        DateTimeOffset hour = new(now.Year, now.Month, now.Day, now.Hour, 0, 0, TimeSpan.Zero);
+        Rule away = parity.Add("Porch or the picture, next hour", RuleConditions.Any with { Zones = Pick.Only(ZonePick.ById(AlertWalk.PorchZone)) }, RuleTrigger.Enters,
+            schedule: OnlyHour(TimeZoneInfo.ConvertTime(hour.AddHours(1), parity.BoxZone).Hour), ptzAwayWholeFrame: true);
+        parity.Backfill();
+
+        parity.Walk.Host.Time.Advance(hour.AddHours(1).AddSeconds(-12) - now);
+        var person = new Walker(parity, 1);
+        await person.ConfirmAsync(0.5f, 0.3f, []);
+        await person.MoveAsync(0.5f, 0.4f, []);
+        await person.MoveAsync(0.5f, 0.5f, []);
+        for (int i = 0; i < 10; i++)
+        {
+            await person.StandAsync(ptzAway: true);
+        }
+
+        Dictionary<string, IReadOnlyList<string>> today = parity.Today();
+        Dictionary<string, IReadOnlyList<string>> filters = parity.ByFilters();
+        Assert.Single(today[away.Id]);
+        Assert.True(today[away.Id].SequenceEqual(filters[away.Id]), $"today [{string.Join(", ", today[away.Id])}], filter [{string.Join(", ", filters[away.Id])}]");
     }
 
     [Fact]
@@ -337,10 +418,11 @@ public sealed class FilterParityTests(ITestOutputHelper output)
 
         public Rule Builtin() => Rules().Single(rule => rule.Builtin == BuiltinRules.CameraEvents);
 
-        public Rule Add(string name, RuleConditions conditions, RuleTrigger trigger, WeekSchedule? schedule = null, double? minScore = null, bool enabled = true)
+        public Rule Add(string name, RuleConditions conditions, RuleTrigger trigger, WeekSchedule? schedule = null, double? minScore = null, bool enabled = true,
+            bool ptzAwayWholeFrame = false)
         {
             string id = $"f2{++_added:000000000000000000000000000000}";
-            var rule = new Rule(id, name, enabled, null, conditions, trigger, schedule, minScore, Priority.Normal, false, null, false, false, null, [], 100 + _added);
+            var rule = new Rule(id, name, enabled, null, conditions, trigger, schedule, minScore, Priority.Normal, false, null, false, ptzAwayWholeFrame, null, [], 100 + _added);
             Walk.Host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
             {
                 Walk.Host.Services.GetRequiredService<AlertRuleStore>().Insert(connection, transaction, rule);

@@ -123,12 +123,15 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                     CheckZones(zone.Zones.Include, at + ".include", problems);
                     CheckZones(zone.Zones.LeaveOut, at + ".leaveOut", problems);
                     break;
+                case FirstStepCondition first:
+                    CheckZoneList(first.LeaveOut ?? [], at + ".leaveOut", problems);
+                    break;
                 case TimeCondition:
-                case FirstStepCondition:
                 case CountedCondition:
                     break;
                 case DwellCondition dwell:
                     CheckZoneList(dwell.Zones, at + ".zones", problems);
+                    CheckZoneList(dwell.LeaveOut ?? [], at + ".leaveOut", problems);
                     if (dwell.Seconds is < AlertRuleRules.MinStaysSeconds or > AlertRuleRules.MaxStaysSeconds)
                     {
                         problems.Add(new RuleProblem(at + ".seconds", Invariant($"Give {AlertRuleRules.MinStaysSeconds} to {AlertRuleRules.MaxStaysSeconds} seconds.")));
@@ -137,6 +140,7 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                     break;
                 case MovingCondition moving:
                     CheckZoneList(moving.Zones, at + ".zones", problems);
+                    CheckZoneList(moving.LeaveOut ?? [], at + ".leaveOut", problems);
                     break;
                 case CountCondition countIn:
                     if (countIn.Zones.Count == 0)
@@ -280,6 +284,7 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                     json.WriteNumber("seconds", dwell.Seconds);
                     WriteHours(json, dwell.Hours);
                     WriteMinScore(json, dwell.MinScore);
+                    WriteLeaveOut(json, dwell.LeaveOut);
                     break;
                 case MovingCondition moving:
                     WriteZones(json, "zones", moving.Zones);
@@ -290,10 +295,12 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                     }
 
                     WriteMinScore(json, moving.MinScore);
+                    WriteLeaveOut(json, moving.LeaveOut);
                     break;
                 case FirstStepCondition first:
                     WriteHours(json, first.Hours);
                     WriteMinScore(json, first.MinScore);
+                    WriteLeaveOut(json, first.LeaveOut);
                     break;
                 case CountCondition countIn:
                     WriteZones(json, "zones", countIn.Zones);
@@ -437,17 +444,19 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
             case DwellCondition.Name:
                 return item.TryGetProperty("zones", out _) && ReadZones(item, "zones") is { } dwellZones && ReadInt(item, "seconds") is { } seconds
                     && ReadHours(item, out WeekSchedule? dwellHours)
-                    && ReadMinScore(item, out double? dwellMin)
-                    ? new DwellCondition(dwellZones, seconds, dwellHours, dwellMin)
+                    && ReadMinScore(item, out double? dwellMin) && ReadLeaveOut(item, out List<ZonePick>? dwellOut)
+                    ? new DwellCondition(dwellZones, seconds, dwellHours, dwellMin, dwellOut)
                     : null;
             case MovingCondition.Name:
                 bool away = item.TryGetProperty("wholeFrameWhenPtzAway", out JsonElement awayFlag) && awayFlag.ValueKind == JsonValueKind.True;
                 return item.TryGetProperty("zones", out _) && ReadZones(item, "zones") is { } movingZones && ReadHours(item, out WeekSchedule? movingHours)
-                    && ReadMinScore(item, out double? movingMin)
-                    ? new MovingCondition(movingZones, movingHours, away, movingMin)
+                    && ReadMinScore(item, out double? movingMin) && ReadLeaveOut(item, out List<ZonePick>? movingOut)
+                    ? new MovingCondition(movingZones, movingHours, away, movingMin, movingOut)
                     : null;
             case FirstStepCondition.Name:
-                return ReadHours(item, out WeekSchedule? firstHours) && ReadMinScore(item, out double? firstMin) ? new FirstStepCondition(firstHours, firstMin) : null;
+                return ReadHours(item, out WeekSchedule? firstHours) && ReadMinScore(item, out double? firstMin) && ReadLeaveOut(item, out List<ZonePick>? firstOut)
+                    ? new FirstStepCondition(firstHours, firstMin, firstOut)
+                    : null;
             case CountCondition.Name:
                 return item.TryGetProperty("zones", out _) && ReadZones(item, "zones") is { } countZones && ReadInt(item, "atLeast") is { } atLeast
                     ? new CountCondition(countZones, atLeast)
@@ -510,6 +519,27 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
 
         min = number;
         return true;
+    }
+
+    /// <summary>F3: a fact condition's optional zones left out: missing is none (null); a list that cannot be read is unreadable.</summary>
+    private static bool ReadLeaveOut(JsonElement item, out List<ZonePick>? leaveOut)
+    {
+        leaveOut = null;
+        if (!item.TryGetProperty("leaveOut", out _))
+        {
+            return true;
+        }
+
+        leaveOut = ReadZones(item, "leaveOut");
+        return leaveOut is not null;
+    }
+
+    private static void WriteLeaveOut(Utf8JsonWriter json, IReadOnlyList<ZonePick>? leaveOut)
+    {
+        if (leaveOut is { Count: > 0 })
+        {
+            WriteZones(json, "leaveOut", leaveOut);
+        }
     }
 
     private static void WriteMinScore(Utf8JsonWriter json, double? min)

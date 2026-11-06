@@ -111,7 +111,12 @@ public sealed class TrackFacts
         TrackFact track = _track;
         if (step.FirstStep && track.FirstStepMs is null)
         {
-            track = track with { FirstStepMs = step.NowMs, FirstScore = step.Score };
+            track = track with
+            {
+                FirstStepMs = step.NowMs,
+                FirstScore = step.Score,
+                FirstZones = [.. step.Entered.Concat(Inside(step)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
+            };
         }
 
         if (step.Moving && track.MovingMs is null)
@@ -122,6 +127,11 @@ public sealed class TrackFacts
         if (step.Moving && step.Away && track.AwayMovingMs is null)
         {
             track = track with { AwayMovingMs = step.NowMs };
+        }
+
+        if (step.EndMs is null && NextStep(track.Steps, step) is { } kept)
+        {
+            track = track with { Steps = kept };
         }
 
         if (step.LookedFor)
@@ -185,6 +195,38 @@ public sealed class TrackFacts
 
         touched.Add(zone);
         return (list, list.Count - 1);
+    }
+
+    /// <summary>The zones the track is inside at this step: its visits with no out time.</summary>
+    private static IEnumerable<string> Inside(TrackStep step) =>
+        step.Visits.Where(visit => visit.OutMs == 0 && EventFacts.ZoneKey(visit.Zone) is not null).Select(visit => visit.Zone);
+
+    /// <summary>
+    /// The steps with this one kept (F3), when it differs from the last in its zones, the camera away, moving or a better score, or, while it moves
+    /// with the camera away, starts another quarter of an hour; null when the last still stands for it.
+    /// </summary>
+    private static List<StepFact>? NextStep(IReadOnlyList<StepFact>? steps, TrackStep step)
+    {
+        string[] inside = [.. Inside(step).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        var now = new StepFact(step.NowMs, inside, step.Away, step.Moving, step.Score);
+        StepFact? last = steps is { Count: > 0 } ? steps[^1] : null;
+        if (last is not null && last.Zones.SequenceEqual(inside, StringComparer.Ordinal) && last.Away == step.Away && last.Moving == step.Moving
+            && step.Score <= last.Score && !(step.Away && step.Moving && last.AtMs / EventFacts.StepSlotMs != step.NowMs / EventFacts.StepSlotMs))
+        {
+            return null;
+        }
+
+        List<StepFact> kept = [.. steps ?? []];
+        if (kept.Count >= EventFacts.MaxSteps)
+        {
+            kept[^1] = now;
+        }
+        else
+        {
+            kept.Add(now);
+        }
+
+        return kept;
     }
 
     /// <summary>A dwell that passed one of the zone's thresholds since it was last written.</summary>

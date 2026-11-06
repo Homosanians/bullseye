@@ -118,6 +118,15 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         ["counted (the built-in Camera events)"] = (Of(new CountedCondition()), false),
         ["Stays as backfilled: label, zone and dwell"] = (Of(new LabelCondition(Pick.Only("person"), null), new ZoneCondition(Pick.Only(ZonePick.ByName("Porch"))), new DwellCondition([ZonePick.ByName("Porch")], 30)), false),
         ["OR group of facts"] = (Of(new AnyOfCondition([[new FirstStepCondition()], [new CountedCondition()]])), false),
+        ["F3: moving into a zone with the score at the entry"] = (Of(new MovingCondition([ZonePick.ByName("Street"), ZonePick.ByName("Porch")], MinScore: 0.5)), false),
+        ["F3: moving into a zone, one left out"] = (Of(new MovingCondition([ZonePick.ByName("Street"), ZonePick.ByName("Porch")], LeaveOut: [ZonePick.ById("z-street")])), false),
+        ["F3: dwell in a zone with the best score while inside"] = (Of(new DwellCondition([ZonePick.ByName("Porch"), ZonePick.ByName("Yard")], 10, MinScore: 0.6)), false),
+        ["F3: dwell in zones, one left out by name"] = (Of(new DwellCondition([ZonePick.ById("z-street"), ZonePick.ById("z-gate")], 10, LeaveOut: [ZonePick.ByName("Street")])), false),
+        ["F3: dwell anywhere, outside a zone from N on"] = (Of(new DwellCondition([], 30, LeaveOut: [ZonePick.ByName("Porch"), ZonePick.ById("z-yard")])), false),
+        ["F3: dwell anywhere, the score from N on"] = (Of(new DwellCondition([], 30, MinScore: 0.6)), false),
+        ["F3: first step with its score"] = (Of(new FirstStepCondition(MinScore: 0.6)), false),
+        ["F3: first step, outside the zones left out"] = (Of(new FirstStepCondition(LeaveOut: [ZonePick.ByName("Porch"), ZonePick.ByName("Street")])), false),
+        ["F3: the whole picture at each step while away, at night, with a score"] = (Of(new MovingCondition([ZonePick.ById("z-gate")], Week(_ => true, hour => hour >= 22 || hour < 6), WholeFrameWhenPtzAway: true, MinScore: 0.5)), false),
     };
 
     [Theory]
@@ -297,7 +306,8 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         long startMs = start.ToUnixTimeMilliseconds();
         for (int z = 0; z < zones.Length; z++)
         {
-            var visit = new ZoneVisitFact(startMs + ((i * 13 + z * 5) % 50 * 60_000), (i * 17 + z * 11) % 60 * 1000, (i + z) % 3 == 0, 1 + ((i / 4 + z) % 4));
+            var visit = new ZoneVisitFact(startMs + ((i * 13 + z * 5) % 50 * 60_000), (i * 17 + z * 11) % 60 * 1000, (i + z) % 3 == 0, 1 + ((i / 4 + z) % 4),
+                (i + z) % 6 == 5 ? null : 0.3 + ((i * 3 + z * 5) % 7 * 0.1), (i + z) % 5 == 4 ? null : 0.35 + ((i * 5 + z) % 6 * 0.1));
             EventFacts.AddVisit(facts, zones[z], visit);
         }
 
@@ -306,8 +316,29 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
             i * 11 % 90 * 1000,
             i % 2 == 0 ? startMs + 1000 : null,
             i % 3 != 1 ? startMs + (i % 4 * 20 * 60_000) : null,
-            away ? startMs + 3000 : null).ToJson();
+            away ? startMs + 3000 : null,
+            i % 3 == 2 ? null : 0.4 + (i % 5 * 0.1),
+            i % 4 == 3 ? null : [.. zones.Take(i % 3)],
+            i % 6 == 5 ? null : StepsOf(i, startMs, zones, away)).ToJson();
         return facts;
+    }
+
+    /// <summary>
+    /// F3: the track's steps, varied with <paramref name="i"/>: inside some of its zones or none, away or home, moving or not, a score that rises;
+    /// some 40 min apart, so that a step falls past 22:00 or after N.
+    /// </summary>
+    private static List<StepFact> StepsOf(int i, long startMs, string[] zones, bool away)
+    {
+        var steps = new List<StepFact>();
+        for (int k = 0; k < 1 + (i % 4); k++)
+        {
+            // The first step is outside every zone with a good score: before N it must not count for "from N on".
+            string[] inside = k == 0 ? [] : [.. zones.Where((_, z) => (i + k + z) % 3 != 0)];
+            steps.Add(new StepFact(startMs + (k * ((i % 3) + 1) * 13_000) + (k > 1 ? 40 * 60_000 : 0), inside, away && k % 2 == 1 || (i + k) % 9 == 0, k > 0 || i % 2 == 0,
+                k == 0 ? 0.9 : 0.3 + ((i + (k * 2)) % 7 * 0.1)));
+        }
+
+        return steps;
     }
 
     /// <summary>A camera's line crossing: one of two lines, one way, the other, or the way not said.</summary>
