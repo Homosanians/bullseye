@@ -11,6 +11,7 @@ import {
 } from '../api/types';
 import { Button } from '../components/Button';
 import { Checkbox } from '../components/Checkbox';
+import { InfoTip } from '../components/InfoTip';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Modal, ModalActions } from '../components/Modal';
 import { NumberField } from '../components/NumberField';
@@ -255,7 +256,9 @@ export function FilterEditor({
         )}
         {condition.kind === 'moving' && zonePicker(condition)}
         {condition.kind === 'first_step' && (
-          <p className={styles.filtersNote}>The first step a track is confirmed on, in any zone.</p>
+          <InfoTip about="First confirmed step" align="start">
+            The first step a track is confirmed on, in any zone.
+          </InfoTip>
         )}
         {condition.kind === 'count' && (
           <>
@@ -304,9 +307,9 @@ export function FilterEditor({
                 put(next);
               }}
             />
-            <p className={styles.filtersNote}>
+            <InfoTip about="Direction" align="start">
               A crossing whose direction the camera does not say matches no direction.
-            </p>
+            </InfoTip>
           </>
         )}
         {errors.get(index) !== undefined && (
@@ -424,9 +427,9 @@ export function FilterEditor({
                 }}
               />
             )}
-            <p className={styles.filtersNote}>
-              A filter can only raise the camera's least score, never lower it.
-            </p>
+            <InfoTip about="Least score" align="start">
+              A filter can only raise the camera&apos;s least score, never lower it.
+            </InfoTip>
           </>
         )}
       </div>
@@ -450,13 +453,17 @@ export function FilterEditor({
       {all.map((condition, index) => (isFact(condition) ? factCard(condition, index) : null))}
       {kept.length > 0 && (
         <div className={styles.filtersCard} role="group" aria-label="Kept as it is">
-          <h4 className={styles.filtersCardTitle}>Kept as it is</h4>
+          <div className={styles.filtersSectionHead}>
+            <h4 className={styles.filtersCardTitle}>Kept as it is</h4>
+            <InfoTip about="Kept as it is">
+              Shown here only; saved with the filter unchanged.
+            </InfoTip>
+          </div>
           <ul className={styles.filtersKept}>
             {kept.map((index) => (
               <li key={index}>{KIND_WORDS[(all[index] as FilterCondition).kind]}</li>
             ))}
           </ul>
-          <p className={styles.filtersNote}>Shown here only; saved with the filter unchanged.</p>
         </div>
       )}
       <Select

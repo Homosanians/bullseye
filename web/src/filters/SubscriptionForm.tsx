@@ -10,6 +10,7 @@ import {
 } from '../api/types';
 import { Button } from '../components/Button';
 import { Checkbox } from '../components/Checkbox';
+import { InfoTip } from '../components/InfoTip';
 import { NumberField } from '../components/NumberField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
@@ -190,6 +191,9 @@ export function SubscriptionForm({
       <div className={styles.filtersField}>
         <Switch
           label="Quiet hours"
+          after={
+            <InfoTip about="Quiet hours">The hours marked are quiet: no notice is sent.</InfoTip>
+          }
           checked={quiet !== null}
           onChange={(on) => {
             setQuiet(on ? ALL_WEEK.map(() => '0'.repeat(24)) : null);
@@ -197,7 +201,6 @@ export function SubscriptionForm({
         />
         {quiet !== null && (
           <>
-            <p className={styles.filtersNote}>The hours marked are quiet: no notice is sent.</p>
             <WeekScheduleField value={quiet} onChange={setQuiet} />
           </>
         )}

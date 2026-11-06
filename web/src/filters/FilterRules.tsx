@@ -8,6 +8,7 @@ import type {
   SavedFilter,
 } from '../api/types';
 import { Button } from '../components/Button';
+import { InfoTip } from '../components/InfoTip';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
 import { Switch } from '../components/Switch';
@@ -112,10 +113,10 @@ export function FilterRules({ filter }: { filter: SavedFilter }) {
     <section className={styles.filtersSection} aria-label="Rules">
       <div className={styles.filtersSectionHead}>
         <h3 className={styles.filtersSectionTitle}>Rules</h3>
+        <InfoTip about="Rules">
+          For everyone who reads this filter. Administrators only; each change is audited.
+        </InfoTip>
       </div>
-      <p className={styles.filtersNote}>
-        For everyone who reads this filter. Administrators only; each change is audited.
-      </p>
       {(['priority', 'keep_footage'] as const).map((kind) => {
         const rule = rules.find((one) => one.kind === kind);
         if (rule === undefined)
@@ -145,13 +146,12 @@ export function FilterRules({ filter }: { filter: SavedFilter }) {
               label={RULE_WORDS[kind]}
               checked={rule.on}
               disabled={busy}
+              after={<InfoTip about={RULE_WORDS[kind]}>{RULE_INFO[kind]}</InfoTip>}
               onChange={(on) => {
                 void put(rule, on ? { on: true, offUntil: null } : { on: false });
               }}
             />
-            <p className={styles.filtersNote}>
-              {RULE_INFO[kind]} {ruleStateWords(rule)}.
-            </p>
+            <p className={styles.filtersNote}>{ruleStateWords(rule)}.</p>
             {kind === 'priority' && (
               <SegmentedControl<RulePriority>
                 label="Priority"
