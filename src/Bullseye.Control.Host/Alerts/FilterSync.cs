@@ -102,7 +102,9 @@ public static class FilterSync
 
         // F5b (R9): once switched, who gets the rule's notices (its push, the matrix rows it is made from, its cooldown as the break, its
         // priority as the starting level) is the subscriptions' too, written in the same step.
-        if (SubscriptionSync.Switched(connection, transaction))
+        // Only when what decides the notices changed (review finding 2): a rename never touches anyone's subscription.
+        if (switched && (before is null || before.Push != rule.Push || before.Cooldown != rule.Cooldown || before.Priority != rule.Priority
+            || !before.MatrixFrom.SequenceEqual(rule.MatrixFrom, StringComparer.Ordinal)))
         {
             SubscriptionSync.Everyone(connection, transaction, at, rule.Id,
                 before: before is null ? null : new RuleBefore(before.Id, before.Cooldown, before.Priority));

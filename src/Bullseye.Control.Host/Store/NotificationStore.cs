@@ -149,6 +149,8 @@ public sealed class NotificationStore(ControlDatabase database, TimeProvider? ti
         ArgumentNullException.ThrowIfNull(cameras);
         database.Write((connection, transaction) =>
         {
+            bool switched = Notifications.SubscriptionSync.Switched(connection, transaction);
+            IReadOnlyList<RuleSetting> was = switched ? Read(connection, transaction, userId, Notifications.SubscriptionSync.IsAdmin(connection, transaction, userId)).Rules : [];
             using (SqliteCommand clear = connection.CreateCommand())
             {
                 clear.Transaction = transaction;
@@ -177,9 +179,9 @@ public sealed class NotificationStore(ControlDatabase database, TimeProvider? ti
             int written = scope.ExecuteNonQuery();
 
             // F5b (R9): once switched, the subscriptions are the truth; the matrix route writes them in the same step.
-            if (Notifications.SubscriptionSync.Switched(connection, transaction))
+            if (switched)
             {
-                Notifications.SubscriptionSync.User(connection, transaction, userId, (time ?? TimeProvider.System).GetUtcNow());
+                Notifications.SubscriptionSync.Changed(connection, transaction, userId, was, (time ?? TimeProvider.System).GetUtcNow());
             }
 
             return written;

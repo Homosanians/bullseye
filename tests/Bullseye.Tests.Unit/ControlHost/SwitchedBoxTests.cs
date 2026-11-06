@@ -169,6 +169,43 @@ public sealed class SwitchedBoxTests
         Assert.True(rules.Of(id).Single(rule => rule.Id == priority).On);
     }
 
+    [Fact]
+    public async Task An_unrelated_matrix_save_or_rule_rename_leaves_a_users_own_subscription_to_a_rule_that_does_not_push()
+    {
+        // Review finding 2: outside the re-run, a sync touches only the rows that changed (or the one rule written).
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        SubscriptionStore subscriptions = host.Services.GetRequiredService<SubscriptionStore>();
+        string admin = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Role.Admin).Id;
+        object Rule(string name) => new
+        {
+            name,
+            enabled = true,
+            conditions = new { cameras = new { include = Gate }, labels = new { include = Person } },
+            trigger = new { kind = "enters" },
+            priority = "normal",
+            push = false,
+        };
+
+        string id = JsonDocument.Parse(await (await host.Client.PostAsJsonAsync("api/v1/alert-rules", Rule("Quiet"))).Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
+        (await host.Client.PutAsJsonAsync($"api/v1/filters/{id}/subscription", new { channels = Email, level = "normal" })).EnsureSuccessStatusCode();
+        string own = subscriptions.Of(admin, id)!.Id;
+
+        // An unrelated matrix row changed through the old route, then the rule renamed there.
+        JsonElement shown = JsonDocument.Parse(await host.Client.GetStringAsync("api/v1/notifications/rules")).RootElement;
+        object[] rows = [.. shown.GetProperty("rules").EnumerateArray().Select(row => (object)new
+        {
+            trigger = row.GetProperty("trigger").GetString(),
+            push = row.GetProperty("trigger").GetString() == NotificationTriggers.CameraOnline ? !row.GetProperty("push").GetBoolean() : row.GetProperty("push").GetBoolean(),
+            email = row.GetProperty("email").GetBoolean(),
+        })];
+        (await host.Client.PutAsJsonAsync("api/v1/notifications/rules", new { rules = rows, cameras = shown.GetProperty("cameras") })).EnsureSuccessStatusCode();
+        Assert.Equal(own, subscriptions.Of(admin, id)?.Id);
+        (await host.Client.PutAsJsonAsync($"api/v1/alert-rules/{id}", Rule("Quiet one"))).EnsureSuccessStatusCode();
+        Assert.Equal(own, subscriptions.Of(admin, id)?.Id);
+    }
+
     private static readonly string[] Gate = ["gate"];
     private static readonly string[] Person = ["person"];
 

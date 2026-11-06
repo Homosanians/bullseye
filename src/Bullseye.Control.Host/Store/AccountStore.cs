@@ -867,9 +867,11 @@ public sealed class AccountStore
                 || !edit.Equals(current.EditScope)
                 || status != current.Status;
             int sessions = narrowed ? Execute(connection, transaction, "DELETE FROM sessions WHERE user_id = $user;", ("$user", userId)) : 0;
-            if (role != current.Role)
+            if (role != current.Role && Notifications.SubscriptionSync.Switched(connection, transaction))
             {
-                Subscribe(connection, transaction, userId);
+                // Only the rows whose default the new role changes (review finding 2).
+                IReadOnlyList<Domain.Notifications.RuleSetting> was = NotificationStore.Rules(connection, transaction, userId, current.Role == Role.Admin);
+                Notifications.SubscriptionSync.Changed(connection, transaction, userId, was, DateTimeOffset.FromUnixTimeMilliseconds(Now()));
             }
 
             return (current with

@@ -59,6 +59,24 @@ public static class SubscriptionSync
         return changed;
     }
 
+    /// <summary>Whether the user is an admin (their matrix's defaults); false for a user who is gone.</summary>
+    public static bool IsAdmin(SqliteConnection connection, SqliteTransaction? transaction, string userId) =>
+        Users(connection, transaction).Any(user => user.Id == userId && user.Admin);
+
+    /// <summary>
+    /// After a write of the user's matrix rows (or their role), only the rows whose value in effect changed between <paramref name="before"/> and
+    /// now reach their subscriptions (review finding 2): an unrelated save never touches a subscription the user set through the new routes.
+    /// </summary>
+    public static int Changed(SqliteConnection connection, SqliteTransaction transaction, string userId, IReadOnlyList<RuleSetting> before, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(before);
+        bool admin = IsAdmin(connection, transaction, userId);
+        Dictionary<string, RuleSetting> was = before.ToDictionary(row => row.Trigger, StringComparer.Ordinal);
+        HashSet<string> changed = [.. NotificationStore.Rules(connection, transaction, userId, admin).Where(row => !was.TryGetValue(row.Trigger, out RuleSetting? old) || old != row).Select(row => row.Trigger)];
+        return changed.Count == 0 ? 0 : User(connection, transaction, userId, admin, now, onlyTriggers: changed);
+    }
+
     /// <summary>One user's subscriptions to the matrix's filters, their role read here; nothing for a user who is gone.</summary>
     /// <returns>How many subscriptions were made, changed or removed.</returns>
     public static int User(SqliteConnection connection, SqliteTransaction transaction, string userId, DateTimeOffset now)
@@ -71,8 +89,9 @@ public static class SubscriptionSync
 
     /// <summary>One user's subscriptions to the matrix's filters, as their matrix in effect is now; <paramref name="onlyFilter"/>: that filter's only.</summary>
     /// <returns>How many subscriptions were made, changed or removed.</returns>
+    /// <param name="onlyTriggers">Live (review finding 2): only these rows of the matrix, the ones that changed; null: every row.</param>
     public static int User(SqliteConnection connection, SqliteTransaction transaction, string userId, bool isAdmin, DateTimeOffset now, string? onlyFilter = null,
-        bool rerun = false, RuleBefore? before = null)
+        bool rerun = false, RuleBefore? before = null, IReadOnlySet<string>? onlyTriggers = null)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(userId);
@@ -85,6 +104,11 @@ public static class SubscriptionSync
         int changed = 0;
         foreach (RuleSetting row in NotificationStore.Rules(connection, transaction, userId, isAdmin))
         {
+            if (onlyTriggers is not null && !onlyTriggers.Contains(row.Trigger))
+            {
+                continue;
+            }
+
             string filterId;
             AlertRule? rule;
             bool sends = row.Push || row.Email;
@@ -223,7 +247,7 @@ public static class SubscriptionSync
         return command.ExecuteScalar() is long until ? DateTimeOffset.FromUnixTimeMilliseconds(until) : null;
     }
 
-    private static List<(string Id, bool Admin)> Users(SqliteConnection connection, SqliteTransaction transaction)
+    private static List<(string Id, bool Admin)> Users(SqliteConnection connection, SqliteTransaction? transaction)
     {
         var users = new List<(string, bool)>();
         using SqliteCommand command = connection.CreateCommand();
