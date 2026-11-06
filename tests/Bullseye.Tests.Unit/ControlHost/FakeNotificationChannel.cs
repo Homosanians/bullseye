@@ -6,6 +6,8 @@ namespace Bullseye.Tests.Unit.ControlHost;
 /// <summary>A channel that records what it was asked to send and answers as the test says. Register it as <see cref="INotificationChannel"/>.</summary>
 internal sealed class FakeNotificationChannel(string name) : INotificationChannel
 {
+    private static long s_sequence;
+
     private readonly Lock _gate = new();
     private readonly List<Call> _calls = [];
     private readonly List<(int Count, TaskCompletionSource Waiter)> _waiters = [];
@@ -61,7 +63,7 @@ internal sealed class FakeNotificationChannel(string name) : INotificationChanne
         int number;
         lock (_gate)
         {
-            _calls.Add(new Call(user.Id, notice));
+            _calls.Add(new Call(user.Id, notice, Interlocked.Increment(ref s_sequence)));
             number = _calls.Count;
             foreach ((int count, TaskCompletionSource waiter) in _waiters.Where(w => w.Count <= number).ToList())
             {
@@ -90,5 +92,6 @@ internal sealed class FakeNotificationChannel(string name) : INotificationChanne
         return new DeliveryResult(DeliveryOutcome.Sent, null);
     }
 
-    internal sealed record Call(string UserId, Notice Notice);
+    /// <param name="Sequence">The order of every send of every fake channel: notices across channels compare in one ordered list (F5b's gate).</param>
+    internal sealed record Call(string UserId, Notice Notice, long Sequence = 0);
 }

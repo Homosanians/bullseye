@@ -1,0 +1,123 @@
+using System.Diagnostics.Metrics;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Notifications;
+using Bullseye.Control.Host.Alerts;
+using Bullseye.Control.Host.Events;
+using Bullseye.Control.Host.Notifications;
+using Bullseye.Control.Host.Stills;
+using Bullseye.Control.Host.Store;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>
+/// A project decision, F5b: a box after the switch. The admins are told once how many subscriptions used to notify only while armed (owner); a user
+/// made later gets their role's subscriptions; the notification-matrix route reads and writes the subscriptions (R9).
+/// </summary>
+public sealed class SwitchedBoxTests
+{
+    private static readonly string[] Email = ["email"];
+
+    [Fact]
+    public async Task The_admins_are_told_once_how_many_subscriptions_used_to_notify_only_while_armed_and_never_when_none_did()
+    {
+        var push = new FakeNotificationChannel("push");
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(services => services.AddSingleton<INotificationChannel>(push));
+        Assert.Equal(NotificationPath.Subscriptions, host.Services.GetRequiredService<FilterPaths>().Notifications);
+
+        // The dispatcher's timer takes the notice at the switch (the fixture leaves the timers out; here it is asked as the timer asks): none
+        // used to notify only while armed, so it is marked told and nothing is sent.
+        await Dispatcher(host).TellArmedOnlyAsync(CancellationToken.None);
+        Assert.Equal("0", Meta(host, FilterPaths.ArmedOnlyToldKey));
+        Assert.Empty(push.Calls);
+
+        // A box whose copy counted three: the notice goes once, to the admin, however many dispatchers ask.
+        Execute(host, $"DELETE FROM meta WHERE key = '{FilterPaths.ArmedOnlyToldKey}'; UPDATE meta SET value = '3' WHERE key = '{SubscriptionMigration.ArmedOnlyKey}';");
+        foreach (NotificationDispatcher dispatcher in new[] { Dispatcher(host), Dispatcher(host) })
+        {
+            await dispatcher.TellArmedOnlyAsync(CancellationToken.None);
+            await dispatcher.TellArmedOnlyAsync(CancellationToken.None);
+        }
+
+        FakeNotificationChannel.Call told = Assert.Single(push.Calls);
+        Assert.Equal(ControlHostFixture.AdminUser, host.Services.GetRequiredService<AccountStore>().FindUser(told.UserId)!.Name);
+        Assert.Equal("3 subscriptions used to notify only while armed and now always do", told.Notice.Body);
+    }
+
+    [Fact]
+    public async Task A_user_made_later_gets_their_roles_subscriptions_and_the_matrix_route_reads_and_writes_the_subscriptions()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        SubscriptionStore subscriptions = host.Services.GetRequiredService<SubscriptionStore>();
+        UserRecord vic = host.Services.GetRequiredService<AccountStore>().CreateUser(
+            new NewUser("vic", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
+
+        // A viewer's defaults: camera offline by push, among others.
+        Assert.Equal(["push"], subscriptions.Of(vic.Id, SystemFilters.IdOf(NotificationTriggers.CameraOffline))!.Channels);
+
+        // The admin's matrix through the old route: camera online off, storage by push only.
+        JsonElement rows = JsonDocument.Parse(await host.Client.GetStringAsync("api/v1/notifications/rules")).RootElement.GetProperty("rules");
+        object[] changed =
+        [
+            .. rows.EnumerateArray().Select(row => (object)new
+            {
+                trigger = row.GetProperty("trigger").GetString(),
+                push = row.GetProperty("trigger").GetString() != NotificationTriggers.CameraOnline && row.GetProperty("push").GetBoolean(),
+                email = row.GetProperty("trigger").GetString() != NotificationTriggers.StorageProblem && row.GetProperty("email").GetBoolean(),
+            }),
+        ];
+        JsonElement cameras = JsonDocument.Parse(await host.Client.GetStringAsync("api/v1/notifications/rules")).RootElement.GetProperty("cameras");
+        (await host.Client.PutAsJsonAsync("api/v1/notifications/rules", new { rules = changed, cameras })).EnsureSuccessStatusCode();
+        string admin = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Role.Admin).Id;
+        Assert.Null(subscriptions.Of(admin, SystemFilters.IdOf(NotificationTriggers.CameraOnline)));
+        Assert.Equal(["push"], subscriptions.Of(admin, SystemFilters.IdOf(NotificationTriggers.StorageProblem))!.Channels);
+
+        // A subscription written through the new route is what the old route shows.
+        string offline = SystemFilters.IdOf(NotificationTriggers.CameraOffline);
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"api/v1/filters/{offline}/subscription", new { channels = Email, level = "normal" })).StatusCode);
+        JsonElement shown = JsonDocument.Parse(await host.Client.GetStringAsync("api/v1/notifications/rules")).RootElement.GetProperty("rules")
+            .EnumerateArray().Single(row => row.GetProperty("trigger").GetString() == NotificationTriggers.CameraOffline);
+        Assert.Equal((false, true), (shown.GetProperty("push").GetBoolean(), shown.GetProperty("email").GetBoolean()));
+    }
+
+    private static NotificationDispatcher Dispatcher(ControlHostFixture host) => new(
+        host.Services.GetRequiredService<IEventBus>(),
+        host.Services.GetRequiredService<NotificationStore>(),
+        host.Services.GetRequiredService<AccountStore>(),
+        host.Services.GetRequiredService<CameraStore>(),
+        host.Services.GetRequiredService<SettingsStore>(),
+        host.Services.GetRequiredService<EventStore>(),
+        host.Services.GetServices<INotificationChannel>(),
+        host.Services.GetRequiredService<TimeProvider>(),
+        host.Services.GetRequiredService<ILoggerFactory>(),
+        host.Services.GetRequiredService<Meter>(),
+        host.Services.GetRequiredService<IStillReadiness>(),
+        path: NotificationPath.Subscriptions,
+        subscriptions: host.Services.GetRequiredService<SubscriptionStore>(),
+        notices: host.Services.GetRequiredService<NoticeLogStore>(),
+        filters: host.Services.GetRequiredService<FilterStore>(),
+        paths: host.Services.GetRequiredService<FilterPaths>());
+
+    private static string? Meta(ControlHostFixture host, string key)
+    {
+        using SqliteConnection connection = host.Services.GetRequiredService<ControlDatabase>().Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT value FROM meta WHERE key = $key;";
+        command.Parameters.AddWithValue("$key", key);
+        return command.ExecuteScalar() as string;
+    }
+
+    private static void Execute(ControlHostFixture host, string sql) => host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        return command.ExecuteNonQuery();
+    });
+}
