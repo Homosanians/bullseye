@@ -264,14 +264,14 @@ test.describe('on a wide screen', () => {
     const region = await open(page, './#/alerts');
     await expect(page).toHaveURL(/#\/events\?show=detections$/);
     const lists = region.getByRole('navigation', { name: 'Filters' });
-    await expect(lists.getByRole('button', { name: 'Detections' })).toHaveAttribute(
+    await expect(lists.getByRole('button', { name: /^Detections/ })).toHaveAttribute(
       'aria-current',
       'true',
     );
 
     // The owner's walk, on the mock (it has no Dune footage: Gate stands in): a search on All
     // events for Gate, Person, yesterday.
-    await lists.getByRole('button', { name: 'All events' }).click();
+    await lists.getByRole('button', { name: /^All events/ }).click();
     await page.getByRole('combobox', { name: 'Time' }).click();
     await page.getByRole('option', { name: 'Yesterday' }).click();
     const filters = region.getByRole('region', { name: 'Event filters' });
