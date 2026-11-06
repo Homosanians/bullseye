@@ -47,7 +47,9 @@ import { FilterSheet } from '../feed/FilterSheet';
 import { createApiClient } from '../api/client';
 import { createMockControlPlane } from '../api/mock';
 import { MeContext } from '../api/permissions';
-import { RulesList } from '../screens/alerts/RulesList';
+import { FilterEditor } from '../filters/FilterEditor';
+import { filterLists, type FilterLists } from '../filters/useFilters';
+import { SubscriptionForm } from '../filters/SubscriptionForm';
 import { ZoneClock } from '../screens/zoneClock';
 import type { FeedChoice } from '../feed/feedChoice';
 import { Select } from '../components/Select';
@@ -82,11 +84,26 @@ import { sourceDrawn } from '../events/eventWords';
 import { CameraHoverTable } from '../screens/settings/StorageOverview';
 import { cameraFootage } from '../screens/settings/storageSegments';
 import notifyStyles from '../screens/settings/notifications.module.css';
-import type { StreamEstimate } from '../api/types';
+import type { SavedFilter, StreamEstimate } from '../api/types';
 import styles from './designSystem.module.css';
 
-/** A user's views in the Feed's picker, after All events. */
-const DS_VIEWS = [{ id: 'street', name: 'No street', filter: {}, position: 0 }];
+/** The Feed's picker lists the filters the Events page does: All events, Detections, then mine. */
+const DS_FILTER: SavedFilter = {
+  id: 'street',
+  name: 'No street',
+  visibility: 'private',
+  builtIn: null,
+  ownerUserId: 'ds',
+  createdBy: 'ds',
+  conditions: { version: 1, all: [] },
+  revision: 1,
+  created: '',
+  updated: '',
+  hiddenCameras: 0,
+};
+const DS_LISTS: FilterLists = {
+  ...filterLists({ loaded: true, failed: false, filters: [DS_FILTER], others: [], places: [] }),
+};
 
 function sampleStream(
   cameraId: string,
@@ -637,7 +654,7 @@ export function DesignSystemPage() {
         <ModulesPattern />
         <OptionsPattern />
         <FeedPattern />
-        <AlertRulesPattern />
+        <FiltersPattern />
         <TalkPattern />
         <FeedbackPattern />
       </main>
@@ -885,9 +902,9 @@ function Molecules() {
               chips={false}
               choice={feedChoice}
               onChoose={setFeedChoice}
-              views={DS_VIEWS}
+              lists={DS_LISTS}
             />
-            <FeedPicker chips choice={feedChoice} onChoose={setFeedChoice} views={DS_VIEWS} />
+            <FeedPicker chips choice={feedChoice} onChoose={setFeedChoice} lists={DS_LISTS} />
             <ActionLinks>
               <Button variant="link">Create new</Button>
               <Button variant="link">Manage</Button>
@@ -1886,17 +1903,49 @@ const DS_ADMIN: Me = {
   mustChangePassword: false,
 };
 
-function AlertRulesPattern() {
+/** A public filter as an administrator edits it: the editor, Notify me and its Rules. */
+const DS_PUBLIC_FILTER: SavedFilter = {
+  ...DS_FILTER,
+  id: 'ds-door',
+  name: 'Входная дверь',
+  visibility: 'public',
+  ownerUserId: null,
+  conditions: {
+    version: 1,
+    all: [
+      { kind: 'label', include: ['person'], leaveOut: [], minConfidence: 0.6 },
+      { kind: 'dwell', zones: [{ name: 'Porch' }], seconds: 10 },
+    ],
+  },
+};
+
+function FiltersPattern() {
   return (
     <ApiContext value={DS_RULES_API}>
       <MeContext value={DS_ADMIN}>
         <Block
-          id="alert-rules"
-          title="Alert rules"
-          rule="The Rules tab of the Alerts page (an administrator's): Armed and its hours, then each rule a row: its on/off Switch, its name (a link to the editor), the summary in words, and Priority · Pushes · matches today; the ⋯ edits, moves up or down and deletes. The built-in rule links to Event types and has no Delete."
+          id="filters"
+          title="Filters"
+          rule="The Events page's left column: All events, Detections, then my filters, the selected one's editor under it: the conditions (each kind its own fields; a stateful one says it counts from when it was made; hidden cameras said and kept), the preview 'Would have matched N times in the last 24 hours', Save, Save as filter, Delete; then Notify me and, for an administrator on a public filter, its Rules (patterns/filters.md)."
         >
           <div className={styles.feedDemo}>
-            <RulesList />
+            <FilterEditor
+              filter={DS_PUBLIC_FILTER}
+              cameras={[]}
+              search={{ cameras: [], sources: [], types: [] }}
+              onSavedAs={() => undefined}
+              onChanged={() => undefined}
+              onDeleted={() => undefined}
+            />
+          </div>
+        </Block>
+        <Block
+          id="subscription"
+          title="Subscription"
+          rule="Notify me and My subscriptions: channels (push, e-mail), the level (critical says it arrives as important in the browser), the break, quiet hours and the pause; Leave only where the policy allows it."
+        >
+          <div className={styles.feedDemo}>
+            <SubscriptionForm value={null} onSave={() => Promise.resolve()} />
           </div>
         </Block>
       </MeContext>

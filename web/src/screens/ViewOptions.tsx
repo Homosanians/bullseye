@@ -46,6 +46,8 @@ import {
   parseColumnsChoice,
   type ColumnsChoice,
 } from './live/layout';
+import { pickerOptions } from '../feed/FeedPicker';
+import { useFilters } from '../filters/useFilters';
 import { parseTimelineEvents, useLivePrefs } from './live/livePrefs';
 import styles from './ViewOptions.module.css';
 
@@ -282,29 +284,27 @@ function ThumbsRow() {
   );
 }
 
-const TIMELINE_EVENTS_CHOICES = [
-  { value: 'off', label: 'Off' },
-  { value: 'alerts', label: 'Alerts' },
-  { value: 'detections', label: 'Detections' },
-  { value: 'all', label: 'All events' },
-];
-
 /**
- * What the grid's timeline marks: nothing, or the Alerts of its cameras (since
- * a project decision the matches of the alert rules), their Detections or All events, and of which
- * cameras. A choice of this browser. The camera tree is the shared one, ticked is shown; the
- * browser keeps the cameras left out, so a camera added later is marked until it is cleared. The
- * one-camera timeline follows the picker of its Feed tab.
+ * What the grid's timeline marks: nothing, or its cameras' events under one of
+ * the filters the Events page lists (All events, Detections, then my filters), and
+ * of which cameras. A choice of this browser. The camera tree is the shared one, ticked is shown;
+ * the browser keeps the cameras left out, so a camera added later is marked until it is cleared.
+ * The one-camera timeline follows the picker of its Feed tab.
  */
 function TimelineEventsRow({ cameras }: { cameras: readonly CameraFilterCamera[] }) {
   const [prefs, setPrefs] = useLivePrefs();
+  const filters = useFilters();
+  const TIMELINE_EVENTS_CHOICES = [
+    { value: 'off', label: 'Off' },
+    ...pickerOptions(filters.lists, prefs.events === 'off' ? 'detections' : prefs.events),
+  ];
   const all = cameras.map((camera) => camera.id);
   const hidden = new Set(prefs.eventsHidden);
   const shown = all.filter((id) => !hidden.has(id));
   return (
     <Row
       label="Timeline events"
-      info="What the grid's timeline marks for its cameras: the Alerts (what matched an alert rule), every Detection (an object seen), or All events. The timeline of one camera follows its Feed tab."
+      info="What the grid's timeline marks for its cameras: All events, every Detection (an object seen), or what one of your filters keeps, as the Events page lists them. The timeline of one camera follows its Feed tab."
     >
       <Select
         label="Timeline events"

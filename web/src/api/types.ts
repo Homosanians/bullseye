@@ -2573,6 +2573,8 @@ export interface FeedFilter {
   kinds?: RulePick;
   rules?: RulePick;
   priority?: RulePriority | null;
+  /** A saved filter's id, sent as `filter`: the rows must pass it too. */
+  saved?: string;
 }
 export const FEED_FILTER_QUERY = [
   'camera',

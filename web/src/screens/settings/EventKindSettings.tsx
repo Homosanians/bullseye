@@ -1,7 +1,7 @@
 import { useContext, useEffect, useId, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
-import { RULES_HREF } from '../events/eventsAddress';
+import { EVENTS_HREF } from '../events/eventsAddress';
 import type { CameraEventPath } from '../../api/types';
 import { CheckboxTree, type CheckboxTreeItem } from '../../components/CheckboxTree';
 import { InfoTip } from '../../components/InfoTip';
@@ -432,7 +432,7 @@ export function EventTypesTable({ scope, layer, cameraId }: EventTypesTableProps
                   // Every Bullseye row, so none reads as one that does not alert.
                   cell: (item) =>
                     isCameraItem(item) ? undefined : isAdmin ? (
-                      <a href={RULES_HREF} aria-label={`By rule, ${item.title ?? ''}`}>
+                      <a href={EVENTS_HREF} aria-label={`By rule, ${item.title ?? ''}`}>
                         By rule
                       </a>
                     ) : (

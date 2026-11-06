@@ -2,7 +2,12 @@
  * The filters routes of a project decision (F5a) in the mock: its own in-memory filters. The built-ins, the mock's
  * alert rules as public filters and each user's feed views as their private filters are read as the old
  * routes leave them (the server's sync); filters made here are kept here. Subscriptions, rules and places
- * are the mock's own; the notice log is empty.
+ * are the mock's own. The notice log lists, for each subscription, the newest matches of its filter as if
+ * they had been sent (the mock sends nothing).
+ *
+ * The mock applies the conditions it can (`mockPasses`): camera, source, kind, object with its least
+ * score, zone and time of day and week, and OR groups of them. The stateful ones (dwell, moving, first step,
+ * count, line) and `counted` read facts the mock does not keep: they pass.
  */
 import {
   FILTER_ALL_EVENTS_ID,
@@ -64,6 +69,75 @@ export interface FiltersEnv {
 const DAY_MS = 86_400_000;
 const CREATED = '2026-10-01T08:00:00.000Z';
 
+/** What the mock knows of an event to test a filter on it. */
+export interface MockEventFacts {
+  cameraId: string | null;
+  source: string;
+  kind: string;
+  /** The object's label (a detection's), or null. */
+  label: string | null;
+  /** The object's score, 0 to 1, or null. */
+  score: number | null;
+  start: string;
+  /** The zones it was in, by id or name. */
+  zones?: readonly string[];
+}
+
+const pickPasses = (include: readonly string[], leaveOut: readonly string[], value: string | null) =>
+  (include.length === 0 || (value !== null && include.includes(value))) &&
+  (value === null || !leaveOut.includes(value));
+
+/** Whether an event passes the conditions, as far as the mock can tell (see the file's note). */
+export function mockPasses(conditions: FilterConditions | null, event: MockEventFacts): boolean {
+  if (conditions === null) return false;
+  const one = (condition: FilterCondition): boolean => {
+    switch (condition.kind) {
+      case 'camera':
+        return pickPasses(condition.include, condition.leaveOut, event.cameraId);
+      case 'source':
+        return pickPasses(condition.include, condition.leaveOut, event.source);
+      case 'kind':
+        return (
+          pickPasses(condition.include, condition.leaveOut, event.kind) ||
+          (event.label !== null && pickPasses(condition.include, condition.leaveOut, event.label))
+        );
+      case 'label':
+        // With no label named, any detected object: what Detections is.
+        return (
+          (event.label !== null || isDetectorKind(event)) &&
+          pickPasses(condition.include, condition.leaveOut, event.label ?? event.kind) &&
+          (condition.minConfidence === undefined ||
+            event.score === null ||
+            event.score >= condition.minConfidence)
+        );
+      case 'zone': {
+        const zones = event.zones ?? [];
+        const named = (pick: FilterZonePick) => zones.includes(pick.id ?? pick.name ?? '');
+        return (
+          (condition.include.length === 0 || condition.include.some(named)) &&
+          !condition.leaveOut.some(named)
+        );
+      }
+      case 'time': {
+        const at = new Date(event.start);
+        const day = (at.getUTCDay() + 6) % 7;
+        return condition.days[day]?.[at.getUTCHours()] === '1';
+      }
+      case 'any_of':
+        return condition.groups.some((group) => group.every(one));
+      default:
+        return true;
+    }
+  };
+  return conditions.all.every(one);
+}
+
+/** A camera event of a detector's label (the demo's analytics): an object, with its kind as the label. */
+const isDetectorKind = (event: MockEventFacts) =>
+  ['person', 'car', 'animal', 'bicycle', 'motorcycle', 'truck', 'face', 'license_plate'].includes(
+    event.kind,
+  );
+
 const zonePicks = (picks: readonly RuleZonePick[]): FilterZonePick[] =>
   picks.map((pick) => (pick.id !== null ? { id: pick.id } : { name: pick.name ?? '' }));
 
@@ -91,7 +165,18 @@ function countConditions(all: readonly FilterCondition[]): number {
   );
 }
 
-export function createMockFilters(env: FiltersEnv): { handlers: FiltersHandlers } {
+export interface MockFilters {
+  handlers: FiltersHandlers;
+  /**
+   * Whether an event passes a saved filter I may use (its stored conditions, never the reader's
+   * cut: a camera list emptied by hiding is not "any"); null when there is no such filter for me.
+   */
+  passes: (filterId: string, event: MockEventFacts) => boolean | null;
+  /** Whether a saved filter is one I may use (`feed?filter=` answers 404 otherwise). */
+  usable: (filterId: string) => boolean;
+}
+
+export function createMockFilters(env: FiltersEnv): MockFilters {
   const builtIn = (id: string, name: string, key: string, all: FilterCondition[]): SavedFilter => ({
     id,
     name,
@@ -320,17 +405,21 @@ export function createMockFilters(env: FiltersEnv): { handlers: FiltersHandlers 
     return errors;
   };
 
-  /** The demo's events of the last 24 h on cameras I see, by the conditions' cameras only (E2 extends it to the rest). */
+  /** The demo's events of the last 24 h on cameras I see that pass the conditions (`mockPasses`). */
   const preview = (conditions: FilterConditions | null) => {
-    const cameras = (conditions?.all ?? []).flatMap((condition) =>
-      condition.kind === 'camera' ? condition.include : [],
-    );
     const rows = (env.cameraEvents?.() ?? [])
       .filter(
         (event) =>
           Date.parse(event.start) >= env.now - DAY_MS &&
           (event.cameraId === null || env.maySeeCamera(event.cameraId)) &&
-          (cameras.length === 0 || (event.cameraId !== null && cameras.includes(event.cameraId))),
+          mockPasses(conditions, {
+            cameraId: event.cameraId,
+            source: event.source,
+            kind: event.kind,
+            label: null,
+            score: null,
+            start: event.start,
+          }),
       )
       .sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
     return {
@@ -687,8 +776,43 @@ export function createMockFilters(env: FiltersEnv): { handlers: FiltersHandlers 
     'GET notice-log': (_request, _id, query) => {
       const user = query.get('user');
       if (!env.isAdmin() && user !== null && user !== env.userId()) return forbidden();
-      return ok(200, { items: [] });
+      const whose = env.isAdmin() ? user : env.userId();
+      const items = [...subscriptions.values()]
+        .filter((subscription) => whose === null || subscription.userId === whose)
+        .flatMap((subscription) => {
+          const filter = find(subscription.filterId);
+          if (!filter) return [];
+          return preview(filter.conditions)
+            .rows.slice(0, 3)
+            .flatMap((row) =>
+              subscription.channels.map((channel) => ({
+                id: `notice-${subscription.id}-${row.eventId}-${channel}`,
+                at: row.at,
+                userId: subscription.userId,
+                subscriptionId: subscription.id,
+                filterId: filter.id,
+                filterRevision: filter.revision,
+                eventId: row.eventId,
+                phase: 'start',
+                trigger: 'enters',
+                channel,
+                level: subscription.level,
+                result: 'sent',
+              })),
+            );
+        })
+        .sort((a, b) => b.at.localeCompare(a.at));
+      return ok(200, { items });
     },
   };
-  return { handlers };
+  const usableId = (id: string) => {
+    const filter = find(id);
+    return filter !== undefined && usable(filter);
+  };
+  const passes = (id: string, event: MockEventFacts) => {
+    const filter = find(id);
+    if (!filter || !usable(filter)) return null;
+    return mockPasses(filter.conditions, event);
+  };
+  return { handlers, passes, usable: usableId };
 }

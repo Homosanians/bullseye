@@ -957,6 +957,7 @@ export function feedFilterQuery(filter: FeedFilter): URLSearchParams {
   for (const pick of filter.zones?.include ?? []) query.append('zone', zone(pick));
   for (const pick of filter.zones?.leaveOut ?? []) query.append('notZone', zone(pick));
   if (filter.priority) query.set('priority', filter.priority);
+  if (filter.saved !== undefined) query.set('filter', filter.saved);
   return query;
 }
 

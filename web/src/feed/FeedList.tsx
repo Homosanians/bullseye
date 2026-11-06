@@ -13,7 +13,7 @@ import { growHandlers, hoverGrowth } from '../search/hoverGrowth';
 import { useHoverPreview } from '../search/useHoverPreview';
 import { useEventStill } from '../search/useStill';
 import { navigate } from '../navigation';
-import { ruleHref } from '../screens/events/eventsAddress';
+import { filterHref } from '../screens/events/eventsAddress';
 import { dayHeading } from '../screens/search/EventResults';
 import { type CameraNaming, nameOf, namesEach } from '../screens/timeline/cameraNaming';
 import type { ZoneClock } from '../screens/zoneClock';
@@ -367,7 +367,7 @@ const ROW_MENU = [
   { value: 'mute', label: 'Mute this rule for 1 h' },
 ];
 /** An administrator's: the rule opened in the editor. */
-const EDIT_RULE = { value: 'edit', label: 'Edit rule' };
+const EDIT_RULE = { value: 'edit', label: 'Edit its filter' };
 
 /** An alert row's "⋯": why it is here, the rule muted for an hour, and for an admin "Edit rule" (the feed's rows and the Events page's player pane). */
 export function RowMenu({
@@ -389,7 +389,7 @@ export function RowMenu({
       options={options}
       onChoose={(value) => {
         if (value === 'why') onWhy(row);
-        else if (value === 'edit' && row.ruleId !== undefined) navigate(ruleHref(row.ruleId));
+        else if (value === 'edit' && row.ruleId !== undefined) navigate(filterHref(row.ruleId));
         else onMute(row);
       }}
     />

@@ -71,7 +71,7 @@ export async function searchPage(
   const show = state.show ?? 'all';
   if (show === 'all') return api.searchEvents(query);
   const chosen = conditionsFilter(
-    {},
+    query.filter === undefined ? {} : { saved: query.filter },
     { cameras: [], sources: query.sources ?? [], types: query.types ?? [] },
   );
   // The cameras chosen, or above the feed's scope (64) no list: every camera, as the feed does.
@@ -106,6 +106,7 @@ function queryOf(state: EventSearchState, from: string, to: string): EventSearch
     cameras: state.cameras,
     sources: state.sources,
     types: state.types,
+    ...(state.filter === undefined ? {} : { filter: state.filter }),
     limit: PAGE_SIZE,
   };
 }

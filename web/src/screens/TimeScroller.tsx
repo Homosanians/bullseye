@@ -604,6 +604,8 @@ export interface TimeScrollerProps {
   gridMarks?: {
     /** What the marks are (View options): the Alerts by default, the Detections or All events. */
     show?: FeedShow;
+    /** The saved filter the marks pass too, or null. */
+    saved?: string | null;
     cameraIds: readonly string[];
     nameOf: (cameraId: string) => string;
     onOpen: (cameraId: string, timeMs: number) => void;
@@ -936,7 +938,8 @@ export function TimeScroller({
   const feedTabs = singleMarks && !phone;
   const feedState = useFeedState(feedTabs || (cameras !== undefined && gridDetections !== null));
   const followsFeed =
-    feedTabs && (feedState.show !== 'all' || conditionCount(feedState.filter) > 0);
+    feedTabs &&
+    (feedState.show !== 'all' || feedState.filter.saved !== undefined || conditionCount(feedState.filter) > 0);
   const ownCamera = useMemo(() => [deviceId], [deviceId]);
   const eventSingle = useEventMarks(
     deviceId,
@@ -967,6 +970,7 @@ export function TimeScroller({
     view.topMs - span,
     view.topMs,
     gridMarks?.show,
+    gridMarks?.saved ?? null,
   );
   const sharedIds = gridMarks?.cameraIds;
   const grid = useMemo(

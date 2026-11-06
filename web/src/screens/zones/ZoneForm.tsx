@@ -9,7 +9,7 @@ import { TextInput } from '../../components/TextInput';
 import { DETECTOR_LABEL_CHOICES } from '../settings/DetectionSettings';
 import { Checklist, parseNumber } from '../settings/fields';
 import { ALL_WEEK, WeekScheduleField } from '../../components/WeekScheduleField';
-import { ruleHref } from '../events/eventsAddress';
+import { filterHref } from '../events/eventsAddress';
 import type { EditZone, ZoneDraft, ZoneErrors } from './zoneDraft';
 import styles from './zones.module.css';
 
@@ -201,7 +201,7 @@ function RuleLine({ ruleId }: { ruleId: string }) {
     <SettingRow label="Alerts" labelFor="group" info={RULE_INFO}>
       <span className={styles.zoneRuleLine} data-testid="zone-rule">
         <span>{name === null ? 'Through its alert rule' : `Through the rule ${name}`}</span>
-        {isAdmin && <a href={ruleHref(ruleId)}>Edit in Rules</a>}
+        {isAdmin && <a href={filterHref(ruleId)}>Edit its filter</a>}
       </span>
     </SettingRow>
   );

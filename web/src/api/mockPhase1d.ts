@@ -56,6 +56,7 @@ import {
   type ReviewItemModel,
   type Zone,
 } from './types';
+import type { MockEventFacts } from './mockFilters';
 import {
   MOCK_ALERT_RULES,
   forbidden,
@@ -96,6 +97,8 @@ export interface Phase1dEnv {
   cameraEvents?: () => readonly BoxEventModel[];
   /** Whether the camera's events of this type are ticked Alert (the built-in rule's condition). */
   countsEvent?: (cameraId: string, source: string, kind: string) => boolean;
+  /** `feed?filter=`: whether a row passes a saved filter; null when the user may not use it. */
+  savedFilter?: (filterId: string, event: MockEventFacts) => boolean | null;
 }
 
 const DAY_MS = 86_400_000;
@@ -659,6 +662,7 @@ export function createMockPhase1d(env: Phase1dEnv): {
       pick('source', row.source) &&
       pick('kind', row.kind) &&
       pick('rule', row.ruleId) &&
+      savedPasses(row, query.get('filter')) &&
       (zoneIn.length === 0 || zoneIn.some((zone) => zones.includes(zone.toLowerCase()))) &&
       !zoneOut.some((zone) => zones.includes(zone.toLowerCase())) &&
       (priority === null || row.priority === priority)
@@ -666,6 +670,17 @@ export function createMockPhase1d(env: Phase1dEnv): {
   };
   const zoneName = (id: string) =>
     [...zones.values()].flat().find((zone) => zone.id === id)?.name ?? id;
+  const savedPasses = (row: FeedRow, filterId: string | null) =>
+    filterId === null ||
+    env.savedFilter?.(filterId, {
+      cameraId: row.cameraId,
+      source: row.source,
+      kind: row.kind ?? row.label ?? '',
+      label: row.label,
+      score: row.score,
+      start: row.start,
+      zones: row.zones.flatMap((zone) => [zone, zoneName(zone)]),
+    }) === true;
   const viewErrors = (draft: FeedViewDraft, others: FeedView[]): FieldError[] => {
     const name = typeof draft.name === 'string' ? draft.name : '';
     if (name.trim().length === 0 || name.length > FEED_VIEW_NAME_MAX || name.trim() !== name) {
@@ -929,6 +944,11 @@ export function createMockPhase1d(env: Phase1dEnv): {
         });
       }
       if (errors.length > 0) return invalid('The query cannot be used', errors);
+      const savedId = query.get('filter');
+      if (savedId !== null && env.savedFilter !== undefined) {
+        const probe = { cameraId: null, source: '', kind: '', label: null, score: null, start: '' };
+        if (env.savedFilter(savedId, probe) === null) return notFound('The filter was not found');
+      }
       const mine = feedReviewed.get(env.userId()) ?? new Set<string>();
       const visibleRows = (show === 'alerts' ? alerts : feedRows)
         .filter((row) => row.cameraId !== null && env.maySeeCamera(row.cameraId))

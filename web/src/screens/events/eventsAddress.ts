@@ -1,4 +1,4 @@
-import type { FeedChoice } from '../../feed/feedChoice';
+import { currentChoice, filterIdOf, type FeedChoice } from '../../feed/feedChoice';
 import {
   conditionsOf,
   parseSearch,
@@ -8,23 +8,17 @@ import {
 
 /*
  * The Events page's addresses (the events page plan, E-R1):
- * - `#/events?show=alerts`, `?show=detections`, `?show=all` or `?view=<id>`: a list as it is;
+ * - `#/events?show=detections`, `?show=all` or `?filter=<id>`: a list as it is;
  * - the conditions after it (`range`, `camera`, `source`, `type`, as Search wrote them): a search;
- * - `#/events` alone: the list this user chose last on this browser;
- * - `#/events/rules`, `/rules/<id|new>`: the administrator's Rules tab and its editor.
+ * - `#/events` alone: the list this user chose last on this browser.
+ * Older addresses still land: `?view=<id>` is that view's filter (same id), `?show=alerts` is
+ * Detections, and the old Rules tab's `#/events/rules/<id>` is the rule's filter (same id).
  * A range the address does not name is any time, as a list is read.
  */
 
 export const EVENTS_HREF = '#/events';
-export const RULES_HREF = '#/events/rules';
-export const ruleHref = (id: string) => `${RULES_HREF}/${encodeURIComponent(id)}`;
-
-export type EventsTab = 'events' | 'rules';
 
 export interface EventsAddress {
-  tab: EventsTab;
-  /** In Rules, the rule being edited (`new` for a new one). */
-  editing: string | null;
   /** The list the address names; null for the one chosen last. */
   list: FeedChoice | null;
   /** The conditions; any time and nothing chosen is the list as it is. */
@@ -47,39 +41,46 @@ export function isListAsIs(conditions: EventSearchState): boolean {
 }
 
 function listOf(params: URLSearchParams): FeedChoice | null {
-  const view = params.get('view');
-  if (view !== null && view !== '') return `view:${view}`;
+  for (const name of ['filter', 'view']) {
+    const id = params.get(name);
+    if (id !== null && id !== '') return `filter:${id}`;
+  }
   const show = params.get('show');
-  if (show === 'alerts' || show === 'detections' || show === 'all') return show;
+  if (show === 'alerts' || show === 'detections' || show === 'all') return currentChoice(show);
   return null;
 }
 
-/** What the router hands the page (`rules/gate`, `?show=alerts&camera=gate`). */
+/** What the router hands the page (`?show=detections&camera=gate`, `?filter=f1`, an old `rules/<id>`). */
 export function parseEvents(path: string): EventsAddress {
   const queryAt = path.indexOf('?');
   const where = queryAt < 0 ? path : path.slice(0, queryAt);
   const params = new URLSearchParams(queryAt < 0 ? '' : path.slice(queryAt + 1));
   const [first = '', second] = where.split('/');
-  const list = listOf(params);
+  // The old Rules tab: a rule is its filter now; the tab itself and a new rule are the list chosen last.
+  const rule =
+    first === 'rules' && second !== undefined && second !== '' && second !== 'new'
+      ? decodeURIComponent(second)
+      : null;
+  const list: FeedChoice | null = rule !== null ? `filter:${rule}` : listOf(params);
   const conditions = conditionsOf(params, 'any');
   // The list is the page's, not a condition: a search keeps it beside its conditions.
   delete conditions.show;
-  return {
-    tab: first === 'rules' ? 'rules' : 'events',
-    editing: first === 'rules' && second ? decodeURIComponent(second) : null,
-    list,
-    conditions,
-  };
+  return { list, conditions };
 }
 
 /** The address of a list and its conditions. */
 export function eventsHref(list: FeedChoice, conditions: EventSearchState = LIST_AS_IS): string {
   const query = new URLSearchParams();
-  if (list.startsWith('view:')) query.set('view', list.slice('view:'.length));
-  else query.set('show', list);
+  const current = currentChoice(list);
+  const filterId = filterIdOf(current);
+  if (filterId !== null) query.set('filter', filterId);
+  else query.set('show', current);
   writeConditions(query, conditions, { anyUnwritten: true });
   return `${EVENTS_HREF}?${query.toString()}`;
 }
+
+/** A saved filter on the Events page: its results and its editor. */
+export const filterHref = (filterId: string) => eventsHref(`filter:${filterId}`);
 
 /**
  * The Events page's address for an old one (E-R1), or null when `areaId` is not one of them. An
@@ -87,8 +88,8 @@ export function eventsHref(list: FeedChoice, conditions: EventSearchState = LIST
  * - `#/search?…` is the same search: its list (`show`, All events when it named none) and its
  *   conditions, the last 24 hours when it named no range, as Search read it. Its Footage tab was
  *   never built, so `tab` and the footage's own parts go;
- * - `#/alerts` is the list chosen last, as the Alerts page opened; `#/alerts/rules…` is Rules, and
- *   a query is kept as it was.
+ * - `#/alerts` is the list chosen last, as the Alerts page opened; `#/alerts/rules…` the old Rules
+ *   tab's address (a rule's filter), and a query is kept as it was.
  */
 export function legacyEventsHref(areaId: string, path: string): string | null {
   if (areaId === 'search') {

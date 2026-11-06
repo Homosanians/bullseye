@@ -1,4 +1,4 @@
-import { LayoutGrid, List, ListFilter, SlidersHorizontal } from 'lucide-react';
+import { LayoutGrid, List, ListFilter } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
@@ -22,12 +22,11 @@ import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { DESKTOP_QUERY, TABLET_QUERY } from '../../breakpoints';
 import { classesOf, isCameraStatus } from '../../events/eventWords';
 import { useEventKinds } from '../../events/useKindClasses';
-import { FEED_CHOICES, showOf, viewIdOf, type FeedChoice } from '../../feed/feedChoice';
-import { FeedPicker } from '../../feed/FeedPicker';
-import { ViewMenu } from '../../feed/FeedPanel';
-import { FilterSheet } from '../../feed/FilterSheet';
-import { conditionCount } from '../../feed/feedRows';
+import { filterChoice, filterIdOf, showOf, type FeedChoice } from '../../feed/feedChoice';
+import { FeedPicker, choiceOf } from '../../feed/FeedPicker';
 import { useFeedState, type FeedState } from '../../feed/useFeedState';
+import { FilterColumn } from '../../filters/FilterColumn';
+import { FilterEditor } from '../../filters/FilterEditor';
 import { replaceAddress } from '../../navigation';
 import { formatClock, formatDateWords } from '../../time/boxTime';
 import { useNow } from '../useNow';
@@ -47,7 +46,7 @@ import {
   withoutDiagnostics,
 } from '../search/searchWords';
 import { searchZone } from '../search/searchZone';
-import { conditionsFilter, type EventSearch } from '../search/useEventSearch';
+import type { EventSearch } from '../search/useEventSearch';
 import { EventDetails } from './EventDetails';
 import { LIST_AS_IS, eventsHref, isListAsIs, parseEvents } from './eventsAddress';
 import { useFeedResults, useLiveSearch } from './useEventsResults';
@@ -117,11 +116,13 @@ function typeChips(
   return [...chips.values()].map((chip) => [chip.label, chip.types]);
 }
 
-/** The words of a list: Alerts, Detections, All events or the view's name. */
+/** The words of a list: All events, Detections or the filter's name. */
 function listWords(choice: FeedChoice, state: FeedState): string {
-  const view = viewIdOf(choice);
-  if (view === null) return FEED_CHOICES.find((one) => one.value === choice)?.label ?? choice;
-  return state.views.views.find((one) => one.id === view)?.name ?? 'View';
+  if (state.saved !== null) return state.saved.name;
+  if (filterIdOf(choice) !== null) return 'Filter';
+  return (
+    state.filters.lists.builtIns.find((filter) => choiceOf(filter) === choice)?.name ?? choice
+  );
 }
 
 /** Where the results come from (the seam E2's filters plug into). */
@@ -148,10 +149,11 @@ const WAITING: EventSearch = {
 };
 
 /**
- * The Events tab: the lists (Alerts, Detections, All events and the user's views) and Search's
- * conditions (time, cameras, source and kind), the results, and the player (E-R2 to E-R5). A list
- * as it is reads the feed; a condition set makes it a search over the events-search route. The
- * list and the conditions live in the address.
+ * The Events page: the filters (All events, Detections and my saved filters) with the
+ * selected one's editor, Search's conditions over it (time, cameras, source and kind), the
+ * results, and the player (E-R2 to E-R5). A list as it is reads the feed under the filter; a
+ * condition set makes it a search over the events-search route, the filter passed too. The list
+ * and the conditions live in the address.
  */
 export function EventsBrowser({
   path,
@@ -185,8 +187,8 @@ export function EventsBrowser({
   const feedState = useFeedState(true, addressList);
   const list: FeedChoice = feedState.choice;
   const show = showOf(list);
-  const viewId = viewIdOf(list);
-  const view = feedState.view;
+  const savedId = filterIdOf(list);
+  const filters = feedState.filters;
 
   // The kinds and their classes, shared with Logs and the timeline.
   const listed = useEventKinds();
@@ -236,25 +238,21 @@ export function EventsBrowser({
     [read, sheetCameras],
   );
 
-  // The list's own filter (a view's, or the filter sheet's: zones, labels, rules, priority) with
-  // the conditions over it: what is listed, and what "Save as view" keeps.
-  const ownFilter = feedState.filter;
-  const filtered = viewId !== null || conditionCount(ownFilter) > 0;
-  const listFilterJson = JSON.stringify(conditionsFilter(ownFilter, conditions));
-  const listFilter = useMemo(() => JSON.parse(listFilterJson) as FeedFilter, [listFilterJson]);
+  // The saved filter's id, passed with every reading: the feed's (`filter=`) and the search's.
+  const listFilter = feedState.filter;
+  const listFilterJson = JSON.stringify(listFilter);
+  const withFilter = savedId === null ? {} : { filter: savedId };
 
-  // Where the results come from (the seam E2's filters plug into): the feed for a list as it is
-  // and for a list under a filter the search cannot say; the events search for the conditions.
+  // Where the results come from: the feed under the filter for a list as it is; the
+  // events search under the filter for the conditions. A filter waits for the list to be read.
   const source: Source =
-    (viewId !== null && view === null) || (cameraIds === null && show !== 'all')
+    (savedId !== null && !filters.loaded) || (cameraIds === null && show !== 'all')
       ? { kind: 'wait' }
       : searchesNothing(conditions)
-        ? { kind: 'search', state: { ...conditions, show } }
-        : filtered
-          ? { kind: 'feed', show, filter: listFilter, time: conditions.range }
-          : asIs
-            ? { kind: 'feed', show, filter: NO_FILTER, time: 'any' }
-            : { kind: 'search', state: { ...conditions, show } };
+        ? { kind: 'search', state: { ...conditions, show, ...withFilter } }
+        : asIs
+          ? { kind: 'feed', show, filter: listFilter, time: 'any' }
+          : { kind: 'search', state: { ...conditions, show, ...withFilter } };
   const sourceKey = `${source.kind}|${list}|${JSON.stringify(conditions)}|${listFilterJson}`;
   const feedResults = useFeedResults(
     source.kind === 'feed' ? source.show : show,
@@ -284,7 +282,6 @@ export function EventsBrowser({
     source.kind === 'feed' ? feedResults : source.kind === 'search' ? searchResults : WAITING;
 
   const [sheet, setSheet] = useState(false);
-  const [filterSheet, setFilterSheet] = useState(false);
   const [choosingRange, setChoosingRange] = useState(false);
   const [open, setOpen] = useState(true);
   const [view_, setView] = useState<ResultsView>('grid');
@@ -295,8 +292,8 @@ export function EventsBrowser({
     setAddressList(null);
     feedState.choose(next);
   };
-  // A view just saved (or one deleted) holds the cameras and kinds now; only the time stays, as a
-  // view stores none.
+  // A filter just saved from the search holds its cameras and kinds now; only the time stays, as a
+  // filter keeps what, and Time picks when.
   const chooseSaved = (next: FeedChoice) => {
     setAddressList(null);
     feedState.choose(next);
@@ -374,7 +371,7 @@ export function EventsBrowser({
     />
   );
 
-  const filters = (inSheet: boolean, top?: ReactNode) => (
+  const conditionsColumn = (inSheet: boolean, top?: ReactNode) => (
     <SearchFilters
       cameras={devices}
       kinds={kinds}
@@ -390,45 +387,45 @@ export function EventsBrowser({
     />
   );
 
-  // The lists, as a list (E-R3: "a list and an editor, not a select").
-  const lists = (
-    <nav aria-label="Lists" className={styles.eventsLists}>
-      <ul>
-        {[
-          ...FEED_CHOICES,
-          ...feedState.views.views.map((one) => ({
-            value: `view:${one.id}` as FeedChoice,
-            label: one.name,
-          })),
-        ].map((option) => (
-          <li key={option.value}>
-            <button
-              type="button"
-              className={styles.eventsList}
-              aria-current={option.value === list ? 'true' : undefined}
-              onClick={() => {
-                chooseList(option.value);
-              }}
-            >
-              {option.label}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </nav>
+  // The selected filter (a built-in or one of mine) and its editor (E-R3: "a list and an editor,
+  // not a select"); null while a filter is still being read.
+  const selected =
+    feedState.saved ??
+    (savedId === null
+      ? (filters.lists.builtIns.find((filter) => choiceOf(filter) === list) ?? null)
+      : null);
+  const editor = selected !== null && (
+    <FilterEditor
+      key={selected.id}
+      filter={selected}
+      cameras={sheetCameras}
+      search={conditions}
+      onSavedAs={(made) => {
+        void filters.reload().then(() => {
+          chooseSaved(filterChoice(made.id));
+        });
+      }}
+      onChanged={() => {
+        void filters.reload();
+      }}
+      onDeleted={() => {
+        void filters.reload().then(() => {
+          chooseList('detections');
+        });
+      }}
+    />
   );
 
-  // The view's "⋯" (Save as view, Save changes, Rename, Delete, Make this an alert rule), over
-  // the filter the list and its conditions make; "Save as view" saves where today's sheet does.
-  const viewMenuState = {
-    choice: list,
-    view,
-    changed: view !== null && (feedState.changed || !isListAsIs({ ...conditions, range: 'any' })),
-    filter: listFilter,
-    views: feedState.views,
-    choose: chooseSaved,
-  };
-  const ownCount = conditionCount(ownFilter);
+  // The filters, as a list with the selected one's editor under it.
+  const lists = (
+    <FilterColumn
+      filters={filters}
+      choice={list}
+      onChoose={chooseList}
+      editor={editor}
+      cameraName={(id) => cameraName(id)}
+    />
+  );
 
   const rangeLine = rangeWords !== null && (
     <p className={styles.eventsRangeWords}>
@@ -462,7 +459,7 @@ export function EventsBrowser({
         view={view_}
         left={
           layout === 'wide'
-            ? filters(
+            ? conditionsColumn(
                 false,
                 <div className={styles.eventsColumnTop}>
                   {lists}
@@ -481,7 +478,7 @@ export function EventsBrowser({
                 <FeedPicker
                   choice={list}
                   onChoose={chooseList}
-                  views={feedState.views.views}
+                  lists={filters.lists}
                   chips={phone}
                 />
               </div>
@@ -499,25 +496,6 @@ export function EventsBrowser({
                 {activeCount > 0 && <span className={styles.eventsFilterCount}>{activeCount}</span>}
               </Button>
             )}
-            <Button
-              icon
-              aria-label={ownCount === 0 ? 'Filter' : `Filter, ${String(ownCount)} set`}
-              title="Filter: zones, labels and the rest of the list's own conditions"
-              onClick={() => {
-                setFilterSheet(true);
-              }}
-            >
-              <Icon icon={SlidersHorizontal} />
-              {ownCount > 0 && (
-                <span className={styles.eventsFilterCount} aria-hidden="true">
-                  {ownCount}
-                </span>
-              )}
-            </Button>
-            <ViewMenu
-              state={viewMenuState}
-              unsavedReason="Saving a search on this list comes with saved filters"
-            />
             {layout !== 'narrow' && (
               <SegmentedControl
                 label="Show results as"
@@ -554,7 +532,7 @@ export function EventsBrowser({
             setSheet(false);
           }}
         >
-          <div className={styles.eventsSheetBody}>{filters(true)}</div>
+          <div className={styles.eventsSheetBody}>{conditionsColumn(true, editor)}</div>
           <Button
             variant="primary"
             block
@@ -568,21 +546,6 @@ export function EventsBrowser({
               : `Show ${search.total.count.toLocaleString('en-US')}${search.total.more ? '+' : ''} ${search.total.count === 1 && !search.total.more ? 'result' : 'results'}`}
           </Button>
         </BottomSheet>
-      )}
-      {filterSheet && (
-        <FilterSheet
-          show={show}
-          filter={feedState.filter}
-          onChange={feedState.setFilter}
-          time={typeof conditions.range === 'string' ? conditions.range : 'any'}
-          onTimeChange={(time) => {
-            setConditions({ ...conditions, range: time });
-          }}
-          cameras={sheetCameras}
-          onClose={() => {
-            setFilterSheet(false);
-          }}
-        />
       )}
       {choosingRange && (
         <CustomRange

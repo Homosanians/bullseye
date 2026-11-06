@@ -30,6 +30,7 @@ import {
   type StreamRole,
 } from './types';
 import { forbidden, invalid, mockClassOf, notFound, ok, problem, type Answer } from './mockPhase1b';
+import type { MockEventFacts } from './mockFilters';
 
 export type Phase1cHandlers = {
   [Key in (typeof PHASE_1C_ROUTES)[number]]: (
@@ -48,6 +49,8 @@ export interface Phase1cEnv {
   mayPlayBack(cameraId: string): boolean;
   /** How many events the demo holds over its 30 days (1200 unless asked), to try a busy box. */
   eventCount?: number;
+  /** `filter=`: whether an event passes a saved filter; null when the user may not use it. */
+  savedFilter?: (filterId: string, event: MockEventFacts) => boolean | null;
 }
 
 const HOUR_MS = 3_600_000;
@@ -303,10 +306,26 @@ export function createMockPhase1c(env: Phase1cEnv): {
       const to = query.get('to');
       const before = query.get('before');
       const limit = Number(query.get('limit') ?? SEARCH_DEFAULT_LIMIT);
+      const savedId = query.get('filter');
+      const savedPasses = (event: BoxEventModel, details: EventDetails) =>
+        savedId === null ||
+        env.savedFilter?.(savedId, {
+          cameraId: event.cameraId,
+          source: event.source,
+          kind: event.kind,
+          label: details.objectClass,
+          score: details.confidence,
+          start: event.start,
+        }) === true;
+      if (savedId !== null && env.savedFilter !== undefined) {
+        const probe = { cameraId: null, source: '', kind: '', label: null, score: null, start: '' };
+        if (env.savedFilter(savedId, probe) === null) return notFound('The filter was not found');
+      }
 
       const matching = events.filter(
-        ({ event }) =>
+        ({ event, details }) =>
           env.maySeeEvent(event) &&
+          savedPasses(event, details) &&
           searched(event.source, event.kind) &&
           (cameras.size === 0 || (event.cameraId !== null && cameras.has(event.cameraId))) &&
           // Source and type together are a union: a hit may match either. Asked for nothing: every detection.

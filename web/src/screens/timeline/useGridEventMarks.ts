@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import type { FeedFilter, FeedShow } from '../../api/types';
 import { useFeedMarks } from '../../feed/useFeedMarks';
 import type { EventMarks } from './useEventMarks';
@@ -16,7 +17,10 @@ export function useGridEventMarks(
   enabled: boolean,
   fromMs: number,
   toMs: number,
-  show: FeedShow = 'alerts',
+  show: FeedShow = 'detections',
+  /** A saved filter's id: the marks pass it too. */
+  saved: string | null = null,
 ): EventMarks {
-  return useFeedMarks(show, NO_FILTER, cameraIds, enabled, fromMs, toMs);
+  const filter = useMemo(() => (saved === null ? NO_FILTER : { saved }), [saved]);
+  return useFeedMarks(show, filter, cameraIds, enabled, fromMs, toMs);
 }
