@@ -26,7 +26,8 @@ public enum RulePath
 /// <item>re-run the copy under a new key (<see cref="FilterRuleMigration.ResyncKey"/>): the rules made or changed since F4's copy (their
 /// priority, on or off), the admins' mutes since, and the rules in <see cref="SubscriptionMigration.PendingKey"/>;</item>
 /// <item>keep each event's verdict where a restart does not lose it (an add-only column or table in the log database), written as the event
-/// arrives, so the footage set reads it with its rows instead of checking filters for every row of the log at each rebuild;</item>
+/// arrives and purged with the event log, so the footage set reads it with its rows instead of checking filters for every row of the log at
+/// each rebuild (the verdicts are in memory today, with no eviction);</item>
 /// <item>read the priority from the verdict wherever <c>alert_matches.priority</c> is read today (the feed's urgent lane, the notice's
 /// "Urgent:", the starting level of subscriptions);</item>
 /// <item>decide the review item spread: today every object grouped into an alert review item keeps alert footage, also one no rule matched

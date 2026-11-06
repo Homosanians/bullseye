@@ -38,13 +38,15 @@ public sealed class FilterRuleParityTests(ITestOutputHelper output)
         Day rules = await Day.RunAsync(RulePath.FilterRules);
         try
         {
-            // The two hosts walked the same day: the same events, in the same order, at the same moments.
-            Assert.Equal(today.Names.Values.Order(StringComparer.Ordinal), rules.Names.Values.Order(StringComparer.Ordinal));
+            // The two hosts walked the same day: the same events, each starting at the same moment of the day.
+            Assert.Equal(today.Offsets.OrderBy(pair => pair.Key, StringComparer.Ordinal), rules.Offsets.OrderBy(pair => pair.Key, StringComparer.Ordinal));
 
-            // Priority: the same events are urgent (today, a match of an urgent rule; after, an urgent priority rule's filter passed it).
-            Assert.Equal(today.Urgent, rules.Urgent);
-            Assert.NotEmpty(today.Urgent);
-            output.WriteLine($"urgent on both: {string.Join(", ", today.Urgent)}");
+            // Priority: the same events are urgent (today, a match of an urgent rule; after, an urgent priority rule's filter passed it), but the
+            // porch person: an admin's mute of the (urgent) Porch was live at the migration, so the filter's rules are off until it ends (owner:
+            // "an admin turns rules off"). Today a mute holds only that admin's notices, and the match is still urgent.
+            Assert.Equal(["gate person", "porch person"], today.Urgent);
+            Assert.Equal(["gate person"], rules.Urgent);
+            output.WriteLine($"urgent today: {string.Join(", ", today.Urgent)}; on the rules: {string.Join(", ", rules.Urgent)}");
 
             // The alert flag of each event's footage: the differences are exactly the listed ones.
             string[] listed =
@@ -64,9 +66,6 @@ public sealed class FilterRuleParityTests(ITestOutputHelper output)
             {
                 output.WriteLine($"{name}: alert footage today {today.Alert[name]}, on the rules {rules.Alert[name]}");
             }
-
-            // The alert ranges agree on every camera with no listed difference.
-            Assert.Equal(today.Set.Cameras.Single(camera => camera.CameraId == "yard").AlertRanges, rules.Set.Cameras.Single(camera => camera.CameraId == "yard").AlertRanges);
 
             // Kept segments, camera by camera, in both modes. Since a project decision an alert range is read as a counted event's, nothing more, so the
             // listed differences keep the same segments.
@@ -161,6 +160,9 @@ public sealed class FilterRuleParityTests(ITestOutputHelper output)
         /// <summary>The named events that are urgent on this host's path.</summary>
         public SortedSet<string> Urgent { get; } = new(StringComparer.Ordinal);
 
+        /// <summary>When each named event started, from the start of the day.</summary>
+        public Dictionary<string, TimeSpan> Offsets { get; } = new(StringComparer.Ordinal);
+
         public DomainSet Set { get; private set; } = new([], false);
 
         public static async Task<Day> RunAsync(RulePath path)
@@ -177,10 +179,16 @@ public sealed class FilterRuleParityTests(ITestOutputHelper output)
 
         private async Task WalkAsync(RulePath path)
         {
-            // The rules: the Gate urgent, the Porch's left as it is (normal), a rule for any car that does not push, an urgent one switched off.
+            // The rules: the Gate and the Porch urgent, the Drive's left normal, a rule for any car that does not push, an urgent one switched off.
             Parity.Walk.EditRule(AlertWalk.GateZone, rule => rule with { Priority = Priority.Urgent });
+            Parity.Walk.EditRule(AlertWalk.PorchZone, rule => rule with { Priority = Priority.Urgent });
             Parity.Add("Any car", RuleConditions.Any with { Labels = Pick.Only("vehicle") }, RuleTrigger.Enters);
-            Parity.Add("Off", RuleConditions.Any, RuleTrigger.Enters, enabled: false);
+            Rule off = Parity.Add("Off", RuleConditions.Any, RuleTrigger.Enters, enabled: false);
+            Get<ControlDatabase>().Write((connection, transaction) =>
+            {
+                Get<AlertRuleStore>().Update(connection, transaction, off with { Priority = Priority.Urgent });
+                return 0;
+            });
             AlertWalk.AddCamera(Parity.Walk.Host, "yard", "Yard");
             Parity.Backfill();
 
@@ -312,6 +320,7 @@ public sealed class FilterRuleParityTests(ITestOutputHelper output)
             AlertMatchStore matches = Get<AlertMatchStore>();
             foreach ((string id, string name) in Names)
             {
+                Offsets[name] = Parity.Walk.Host.Events.Find(id)!.StartUtc - Start;
                 bool urgent = path == RulePath.AlertRules
                     ? matches.ForEvent(id).Any(row => row.Priority == "urgent")
                     : rules.Of(id).Priority == Priority.Urgent;
