@@ -76,7 +76,7 @@ test.describe('on a wide screen', () => {
   // No list chosen before on this browser: the Alerts page opened on Alerts.
   test.use({ viewport: { width: 1600, height: 1000 }, feedChoice: null });
 
-  test('an old alerts link opens the alerts, and a search kept becomes a view on the left', async ({
+  test('an old alerts link opens the alerts, and the owner search plays at once and is kept as a view, on the left and on Live', async ({
     page,
   }) => {
     const region = await open(page, './#/alerts');
@@ -87,20 +87,44 @@ test.describe('on a wide screen', () => {
       'true',
     );
 
-    // Detections, last 7 days: a search; "Save as view" keeps it as a list of its own.
+    // The owner's walk, on the mock (it has no Dune footage: Gate stands in): Detections, Gate,
+    // Person, yesterday. The first result plays at once.
     await lists.getByRole('button', { name: 'Detections' }).click();
     await page.getByRole('combobox', { name: 'Time' }).click();
-    await page.getByRole('option', { name: 'Last 7 days' }).click();
-    await expect(page).toHaveURL(/#\/events\?show=detections&range=7d$/);
+    await page.getByRole('option', { name: 'Yesterday' }).click();
+    const filters = region.getByRole('region', { name: 'Event filters' });
+    await filters.getByRole('checkbox', { name: 'All cameras' }).click();
+    await filters.getByRole('checkbox', { name: 'Gate', exact: true }).click();
+    await filters.getByRole('checkbox', { name: 'Camera alarms', exact: true }).click();
+    await filters.getByRole('checkbox', { name: 'Vehicle, Camera analytics' }).click();
+    await expect(page).toHaveURL(/#\/events\?show=detections&range=yesterday&camera=gate&/);
+    await expect(page).toHaveURL(/type=onvif_profile_m\.person/);
+    const rows = region.locator('section[aria-label] > ul > li');
+    await expect(rows.first()).toHaveAttribute('aria-current', 'true');
+    const pane = page.getByRole('complementary', { name: 'Player' });
+    await expect(pane.getByRole('region', { name: 'Gate' })).toBeVisible();
+    await expect(pane.getByText('Person').first()).toBeVisible();
+
+    // "Save as view" keeps it as a list of its own (a filter after F5), current on the left.
     await region.getByRole('button', { name: 'View' }).click();
     await page.getByRole('menuitem', { name: 'Save as view' }).click();
     const dialog = page.getByRole('dialog', { name: 'Save as view' });
-    await dialog.getByRole('textbox', { name: 'Name' }).fill('Last week people');
+    await dialog.getByRole('textbox', { name: 'Name' }).fill('Gate people');
     await dialog.getByRole('button', { name: 'Save' }).click();
-    await expect(lists.getByRole('button', { name: 'Last week people' })).toHaveAttribute(
+    await expect(lists.getByRole('button', { name: 'Gate people' })).toHaveAttribute(
       'aria-current',
       'true',
     );
     await expect(page).toHaveURL(/#\/events\?view=[^&]+$/);
+
+    // It is a feed tab on Live too: the Feed picker beside the camera's timeline offers it.
+    await page.goto('./#/live/gate');
+    const time = page.getByRole('region', { name: 'Time' });
+    await time.getByRole('tab', { name: 'Feed' }).click();
+    await expect(
+      time.getByRole('combobox', { name: 'Show' }).or(time.getByRole('group', { name: 'Show' })),
+    ).toBeVisible();
+    await time.getByRole('combobox', { name: 'Show' }).click();
+    await expect(page.getByRole('option', { name: 'Gate people' })).toBeVisible();
   });
 });
