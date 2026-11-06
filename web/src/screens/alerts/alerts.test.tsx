@@ -9,7 +9,7 @@ import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { LiveSocketContext } from '../../video/context';
 import { fakeSockets } from '../../video/fakes';
 import { AREAS } from '../areas';
-import { Alerts } from './Alerts';
+import { Events } from '../events/Events';
 import { ArmSwitch } from './ArmSwitch';
 import { keepSeed } from './ruleDraft';
 import { ruleWords } from './ruleWords';
@@ -25,7 +25,7 @@ const VIEWER: Me = {
   permissions: PERMISSIONS.filter((one) => one !== 'editDeviceSettings'),
 };
 
-const AREA = AREAS.find((area) => area.id === 'alerts');
+const AREA = AREAS.find((area) => area.id === 'events');
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -45,12 +45,12 @@ function show(path: string, me: Me = ADMIN_ME) {
     return box.fetch(input, init);
   };
   const api = createApiClient({ fetch });
-  if (!AREA) throw new Error('no Alerts area');
+  if (!AREA) throw new Error('no Events area');
   const view = render(
     <ApiContext value={api}>
       <AsAdmin me={me}>
         <LiveSocketContext value={fakeSockets().create}>
-          <Alerts area={AREA} path={path} />
+          <Events area={AREA} path={path} />
         </LiveSocketContext>
       </AsAdmin>
     </ApiContext>,
@@ -58,9 +58,10 @@ function show(path: string, me: Me = ADMIN_ME) {
   return { ...view, api, asked, user: userEvent.setup() };
 }
 
-test('a viewer sees the feed and no rules tab', async () => {
+test('a viewer sees the events and no rules tab', async () => {
   show('rules', VIEWER);
-  expect(await screen.findByTestId('feed-panel')).toBeInTheDocument();
+  // The Events tab alone: its list picker, whatever the address says.
+  expect(await screen.findByRole('combobox', { name: 'Show' })).toBeInTheDocument();
   expect(screen.queryByRole('tab', { name: 'Rules' })).toBeNull();
   expect(screen.queryByRole('list', { name: 'Alert rules' })).toBeNull();
 });
@@ -81,7 +82,7 @@ test('the rules list says each rule in words', async () => {
   expect(within(gate).getByRole('switch', { name: 'Gate on' })).toBeChecked();
   expect(within(gate).getByRole('link', { name: 'Gate' })).toHaveAttribute(
     'href',
-    '#/alerts/rules/rule-gate',
+    '#/events/rules/rule-gate',
   );
 });
 
@@ -148,7 +149,7 @@ test('the editor previews before save', async () => {
   await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Front door people');
   await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => {
-    expect(window.location.hash).toBe('#/alerts/rules');
+    expect(window.location.hash).toBe('#/events/rules');
   });
   const posted = asked.find((one) => one.method === 'POST' && /alert-rules$/.test(one.url));
   expect(posted?.body).toMatchObject({ name: 'Front door people', push: false });
@@ -198,7 +199,7 @@ test('make this an alert rule fills the editor from the view', async () => {
   await user.click(within(sheet).getByRole('button', { name: 'Done' }));
   await user.click(screen.getByRole('button', { name: 'View' }));
   await user.click(await screen.findByRole('menuitem', { name: 'Make this an alert rule' }));
-  expect(window.location.hash).toBe('#/alerts/rules/new');
+  expect(window.location.hash).toBe('#/events/rules/new');
   first.unmount();
 
   show('rules/new');

@@ -1,25 +1,24 @@
 import {
   Activity,
-  Bell,
   Cctv,
   ClipboardList,
   FolderOpen,
   History,
   LayoutGrid,
-  ScanSearch,
+  ListVideo,
   Settings,
   type LucideIcon,
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { Permission } from '../api/types';
-import { Alerts } from './alerts/Alerts';
 import { Devices } from './Devices';
+import { Events } from './events/Events';
+import { legacyEventsHref } from './events/eventsAddress';
 import { Live } from './Live';
 import { Cases } from './Cases';
 import { Logs } from './Logs';
 import { Settings as SettingsScreen } from './Settings';
 import { Recordings } from './Recordings';
-import { Search } from './Search';
 import { System } from './System';
 
 export interface ScreenProps {
@@ -55,8 +54,9 @@ export interface Area {
  */
 export const AREAS: readonly Area[] = [
   { id: 'live', label: 'Live', icon: LayoutGrid, group: 'main', screen: Live },
-  // The alert rules' feed, second; its Rules tab is an administrator's.
-  { id: 'alerts', label: 'Alerts', icon: Bell, group: 'main', screen: Alerts },
+  // Search and the feed as one page, second (the events page plan, E-R1; it replaces Alerts and
+  // Search); its Rules tab is an administrator's.
+  { id: 'events', label: 'Events', icon: ListVideo, group: 'main', screen: Events },
   {
     id: 'timeline',
     label: 'Recordings',
@@ -65,7 +65,6 @@ export const AREAS: readonly Area[] = [
     screen: Recordings,
     needs: 'playback',
   },
-  { id: 'search', label: 'Search', icon: ScanSearch, group: 'main', screen: Search },
   { id: 'devices', label: 'Devices', icon: Cctv, group: 'main', screen: Devices },
   {
     id: 'cases',
@@ -94,10 +93,24 @@ export const AREAS: readonly Area[] = [
 ];
 
 /**
- * Old addresses of renamed areas: `#/rules` opens the Alerts page, whose Rules tab holds the alert
- * rules.
+ * Old addresses of renamed areas, by the address they open: `#/rules` (and anything after it)
+ * opens the Events page's Rules tab, which holds the alert rules (E-R6).
  */
-export const RENAMED_AREAS: Readonly<Record<string, string>> = { rules: 'alerts' };
+export const RENAMED_AREAS: Readonly<Record<string, string>> = { rules: '#/events/rules' };
+
+/**
+ * Where an old address goes: a renamed area's (the rest of the address kept), or the Events
+ * page's for the Alerts and Search pages it replaced (`legacyEventsHref`: the same results). Null
+ * when the address is current.
+ */
+export function redirectOf(areaId: string, path: string): string | null {
+  const renamed = RENAMED_AREAS[areaId];
+  if (renamed !== undefined) {
+    const rest = path === '' ? '' : path.startsWith('?') ? path : `/${path}`;
+    return `${renamed}${rest}`;
+  }
+  return legacyEventsHref(areaId, path);
+}
 
 /** The live grid is the landing area. */
 export const DEFAULT_AREA_ID = 'live';

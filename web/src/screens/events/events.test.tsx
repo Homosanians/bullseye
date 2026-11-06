@@ -1,0 +1,366 @@
+import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import type { Fetch } from '../../api/client';
+import { createApiClient } from '../../api/client';
+import { createMockControlPlane } from '../../api/mock';
+import { ApiContext } from '../../api/context';
+import { MeContext } from '../../api/permissions';
+import type { Me } from '../../api/types';
+import { FAKE_ALL, FAKE_NOW, fakeFeedBox } from '../../feed/feedFakeBox';
+import { hitOfRow } from '../search/useEventSearch';
+import { chooseOption } from '../../test/chooseOption';
+import { stubViewportWidth } from '../../test/viewport';
+import { LiveSocketContext } from '../../video/context';
+import { fakeSockets } from '../../video/fakes';
+import { AREAS, type Area } from '../areas';
+import { Events } from './Events';
+import { useSelection } from './useSelection';
+
+vi.setConfig({ testTimeout: 20_000 });
+
+vi.mock('../search/searchZone', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../search/searchZone')>()),
+  searchZone: () => 'UTC',
+}));
+
+const area = AREAS.find((candidate) => candidate.id === 'events') as Area;
+const ME = {
+  id: 'u1',
+  name: 'u1',
+  email: null,
+  isAdmin: false,
+  permissions: ['live', 'playback'],
+  mustChangePassword: false,
+} as unknown as Me;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(FAKE_NOW);
+  window.localStorage.clear();
+  window.location.hash = '#/events';
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  window.location.hash = '';
+});
+
+/** A live-only user: may watch live, may not play recordings. */
+const LIVE_ONLY = { ...ME, permissions: ['live'] } as unknown as Me;
+
+/** The box that lists the cameras (Gate among them). */
+const DEVICES_BOX = createMockControlPlane(FAKE_NOW);
+
+interface RenderOptions {
+  width?: number;
+  me?: Me;
+  /** Holds the answer of the events search number `n` (counted from 1) until it settles. */
+  holdSearch?: (n: number) => Promise<void> | null;
+}
+
+/** The feed's fake box, with the events search answering every event as results (ids `<n>-<row>`). */
+function renderEvents(path: string, widthOrOptions?: number | RenderOptions) {
+  const options: RenderOptions =
+    typeof widthOrOptions === 'number' ? { width: widthOrOptions } : (widthOrOptions ?? {});
+  if (options.width !== undefined) stubViewportWidth(options.width);
+  const box = fakeFeedBox();
+  const searched: URL[] = [];
+  const asked: string[] = [];
+  const fetch: Fetch = async (input, init) => {
+    const url = new URL(input, 'https://box.example');
+    asked.push(url.pathname);
+    if (url.pathname.endsWith('/search/events')) {
+      searched.push(url);
+      const n = searched.length;
+      await options.holdSearch?.(n);
+      return Response.json({
+        items: FAKE_ALL.map((row) => ({
+          ...hitOfRow(row),
+          event: { ...hitOfRow(row).event, id: `${String(n)}-${row.id}` },
+          feedRow: undefined,
+        })),
+        total: { count: FAKE_ALL.length, more: false },
+      });
+    }
+    if (url.pathname.endsWith('/devices')) return DEVICES_BOX.fetch(input, init);
+    return box.fetch(input, init);
+  };
+  const api = createApiClient({ fetch });
+  const view = render(
+    <ApiContext value={api}>
+      <MeContext value={options.me ?? ME}>
+        <LiveSocketContext value={fakeSockets().create}>
+          <Events area={area} path={path} />
+        </LiveSocketContext>
+      </MeContext>
+    </ApiContext>,
+  );
+  return { ...view, box, searched, asked, user: userEvent.setup() };
+}
+
+const columns = () => document.querySelector<HTMLElement>('[data-layout]');
+const current = () => document.querySelector<HTMLElement>('li[aria-current="true"]');
+const rowButton = (id: string) =>
+  document.querySelector<HTMLElement>(`li[data-event-id="${id}"] button`);
+
+test('a wide screen has three columns: the lists and conditions, the results, the player', async () => {
+  renderEvents('?show=detections', 1600);
+  await screen.findByText(/results?$/);
+  expect(columns()).toHaveAttribute('data-layout', 'wide');
+  const lists = screen.getByRole('navigation', { name: 'Lists' });
+  expect(
+    within(lists)
+      .getAllByRole('button')
+      .map((button) => button.textContent),
+  ).toEqual(['Alerts', 'Detections', 'All events']);
+  expect(within(lists).getByRole('button', { name: 'Detections' })).toHaveAttribute(
+    'aria-current',
+    'true',
+  );
+  expect(screen.getByRole('region', { name: 'Event filters' })).toBeInTheDocument();
+  expect(screen.getByRole('complementary', { name: 'Player' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
+});
+
+test('a mid width has the results and the player, the lists and conditions behind Filters', async () => {
+  renderEvents('?show=detections', 768);
+  await screen.findByText(/results?$/);
+  expect(columns()).toHaveAttribute('data-layout', 'mid');
+  expect(screen.queryByRole('navigation', { name: 'Lists' })).toBeNull();
+  expect(screen.getByRole('combobox', { name: 'Show' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^Filters/ })).toBeInTheDocument();
+  expect(screen.getByRole('complementary', { name: 'Player' })).toBeInTheDocument();
+});
+
+test('a phone has the results alone, the lists as chips, and a result opens the player', async () => {
+  const { user } = renderEvents('?show=detections', 375);
+  await screen.findByText(/results?$/);
+  expect(columns()).toHaveAttribute('data-layout', 'narrow');
+  expect(screen.queryByRole('complementary', { name: 'Player' })).toBeNull();
+  expect(screen.getByRole('group', { name: 'Show' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^Filters/ })).toBeInTheDocument();
+  // Nothing is selected on a phone until a result is opened.
+  expect(current()).toBeNull();
+  const first = document.querySelector<HTMLElement>('li[data-event-id] button');
+  if (first === null) throw new Error('no result');
+  await user.click(first);
+  expect(await screen.findByRole('dialog')).toBeInTheDocument();
+});
+
+test('a list as it is reads the feed, a condition makes it a search, and another list keeps the conditions', async () => {
+  const { box, searched, user } = renderEvents('?show=all', 1600);
+  await screen.findByText(/results?$/);
+  expect(box.feedAsks().at(-1)?.query.get('show')).toBe('all');
+  expect(searched).toHaveLength(0);
+  await chooseOption('Time', 'Last 7 days', user);
+  await waitFor(() => {
+    expect(searched.length).toBeGreaterThan(0);
+  });
+  expect(searched.at(-1)?.searchParams.get('from')).toBe(
+    new Date(FAKE_NOW - 7 * 86_400_000).toISOString(),
+  );
+  expect(window.location.hash).toBe('#/events?show=all&range=7d');
+  // All events cannot hold a view yet: Save as view is there, off, and says why.
+  await user.click(screen.getByRole('button', { name: 'View' }));
+  const menu = await screen.findByRole('menu', { name: 'View' });
+  expect(within(menu).getByRole('menuitem', { name: 'Save as view' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  expect(
+    within(menu).getByText('Saving a search on this list comes with saved filters'),
+  ).toBeInTheDocument();
+  await user.keyboard('{Escape}');
+
+  // Another list keeps the conditions: the list is the base, the search is over it (E-R3).
+  await user.click(
+    within(screen.getByRole('navigation', { name: 'Lists' })).getByRole('button', {
+      name: 'Detections',
+    }),
+  );
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/events?show=detections&range=7d');
+  });
+  expect(box.feedAsks().at(-1)?.query.get('show')).toBe('detections');
+  expect(box.feedAsks().at(-1)?.query.get('from')).toBe(
+    new Date(FAKE_NOW - 7 * 86_400_000).toISOString(),
+  );
+  // On Detections it can be saved.
+  await user.click(screen.getByRole('button', { name: 'View' }));
+  expect(
+    within(await screen.findByRole('menu', { name: 'View' })).getByRole('menuitem', {
+      name: 'Save as view',
+    }),
+  ).not.toHaveAttribute('aria-disabled');
+  await user.keyboard('{Escape}');
+
+  // Any time again: the list as it is.
+  await chooseOption('Time', 'Any time', user);
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/events?show=detections');
+  });
+  expect(box.feedAsks().at(-1)?.query.get('from')).toBeNull();
+});
+
+test('alerts keep the urgent first, the first is selected and plays, and up and down move it', async () => {
+  const { user } = renderEvents('?show=alerts', 1600);
+  await screen.findByText(/results?$/);
+  // The urgent alert heads the list though it is older, and is selected on open.
+  await waitFor(() => {
+    expect(current()).toHaveAttribute('data-event-id', 'a-urgent');
+  });
+  const pane = screen.getByRole('complementary', { name: 'Player' });
+  expect(within(pane).getByRole('region', { name: 'Gate' })).toBeInTheDocument();
+  expect(within(pane).getByText('Urgent · Front door people')).toBeInTheDocument();
+  // Focus elsewhere: the arrows are the page's (they scroll it), not the list's.
+  await user.keyboard('{ArrowDown}');
+  expect(current()).toHaveAttribute('data-event-id', 'a-urgent');
+  // In the results the arrows move the selection, and the focus goes with it.
+  rowButton('a-urgent')?.focus();
+  await user.keyboard('{ArrowDown}');
+  expect(rowButton('a-normal')).toHaveFocus();
+  expect(current()).toHaveAttribute('data-event-id', 'a-normal');
+  expect(within(pane).getByText('Gate vehicles')).toBeInTheDocument();
+  await user.keyboard('{ArrowDown}');
+  expect(current()).toHaveAttribute('data-event-id', 'a-normal');
+  await user.keyboard('{ArrowUp}');
+  expect(current()).toHaveAttribute('data-event-id', 'a-urgent');
+  // A click selects too, and the address does not change.
+  const normal = document.querySelector<HTMLElement>('li[data-event-id="a-normal"] button');
+  if (normal === null) throw new Error('no row');
+  await user.click(normal);
+  expect(current()).toHaveAttribute('data-event-id', 'a-normal');
+  expect(window.location.hash).toBe('#/events?show=alerts');
+});
+
+test('the selection stays on its result when new ones come in, and goes to the first when it goes', () => {
+  const { result, rerender } = renderHook(
+    ({ ids, key }: { ids: string[]; key: string }) => useSelection(ids, key, true),
+    { initialProps: { ids: ['b', 'c'], key: 'k' } },
+  );
+  expect(result.current.selectedId).toBe('b');
+  act(() => {
+    result.current.select('c');
+  });
+  rerender({ ids: ['a', 'b', 'c'], key: 'k' });
+  expect(result.current.selectedId).toBe('c');
+  rerender({ ids: ['a', 'b'], key: 'k' });
+  expect(result.current.selectedId).toBe('a');
+  // Another list or search starts on its first.
+  act(() => {
+    result.current.select('b');
+  });
+  rerender({ ids: ['x', 'y'], key: 'other' });
+  expect(result.current.selectedId).toBe('x');
+});
+
+test('up and down belong to the results region alone, and not to a field in it', () => {
+  const region = document.createElement('div');
+  const input = document.createElement('input');
+  const row = document.createElement('button');
+  region.append(input, row);
+  document.body.append(region);
+  const { result } = renderHook(() => useSelection(['a', 'b'], 'k', true, { current: region }));
+  const press = (target: EventTarget) => {
+    act(() => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    });
+  };
+  press(window);
+  press(document.body);
+  expect(result.current.selectedId).toBe('a');
+  press(input);
+  expect(result.current.selectedId).toBe('a');
+  press(row);
+  expect(result.current.selectedId).toBe('b');
+  region.remove();
+});
+
+test('a live-only user gets no player: the details and the way to live, and no recording asked', async () => {
+  const { asked } = renderEvents('?show=alerts', { width: 1600, me: LIVE_ONLY });
+  await screen.findByText(/results?$/);
+  const pane = screen.getByRole('complementary', { name: 'Player' });
+  expect(await within(pane).findByText('Live view only for this camera.')).toBeInTheDocument();
+  expect(within(pane).getByRole('link', { name: 'Go to live' })).toHaveAttribute(
+    'href',
+    '#/live/gate',
+  );
+  expect(within(pane).getByText('When')).toBeInTheDocument();
+  expect(pane.querySelector('video')).toBeNull();
+  expect(asked.some((path) => /coverage|recordings|clip/.test(path))).toBe(false);
+});
+
+test('opening an address does not change the list remembered; a list picked does', async () => {
+  const { user } = renderEvents('?show=detections', 1600);
+  await screen.findByText(/results?$/);
+  expect(window.localStorage.getItem('bullseye.feedChoice.u1')).toBeNull();
+  await user.click(
+    within(screen.getByRole('navigation', { name: 'Lists' })).getByRole('button', {
+      name: 'All events',
+    }),
+  );
+  expect(window.localStorage.getItem('bullseye.feedChoice.u1')).toBe('all');
+});
+
+test('alerts and detections keep to the user cameras, and all events takes in the server', async () => {
+  const { box, user } = renderEvents('?show=alerts', 1600);
+  await screen.findByText(/results?$/);
+  await waitFor(() => {
+    expect(box.feedAsks().at(-1)?.query.getAll('camera')).toContain('gate');
+  });
+  await user.click(
+    within(screen.getByRole('navigation', { name: 'Lists' })).getByRole('button', {
+      name: 'All events',
+    }),
+  );
+  await waitFor(() => {
+    expect(box.feedAsks().at(-1)?.query.get('show')).toBe('all');
+  });
+  expect(box.feedAsks().at(-1)?.query.getAll('camera')).toEqual([]);
+});
+
+test('a search after the feed starts fresh, and nothing is selected while results are stale', async () => {
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let release3: () => void = () => undefined;
+  const held3 = new Promise<void>((resolve) => {
+    release3 = resolve;
+  });
+  const { user } = renderEvents('?show=all', {
+    width: 1600,
+    holdSearch: (n) => (n === 2 ? held : n === 3 ? held3 : null),
+  });
+  await screen.findByText(/results?$/);
+  // A search, its first answer.
+  await chooseOption('Time', 'Last 7 days', user);
+  await waitFor(() => {
+    expect(document.querySelector('li[data-event-id^="1-"]')).not.toBeNull();
+  });
+  // Another condition: the last results stay dimmed, and none of them is selected meanwhile.
+  await chooseOption('Time', 'Last 30 days', user);
+  await waitFor(() => {
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+  });
+  expect(current()).toBeNull();
+  release();
+  await waitFor(() => {
+    expect(current()?.dataset.eventId?.startsWith('2-')).toBe(true);
+  });
+
+  // Back to the list as it is, then a search again: the old search never comes back.
+  await chooseOption('Time', 'Any time', user);
+  await waitFor(() => {
+    expect(document.querySelector('li[data-event-id^="2-"]')).toBeNull();
+  });
+  await chooseOption('Time', 'Last hour', user);
+  expect(document.querySelector('li[data-event-id^="2-"]')).toBeNull();
+  expect(screen.getByText('Searching…')).toBeInTheDocument();
+  release3();
+  await waitFor(() => {
+    expect(document.querySelector('li[data-event-id^="3-"]')).not.toBeNull();
+  });
+});

@@ -1,0 +1,276 @@
+/* The Events page (the events page plan, E-R2): the lists and conditions, the results, the player.
+   Class names start with `events` (unit tests load CSS modules unscoped). Layout only; the parts
+   come from the components. The layout is chosen from `breakpoints.ts` (`useEventsLayout`) and
+   said in `data-layout`, so no width is repeated here. */
+
+.eventsPage {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.eventsTabs {
+  padding: var(--space-4) var(--space-4) 0;
+}
+
+.eventsPanel {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.eventsRules {
+  flex: 1;
+  width: 100%;
+  max-width: var(--size-settings-content);
+  min-height: 0;
+  box-sizing: border-box;
+  padding: var(--space-4);
+  overflow-y: auto;
+}
+
+/* ---------- The columns: each scrolls alone ---------- */
+.eventsColumns {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Wide: the filter column at its own width, the results, and the player taking the room the
+   results do not need (the owner's 1750 px: "Wide rows and blank space on the right"). */
+.eventsColumns[data-layout='wide'] {
+  grid-template-columns: auto minmax(0, 3fr) minmax(var(--size-side-panel), 2fr);
+}
+
+/* Mid: the results and the player, half and half. */
+.eventsColumns[data-layout='mid'] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.eventsLeft {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.eventsResults {
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-4);
+  overflow: auto;
+  /* New results keep what is in view in place by hand (`EventResults`), the same in every browser. */
+  overflow-anchor: none;
+}
+
+.eventsPane {
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-4);
+  border-left: var(--border-width) solid var(--color-border);
+  overflow-y: auto;
+}
+
+.eventsPaneEmpty {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+/* ---------- The left column: the lists, then the time ---------- */
+.eventsColumnTop {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+
+/* On a mid width the picker sits in the header's row; a phone's chips have a row of their own. */
+.eventsPicker {
+  display: flex;
+  min-width: 0;
+}
+
+.eventsPicker[data-chips] {
+  flex: 1 1 100%;
+}
+
+.eventsLists ul {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 var(--space-group);
+  padding: 0;
+  list-style: none;
+}
+
+.eventsList {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--size-menu-item);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-secondary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.eventsList:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.eventsList:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.eventsList[aria-current='true'] {
+  background: var(--color-surface-selected);
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-bold);
+}
+
+.eventsTime {
+  width: 100%;
+}
+
+.eventsColumns:not([data-layout='wide']) .eventsTime {
+  width: 200px;
+  max-width: 100%;
+}
+
+.eventsRangeWords {
+  margin: var(--space-row) 0 0;
+  color: var(--color-text-secondary);
+}
+
+.eventsColumns:not([data-layout='wide']) .eventsRangeWords {
+  margin: 0 0 var(--space-3);
+}
+
+/* ---------- The results' header ---------- */
+.eventsHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.eventsTitle {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eventsFilterButton {
+  gap: var(--space-1);
+}
+
+.eventsFilterCount {
+  margin-left: var(--space-1);
+  color: var(--color-text-accent);
+}
+
+.eventsViewSwitch {
+  margin-left: auto;
+}
+
+.eventsChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.eventsChips li {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.eventsChips li > span {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.eventsSheetBody {
+  margin-bottom: var(--space-3);
+}
+
+.eventsTouch {
+  min-height: var(--size-control);
+}
+
+/* ---------- Under the player ---------- */
+.eventsDetails {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+}
+
+.eventsDetailsActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+}
+
+/* ---------- Phone: 44 px targets and one column ---------- */
+@media (max-width: 599px) {
+  .eventsResults {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .eventsColumns:not([data-layout='wide']) .eventsTime {
+    /* It gives way, so Filters, the Filter button and the view's "⋯" stay on its row. */
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .eventsFilterButton,
+  .eventsTouch {
+    min-height: var(--size-touch);
+  }
+
+  .eventsFilterButton {
+    min-width: var(--size-touch);
+  }
+
+  .eventsChips {
+    row-gap: var(--space-5);
+  }
+
+  /* The remove button is a finger's size; the chip keeps its own height around it. */
+  .eventsChips button {
+    min-width: 44px;
+    min-height: 44px;
+    margin: -10px -12px -10px 0;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .eventsSheetBody li {
+    min-height: var(--size-touch);
+  }
+
+  .eventsSheetBody li label {
+    width: 100%;
+    min-height: var(--size-touch);
+  }
+}

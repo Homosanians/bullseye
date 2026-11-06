@@ -100,7 +100,7 @@ const DAY_MS = 24 * HOUR_MS;
  * `from` and `to`; none for any time. Read when the list is asked, so "Last hour" is true then.
  */
 export function timeRange(
-  time: FeedTime,
+  time: FeedTime | { from: number; to: number },
   now: number,
   clock: Pick<ZoneClock, 'day'>,
 ): { from: string; to: string } | null {
@@ -108,6 +108,8 @@ export function timeRange(
     from: new Date(fromMs).toISOString(),
     to: new Date(toMs).toISOString(),
   });
+  // A custom range (the Events page's): its own two instants.
+  if (typeof time !== 'string') return span(time.from, time.to);
   switch (time) {
     case 'any':
       return null;

@@ -14,7 +14,7 @@ const NOW = new Date('2026-10-24T12:00:00Z');
 async function open(page: Page, address = './#/search') {
   await page.clock.setFixedTime(NOW);
   await page.goto(address);
-  const region = page.getByRole('region', { name: 'Search' });
+  const region = page.getByRole('region', { name: 'Events' });
   await expect(region.getByText(/^[\d,]+\+? results?$/)).toBeVisible();
   return region;
 }
@@ -57,7 +57,7 @@ test.describe('on a desktop', () => {
     await filters.getByRole('checkbox', { name: 'Person, Camera analytics' }).check();
 
     await expect(page).toHaveURL(
-      /#\/search\?tab=events&range=yesterday&camera=gate&camera=yard&type=onvif_profile_m\.person$/,
+      /#\/events\?show=all&range=yesterday&camera=gate&camera=yard&type=onvif_profile_m\.person$/,
     );
     await expect(region.getByRole('list', { name: 'Active filters' })).toContainText('Gate');
     await expect(region.getByRole('list', { name: 'Active filters' })).toContainText(
@@ -70,7 +70,8 @@ test.describe('on a desktop', () => {
     }
 
     await results(region).first().getByRole('button').first().click();
-    const dialog = page.getByRole('dialog');
+    // On a desktop the result plays in the Events page's player pane.
+    const dialog = page.getByRole('complementary', { name: 'Player' });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('slider', { name: 'Position in the clip' })).toBeVisible();
     await dialog.getByRole('link', { name: 'Open in timeline' }).click();
@@ -210,9 +211,9 @@ test.describe('on a desktop', () => {
     expect(await all.evaluate((box) => (box as HTMLInputElement).indeterminate)).toBe(true);
     // A mixed box ticks all, which is no filter again; ticked, it clears all, which shows nothing.
     await all.click();
-    await expect(page).toHaveURL(/#\/search\?tab=events&range=24h$/);
+    await expect(page).toHaveURL(/#\/events\?show=all&range=24h$/);
     await all.click();
-    await expect(page).toHaveURL(/#\/search\?tab=events&range=24h&camera=$/);
+    await expect(page).toHaveURL(/#\/events\?show=all&range=24h&camera=$/);
     for (let index = 0; index < count; index += 1)
       await expect(cameras.nth(index)).not.toBeChecked();
     await expect(region.getByText('No camera chosen')).toBeVisible();
@@ -227,7 +228,7 @@ test.describe('on a desktop', () => {
     // Cleared, it no longer matches nor is ticked, so it leaves the list (a plain click: `uncheck`
     // would wait for a box that is gone).
     await gateBox.click();
-    await expect(page).toHaveURL(/#\/search\?tab=events&range=24h&camera=$/);
+    await expect(page).toHaveURL(/#\/events\?show=all&range=24h&camera=$/);
     await expect(gateBox).toHaveCount(0);
   });
 
@@ -431,7 +432,8 @@ test.describe('for a user who may watch live only', () => {
     const rows = results(region).filter({ hasText: 'Live view only' });
     await expect(rows.first()).toBeVisible();
     await rows.first().getByRole('button').first().click();
-    const dialog = page.getByRole('dialog');
+    // The Events page's player pane at this width (a dialog on a phone).
+    const dialog = page.getByRole('dialog').or(page.getByRole('complementary', { name: 'Player' }));
     await expect(dialog.getByText('Live view only for this camera.')).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Play' })).toBeDisabled();
     await expect(dialog.getByRole('link', { name: 'Go to live' })).toHaveAttribute(

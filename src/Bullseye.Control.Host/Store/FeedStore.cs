@@ -389,6 +389,11 @@ public sealed class FeedStore(LogDatabase database)
         }
 
         where.Add("(" + cameraRule + ")");
+        if (NotCameraStatus(connection, sql) is { Length: > 0 } status)
+        {
+            where.Add(status);
+        }
+
         Common(command, sql, where, query with { Cameras = null }, "events.id", "events.start_ms", "events.camera_id");
         Saved(command, where, query, "events.id");
         string filter = sql.Where(query.Filter, "events.camera_id", "events.source", "events.kind", "o.event_id = events.id");
@@ -412,6 +417,49 @@ public sealed class FeedStore(LogDatabase database)
         }
 
         return (rows, rows.Count >= query.Limit ? rows[^1].Id : null);
+    }
+
+    /// <summary>
+    /// The condition that leaves out a camera's status reports (its processor load, a restart, a clock sync are in Logs,
+    /// never in the feed); empty when the log holds none. The class is decided in C# (<see cref="EventClasses.IsCameraStatus"/>), so the
+    /// condition names the camera kinds of the log that are status, read with a loose index scan as the search reads its types. The box's
+    /// own events are not a camera's and stay.
+    /// </summary>
+    private static string NotCameraStatus(SqliteConnection connection, FilterSql sql)
+    {
+        var types = new List<string>();
+        foreach (string source in CameraEventSources.All)
+        {
+            var status = new List<string>();
+            using (SqliteCommand kinds = connection.CreateCommand())
+            {
+                kinds.CommandText = """
+                    WITH RECURSIVE k(kind) AS (
+                      SELECT (SELECT MIN(kind) FROM events WHERE source = $source)
+                      UNION ALL
+                      SELECT (SELECT MIN(kind) FROM events WHERE source = $source AND kind > k.kind) FROM k WHERE k.kind IS NOT NULL
+                    )
+                    SELECT kind FROM k WHERE kind IS NOT NULL;
+                    """;
+                kinds.Parameters.AddWithValue("$source", source);
+                using SqliteDataReader reader = kinds.ExecuteReader();
+                while (reader.Read())
+                {
+                    string kind = reader.GetString(0);
+                    if (EventClasses.IsCameraStatus(source, kind))
+                    {
+                        status.Add(kind);
+                    }
+                }
+            }
+
+            if (status.Count > 0)
+            {
+                types.Add($"(events.source = {sql.List([source])} AND events.kind IN ({sql.List(status)}))");
+            }
+        }
+
+        return types.Count == 0 ? string.Empty : $"NOT ({string.Join(" OR ", types)})";
     }
 
     private static List<FeedRow> ReadAlerts(SqliteCommand command)

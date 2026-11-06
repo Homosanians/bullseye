@@ -3,17 +3,18 @@ import { clientWithAnswers } from '../../api/testClient';
 import type { EventHit } from '../../api/types';
 import { FAKE_ALERTS } from '../../feed/feedFakeBox';
 import { daysOf } from './EventResults';
-import { parseSearch, searchHref } from './searchAddress';
+import { eventsHref } from '../events/eventsAddress';
+import { parseSearch } from './searchAddress';
 import { searchPage } from './useEventSearch';
 
 test('search offers alerts detections and all events', async () => {
-  // The address keeps the choice; All events, the default, is not written.
+  // An old address keeps the choice, All events when it named none; the Events page writes it.
   const alerts = parseSearch('tab=events&range=24h&show=alerts').events;
   expect(alerts.show).toBe('alerts');
-  expect(searchHref({ tab: 'events', events: alerts })).toContain('show=alerts');
+  expect(eventsHref('alerts', alerts)).toContain('show=alerts');
   const all = parseSearch('tab=events&range=24h').events;
   expect(all.show).toBeUndefined();
-  expect(searchHref({ tab: 'events', events: { ...all, show: 'all' } })).not.toContain('show=');
+  expect(eventsHref('all', all)).toContain('show=all');
 
   // Alerts and Detections read the feed, under the cameras and the types chosen.
   const { api, requests } = clientWithAnswers({

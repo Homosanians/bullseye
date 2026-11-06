@@ -470,7 +470,7 @@ test("Bullseye's rows keep footage rather than alert, and unticking and retickin
     'By rule, Bullseye motion',
     'By rule, Motion, Bullseye motion',
   ]);
-  for (const link of byRule) expect(link).toHaveAttribute('href', '#/alerts/rules');
+  for (const link of byRule) expect(link).toHaveAttribute('href', '#/events/rules');
 
   await user.click(box(ours, 'Detect Vehicle, Bullseye detections'));
   expect(box(ours, 'Keep footage Vehicle, Bullseye detections')).not.toBeChecked();
@@ -550,7 +550,7 @@ test("in a camera's panel the (i) also says whether this camera offers the profi
 
   // Bullseye's alerts come from the alert rules: "By rule" opens the Rules tab.
   for (const link of within(table).getAllByRole('link', { name: /^By rule/ })) {
-    expect(link).toHaveAttribute('href', '#/alerts/rules');
+    expect(link).toHaveAttribute('href', '#/events/rules');
   }
   expect(panel).toBeVisible();
 });

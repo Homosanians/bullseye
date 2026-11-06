@@ -9,7 +9,7 @@ import { TextInput } from '../../components/TextInput';
 import { DETECTOR_LABEL_CHOICES } from '../settings/DetectionSettings';
 import { Checklist, parseNumber } from '../settings/fields';
 import { ALL_WEEK, WeekScheduleField } from '../../components/WeekScheduleField';
-import { ruleHref } from '../alerts/alertsAddress';
+import { ruleHref } from '../events/eventsAddress';
 import type { EditZone, ZoneDraft, ZoneErrors } from './zoneDraft';
 import styles from './zones.module.css';
 

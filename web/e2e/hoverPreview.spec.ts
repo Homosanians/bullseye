@@ -30,7 +30,7 @@ test('hovering a Search card shows its video over the still after the dwell, one
 }) => {
   await page.clock.setFixedTime(NOW);
   await page.goto('./?recordings=wait#/search');
-  const region = page.getByRole('region', { name: 'Search' });
+  const region = page.getByRole('region', { name: 'Events' });
   await expect(region.getByText(/^[\d,]+\+? results?$/)).toBeVisible();
   const cards = region.locator('section[aria-label] > ul > li');
   /*
@@ -85,7 +85,7 @@ test('under reduced motion a hover shows the still only', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.clock.setFixedTime(NOW);
   await page.goto('./?recordings=wait#/search');
-  const region = page.getByRole('region', { name: 'Search' });
+  const region = page.getByRole('region', { name: 'Events' });
   const first = region.locator('section[aria-label] > ul > li').nth(0);
   await expect(first.locator('[data-still="picture"]')).toBeVisible();
   await first.locator('[data-still="picture"]').hover();

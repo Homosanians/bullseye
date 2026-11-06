@@ -159,6 +159,35 @@ public sealed class FeedApiTests
     }
 
     [Fact]
+    public async Task All_events_leave_out_a_cameras_status_reports_and_page_without_them()
+    {
+        // A camera's status reports (its processor load) are in Logs, never in the feed. The box's own events stay.
+        await using ControlHostFixture host = await HostAsync();
+        DateTimeOffset at = host.Time.GetUtcNow();
+        BoxEvent Camera(int second, string kind) =>
+            new(EventIds.New(at.AddSeconds(second), Random), CameraEventSources.ProfileT, kind, "gate", EventSeverity.Info, at.AddSeconds(second), at.AddSeconds(second + 1), kind, new Dictionary<string, string>());
+        BoxEvent cpuOld = Camera(1, "vendor.Monitoring/ProcessorUsage");
+        BoxEvent motion = Camera(2, CameraEventKinds.Motion);
+        (string person, _) = Seen(host, "gate", TimeSpan.FromSeconds(3), lasting: TimeSpan.FromSeconds(5));
+        BoxEvent cpuNew = Camera(4, "vendor.Monitoring/ProcessorUsage");
+        BoxEvent offline = LogsHarness.Event(EventIds.New(at.AddSeconds(5), Random), at.AddSeconds(5), at.AddSeconds(6), camera: "gate");
+        host.Events.Insert(cpuOld);
+        host.Events.Insert(motion);
+        host.Events.Insert(cpuNew);
+        host.Events.Insert(offline);
+
+        Assert.Equal([offline.Id, person, motion.Id], Ids(await GetAsync(host.Client, "?show=all")));
+        Assert.Equal([person, motion.Id], Ids(await GetAsync(host.Client, "?show=all&notSource=system")));
+
+        // Two at a time: a status report takes no place in a page, and the last page says there is no more.
+        JsonElement first = await GetAsync(host.Client, "?show=all&limit=2");
+        Assert.Equal([offline.Id, person], Ids(first));
+        JsonElement second = await GetAsync(host.Client, $"?show=all&limit=2&before={first.GetProperty("next").GetString()}");
+        Assert.Equal([motion.Id], Ids(second));
+        Assert.False(second.TryGetProperty("next", out JsonElement more) && more.ValueKind == JsonValueKind.String);
+    }
+
+    [Fact]
     public async Task Leave_out_street_on_two_cameras_keeps_everything_else()
     {
         await using ControlHostFixture host = await HostAsync();

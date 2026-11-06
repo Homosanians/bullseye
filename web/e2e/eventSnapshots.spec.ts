@@ -19,7 +19,7 @@ async function expectLoaded(image: Locator) {
 test('the search results show the pictures of their events', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-10-24T12:00:00Z'));
   await page.goto('./#/search');
-  const region = page.getByRole('region', { name: 'Search' });
+  const region = page.getByRole('region', { name: 'Events' });
   const pictures = region.locator('[data-still="picture"] img');
   await expectLoaded(pictures.first());
   await expect(pictures.first()).toHaveAttribute('src', /^blob:/);
@@ -318,7 +318,7 @@ async function openSearch(page: Page, width: number, height: number) {
   await page.setViewportSize({ width, height });
   await page.clock.setFixedTime(new Date('2026-10-24T12:00:00Z'));
   await page.goto('./#/search');
-  const region = page.getByRole('region', { name: 'Search' });
+  const region = page.getByRole('region', { name: 'Events' });
   await expectLoaded(region.locator('[data-still="picture"] img').first());
   await expect(region.locator('[data-still-caption]').first()).toBeVisible();
   return region;
@@ -329,9 +329,9 @@ for (const width of [768, 1024]) {
     page,
   }) => {
     const region = await openSearch(page, width, 900);
-    // The cards are about the narrowest the grid makes them.
+    // The cards are narrow: the Events page's results column beside the player.
     const card = await region.locator('section[aria-label] > ul > li').first().boundingBox();
-    expect(card?.width ?? 0).toBeLessThan(260);
+    expect(card?.width ?? 0).toBeLessThan(340);
     const { chips, clashes } = await chipClashes(page);
     expect(chips).toBeGreaterThan(0);
     expect(clashes).toEqual([]);

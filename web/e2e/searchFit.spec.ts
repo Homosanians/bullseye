@@ -98,7 +98,7 @@ for (const size of [
       await renameGate(page);
 
       await page.goto('./#/search?tab=events&range=24h&camera=gate');
-      const region = page.getByRole('region', { name: 'Search' });
+      const region = page.getByRole('region', { name: 'Events' });
       await expect(region.getByText(/^[\d,]+\+? results?$/)).toBeVisible();
       await expectFits(page, region, 'the header and the results');
 
@@ -188,7 +188,7 @@ test.describe('at 1280 px with a mouse', () => {
   test('a result picture under the pointer grows and stays inside the list', async ({ page }) => {
     await page.clock.setFixedTime(NOW);
     await page.goto('./#/search');
-    const region = page.getByRole('region', { name: 'Search' });
+    const region = page.getByRole('region', { name: 'Events' });
     const cards = region.locator('section[aria-label] > ul > li');
     await expect(cards.locator('[data-still="picture"] img').first()).toBeVisible();
 
