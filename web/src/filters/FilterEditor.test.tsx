@@ -202,8 +202,12 @@ test('every condition shows: the lists, the least score, a stateful one counted 
   expect(
     within(editor).getByText("Cameras: + 2 cameras you can't see. They are kept."),
   ).toBeInTheDocument();
-  expect(within(editor).getByRole('checkbox', { name: 'Detected objects only' })).toBeChecked();
-  expect(within(editor).getByRole('spinbutton', { name: 'At least' })).toHaveValue(60);
+  expect(
+    within(editor).getByRole('checkbox', { name: 'Only events with a detected object' }),
+  ).toBeChecked();
+  expect(within(editor).getByRole('spinbutton', { name: 'Least confidence, custom' })).toHaveValue(
+    60,
+  );
   const dwell = within(editor).getByRole('group', { name: 'Stays in a zone' });
   expect(within(dwell).getByText('Counted from when it was created.')).toBeInTheDocument();
   expect(within(dwell).getByRole('spinbutton', { name: 'Stays at least' })).toHaveValue(10);
@@ -264,7 +268,7 @@ test('a busy box (429) is waited on calmly, the last count kept', async () => {
   );
   const { user } = edit(DOOR, box);
   await screen.findByText('Would have matched 12 times in the last 24 h');
-  await user.click(screen.getByRole('checkbox', { name: 'Detected objects only' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Only events with a detected object' }));
   expect(
     await screen.findByText('The box is counting other previews; trying again in 1 s.'),
   ).toBeInTheDocument();
@@ -316,7 +320,7 @@ test('a filter that is still an alert rule or a view says editing comes with the
       : undefined,
   );
   const { user } = edit(DOOR, box);
-  await user.click(screen.getByRole('checkbox', { name: 'Detected objects only' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Only events with a detected object' }));
   await user.click(screen.getByRole('button', { name: 'Save' }));
   expect(await screen.findByText('Editing comes with the switch-over.')).toBeInTheDocument();
   expect(screen.queryByRole('alert')).toBeNull();
@@ -524,7 +528,7 @@ test('the preview is a headline count over the newest matches as result cards; n
   const strip = screen.getByRole('list', { name: 'Newest matches' });
   expect(within(strip).getAllByRole('listitem')).toHaveLength(1);
   expect(strip).toHaveTextContent('Gate');
-  await user.click(screen.getByRole('checkbox', { name: 'Detected objects only' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Only events with a detected object' }));
   expect(
     await screen.findByText('No matches in the last 24 h', undefined, { timeout: 3000 }),
   ).toBeInTheDocument();
@@ -576,4 +580,30 @@ test("Save as of a filter holding cameras I can't see is refused, with the reaso
   expect(
     screen.getByText("Save as can't copy the cameras you can't see: ask an administrator."),
   ).toBeInTheDocument();
+});
+
+test('the actions are a footer: Save stays off, with "No changes", until something changes', async () => {
+  const { user } = edit(DOOR, stubBox());
+  const footer = screen.getByRole('group', { name: 'Save' });
+  expect(within(footer).getByRole('button', { name: 'Save' })).toBeDisabled();
+  expect(within(footer).getByText('No changes')).toBeInTheDocument();
+  expect(within(footer).getByRole('button', { name: 'Save as filter' })).toBeInTheDocument();
+  expect(within(footer).getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+  await user.click(screen.getByRole('checkbox', { name: 'Only events with a detected object' }));
+  expect(within(footer).getByRole('button', { name: 'Save' })).toBeEnabled();
+  expect(within(footer).queryByText('No changes')).toBeNull();
+});
+
+test("the object condition says what it is: least confidence, the camera's default or a custom value", async () => {
+  const { user } = edit(
+    {
+      ...DOOR,
+      conditions: { version: 1, all: [{ kind: 'label', include: ['person'], leaveOut: [] }] },
+    },
+    stubBox(),
+  );
+  expect(screen.getByRole('radio', { name: "Camera's default" })).toBeChecked();
+  expect(screen.queryByRole('spinbutton', { name: 'Least confidence, custom' })).toBeNull();
+  await user.click(screen.getByRole('radio', { name: 'Custom' }));
+  expect(screen.getByRole('spinbutton', { name: 'Least confidence, custom' })).toHaveValue(60);
 });
