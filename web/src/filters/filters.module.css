@@ -354,7 +354,9 @@
 /* ---------- Phone: 44 px targets ---------- */
 @media (max-width: 599px) {
   .filtersListButton,
-  .filtersGroupToggle {
+  .filtersGroupToggle,
+  .filtersEditToggle,
+  .filtersMore {
     min-height: var(--size-touch);
   }
 }
