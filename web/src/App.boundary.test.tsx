@@ -5,16 +5,16 @@ import { ApiContext } from './api/context';
 import { createMockControlPlane } from './api/mock';
 import { App } from './App';
 
-// Every area without a screen of its own renders this, so those areas break here.
-vi.mock('./screens/Placeholder', () => ({
-  Placeholder: () => {
+// The Cases screen breaks here.
+vi.mock('./screens/Cases', () => ({
+  Cases: () => {
     throw new Error('the screen broke');
   },
 }));
 
 test('a screen that throws leaves the shell working, and another area clears the error', async () => {
   const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  window.location.hash = '#/automations';
+  window.location.hash = '#/cases';
   render(
     <ApiContext value={createApiClient({ fetch: createMockControlPlane().fetch })}>
       <App />
@@ -24,7 +24,7 @@ test('a screen that throws leaves the shell working, and another area clears the
   expect(screen.getByRole('alert')).toHaveTextContent('This screen stopped working');
   expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument();
   expect(screen.getByRole('banner')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Automations' })).toHaveAttribute('aria-current', 'page');
+  expect(screen.getByRole('link', { name: 'Cases' })).toHaveAttribute('aria-current', 'page');
 
   act(() => {
     window.location.hash = '#/devices';

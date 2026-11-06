@@ -41,7 +41,7 @@ test('an old alerts address opens the list chosen last, and its rules their tab'
 test('the shell redirects both old areas and the renamed rules, and leaves the rest', () => {
   expect(redirectOf('alerts', 'rules/new')).toBe('#/events/rules/new');
   expect(redirectOf('search', '?range=7d')).toBe('#/events?show=all&range=7d');
-  expect(redirectOf('rules', 'x')).toBe('#/automations/x');
+  expect(redirectOf('rules', 'rule-gate')).toBe('#/events/rules/rule-gate');
   expect(redirectOf('events', '?show=alerts')).toBeNull();
 });
 

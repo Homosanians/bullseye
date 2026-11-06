@@ -91,7 +91,6 @@ test('a live-only user sees no timeline, cases or logs in the rail, and System f
   expect(links).toEqual([
     'Live',
     'Events',
-    'Automations',
     'Devices',
     'Settings',
     'System',
@@ -107,7 +106,6 @@ test('an administrator sees every area in the rail, Cases after Devices', async 
     'Live',
     'Events',
     'Recordings',
-    'Automations',
     'Devices',
     'Cases',
     'Settings',

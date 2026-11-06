@@ -9,10 +9,10 @@ The events page plan, 2026-11-06 (E-R1 to E-R6), on a project decision (a filter
 
 ## The page
 
-- **One page, "Events",** at `#/events`, second in the rail (Lucide `ListVideo`): Live, Events, Recordings, (Plates, its module's), Automations, Devices, Cases; Settings, Logs and System at the bottom (`areas.ts`). On a phone the bottom bar is Live, Events, Recordings and More; nothing moved up from More into the place Search left.
+- **One page, "Events",** at `#/events`, second in the rail (Lucide `ListVideo`): Live, Events, Recordings, Devices, Cases (Plates and Automations join when built, [layout.md](../layout.md)); Settings, Logs and System at the bottom (`areas.ts`). On a phone the bottom bar is Live, Events, Recordings and More; nothing moved up from More into the place Search left.
 - **Old addresses land on the same results** (E-R1; `legacyEventsHref`, `redirectOf` in `areas.ts`), put in place without a new history entry:
   - `#/search?…` is the same search: its list (`show`, All events when it named none) and its conditions, the last 24 hours when it named no range. The Footage tab was never built: `tab` and its own parts go.
-  - `#/alerts` is the list chosen last, as the Alerts page opened; `#/alerts/rules…` is `#/events/rules…`.
+  - `#/alerts` is the list chosen last, as the Alerts page opened; `#/alerts/rules…` is `#/events/rules…`, and so is the older `#/rules…` (`RENAMED_AREAS`). Alert rules and automations are never one page.
 - **The address** (`eventsAddress.ts`): `?show=alerts|detections|all` or `?view=<id>` names the list; Search's conditions follow it (`range`, `camera`, `source`, `type`; a range not named is any time). `#/events` alone opens the list this user chose last on this browser.
 - **Rules** (`#/events/rules`, the editor `/rules/<id|new>`) is a second capsule `Tabs` tab, for an administrator only, until F6b moves the rules into the filter editor (E-R6). Anyone else sees the events alone, no tab bar, whatever the address says.
 
