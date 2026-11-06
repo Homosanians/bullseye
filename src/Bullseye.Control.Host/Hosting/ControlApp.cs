@@ -822,6 +822,12 @@ public static class ControlApp
                     };
                 }
 
+                // R9: the old alert rules and feed views routes answer for one release, marked deprecated.
+                if (context.Description.ActionDescriptor.EndpointMetadata.OfType<Deprecation.Metadata>().Any())
+                {
+                    operation.Deprecated = true;
+                }
+
                 // A request header a route reads itself (the PTZ client of round 2), documented as an optional parameter.
                 foreach (OptionalHeaderMetadata header in context.Description.ActionDescriptor.EndpointMetadata.OfType<OptionalHeaderMetadata>())
                 {
@@ -950,6 +956,7 @@ public static class ControlApp
         FootageSearchApi.Map(api);
         ZonesApi.Map(api);
         AlertRulesApi.Map(api);
+        FiltersApi.Map(api);
         FeedApi.Map(api);
         IntelligenceApi.Map(api);
         SystemMetricsApi.Map(api);

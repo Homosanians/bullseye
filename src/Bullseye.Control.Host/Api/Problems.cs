@@ -100,6 +100,9 @@ public static class Problems
     /// <summary>409: a built-in alert rule cannot be deleted; it can be switched off.</summary>
     public const string BuiltinRule = "urn:bullseye:problem:builtin-rule";
 
+    /// <summary>409 (F5): a filter has a rule of this kind already; one per filter and kind.</summary>
+    public const string RuleExists = "urn:bullseye:problem:rule-exists";
+
     /// <summary>409 (Task 9): an admin asked to delete their own account.</summary>
     public const string CannotDeleteYourself = "urn:bullseye:problem:cannot-delete-yourself";
 

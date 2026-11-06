@@ -1,0 +1,130 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Bullseye.Control.Domain.Alerts;
+using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Notifications;
+using Bullseye.Control.Host.Alerts;
+using Bullseye.Control.Host.Store;
+using Bullseye.Tests.Unit.ControlHost;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Bullseye.Tests.Unit.Filters;
+
+/// <summary>
+/// The old routes for one release (R9, F5a's ruling): <c>alert-rules*</c> and <c>feed-views*</c> keep their own tables, and each write also
+/// writes the matching filter, its rules, or the subscription's pause.
+/// </summary>
+public sealed class FilterSyncTests
+{
+    private const string Rules = "api/v1/alert-rules";
+
+    private static readonly string[] Push = ["push"];
+    private static readonly string[] Person = ["person"];
+    private static readonly string[] Car = ["car"];
+    private static readonly string[] Gate = ["gate"];
+    private static readonly string[] GateAndYard = ["gate", "yard"];
+
+    private static object Rule(string name, string priority = "urgent", bool enabled = true, string camera = "gate") => new
+    {
+        name,
+        enabled,
+        conditions = new { cameras = new { include = new[] { camera } }, labels = new { include = Person } },
+        trigger = new { kind = "enters" },
+        priority,
+    };
+
+    [Fact]
+    public async Task A_rule_written_through_the_old_routes_is_its_filter_with_its_rules()
+    {
+        await using ControlHostFixture host = await FiltersApiTests.HostAsync();
+        FilterStore filters = host.Services.GetRequiredService<FilterStore>();
+        FilterRuleStore rules = host.Services.GetRequiredService<FilterRuleStore>();
+        AlertRuleStore alertRules = host.Services.GetRequiredService<AlertRuleStore>();
+
+        string id = (await FiltersApiTests.JsonOf(await host.Client.PostAsJsonAsync(Rules, Rule("At the gate")))).GetProperty("id").GetString()!;
+        Filter made = filters.Find(id)!;
+
+        Assert.Equal(("At the gate", FilterVisibility.Public, 1), (made.Name, made.Visibility, made.Revision));
+        Assert.Equal(FilterMigrationMap.WithFacts(alertRules.Find(id)!).ToJson(), made.Conditions!.ToJson());
+        Assert.Equal(
+            [(FilterRuleKinds.KeepFootage, true), (FilterRuleKinds.Priority, true)],
+            rules.Of(id).Select(rule => (rule.Kind, rule.On)).OrderBy(pair => pair.Kind, StringComparer.Ordinal));
+        Assert.Equal(new PriorityParams(Priority.Urgent), rules.Of(id).Single(rule => rule.Kind == FilterRuleKinds.Priority).Params);
+        Assert.Equal(FilterRuleMigration.IdOf(id, FilterRuleKinds.Priority), rules.Of(id).Single(rule => rule.Kind == FilterRuleKinds.Priority).Id);
+
+        // Renamed only: the revision stays; switched off: both rules off; a camera changed: the revision rises.
+        (await host.Client.PutAsJsonAsync($"{Rules}/{id}", Rule("Gate people", "normal"))).EnsureSuccessStatusCode();
+        Assert.Equal(("Gate people", 1), (filters.Find(id)!.Name, filters.Find(id)!.Revision));
+        Assert.Equal(new PriorityParams(Priority.Normal), rules.Of(id).Single(rule => rule.Kind == FilterRuleKinds.Priority).Params);
+        (await host.Client.PutAsJsonAsync($"{Rules}/{id}", Rule("Gate people", "normal", enabled: false))).EnsureSuccessStatusCode();
+        Assert.All(rules.Of(id), rule => Assert.False(rule.On));
+        (await host.Client.PutAsJsonAsync($"{Rules}/{id}", Rule("Gate people", "normal", camera: "yard"))).EnsureSuccessStatusCode();
+        Assert.Equal(2, filters.Find(id)!.Revision);
+        Assert.Equal(2, rules.Of(id).Count);
+
+        // A name another public filter has: " (2)".
+        await FiltersApiTests.MakeAsync(host.Client, "Yard people", "public");
+        (await host.Client.PutAsJsonAsync($"{Rules}/{id}", Rule("Yard people", "normal", camera: "yard"))).EnsureSuccessStatusCode();
+        Assert.Equal("Yard people (2)", filters.Find(id)!.Name);
+
+        // Deleted: its filter goes, with its rules.
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"{Rules}/{id}")).StatusCode);
+        Assert.Null(filters.Find(id));
+        Assert.Empty(rules.Of(id));
+    }
+
+    [Fact]
+    public async Task A_view_written_through_the_old_routes_is_its_owners_private_filter()
+    {
+        await using ControlHostFixture host = await FiltersApiTests.HostAsync();
+        FilterStore filters = host.Services.GetRequiredService<FilterStore>();
+        HttpClient vic = host.NewBrowser(IPAddress.Parse("192.0.2.32"));
+        string vicId = await ScopedUser.ViewOnly("vic", "gate").SignInAsync(host, vic);
+
+        JsonElement view = await FiltersApiTests.JsonOf(await vic.PostAsJsonAsync("api/v1/feed-views", new { name = "Gate cars", filter = new { cameras = new { include = Gate }, labels = new { include = Car } } }));
+        string id = view.GetProperty("id").GetString()!;
+        Filter made = filters.Find(id)!;
+
+        Assert.Equal(("Gate cars", vicId, FilterVisibility.Private), (made.Name, made.OwnerUserId, made.Visibility));
+        Assert.Contains(filters.Places(vicId), place => place.FilterId == id);
+        (await vic.PutAsJsonAsync($"api/v1/feed-views/{id}", new { name = "Gate cars", filter = new { cameras = new { include = GateAndYard } } })).EnsureSuccessStatusCode();
+        Assert.Equal(2, filters.Find(id)!.Revision);
+
+        // A view with a rule list has no filter form: it stays pending, never a filter that shows something else.
+        string withRules = (await FiltersApiTests.JsonOf(await vic.PostAsJsonAsync("api/v1/feed-views", new { name = "Urgent", filter = new { priority = "urgent" } }))).GetProperty("id").GetString()!;
+        Assert.Null(filters.Find(withRules));
+        using (Microsoft.Data.Sqlite.SqliteConnection connection = host.Services.GetRequiredService<ControlDatabase>().Connect())
+        {
+            Assert.Contains(withRules, FilterMigration.PendingViews(connection, null));
+        }
+
+        Assert.Equal(HttpStatusCode.NoContent, (await vic.DeleteAsync($"api/v1/feed-views/{id}")).StatusCode);
+        Assert.Null(filters.Find(id));
+    }
+
+    [Fact]
+    public async Task A_mute_pauses_the_users_subscription_and_an_admins_turns_the_rules_off()
+    {
+        await using ControlHostFixture host = await FiltersApiTests.HostAsync();
+        string id = (await FiltersApiTests.JsonOf(await host.Client.PostAsJsonAsync(Rules, Rule("At the gate")))).GetProperty("id").GetString()!;
+        HttpClient vic = host.NewBrowser(IPAddress.Parse("192.0.2.32"));
+        await ScopedUser.ViewOnly("vic", "gate").SignInAsync(host, vic);
+        (await vic.PutAsJsonAsync($"api/v1/filters/{id}/subscription", new { channels = Push, level = "normal" })).EnsureSuccessStatusCode();
+        SubscriptionStore subscriptions = host.Services.GetRequiredService<SubscriptionStore>();
+        FilterRuleStore rules = host.Services.GetRequiredService<FilterRuleStore>();
+
+        (await vic.PutAsJsonAsync($"{Rules}/{id}/mute", new { minutes = 60 })).EnsureSuccessStatusCode();
+        Subscription paused = subscriptions.List(null, id).Single();
+        Assert.NotNull(paused.PausedUntil);
+        Assert.All(rules.Of(id), rule => Assert.Null(rule.OffUntil));
+
+        (await host.Client.PutAsJsonAsync($"{Rules}/{id}/mute", new { minutes = 30 })).EnsureSuccessStatusCode();
+        Assert.All(rules.Of(id), rule => Assert.NotNull(rule.OffUntil));
+
+        (await host.Client.DeleteAsync($"{Rules}/{id}/mute")).EnsureSuccessStatusCode();
+        (await vic.DeleteAsync($"{Rules}/{id}/mute")).EnsureSuccessStatusCode();
+        Assert.All(rules.Of(id), rule => Assert.Null(rule.OffUntil));
+        Assert.Null(subscriptions.List(null, id).Single().PausedUntil);
+    }
+}

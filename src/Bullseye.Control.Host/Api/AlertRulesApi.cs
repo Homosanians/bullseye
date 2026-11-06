@@ -143,11 +143,13 @@ public static class AlertRulesApi
         ArgumentNullException.ThrowIfNull(api);
 
         api.MapGet("alert-rules", List)
+            .Deprecated()
             .WithName("ListAlertRules").WithTags("Alert rules")
             .RequireAccess(AccessAction.UseApp)
             .Produces<IReadOnlyList<AlertRuleModel>>();
 
         api.MapPost("alert-rules", CreateAsync)
+            .Deprecated()
             .WithName("CreateAlertRule").WithTags("Alert rules")
             .RequireAccess(AccessAction.ChangeSystemSettings)
             .TakesJson<AlertRuleRequest>()
@@ -159,6 +161,7 @@ public static class AlertRulesApi
 
         // Before "alert-rules/{id}", so "order" is never taken for an id.
         api.MapPut("alert-rules/order", OrderAsync)
+            .Deprecated()
             .WithName("OrderAlertRules").WithTags("Alert rules")
             .RequireAccess(AccessAction.ChangeSystemSettings)
             .TakesJson<RuleOrderRequest>()
@@ -169,6 +172,7 @@ public static class AlertRulesApi
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         api.MapPost("alert-rules/preview", PreviewAsync)
+            .Deprecated()
             .WithName("PreviewAlertRule").WithTags("Alert rules")
             .RequireAccess(AccessAction.ChangeSystemSettings)
             .TakesJson<AlertRuleRequest>()
@@ -179,6 +183,7 @@ public static class AlertRulesApi
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         api.MapPut("alert-rules/{id}", UpdateAsync)
+            .Deprecated()
             .WithName("UpdateAlertRule").WithTags("Alert rules")
             .RequireAccess(AccessAction.ChangeSystemSettings)
             .TakesJson<AlertRuleRequest>()
@@ -190,6 +195,7 @@ public static class AlertRulesApi
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         api.MapDelete("alert-rules/{id}", Delete)
+            .Deprecated()
             .WithName("DeleteAlertRule").WithTags("Alert rules")
             .RequireAccess(AccessAction.ChangeSystemSettings)
             .Produces(StatusCodes.Status204NoContent)
@@ -197,12 +203,14 @@ public static class AlertRulesApi
             .ProducesProblem(StatusCodes.Status409Conflict);
 
         api.MapGet("alert-rules/{id}/summary", Summary)
+            .Deprecated()
             .WithName("GetAlertRuleSummary").WithTags("Alert rules")
             .RequireAccess(AccessAction.UseApp)
             .Produces<RuleSummaryModel>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         api.MapPut("alert-rules/{id}/mute", MuteAsync)
+            .Deprecated()
             .WithName("MuteAlertRule").WithTags("Alert rules")
             .RequireAccess(AccessAction.UseApp)
             .TakesJson<RuleMuteRequest>()
@@ -214,6 +222,7 @@ public static class AlertRulesApi
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         api.MapDelete("alert-rules/{id}/mute", Unmute)
+            .Deprecated()
             .WithName("UnmuteAlertRule").WithTags("Alert rules")
             .RequireAccess(AccessAction.UseApp)
             .Produces(StatusCodes.Status204NoContent)

@@ -914,6 +914,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Alert rule {RuleId} was {Change}")]
     public static partial void AlertRuleChanged(ILogger logger, string ruleId, string change);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Filter {FilterId}: {Change}")]
+    public static partial void FilterChanged(ILogger logger, string filterId, string change);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A filter preview took {ElapsedMs} ms and found {Matches} events; capped: {Capped}")]
+    public static partial void FilterPreviewed(ILogger logger, long elapsedMs, int matches, bool capped);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "The box was {State}")]
     public static partial void ArmedChanged(ILogger logger, string state);
 

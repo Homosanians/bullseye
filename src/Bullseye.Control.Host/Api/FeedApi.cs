@@ -178,11 +178,13 @@ public static class FeedApi
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         api.MapGet("feed-views", ListViews)
+            .Deprecated()
             .WithName("ListFeedViews").WithTags("Feed")
             .RequireAccess(AccessAction.UseApp)
             .Produces<IReadOnlyList<FeedViewModel>>();
 
         api.MapPost("feed-views", AddViewAsync)
+            .Deprecated()
             .WithName("CreateFeedView").WithTags("Feed")
             .RequireAccess(AccessAction.UseApp)
             .TakesJson<FeedViewRequest>()
@@ -194,6 +196,7 @@ public static class FeedApi
 
         // Before "feed-views/{id}", so "order" is never taken for an id.
         api.MapPut("feed-views/order", OrderViewsAsync)
+            .Deprecated()
             .WithName("OrderFeedViews").WithTags("Feed")
             .RequireAccess(AccessAction.UseApp)
             .TakesJson<FeedViewOrderRequest>()
@@ -204,6 +207,7 @@ public static class FeedApi
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         api.MapPut("feed-views/{id}", UpdateViewAsync)
+            .Deprecated()
             .WithName("UpdateFeedView").WithTags("Feed")
             .RequireAccess(AccessAction.UseApp)
             .TakesJson<FeedViewRequest>()
@@ -215,6 +219,7 @@ public static class FeedApi
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         api.MapDelete("feed-views/{id}", DeleteView)
+            .Deprecated()
             .WithName("DeleteFeedView").WithTags("Feed")
             .RequireAccess(AccessAction.UseApp)
             .Produces(StatusCodes.Status204NoContent)
@@ -257,12 +262,12 @@ public static class FeedApi
 
     // The filter parameters are named so the document lists them; they are read from the query as one (QueryFilter).
     private static IResult Page(
-        HttpContext context, FeedStore feed, CameraStore cameras, ZoneStore zones, AlertRuleStore rules,
+        HttpContext context, FeedStore feed, CameraStore cameras, ZoneStore zones, AlertRuleStore rules, FilterStore filters, SettingsStore settings,
         string? show, string? reviewed, string? from, string? to, string? before, string? limit,
         string[]? camera, string[]? notCamera, string[]? zone, string[]? notZone, string[]? label, string[]? notLabel,
-        string[]? source, string[]? notSource, string[]? kind, string[]? notKind, string[]? rule, string[]? notRule, string? priority)
+        string[]? source, string[]? notSource, string[]? kind, string[]? notKind, string[]? rule, string[]? notRule, string? priority, string? filter)
     {
-        (FeedFilter filter, List<FieldError> errors) = QueryFilter(context.Request);
+        (FeedFilter feedFilter, List<FieldError> errors) = QueryFilter(context.Request);
         FeedShow? asked = show switch
         {
             null or "alerts" => FeedShow.Alerts,
@@ -303,7 +308,13 @@ public static class FeedApi
             return Problems.NoSession();
         }
 
-        FeedQuery query = Query(viewer, cameras, zones, filter, reviewed == "unreviewed", start, end, string.IsNullOrEmpty(before) ? null : before, count);
+        (Domain.Filters.FilterClause? saved, IResult? unknown) = FiltersApi.Saved(filter, viewer, filters, cameras, zones, settings);
+        if (unknown is not null)
+        {
+            return unknown;
+        }
+
+        FeedQuery query = Query(viewer, cameras, zones, feedFilter, reviewed == "unreviewed", start, end, string.IsNullOrEmpty(before) ? null : before, count) with { Saved = saved };
         (IReadOnlyList<FeedRow> rows, string? next) = feed.Page(asked!.Value, query);
         if (asked != FeedShow.Alerts || query.Before is not null)
         {

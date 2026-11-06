@@ -38,7 +38,64 @@ public sealed class FilterQuery(LogDatabase database)
 
         return ids;
     }
+
+    /// <summary>
+    /// "Would have matched N times in the last 24 h" (F5): how many events started since <paramref name="since"/> the filter lets
+    /// through, counted up to <paramref name="cap"/> (then <c>Capped</c>, "at least"), and the newest <paramref name="rows"/> of them.
+    /// </summary>
+    public (int Count, bool Capped, IReadOnlyList<FilterPreviewRow> Rows) Preview(Filter filter, FilterReader reader, FilterContext context, DateTimeOffset since, int cap, int rows)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(context);
+        using SqliteConnection connection = database.Connect();
+        int count;
+        using (SqliteCommand command = connection.CreateCommand())
+        {
+            var sql = new FilterSqlWriter();
+            string where = filter.Sql(sql, reader, context);
+            command.CommandText = $"SELECT COUNT(*) FROM (SELECT 1 FROM events e WHERE e.start_ms >= $since AND {where} LIMIT $cap);";
+            FilterSqlFunctions.Bind(command, sql);
+            command.Parameters.AddWithValue("$since", since.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$cap", cap);
+            count = Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        var newest = new List<FilterPreviewRow>();
+        using (SqliteCommand command = connection.CreateCommand())
+        {
+            var sql = new FilterSqlWriter();
+            string where = filter.Sql(sql, reader, context);
+            command.CommandText = $"""
+                SELECT e.id, e.camera_id, e.start_ms, e.source, e.kind, o.id, o.label, o.zones_entered
+                FROM events e LEFT JOIN objects o ON o.id = (SELECT id FROM objects WHERE event_id = e.id ORDER BY id LIMIT 1)
+                WHERE e.start_ms >= $since AND {where} ORDER BY e.id DESC LIMIT $rows;
+                """;
+            FilterSqlFunctions.Bind(command, sql);
+            command.Parameters.AddWithValue("$since", since.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$rows", rows);
+            using SqliteDataReader reader2 = command.ExecuteReader();
+            while (reader2.Read())
+            {
+                string[] zones = reader2.IsDBNull(7) ? [] : System.Text.Json.JsonSerializer.Deserialize<string[]>(reader2.GetString(7)) ?? [];
+                newest.Add(new FilterPreviewRow(
+                    reader2.GetString(0),
+                    reader2.IsDBNull(1) ? null : reader2.GetString(1),
+                    DateTimeOffset.FromUnixTimeMilliseconds(reader2.GetInt64(2)),
+                    reader2.GetString(3),
+                    reader2.GetString(4),
+                    reader2.IsDBNull(5) ? null : reader2.GetString(5),
+                    reader2.IsDBNull(6) ? null : reader2.GetString(6),
+                    zones));
+            }
+        }
+
+        return (count, count >= cap, newest);
+    }
 }
+
+/// <summary>One event a filter's preview found: the event, its camera, when, its source and kind, and its first object's label and zones.</summary>
+public sealed record FilterPreviewRow(string EventId, string? CameraId, DateTimeOffset At, string Source, string Kind, string? ObjectId, string? Label, IReadOnlyList<string> Zones);
 
 /// <summary>What a statement with a filter's query form needs of its connection and command.</summary>
 public static class FilterSqlFunctions
