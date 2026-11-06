@@ -11,6 +11,7 @@ import {
   type EventKind,
   type FeedFilter,
   type FeedShow,
+  type SavedFilter,
 } from '../../api/types';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Button } from '../../components/Button';
@@ -27,6 +28,7 @@ import { FeedPicker, choiceOf } from '../../feed/FeedPicker';
 import { useFeedState, type FeedState } from '../../feed/useFeedState';
 import { EditorFold, FilterColumn } from '../../filters/FilterColumn';
 import { FilterEditor } from '../../filters/FilterEditor';
+import { ResultFilterActions } from '../../filters/ResultFilterActions';
 import { replaceAddress } from '../../navigation';
 import { formatClock, formatDateWords } from '../../time/boxTime';
 import { useNow } from '../useNow';
@@ -448,6 +450,7 @@ export function EventsBrowser({
     <>
       <ResultsColumns
         selectionKey={sourceKey}
+        savedFilter={feedState.saved}
         search={search}
         layout={layout}
         zone={zone}
@@ -578,6 +581,8 @@ export function EventsBrowser({
 
 interface ResultsColumnsProps {
   selectionKey: string;
+  /** The saved filter shown, for each result's "Why is this here?" and its pause. */
+  savedFilter: SavedFilter | null;
   search: EventSearch;
   layout: EventsLayout;
   zone: string;
@@ -600,6 +605,7 @@ interface ResultsColumnsProps {
  */
 function ResultsColumns({
   selectionKey,
+  savedFilter,
   search,
   layout,
   zone,
@@ -680,7 +686,14 @@ function ResultsColumns({
               next={neighbours?.later ?? null}
               onGo={go}
               onClose={() => undefined}
-              details={<EventDetails hit={selected} clock={clock} full />}
+              details={
+                <>
+                  <EventDetails hit={selected} clock={clock} full />
+                  {savedFilter !== null && (
+                    <ResultFilterActions filter={savedFilter} cameraName={(id) => cameraName(id)} />
+                  )}
+                </>
+              }
             />
           )}
         </aside>

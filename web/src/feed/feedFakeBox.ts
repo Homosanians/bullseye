@@ -169,6 +169,20 @@ export function fakeFeedBox(options: { views?: FeedView[]; filters?: SavedFilter
   let views: FeedView[] = [...(options.views ?? [])];
   const filters = options.filters ?? FAKE_FILTERS;
   let places: FilterPlace[] = [];
+  let doorSubscription = {
+    id: 'sub-door',
+    userId: 'u1',
+    filterId: 'rule-door',
+    channels: ['push'],
+    level: 'normal',
+    breakSeconds: null,
+    quietHours: null,
+    setBy: 'self',
+    setByUserId: null,
+    policy: 'may_leave',
+    pausedUntil: null as string | null,
+    mayLeave: true,
+  };
   let nextView = views.length + 1;
   const json = (body: unknown, status = 200) => Response.json(body, { status });
   const fetch: Fetch = (input, init) => {
@@ -192,6 +206,15 @@ export function fakeFeedBox(options: { views?: FeedView[]; filters?: SavedFilter
       return Promise.resolve(json({ items: rows }));
     }
     if (route === 'GET filters') return Promise.resolve(json({ filters }));
+    const subscriptionOf = /^filters\/([^/]+)\/subscription$/.exec(path)?.[1];
+    if (subscriptionOf !== undefined && method === 'GET')
+      return Promise.resolve(
+        json({ subscription: subscriptionOf === 'rule-door' ? doorSubscription : null }),
+      );
+    if (subscriptionOf !== undefined && method === 'PUT') {
+      doorSubscription = { ...doorSubscription, ...(body as object) };
+      return Promise.resolve(json(doorSubscription));
+    }
     if (route === 'GET filters/summary')
       return Promise.resolve(
         json([

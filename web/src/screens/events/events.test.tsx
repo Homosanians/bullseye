@@ -410,3 +410,23 @@ test('All events and Detections can be hidden and moved like any filter', async 
   });
   expect(within(filtersNav()).getByRole('button', { name: 'Move Detections' })).toBeInTheDocument();
 });
+
+test('on a filter that notifies me, a result offers Pause notifications 1 h and says why it is here', async () => {
+  const { box, user } = renderEvents('?filter=rule-door', 1600);
+  await screen.findByText(/results?$/);
+  const pane = screen.getByRole('complementary', { name: 'Player' });
+  // Why: the filter in one line (the rules it passed come when the server keeps them).
+  expect(
+    await within(pane).findByText(/Why is this here\? Front door people: person/),
+  ).toBeInTheDocument();
+  await user.click(await within(pane).findByRole('button', { name: 'Pause notifications 1 h' }));
+  await waitFor(() => {
+    const put = box.asked.find(
+      (one) => one.method === 'PUT' && one.path === 'filters/rule-door/subscription',
+    );
+    expect(Date.parse((put?.body as { pausedUntil: string }).pausedUntil)).toBeGreaterThan(
+      Date.now(),
+    );
+  });
+  expect(await within(pane).findByText(/^Paused until \d\d:\d\d$/)).toBeInTheDocument();
+});
