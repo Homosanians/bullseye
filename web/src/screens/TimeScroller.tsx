@@ -1565,12 +1565,18 @@ export function TimeScroller({
   }, [marksOn, stripOpen]);
 
   // The rest of the scroller (its head, the zoom and jump buttons) consumes the wheel too, so the
-  // page or grid behind it never scrolls under a pointer that is over the scroller.
+  // page or grid behind it never scrolls under a pointer that is over the scroller. The Feed tab's
+  // list scrolls by the wheel itself;
+  // its own overscroll containment keeps the grid behind it still.
   useEffect(() => {
     const node = root.current;
     if (!node) return;
     const onWheel = (event: WheelEvent) => {
-      if (!scale.current?.contains(event.target as Node)) event.preventDefault();
+      const target = event.target as Element;
+      if (scale.current?.contains(target)) return;
+      const panel = target.closest('[role="tabpanel"]');
+      if (panel !== null && node.contains(panel)) return;
+      event.preventDefault();
     };
     node.addEventListener('wheel', onWheel, { passive: false });
     return () => {
