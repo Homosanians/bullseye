@@ -14,6 +14,8 @@ import {
   FILTER_CONDITIONS_MAX,
   FILTER_DETECTIONS_ID,
   FILTER_NAME_MAX,
+  FILTER_SUMMARY_COUNT_CAP,
+  FILTER_SUMMARY_MAX,
   FILTER_SYSTEM_PREFIX,
   FILTERS_PRIVATE_MAX,
   FILTERS_ROUTES,
@@ -584,7 +586,9 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         return invalid('The filter was not saved', [
           { path: 'name', message: 'Another filter has this name.' },
         ]);
-      const conditions = structuredClone(request.conditions ?? { version: 1, all: [] });
+      // Left out: the stored ones, whatever they are (E2 review).
+      const conditions =
+        request.conditions === undefined ? stored.conditions : structuredClone(request.conditions);
       const changed = JSON.stringify(conditions) !== JSON.stringify(stored.conditions);
       const updated: SavedFilter = {
         ...stored,
@@ -674,6 +678,45 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
       return noContent;
     },
 
+    'GET subscriptions/mine': () =>
+      ok(
+        200,
+        structuredClone(
+          [...subscriptions.values()].filter(
+            (subscription) =>
+              subscription.userId === env.userId() &&
+              (find(subscription.filterId) ?? null) !== null,
+          ),
+        ),
+      ),
+
+    'GET filters/summary': () => {
+      const placed = new Map(placesOf().map((place) => [place.filterId, place]));
+      const listed = all()
+        .filter(
+          (filter) => usable(filter) && !isSystem(filter) && placed.get(filter.id)?.hidden !== true,
+        )
+        .slice(0, FILTER_SUMMARY_MAX);
+      return ok(
+        200,
+        listed.map((filter) => {
+          const counted = preview(filter.conditions).count;
+          return {
+            filterId: filter.id,
+            count: Math.min(counted, FILTER_SUMMARY_COUNT_CAP),
+            capped: counted > FILTER_SUMMARY_COUNT_CAP,
+            notifiesMe: [...subscriptions.values()].some(
+              (subscription) =>
+                subscription.filterId === filter.id && subscription.userId === env.userId(),
+            ),
+            rules: structuredClone(
+              [...rules.values()].filter((rule) => rule.filterId === filter.id),
+            ),
+          };
+        }),
+      );
+    },
+
     'GET subscriptions': (_request, _id, query) => {
       if (!env.isAdmin()) return forbidden();
       const user = query.get('user');
@@ -714,11 +757,12 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         level: request.level ?? 'normal',
         breakSeconds: request.breakSeconds ?? null,
         quietHours: request.quietHours ?? null,
-        setBy: forOther ? 'admin' : 'self',
-        setByUserId: forOther ? env.userId() : null,
-        policy: 'may_leave',
+        // A change keeps who set it and its policy (E2 review); only a new one is the admin's.
+        setBy: before?.setBy ?? (forOther ? 'admin' : 'self'),
+        setByUserId: before ? before.setByUserId : forOther ? env.userId() : null,
+        policy: before?.policy ?? 'may_leave',
         pausedUntil: before?.pausedUntil ?? null,
-        mayLeave: true,
+        mayLeave: before?.mayLeave ?? true,
       };
       subscriptions.set(written.id, written);
       return ok(200, structuredClone(written));

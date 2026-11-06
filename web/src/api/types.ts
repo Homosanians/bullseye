@@ -3267,7 +3267,7 @@ export interface SavedFilterList {
   filters: SavedFilter[];
   others?: SavedFilter[];
 }
-/** `visibility` left out: private on create, unchanged on update. `conditions` left out: every event. */
+/** `visibility` left out: private on create, unchanged on update. `conditions` left out: every event on create, the stored ones on update (E2 review). */
 export interface SavedFilterDraft {
   name: string;
   visibility?: FilterVisibility;
@@ -3365,6 +3365,17 @@ export interface FilterRuleChange {
   on?: boolean;
   offUntil?: string | null;
 }
+/** One listed filter in `GET filters/summary` (E2 review): its rules (the list's badges), the bell, and its count in the last 24 h. */
+export interface FilterSummary {
+  filterId: string;
+  count: number;
+  /** Past `FILTER_SUMMARY_COUNT_CAP`: "999+". */
+  capped: boolean;
+  notifiesMe: boolean;
+  rules: FilterRule[];
+}
+export const FILTER_SUMMARY_MAX = 40;
+export const FILTER_SUMMARY_COUNT_CAP = 999;
 export interface NoticeLogRow {
   id: string;
   at: string;
@@ -3413,6 +3424,10 @@ export interface ApiRoutes {
   'DELETE filters/{id}/subscription': Route<undefined, undefined>;
   /** Admins. Query `user`, `filter`. */
   'GET subscriptions': Route<undefined, FilterSubscription[]>;
+  /** Every subscription of mine, on filters I may use (E2 review). */
+  'GET subscriptions/mine': Route<undefined, FilterSubscription[]>;
+  /** My listed filters (at most `FILTER_SUMMARY_MAX`): rules, the bell, the 24 h count. 429 when previews are busy. */
+  'GET filters/summary': Route<undefined, FilterSummary[]>;
   /** Admins: made or changed for a user (audited). 404; 422 (`policy` mandatory). */
   'POST subscriptions': Route<AdminSubscriptionDraft, FilterSubscription>;
   /** Admins. 204; 404. */
@@ -3444,6 +3459,8 @@ export const FILTERS_ROUTES = [
   'PUT filters/{id}/subscription',
   'DELETE filters/{id}/subscription',
   'GET subscriptions',
+  'GET subscriptions/mine',
+  'GET filters/summary',
   'POST subscriptions',
   'DELETE subscriptions/{id}',
   'GET filters/{id}/rules',

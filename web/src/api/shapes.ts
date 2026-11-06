@@ -190,6 +190,7 @@ import {
   type FilterPreview,
   type FilterPreviewRow,
   type FilterRule,
+  type FilterSummary,
   type FilterSubscription,
   type MyFilterSubscription,
   type NoticeLogPage,
@@ -2217,6 +2218,17 @@ export const isFilterRule = (value: unknown): value is FilterRule =>
 
 export const isFilterRuleList = (value: unknown): value is FilterRule[] =>
   Array.isArray(value) && value.every(isFilterRule);
+
+const isFilterSummary = (value: unknown): value is FilterSummary =>
+  isRecord(value) &&
+  typeof value.filterId === 'string' &&
+  typeof value.count === 'number' &&
+  typeof value.capped === 'boolean' &&
+  typeof value.notifiesMe === 'boolean' &&
+  isFilterRuleList(value.rules);
+
+export const isFilterSummaryList = (value: unknown): value is FilterSummary[] =>
+  Array.isArray(value) && value.every(isFilterSummary);
 
 const isNoticeLogRow = (value: unknown): value is NoticeLogRow =>
   isRecord(value) &&

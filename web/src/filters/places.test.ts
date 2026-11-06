@@ -85,3 +85,29 @@ test('the summary reads the OR across cameras', () => {
     }),
   ).toBe('Fence, whole picture or Dune, in the Dune zone');
 });
+
+test('converting is never offered where it would widen the filter', () => {
+  const zones = new Map([
+    ['z-drive', { name: 'Dune', cameraId: 'drive' }],
+    ['z-porch', { name: 'Porch', cameraId: 'door' }],
+  ]);
+  // Beside the cameras' own OR group: the cameras it allows are not one list.
+  const grouped = [
+    ...withPlaces([], { whole: ['fence'], zoned: { drive: ['z-drive'] } }),
+    { kind: 'zone', include: [{ id: 'z-porch' }], leaveOut: [] },
+  ] as FilterCondition[];
+  expect(convertZones(grouped, zones)).toBeNull();
+  // Every zone on a camera the filter leaves out: nothing would be left to limit.
+  const none: FilterCondition[] = [
+    { kind: 'camera', include: ['fence'], leaveOut: [] },
+    { kind: 'zone', include: [{ id: 'z-drive' }], leaveOut: [] },
+  ];
+  expect(convertZones(none, zones)).toBeNull();
+});
+
+test('picking zones keeps a camera left out ("All except") beside the group', () => {
+  const all: FilterCondition[] = [{ kind: 'camera', include: [], leaveOut: ['yard'] }];
+  const written = withPlaces(all, { whole: [], zoned: { drive: ['z-drive'] } });
+  expect(written).toContainEqual({ kind: 'camera', include: [], leaveOut: ['yard'] });
+  expect(written.some((one) => one.kind === 'any_of')).toBe(true);
+});

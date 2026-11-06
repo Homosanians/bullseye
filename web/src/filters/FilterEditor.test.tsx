@@ -61,6 +61,7 @@ const DETECTIONS: SavedFilter = {
   id: '00000000000000000000000000000002',
   name: 'Detections',
   builtIn: 'detections',
+  hiddenCameras: 0,
   conditions: { version: 1, all: [{ kind: 'label', include: [], leaveOut: [] }] },
 };
 
@@ -537,5 +538,42 @@ test("a converted view's note from the switch-over is shown under its name", asy
   );
   expect(
     await screen.findByText('Rule limit removed: open the Front door filter instead.'),
+  ).toBeInTheDocument();
+});
+
+test('conditions this screen cannot read are not edited: a note, Save leaves them out, no Save as', async () => {
+  const box = stubBox();
+  const { user, onChanged } = edit({ ...DOOR, conditions: null }, box);
+  expect(
+    screen.getByText("This filter uses conditions this screen can't edit."),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Cameras' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Save as filter' })).toBeDisabled();
+  await user.clear(screen.getByRole('textbox', { name: 'Name' }));
+  await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Front door');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(onChanged).toHaveBeenCalled();
+  });
+  expect(posted(box, 'PUT', /^filters\/door$/)[0]?.body).toEqual({ name: 'Front door' });
+});
+
+test('a save that changed no condition leaves the conditions out', async () => {
+  const box = stubBox();
+  const { user, onChanged } = edit(DOOR, box);
+  await user.clear(screen.getByRole('textbox', { name: 'Name' }));
+  await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Porch');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(onChanged).toHaveBeenCalled();
+  });
+  expect(posted(box, 'PUT', /^filters\/door$/)[0]?.body).toEqual({ name: 'Porch' });
+});
+
+test("Save as of a filter holding cameras I can't see is refused, with the reason", () => {
+  edit(DOOR, stubBox(), VIEWER);
+  expect(screen.getByRole('button', { name: 'Save as filter' })).toBeDisabled();
+  expect(
+    screen.getByText("Save as can't copy the cameras you can't see: ask an administrator."),
   ).toBeInTheDocument();
 });

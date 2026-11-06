@@ -94,6 +94,7 @@ import {
   isFilterPreview,
   isFilterRule,
   isFilterRuleList,
+  isFilterSummaryList,
   isFilterSubscription,
   isFilterSubscriptionList,
   isMyFilterSubscription,
@@ -241,6 +242,7 @@ import type {
   FilterRuleDraft,
   FilterSubscription,
   FilterSubscriptionDraft,
+  FilterSummary,
   NoticeLogPage,
   SavedFilter,
   SavedFilterDraft,
@@ -654,9 +656,13 @@ export interface ApiClient {
   getFilter(filterId: string): Promise<SavedFilter>;
   updateFilter(filterId: string, draft: SavedFilterDraft): Promise<SavedFilter>;
   deleteFilter(filterId: string): Promise<void>;
-  previewFilter(filterId: string): Promise<FilterPreview>;
+  previewFilter(filterId: string, signal?: AbortSignal): Promise<FilterPreview>;
   /** The editor's draft, before a save. */
-  previewFilterDraft(conditions: FilterConditions): Promise<FilterPreview>;
+  previewFilterDraft(conditions: FilterConditions, signal?: AbortSignal): Promise<FilterPreview>;
+  /** Every subscription of mine (E2 review). */
+  listMySubscriptions(): Promise<FilterSubscription[]>;
+  /** The list's rules, bells and 24 h counts in one read (E2 review). */
+  getFilterSummary(): Promise<FilterSummary[]>;
   getFilterPlaces(): Promise<FilterPlace[]>;
   putFilterPlaces(places: FilterPlacesDraft): Promise<FilterPlace[]>;
   /** Null when I have none. */
@@ -877,6 +883,8 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'PUT filters/{id}/subscription': isFilterSubscription,
   'DELETE filters/{id}/subscription': null,
   'GET subscriptions': isFilterSubscriptionList,
+  'GET subscriptions/mine': isFilterSubscriptionList,
+  'GET filters/summary': isFilterSummaryList,
   'POST subscriptions': isFilterSubscription,
   'DELETE subscriptions/{id}': null,
   'GET filters/{id}/rules': isFilterRuleList,
@@ -1760,11 +1768,17 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     deleteFilter(filterId) {
       return call('DELETE filters/{id}', filterId, undefined);
     },
-    previewFilterDraft(conditions) {
-      return call('POST filters/preview', null, { conditions });
+    previewFilterDraft(conditions, signal) {
+      return call('POST filters/preview', null, { conditions }, undefined, undefined, signal);
     },
-    previewFilter(filterId) {
-      return call('GET filters/{id}/preview', filterId, undefined);
+    previewFilter(filterId, signal) {
+      return call('GET filters/{id}/preview', filterId, undefined, undefined, undefined, signal);
+    },
+    listMySubscriptions() {
+      return call('GET subscriptions/mine', null, undefined);
+    },
+    getFilterSummary() {
+      return call('GET filters/summary', null, undefined);
     },
     getFilterPlaces() {
       return call('GET filters/places', null, undefined);

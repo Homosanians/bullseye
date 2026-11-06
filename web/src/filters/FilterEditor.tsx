@@ -143,6 +143,11 @@ export function FilterEditor({
   const cameraNameOf = (id: string) => cameras.find((camera) => camera.id === id)?.name ?? id;
 
   const changed = !sameConditions(draft, saved);
+  // Conditions of another version or kind (the server reads them as null): shown as such, never edited.
+  const unreadable = filter.conditions === null;
+  // A filter cut to the cameras I may see: a copy would lose the rest and widen to "any camera".
+  const cut =
+    filter.hiddenCameras > 0 || (filter.conditions?.all ?? []).some((one) => (one.hidden ?? 0) > 0);
   const renamed = name !== filter.name || visibility !== filter.visibility;
   const preview = useFilterPreview(filter.id, changed ? draft : null, true);
   const all = draft.all;
@@ -181,7 +186,9 @@ export function FilterEditor({
       .updateFilter(filter.id, {
         name,
         ...(visibility !== filter.visibility ? { visibility } : {}),
-        conditions: draft,
+        // Left out unless changed: the server keeps the stored ones (E2 review), so a rename never
+        // rewrites conditions this release cannot read, nor ones cut to what I may see.
+        ...(changed && !unreadable ? { conditions: draft } : {}),
       })
       .then(
         () => {
@@ -398,177 +405,194 @@ export function FilterEditor({
       )}
 
       <h3 className={styles.filtersSectionTitle}>Conditions</h3>
-      <p className={styles.filtersNote}>Every part must pass; inside a part, any of its ticks.</p>
-      <div className={styles.filtersFields}>
-        <CameraPlaces
-          cameras={cameras}
-          zones={zonesByCamera}
-          value={places}
-          admin={isAdmin}
-          onChange={(next) => {
-            const written = withPlaces(all, next);
-            setPlacesHeld({ base: JSON.stringify(written), places: next });
-            set(written);
-          }}
-        />
-        {legacyZone >= 0 && (
-          <div className={styles.filtersCard} role="group" aria-label="Zones, as a condition">
-            <p className={styles.filtersNote}>
-              {conditionWords(all[legacyZone] as FilterCondition, cameraNameOf)}. Edited elsewhere,
-              shown as a condition: kept as it is.
-              {converted === null
-                ? ' Zones named across cameras, or left out, cannot be picked per camera here.'
-                : ''}
-            </p>
-            {converted !== null && writable && (
-              <Button
-                variant="link"
-                onClick={() => {
-                  set(converted);
-                }}
-              >
-                Pick these zones per camera
-              </Button>
-            )}
-          </div>
-        )}
-        <FilterFields
-          for="rule"
-          places={false}
-          filter={picks}
-          onChange={(next) => {
-            set(withPicks(all, next, objectsOnly, ['label', 'source', 'kind']));
-          }}
-          cameras={cameras}
-        />
-      </div>
-      {all.map((condition, index) => {
-        const words = hiddenWords(condition);
-        return words === null ? null : (
-          <p key={`hidden-${String(index)}`} className={styles.filtersNote}>
-            {KIND_WORDS[condition.kind]}: {words}. They are kept.
+      {unreadable ? (
+        <p className={styles.filtersNote}>
+          This filter uses conditions this screen can&apos;t edit.
+        </p>
+      ) : (
+        <>
+          <p className={styles.filtersNote}>
+            Every part must pass; inside a part, any of its ticks.
           </p>
-        );
-      })}
-      <p className={styles.filtersAnd}>and</p>
-      <div className={styles.filtersField}>
-        <Checkbox
-          label="Detected objects only"
-          checked={objectsOnly}
-          onChange={() => {
-            set(
-              objectsOnly
-                ? all.filter((condition) => condition.kind !== 'label')
-                : withLeastScore(all, null),
-            );
-          }}
-        />
-        {objectsOnly && (
-          <>
-            <SegmentedControl<'inherit' | 'own'>
-              label="Least score"
-              options={[
-                { value: 'inherit', label: "The camera's" },
-                { value: 'own', label: 'Own' },
-              ]}
-              value={leastScore === null ? 'inherit' : 'own'}
+          <div className={styles.filtersFields}>
+            <CameraPlaces
+              cameras={cameras}
+              zones={zonesByCamera}
+              value={places}
+              admin={isAdmin}
               onChange={(next) => {
-                set(withLeastScore(all, next === 'inherit' ? null : 60));
+                const written = withPlaces(all, next);
+                setPlacesHeld({ base: JSON.stringify(written), places: next });
+                set(written);
               }}
             />
-            {leastScore !== null && (
-              <NumberField
-                label="At least"
-                unit="%"
-                min={1}
-                max={100}
-                step={1}
-                value={String(leastScore)}
-                onChange={(text) => {
-                  const percent = Number(text);
-                  if (Number.isFinite(percent)) set(withLeastScore(all, percent));
+            {legacyZone >= 0 && (
+              <div className={styles.filtersCard} role="group" aria-label="Zones, as a condition">
+                <p className={styles.filtersNote}>
+                  {conditionWords(all[legacyZone] as FilterCondition, cameraNameOf)}. Edited
+                  elsewhere, shown as a condition: kept as it is.
+                  {converted === null
+                    ? ' Zones named across cameras, or left out, cannot be picked per camera here.'
+                    : ''}
+                </p>
+                {converted !== null && writable && (
+                  <Button
+                    variant="link"
+                    onClick={() => {
+                      set(converted);
+                    }}
+                  >
+                    Pick these zones per camera
+                  </Button>
+                )}
+              </div>
+            )}
+            <FilterFields
+              for="rule"
+              places={false}
+              filter={picks}
+              onChange={(next) => {
+                set(withPicks(all, next, objectsOnly, ['label', 'source', 'kind']));
+              }}
+              cameras={cameras}
+            />
+          </div>
+          {all.map((condition, index) => {
+            const words = hiddenWords(condition);
+            return words === null ? null : (
+              <p key={`hidden-${String(index)}`} className={styles.filtersNote}>
+                {KIND_WORDS[condition.kind]}: {words}. They are kept.
+              </p>
+            );
+          })}
+          <p className={styles.filtersAnd}>and</p>
+          <div className={styles.filtersField}>
+            <Checkbox
+              label="Detected objects only"
+              checked={objectsOnly}
+              onChange={() => {
+                set(
+                  objectsOnly
+                    ? all.filter((condition) => condition.kind !== 'label')
+                    : withLeastScore(all, null),
+                );
+              }}
+            />
+            {objectsOnly && (
+              <>
+                <SegmentedControl<'inherit' | 'own'>
+                  label="Least score"
+                  options={[
+                    { value: 'inherit', label: "The camera's" },
+                    { value: 'own', label: 'Own' },
+                  ]}
+                  value={leastScore === null ? 'inherit' : 'own'}
+                  onChange={(next) => {
+                    set(withLeastScore(all, next === 'inherit' ? null : 60));
+                  }}
+                />
+                {leastScore !== null && (
+                  <NumberField
+                    label="At least"
+                    unit="%"
+                    min={1}
+                    max={100}
+                    step={1}
+                    value={String(leastScore)}
+                    onChange={(text) => {
+                      const percent = Number(text);
+                      if (Number.isFinite(percent)) set(withLeastScore(all, percent));
+                    }}
+                  />
+                )}
+                <InfoTip about="Least score" align="start">
+                  A filter can only raise the camera&apos;s least score, never lower it.
+                </InfoTip>
+              </>
+            )}
+          </div>
+          <p className={styles.filtersAnd}>and</p>
+          <div className={styles.filtersField}>
+            <Switch
+              label="Schedule"
+              checked={time !== null}
+              onChange={(on) => {
+                set(withTime(all, on ? [...ALL_WEEK] : null));
+              }}
+            />
+            {time !== null && (
+              <WeekScheduleField
+                value={time}
+                onChange={(days) => {
+                  set(withTime(all, days));
                 }}
               />
             )}
-            <InfoTip about="Least score" align="start">
-              A filter can only raise the camera&apos;s least score, never lower it.
-            </InfoTip>
-          </>
-        )}
-      </div>
-      <p className={styles.filtersAnd}>and</p>
-      <div className={styles.filtersField}>
-        <Switch
-          label="Schedule"
-          checked={time !== null}
-          onChange={(on) => {
-            set(withTime(all, on ? [...ALL_WEEK] : null));
-          }}
-        />
-        {time !== null && (
-          <WeekScheduleField
-            value={time}
-            onChange={(days) => {
-              set(withTime(all, days));
+          </div>
+          {all.map((condition, index) =>
+            isFact(condition) ? (
+              <Fragment key={`fact-${String(index)}`}>
+                <p className={styles.filtersAnd}>and</p>
+                {factCard(condition, index)}
+              </Fragment>
+            ) : null,
+          )}
+          {kept.length > 0 && (
+            <div className={styles.filtersCard} role="group" aria-label="Kept as it is">
+              <div className={styles.filtersSectionHead}>
+                <h4 className={styles.filtersCardTitle}>Kept as it is</h4>
+                <InfoTip about="Kept as it is">
+                  Shown here only; saved with the filter unchanged.
+                </InfoTip>
+              </div>
+              <ul className={styles.filtersKept}>
+                {kept.map((index) => (
+                  <li key={index}>{KIND_WORDS[(all[index] as FilterCondition).kind]}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <Select
+            label="Add condition"
+            options={[
+              { value: '', label: 'Add a condition…' },
+              ...FACT_KINDS.map((kind) => ({ value: kind, label: KIND_WORDS[kind] })),
+            ]}
+            value={adding}
+            onChange={(event) => {
+              const kind = event.target.value as FactKind | '';
+              setAdding('');
+              if (kind !== '') set([...all, newFact(kind)]);
             }}
           />
-        )}
-      </div>
-      {all.map((condition, index) =>
-        isFact(condition) ? (
-          <Fragment key={`fact-${String(index)}`}>
-            <p className={styles.filtersAnd}>and</p>
-            {factCard(condition, index)}
-          </Fragment>
-        ) : null,
-      )}
-      {kept.length > 0 && (
-        <div className={styles.filtersCard} role="group" aria-label="Kept as it is">
-          <div className={styles.filtersSectionHead}>
-            <h4 className={styles.filtersCardTitle}>Kept as it is</h4>
-            <InfoTip about="Kept as it is">
-              Shown here only; saved with the filter unchanged.
-            </InfoTip>
-          </div>
-          <ul className={styles.filtersKept}>
-            {kept.map((index) => (
-              <li key={index}>{KIND_WORDS[(all[index] as FilterCondition).kind]}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <Select
-        label="Add condition"
-        options={[
-          { value: '', label: 'Add a condition…' },
-          ...FACT_KINDS.map((kind) => ({ value: kind, label: KIND_WORDS[kind] })),
-        ]}
-        value={adding}
-        onChange={(event) => {
-          const kind = event.target.value as FactKind | '';
-          setAdding('');
-          if (kind !== '') set([...all, newFact(kind)]);
-        }}
-      />
-      {errors.get('conditions') !== undefined && (
-        <p role="alert" className={styles.filtersError}>
-          {errors.get('conditions')}
-        </p>
-      )}
+          {errors.get('conditions') !== undefined && (
+            <p role="alert" className={styles.filtersError}>
+              {errors.get('conditions')}
+            </p>
+          )}
 
-      <p className={styles.filtersSummary} aria-label="In short">
-        {filterSummary(all, {
-          camera: cameraNameOf,
-          zone: (id) => zonesById.get(id)?.name ?? id,
-        })}
-      </p>
-      {sameObjectHint(all) !== null && <p className={styles.filtersNote}>{sameObjectHint(all)}</p>}
-      {impliedCameraNotes(all, zonesById, cameraNameOf).map((note) => (
-        <p key={note} className={styles.filtersNote}>
-          {note}
-        </p>
-      ))}
+          <p className={styles.filtersSummary} aria-label="In short">
+            {filterSummary(all, {
+              camera: cameraNameOf,
+              zone: (id) => zonesById.get(id)?.name ?? id,
+            })}
+          </p>
+          {sameObjectHint(all) !== null && (
+            <p className={styles.filtersNote}>{sameObjectHint(all)}</p>
+          )}
+          {impliedCameraNotes(all, zonesById, cameraNameOf).map((note) => (
+            <p key={note} className={styles.filtersNote}>
+              {note}
+            </p>
+          ))}
+        </>
+      )}
       <PreviewStrip state={preview} cameraName={cameraNameOf} />
+      {cut && (
+        <p className={styles.filtersNote}>
+          Save as can&apos;t copy the cameras you can&apos;t see: ask an administrator.
+        </p>
+      )}
       {changed && (
         <p className={styles.filtersDraft}>Not saved: the results show the filter as saved.</p>
       )}
@@ -589,7 +613,7 @@ export function FilterEditor({
           </Button>
         )}
         <Button
-          disabled={busy}
+          disabled={busy || unreadable || cut}
           onClick={() => {
             setSavingAs(true);
           }}

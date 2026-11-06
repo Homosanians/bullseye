@@ -102,13 +102,16 @@ export function withPlaces(all: readonly FilterCondition[], places: Places): Fil
       ],
     };
   }
-  if (at < 0) return made === null ? [...all] : [made, ...all];
+  // Cameras left out ("All except") stay beside the group: the group says where, they say where not.
+  const leftOut: FilterCondition[] =
+    zoned.length > 0 && old !== null && old.leaveOut.length > 0 ? [{ ...old, include: [] }] : [];
+  if (at < 0) return made === null ? [...all] : [made, ...leftOut, ...all];
   const next = [...all];
   if (made === null) next.splice(at, 1);
   else {
     // Unchanged: the very same object, so a filter not touched goes back exactly as read.
     if (JSON.stringify(made) === JSON.stringify(all[at])) return [...all];
-    next[at] = made;
+    next.splice(at, 1, made, ...leftOut);
   }
   return next;
 }
@@ -125,7 +128,11 @@ export function convertZones(
   const zoneAt = all.findIndex((one) => one.kind === 'zone');
   const zone = all[zoneAt];
   if (zone?.kind !== 'zone' || !plainZones(zone)) return null;
+  // Beside the cameras' own OR group, or with cameras left out, the cameras it allows are no one
+  // list: a conversion could widen the filter, so none is offered.
+  if (all.some(isPlacesGroup)) return null;
   const camera = all.find((one) => one.kind === 'camera');
+  if (camera?.kind === 'camera' && camera.leaveOut.length > 0) return null;
   const allowed =
     camera?.kind === 'camera' && camera.include.length > 0 ? new Set(camera.include) : null;
   const zoned: Record<string, string[]> = {};
@@ -135,6 +142,8 @@ export function convertZones(
     if (allowed !== null && !allowed.has(found.cameraId)) continue;
     (zoned[found.cameraId] ??= []).push(pick.id ?? '');
   }
+  // Every zone on a camera the filter leaves out: nothing would be left to limit.
+  if (Object.keys(zoned).length === 0) return null;
   const rest = all.filter((_, index) => index !== zoneAt && all[index]?.kind !== 'camera');
   return withPlaces(rest, { whole: [], zoned });
 }
