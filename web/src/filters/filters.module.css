@@ -30,6 +30,56 @@
   min-width: 0;
 }
 
+/* A row's pin and hide (no "⋯" on rows): on hover or focus on a desktop,
+   always on touch. */
+.filtersRowActions {
+  display: inline-flex;
+  flex: none;
+  opacity: 0;
+}
+
+.filtersItemRow:hover .filtersRowActions,
+.filtersItemRow:focus-within .filtersRowActions {
+  opacity: 1;
+}
+
+@media (pointer: coarse) {
+  .filtersRowActions {
+    opacity: 1;
+  }
+}
+
+.filtersRowAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-chip);
+  height: var(--size-chip);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.filtersRowAction:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.filtersRowAction:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .filtersRowAction {
+    width: var(--size-touch);
+    height: var(--size-touch);
+  }
+}
+
 .filtersListButton {
   display: flex;
   flex: 1;

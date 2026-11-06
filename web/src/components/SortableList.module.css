@@ -1,0 +1,67 @@
+/* A list put in order by a grip (design-system/components.md, SortableList). */
+.sortable {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sortableRow {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  border-radius: var(--radius-control);
+}
+
+.sortableRow[data-lifted] {
+  background: var(--color-surface-hover);
+  box-shadow: var(--shadow-popover);
+}
+
+.sortableGrip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-chip);
+  min-height: var(--size-menu-item);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: grab;
+  touch-action: none;
+}
+
+.sortableGrip:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.sortableGrip[aria-pressed='true'] {
+  color: var(--color-text-accent);
+  cursor: grabbing;
+}
+
+.sortableBody {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Said aloud, not drawn. */
+.sortableSaid {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .sortableGrip {
+    width: var(--size-touch);
+    min-height: var(--size-touch);
+  }
+}

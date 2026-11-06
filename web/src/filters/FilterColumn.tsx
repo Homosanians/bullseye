@@ -1,13 +1,13 @@
-import { Lock, Pin, Users } from 'lucide-react';
+import { Eye, EyeOff, Lock, Pin, PinOff, Users } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { SavedFilter } from '../api/types';
 import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
-import { MenuButton } from '../components/MenuButton';
+import { SortableList } from '../components/SortableList';
 import { type FeedChoice } from '../feed/feedChoice';
 import { choiceOf } from '../feed/FeedPicker';
 import { conditionWords } from './conditionWords';
-import { placesWith, type Filters } from './useFilters';
+import { placesInOrder, placesWith, type Filters } from './useFilters';
 import styles from './filters.module.css';
 
 export interface FilterColumnProps {
@@ -22,9 +22,10 @@ export interface FilterColumnProps {
 
 /**
  * The Events page's left column (the events page plan, E-R3): All events and
- * Detections, then my filters, public and private, in my order, each with its "⋯" (pin, move,
- * hide); the filters I hid apart, to be shown again; for an administrator, others' private
- * filters, listed apart and read-only. The selected filter's editor sits under it.
+ * Detections, then my filters, public and private, in my order: each dragged by its grip
+ * (`SortableList`), with its pin and hide as small icon buttons on the row (no
+ * "⋯" on rows); the filters I hid apart, to be shown again; for an administrator, others' private
+ * filters, listed apart and read-only. A press on a row opens it, its editor under it.
  */
 export function FilterColumn({ filters, choice, onChoose, editor, cameraName }: FilterColumnProps) {
   const { lists } = filters;
@@ -42,13 +43,12 @@ export function FilterColumn({ filters, choice, onChoose, editor, cameraName }: 
     });
   };
 
-  const item = (filter: SavedFilter, mine: boolean, hidden = false) => {
+  const item = (filter: SavedFilter, mine: boolean, hidden = false, Tag: 'li' | 'div' = 'li') => {
     const value = choiceOf(filter);
     const current = value === choice;
     const pinned = filters.places.find((one) => one.filterId === filter.id)?.pinned === true;
-    const shownAt = lists.shown.indexOf(filter);
     return (
-      <li key={filter.id} className={styles.filtersItem}>
+      <Tag key={filter.id} className={styles.filtersItem}>
         <div className={styles.filtersItemRow}>
           <button
             type="button"
@@ -79,32 +79,34 @@ export function FilterColumn({ filters, choice, onChoose, editor, cameraName }: 
             )}
           </button>
           {mine && (
-            <MenuButton
-              rowAction
-              label={`${filter.name}: place`}
-              menuLabel={filter.name}
-              options={
-                hidden
-                  ? [{ value: 'show', label: 'Show in my lists' }]
-                  : [
-                      { value: 'pin', label: pinned ? 'Unpin' : 'Pin to the top' },
-                      { value: 'up', label: 'Move up', disabled: shownAt <= 0 },
-                      {
-                        value: 'down',
-                        label: 'Move down',
-                        disabled: shownAt < 0 || shownAt >= lists.shown.length - 1,
-                      },
-                      { value: 'hide', label: 'Hide from my lists' },
-                    ]
-              }
-              onChoose={(command) => {
-                if (command === 'pin') place(filter.id, { pinned: !pinned });
-                else if (command === 'up') place(filter.id, { move: -1 });
-                else if (command === 'down') place(filter.id, { move: 1 });
-                else if (command === 'hide') place(filter.id, { hidden: true });
-                else place(filter.id, { hidden: false });
-              }}
-            />
+            <span className={styles.filtersRowActions}>
+              {!hidden && (
+                <button
+                  type="button"
+                  className={styles.filtersRowAction}
+                  aria-label={pinned ? `Unpin ${filter.name}` : `Pin ${filter.name} to the top`}
+                  title={pinned ? 'Unpin' : 'Pin to the top'}
+                  onClick={() => {
+                    place(filter.id, { pinned: !pinned });
+                  }}
+                >
+                  <Icon icon={pinned ? PinOff : Pin} size="sm" />
+                </button>
+              )}
+              <button
+                type="button"
+                className={styles.filtersRowAction}
+                aria-label={
+                  hidden ? `Show ${filter.name} in my lists` : `Hide ${filter.name} from my lists`
+                }
+                title={hidden ? 'Show in my lists' : 'Hide from my lists'}
+                onClick={() => {
+                  place(filter.id, { hidden: !hidden });
+                }}
+              >
+                <Icon icon={hidden ? Eye : EyeOff} size="sm" />
+              </button>
+            </span>
           )}
         </div>
         {current && (
@@ -118,7 +120,7 @@ export function FilterColumn({ filters, choice, onChoose, editor, cameraName }: 
             {editor}
           </EditorFold>
         )}
-      </li>
+      </Tag>
     );
   };
 
@@ -128,7 +130,19 @@ export function FilterColumn({ filters, choice, onChoose, editor, cameraName }: 
       {lists.shown.length > 0 && (
         <>
           <h3 className={styles.filtersGroupTitle}>My filters</h3>
-          <ul className={styles.filtersList}>{lists.shown.map((filter) => item(filter, true))}</ul>
+          <SortableList
+            label="My filters"
+            items={lists.shown}
+            keyOf={(filter) => filter.id}
+            nameOf={(filter) => filter.name}
+            render={(filter) => item(filter, true, false, 'div')}
+            onMove={(keys) => {
+              setRefusal(null);
+              filters.place(placesInOrder(filters, keys)).catch(() => {
+                setRefusal('Your order could not be saved.');
+              });
+            }}
+          />
         </>
       )}
       {lists.hidden.length > 0 && (

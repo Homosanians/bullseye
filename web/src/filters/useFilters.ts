@@ -265,3 +265,21 @@ export function placesWith(
         : (place.get(id)?.hidden ?? false),
   }));
 }
+
+/** My places with my shown filters in the order given (a drag's drop): built-ins first, hidden last. */
+export function placesInOrder(
+  filters: Filters,
+  shownIds: readonly string[],
+): { filterId: string; pinned: boolean; hidden: boolean }[] {
+  const place = new Map(filters.places.map((one) => [one.filterId, one]));
+  const ids = [
+    ...filters.lists.builtIns.map((filter) => filter.id),
+    ...shownIds,
+    ...filters.lists.hidden.map((filter) => filter.id),
+  ].filter((id) => filters.filters.some((one) => one.id === id));
+  return ids.map((id) => ({
+    filterId: id,
+    pinned: place.get(id)?.pinned ?? false,
+    hidden: place.get(id)?.hidden ?? false,
+  }));
+}
