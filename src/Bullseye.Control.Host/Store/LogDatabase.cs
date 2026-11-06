@@ -245,6 +245,26 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX notice_log_by_time ON notice_log (at_ms);
         CREATE INDEX notice_log_by_subscription ON notice_log (subscription_id, event_id);
         """,
+
+        // A project decision, filters rework F5b: the rules' verdict of each event (F4's precondition), written as the event arrives and kept
+        // across restarts: its priority, whether it keeps footage, the filters carrying a rule that it passed, and of those the ones whose
+        // urgent priority rule acted (a feed row or a notice through that filter is urgent). Add-only and sticky (once urgent or keeping,
+        // always). Only an event some rule acted on has a row, so it is bounded by the event log, and its rows go with their events in the
+        // events purge.
+        """
+        CREATE TABLE event_verdicts (
+            event_id TEXT PRIMARY KEY,
+            priority TEXT NOT NULL CHECK (priority IN ('normal', 'urgent')),
+            keeps INTEGER NOT NULL CHECK (keeps IN (0, 1)),
+            filters TEXT NOT NULL DEFAULT '[]',
+            urgent TEXT NOT NULL DEFAULT '[]',
+            updated_ms INTEGER NOT NULL) WITHOUT ROWID;
+        """,
+
+        // F5b review: the feed's urgent lane finds the few urgent verdicts through their own index, never by walking every alert row.
+        """
+        CREATE INDEX event_verdicts_urgent ON event_verdicts (event_id) WHERE urgent <> '[]';
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

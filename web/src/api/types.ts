@@ -3256,6 +3256,11 @@ export interface SavedFilter {
   created: string;
   updated: string;
   hiddenCameras: number;
+  /**
+   * F5b (add-only): a short note about how the filter came to be, null or absent for most. A feed view whose rule or priority list was
+   * dropped says so, e.g. "Rule limit removed: open the Front door filter instead." or "Urgent limit removed: urgent events have their own lane."
+   */
+  note?: string | null;
 }
 /** Mine: placed first in my order, then the rest (system filters last). `others`: an admin's view of other users' private filters. */
 export interface SavedFilterList {

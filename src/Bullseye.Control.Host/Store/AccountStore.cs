@@ -312,7 +312,13 @@ public sealed class AccountStore
             command.Parameters.AddWithValue("$hash", hash);
             command.Parameters.AddWithValue("$role", user.Role.ToString());
             command.Parameters.AddWithValue("$now", now);
-            return command.ExecuteNonQuery() == 1 ? user : null;
+            if (command.ExecuteNonQuery() != 1)
+            {
+                return null;
+            }
+
+            Subscribe(connection, transaction, user.Id);
+            return user;
         });
     }
 
@@ -731,6 +737,18 @@ public sealed class AccountStore
     }
 
     /// <summary>
+    /// F5b (R9): once the box has switched to subscriptions, a user made or given another role gets the subscriptions their matrix in effect
+    /// sends by (the role's defaults), in the same write.
+    /// </summary>
+    private void Subscribe(SqliteConnection connection, SqliteTransaction transaction, string userId)
+    {
+        if (Notifications.SubscriptionSync.Switched(connection, transaction))
+        {
+            Notifications.SubscriptionSync.User(connection, transaction, userId, DateTimeOffset.FromUnixTimeMilliseconds(Now()));
+        }
+    }
+
+    /// <summary>
     /// Makes a user. With a password the user is active and must change it at the first sign-in; without one
     /// the user is invited and chooses it from an invite (<see cref="IssueInvite"/>). Every kind of user other
     /// than an admin keeps the permissions and scopes given; an admin holds every permission.
@@ -780,6 +798,7 @@ public sealed class AccountStore
                 ("$emailKey", (object?)emailKey ?? DBNull.Value),
                 ("$status", StatusText(record.Status)),
                 ("$must", record.MustChangePassword ? 1 : 0));
+            Subscribe(connection, transaction, record.Id);
             return 0;
         });
         return record;
@@ -848,6 +867,13 @@ public sealed class AccountStore
                 || !edit.Equals(current.EditScope)
                 || status != current.Status;
             int sessions = narrowed ? Execute(connection, transaction, "DELETE FROM sessions WHERE user_id = $user;", ("$user", userId)) : 0;
+            if (role != current.Role && Notifications.SubscriptionSync.Switched(connection, transaction))
+            {
+                // Only the rows whose default the new role changes (review finding 2).
+                IReadOnlyList<Domain.Notifications.RuleSetting> was = NotificationStore.Rules(connection, transaction, userId, current.Role == Role.Admin);
+                Notifications.SubscriptionSync.Changed(connection, transaction, userId, was, DateTimeOffset.FromUnixTimeMilliseconds(Now()));
+            }
+
             return (current with
             {
                 Name = name,

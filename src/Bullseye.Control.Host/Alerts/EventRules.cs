@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Filters;
@@ -14,54 +13,48 @@ public enum RulePath
     /// <summary>Today's: the alert rules' matches (<c>alert_matches.priority</c>) and the review items they made alerts.</summary>
     AlertRules,
 
-    /// <summary>The rules on filters (R5), read by <see cref="EventRules"/>: the path the box switches to in F5; today's goes in F8.</summary>
+    /// <summary>The rules on filters (R5), read by <see cref="EventRules"/>: the path the box switches to in F5b; today's goes in F8.</summary>
     FilterRules,
 }
 
 /// <summary>
-/// The one place the box chooses where its events' priority and footage keeping come from (F4). It stays on the alert rules until F5: until then
-/// the old routes still write the rules and the mutes, which the filters' rules would not see. Before F5 flips it (<c>RulePathFlipTests</c>
-/// guards this):
-/// <list type="number">
-/// <item>re-run the copy under a new key (<see cref="FilterRuleMigration.ResyncKey"/>): the rules made or changed since F4's copy (their
-/// priority, on or off), the rules in <see cref="SubscriptionMigration.PendingKey"/>, and clearing any <c>off_until</c> that came from a mute (owner,
-/// 2026-11-06: a mute is notifications only);</item>
-/// <item>keep each event's verdict where a restart does not lose it (an add-only column or table in the log database), written as the event
-/// arrives and purged with the event log, so the footage set reads it with its rows instead of checking filters for every row of the log at
-/// each rebuild;</item>
-/// <item>bound or evict the verdicts in memory (<c>_verdicts</c> grows with no eviction today);</item>
-/// <item>stop <see cref="Keeping"/>'s fallback from costing a find and a full read per row after a restart (it reads the kept verdict instead);</item>
-/// <item>read the priority from the verdict wherever <c>alert_matches.priority</c> is read today (the feed's urgent lane, the notice's
-/// "Urgent:", the starting level of subscriptions);</item>
-/// <item>decide the review item spread: today every object grouped into an alert review item keeps alert footage, also one no rule matched
-/// (<c>FilterRuleParityTests</c> lists it); on the filters' rules only the events a keep-footage rule's filter passed do.</item>
-/// <item>cache the rules and their filters by revision: each <see cref="Note"/> reads every rule and filter again, as F3's subscription path
-/// does;</item>
-/// <item>a UNIQUE (filter_id, kind) on <c>filter_rules</c>, or a guard against duplicates in <see cref="FilterRuleStore.Add"/>, before F5's
-/// routes write rules.</item>
+/// The one place the box chooses where its events' priority and footage keeping come from (F4): the rules on filters since F5b. The box takes
+/// it only once F5b's re-run has written <see cref="FilterRuleMigration.ResyncKey"/> (<see cref="FilterPaths"/>; <c>RulePathFlipTests</c>):
+/// until then, and while the re-run fails, it stays on the alert rules. F5b built F4's preconditions:
+/// <list type="bullet">
+/// <item>the re-run of the copy (<see cref="Switchover"/>): the rules made or changed since, the pending ones, and every <c>off_until</c> that
+/// came from a mute cleared (a mute is notifications only);</item>
+/// <item>each event's verdict kept in the log database (<see cref="VerdictStore"/>), written as it arrives, purged with the event log; no
+/// verdicts in memory;</item>
+/// <item><see cref="EventRules.Keeping"/> reads the kept verdicts once, never a find and a filter check per row;</item>
+/// <item>the priority read from the verdict wherever <c>alert_matches.priority</c> was read (the feed's urgent lane, the notice's "Urgent:",
+/// the starting level of subscriptions);</item>
+/// <item>the review item's spread decided (controller): only matched events keep alert footage;</item>
+/// <item>the rules and their filters cached by revision (<see cref="FilterCache"/>);</item>
+/// <item>one rule per filter and kind, guarded in the write (F5a).</item>
 /// </list>
 /// </summary>
 public static class RulePaths
 {
-    public const RulePath Live = RulePath.AlertRules;
+    public const RulePath Live = RulePath.FilterRules;
 }
 
-/// <summary>A test's choice of path for the host it starts (registered as a service); the box registers none and runs <see cref="RulePaths.Live"/>.</summary>
+/// <summary>A test's choice of path for the host it starts (registered as a service), taken as it is; the box registers none and runs <see cref="RulePaths.Live"/>.</summary>
 public sealed record RulePathChoice(RulePath Path);
 
 /// <summary>
-/// The reader of the rules on filters for the host (F4): each event's priority and whether it keeps footage, from
-/// <c>filter_rules</c> and the filters' in-memory predicates (<see cref="FilterRuleReader"/>; R7: only the filters that carry a rule that acts).
-/// On <see cref="RulePath.FilterRules"/> it checks each event as it starts or is updated (an end brings no new match) and keeps the verdict: once
-/// urgent or keeping, an event stays so, as a review item never goes back from alert. An event it has not seen (one from before a restart) is
-/// read as the log holds it now. On <see cref="RulePath.AlertRules"/> it changes nothing. May be used from several threads at once.
+/// The reader of the rules on filters for the host (F4, F5b): each event's priority and whether it keeps footage, from
+/// <c>filter_rules</c> and the filters' in-memory predicates (<see cref="FilterRuleReader"/>; R7: only the filters that carry a rule that acts),
+/// read through <see cref="FilterCache"/> (again only when a filter or rule changed). On <see cref="RulePath.FilterRules"/> it checks each event
+/// as it starts or is updated (an end brings no new match) and keeps the verdict in <see cref="VerdictStore"/>: once urgent or keeping, an
+/// event stays so, as a review item never goes back from alert. An event from before the switch has no verdict and is read as today's path
+/// left it. On <see cref="RulePath.AlertRules"/> it changes nothing. May be used from several threads at once.
 /// </summary>
 public sealed class EventRules : IHostedService, IDisposable
 {
-    private readonly ConcurrentDictionary<string, RuleVerdict> _verdicts = new(StringComparer.Ordinal);
-    private readonly FilterRuleStore _rules;
-    private readonly FilterStore _filters;
-    private readonly EventStore _events;
+    private readonly FilterPaths _paths;
+    private readonly FilterCache _cache;
+    private readonly VerdictStore _verdicts;
     private readonly ObjectStore? _objects;
     private readonly ZoneStore? _zones;
     private readonly SettingsStore _settings;
@@ -69,13 +62,17 @@ public sealed class EventRules : IHostedService, IDisposable
     private readonly TimeProvider _time;
     private IDisposable? _subscription;
 
-    public EventRules(RulePath path, FilterRuleStore rules, FilterStore filters, EventStore events, ObjectStore? objects, ZoneStore? zones,
-        SettingsStore settings, IEventBus? bus, TimeProvider time)
+    public EventRules(FilterPaths paths, FilterCache cache, VerdictStore verdicts, ObjectStore? objects, ZoneStore? zones, SettingsStore settings,
+        IEventBus? bus, TimeProvider time)
     {
-        Path = path;
-        _rules = rules;
-        _filters = filters;
-        _events = events;
+        ArgumentNullException.ThrowIfNull(paths);
+        ArgumentNullException.ThrowIfNull(cache);
+        ArgumentNullException.ThrowIfNull(verdicts);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(time);
+        _paths = paths;
+        _cache = cache;
+        _verdicts = verdicts;
         _objects = objects;
         _zones = zones;
         _settings = settings;
@@ -83,16 +80,19 @@ public sealed class EventRules : IHostedService, IDisposable
         _time = time;
     }
 
-    /// <summary>The path this host runs.</summary>
-    public RulePath Path { get; }
+    /// <summary>The path this host runs now.</summary>
+    public RulePath Path => _paths.Rules;
+
+    /// <summary>When the box switched to the rules on filters; null before (see <see cref="FilterPaths.SwitchedAt"/>).</summary>
+    public DateTimeOffset? SwitchedAt => _paths.SwitchedAt;
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        if (Path == RulePath.FilterRules && _bus is not null)
+        if (_bus is not null)
         {
             _subscription = _bus.Subscribe("filter-rules", (change, _) =>
             {
-                if (change.Phase != EventPhase.Ended)
+                if (change.Phase != EventPhase.Ended && Path == RulePath.FilterRules)
                 {
                     Note(change.Event);
                 }
@@ -113,32 +113,45 @@ public sealed class EventRules : IHostedService, IDisposable
 
     public void Dispose() => _subscription?.Dispose();
 
+    /// <summary>The id of the last event checked (a test's way to wait for the reader's queue on the bus).</summary>
+    public string? LastNoted { get; private set; }
+
     /// <summary>Checks the event as it is now against the filters that carry a rule, and keeps the verdict with what it had.</summary>
-    public RuleVerdict Note(BoxEvent e)
+    public RuleVerdict Note(BoxEvent e) => NoteFull(e).Verdict;
+
+    /// <summary>As <see cref="Note"/>, with the filters carrying a rule that the event passed (kept with the verdict).</summary>
+    public StoredVerdict NoteFull(BoxEvent e)
     {
         ArgumentNullException.ThrowIfNull(e);
-        RuleVerdict now = Read(e);
-        return _verdicts.AddOrUpdate(e.Id, now, (_, before) => before.With(now));
-    }
-
-    /// <summary>Whether the event was checked as it arrived (its verdict is kept).</summary>
-    public bool Seen(string eventId) => _verdicts.ContainsKey(eventId);
-
-    /// <summary>The event's verdict: as kept since it arrived, or read as the log holds it now; none for an event the log no longer holds.</summary>
-    public RuleVerdict Of(string eventId)
-    {
-        ArgumentNullException.ThrowIfNull(eventId);
-        if (_verdicts.TryGetValue(eventId, out RuleVerdict kept))
-        {
-            return kept;
-        }
-
-        return _events.Find(eventId) is { } e ? Read(e) : RuleVerdict.None;
+        StoredVerdict kept = _verdicts.Note(e.Id, Read(e));
+        LastNoted = e.Id;
+        return kept;
     }
 
     /// <summary>
-    /// The footage rows with their alert flag from the path: unchanged on today's; on the filters' rules, true where a keep-footage rule's filter
-    /// passed the event (the "alert" footage).
+    /// Whether a notice through <paramref name="filterId"/> says "Urgent:" (F5b): the event passed that filter while its urgent priority rule
+    /// acted (the kept verdict holds it), as today a match's priority was its own rule's, not the event's.
+    /// </summary>
+    public static bool UrgentBy(StoredVerdict verdict, string filterId)
+    {
+        ArgumentNullException.ThrowIfNull(verdict);
+        return verdict.Urgent.Contains(filterId, StringComparer.Ordinal);
+    }
+
+    /// <summary>Whether the event has a kept verdict (a rule acted on it as it arrived).</summary>
+    public bool Seen(string eventId) => _verdicts.Find(eventId) is not null;
+
+    /// <summary>The event's kept verdict; none for an event no rule acted on (or one the log no longer holds).</summary>
+    public RuleVerdict Of(string eventId)
+    {
+        ArgumentNullException.ThrowIfNull(eventId);
+        return _verdicts.Find(eventId)?.Verdict ?? RuleVerdict.None;
+    }
+
+    /// <summary>
+    /// The footage rows with their alert flag from the path: unchanged on today's; on the filters' rules, true where the kept verdict keeps
+    /// footage (the "alert" footage), or, for an event from before the switch, as today's path left it. One read of the kept
+    /// verdicts, never one per row.
     /// </summary>
     public IReadOnlyList<EventFootageRow> Keeping(IReadOnlyList<EventFootageRow> rows)
     {
@@ -148,20 +161,24 @@ public sealed class EventRules : IHostedService, IDisposable
             return rows;
         }
 
-        return [.. rows.Select(row => row with { Alert = row.EventId is { } id && Of(id).KeepsFootage })];
+        DateTimeOffset switched = _paths.SwitchedAt ?? DateTimeOffset.MaxValue;
+        IReadOnlySet<string> keeping = _verdicts.Keeping();
+        return [.. rows.Select(row => row with { Alert = (row.EventId is { } id && keeping.Contains(id)) || (row.Alert && row.Start < switched) })];
     }
 
-    private RuleVerdict Read(BoxEvent e)
+    private StoredVerdict Read(BoxEvent e)
     {
         DateTimeOffset now = _time.GetUtcNow();
-        IReadOnlyList<FilterRule> rules = _rules.All();
-        if (FilterRuleReader.Carrying(rules, now).Count == 0)
+        FilterSnapshot snapshot = _cache.Current();
+        if (FilterRuleReader.Carrying(snapshot.Rules, now).Count == 0)
         {
-            return RuleVerdict.None;
+            return StoredVerdict.None;
         }
 
-        Dictionary<string, Filter> filters = _filters.All().ToDictionary(filter => filter.Id, StringComparer.Ordinal);
         (FilterEvent read, FilterContext context) = FilterEvents.Read(e, _objects, _zones, _settings);
-        return FilterRuleReader.Of(rules, filters, read, context, now);
+        var passed = new List<string>();
+        RuleVerdict verdict = FilterRuleReader.Of(snapshot.Rules, snapshot.Filters, read, context, now, passing: passed.Add);
+        string[] urgent = [.. passed.Where(filter => snapshot.Rules.Any(rule => rule.FilterId == filter && rule.Acts(now) && rule.Params is PriorityParams { Level: Priority.Urgent }))];
+        return new StoredVerdict(verdict, [.. passed.Order(StringComparer.Ordinal)], [.. urgent.Order(StringComparer.Ordinal)]);
     }
 }

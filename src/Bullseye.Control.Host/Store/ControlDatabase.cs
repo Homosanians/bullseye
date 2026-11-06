@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 19;
+    public const int SchemaVersion = 21;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -606,6 +606,29 @@ public sealed class ControlDatabase : IDisposable
             updated_ms INTEGER NOT NULL
         );
         CREATE INDEX filter_rules_by_filter ON filter_rules (filter_id);
+        """,
+
+        // 20: A project decision, filters rework F5b. One stamp for the filters, the subscriptions and the rules on filters: every write of any of
+        // them, by whatever path (a store, a sync inside an old route's write, a migration, a cascade), raises it. The readers at event time
+        // (the dispatcher's subscriptions, the rules' reader) keep them in memory and read them again only when the stamp has moved.
+        """
+        CREATE TABLE filter_stamp (id INTEGER PRIMARY KEY CHECK (id = 1), stamp INTEGER NOT NULL);
+        INSERT INTO filter_stamp (id, stamp) VALUES (1, 0);
+        CREATE TRIGGER filters_stamp_insert AFTER INSERT ON filters BEGIN UPDATE filter_stamp SET stamp = stamp + 1; END;
+        CREATE TRIGGER filters_stamp_update AFTER UPDATE ON filters BEGIN UPDATE filter_stamp SET stamp = stamp + 1; END;
+        CREATE TRIGGER filters_stamp_delete AFTER DELETE ON filters BEGIN UPDATE filter_stamp SET stamp = stamp + 1; END;
+        CREATE TRIGGER subscriptions_stamp_insert AFTER INSERT ON subscriptions BEGIN UPDATE filter_stamp SET stamp = stamp + 1; END;
+        CREATE TRIGGER subscriptions_stamp_update AFTER UPDATE ON subscriptions BEGIN UPDATE filter_stamp SET stamp = stamp + 1; END;
+        CREATE TRIGGER subscriptions_stamp_delete AFTER DELETE ON subscriptions BEGIN UPDATE filter_stamp SET stamp = stamp + 1; END;
+        CREATE TRIGGER filter_rules_stamp_insert AFTER INSERT ON filter_rules BEGIN UPDATE filter_stamp SET stamp = stamp + 1; END;
+        CREATE TRIGGER filter_rules_stamp_update AFTER UPDATE ON filter_rules BEGIN UPDATE filter_stamp SET stamp = stamp + 1; END;
+        CREATE TRIGGER filter_rules_stamp_delete AFTER DELETE ON filter_rules BEGIN UPDATE filter_stamp SET stamp = stamp + 1; END;
+        """,
+
+        // 21: A project decision, F5b (owner's ruling): a filter's note, a short line about how it came to be, for example the limits a feed view
+        // had that filters dropped ("Rule limit removed: open the Front door filter instead."). Null for most filters.
+        """
+        ALTER TABLE filters ADD COLUMN note TEXT;
         """,
     ];
 

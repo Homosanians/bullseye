@@ -134,3 +134,26 @@ test('the mock keeps one subscription per user and filter, and rules are an admi
   expect(await problemOf(client.listFilterRules(door.id))).toMatchObject({ status: 403 });
   expect((await client.getNoticeLog()).items).toEqual([]);
 });
+
+test('a saved filter may carry a note (F5b, add-only): absent, null or a string, never anything else', async () => {
+  const { isSavedFilter } = await import('./shapes');
+  const filter = {
+    id: 'v-door',
+    name: 'Door at the gate',
+    visibility: 'private',
+    builtIn: null,
+    ownerUserId: 'anna',
+    createdBy: 'anna',
+    conditions: { version: 1, all: [] },
+    revision: 1,
+    created: '2026-11-06T09:00:00Z',
+    updated: '2026-11-06T09:00:00Z',
+    hiddenCameras: 0,
+  };
+  expect(isSavedFilter(filter)).toBe(true);
+  expect(isSavedFilter({ ...filter, note: null })).toBe(true);
+  expect(
+    isSavedFilter({ ...filter, note: 'Rule limit removed: open the Front door filter instead.' }),
+  ).toBe(true);
+  expect(isSavedFilter({ ...filter, note: 3 })).toBe(false);
+});

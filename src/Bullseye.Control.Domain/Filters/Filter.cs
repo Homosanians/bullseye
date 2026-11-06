@@ -32,6 +32,12 @@ public sealed record Filter(
     DateTimeOffset Created,
     DateTimeOffset Updated)
 {
+    /// <summary>
+    /// A short note about how the filter came to be, shown with it; null for most. F5b writes one on a feed view whose rule or priority list
+    /// filters dropped (owner: each rule is its own filter, and urgent has its own lane).
+    /// </summary>
+    public string? Note { get; init; }
+
     /// <summary>The in-memory form: whether the event passes, read through <paramref name="reader"/>'s scope.</summary>
     public bool Passes(FilterEvent e, FilterReader reader, FilterContext context)
     {

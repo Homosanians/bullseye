@@ -30,7 +30,11 @@ public sealed record PendingDelivery(string EventId, string Phase, string UserId
 /// <c>deliveries</c> table is what makes a change reach a user, by a channel, at most once, across restarts. Nothing here is
 /// secret. May be used from several threads at once.
 /// </summary>
-public sealed class NotificationStore(ControlDatabase database)
+/// <remarks>
+/// <paramref name="time"/>: the clock of the subscriptions a matrix write keeps in step once the box has switched to them (F5b); the system
+/// clock when none is given.
+/// </remarks>
+public sealed class NotificationStore(ControlDatabase database, TimeProvider? time = null)
 {
     /// <summary>A delivery whose retry has waited this long is dropped at start: the news is too old to send.</summary>
     public static readonly TimeSpan PendingLifetime = TimeSpan.FromHours(1);
@@ -46,13 +50,60 @@ public sealed class NotificationStore(ControlDatabase database)
     /// <summary>What the user's matrix is with no row stored: the fixed defaults, and each alert rule's (see <see cref="Rules"/>).</summary>
     public IReadOnlyList<RuleSetting> Defaults(string userId, bool isAdmin) => Read(userId, isAdmin).Defaults;
 
+    /// <summary>
+    /// The user's matrix as the notification-matrix route shows it (R9, F5b): before the switch, <see cref="Rules(string, bool)"/>; once
+    /// switched, each row that has a filter (a system filter, or a rule's public filter) says what the user's subscription to it sends by,
+    /// nothing when there is none: the subscriptions are the truth, however they were written.
+    /// </summary>
+    public IReadOnlyList<RuleSetting> Shown(string userId, bool isAdmin)
+    {
+        ArgumentNullException.ThrowIfNull(userId);
+        using SqliteConnection connection = database.Connect();
+        IReadOnlyList<RuleSetting> rows = Read(connection, null, userId, isAdmin).Rules;
+        if (!Notifications.SubscriptionSync.Switched(connection, null))
+        {
+            return rows;
+        }
+
+        HashSet<string> filters = [.. FilterStore.All(connection, null).Select(filter => filter.Id)];
+        Dictionary<string, Domain.Notifications.Subscription> mine = SubscriptionStore.All(connection, null)
+            .Where(subscription => subscription.UserId == userId).ToDictionary(subscription => subscription.FilterId, StringComparer.Ordinal);
+        return
+        [
+            .. rows.Select(row =>
+            {
+                string filter = NotificationTriggers.AlertRuleOf(row.Trigger) ?? Domain.Notifications.SystemFilters.IdOf(row.Trigger);
+                if (!filters.Contains(filter))
+                {
+                    return row;
+                }
+
+                return mine.TryGetValue(filter, out Domain.Notifications.Subscription? subscription)
+                    ? row with { Push = subscription.On("push"), Email = subscription.On("email") }
+                    : row with { Push = false, Email = false };
+            }),
+        ];
+    }
+
+    /// <summary>The user's matrix in effect (see <see cref="Rules(string, bool)"/>), read inside a caller's transaction.</summary>
+    public static IReadOnlyList<RuleSetting> Rules(SqliteConnection connection, SqliteTransaction? transaction, string userId, bool isAdmin) =>
+        Read(connection, transaction, userId, isAdmin).Rules;
+
     private (IReadOnlyList<RuleSetting> Rules, IReadOnlyList<RuleSetting> Defaults) Read(string userId, bool isAdmin)
     {
         ArgumentNullException.ThrowIfNull(userId);
-        var stored = new Dictionary<string, RuleSetting>(StringComparer.Ordinal);
         using SqliteConnection connection = database.Connect();
+        return Read(connection, null, userId, isAdmin);
+    }
+
+    private static (IReadOnlyList<RuleSetting> Rules, IReadOnlyList<RuleSetting> Defaults) Read(SqliteConnection connection, SqliteTransaction? transaction, string userId, bool isAdmin)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(userId);
+        var stored = new Dictionary<string, RuleSetting>(StringComparer.Ordinal);
         using (SqliteCommand command = connection.CreateCommand())
         {
+            command.Transaction = transaction;
             command.CommandText = "SELECT trigger, push, email FROM notification_rules WHERE user_id = $user;";
             command.Parameters.AddWithValue("$user", userId);
             using SqliteDataReader reader = command.ExecuteReader();
@@ -67,7 +118,7 @@ public sealed class NotificationStore(ControlDatabase database)
         var rows = fixedDefaults.Select(fallback => stored.GetValueOrDefault(fallback.Trigger) ?? fallback).ToList();
         var defaults = fixedDefaults.ToList();
         Dictionary<string, RuleSetting> effective = rows.ToDictionary(row => row.Trigger, StringComparer.Ordinal);
-        foreach (Domain.Alerts.AlertRule rule in AlertRuleStore.List(connection, null).Where(rule => rule.Builtin is null))
+        foreach (Domain.Alerts.AlertRule rule in AlertRuleStore.List(connection, transaction).Where(rule => rule.Builtin is null))
         {
             RuleSetting[] from = [.. rule.MatrixFrom.Select(trigger => effective.GetValueOrDefault(trigger)).OfType<RuleSetting>()];
             var fallback = new RuleSetting(rule.MatrixTrigger, from.Any(row => row.Push), from.Any(row => row.Email));
@@ -98,6 +149,8 @@ public sealed class NotificationStore(ControlDatabase database)
         ArgumentNullException.ThrowIfNull(cameras);
         database.Write((connection, transaction) =>
         {
+            bool switched = Notifications.SubscriptionSync.Switched(connection, transaction);
+            IReadOnlyList<RuleSetting> was = switched ? Read(connection, transaction, userId, Notifications.SubscriptionSync.IsAdmin(connection, transaction, userId)).Rules : [];
             using (SqliteCommand clear = connection.CreateCommand())
             {
                 clear.Transaction = transaction;
@@ -123,7 +176,15 @@ public sealed class NotificationStore(ControlDatabase database)
             scope.CommandText = "INSERT INTO notification_scopes (user_id, cameras) VALUES ($user, $cameras) ON CONFLICT (user_id) DO UPDATE SET cameras = excluded.cameras;";
             scope.Parameters.AddWithValue("$user", userId);
             scope.Parameters.AddWithValue("$cameras", CameraScopeJson.Write(cameras));
-            return scope.ExecuteNonQuery();
+            int written = scope.ExecuteNonQuery();
+
+            // F5b (R9): once switched, the subscriptions are the truth; the matrix route writes them in the same step.
+            if (switched)
+            {
+                Notifications.SubscriptionSync.Changed(connection, transaction, userId, was, (time ?? TimeProvider.System).GetUtcNow());
+            }
+
+            return written;
         });
     }
 

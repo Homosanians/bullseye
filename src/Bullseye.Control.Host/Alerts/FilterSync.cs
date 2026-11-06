@@ -2,6 +2,7 @@ using System.Text.Json;
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Notifications;
+using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
 using Microsoft.Data.Sqlite;
 
@@ -21,12 +22,18 @@ namespace Bullseye.Control.Host.Alerts;
 /// 2026-11-06), never the filter's rules.</item>
 /// </list>
 /// Nothing is synced before the copy that would make it has run (its <c>meta</c> key), so a one-shot migration never meets a row it would make.
-/// Who gets notices of a rule (its push, its matrix rows) is not synced here: that is F5b's re-run of the subscriptions copy.
+/// Who gets notices of a rule (its push, its matrix rows) is synced here once the box has switched (<see cref="SubscriptionSync"/>); before it,
+/// F5b's re-run of the subscriptions copy does it.
 /// </summary>
 public static class FilterSync
 {
-    /// <summary>A new or changed rule: its public filter and its rules.</summary>
-    public static void Rule(SqliteConnection connection, SqliteTransaction transaction, AlertRule rule, string? userId, DateTimeOffset now)
+    /// <summary>
+    /// A new or changed rule: its public filter and its rules. Once switched (F5b, review finding 1) the new tables are the truth: a change of
+    /// an existing rule (<paramref name="before"/> given) carries only the fields it changed (the name, the conditions, the priority, on or off),
+    /// never re-copying the others over what the new routes wrote. Before the switch, and for a new rule, everything is copied.
+    /// </summary>
+    /// <param name="before">The rule as it was, when an old route changed it: the subscriptions still at its cooldown and priority follow.</param>
+    public static void Rule(SqliteConnection connection, SqliteTransaction transaction, AlertRule rule, string? userId, DateTimeOffset now, AlertRule? before = null)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(rule);
@@ -43,15 +50,21 @@ public static class FilterSync
             return;
         }
 
-        string name = FreeName(connection, transaction, rule.Name, rule.Id, null);
+        bool switched = SubscriptionSync.Switched(connection, transaction);
+        bool delta = switched && stored is not null && before is not null;
+        bool named = !delta || before!.Name != rule.Name;
+        bool conditioned = !delta || FilterMigrationMap.WithFacts(before!).ToJson() != conditions.ToJson();
+        bool prioritised = !delta || before!.Priority != rule.Priority;
+        bool turned = !delta || before!.Enabled != rule.Enabled;
+        string name = named ? FreeName(connection, transaction, rule.Name, rule.Id, null) : stored!.Name;
         if (stored is null)
         {
             FilterStore.Insert(connection, transaction, new Filter(rule.Id, name, null, FilterVisibility.Public, null, conditions, 1, userId, at, at));
             FilterStore.PlaceForEveryone(connection, transaction, rule.Id);
         }
-        else
+        else if (named || conditioned)
         {
-            Update(connection, transaction, rule.Id, name, conditions, at);
+            Update(connection, transaction, rule.Id, name, conditioned ? conditions : stored.Conditions!, at);
         }
 
         if (!Has(connection, transaction, FilterRuleMigration.DoneKey))
@@ -67,18 +80,34 @@ public static class FilterSync
 
         foreach ((string kind, FilterRuleParams @params) in rules)
         {
+            bool carries = kind == FilterRuleKinds.Priority ? prioritised : !delta;
+            if (!carries && !turned)
+            {
+                continue;
+            }
+
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = "UPDATE filter_rules SET params = $params, enabled = $enabled, updated_ms = $now WHERE filter_id = $filter AND kind = $kind;";
+            command.CommandText = $"UPDATE filter_rules SET {(carries ? "params = $params, " : string.Empty)}{(turned ? "enabled = $enabled, " : string.Empty)}updated_ms = $now WHERE filter_id = $filter AND kind = $kind;";
             command.Parameters.AddWithValue("$filter", rule.Id);
             command.Parameters.AddWithValue("$kind", kind);
             command.Parameters.AddWithValue("$params", FilterRuleParams.ToJson(@params));
             command.Parameters.AddWithValue("$enabled", rule.Enabled ? 1 : 0);
             command.Parameters.AddWithValue("$now", at.ToUnixTimeMilliseconds());
-            if (command.ExecuteNonQuery() == 0)
+            if (command.ExecuteNonQuery() == 0 && carries)
             {
                 FilterRuleStore.Insert(connection, transaction, new FilterRule(FilterRuleMigration.IdOf(rule.Id, kind), rule.Id, kind, @params, rule.Enabled, null, userId, at, at));
             }
+        }
+
+        // F5b (R9): once switched, who gets the rule's notices (its push, the matrix rows it is made from, its cooldown as the break, its
+        // priority as the starting level) is the subscriptions' too, written in the same step.
+        // Only when what decides the notices changed (review finding 2): a rename never touches anyone's subscription.
+        if (switched && (before is null || before.Push != rule.Push || before.Cooldown != rule.Cooldown || before.Priority != rule.Priority
+            || !before.MatrixFrom.SequenceEqual(rule.MatrixFrom, StringComparer.Ordinal)))
+        {
+            SubscriptionSync.Everyone(connection, transaction, at, rule.Id,
+                before: before is null ? null : new RuleBefore(before.Id, before.Cooldown, before.Priority));
         }
     }
 
@@ -111,11 +140,18 @@ public static class FilterSync
             return;
         }
 
+        string? note = null;
         if (!view.Rules.IsAny || view.Priority is not null)
         {
-            // No filter condition says "matched by that rule" or "of that priority": the view stays as it is, and pending.
-            Pending(connection, transaction, viewId, add: true);
-            return;
+            if (!SubscriptionSync.Switched(connection, transaction))
+            {
+                // No filter condition says "matched by that rule" or "of that priority": until the switch the view stays as it is, and pending.
+                Pending(connection, transaction, viewId, add: true);
+                return;
+            }
+
+            // Once switched (owner's ruling), the lists are dropped with a note, as the re-run does for the pending views.
+            (view, note) = Dropped(connection, transaction, view);
         }
 
         DateTimeOffset at = DateTimeOffset.FromUnixTimeMilliseconds(now.ToUnixTimeMilliseconds());
@@ -123,15 +159,114 @@ public static class FilterSync
         string name = FreeName(connection, transaction, viewName, viewId, userId);
         if (stored is null)
         {
-            FilterStore.Insert(connection, transaction, new Filter(viewId, name, userId, FilterVisibility.Private, null, conditions, 1, userId, at, at));
+            FilterStore.Insert(connection, transaction, new Filter(viewId, name, userId, FilterVisibility.Private, null, conditions, 1, userId, at, at) { Note = note });
             FilterStore.Place(connection, transaction, userId, viewId);
         }
         else
         {
             Update(connection, transaction, viewId, name, conditions, at);
+            if (note is not null)
+            {
+                SetNote(connection, transaction, viewId, note);
+            }
         }
 
         Pending(connection, transaction, viewId, add: false);
+    }
+
+    /// <summary>
+    /// F5b (owner's ruling: "we have a better replacement": each rule is its own filter, and urgent has its own lane): every pending view with a
+    /// rule or priority list becomes its owner's private filter with its other conditions, the lists dropped, and a note that says so. A view
+    /// whose owner already has 100 private filters stays pending (logged by the caller's count). Inside the re-run's transaction.
+    /// </summary>
+    /// <returns>How many views were made filters.</returns>
+    public static int PendingViews(SqliteConnection connection, SqliteTransaction transaction, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        int made = 0;
+        foreach (string id in FilterMigration.PendingViews(connection, transaction))
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                SELECT v.user_id, v.name, v.filter, (SELECT COUNT(*) FROM filters f WHERE f.owner_user_id = v.user_id AND f.id <> v.id)
+                FROM feed_views v WHERE v.id = $id;
+                """;
+            command.Parameters.AddWithValue("$id", id);
+            using SqliteDataReader reader = command.ExecuteReader();
+            if (!reader.Read())
+            {
+                Pending(connection, transaction, id, add: false);
+                continue;
+            }
+
+            (string user, string name, FeedFilter view, long owned) = (reader.GetString(0), reader.GetString(1), FeedFilter.FromJson(reader.GetString(2)) ?? FeedFilter.Any, reader.GetInt64(3));
+            reader.Close();
+            if (owned >= FilterLimits.MaxPrivatePerUser)
+            {
+                continue;
+            }
+
+            (FeedFilter kept, string? note) = Dropped(connection, transaction, view);
+            DateTimeOffset at = DateTimeOffset.FromUnixTimeMilliseconds(now.ToUnixTimeMilliseconds());
+            FilterConditions conditions = FilterMigrationMap.FromView(kept);
+            if (FilterStore.Find(connection, transaction, id) is null)
+            {
+                FilterStore.Insert(connection, transaction, new Filter(id, FreeName(connection, transaction, name, id, user), user, FilterVisibility.Private, null, conditions, 1, user, at, at) { Note = note });
+                FilterStore.Place(connection, transaction, user, id);
+            }
+            else
+            {
+                Update(connection, transaction, id, FreeName(connection, transaction, name, id, user), conditions, at);
+                SetNote(connection, transaction, id, note);
+            }
+
+            Pending(connection, transaction, id, add: false);
+            made++;
+        }
+
+        return made;
+    }
+
+    /// <summary>The view without its rule and priority lists, and the note that says what was dropped and where to look instead.</summary>
+    private static (FeedFilter View, string? Note) Dropped(SqliteConnection connection, SqliteTransaction transaction, FeedFilter view)
+    {
+        var notes = new List<string>();
+        if (!view.Rules.IsAny)
+        {
+            string Names(IEnumerable<string> ids) => string.Join(", ", ids.Select(rule => FilterStore.Find(connection, transaction, rule)?.Name ?? rule));
+            notes.Add(view.Rules.Include.Count > 0
+                ? $"Rule limit removed: open the {Names(view.Rules.Include)} filter{(view.Rules.Include.Count > 1 ? "s" : string.Empty)} instead."
+                : $"Rule limit removed: it left out {Names(view.Rules.LeaveOut)}.");
+        }
+
+        if (view.Priority is { } priority)
+        {
+            notes.Add(priority == Priority.Urgent
+                ? "Urgent limit removed: urgent events have their own lane."
+                : "Normal limit removed: urgent events have their own lane, the rest follow it.");
+        }
+
+        string? note = notes.Count == 0 ? null : string.Join(' ', notes);
+        if (note is { Length: > MaxNote })
+        {
+            note = note[..(MaxNote - 1)].TrimEnd() + "…";
+        }
+
+        return (view with { Rules = Pick.Any<string>(), Priority = null }, note);
+    }
+
+    /// <summary>The longest note kept.</summary>
+    public const int MaxNote = 200;
+
+    private static void SetNote(SqliteConnection connection, SqliteTransaction transaction, string id, string? note)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "UPDATE filters SET note = $note WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$note", (object?)note ?? DBNull.Value);
+        command.ExecuteNonQuery();
     }
 
     /// <summary>A deleted view: its private filter goes, and it is no longer pending.</summary>

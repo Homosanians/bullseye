@@ -294,10 +294,10 @@ public sealed class StaysFlowTests
     }
 
     /// <summary>A zone visit as the AI host sends it: open while <paramref name="Out"/> is null.</summary>
-    private sealed record Visit(string Zone, DateTimeOffset In, DateTimeOffset? Out = null);
+    internal sealed record Visit(string Zone, DateTimeOffset In, DateTimeOffset? Out = null);
 
     /// <summary>One tracked object of the walk, started now, whose changes carry its ground-point path: the whole path when confirmed, then each tail.</summary>
-    private sealed class Walker(AlertWalk walk, int n, string label = "person")
+    internal sealed class Walker(AlertWalk walk, int n, string label = "person")
     {
         private int _ms;
         private float _x = 0.5f, _y = 0.3f;

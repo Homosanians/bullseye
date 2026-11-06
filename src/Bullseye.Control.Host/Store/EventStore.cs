@@ -356,13 +356,14 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
             int count = Math.Min(ObjectBatch, eventIds.Count - at);
 
             // The alert rules' matches of the events go with them, through alert_matches_by_event, and their reviewed marks
-            // first (1d Task 15d).
+            // first (1d Task 15d); so do the rules' verdicts of them (F5b).
             using (SqliteCommand matches = connection.CreateCommand())
             {
                 matches.Transaction = transaction;
                 matches.CommandText = $"""
                     DELETE FROM alert_marks WHERE alert_id IN (SELECT id FROM alert_matches WHERE event_id IN ({Names("$e", count)}));
                     DELETE FROM alert_matches WHERE event_id IN ({Names("$e", count)});
+                    DELETE FROM event_verdicts WHERE event_id IN ({Names("$e", count)});
                     """;
                 for (int n = 0; n < count; n++)
                 {
