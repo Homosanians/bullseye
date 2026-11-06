@@ -7,7 +7,7 @@ import { createMockControlPlane } from '../../api/mock';
 import type { Me } from '../../api/types';
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { chooseOption } from '../../test/chooseOption';
-import { MySubscriptionsCard, NoticeLogCard, OthersSubscriptionsCard } from './MySubscriptions';
+import { MySubscriptionsCard, NoticeLogCard, OthersSubscriptionsCard } from './NotificationsTab';
 
 vi.setConfig({ testTimeout: 20_000 });
 

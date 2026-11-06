@@ -20,7 +20,6 @@ import { describeError, type ErrorMessage } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
 import { DurationSetting, type Layer } from './fields';
 import { MailServerCard } from './MailServerCard';
-import { MySubscriptionsCard, NoticeLogCard, OthersSubscriptionsCard } from './MySubscriptions';
 import styles from './notifications.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -296,18 +295,36 @@ export function BreakTimeCard({ scope }: { scope: SettingsScope }) {
 }
 
 /**
- * The Notifications page: this device and mine, My subscriptions (the system filters
- * first, then my filters'), for an administrator the Subscriptions of others, the notices sent,
- * and the box's own settings for pushes and mail.
+ * My e-mail address, where e-mail notices go: the user's own, set with their account (no route
+ * lets a user change it yet; an administrator does, in Users).
+ */
+export function MyEmailCard() {
+  const { me } = usePermissions();
+  return (
+    <SettingGroup title="My e-mail address">
+      <p className={styles.subscriptionNote}>
+        {me?.email ??
+          'None yet: e-mail notices cannot reach you. An administrator sets it in Users.'}
+      </p>
+    </SettingGroup>
+  );
+}
+
+/**
+ * Settings › Notifications: only how notices reach me (my devices,
+ * my e-mail address) and, for an administrator, the box's pushes and mail server. What notifies me
+ * is on the Events page: a filter's Notify, and its Notifications tab.
  */
 export function NotificationsSection({ scope }: { scope: SettingsScope }) {
   const { isAdmin } = usePermissions();
   return (
     <div className={styles.stack}>
       <PushDevicesCard />
-      <MySubscriptionsCard />
-      {isAdmin && <OthersSubscriptionsCard />}
-      <NoticeLogCard />
+      <MyEmailCard />
+      <p className={styles.subscriptionNote}>
+        What notifies you is chosen on the Events page: a filter&apos;s Notify, and{' '}
+        <a href="#/events/notifications">its Notifications tab</a>.
+      </p>
       {isAdmin && <BreakTimeCard scope={scope} />}
       {isAdmin && <OfflineAfterCard scope={scope} />}
       {isAdmin && <MailServerCard />}

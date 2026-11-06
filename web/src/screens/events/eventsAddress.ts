@@ -11,12 +11,14 @@ import {
  * - `#/events?show=detections`, `?show=all` or `?filter=<id>`: a list as it is;
  * - the conditions after it (`range`, `camera`, `source`, `type`, as Search wrote them): a search;
  * - `#/events` alone: the list this user chose last on this browser.
- * Older addresses still land: `?view=<id>` is that view's filter (same id), `?show=alerts` is
+ * `#/events/notifications` is the Notifications tab. Older addresses still land: `?view=<id>` is that view's filter (same id), `?show=alerts` is
  * Detections, and the old Rules tab's `#/events/rules/<id>` is the rule's filter (same id).
  * A range the address does not name is any time, as a list is read.
  */
 
 export const EVENTS_HREF = '#/events';
+/** The Notifications tab: every filter that notifies me, and the notices sent. */
+export const NOTIFICATIONS_HREF = '#/events/notifications';
 
 export interface EventsAddress {
   /** The list the address names; null for the one chosen last. */

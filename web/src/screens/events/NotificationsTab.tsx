@@ -13,8 +13,8 @@ import {
 } from '../../filters/SubscriptionForm';
 import { isSystemFilter, useFilters } from '../../filters/useFilters';
 import { formatDateTime } from '../../time/boxTime';
-import { filterHref } from '../events/eventsAddress';
-import styles from './notifications.module.css';
+import { filterHref } from './eventsAddress';
+import styles from '../settings/notifications.module.css';
 
 /** One subscription's row: the filter, the subscription in words, and its form in place. */
 function SubscriptionRow({
@@ -144,9 +144,10 @@ export function MySubscriptionsCard() {
   );
 
   return (
-    <SettingGroup title="My subscriptions">
+    <SettingGroup title="What notifies me">
       <p className={styles.subscriptionNote}>
-        What notifies you, and how. Subscribe to any filter with Notify me on the Events page.
+        Every filter that notifies you, system ones first. Turn one on with its Notify, on the left
+        of the Events tab; how notices reach you is in Settings › Notifications.
       </p>
       {failed && <p className={styles.subscriptionNote}>Your subscriptions could not be read.</p>}
       {mine === null && !failed && <p className={styles.subscriptionNote}>Loading…</p>}

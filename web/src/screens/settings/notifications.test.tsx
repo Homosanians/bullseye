@@ -286,7 +286,7 @@ test('the Notifications page is in the settings, with the offline time for an ad
     await screen.findByRole('spinbutton', { name: 'Camera counts as offline after' }),
   ).toBeVisible();
   expect(screen.getByRole('heading', { name: 'Mail server' })).toBeVisible();
-  expect(screen.getByRole('heading', { name: 'My subscriptions' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'My e-mail address' })).toBeVisible();
 });
 
 test('a user who is not an admin opens the Notifications page: their own subscriptions, no server settings', async () => {
@@ -303,7 +303,7 @@ test('a user who is not an admin opens the Notifications page: their own subscri
       : harness.box.fetch(input, init);
   show(<Routed />, { ...harness, api: createApiClient({ fetch: forbidden }) });
 
-  expect(await screen.findByRole('heading', { name: 'My subscriptions' })).toBeVisible();
+  expect(await screen.findByRole('heading', { name: 'My e-mail address' })).toBeVisible();
   expect(screen.queryByText('Loading settings…')).toBeNull();
   expect(screen.queryByRole('heading', { name: 'Mail server' })).toBeNull();
   expect(screen.queryByRole('spinbutton', { name: 'Camera counts as offline after' })).toBeNull();
@@ -352,7 +352,7 @@ test('the break between pushes starts at a minute, saves seconds through the sav
 test('the break between pushes is for admins only', async () => {
   show(<Routed />, setup({ as: 'live', me: LIVE_ONLY }));
 
-  expect(await screen.findByRole('heading', { name: 'My subscriptions' })).toBeVisible();
+  expect(await screen.findByRole('heading', { name: 'My e-mail address' })).toBeVisible();
   expect(screen.queryByRole('spinbutton', { name: 'Break between pushes' })).toBeNull();
 });
 

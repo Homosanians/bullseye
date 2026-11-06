@@ -3,6 +3,7 @@ import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
 import {
   FILTER_NAME_MAX,
+  RULE_STAYS_MAX_SECONDS,
   type FilterCondition,
   type FilterConditions,
   type FilterVisibility,
@@ -11,6 +12,7 @@ import {
 } from '../api/types';
 import { Button } from '../components/Button';
 import { Checkbox } from '../components/Checkbox';
+import { DurationField } from '../components/DurationField';
 import { InfoTip } from '../components/InfoTip';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Modal, ModalActions } from '../components/Modal';
@@ -63,6 +65,9 @@ import {
 } from './problems';
 import { previewWords, useFilterPreview } from './useFilterPreview';
 import styles from './filters.module.css';
+
+/** The longest dwell a filter asks for: the old Stays rule's bound (`RULE_STAYS_MAX_SECONDS`). */
+const DWELL_MAX_S = RULE_STAYS_MAX_SECONDS;
 
 /** Whether I may change a filter: never a built-in; a public one as an admin; a private one as its owner. */
 export function mayWrite(
@@ -260,15 +265,14 @@ export function FilterEditor({
         {condition.kind === 'dwell' && (
           <>
             {zonePicker(condition)}
-            <NumberField
-              label="For at least"
-              unit="s"
+            <DurationField
+              label="Stays at least"
               min={1}
-              step={1}
+              max={DWELL_MAX_S}
               disabled={!writable}
-              value={String(condition.seconds)}
-              onChange={(text) => {
-                put({ ...condition, seconds: Number(text) || 0 });
+              seconds={condition.seconds}
+              onChange={(seconds) => {
+                put({ ...condition, seconds: seconds ?? 0 });
               }}
             />
           </>

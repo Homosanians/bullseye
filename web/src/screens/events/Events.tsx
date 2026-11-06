@@ -1,8 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useApi } from '../../api/context';
+import { usePermissions } from '../../api/permissions';
 import type { Device } from '../../api/types';
+import { TabPanel, Tabs } from '../../components/Tabs';
+import { navigate } from '../../navigation';
 import type { ScreenProps } from '../areas';
+import { EVENTS_HREF, NOTIFICATIONS_HREF } from './eventsAddress';
 import { EventsBrowser } from './EventsBrowser';
+import { MySubscriptionsCard, NoticeLogCard, OthersSubscriptionsCard } from './NotificationsTab';
 import styles from './events.module.css';
 
 /**
@@ -31,17 +36,47 @@ export function useDevices(): Device[] | null {
 
 /**
  * `#/events`, second in the navigation (the events page plan, E-R1): Search and the feed as one
- * page. The filters and the selected one's editor on the left, the results in the middle and the
- * selected result playing on the right (`EventsBrowser`). The administrator's Rules are a section
- * of a public filter's editor; the old Rules tab's addresses open the rule's filter.
+ * page. The filters and the selected one's editor on the left (Conditions, Notify, Rules), the
+ * results in the middle and the selected result playing on the right (`EventsBrowser`). The
+ * Notifications tab (`#/events/notifications`) lists every filter
+ * that notifies me, system ones first, and the notices sent; an administrator switches it to
+ * anyone's.
  */
 export function Events({ path }: ScreenProps) {
   const devices = useDevices();
+  const { isAdmin } = usePermissions();
+  const idBase = useId();
+  const tab =
+    path === 'notifications' || path.startsWith('notifications?') ? 'notifications' : 'events';
   return (
     <section aria-label="Events" className={styles.eventsPage}>
-      <div className={styles.eventsPanel}>
-        <EventsBrowser path={path} devices={devices} />
+      <div className={styles.eventsTabs}>
+        <Tabs
+          label="Events"
+          idBase={idBase}
+          tabs={[
+            { value: 'events' as const, label: 'Events' },
+            { value: 'notifications' as const, label: 'Notifications' },
+          ]}
+          value={tab}
+          onChange={(next) => {
+            navigate(next === 'notifications' ? NOTIFICATIONS_HREF : EVENTS_HREF);
+          }}
+        />
       </div>
+      {tab === 'events' ? (
+        <TabPanel idBase={idBase} value="events" className={styles.eventsPanel}>
+          <EventsBrowser path={path} devices={devices} />
+        </TabPanel>
+      ) : (
+        <TabPanel idBase={idBase} value="notifications" className={styles.eventsRules}>
+          <div className={styles.eventsNotifications}>
+            <MySubscriptionsCard />
+            {isAdmin && <OthersSubscriptionsCard />}
+            <NoticeLogCard />
+          </div>
+        </TabPanel>
+      )}
     </section>
   );
 }

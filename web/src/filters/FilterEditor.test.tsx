@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
+import { createMockControlPlane } from '../api/mock';
 import {
   PROBLEM_FILTER_IN_USE,
   PROBLEM_TOO_MANY_PREVIEWS,
@@ -204,7 +205,7 @@ test('every condition shows: the lists, the least score, a stateful one counted 
   expect(within(editor).getByRole('spinbutton', { name: 'At least' })).toHaveValue(60);
   const dwell = within(editor).getByRole('group', { name: 'Stays in a zone' });
   expect(within(dwell).getByText('Counted from when it was created.')).toBeInTheDocument();
-  expect(within(dwell).getByRole('spinbutton', { name: 'For at least' })).toHaveValue(10);
+  expect(within(dwell).getByRole('spinbutton', { name: 'Stays at least' })).toHaveValue(10);
   expect(within(editor).getByRole('group', { name: 'Kept as it is' })).toHaveTextContent(
     'Any of these groups',
   );
@@ -368,29 +369,44 @@ test('a viewer reads a public filter: no Save, no Delete, no Rules', async () =>
   expect(screen.getByRole('button', { name: 'Save as filter' })).toBeInTheDocument();
 });
 
-test('notify me: push at critical says how the browser shows it, and writes my subscription', async () => {
+test('notify: on and off for me, its level (critical said for the browser), at most once every, channels under More', async () => {
   const box = stubBox();
   const { user } = edit(DOOR, box);
-  const notify = await screen.findByRole('region', { name: 'Notify me' });
-  expect(
-    await within(notify).findByText('You are not notified about this filter.'),
-  ).toBeInTheDocument();
-  await user.click(within(notify).getByRole('button', { name: 'Notify me' }));
+  const notify = await screen.findByRole('region', { name: 'Notify' });
+  const on = await within(notify).findByRole('switch', { name: 'Notify me' });
+  expect(on).not.toBeChecked();
+  await user.click(on);
+  await waitFor(() => {
+    expect(on).toBeChecked();
+  });
+  expect(posted(box, 'PUT', /^filters\/door\/subscription$/)[0]?.body).toEqual({
+    channels: ['push'],
+    level: 'normal',
+  });
+  // Quiet hours are the user's own, in Settings: none here.
+  expect(within(notify).queryByRole('switch', { name: 'Quiet hours' })).toBeNull();
+  // Channels are an override, under More.
+  expect(within(notify).queryByRole('checkbox', { name: 'E-mail' })).toBeNull();
+  await user.click(within(notify).getByRole('button', { name: 'More' }));
+  await user.click(within(notify).getByRole('checkbox', { name: 'E-mail' }));
   await user.click(within(notify).getByRole('radio', { name: 'Critical' }));
   expect(
     within(notify).getByText('Critical arrives as important in the browser.'),
   ).toBeInTheDocument();
-  await user.click(within(notify).getByRole('button', { name: 'Notify me' }));
-  expect(await within(notify).findByText('You are notified: Push, critical.')).toBeInTheDocument();
-  expect(posted(box, 'PUT', /^filters\/door\/subscription$/)[0]?.body).toMatchObject({
-    channels: ['push'],
+  await user.type(within(notify).getByRole('spinbutton', { name: 'At most once every' }), '5');
+  await user.click(within(notify).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(posted(box, 'PUT', /^filters\/door\/subscription$/)).toHaveLength(2);
+  });
+  expect(posted(box, 'PUT', /^filters\/door\/subscription$/)[1]?.body).toMatchObject({
+    channels: ['push', 'email'],
     level: 'critical',
-    breakSeconds: null,
+    breakSeconds: 300,
     quietHours: null,
   });
 });
 
-test('a subscription an admin set and that may not be left cannot be left', async () => {
+test('a subscription an admin set and that may not be left cannot be turned off', async () => {
   const set: FilterSubscription = {
     id: 's',
     userId: 'vic',
@@ -410,16 +426,42 @@ test('a subscription an admin set and that may not be left cannot be left', asyn
       ? { status: 200, body: { subscription: set } }
       : undefined,
   );
-  const { user } = edit(DOOR, box, VIEWER);
-  const notify = await screen.findByRole('region', { name: 'Notify me' });
-  expect(
-    await within(notify).findByText(/E-mail, normal\. Set by an administrator\./),
-  ).toBeInTheDocument();
-  await user.click(within(notify).getByRole('button', { name: 'Change' }));
-  expect(within(notify).getByRole('button', { name: 'Stop notifying me' })).toBeDisabled();
-  expect(
-    within(notify).getByText('An administrator set this subscription and it may not be left.'),
-  ).toBeInTheDocument();
+  edit(DOOR, box, VIEWER);
+  const notify = await screen.findByRole('region', { name: 'Notify' });
+  expect(await within(notify).findByText(/E-mail, normal · Set by admin/)).toBeInTheDocument();
+  expect(within(notify).getByRole('switch', { name: 'Notify me' })).toBeDisabled();
+  expect(within(notify).getByText(/may not be left/)).toBeInTheDocument();
+});
+
+test('an admin notifies everyone on a public filter: subscriptions set by admin, each may leave', async () => {
+  const api = createApiClient({ fetch: createMockControlPlane(Date.now()).fetch });
+  const gate = (await api.listFilters()).filters.find((one) => one.name === 'Gate');
+  if (!gate) throw new Error('no Gate filter');
+  render(
+    <ApiContext value={api}>
+      <AsAdmin>
+        <FilterEditor
+          filter={gate}
+          cameras={[]}
+          search={{ cameras: [], sources: [], types: [] }}
+          onSavedAs={vi.fn()}
+          onChanged={vi.fn()}
+          onDeleted={vi.fn()}
+        />
+      </AsAdmin>
+    </ApiContext>,
+  );
+  const user = userEvent.setup();
+  const others = await screen.findByRole('group', { name: 'Notify others' });
+  await user.click(within(others).getByRole('button', { name: 'Notify everyone' }));
+  await waitFor(async () => {
+    const set = await api.listSubscriptions({ filter: gate.id });
+    expect(set.map((one) => [one.userId, one.setBy, one.mayLeave]).sort()).toEqual([
+      ['ann', 'admin', true],
+      ['ben', 'admin', true],
+    ]);
+  });
+  expect(within(others).getByRole('checkbox', { name: 'Ann' })).toBeChecked();
 });
 
 test('rules, for an admin on a public filter: priority, keep footage, on or off for everyone with an end', async () => {

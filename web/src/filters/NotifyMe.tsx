@@ -1,25 +1,34 @@
-import { Bell } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useApi } from '../api/context';
-import type { FilterSubscription, SavedFilter } from '../api/types';
+import { usePermissions } from '../api/permissions';
+import type { FilterSubscription, SavedFilter, UserSummary } from '../api/types';
 import { Button } from '../components/Button';
-import { Icon } from '../components/Icon';
-import { SubscriptionForm, subscriptionWords } from './SubscriptionForm';
+import { Checkbox } from '../components/Checkbox';
+import { Switch } from '../components/Switch';
+import { refusalWords } from './problems';
+import { MAY_NOT_LEAVE, SubscriptionForm, subscriptionWords } from './SubscriptionForm';
 import styles from './filters.module.css';
 
+/** What turning Notify me on starts with: push, normal (Settings' channels per level come later). */
+const STARTS_AS = { channels: ['push' as const], level: 'normal' as const };
+
 /**
- * "Notify me": my own subscription to a filter I can read: push or e-mail, its level,
- * break, quiet hours and pause. One per filter; leaving one an administrator set is allowed when
- * its policy is `may_leave`.
+ * Notify: the second part of a selected filter. For
+ * me: on or off, then its level, "at most once every", the pause and, under More, its channels
+ * (`SubscriptionForm`, the one editor). One an administrator set says so, and may be left when its
+ * policy is `may_leave`. An administrator also notifies everyone, or chosen users, on a public
+ * filter: subscriptions set by an admin, `may_leave`.
  */
 export function NotifyMe({ filter }: { filter: SavedFilter }) {
   const api = useApi();
+  const { isAdmin } = usePermissions();
   const [read, setRead] = useState<{
     id: string;
     subscription: FilterSubscription | null;
   } | null>(null);
-  const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -38,53 +47,164 @@ export function NotifyMe({ filter }: { filter: SavedFilter }) {
 
   const subscription = read?.id === filter.id ? read.subscription : null;
   const loaded = read?.id === filter.id;
+  const mayLeave = subscription?.mayLeave ?? true;
+
+  const turn = (on: boolean) => {
+    setBusy(true);
+    setRefusal(null);
+    (on
+      ? api.putMyFilterSubscription(filter.id, STARTS_AS)
+      : api.leaveMyFilterSubscription(filter.id).then(() => null)
+    ).then(
+      (kept) => {
+        setBusy(false);
+        setRead({ id: filter.id, subscription: kept });
+      },
+      (failure: unknown) => {
+        setBusy(false);
+        setRefusal(refusalWords(failure));
+      },
+    );
+  };
 
   return (
-    <section className={styles.filtersSection} aria-label="Notify me">
+    <section className={styles.filtersSection} aria-label="Notify">
       <div className={styles.filtersSectionHead}>
-        <h3 className={styles.filtersSectionTitle}>
-          <Icon icon={Bell} />
-          Notify me
-        </h3>
-        {loaded && !open && (
-          <Button
-            onClick={() => {
-              setOpen(true);
-            }}
-          >
-            {subscription === null ? 'Notify me' : 'Change'}
-          </Button>
-        )}
+        <h3 className={styles.filtersSectionTitle}>Notify</h3>
       </div>
       {failed && <p className={styles.filtersNote}>Your subscription could not be read.</p>}
-      {loaded && !open && (
-        <p className={styles.filtersNote}>
-          {subscription === null
-            ? 'You are not notified about this filter.'
-            : `You are notified: ${subscriptionWords(subscription)}.`}
-          {subscription?.setBy === 'admin' && ' Set by an administrator.'}
+      {loaded && (
+        <>
+          <Switch
+            label="Notify me"
+            checked={subscription !== null}
+            disabled={busy || (subscription !== null && !mayLeave)}
+            onChange={turn}
+          />
+          {subscription !== null && (
+            <p className={styles.filtersNote}>
+              {subscriptionWords(subscription)}
+              {subscription.setBy === 'admin' && ' · Set by admin'}
+              {!mayLeave && `. ${MAY_NOT_LEAVE}`}
+            </p>
+          )}
+          {subscription !== null && (
+            <SubscriptionForm
+              key={`${subscription.id}:${subscription.level}:${subscription.channels.join(',')}`}
+              value={subscription}
+              onSave={async (draft) => {
+                const kept = await api.putMyFilterSubscription(filter.id, draft);
+                setRead({ id: filter.id, subscription: kept });
+              }}
+            />
+          )}
+        </>
+      )}
+      {refusal !== null && (
+        <p role="alert" className={styles.filtersError}>
+          {refusal}
         </p>
       )}
-      {loaded && open && (
-        <SubscriptionForm
-          key={subscription?.id ?? 'new'}
-          value={subscription}
-          note={subscription?.setBy === 'admin' ? 'Set by an administrator.' : undefined}
-          onCancel={() => {
-            setOpen(false);
+      {isAdmin && filter.visibility === 'public' && <NotifyOthers filter={filter} />}
+    </section>
+  );
+}
+
+/**
+ * An administrator's "Notify everyone" or chosen users on a public filter: each a subscription
+ * set by an admin, `may_leave`, push at normal (each user changes theirs). Audited by the server.
+ */
+function NotifyOthers({ filter }: { filter: SavedFilter }) {
+  const api = useApi();
+  const { me } = usePermissions();
+  const [users, setUsers] = useState<readonly UserSummary[]>([]);
+  const [theirs, setTheirs] = useState<readonly FilterSubscription[]>([]);
+  const [chosen, setChosen] = useState<ReadonlySet<string> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void Promise.all([api.listUsers(), api.listSubscriptions({ filter: filter.id })]).then(
+      ([list, subscriptions]) => {
+        if (!live) return;
+        setUsers(list.filter((user) => user.id !== me?.id));
+        setTheirs(subscriptions.filter((one) => one.userId !== me?.id));
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, filter.id, me?.id]);
+
+  if (users.length === 0) return null;
+  const subscribed = new Set(theirs.map((one) => one.userId));
+  const ticked = chosen ?? subscribed;
+  const save = async (next: ReadonlySet<string>) => {
+    setBusy(true);
+    setRefusal(null);
+    try {
+      for (const user of users) {
+        const had = theirs.find((one) => one.userId === user.id);
+        if (next.has(user.id) && !had)
+          await api.putSubscription({ userId: user.id, filterId: filter.id, ...STARTS_AS });
+        // Only what an admin set is taken back here; a user's own stays theirs.
+        if (!next.has(user.id) && had?.setBy === 'admin') await api.deleteSubscription(had.id);
+      }
+      setTheirs(
+        (await api.listSubscriptions({ filter: filter.id })).filter((one) => one.userId !== me?.id),
+      );
+      setChosen(null);
+    } catch (failure) {
+      setRefusal(refusalWords(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className={styles.filtersCard} role="group" aria-label="Notify others">
+      <div className={styles.filtersSectionHead}>
+        <h4 className={styles.filtersCardTitle}>Notify others</h4>
+        <Button
+          variant="link"
+          disabled={busy}
+          onClick={() => {
+            void save(new Set(users.map((user) => user.id)));
           }}
-          onSave={async (draft) => {
-            const kept = await api.putMyFilterSubscription(filter.id, draft);
-            setRead({ id: filter.id, subscription: kept });
-            setOpen(false);
-          }}
-          onLeave={async () => {
-            await api.leaveMyFilterSubscription(filter.id);
-            setRead({ id: filter.id, subscription: null });
-            setOpen(false);
+        >
+          Notify everyone
+        </Button>
+      </div>
+      <p className={styles.filtersNote}>Set by admin: each can change theirs, and leave it.</p>
+      {users.map((user) => (
+        <Checkbox
+          key={user.id}
+          label={user.name}
+          checked={ticked.has(user.id)}
+          disabled={busy}
+          onChange={() => {
+            const next = new Set(ticked);
+            if (!next.delete(user.id)) next.add(user.id);
+            setChosen(next);
           }}
         />
+      ))}
+      {chosen !== null && (
+        <Button
+          disabled={busy}
+          onClick={() => {
+            void save(chosen);
+          }}
+        >
+          Save who is notified
+        </Button>
       )}
-    </section>
+      {refusal !== null && (
+        <p role="alert" className={styles.filtersError}>
+          {refusal}
+        </p>
+      )}
+    </div>
   );
 }

@@ -6,16 +6,12 @@ import {
   type FilterSubscriptionDraft,
   type NoticeLevel,
   type SubscriptionChannel,
-  type WeekSchedule,
 } from '../api/types';
 import { Button } from '../components/Button';
 import { Checkbox } from '../components/Checkbox';
-import { InfoTip } from '../components/InfoTip';
-import { NumberField } from '../components/NumberField';
+import { DurationField } from '../components/DurationField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
-import { Switch } from '../components/Switch';
-import { ALL_WEEK, WeekScheduleField } from '../components/WeekScheduleField';
 import { errorsByPath, fieldErrorsOf, refusalWords } from './problems';
 import styles from './filters.module.css';
 
@@ -66,8 +62,11 @@ export interface SubscriptionFormProps {
 }
 
 /**
- * A subscription's fields (R4): channels, level, break, quiet hours and pause, with
- * Save and Leave. One form for "Notify me", My subscriptions and an administrator's for others.
+ * A subscription's fields (R4): the level, "at most
+ * once every" (the break), the pause, and under More the channels, an override of Settings'
+ * channels per level. Quiet hours are the user's own, in Settings: the subscription's stored ones
+ * are sent back as they were, never edited here. One form for Notify me, the Notifications tab and
+ * an administrator's for others.
  */
 export function SubscriptionForm({
   value,
@@ -81,10 +80,8 @@ export function SubscriptionForm({
 }: SubscriptionFormProps) {
   const [channels, setChannels] = useState<SubscriptionChannel[]>(value?.channels ?? ['push']);
   const [level, setLevel] = useState<NoticeLevel>(value?.level ?? 'normal');
-  const [breakText, setBreakText] = useState(
-    value?.breakSeconds === null || value === null ? '' : String(value.breakSeconds),
-  );
-  const [quiet, setQuiet] = useState<WeekSchedule | null>(value?.quietHours ?? null);
+  const [breakSeconds, setBreakSeconds] = useState<number | null>(value?.breakSeconds ?? null);
+  const [more, setMore] = useState(false);
   const [pauseChoice, setPauseChoice] = useState('keep');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -100,12 +97,12 @@ export function SubscriptionForm({
   };
 
   const save = () => {
-    const breakSeconds = breakText.trim() === '' ? null : Number(breakText);
     const draft: FilterSubscriptionDraft = {
       channels,
       level,
-      breakSeconds: breakSeconds !== null && Number.isFinite(breakSeconds) ? breakSeconds : null,
-      quietHours: quiet,
+      breakSeconds,
+      // Kept as stored: quiet hours are the user's, in Settings.
+      quietHours: value?.quietHours ?? null,
       ...(pause
         ? {
             pausedUntil:
@@ -136,24 +133,6 @@ export function SubscriptionForm({
   return (
     <div className={styles.filtersForm}>
       {note !== undefined && <p className={styles.filtersNote}>{note}</p>}
-      <fieldset className={styles.filtersFieldset}>
-        <legend className={styles.filtersLegend}>Channels</legend>
-        {(['push', 'email'] as const).map((channel) => (
-          <Checkbox
-            key={channel}
-            label={CHANNEL_WORDS[channel]}
-            checked={channels.includes(channel)}
-            onChange={() => {
-              toggle(channel);
-            }}
-          />
-        ))}
-        {errors.channels !== undefined && (
-          <p role="alert" className={styles.filtersError}>
-            {errors.channels}
-          </p>
-        )}
-      </fieldset>
       <div className={styles.filtersField}>
         <SegmentedControl
           label="Level"
@@ -171,42 +150,18 @@ export function SubscriptionForm({
         )}
       </div>
       <div className={styles.filtersField}>
-        <NumberField
-          label="Break between notices"
-          unit="s"
+        <DurationField
+          label="At most once every"
           min={0}
           max={SUBSCRIPTION_BREAK_MAX_S}
-          step={1}
-          placeholder="The camera's"
-          value={breakText}
+          seconds={breakSeconds}
+          emptyMeans="The camera's"
           invalid={errors.breakSeconds !== undefined}
-          onChange={setBreakText}
+          onChange={setBreakSeconds}
         />
         {errors.breakSeconds !== undefined && (
           <p role="alert" className={styles.filtersError}>
             {errors.breakSeconds}
-          </p>
-        )}
-      </div>
-      <div className={styles.filtersField}>
-        <Switch
-          label="Quiet hours"
-          after={
-            <InfoTip about="Quiet hours">The hours marked are quiet: no notice is sent.</InfoTip>
-          }
-          checked={quiet !== null}
-          onChange={(on) => {
-            setQuiet(on ? ALL_WEEK.map(() => '0'.repeat(24)) : null);
-          }}
-        />
-        {quiet !== null && (
-          <>
-            <WeekScheduleField value={quiet} onChange={setQuiet} />
-          </>
-        )}
-        {errors.quietHours !== undefined && (
-          <p role="alert" className={styles.filtersError}>
-            {errors.quietHours}
           </p>
         )}
       </div>
@@ -234,6 +189,41 @@ export function SubscriptionForm({
             </p>
           )}
         </div>
+      )}
+      <Button
+        variant="link"
+        className={styles.filtersMore}
+        aria-expanded={more || errors.channels !== undefined}
+        onClick={() => {
+          setMore((was) => !was);
+        }}
+      >
+        More
+      </Button>
+      {(more || errors.channels !== undefined) && (
+        <>
+          <p className={styles.filtersNote}>
+            Channels for this filter only, in place of those Settings gives its level.
+          </p>
+          <fieldset className={styles.filtersFieldset}>
+            <legend className={styles.filtersLegend}>Channels</legend>
+            {(['push', 'email'] as const).map((channel) => (
+              <Checkbox
+                key={channel}
+                label={CHANNEL_WORDS[channel]}
+                checked={channels.includes(channel)}
+                onChange={() => {
+                  toggle(channel);
+                }}
+              />
+            ))}
+            {errors.channels !== undefined && (
+              <p role="alert" className={styles.filtersError}>
+                {errors.channels}
+              </p>
+            )}
+          </fieldset>
+        </>
       )}
       {refusal !== null && (
         <p role="alert" className={styles.filtersError}>

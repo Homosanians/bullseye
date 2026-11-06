@@ -533,14 +533,16 @@ export function EventsBrowser({
             setSheet(false);
           }}
         >
-          <div className={styles.eventsSheetBody}>{conditionsColumn(
+          <div className={styles.eventsSheetBody}>
+            {conditionsColumn(
               true,
               selected !== null && (
                 <EditorFold filter={selected} open={sheetEditing} onOpen={setSheetEditing}>
                   {editor}
                 </EditorFold>
               ),
-            )}</div>
+            )}
+          </div>
           <Button
             variant="primary"
             block

@@ -15,6 +15,12 @@
   padding: var(--space-4) var(--space-4) 0;
 }
 
+.eventsNotifications {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-group);
+}
+
 .eventsPanel {
   display: flex;
   flex: 1;
