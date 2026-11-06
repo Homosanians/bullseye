@@ -351,6 +351,67 @@
   font-weight: var(--font-weight-bold);
 }
 
+/* The editor's fold: its toggle over the editor, the column's width, never a row. */
+.filtersFold {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+
+/* ---------- Cameras: each the whole picture or some zones ---------- */
+.filtersPlaces {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* How a part combines, after its title: "Any", "Any of these". */
+.filtersCombine {
+  margin-left: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+}
+
+.filtersPlaceList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.filtersPlace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* Under a ticked camera: its choice and its zones, indented under the box. */
+.filtersPlaceZones {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0 0 var(--space-1) var(--space-5);
+}
+
+.filtersQuietLink {
+  color: var(--color-text-accent);
+  font-size: var(--font-size-sm);
+}
+
+/* Nothing in the editor is wider than its column (README rule 15). */
+.filtersEditor > *,
+.filtersPlaceZones > * {
+  max-width: 100%;
+}
+
 /* ---------- Phone: 44 px targets ---------- */
 @media (max-width: 599px) {
   .filtersListButton,

@@ -2014,7 +2014,7 @@ function FiltersDoDontPattern() {
         why="'Zones is not intuitive, it should be incorporated to cameras': each camera its whole picture or some zones."
         good={bad([
           <span key="a">☑ Fence — Whole picture</span>,
-          <span key="b">☑ Dune — Only in zones: ☑ Dune</span>,
+          <span key="b">☑ Dune — In zones: ☑ Dune</span>,
         ])}
         bad={bad([
           <span key="a">Cameras: ☑ Fence ☑ Dune</span>,

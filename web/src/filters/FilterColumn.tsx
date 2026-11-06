@@ -227,7 +227,7 @@ export function EditorFold({
 }) {
   const shown = open ?? filter.builtIn === null;
   return (
-    <>
+    <div className={styles.filtersFold}>
       <Button
         variant="link"
         className={styles.filtersEditToggle}
@@ -239,6 +239,6 @@ export function EditorFold({
         {shown ? 'Hide the conditions' : 'Conditions, Save as filter, Notify me'}
       </Button>
       {shown && children}
-    </>
+    </div>
   );
 }

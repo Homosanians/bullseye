@@ -95,9 +95,10 @@ export function CameraPlaces({
                 <div className={styles.filtersPlaceZones}>
                   <SegmentedControl<'whole' | 'zones'>
                     label={`${camera.name}: where`}
+                    fill
                     options={[
                       { value: 'whole', label: 'Whole picture' },
-                      { value: 'zones', label: 'Only in zones' },
+                      { value: 'zones', label: 'In zones' },
                     ]}
                     value={zoned === undefined ? 'whole' : 'zones'}
                     onChange={(next) => {
