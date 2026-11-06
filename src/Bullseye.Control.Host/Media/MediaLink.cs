@@ -664,7 +664,7 @@ public sealed class MediaLink : BackgroundService
 
         // A source counted with every kind takes in its single kinds.
         counted.RemoveWhere(pair => pair.Kind is not null && counted.Contains((pair.Source, null)));
-        IReadOnlyList<EventFootageRow> rows = stored.Count == 0 ? [] : _events!.FootageRows(endedSince, counted);
+        IReadOnlyList<EventFootageRow> rows = stored.Count == 0 ? [] : _events!.FootageRows(endedSince, counted, withIds: _rules?.Path == Alerts.RulePath.FilterRules);
         if (_rules is not null)
         {
             rows = _rules.Keeping(rows);

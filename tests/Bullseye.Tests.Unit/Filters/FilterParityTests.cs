@@ -386,7 +386,6 @@ public sealed class FilterParityTests(ITestOutputHelper output)
     /// <summary>A zone visit as the AI host sends it: open while <paramref name="Out"/> is null.</summary>
     internal sealed record Visit(string Zone, DateTimeOffset In, DateTimeOffset? Out = null);
 
-    /// <summary>The walk of <see cref="AlertWalk"/>, with every event change kept, and today's matches and the filters' read from them.</summary>
     /// <summary>The fixture stream's harness, shared with F4's <c>FilterRuleParityTests</c>.</summary>
     internal sealed class Parity : IAsyncDisposable
     {

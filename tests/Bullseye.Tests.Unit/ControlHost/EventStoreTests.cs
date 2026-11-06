@@ -70,6 +70,18 @@ public sealed class EventStoreTests
     }
 
     [Fact]
+    public void The_footage_rows_carry_the_event_id_only_when_the_filters_rules_ask_for_it()
+    {
+        // F4 review: today's path never reads the id (about 100 B a row on every rebuild); the filters' rules read it to look up the verdict.
+        using var harness = new LogsHarness();
+        string id = Id(0);
+        harness.Events.Insert(LogsHarness.Event(id, T0, T0.AddMinutes(1), camera: "gate", source: "onvif_profile_m", kind: "person"));
+
+        Assert.Null(Assert.Single(harness.Events.FootageRows(null, [("onvif_profile_m", null)])).EventId);
+        Assert.Equal(id, Assert.Single(harness.Events.FootageRows(null, [("onvif_profile_m", null)], withIds: true)).EventId);
+    }
+
+    [Fact]
     public void A_footage_row_is_an_alerts_when_one_of_its_objects_is_in_a_review_item_that_alerted()
     {
         using var harness = new LogsHarness();

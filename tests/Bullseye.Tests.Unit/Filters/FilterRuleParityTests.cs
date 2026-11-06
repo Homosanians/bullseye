@@ -304,8 +304,9 @@ public sealed class FilterRuleParityTests(ITestOutputHelper output)
                 }
             }
 
-            // As the media link builds the set (MediaLink.BuildEventFootage): the log's rows, their alert footage from the path.
-            IReadOnlyList<EventFootageRow> rows = rules.Keeping(Get<EventStore>().FootageRows(null, counted));
+            // As the media link builds the set (MediaLink.BuildEventFootage): the log's rows, their alert footage from the path. The ids are read on
+            // both paths here, to name the events; the link reads them only on the filters' rules.
+            IReadOnlyList<EventFootageRow> rows = rules.Keeping(Get<EventStore>().FootageRows(null, counted, withIds: true));
             Set = DomainFootage.Protect(rows, id => settings.Resolve(id).Settings, Cameras.ToHashSet(StringComparer.Ordinal), Now);
             foreach (EventFootageRow row in rows.Where(row => Names.ContainsKey(row.EventId!)))
             {

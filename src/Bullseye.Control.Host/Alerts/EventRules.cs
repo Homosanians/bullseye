@@ -27,12 +27,17 @@ public enum RulePath
 /// priority, on or off), the admins' mutes since, and the rules in <see cref="SubscriptionMigration.PendingKey"/>;</item>
 /// <item>keep each event's verdict where a restart does not lose it (an add-only column or table in the log database), written as the event
 /// arrives and purged with the event log, so the footage set reads it with its rows instead of checking filters for every row of the log at
-/// each rebuild (the verdicts are in memory today, with no eviction);</item>
+/// each rebuild;</item>
+/// <item>bound or evict the verdicts in memory (<c>_verdicts</c> grows with no eviction today);</item>
+/// <item>stop <see cref="Keeping"/>'s fallback from costing a find and a full read per row after a restart (it reads the kept verdict instead);</item>
 /// <item>read the priority from the verdict wherever <c>alert_matches.priority</c> is read today (the feed's urgent lane, the notice's
 /// "Urgent:", the starting level of subscriptions);</item>
 /// <item>decide the review item spread: today every object grouped into an alert review item keeps alert footage, also one no rule matched
 /// (<c>FilterRuleParityTests</c> lists it); on the filters' rules only the events a keep-footage rule's filter passed do.</item>
-/// <item>cache the rules and their filters by revision: the reader reads both for each change, as F3's subscription path does.</item>
+/// <item>cache the rules and their filters by revision: each <see cref="Note"/> reads every rule and filter again, as F3's subscription path
+/// does;</item>
+/// <item>a UNIQUE (filter_id, kind) on <c>filter_rules</c>, or a guard against duplicates in <see cref="FilterRuleStore.Add"/>, before F5's
+/// routes write rules.</item>
 /// </list>
 /// </summary>
 public static class RulePaths
