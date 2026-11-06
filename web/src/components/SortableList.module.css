@@ -40,6 +40,17 @@
   touch-action: none;
 }
 
+.sortableGrip {
+  opacity: 0;
+}
+
+/* The grip on hover or focus, and while lifted; always on touch. */
+.sortableRow:hover .sortableGrip,
+.sortableRow:focus-within .sortableGrip,
+.sortableRow[data-lifted] .sortableGrip {
+  opacity: 1;
+}
+
 .sortableGrip:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: -2px;
@@ -67,6 +78,7 @@
 
 @media (pointer: coarse) {
   .sortableGrip {
+    opacity: 1;
     width: var(--size-touch);
     min-height: var(--size-touch);
   }

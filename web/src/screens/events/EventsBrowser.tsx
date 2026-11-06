@@ -287,6 +287,7 @@ export function EventsBrowser({
   const [sheet, setSheet] = useState(false);
   // A wide screen edits the selected filter in the middle column, in place of the results.
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [sheetEditing, setSheetEditing] = useState<boolean | undefined>(undefined);
   const [choosingRange, setChoosingRange] = useState(false);
   const [open, setOpen] = useState(true);
@@ -503,16 +504,40 @@ export function EventsBrowser({
         noCameras={conditions.noCameras === true}
         view={view_}
         left={
-          layout === 'wide'
-            ? conditionsColumn(
-                false,
-                <div className={styles.eventsColumnTop}>
-                  {lists}
-                  {timeSelect}
-                  {rangeLine}
-                </div>,
-              )
-            : null
+          layout === 'wide' && editingHere ? (
+            // While a filter is edited, the search's own conditions fold behind Search: one camera
+            // list on screen at a time (E2 review).
+            <div className={styles.eventsColumnTop}>
+              {lists}
+              <Button
+                variant="link"
+                className={styles.eventsSearchFold}
+                aria-expanded={searchOpen}
+                onClick={() => {
+                  setSearchOpen((was) => !was);
+                }}
+              >
+                Search
+              </Button>
+              {searchOpen &&
+                conditionsColumn(
+                  false,
+                  <div className={styles.eventsColumnTop}>
+                    {timeSelect}
+                    {rangeLine}
+                  </div>,
+                )}
+            </div>
+          ) : layout === 'wide' ? (
+            conditionsColumn(
+              false,
+              <div className={styles.eventsColumnTop}>
+                {lists}
+                {timeSelect}
+                {rangeLine}
+              </div>,
+            )
+          ) : null
         }
         header={
           <div className={styles.eventsHeader}>

@@ -70,6 +70,15 @@ import styles from './filters.module.css';
 /** The longest dwell a filter asks for: the old Stays rule's bound (`RULE_STAYS_MAX_SECONDS`). */
 const DWELL_MAX_S = RULE_STAYS_MAX_SECONDS;
 
+/** Between two parts of a filter: one thin divider with AND at its middle (every part must pass). */
+function AndDivider() {
+  return (
+    <div role="separator" className={styles.filtersAnd}>
+      <span>AND</span>
+    </div>
+  );
+}
+
 /** Whether I may change a filter: never a built-in; a public one as an admin; a private one as its owner. */
 export function mayWrite(
   filter: SavedFilter,
@@ -465,6 +474,7 @@ export function FilterEditor({
               <FilterFields
                 for="rule"
                 places={false}
+                between={<AndDivider />}
                 filter={picks}
                 onChange={(next) => {
                   set(withPicks(all, next, objectsOnly, ['label', 'source', 'kind']));
@@ -480,7 +490,7 @@ export function FilterEditor({
                 </p>
               );
             })}
-            <p className={styles.filtersAnd}>and</p>
+            <AndDivider />
             <div className={styles.filtersField}>
               <Checkbox
                 label="Only events with a detected object"
@@ -526,7 +536,7 @@ export function FilterEditor({
                 </>
               )}
             </div>
-            <p className={styles.filtersAnd}>and</p>
+            <AndDivider />
             <div className={styles.filtersField}>
               <Switch
                 label="Schedule"
@@ -547,7 +557,7 @@ export function FilterEditor({
             {all.map((condition, index) =>
               isFact(condition) ? (
                 <Fragment key={`fact-${String(index)}`}>
-                  <p className={styles.filtersAnd}>and</p>
+                  <AndDivider />
                   {factCard(condition, index)}
                 </Fragment>
               ) : null,

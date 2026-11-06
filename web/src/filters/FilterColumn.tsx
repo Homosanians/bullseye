@@ -1,4 +1,4 @@
-import { Bell, Eye, EyeOff, Lock, Pin, PinOff, Users } from 'lucide-react';
+import { Bell, Eye, EyeOff, Lock, Pencil, Pin, PinOff, Users } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { SavedFilter } from '../api/types';
 import type { FilterSummary } from '../api/types';
@@ -118,49 +118,61 @@ export function FilterColumn({
               </span>
             )}
           </button>
-          {mine && (
-            <span className={styles.filtersRowActions}>
-              {!hidden && (
-                <button
-                  type="button"
-                  className={styles.filtersRowAction}
-                  aria-label={pinned ? `Unpin ${filter.name}` : `Pin ${filter.name} to the top`}
-                  title={pinned ? 'Unpin' : 'Pin to the top'}
-                  onClick={() => {
-                    place(filter.id, { pinned: !pinned });
-                  }}
-                >
-                  <Icon icon={pinned ? PinOff : Pin} size="sm" />
-                </button>
-              )}
+          <span className={styles.filtersRowActions}>
+            {editingElsewhere !== undefined && (
               <button
                 type="button"
                 className={styles.filtersRowAction}
-                aria-label={
-                  hidden ? `Show ${filter.name} in my lists` : `Hide ${filter.name} from my lists`
-                }
-                title={hidden ? 'Show in my lists' : 'Hide from my lists'}
+                data-editing={editingElsewhere.id === filter.id || undefined}
+                aria-pressed={editingElsewhere.id === filter.id}
+                aria-label={`Edit ${filter.name}`}
+                title={editingElsewhere.id === filter.id ? 'Being edited' : 'Edit'}
                 onClick={() => {
-                  place(filter.id, { hidden: !hidden });
+                  if (editingElsewhere.id === filter.id) {
+                    editingElsewhere.onEdit(null);
+                    return;
+                  }
+                  if (!current) onChoose(value);
+                  editingElsewhere.onEdit(filter.id);
                 }}
               >
-                <Icon icon={hidden ? Eye : EyeOff} size="sm" />
+                <Icon icon={Pencil} size="sm" />
               </button>
-            </span>
-          )}
+            )}
+            {mine && (
+              <>
+                {!hidden && (
+                  <button
+                    type="button"
+                    className={styles.filtersRowAction}
+                    aria-label={pinned ? `Unpin ${filter.name}` : `Pin ${filter.name} to the top`}
+                    title={pinned ? 'Unpin' : 'Pin to the top'}
+                    onClick={() => {
+                      place(filter.id, { pinned: !pinned });
+                    }}
+                  >
+                    <Icon icon={pinned ? PinOff : Pin} size="sm" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={styles.filtersRowAction}
+                  aria-label={
+                    hidden ? `Show ${filter.name} in my lists` : `Hide ${filter.name} from my lists`
+                  }
+                  title={hidden ? 'Show in my lists' : 'Hide from my lists'}
+                  onClick={() => {
+                    place(filter.id, { hidden: !hidden });
+                  }}
+                >
+                  <Icon icon={hidden ? Eye : EyeOff} size="sm" />
+                </button>
+              </>
+            )}
+          </span>
         </div>
         {current &&
-          (editingElsewhere !== undefined ? (
-            <EditorFold
-              filter={filter}
-              open={editingElsewhere.id === filter.id}
-              onOpen={(open) => {
-                editingElsewhere.onEdit(open ? filter.id : null);
-              }}
-            >
-              <span className={styles.filtersEditing}>Editing</span>
-            </EditorFold>
-          ) : (
+          (editingElsewhere !== undefined ? null : (
             <EditorFold
               filter={filter}
               open={editing[filter.id]}

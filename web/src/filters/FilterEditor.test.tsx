@@ -621,3 +621,16 @@ test("the object condition says what it is: least confidence, the camera's defau
   await user.click(screen.getByRole('radio', { name: 'Custom' }));
   expect(screen.getByRole('spinbutton', { name: 'Least confidence, custom' })).toHaveValue(60);
 });
+
+test('parts are joined by one kind of divider, AND between two parts, never trailing a list', () => {
+  edit(DOOR, stubBox());
+  const editor = screen.getByRole('region', { name: 'Входная дверь: conditions' });
+  const dividers = [...editor.querySelectorAll('[role="separator"]')];
+  expect(dividers.length).toBeGreaterThan(1);
+  for (const divider of dividers) {
+    expect(divider).toHaveTextContent('AND');
+    expect(divider).toHaveClass('filtersAnd');
+    // Something comes after each divider: it never closes the conditions.
+    expect(divider.nextElementSibling).not.toBeNull();
+  }
+});

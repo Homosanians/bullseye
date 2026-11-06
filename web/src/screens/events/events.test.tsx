@@ -126,15 +126,25 @@ test('a wide screen has three columns: the filters and the editor, the results, 
   // On a wide screen the filter is edited in the middle column, in place of the results; the
   // left column keeps the list, the edited row marked (E2 review).
   expect(screen.queryByRole('region', { name: 'Detections: conditions' })).toBeNull();
-  await userEvent.click(
-    within(filtersNav()).getByRole('button', { name: 'Conditions, Save as filter, Notify me' }),
-  );
+  // One line a row: no text lines under it; a pencil edits, and marks the row being edited.
+  expect(within(filtersNav()).queryByText('Hide the conditions')).toBeNull();
+  await userEvent.click(within(filtersNav()).getByRole('button', { name: 'Edit Detections' }));
   const editor = screen.getByRole('region', { name: 'Detections: conditions' });
   expect(within(filtersNav()).queryByRole('region', { name: 'Detections: conditions' })).toBeNull();
   expect(editor.closest('.eventsResults')).not.toBeNull();
   expect(editor).toHaveAttribute('data-wide');
   expect(screen.queryByText(/^[\d,]+\+? results?$/)).toBeNull();
-  expect(within(filtersNav()).getByText('Editing')).toBeInTheDocument();
+  expect(within(filtersNav()).getByRole('button', { name: 'Edit Detections' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(within(filtersNav()).queryByText('Editing')).toBeNull();
+  // While editing, the search's own conditions fold behind Search: one camera list on screen.
+  const search = screen.getByRole('button', { name: 'Search' });
+  expect(search).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('combobox', { name: 'Time' })).toBeNull();
+  await userEvent.click(search);
+  expect(screen.getByRole('combobox', { name: 'Time' })).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Back to the results' }));
   expect(await screen.findByText(/results?$/)).toBeInTheDocument();
   expect(screen.getByRole('region', { name: 'Event filters' })).toBeInTheDocument();

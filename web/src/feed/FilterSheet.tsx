@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, Children, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApi } from '../api/context';
 import {
   DETECTOR_LABELS,
@@ -112,6 +112,8 @@ export interface FilterFieldsProps {
   cameras: readonly SheetCamera[];
   /** The Cameras and Zones sections; off where the filter editor's own Cameras holds both. */
   places?: boolean;
+  /** Drawn between two sections (the filter editor's AND divider); none in the feed's sheet. */
+  between?: ReactNode;
 }
 
 export interface FilterSheetProps {
@@ -193,6 +195,7 @@ export function FilterFields({
   onChange,
   cameras,
   places = true,
+  between,
 }: FilterFieldsProps) {
   const api = useApi();
   const { kinds: boxKinds, classes } = useEventKinds();
@@ -272,7 +275,7 @@ export function FilterFields({
     [...pick.include, ...pick.leaveOut].some((one) => sameZone(one, value));
   const withZones = cameras.filter((camera) => (zones.get(camera.id)?.length ?? 0) > 0);
 
-  return (
+  const sections = (
     <>
       {places && cameras.length > 1 && (
         <PickSection
@@ -414,6 +417,20 @@ export function FilterFields({
             </div>
           </section>
         </>
+      )}
+    </>
+  );
+  // Between two parts, the editor's own divider (`between`): every part must pass.
+  if (between === undefined) return sections;
+  return (
+    <>
+      {Children.toArray((sections as { props: { children: ReactNode } }).props.children).map(
+        (part, at) => (
+          <Fragment key={at}>
+            {at > 0 && between}
+            {part}
+          </Fragment>
+        ),
       )}
     </>
   );
