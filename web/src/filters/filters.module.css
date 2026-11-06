@@ -423,7 +423,6 @@
   grid-template-areas: 'head' 'side' 'main' 'foot';
   align-items: start;
   gap: var(--space-group);
-  container-type: inline-size;
 }
 
 .filtersEditor[data-wide] > .filtersEditorHead {
