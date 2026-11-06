@@ -44,13 +44,13 @@ const railLinks = async () =>
 
 test('the plates menu entry is absent while plates are off', async () => {
   renderApp('#/plates');
-  // A typed address of the module's screen is a page that is not there.
-  expect(await screen.findByRole('heading', { level: 1, name: 'Not found' })).toBeInTheDocument();
+  // Its screen is not built yet (1f), so its address is unknown and opens Live, as any unknown one.
+  expect(screen.queryByText(/not built yet/)).toBeNull();
   expect(await railLinks()).not.toContain('Plates');
   expect(screen.queryByText('Plate filter')).toBeNull();
 });
 
-test('switching plates on adds the menu entry, the filter and the setting rows', async () => {
+test('switching plates on adds the filter and the setting rows; the menu entry waits for its screen (1f)', async () => {
   const user = userEvent.setup();
   renderApp('#/settings/intelligence');
   const card = await screen.findByRole('region', { name: 'Modules' });
@@ -60,10 +60,9 @@ test('switching plates on adds the menu entry, the filter and the setting rows',
   await user.click(plates);
   await user.click(await screen.findByRole('button', { name: 'Save' }));
 
-  await waitFor(async () => {
-    expect(await railLinks()).toContain('Plates');
-  });
-  expect(screen.getByText('Plate filter')).toBeInTheDocument();
+  // An area whose screen is not built is never shown, the module on or not.
+  expect(await screen.findByText('Plate filter')).toBeInTheDocument();
+  expect(await railLinks()).not.toContain('Plates');
   expect(
     await within(card).findByRole('spinbutton', { name: 'Minimum confidence' }),
   ).toBeInTheDocument();

@@ -1,23 +1,10 @@
-import { readFileSync } from 'node:fs';
 import { expect, test } from './fixtures';
-
-/**
- * The areas that still have the placeholder, read from the list the rail and the routes come
- * from. (The list cannot be imported here: it pulls in the screens and their style sheets.)
- */
-const PLACEHOLDER_AREAS = new Set(
-  [
-    ...readFileSync('src/screens/areas.ts', 'utf8').matchAll(
-      /label: '([^']+)'[^}]*screen: Placeholder/g,
-    ),
-  ].map((match) => match[1]),
-);
 
 test('opens on the live grid inside the shell', async ({ page }) => {
   await page.goto('./');
 
   await expect(page.getByRole('banner')).toContainText('Home');
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(10);
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(9);
   await expect(page.getByRole('link', { name: 'Live' })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
   await expect(page).toHaveTitle('Live · Bullseye');
@@ -27,17 +14,13 @@ test('the rail navigates between the areas', async ({ page }) => {
   await page.goto('./');
   const rail = page.getByRole('navigation', { name: 'Main' });
 
-  expect(PLACEHOLDER_AREAS.size).toBeGreaterThan(0);
-  for (const area of ['Alerts', 'Search', 'Automations', 'Cases', 'Settings', 'Logs', 'System']) {
+  for (const area of ['Alerts', 'Search', 'Cases', 'Settings', 'Logs', 'System']) {
     await rail.getByRole('link', { name: area }).click();
 
     await expect(page).toHaveURL(new RegExp(`#/${area.toLowerCase()}$`));
     await expect(rail.getByRole('link', { name: area })).toHaveAttribute('aria-current', 'page');
     await expect(rail.locator('[aria-current="page"]')).toHaveCount(1);
-    // Only the areas without a screen of their own say so.
-    if (PLACEHOLDER_AREAS.has(area)) {
-      await expect(page.getByRole('region', { name: area })).toContainText('not built yet');
-    }
+    await expect(page.getByText('not built yet')).toHaveCount(0);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(area);
     await expect(page).toHaveTitle(`${area} · Bullseye`);
   }
@@ -105,9 +88,9 @@ test('the rail works from the keyboard, and the browser history follows', async 
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: 'Automations' })).toBeFocused();
+  await expect(page.getByRole('link', { name: 'Devices' })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('region', { name: 'Automations' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Devices' })).toBeVisible();
 
   await page.goBack();
   await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();

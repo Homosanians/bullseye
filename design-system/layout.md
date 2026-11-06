@@ -20,7 +20,7 @@ Orientation and pointer are separate axes:
 
 ## Navigation
 
-The rail, the bottom bar and More come from one list (`areas.ts`), in the order of Live, Alerts, Recordings, Search, Automations, Devices, Cases at the top; Settings, Logs and System at the bottom. A phone's bottom bar is Live, Alerts, Recordings, Search and More, which holds the rest in that order ([patterns/alerts.md](patterns/alerts.md)).
+The rail, the bottom bar and More come from one list (`areas.ts`), in the order of Live, Alerts, Recordings, Search, Devices, Cases at the top; Settings, Logs and System at the bottom. **An area joins the list only when its screen is built** (on a "Plates: This area is not built yet" page): no placeholder page is ever shown, and an unbuilt area's address opens Live as any unknown one. Plates (its module's, 1f) and Automations (Phase 3) join in their places when built. A phone's bottom bar is Live, Alerts, Recordings, Search and More, which holds the rest in that order ([patterns/alerts.md](patterns/alerts.md)).
 
 ## Grids
 

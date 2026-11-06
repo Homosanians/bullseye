@@ -1,7 +1,6 @@
 import {
   Activity,
   Bell,
-  Car,
   Cctv,
   ClipboardList,
   FolderOpen,
@@ -9,7 +8,6 @@ import {
   LayoutGrid,
   ScanSearch,
   Settings,
-  Workflow,
   type LucideIcon,
 } from 'lucide-react';
 import type { ComponentType } from 'react';
@@ -19,7 +17,6 @@ import { Devices } from './Devices';
 import { Live } from './Live';
 import { Cases } from './Cases';
 import { Logs } from './Logs';
-import { Placeholder } from './Placeholder';
 import { Settings as SettingsScreen } from './Settings';
 import { Recordings } from './Recordings';
 import { Search } from './Search';
@@ -52,7 +49,9 @@ export interface Area {
 
 /**
  * The areas of the tech spec's "Core screens": the rail, the routes and the screens
- * all come from this list. Building an area means replacing its `Placeholder`.
+ * all come from this list. An area joins it when its screen is built: an unbuilt one is never
+ * shown (on a "Plates: This area is not built yet" page). The plates module's
+ * screen joins in 1f (Task 17), Automations (Phase 3's rules) in Phase 3.
  */
 export const AREAS: readonly Area[] = [
   { id: 'live', label: 'Live', icon: LayoutGrid, group: 'main', screen: Live },
@@ -67,23 +66,6 @@ export const AREAS: readonly Area[] = [
     needs: 'playback',
   },
   { id: 'search', label: 'Search', icon: ScanSearch, group: 'main', screen: Search },
-  // The plates module's screen (manifest `plates`, route `/plates`); the screen itself is 1f Task 17.
-  {
-    id: 'plates',
-    label: 'Plates',
-    icon: Car,
-    group: 'main',
-    screen: Placeholder,
-    module: 'plates',
-  },
-  // Phase 3's rules that make the system do things: never one page with alert rules.
-  {
-    id: 'automations',
-    label: 'Automations',
-    icon: Workflow,
-    group: 'main',
-    screen: Placeholder,
-  },
   { id: 'devices', label: 'Devices', icon: Cctv, group: 'main', screen: Devices },
   {
     id: 'cases',
@@ -112,10 +94,10 @@ export const AREAS: readonly Area[] = [
 ];
 
 /**
- * Old addresses of renamed areas: `#/rules` (and anything after it) opens Automations, Phase 3's
- * rules, since the alert rules have their own tab on the Alerts page.
+ * Old addresses of renamed areas: `#/rules` opens the Alerts page, whose Rules tab holds the alert
+ * rules.
  */
-export const RENAMED_AREAS: Readonly<Record<string, string>> = { rules: 'automations' };
+export const RENAMED_AREAS: Readonly<Record<string, string>> = { rules: 'alerts' };
 
 /** The live grid is the landing area. */
 export const DEFAULT_AREA_ID = 'live';
