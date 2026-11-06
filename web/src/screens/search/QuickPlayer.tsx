@@ -5,12 +5,12 @@ import {
   LoaderCircle,
   Pause,
   Play,
-  SkipBack,
   SquareArrowOutUpRight,
   StepBack,
   StepForward,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useApi } from '../../api/context';
 import { SpeakerButton } from '../../audio/SpeakerButton';
 import { useRecordedSound } from '../../audio/useRecordedSound';
@@ -18,14 +18,10 @@ import { setVolume } from '../../audio/volume';
 import { usePermissions } from '../../api/permissions';
 import type { Coverage, DeviceStream, EventHit, StreamRole } from '../../api/types';
 import { BottomSheet } from '../../components/BottomSheet';
-import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Modal } from '../../components/Modal';
-import { SegmentedControl } from '../../components/SegmentedControl';
-import { Select } from '../../components/Select';
 import { Status } from '../../components/Status';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
-import { formatClock } from '../../time/boxTime';
 import type { PlaybackState } from '../../video/recordedPlayer';
 import { FILL_WORDS } from '../holeFill';
 import { liveHref } from '../liveAddress';
@@ -34,6 +30,7 @@ import { usePlayback, useTime } from '../playback';
 import { rememberRecordedChoice, wantedRecordedRole } from '../recordedQuality';
 import { footageOf, speedText, type PlaybackSpeed } from '../stepping';
 import { usePictureHold } from '../usePictureHold';
+import { StageMenuButton } from '../StageMenuButton';
 import { useZoneClock } from '../useZoneClock';
 import { MAX_CLIP_MS, useClipDownload } from './clipDownload';
 import {
@@ -57,6 +54,13 @@ const STATE_WORDS: Partial<Record<PlaybackState, string>> = {
   caughtUp: 'Waiting for footage…',
 };
 
+/** The quality chip's word, and its tooltip's. */
+const QUALITY_SHORT: Record<StreamRole, string> = { main: 'HQ', sub: 'LQ' };
+const QUALITY_WORDS: Record<StreamRole, string> = {
+  main: 'High quality (main stream)',
+  sub: 'Low quality (sub stream)',
+};
+
 const NO_STREAMS: readonly DeviceStream[] = [];
 
 /** Keys typed into a field are the field's, not the player's. */
@@ -65,9 +69,9 @@ function typing(event: KeyboardEvent): boolean {
   return (
     target.isContentEditable ||
     ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName) ||
-    target.getAttribute('role') === 'combobox' ||
-    target.getAttribute('role') === 'listbox' ||
-    target.getAttribute('role') === 'option'
+    ['combobox', 'listbox', 'option', 'menu', 'menuitem', 'menuitemradio'].includes(
+      target.getAttribute('role') ?? '',
+    )
   );
 }
 
@@ -93,8 +97,6 @@ export interface ClipPlayerProps {
   window: PlayWindow;
   /** Whether the footage can be played; why not is said in its place. */
   access: ResultAccess;
-  /** The words of the button that goes to the span's start (the window's without one). */
-  startWords: string;
   /** The stream Download takes; omitted, main where it has footage of the window, else sub. */
   downloadStream?: StreamRole;
   /** Where a download over 30 minutes is to be had instead. */
@@ -112,9 +114,10 @@ export interface ClipPlayerProps {
 
 /**
  * Plays a window of a camera's recording (an event's clip window in Search, a clip of a case),
- * with a scrub bar of the window, play and pause, a frame back and forward, a jump to the span's
- * start, the speed, the quality (Auto plays HQ, and LQ over a hole of HQ, as Playback does), the
- * items either side, the window as an MP4 and the way on to the timeline. A modal on a wide screen,
+ * with a scrub bar of the window and the time beside it, one row of play and pause, a frame back
+ * and forward, the speed, the sound and the quality (Auto plays HQ, and LQ over a hole of HQ, as
+ * Playback does), and in the frame's header the items either side, the window as an MP4 and the
+ * way on to the timeline (design-system/components.md › Player controls). A modal on a wide screen,
  * a sheet on a phone, or a pane in the page (`frame="pane"`): one player, three frames. Footage
  * that cannot be played builds no player and says why. Closing (or another item in a pane) stops
  * the player and lets go of it.
@@ -122,27 +125,53 @@ export interface ClipPlayerProps {
 export function ClipPlayer(props: ClipPlayerProps & { playerKey: string }) {
   const phone = useMediaQuery(PHONE_QUERY);
   const { playerKey, onClose, title, frame = 'dialog', details, ...rest } = props;
-  const body = <PlayerBody key={playerKey} title={title} {...rest} />;
+  // The header's actions (the items either side, the download, the timeline) are the player's,
+  // drawn into the frame's title bar: the frame stays while another item plays.
+  const [header, setHeader] = useState<HTMLDivElement | null>(null);
+  const { noun } = rest.neighbours;
+  const actions = (
+    <div
+      ref={setHeader}
+      className={styles.playerHeader}
+      role="group"
+      aria-label={`${noun.charAt(0).toUpperCase()}${noun.slice(1)} actions`}
+    />
+  );
+  const body = <PlayerBody key={playerKey} title={title} header={header} {...rest} />;
   if (frame === 'pane') {
     return (
       <section className={styles.playerPane} aria-label={title}>
-        <h2 className={styles.playerPaneTitle}>{title}</h2>
+        <div className={styles.playerPaneHead}>
+          <h2 className={styles.playerPaneTitle}>{title}</h2>
+          {actions}
+        </div>
         {body}
         {details}
       </section>
     );
   }
   return phone ? (
-    <BottomSheet title={title} onClose={onClose}>
+    <BottomSheet title={title} onClose={onClose} headerActions={actions}>
       {body}
       {details}
     </BottomSheet>
   ) : (
-    <Modal title={title} size="wide" onClose={onClose}>
+    <Modal title={title} size="wide" onClose={onClose} headerActions={actions}>
       {body}
       {details}
     </Modal>
   );
+}
+
+/** A length of footage as a player says it: "0:07", "12:30", "1:02:03". */
+export function clipTimeText(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = String(total % 60).padStart(2, '0');
+  return hours > 0
+    ? `${String(hours)}:${String(minutes).padStart(2, '0')}:${seconds}`
+    : `${String(minutes)}:${seconds}`;
 }
 
 export interface QuickPlayerProps {
@@ -205,7 +234,6 @@ export function QuickPlayer({
       streams={streams}
       window={window}
       access={accessOf(hit)}
-      startWords="Go to the event's start"
       tooLongWords="A clip is at most 30 minutes long. Add a longer span to a case and download the case."
       neighbours={{
         noun: 'event',
@@ -228,11 +256,14 @@ function PlayerBody({
   streams,
   window: clip,
   access,
-  startWords,
   downloadStream,
   tooLongWords,
   neighbours,
-}: Omit<ClipPlayerProps, 'onClose' | 'frame' | 'details'>) {
+  header,
+}: Omit<ClipPlayerProps, 'onClose' | 'frame' | 'details'> & {
+  /** The frame's header, where the items either side, the download and the timeline go. */
+  header: HTMLElement | null;
+}) {
   const api = useApi();
   const { has } = usePermissions();
   const clock = useZoneClock();
@@ -371,7 +402,25 @@ function PlayerBody({
   const { noun, onPrevious, onNext } = neighbours;
   const onKeyDown = (keyEvent: KeyboardEvent) => {
     if (typing(keyEvent) || keyEvent.ctrlKey || keyEvent.metaKey || keyEvent.altKey) return;
+    const target = keyEvent.target as HTMLElement;
+    // Space presses a focused button or link itself; elsewhere (the bar, the picture) it plays.
+    const pressable = target.closest('button, a') !== null;
     const actions: Record<string, () => void> = {
+      ...(pressable || !controls
+        ? {}
+        : {
+            ' ': () => {
+              view.togglePause();
+            },
+          }),
+      // The start of the clip, from anywhere in the player (the bar's own Home does the same).
+      ...(playable && target.getAttribute('role') !== 'slider'
+        ? {
+            Home: () => {
+              seek(clip.fromMs);
+            },
+          }
+        : {}),
       ',': () => {
         stepFrame(-1);
       },
@@ -397,19 +446,20 @@ function PlayerBody({
     keys.current = onKeyDown;
   });
   useEffect(() => {
-    const element = root.current;
-    if (!element) return;
+    // The header's buttons are the player's too, though drawn in the frame's title bar.
+    const elements = [root.current, header].filter((element) => element !== null);
     const listen = (keyEvent: KeyboardEvent) => {
       keys.current(keyEvent);
     };
-    element.addEventListener('keydown', listen);
+    for (const element of elements) element.addEventListener('keydown', listen);
     return () => {
-      element.removeEventListener('keydown', listen);
+      for (const element of elements) element.removeEventListener('keydown', listen);
     };
-  }, []);
+  }, [header]);
 
   const timelineHref = cameraId === null ? null : liveHref(cameraId, Math.round(shownMs));
   const shownRole = view.role;
+  const otherRole: StreamRole = shownRole === 'main' ? 'sub' : 'main';
   const twoQualities = roles.includes('main') && roles.includes('sub');
 
   return (
@@ -448,44 +498,81 @@ function PlayerBody({
       )}
       {/* The bar works even where this browser cannot play: it still picks the moment the timeline opens at. */}
       {playable && (
-        <ScrubBar
-          clip={clip}
-          valueMs={shownMs}
-          holes={holesIn(clip, coverage === null ? null : footageOf(coverage))}
-          onPreview={(ms) => {
-            setDragMs(ms);
-            view.preview(ms);
-          }}
-          onSeek={seek}
-        />
+        <div className={styles.playerScrubRow}>
+          <ScrubBar
+            clip={clip}
+            valueMs={shownMs}
+            holes={holesIn(clip, coverage === null ? null : footageOf(coverage))}
+            onPreview={(ms) => {
+              setDragMs(ms);
+              view.preview(ms);
+            }}
+            onSeek={seek}
+          />
+          {/* Elapsed / length; the clock is the bar's tip on a hover or a drag, and the details'. */}
+          <span className={styles.playerTime}>
+            {`${clipTimeText(shownMs - clip.fromMs)} / ${clipTimeText(Math.round((clip.toMs - clip.fromMs) / 1000) * 1000)}`}
+          </span>
+        </div>
       )}
-      {playable ? (
-        <>
-          <Status className={styles.message}>
-            {`${stateWords}${view.note === null ? '' : ` ${view.note}`}`.trim() || null}
-          </Status>
-          <p className={styles.playerTime}>
-            <time dateTime={new Date(shownMs).toISOString()}>
-              {formatClock(shownMs, { seconds: true })}
-            </time>
-          </p>
-        </>
-      ) : (
-        <p className={styles.message}>{reason}</p>
-      )}
+      {!playable && <p className={styles.message}>{reason}</p>}
+      {/* One row: playing on the left, sound and quality on the right (components.md › Player controls). */}
       <div className={styles.playerBar} role="toolbar" aria-label="Player">
         <div className={styles.playerGroup}>
-          <Button
-            variant="primary"
-            className={styles.playerIcon}
+          <button
+            type="button"
+            className={`${styles.playerButton} ${styles.playerPlay}`}
             disabled={!controls}
             aria-label={controls && !paused ? 'Pause' : 'Play'}
-            title={controls && !paused ? 'Pause' : 'Play'}
+            title={controls && !paused ? 'Pause (Space)' : 'Play (Space)'}
             onClick={view.togglePause}
           >
             <Icon icon={controls && !paused ? Pause : Play} />
-          </Button>
-          {/* After play/pause, as on Playback's bar; none where the footage has no sound. */}
+          </button>
+          <button
+            type="button"
+            className={styles.playerButton}
+            disabled={!controls}
+            aria-label="Previous frame"
+            title="Previous frame (,)"
+            onClick={() => {
+              stepFrame(-1);
+            }}
+          >
+            <Icon icon={StepBack} />
+          </button>
+          <button
+            type="button"
+            className={styles.playerButton}
+            disabled={!controls}
+            aria-label="Next frame"
+            title="Next frame (.)"
+            onClick={() => {
+              stepFrame(1);
+            }}
+          >
+            <Icon icon={StepForward} />
+          </button>
+          <StageMenuButton
+            className={styles.playerButton}
+            label={`Playback speed, ${speedText(speed)}`}
+            title={`Playback speed ${speedText(speed)}`}
+            menuLabel="Playback speed"
+            options={CLIP_SPEEDS.map((each) => ({ value: String(each), label: speedText(each) }))}
+            value={String(speed)}
+            pressOpens
+            longPress={false}
+            alignToRoom
+            disabled={!controls}
+            onChoose={(picked) => {
+              setSpeed(Number(picked));
+            }}
+          >
+            {speedText(speed)}
+          </StageMenuButton>
+        </div>
+        <div className={styles.playerGroup}>
+          {/* None where the footage has no sound; with a mouse, its volume on a hover. */}
           {controls && (
             <SpeakerButton
               sound={sound.tileAudio.sound}
@@ -495,114 +582,86 @@ function PlayerBody({
               volume={{ value: sound.volume, onChange: setVolume }}
             />
           )}
-          <Button
-            className={styles.playerIcon}
-            disabled={!controls}
-            aria-label="Previous frame"
-            title="Previous frame (,)"
-            onClick={() => {
-              stepFrame(-1);
-            }}
-          >
-            <Icon icon={StepBack} />
-          </Button>
-          <Button
-            className={styles.playerIcon}
-            disabled={!controls}
-            aria-label="Next frame"
-            title="Next frame (.)"
-            onClick={() => {
-              stepFrame(1);
-            }}
-          >
-            <Icon icon={StepForward} />
-          </Button>
-          <Button
-            className={styles.playerIcon}
-            disabled={!controls}
-            aria-label={startWords}
-            title={startWords}
-            onClick={() => {
-              seek(clip.span?.startMs ?? clip.fromMs);
-            }}
-          >
-            <Icon icon={SkipBack} />
-          </Button>
-          <div className={styles.playerSpeed} title="Playback speed">
-            <Select
-              label="Playback speed"
-              hideLabel
-              disabled={!controls}
-              value={String(speed)}
-              options={CLIP_SPEEDS.map((each) => ({ value: String(each), label: speedText(each) }))}
-              onChange={(change) => {
-                setSpeed(Number(change.target.value));
-              }}
-            />
-          </div>
           {playable && twoQualities && (
-            <SegmentedControl
-              label="Picture quality"
-              variant="track"
-              options={[
-                { value: 'sub', label: 'LQ', ariaLabel: 'Low quality (sub stream)' },
-                { value: 'main', label: 'HQ', ariaLabel: 'High quality (main stream)' },
-              ]}
-              value={shownRole}
-              onChange={setQuality}
-            />
-          )}
-        </div>
-        <div className={styles.playerGroup}>
-          <Button
-            className={styles.playerIcon}
-            disabled={onPrevious === null}
-            aria-label={`Previous ${noun}`}
-            title={`Previous ${noun}${neighbours.previousWords ?? ''} ([)`}
-            onClick={() => {
-              onPrevious?.();
-            }}
-          >
-            <Icon icon={ChevronLeft} />
-          </Button>
-          <Button
-            className={styles.playerIcon}
-            disabled={onNext === null}
-            aria-label={`Next ${noun}`}
-            title={`Next ${noun}${neighbours.nextWords ?? ''} (])`}
-            onClick={() => {
-              onNext?.();
-            }}
-          >
-            <Icon icon={ChevronRight} />
-          </Button>
-          {/* A disabled button gets no hover: the tooltip sits on its wrapper. */}
-          <span className={styles.playerTip} title={downloadTitle}>
-            <Button
-              className={styles.playerIcon}
-              disabled={!mayDownload}
-              aria-label={busy ? 'Preparing the clip' : 'Download clip'}
-              aria-busy={busy || undefined}
-              onClick={startDownload}
+            <button
+              type="button"
+              className={`${styles.playerButton} ${styles.playerChip}`}
+              aria-label={`Picture quality ${QUALITY_SHORT[shownRole]}, switch to ${QUALITY_SHORT[otherRole]}`}
+              title={`${QUALITY_WORDS[shownRole]}. Switch to ${QUALITY_SHORT[otherRole]}`}
+              onClick={() => {
+                setQuality(otherRole);
+              }}
             >
-              <Icon
-                icon={busy ? LoaderCircle : Download}
-                className={busy ? styles.spinning : undefined}
-              />
-            </Button>
-          </span>
-          {playable && timelineHref !== null && (
-            <a
-              className={styles.playerIconLink}
-              href={timelineHref}
-              aria-label="Open in timeline"
-              title="Open in the full timeline here"
-            >
-              <Icon icon={SquareArrowOutUpRight} />
-            </a>
+              <span className={styles.playerChipFace}>{QUALITY_SHORT[shownRole]}</span>
+            </button>
           )}
         </div>
       </div>
+      {playable && (
+        <Status className={styles.message}>
+          {`${stateWords}${view.note === null ? '' : ` ${view.note}`}`.trim() || null}
+        </Status>
+      )}
+      {header !== null &&
+        createPortal(
+          <>
+            <button
+              type="button"
+              className={styles.playerButton}
+              data-trap-skip=""
+              disabled={onPrevious === null}
+              aria-label={`Previous ${noun}`}
+              title={`Previous ${noun}${neighbours.previousWords ?? ''} ([)`}
+              onClick={() => {
+                onPrevious?.();
+              }}
+            >
+              <Icon icon={ChevronLeft} />
+            </button>
+            <button
+              type="button"
+              className={styles.playerButton}
+              data-trap-skip=""
+              disabled={onNext === null}
+              aria-label={`Next ${noun}`}
+              title={`Next ${noun}${neighbours.nextWords ?? ''} (])`}
+              onClick={() => {
+                onNext?.();
+              }}
+            >
+              <Icon icon={ChevronRight} />
+            </button>
+            {/* A disabled button gets no hover: the tooltip sits on its wrapper. */}
+            <span className={styles.playerTip} title={downloadTitle}>
+              <button
+                type="button"
+                className={styles.playerButton}
+                data-trap-skip=""
+                disabled={!mayDownload}
+                aria-label={busy ? 'Preparing the clip' : 'Download clip'}
+                aria-busy={busy || undefined}
+                onClick={startDownload}
+              >
+                <Icon
+                  icon={busy ? LoaderCircle : Download}
+                  className={busy ? styles.spinning : undefined}
+                />
+              </button>
+            </span>
+            {playable && timelineHref !== null && (
+              <a
+                className={styles.playerButton}
+                data-trap-skip=""
+                href={timelineHref}
+                aria-label="Open in timeline"
+                title="Open in the full timeline here"
+              >
+                <Icon icon={SquareArrowOutUpRight} />
+              </a>
+            )}
+          </>,
+          header,
+        )}
       <Status className={styles.message}>
         {download.state.kind === 'failed' ? download.state.words : null}
       </Status>
