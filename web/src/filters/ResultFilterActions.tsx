@@ -50,7 +50,7 @@ export function ResultFilterActions({
     Date.parse(subscription.pausedUntil) > shownAt;
   const why = filterSummary(filter.conditions?.all ?? [], {
     camera: cameraName,
-    zone: () => 'a zone',
+    zone: () => 'its',
   });
   return (
     <div className={styles.filtersResultActions}>

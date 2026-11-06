@@ -83,7 +83,9 @@
 .filtersListButton {
   display: flex;
   flex: 1;
+  flex-wrap: wrap;
   align-items: center;
+  row-gap: var(--space-1);
   gap: var(--space-2);
   min-width: 0;
   min-height: var(--size-menu-item);
@@ -115,8 +117,9 @@
 }
 
 .filtersListName {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 6em;
+  min-width: 6em;
+
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
