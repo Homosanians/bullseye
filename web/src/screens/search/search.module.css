@@ -806,10 +806,16 @@ button.cardBody:focus-visible {
   contain-intrinsic-block-size: auto 140px;
 }
 
-/* The result playing in the Events page's player pane: the selected row's surface. */
+/* The result playing in the Events page's player pane: the selected row's surface; a card, whose
+   picture covers its surface, has the accent's edge too. */
 .row[aria-current='true'],
 .card[aria-current='true'] {
   background: var(--color-surface-selected);
+}
+
+.card[aria-current='true'] {
+  outline: var(--border-width) solid var(--color-accent);
+  outline-offset: var(--border-width);
 }
 
 .row:hover,
