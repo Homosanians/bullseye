@@ -200,7 +200,7 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
 
         int take = filter.Limit + 1;
         List<IReadOnlyList<BoxEvent>> rows = [];
-        IReadOnlyList<BoxEvent> open = store.Open(lanes, toMs, upper, OpenCap, cameraIn, filter.Narrow);
+        IReadOnlyList<BoxEvent> open = store.Open(lanes, toMs, upper, OpenCap, cameraIn, filter.Narrow, filter.Saved);
         bool openCapped = open.Count >= OpenCap;
         if (openCapped)
         {
@@ -211,7 +211,7 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
         foreach (Lane lane in lanes)
         {
             cancellation.ThrowIfCancellationRequested();
-            rows.Add(store.Lane(lane, lower, upper, fromMs, take, cameraIn, filter.Narrow));
+            rows.Add(store.Lane(lane, lower, upper, fromMs, take, cameraIn, filter.Narrow, filter.Saved));
         }
 
         (IReadOnlyList<BoxEvent> page, bool more) = LaneMerge.Take(rows, filter.Limit, e => e.Id);
@@ -243,7 +243,7 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
                 }
 
                 cancellation.ThrowIfCancellationRequested();
-                sum += store.Count(lane, lower, upper, fromMs, EventFilter.CountCap + 1 - sum, cameraIn, filter.Narrow);
+                sum += store.Count(lane, lower, upper, fromMs, EventFilter.CountCap + 1 - sum, cameraIn, filter.Narrow, filter.Saved);
             }
 
             total = new SearchTotal(Math.Min(sum, EventFilter.CountCap), sum > EventFilter.CountCap || openCapped);

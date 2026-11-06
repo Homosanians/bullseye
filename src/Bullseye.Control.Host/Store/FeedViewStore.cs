@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Bullseye.Control.Domain.Alerts;
+using Bullseye.Control.Host.Alerts;
 using Bullseye.Security;
 using Microsoft.Data.Sqlite;
 
@@ -15,6 +16,9 @@ public enum FeedViewRefusal
     NotFound,
     NameTaken,
     TooMany,
+
+    /// <summary>The user has the most private filters already, and a view is one of them (R10).</summary>
+    TooManyFilters,
 }
 
 /// <summary>
@@ -81,6 +85,7 @@ public sealed class FeedViewStore(ControlDatabase database, TimeProvider time)
             command.Parameters.AddWithValue("$filter", filter.ToJson());
             command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
             int position = Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+            FilterSync.View(connection, transaction, id, userId, name, filter, now);
             return (new FeedView(id, userId, name, filter, position, DateTimeOffset.FromUnixTimeMilliseconds(now.ToUnixTimeMilliseconds())), FeedViewRefusal.None);
         }));
     }
@@ -103,7 +108,13 @@ public sealed class FeedViewStore(ControlDatabase database, TimeProvider time)
             command.Parameters.AddWithValue("$name", name);
             command.Parameters.AddWithValue("$filter", filter.ToJson());
             command.Parameters.AddWithValue("$now", now);
-            return ((FeedView?)null, command.ExecuteNonQuery() == 0 ? FeedViewRefusal.NotFound : FeedViewRefusal.None);
+            if (command.ExecuteNonQuery() == 0)
+            {
+                return ((FeedView?)null, FeedViewRefusal.NotFound);
+            }
+
+            FilterSync.View(connection, transaction, id, userId, name, filter, DateTimeOffset.FromUnixTimeMilliseconds(now));
+            return (null, FeedViewRefusal.None);
         }));
         return refusal == FeedViewRefusal.None ? (Find(userId, id), refusal) : (null, refusal);
     }
@@ -121,7 +132,13 @@ public sealed class FeedViewStore(ControlDatabase database, TimeProvider time)
             command.CommandText = "DELETE FROM feed_views WHERE id = $id AND user_id = $user;";
             command.Parameters.AddWithValue("$id", id);
             command.Parameters.AddWithValue("$user", userId);
-            return command.ExecuteNonQuery() > 0;
+            if (command.ExecuteNonQuery() == 0)
+            {
+                return false;
+            }
+
+            FilterSync.ViewGone(connection, transaction, id, userId);
+            return true;
         });
     }
 
@@ -186,6 +203,10 @@ public sealed class FeedViewStore(ControlDatabase database, TimeProvider time)
         catch (SqliteException failure) when (failure.SqliteErrorCode == 19 && failure.Message.Contains("UNIQUE", StringComparison.Ordinal))
         {
             return (null, FeedViewRefusal.NameTaken);
+        }
+        catch (SqliteException failure) when (failure.SqliteErrorCode == 19 && failure.Message.Contains("private filters", StringComparison.Ordinal))
+        {
+            return (null, FeedViewRefusal.TooManyFilters);
         }
         catch (SqliteException failure) when (failure.SqliteErrorCode == 19 && failure.Message.Contains("At most", StringComparison.Ordinal))
         {

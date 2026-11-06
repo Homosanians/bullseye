@@ -180,6 +180,22 @@ import {
   type Tier2BacklogRow,
   type Vehicle,
   type VehiclesResponse,
+  FILTER_VISIBILITIES,
+  NOTICE_LEVELS,
+  SUBSCRIPTION_CHANNELS,
+  SUBSCRIPTION_POLICIES,
+  SUBSCRIPTION_SET_BY,
+  type FilterConditions,
+  type FilterPlace,
+  type FilterPreview,
+  type FilterPreviewRow,
+  type FilterRule,
+  type FilterSubscription,
+  type MyFilterSubscription,
+  type NoticeLogPage,
+  type NoticeLogRow,
+  type SavedFilter,
+  type SavedFilterList,
 } from './types';
 
 export type Guard<Value> = (value: unknown) => value is Value;
@@ -2105,3 +2121,119 @@ export function isReindexJob(value: unknown): value is ReindexJob {
 export function isReindexJobsResponse(value: unknown): value is ReindexJobsResponse {
   return isRecord(value) && Array.isArray(value.items) && value.items.every(isReindexJob);
 }
+
+// ---------- Filters (F5a) ----------
+
+/** The conditions' envelope: a version and a list. Each condition's own fields are the server's to check. */
+const isFilterConditions = (value: unknown): value is FilterConditions =>
+  isRecord(value) &&
+  isNumber(value.version) &&
+  Array.isArray(value.all) &&
+  value.all.every((condition) => isRecord(condition) && isString(condition.kind));
+
+export const isSavedFilter = (value: unknown): value is SavedFilter =>
+  isRecord(value) &&
+  isString(value.id) &&
+  isString(value.name) &&
+  isOneOf(FILTER_VISIBILITIES, value.visibility) &&
+  isNullable(isString)(value.builtIn) &&
+  isNullable(isString)(value.ownerUserId) &&
+  isNullable(isString)(value.createdBy) &&
+  isNullable(isFilterConditions)(value.conditions) &&
+  isNumber(value.revision) &&
+  isIso(value.created) &&
+  isIso(value.updated) &&
+  isNumber(value.hiddenCameras);
+
+export const isSavedFilterList = (value: unknown): value is SavedFilterList =>
+  isRecord(value) &&
+  Array.isArray(value.filters) &&
+  value.filters.every(isSavedFilter) &&
+  (value.others === undefined ||
+    (Array.isArray(value.others) && value.others.every(isSavedFilter)));
+
+const isFilterPlace = (value: unknown): value is FilterPlace =>
+  isRecord(value) &&
+  isString(value.filterId) &&
+  isNumber(value.position) &&
+  typeof value.pinned === 'boolean' &&
+  typeof value.hidden === 'boolean';
+
+export const isFilterPlaceList = (value: unknown): value is FilterPlace[] =>
+  Array.isArray(value) && value.every(isFilterPlace);
+
+const isFilterPreviewRow = (value: unknown): value is FilterPreviewRow =>
+  isRecord(value) &&
+  isString(value.eventId) &&
+  isNullable(isString)(value.cameraId) &&
+  isIso(value.at) &&
+  isString(value.source) &&
+  isString(value.kind) &&
+  isNullable(isString)(value.objectId) &&
+  isNullable(isString)(value.label) &&
+  isStringArray(value.zones);
+
+export const isFilterPreview = (value: unknown): value is FilterPreview =>
+  isRecord(value) &&
+  isNumber(value.count) &&
+  typeof value.capped === 'boolean' &&
+  Array.isArray(value.rows) &&
+  value.rows.every(isFilterPreviewRow);
+
+export const isFilterSubscription = (value: unknown): value is FilterSubscription =>
+  isRecord(value) &&
+  isString(value.id) &&
+  isString(value.userId) &&
+  isString(value.filterId) &&
+  Array.isArray(value.channels) &&
+  value.channels.every((channel) => isOneOf(SUBSCRIPTION_CHANNELS, channel)) &&
+  isOneOf(NOTICE_LEVELS, value.level) &&
+  isNullable(isNumber)(value.breakSeconds) &&
+  isNullable(isStringArray)(value.quietHours) &&
+  isOneOf(SUBSCRIPTION_SET_BY, value.setBy) &&
+  isNullable(isString)(value.setByUserId) &&
+  isOneOf(SUBSCRIPTION_POLICIES, value.policy) &&
+  isNullable(isIso)(value.pausedUntil) &&
+  typeof value.mayLeave === 'boolean';
+
+export const isFilterSubscriptionList = (value: unknown): value is FilterSubscription[] =>
+  Array.isArray(value) && value.every(isFilterSubscription);
+
+export const isMyFilterSubscription = (value: unknown): value is MyFilterSubscription =>
+  isRecord(value) && isNullable(isFilterSubscription)(value.subscription);
+
+export const isFilterRule = (value: unknown): value is FilterRule =>
+  isRecord(value) &&
+  isString(value.id) &&
+  isString(value.filterId) &&
+  isString(value.kind) &&
+  (value.params === null || isRecord(value.params)) &&
+  typeof value.on === 'boolean' &&
+  isNullable(isIso)(value.offUntil) &&
+  isNullable(isString)(value.madeByUserId) &&
+  isIso(value.created) &&
+  isIso(value.updated);
+
+export const isFilterRuleList = (value: unknown): value is FilterRule[] =>
+  Array.isArray(value) && value.every(isFilterRule);
+
+const isNoticeLogRow = (value: unknown): value is NoticeLogRow =>
+  isRecord(value) &&
+  isString(value.id) &&
+  isIso(value.at) &&
+  isString(value.userId) &&
+  isString(value.subscriptionId) &&
+  isString(value.filterId) &&
+  isNumber(value.filterRevision) &&
+  isString(value.eventId) &&
+  isString(value.phase) &&
+  isString(value.trigger) &&
+  isString(value.channel) &&
+  isOneOf(NOTICE_LEVELS, value.level) &&
+  isString(value.result);
+
+export const isNoticeLogPage = (value: unknown): value is NoticeLogPage =>
+  isRecord(value) &&
+  Array.isArray(value.items) &&
+  value.items.every(isNoticeLogRow) &&
+  (value.next === undefined || isString(value.next));

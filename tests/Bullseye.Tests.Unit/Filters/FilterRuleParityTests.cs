@@ -41,20 +41,16 @@ public sealed class FilterRuleParityTests(ITestOutputHelper output)
             // The two hosts walked the same day: the same events, each starting at the same moment of the day.
             Assert.Equal(today.Offsets.OrderBy(pair => pair.Key, StringComparer.Ordinal), rules.Offsets.OrderBy(pair => pair.Key, StringComparer.Ordinal));
 
-            // Priority: the same events are urgent (today, a match of an urgent rule; after, an urgent priority rule's filter passed it), but the
-            // porch person: an admin's mute of the (urgent) Porch was live at the migration, so the filter's rules are off until it ends (owner:
-            // "an admin turns rules off"). Today a mute holds only that admin's notices, and the match is still urgent.
+            // Priority: the same events are urgent (today, a match of an urgent rule; after, an urgent priority rule's filter passed it). The
+            // porch person too: an admin's mute of the (urgent) Porch was live, and a mute is notifications only, for everyone, admins included
+            //, so the filter's rules stay on.
             Assert.Equal(["gate person", "porch person"], today.Urgent);
-            Assert.Equal(["gate person"], rules.Urgent);
+            Assert.Equal(["gate person", "porch person"], rules.Urgent);
             output.WriteLine($"urgent today: {string.Join(", ", today.Urgent)}; on the rules: {string.Join(", ", rules.Urgent)}");
 
             // The alert flag of each event's footage: the differences are exactly the listed ones.
             string[] listed =
             [
-                // An admin's mute of "Porch" was live at the migration: the filter's rules are off until it ends (owner: "an admin turns rules off").
-                // Today a mute holds only that admin's notices; the review item still became an alert.
-                "porch person (an admin's mute)",
-
                 // Today every object grouped into an alert review item (30 s apart or less) keeps alert footage, one no rule matched too: the
                 // person walking by while the Gate's person came in. On the filters' rules only the events a keeping filter passed do.
                 "passer-by beside the gate person (the review item's spread)",
@@ -191,7 +187,7 @@ public sealed class FilterRuleParityTests(ITestOutputHelper output)
             });
             AlertWalk.AddCamera(Parity.Walk.Host, "yard", "Yard");
             Parity.Backfill();
-
+            // An admin muted the Porch's rule for a day: their notices are held; the filter's rules stay on (a mute is notifications only).
             // An admin muted the Porch's rule for a day: their notices are held today; on the filters' rules, its rules are off until then.
             DateTimeOffset now = Parity.Walk.Host.Time.GetUtcNow();
             Rule porch = Parity.Rule(AlertWalk.PorchZone);

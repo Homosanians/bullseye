@@ -143,6 +143,7 @@ public static class FeedApi
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         api.MapPut("feed/{alertId}/reviewed", (string alertId, HttpContext context, FeedStore feed, AlertMarkStore marks) => Reviewed(alertId, context, feed, marks, true))
@@ -178,11 +179,13 @@ public static class FeedApi
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         api.MapGet("feed-views", ListViews)
+            .Deprecated()
             .WithName("ListFeedViews").WithTags("Feed")
             .RequireAccess(AccessAction.UseApp)
             .Produces<IReadOnlyList<FeedViewModel>>();
 
         api.MapPost("feed-views", AddViewAsync)
+            .Deprecated()
             .WithName("CreateFeedView").WithTags("Feed")
             .RequireAccess(AccessAction.UseApp)
             .TakesJson<FeedViewRequest>()
@@ -194,6 +197,7 @@ public static class FeedApi
 
         // Before "feed-views/{id}", so "order" is never taken for an id.
         api.MapPut("feed-views/order", OrderViewsAsync)
+            .Deprecated()
             .WithName("OrderFeedViews").WithTags("Feed")
             .RequireAccess(AccessAction.UseApp)
             .TakesJson<FeedViewOrderRequest>()
@@ -204,6 +208,7 @@ public static class FeedApi
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         api.MapPut("feed-views/{id}", UpdateViewAsync)
+            .Deprecated()
             .WithName("UpdateFeedView").WithTags("Feed")
             .RequireAccess(AccessAction.UseApp)
             .TakesJson<FeedViewRequest>()
@@ -215,6 +220,7 @@ public static class FeedApi
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         api.MapDelete("feed-views/{id}", DeleteView)
+            .Deprecated()
             .WithName("DeleteFeedView").WithTags("Feed")
             .RequireAccess(AccessAction.UseApp)
             .Produces(StatusCodes.Status204NoContent)
@@ -257,12 +263,12 @@ public static class FeedApi
 
     // The filter parameters are named so the document lists them; they are read from the query as one (QueryFilter).
     private static IResult Page(
-        HttpContext context, FeedStore feed, CameraStore cameras, ZoneStore zones, AlertRuleStore rules,
+        HttpContext context, FeedStore feed, CameraStore cameras, ZoneStore zones, AlertRuleStore rules, FilterStore filters, SettingsStore settings,
         string? show, string? reviewed, string? from, string? to, string? before, string? limit,
         string[]? camera, string[]? notCamera, string[]? zone, string[]? notZone, string[]? label, string[]? notLabel,
-        string[]? source, string[]? notSource, string[]? kind, string[]? notKind, string[]? rule, string[]? notRule, string? priority)
+        string[]? source, string[]? notSource, string[]? kind, string[]? notKind, string[]? rule, string[]? notRule, string? priority, string? filter)
     {
-        (FeedFilter filter, List<FieldError> errors) = QueryFilter(context.Request);
+        (FeedFilter feedFilter, List<FieldError> errors) = QueryFilter(context.Request);
         FeedShow? asked = show switch
         {
             null or "alerts" => FeedShow.Alerts,
@@ -303,7 +309,13 @@ public static class FeedApi
             return Problems.NoSession();
         }
 
-        FeedQuery query = Query(viewer, cameras, zones, filter, reviewed == "unreviewed", start, end, string.IsNullOrEmpty(before) ? null : before, count);
+        (Domain.Filters.FilterClause? saved, IResult? unknown) = FiltersApi.Saved(filter, viewer, filters, cameras, zones, settings);
+        if (unknown is not null)
+        {
+            return unknown;
+        }
+
+        FeedQuery query = Query(viewer, cameras, zones, feedFilter, reviewed == "unreviewed", start, end, string.IsNullOrEmpty(before) ? null : before, count) with { Saved = saved };
         (IReadOnlyList<FeedRow> rows, string? next) = feed.Page(asked!.Value, query);
         if (asked != FeedShow.Alerts || query.Before is not null)
         {
@@ -388,7 +400,9 @@ public static class FeedApi
         return Results.NoContent();
     }
 
-    private static async Task<IResult> MarkManyAsync(HttpContext context, FeedStore feed, AlertMarkStore marks, CameraStore cameras, ZoneStore zones)
+    // "Mark all" through a saved filter (query filter=) marks only what that filtered feed shows.
+    private static async Task<IResult> MarkManyAsync(
+        HttpContext context, FeedStore feed, AlertMarkStore marks, CameraStore cameras, ZoneStore zones, FilterStore filters, SettingsStore settings, string? filter)
     {
         JsonBody.Read<MarkReviewedRequest> body = await JsonBody.ReadAsync<MarkReviewedRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is { } problem)
@@ -413,12 +427,12 @@ public static class FeedApi
             errors.Add(new FieldError("ids", "Each id must be a row id."));
         }
 
-        FeedFilter filter = FeedFilter.Any;
+        FeedFilter feedFilter = FeedFilter.Any;
         if (request.Filter is { } sent)
         {
             (FeedFilter? read, List<FieldError> filterErrors) = FilterOf(sent, "filter");
             errors.AddRange(filterErrors);
-            filter = read ?? FeedFilter.Any;
+            feedFilter = read ?? FeedFilter.Any;
         }
 
         if (errors.Count > 0)
@@ -431,6 +445,12 @@ public static class FeedApi
             return Problems.NoSession();
         }
 
+        (Domain.Filters.FilterClause? saved, IResult? unknown) = FiltersApi.Saved(filter, viewer, filters, cameras, zones, settings);
+        if (unknown is not null)
+        {
+            return unknown;
+        }
+
         List<string> ids;
         if (request.Ids is { } asked)
         {
@@ -438,7 +458,7 @@ public static class FeedApi
         }
         else
         {
-            FeedQuery query = Query(viewer, cameras, zones, filter, true, null, null, null, MaxLimit);
+            FeedQuery query = Query(viewer, cameras, zones, feedFilter, true, null, null, null, MaxLimit) with { Saved = saved };
             ids = [.. feed.AlertIds(query, request.Before!.Value, MaxMarkAll)];
         }
 
@@ -662,6 +682,7 @@ public static class FeedApi
     {
         FeedViewRefusal.NotFound => Problems.Missing("The view"),
         FeedViewRefusal.NameTaken => Problems.Invalid(new FieldError("name", "Another of your views has this name.")),
+        FeedViewRefusal.TooManyFilters => Problems.Invalid(new FieldError("name", $"You have {Domain.Filters.FilterLimits.MaxPrivatePerUser.ToString(CultureInfo.InvariantCulture)} private filters, the most there may be; a view is one of them.")),
         _ => Problems.Invalid(new FieldError("name", $"At most {FeedViewStore.MaxViews.ToString(CultureInfo.InvariantCulture)} views.")),
     };
 

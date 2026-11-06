@@ -38,6 +38,51 @@ public sealed class RuleMuteStore(ControlDatabase database)
         }
     }
 
+    /// <summary>
+    /// Mutes the rule for the user inside a caller's transaction (the old route writes the mute and its pause together, R9): the end of the mute
+    /// it replaced, or null.
+    /// </summary>
+    public static DateTimeOffset? Mute(SqliteConnection connection, SqliteTransaction transaction, string userId, string ruleId, DateTimeOffset until)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        DateTimeOffset? before = Of(connection, transaction, userId, ruleId);
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO rule_mutes (user_id, rule_id, until_ms) VALUES ($user, $rule, $until)
+            ON CONFLICT (user_id, rule_id) DO UPDATE SET until_ms = excluded.until_ms;
+            """;
+        command.Parameters.AddWithValue("$user", userId);
+        command.Parameters.AddWithValue("$rule", ruleId);
+        command.Parameters.AddWithValue("$until", until.ToUnixTimeMilliseconds());
+        command.ExecuteNonQuery();
+        return before;
+    }
+
+    /// <summary>Ends the user's mute of the rule inside a caller's transaction: when the mute would have ended, or null when there was none.</summary>
+    public static DateTimeOffset? Unmute(SqliteConnection connection, SqliteTransaction transaction, string userId, string ruleId)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        DateTimeOffset? before = Of(connection, transaction, userId, ruleId);
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "DELETE FROM rule_mutes WHERE user_id = $user AND rule_id = $rule;";
+        command.Parameters.AddWithValue("$user", userId);
+        command.Parameters.AddWithValue("$rule", ruleId);
+        command.ExecuteNonQuery();
+        return before;
+    }
+
+    private static DateTimeOffset? Of(SqliteConnection connection, SqliteTransaction transaction, string userId, string ruleId)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT until_ms FROM rule_mutes WHERE user_id = $user AND rule_id = $rule;";
+        command.Parameters.AddWithValue("$user", userId);
+        command.Parameters.AddWithValue("$rule", ruleId);
+        return command.ExecuteScalar() is long ms ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : null;
+    }
+
     /// <summary>Ends the user's mute of the rule; nothing happens when there was none.</summary>
     public void Unmute(string userId, string ruleId)
     {

@@ -90,6 +90,16 @@ import {
   knownKind,
   toProblem,
   type Guard,
+  isFilterPlaceList,
+  isFilterPreview,
+  isFilterRule,
+  isFilterRuleList,
+  isFilterSubscription,
+  isFilterSubscriptionList,
+  isMyFilterSubscription,
+  isNoticeLogPage,
+  isSavedFilter,
+  isSavedFilterList,
 } from './shapes';
 import { PROBLEM_PASSWORD_CHANGE_REQUIRED, SHARE_HEADER } from './types';
 import type {
@@ -221,6 +231,20 @@ import type {
   StreamTest,
   TimeRange,
   UpdateSettingsRequest,
+  AdminSubscriptionDraft,
+  FilterConditions,
+  FilterPlace,
+  FilterPlacesDraft,
+  FilterPreview,
+  FilterRule,
+  FilterRuleChange,
+  FilterRuleDraft,
+  FilterSubscription,
+  FilterSubscriptionDraft,
+  NoticeLogPage,
+  SavedFilter,
+  SavedFilterDraft,
+  SavedFilterList,
 } from './types';
 
 /*
@@ -585,7 +609,8 @@ export interface ApiClient {
   /** Marks (`true`) or unmarks (`false`) one alert reviewed for this user. */
   setAlertReviewed(alertId: string, reviewed: boolean): Promise<void>;
   /** Marks many alerts reviewed: by ids, or every one before a time that the filter keeps. */
-  markFeedReviewed(request: MarkFeedReviewedRequest): Promise<{ marked: number }>;
+  /** `filter`: a saved filter's id; "mark all" then marks only what that filtered feed shows. */
+  markFeedReviewed(request: MarkFeedReviewedRequest, filter?: string): Promise<{ marked: number }>;
   /** "False alarm" (`true`), or its Undo (`false`). */
   setFalseAlarm(alertId: string, falseAlarm: boolean): Promise<FalseAlarmResult | undefined>;
   /** "Why is this here?". */
@@ -623,6 +648,34 @@ export interface ApiClient {
   startReindex(request: StartReindexRequest): Promise<ReindexJob>;
   getReindex(jobId: string): Promise<ReindexJob>;
   listReindex(): Promise<ReindexJob[]>;
+  // Filters (F5a).
+  listFilters(): Promise<SavedFilterList>;
+  createFilter(draft: SavedFilterDraft): Promise<SavedFilter>;
+  getFilter(filterId: string): Promise<SavedFilter>;
+  updateFilter(filterId: string, draft: SavedFilterDraft): Promise<SavedFilter>;
+  deleteFilter(filterId: string): Promise<void>;
+  previewFilter(filterId: string): Promise<FilterPreview>;
+  /** The editor's draft, before a save. */
+  previewFilterDraft(conditions: FilterConditions): Promise<FilterPreview>;
+  getFilterPlaces(): Promise<FilterPlace[]>;
+  putFilterPlaces(places: FilterPlacesDraft): Promise<FilterPlace[]>;
+  /** Null when I have none. */
+  getMyFilterSubscription(filterId: string): Promise<FilterSubscription | null>;
+  putMyFilterSubscription(
+    filterId: string,
+    draft: FilterSubscriptionDraft,
+  ): Promise<FilterSubscription>;
+  leaveMyFilterSubscription(filterId: string): Promise<void>;
+  /** Admins. */
+  listSubscriptions(query?: { user?: string; filter?: string }): Promise<FilterSubscription[]>;
+  /** Admins: for a user. */
+  putSubscription(draft: AdminSubscriptionDraft): Promise<FilterSubscription>;
+  deleteSubscription(subscriptionId: string): Promise<void>;
+  listFilterRules(filterId: string): Promise<FilterRule[]>;
+  addFilterRule(filterId: string, draft: FilterRuleDraft): Promise<FilterRule>;
+  changeFilterRule(filterId: string, ruleId: string, change: FilterRuleChange): Promise<FilterRule>;
+  removeFilterRule(filterId: string, ruleId: string): Promise<void>;
+  getNoticeLog(query?: { user?: string; before?: string; limit?: number }): Promise<NoticeLogPage>;
 }
 
 /**
@@ -811,6 +864,26 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST reindex': isReindexJob,
   'GET reindex/{id}': isReindexJob,
   'GET reindex': isReindexJobsResponse,
+  'GET filters': isSavedFilterList,
+  'POST filters': isSavedFilter,
+  'GET filters/places': isFilterPlaceList,
+  'PUT filters/places': isFilterPlaceList,
+  'GET filters/{id}': isSavedFilter,
+  'PUT filters/{id}': isSavedFilter,
+  'DELETE filters/{id}': null,
+  'GET filters/{id}/preview': isFilterPreview,
+  'POST filters/preview': isFilterPreview,
+  'GET filters/{id}/subscription': isMyFilterSubscription,
+  'PUT filters/{id}/subscription': isFilterSubscription,
+  'DELETE filters/{id}/subscription': null,
+  'GET subscriptions': isFilterSubscriptionList,
+  'POST subscriptions': isFilterSubscription,
+  'DELETE subscriptions/{id}': null,
+  'GET filters/{id}/rules': isFilterRuleList,
+  'POST filters/{id}/rules': isFilterRule,
+  'PUT filters/{id}/rules/{ruleId}': isFilterRule,
+  'DELETE filters/{id}/rules/{ruleId}': null,
+  'GET notice-log': isNoticeLogPage,
 };
 
 /** A 403 that says the password must be changed first: the session is as good as lost for the app, which must ask who is signed in again. */
@@ -858,6 +931,8 @@ export interface FeedPageQuery {
   to?: string;
   before?: string;
   limit?: number;
+  /** A saved filter's id: the rows' events must also pass it. 404 when the user may not use it. */
+  filter?: string;
 }
 
 /**
@@ -1570,8 +1645,13 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
         undefined,
       );
     },
-    markFeedReviewed(request) {
-      return call('POST feed/reviewed', null, request);
+    markFeedReviewed(request, filter) {
+      return call(
+        'POST feed/reviewed',
+        null,
+        request,
+        filter === undefined ? undefined : { filter },
+      );
     },
     async setFalseAlarm(alertId, falseAlarm) {
       if (falseAlarm) return call('POST feed/{alertId}/false-alarm', alertId, undefined);
@@ -1663,6 +1743,66 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     async listReindex() {
       return (await call('GET reindex', null, undefined)).items;
+    },
+    listFilters() {
+      return call('GET filters', null, undefined);
+    },
+    createFilter(draft) {
+      return call('POST filters', null, draft);
+    },
+    getFilter(filterId) {
+      return call('GET filters/{id}', filterId, undefined);
+    },
+    updateFilter(filterId, draft) {
+      return call('PUT filters/{id}', filterId, draft);
+    },
+    deleteFilter(filterId) {
+      return call('DELETE filters/{id}', filterId, undefined);
+    },
+    previewFilterDraft(conditions) {
+      return call('POST filters/preview', null, { conditions });
+    },
+    previewFilter(filterId) {
+      return call('GET filters/{id}/preview', filterId, undefined);
+    },
+    getFilterPlaces() {
+      return call('GET filters/places', null, undefined);
+    },
+    putFilterPlaces(places) {
+      return call('PUT filters/places', null, places);
+    },
+    async getMyFilterSubscription(filterId) {
+      return (await call('GET filters/{id}/subscription', filterId, undefined)).subscription;
+    },
+    putMyFilterSubscription(filterId, draft) {
+      return call('PUT filters/{id}/subscription', filterId, draft);
+    },
+    leaveMyFilterSubscription(filterId) {
+      return call('DELETE filters/{id}/subscription', filterId, undefined);
+    },
+    listSubscriptions(query = {}) {
+      return call('GET subscriptions', null, undefined, queryOf(query));
+    },
+    putSubscription(draft) {
+      return call('POST subscriptions', null, draft);
+    },
+    deleteSubscription(subscriptionId) {
+      return call('DELETE subscriptions/{id}', subscriptionId, undefined);
+    },
+    listFilterRules(filterId) {
+      return call('GET filters/{id}/rules', filterId, undefined);
+    },
+    addFilterRule(filterId, draft) {
+      return call('POST filters/{id}/rules', filterId, draft);
+    },
+    changeFilterRule(filterId, ruleId, change) {
+      return call('PUT filters/{id}/rules/{ruleId}', filterId, change, undefined, ruleId);
+    },
+    removeFilterRule(filterId, ruleId) {
+      return call('DELETE filters/{id}/rules/{ruleId}', filterId, undefined, undefined, ruleId);
+    },
+    getNoticeLog(query = {}) {
+      return call('GET notice-log', null, undefined, queryOf(query));
     },
   };
 }

@@ -24,7 +24,8 @@ public enum RulePath
 /// guards this):
 /// <list type="number">
 /// <item>re-run the copy under a new key (<see cref="FilterRuleMigration.ResyncKey"/>): the rules made or changed since F4's copy (their
-/// priority, on or off), the admins' mutes since, and the rules in <see cref="SubscriptionMigration.PendingKey"/>;</item>
+/// priority, on or off), the rules in <see cref="SubscriptionMigration.PendingKey"/>, and clearing any <c>off_until</c> that came from a mute (owner,
+/// 2026-11-06: a mute is notifications only);</item>
 /// <item>keep each event's verdict where a restart does not lose it (an add-only column or table in the log database), written as the event
 /// arrives and purged with the event log, so the footage set reads it with its rows instead of checking filters for every row of the log at
 /// each rebuild;</item>

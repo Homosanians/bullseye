@@ -322,6 +322,27 @@ public sealed class FeedApiTests
     }
 
     [Fact]
+    public async Task Mark_all_through_a_saved_filter_marks_only_what_that_feed_shows()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string gate = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(1)));
+        string yard = Alert(host, Seen(host, "yard", TimeSpan.FromSeconds(2)));
+        using HttpResponseMessage made = await host.Client.PostAsJsonAsync("api/v1/filters", new
+        {
+            name = "Gate",
+            conditions = new { version = 1, all = new object[] { new { kind = "camera", include = GateOnly, leaveOut = Array.Empty<string>() } } },
+        });
+        string filter = JsonDocument.Parse(await made.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
+
+        using HttpResponseMessage all = await host.Client.PostAsJsonAsync($"{Feed}/reviewed?filter={filter}", new { before = host.Time.GetUtcNow().AddMinutes(1) });
+
+        Assert.Equal(1, JsonDocument.Parse(await all.Content.ReadAsStringAsync()).RootElement.GetProperty("marked").GetInt32());
+        Assert.Equal([yard], Ids(await GetAsync(host.Client, "?reviewed=unreviewed")));
+        Assert.NotEqual(gate, yard);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.PostAsJsonAsync($"{Feed}/reviewed?filter=nothing", new { before = host.Time.GetUtcNow() })).StatusCode);
+    }
+
+    [Fact]
     public async Task The_intelligence_page_counts_the_dataset_and_only_an_admin_clears_it()
     {
         await using ControlHostFixture host = await HostAsync();

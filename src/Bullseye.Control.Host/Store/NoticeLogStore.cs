@@ -110,6 +110,40 @@ public sealed class NoticeLogStore(LogDatabase database)
         return Read(command);
     }
 
+    /// <summary>A page of rows, of one user or of everyone, newest first, below the row <paramref name="beforeId"/> (none: from the newest); each with its id.</summary>
+    public IReadOnlyList<(long Id, NoticeLogRow Row)> Page(string? userId, long? beforeId, int max)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT id, {Columns} FROM notice_log
+            WHERE ($user IS NULL OR user_id = $user) AND ($before IS NULL OR id < $before)
+            ORDER BY id DESC LIMIT $max;
+            """;
+        command.Parameters.AddWithValue("$user", (object?)userId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$before", (object?)beforeId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$max", Math.Max(0, max));
+        var rows = new List<(long, NoticeLogRow)>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add((reader.GetInt64(0), new NoticeLogRow(
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(1)),
+                reader.GetString(2),
+                reader.GetString(3),
+                reader.GetString(4),
+                (int)reader.GetInt64(5),
+                reader.GetString(6),
+                reader.GetString(7),
+                reader.GetString(8),
+                reader.GetString(9),
+                NoticeLevels.Parse(reader.GetString(10)) ?? NoticeLevel.Normal,
+                reader.GetString(11))));
+        }
+
+        return rows;
+    }
+
     private static List<NoticeLogRow> Read(SqliteCommand command)
     {
         var rows = new List<NoticeLogRow>();

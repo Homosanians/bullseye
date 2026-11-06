@@ -41,9 +41,9 @@ public static class SearchApi
     // The leave-out, label and zone parameters are the one filter, read from the query as one (FeedApi.QueryFilter); named here so
     // the document lists them.
     private static async Task<IResult> SearchEventsAsync(
-        HttpContext context, EventSearch search, SettingsStore settings, CameraStore cameraStore, ZoneStore zones,
+        HttpContext context, EventSearch search, SettingsStore settings, CameraStore cameraStore, ZoneStore zones, FilterStore filters,
         string? from, string? to, string[]? camera, string[]? source, string[]? type, string? before, string? limit,
-        string[]? notCamera, string[]? zone, string[]? notZone, string[]? label, string[]? notLabel, string[]? notSource)
+        string[]? notCamera, string[]? zone, string[]? notZone, string[]? label, string[]? notLabel, string[]? notSource, string? filter)
     {
         (FeedFilter feedFilter, List<FieldError> errors) = FeedApi.QueryFilter(context.Request, FeedApi.ListParameters);
         DateTimeOffset? start = EventsApi.Time(from, "from", errors);
@@ -116,11 +116,18 @@ public static class SearchApi
             return Problems.NoSession();
         }
 
-        var filter = new EventFilter(start, end, cameras, sources, types, string.IsNullOrEmpty(before) ? null : before, count)
+        (Domain.Filters.FilterClause? saved, IResult? unknown) = FiltersApi.Saved(filter, viewer, filters, cameraStore, zones, settings);
+        if (unknown is not null)
+        {
+            return unknown;
+        }
+
+        var query = new EventFilter(start, end, cameras, sources, types, string.IsNullOrEmpty(before) ? null : before, count)
         {
             Narrow = feedFilter.Resolve(FeedApi.ZonesOf(cameraStore, zones)),
+            Saved = saved,
         };
-        EventSearchResult result = await search.RunAsync(viewer, filter, context.RequestAborted).ConfigureAwait(false);
+        EventSearchResult result = await search.RunAsync(viewer, query, context.RequestAborted).ConfigureAwait(false);
         context.Response.Headers["Server-Timing"] = string.Create(CultureInfo.InvariantCulture, $"search;dur={result.Took.TotalMilliseconds:0.#}");
         // The clip window of each result is its camera's pre-roll and post-roll, read once for the page.
         StoredSettings stored = settings.Snapshot();

@@ -14,6 +14,7 @@ import { createMockPhase1j } from './mockPhase1j';
 import { createMockPhase1f } from './mockPhase1f';
 import { createMockPhase1c } from './mockPhase1c';
 import { createMockPhase1d } from './mockPhase1d';
+import { createMockFilters } from './mockFilters';
 import { createMockSystem } from './mockSystem';
 import { createMockPhase1e, segmentAudioOf } from './mockPhase1e';
 import { createMockPtz, type MockHolder, type PtzOutcome } from './mockPtz';
@@ -733,6 +734,18 @@ export function createMockControlPlane(
     },
   });
 
+  /** The filters routes (F5a): the built-ins, the 1d mock's rules and views as filters, and its own. */
+  const filters = createMockFilters({
+    now,
+    userId: () => phase1b.userId(),
+    isAdmin: () => phase1b.me().isAdmin,
+    maySeeCamera: (cameraId) =>
+      phase1b.maySeeEvent({ cameraId, source: 'server_analytics', kind: 'review' }),
+    alertRules: () => phase1d.alertRules(),
+    feedViews: () => phase1d.feedViews(),
+    cameraEvents: () => phase1c.events(),
+  });
+
   /** The System page's route: administrators only (the 1b mock gives them every right). */
   const system = createMockSystem({
     now,
@@ -1118,6 +1131,7 @@ export function createMockControlPlane(
     ...phase1c.handlers,
     ...phase1d.handlers,
     ...phase1e.handlers,
+    ...filters.handlers,
     ...system.handlers,
 
     'GET session': () => ok(200, session()),

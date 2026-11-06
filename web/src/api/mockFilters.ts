@@ -1,0 +1,694 @@
+/*
+ * The filters routes of a project decision (F5a) in the mock: its own in-memory filters. The built-ins, the mock's
+ * alert rules as public filters and each user's feed views as their private filters are read as the old
+ * routes leave them (the server's sync); filters made here are kept here. Subscriptions, rules and places
+ * are the mock's own; the notice log is empty.
+ */
+import {
+  FILTER_ALL_EVENTS_ID,
+  FILTER_CONDITIONS_MAX,
+  FILTER_DETECTIONS_ID,
+  FILTER_NAME_MAX,
+  FILTER_SYSTEM_PREFIX,
+  FILTERS_PRIVATE_MAX,
+  FILTERS_ROUTES,
+  NOTICE_LEVELS,
+  PROBLEM_BUILTIN_RULE,
+  PROBLEM_FILTER_IN_USE,
+  PROBLEM_RULES_PUBLIC_ONLY,
+  PROBLEM_RULE_EXISTS,
+  SUBSCRIPTION_BREAK_MAX_S,
+  SUBSCRIPTION_CHANNELS,
+  type AlertRule,
+  type ApiRoutes,
+  type BoxEventModel,
+  type FeedView,
+  type FieldError,
+  type FilterCondition,
+  type FilterConditions,
+  type FilterPlace,
+  type FilterRule,
+  type FilterSubscription,
+  type FilterZonePick,
+  type RulePick,
+  type RuleZonePick,
+  type SavedFilter,
+} from './types';
+import { forbidden, invalid, noContent, notFound, ok, problem, type Answer } from './mockPhase1b';
+
+export type FiltersHandlers = {
+  [Key in (typeof FILTERS_ROUTES)[number]]: (
+    request: ApiRoutes[Key]['request'],
+    id: string,
+    query: URLSearchParams,
+  ) => Answer<ApiRoutes[Key]['response']>;
+};
+
+export interface FiltersEnv {
+  /** The mock's clock, in Unix milliseconds. */
+  now: number;
+  /** The signed-in user's id. */
+  userId(): string;
+  /** Whether the signed-in user is an admin (public filters, rules, others' subscriptions). */
+  isAdmin(): boolean;
+  /** What the signed-in user sees of a camera. */
+  maySeeCamera(cameraId: string): boolean;
+  /** The mock's alert rules, as the old routes leave them. */
+  alertRules(): readonly AlertRule[];
+  /** Every user's feed views, as the old routes leave them. */
+  feedViews(): ReadonlyMap<string, readonly FeedView[]>;
+  /** The demo's camera events, for the preview. */
+  cameraEvents?: () => readonly BoxEventModel[];
+}
+
+const DAY_MS = 86_400_000;
+const CREATED = '2026-10-01T08:00:00.000Z';
+
+const zonePicks = (picks: readonly RuleZonePick[]): FilterZonePick[] =>
+  picks.map((pick) => (pick.id !== null ? { id: pick.id } : { name: pick.name ?? '' }));
+
+function pickCondition(
+  kind: 'camera' | 'source' | 'kind' | 'label',
+  pick: RulePick | undefined,
+): FilterCondition[] {
+  if (!pick || (pick.include.length === 0 && pick.leaveOut.length === 0)) return [];
+  return [{ kind, include: [...pick.include], leaveOut: [...pick.leaveOut] }];
+}
+
+function zoneCondition(pick: RulePick<RuleZonePick> | undefined): FilterCondition[] {
+  if (!pick || (pick.include.length === 0 && pick.leaveOut.length === 0)) return [];
+  return [{ kind: 'zone', include: zonePicks(pick.include), leaveOut: zonePicks(pick.leaveOut) }];
+}
+
+function countConditions(all: readonly FilterCondition[]): number {
+  return all.reduce(
+    (sum, condition) =>
+      sum +
+      (condition.kind === 'any_of'
+        ? condition.groups.reduce((inner, group) => inner + countConditions(group), 0)
+        : 1),
+    0,
+  );
+}
+
+export function createMockFilters(env: FiltersEnv): { handlers: FiltersHandlers } {
+  const builtIn = (id: string, name: string, key: string, all: FilterCondition[]): SavedFilter => ({
+    id,
+    name,
+    visibility: 'public',
+    builtIn: key,
+    ownerUserId: null,
+    createdBy: null,
+    conditions: { version: 1, all },
+    revision: 1,
+    created: CREATED,
+    updated: CREATED,
+    hiddenCameras: 0,
+  });
+  const builtIns = [
+    builtIn(FILTER_ALL_EVENTS_ID, 'All events', 'all_events', []),
+    builtIn(FILTER_DETECTIONS_ID, 'Detections', 'detections', [
+      { kind: 'label', include: [], leaveOut: [] },
+    ]),
+  ];
+  /** Filters made or changed through these routes, by id; a rule's or view's is kept here once changed. */
+  const own = new Map<string, SavedFilter>();
+  const deleted = new Set<string>();
+  const places = new Map<string, FilterPlace[]>();
+  const subscriptions = new Map<string, FilterSubscription>();
+  const rules = new Map<string, FilterRule>();
+  let next = 1;
+  const newId = (prefix: string) => `${prefix}-${String(next++)}`;
+  const at = () => new Date(env.now).toISOString();
+
+  for (const rule of env.alertRules()) {
+    const kinds = rule.builtin === null ? ['priority', 'keep_footage'] : ['priority'];
+    for (const kind of kinds) {
+      const id = `${rule.id}-${kind}`;
+      rules.set(id, {
+        id,
+        filterId: rule.id,
+        kind,
+        params: kind === 'priority' ? { level: rule.priority } : {},
+        on: rule.enabled,
+        offUntil: null,
+        madeByUserId: null,
+        created: CREATED,
+        updated: CREATED,
+      });
+    }
+  }
+
+  const fromRule = (rule: AlertRule): SavedFilter => ({
+    id: rule.id,
+    name: rule.name,
+    visibility: 'public',
+    builtIn: null,
+    ownerUserId: null,
+    createdBy: null,
+    conditions: {
+      version: 1,
+      all: [
+        ...pickCondition('camera', rule.conditions.cameras),
+        ...pickCondition('source', rule.conditions.sources),
+        ...pickCondition('kind', rule.conditions.kinds),
+        ...pickCondition('label', rule.conditions.labels),
+        ...zoneCondition(rule.conditions.zones),
+      ],
+    },
+    revision: 1,
+    created: CREATED,
+    updated: CREATED,
+    hiddenCameras: 0,
+  });
+  const fromView = (userId: string, view: FeedView): SavedFilter => ({
+    id: view.id,
+    name: view.name,
+    visibility: 'private',
+    builtIn: null,
+    ownerUserId: userId,
+    createdBy: userId,
+    conditions: {
+      version: 1,
+      all: [
+        ...pickCondition('camera', view.filter.cameras),
+        ...pickCondition('source', view.filter.sources),
+        ...pickCondition('kind', view.filter.kinds),
+        {
+          kind: 'label',
+          include: [...(view.filter.labels?.include ?? [])],
+          leaveOut: [...(view.filter.labels?.leaveOut ?? [])],
+        },
+        ...zoneCondition(view.filter.zones),
+      ],
+    },
+    revision: 1,
+    created: CREATED,
+    updated: CREATED,
+    hiddenCameras: 0,
+  });
+
+  /** Every filter, private ones of every user included, in the order they came. */
+  const all = (): SavedFilter[] => {
+    const found = new Map<string, SavedFilter>();
+    for (const filter of builtIns) found.set(filter.id, filter);
+    for (const rule of env.alertRules()) found.set(rule.id, fromRule(rule));
+    for (const [userId, views] of env.feedViews()) {
+      for (const view of views) {
+        // A view with a rule or priority list has no filter form (the server leaves it pending).
+        if ((view.filter.rules?.include.length ?? 0) > 0 || view.filter.priority) continue;
+        found.set(view.id, fromView(userId, view));
+      }
+    }
+    for (const filter of own.values()) found.set(filter.id, filter);
+    return [...found.values()].filter((filter) => !deleted.has(filter.id));
+  };
+  const usable = (filter: SavedFilter) =>
+    filter.ownerUserId === null || filter.ownerUserId === env.userId();
+  const find = (id: string) => all().find((filter) => filter.id === id);
+  const isSystem = (filter: SavedFilter) =>
+    filter.builtIn?.startsWith(FILTER_SYSTEM_PREFIX) === true;
+
+  /** The filter as the reader sees it: cameras they may not see left out and counted. */
+  const seen = (filter: SavedFilter): SavedFilter => {
+    let hidden = 0;
+    const strip = (group: FilterCondition[]): FilterCondition[] =>
+      group.map((condition) => {
+        if (condition.kind === 'camera') {
+          const keep = (cameras: string[]) =>
+            cameras.filter((camera) => {
+              const sees = env.maySeeCamera(camera);
+              if (!sees) hidden++;
+              return sees;
+            });
+          return {
+            ...condition,
+            include: keep(condition.include),
+            leaveOut: keep(condition.leaveOut),
+          };
+        }
+        if (condition.kind === 'any_of')
+          return { ...condition, groups: condition.groups.map(strip) };
+        return condition;
+      });
+    const conditions = filter.conditions
+      ? { ...filter.conditions, all: strip(filter.conditions.all) }
+      : null;
+    return structuredClone({ ...filter, conditions, hiddenCameras: hidden });
+  };
+
+  const placesOf = (): FilterPlace[] => {
+    const stored = places.get(env.userId());
+    if (stored) return stored.filter((place) => find(place.filterId) !== undefined);
+    return all()
+      .filter((filter) => usable(filter) && !isSystem(filter))
+      .map((filter, position) => ({ filterId: filter.id, position, pinned: false, hidden: false }));
+  };
+
+  const draftErrors = (request: {
+    name?: unknown;
+    visibility?: unknown;
+    conditions?: unknown;
+  }): FieldError[] => {
+    const errors: FieldError[] = [];
+    const name = request.name;
+    if (
+      typeof name !== 'string' ||
+      name.trim() === '' ||
+      name.trim() !== name ||
+      name.length > FILTER_NAME_MAX
+    )
+      errors.push({
+        path: 'name',
+        message: `Must be 1 to ${String(FILTER_NAME_MAX)} characters, not starting or ending with a space.`,
+      });
+    if (
+      request.visibility !== undefined &&
+      request.visibility !== 'private' &&
+      request.visibility !== 'public'
+    )
+      errors.push({ path: 'visibility', message: 'Must be private or public.' });
+    const conditions = request.conditions as FilterConditions | undefined;
+    if (conditions !== undefined && (conditions.version !== 1 || !Array.isArray(conditions.all)))
+      errors.push({ path: 'conditions', message: 'Give conditions of version 1.' });
+    else if (conditions && countConditions(conditions.all) > FILTER_CONDITIONS_MAX)
+      errors.push({
+        path: 'conditions',
+        message: `At most ${String(FILTER_CONDITIONS_MAX)} conditions.`,
+      });
+    return errors;
+  };
+
+  const nameTaken = (name: string, ownerUserId: string | null, except?: string) =>
+    all().some(
+      (filter) =>
+        filter.id !== except &&
+        filter.builtIn === null &&
+        filter.ownerUserId === ownerUserId &&
+        filter.name.toLowerCase() === name.toLowerCase(),
+    );
+
+  const subscriptionErrors = (request: {
+    channels?: unknown;
+    level?: unknown;
+    breakSeconds?: unknown;
+  }): FieldError[] => {
+    const errors: FieldError[] = [];
+    const channels = request.channels;
+    if (!Array.isArray(channels) || channels.length === 0)
+      errors.push({ path: 'channels', message: 'Choose push, email or both.' });
+    else
+      channels.forEach((channel, i) => {
+        if (!(SUBSCRIPTION_CHANNELS as readonly unknown[]).includes(channel))
+          errors.push({ path: `channels[${String(i)}]`, message: 'Must be push or email.' });
+      });
+    if (
+      request.level !== undefined &&
+      !(NOTICE_LEVELS as readonly unknown[]).includes(request.level)
+    )
+      errors.push({ path: 'level', message: 'Must be normal, important or critical.' });
+    const pause = request.breakSeconds;
+    if (
+      pause !== undefined &&
+      pause !== null &&
+      (typeof pause !== 'number' || pause < 0 || pause > SUBSCRIPTION_BREAK_MAX_S)
+    )
+      errors.push({
+        path: 'breakSeconds',
+        message: `Must be 0 to ${String(SUBSCRIPTION_BREAK_MAX_S)} seconds.`,
+      });
+    return errors;
+  };
+
+  /** The demo's events of the last 24 h on cameras I see, by the conditions' cameras only (E2 extends it to the rest). */
+  const preview = (conditions: FilterConditions | null) => {
+    const cameras = (conditions?.all ?? []).flatMap((condition) =>
+      condition.kind === 'camera' ? condition.include : [],
+    );
+    const rows = (env.cameraEvents?.() ?? [])
+      .filter(
+        (event) =>
+          Date.parse(event.start) >= env.now - DAY_MS &&
+          (event.cameraId === null || env.maySeeCamera(event.cameraId)) &&
+          (cameras.length === 0 || (event.cameraId !== null && cameras.includes(event.cameraId))),
+      )
+      .sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
+    return {
+      count: rows.length,
+      capped: false,
+      rows: rows.slice(0, 50).map((event) => ({
+        eventId: event.id,
+        cameraId: event.cameraId,
+        at: event.start,
+        source: event.source,
+        kind: event.kind,
+        objectId: null,
+        label: null,
+        zones: [],
+      })),
+    };
+  };
+
+  /** Until F5b's flip a rule's or a view's filter is written through its rule or view only (R9). */
+  const oldRouteOwns = (id: string) =>
+    env.alertRules().some((rule) => rule.id === id) ||
+    [...env.feedViews().values()].some((views) => views.some((view) => view.id === id))
+      ? problem(409, 'This filter is still an alert rule or a feed view', {
+          type: PROBLEM_FILTER_IN_USE,
+        })
+      : null;
+
+  const builtInRefused = () =>
+    problem(409, 'A built-in filter cannot be changed or deleted', { type: PROBLEM_BUILTIN_RULE });
+
+  const handlers: FiltersHandlers = {
+    'GET filters': () => {
+      const order = new Map(placesOf().map((place) => [place.filterId, place.position]));
+      const mine = all()
+        .filter(usable)
+        .sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9))
+        .map(seen);
+      const others = env.isAdmin()
+        ? all()
+            .filter((filter) => !usable(filter))
+            .map(seen)
+        : undefined;
+      return ok(200, others ? { filters: mine, others } : { filters: mine });
+    },
+
+    'POST filters': (request) => {
+      const errors = draftErrors(request);
+      if (errors.length > 0) return invalid('The filter was not saved', errors);
+      const visibility = request.visibility ?? 'private';
+      if (visibility === 'public' && !env.isAdmin()) return forbidden();
+      const owner = visibility === 'public' ? null : env.userId();
+      if (owner !== null) {
+        const count = all().filter((filter) => filter.ownerUserId === owner).length;
+        if (count >= FILTERS_PRIVATE_MAX)
+          return invalid('The filter was not saved', [
+            {
+              path: 'name',
+              message: `You have ${String(count)} private filters; at most ${String(FILTERS_PRIVATE_MAX)}.`,
+            },
+          ]);
+      }
+      if (nameTaken(request.name, owner))
+        return invalid('The filter was not saved', [
+          { path: 'name', message: 'Another filter has this name.' },
+        ]);
+      const made: SavedFilter = {
+        id: newId('filter'),
+        name: request.name,
+        visibility,
+        builtIn: null,
+        ownerUserId: owner,
+        createdBy: env.userId(),
+        conditions: structuredClone(request.conditions ?? { version: 1, all: [] }),
+        revision: 1,
+        created: at(),
+        updated: at(),
+        hiddenCameras: 0,
+      };
+      own.set(made.id, made);
+      const placed = places.get(env.userId());
+      if (placed)
+        placed.push({ filterId: made.id, position: placed.length, pinned: false, hidden: false });
+      return ok(201, seen(made));
+    },
+
+    'GET filters/places': () => ok(200, structuredClone(placesOf())),
+
+    'PUT filters/places': (request) => {
+      const ids = request.places.map((place) => place.filterId);
+      const allowed = (id: string) => {
+        const filter = find(id);
+        return filter !== undefined && usable(filter) && !isSystem(filter);
+      };
+      if (new Set(ids).size !== ids.length || !ids.every(allowed))
+        return invalid('The places were not saved', [
+          {
+            path: 'places',
+            message: 'Name each filter you may use once; system filters have no place.',
+          },
+        ]);
+      const placed = request.places.map((place, position) => ({
+        filterId: place.filterId,
+        position,
+        pinned: place.pinned ?? false,
+        hidden: place.hidden ?? false,
+      }));
+      places.set(env.userId(), placed);
+      return ok(200, structuredClone(placed));
+    },
+
+    'GET filters/{id}': (_request, id) => {
+      const filter = find(id);
+      return filter && (usable(filter) || env.isAdmin())
+        ? ok(200, seen(filter))
+        : notFound('The filter was not found');
+    },
+
+    'PUT filters/{id}': (request, id) => {
+      const stored = find(id);
+      if (!stored || !(usable(stored) || env.isAdmin()))
+        return notFound('The filter was not found');
+      if (stored.builtIn !== null) return builtInRefused();
+      const mayWrite =
+        stored.visibility === 'public' ? env.isAdmin() : stored.ownerUserId === env.userId();
+      if (!mayWrite) return forbidden();
+      const owned = oldRouteOwns(id);
+      if (owned) return owned;
+      const errors = draftErrors(request);
+      if (errors.length > 0) return invalid('The filter was not saved', errors);
+      const visibility = request.visibility ?? stored.visibility;
+      if (stored.visibility === 'public' && visibility === 'private')
+        return invalid('The filter was not saved', [
+          { path: 'visibility', message: 'A public filter stays public.' },
+        ]);
+      if (visibility === 'public' && !env.isAdmin()) return forbidden();
+      const owner = visibility === 'public' ? null : stored.ownerUserId;
+      if (nameTaken(request.name, owner, id))
+        return invalid('The filter was not saved', [
+          { path: 'name', message: 'Another filter has this name.' },
+        ]);
+      const conditions = structuredClone(request.conditions ?? { version: 1, all: [] });
+      const changed = JSON.stringify(conditions) !== JSON.stringify(stored.conditions);
+      const updated: SavedFilter = {
+        ...stored,
+        name: request.name,
+        visibility,
+        ownerUserId: owner,
+        conditions,
+        revision: stored.revision + (changed ? 1 : 0),
+        updated: at(),
+      };
+      own.set(id, updated);
+      return ok(200, seen(updated));
+    },
+
+    'DELETE filters/{id}': (_request, id) => {
+      const stored = find(id);
+      if (!stored || !(usable(stored) || env.isAdmin()))
+        return notFound('The filter was not found');
+      if (stored.builtIn !== null) return builtInRefused();
+      const mayWrite =
+        stored.visibility === 'public' ? env.isAdmin() : stored.ownerUserId === env.userId();
+      if (!mayWrite) return forbidden();
+      const owned = oldRouteOwns(id);
+      if (owned) return owned;
+      own.delete(id);
+      deleted.add(id);
+      for (const [key, subscription] of subscriptions)
+        if (subscription.filterId === id) subscriptions.delete(key);
+      for (const [key, rule] of rules) if (rule.filterId === id) rules.delete(key);
+      return noContent;
+    },
+
+    'GET filters/{id}/preview': (_request, id) => {
+      const filter = find(id);
+      if (!filter || !usable(filter)) return notFound('The filter was not found');
+      return ok(200, preview(filter.conditions));
+    },
+
+    'POST filters/preview': (request) => {
+      const errors = draftErrors({ name: 'Draft', conditions: request.conditions });
+      if (errors.length > 0) return invalid('The preview was not run', errors);
+      return ok(200, preview(request.conditions ?? { version: 1, all: [] }));
+    },
+
+    'GET filters/{id}/subscription': (_request, id) => {
+      const filter = find(id);
+      if (!filter || !usable(filter)) return notFound('The filter was not found');
+      const mine = [...subscriptions.values()].find(
+        (subscription) => subscription.filterId === id && subscription.userId === env.userId(),
+      );
+      return ok(200, { subscription: mine ? structuredClone(mine) : null });
+    },
+
+    'PUT filters/{id}/subscription': (request, id) => {
+      const filter = find(id);
+      if (!filter || !usable(filter)) return notFound('The filter was not found');
+      const errors = subscriptionErrors(request);
+      if (errors.length > 0) return invalid('The subscription was not saved', errors);
+      const before = [...subscriptions.values()].find(
+        (subscription) => subscription.filterId === id && subscription.userId === env.userId(),
+      );
+      const written: FilterSubscription = {
+        id: before?.id ?? newId('subscription'),
+        userId: env.userId(),
+        filterId: id,
+        channels: [...new Set(request.channels)],
+        level: request.level ?? 'normal',
+        breakSeconds: request.breakSeconds ?? null,
+        quietHours: request.quietHours ?? null,
+        setBy: before?.setBy ?? 'self',
+        setByUserId: before?.setByUserId ?? null,
+        policy: before?.policy ?? 'may_leave',
+        pausedUntil: request.pausedUntil ?? null,
+        mayLeave: before?.mayLeave ?? true,
+      };
+      subscriptions.set(written.id, written);
+      return ok(200, structuredClone(written));
+    },
+
+    'DELETE filters/{id}/subscription': (_request, id) => {
+      const mine = [...subscriptions.values()].find(
+        (subscription) => subscription.filterId === id && subscription.userId === env.userId(),
+      );
+      if (!mine) return notFound('The subscription was not found');
+      if (!mine.mayLeave) return forbidden();
+      subscriptions.delete(mine.id);
+      return noContent;
+    },
+
+    'GET subscriptions': (_request, _id, query) => {
+      if (!env.isAdmin()) return forbidden();
+      const user = query.get('user');
+      const filter = query.get('filter');
+      return ok(
+        200,
+        structuredClone(
+          [...subscriptions.values()].filter(
+            (subscription) =>
+              (user === null || subscription.userId === user) &&
+              (filter === null || subscription.filterId === filter),
+          ),
+        ),
+      );
+    },
+
+    'POST subscriptions': (request) => {
+      if (!env.isAdmin()) return forbidden();
+      const errors = subscriptionErrors(request);
+      // The body is the client's: checked as sent, whatever its type says.
+      const policy = request.policy as string | undefined;
+      if (policy !== undefined && policy !== 'may_leave')
+        errors.push({ path: 'policy', message: 'Must be may_leave.' });
+      if (errors.length > 0) return invalid('The subscription was not saved', errors);
+      const filter = find(request.filterId);
+      if (!filter || (filter.ownerUserId !== null && filter.ownerUserId !== request.userId))
+        return notFound('The filter was not found');
+      const before = [...subscriptions.values()].find(
+        (subscription) =>
+          subscription.filterId === filter.id && subscription.userId === request.userId,
+      );
+      const forOther = request.userId !== env.userId();
+      const written: FilterSubscription = {
+        id: before?.id ?? newId('subscription'),
+        userId: request.userId,
+        filterId: filter.id,
+        channels: [...new Set(request.channels)],
+        level: request.level ?? 'normal',
+        breakSeconds: request.breakSeconds ?? null,
+        quietHours: request.quietHours ?? null,
+        setBy: forOther ? 'admin' : 'self',
+        setByUserId: forOther ? env.userId() : null,
+        policy: 'may_leave',
+        pausedUntil: before?.pausedUntil ?? null,
+        mayLeave: true,
+      };
+      subscriptions.set(written.id, written);
+      return ok(200, structuredClone(written));
+    },
+
+    'DELETE subscriptions/{id}': (_request, id) => {
+      if (!env.isAdmin()) return forbidden();
+      return subscriptions.delete(id) ? noContent : notFound('The subscription was not found');
+    },
+
+    'GET filters/{id}/rules': (_request, id) => {
+      if (!env.isAdmin()) return forbidden();
+      if (!find(id)) return notFound('The filter was not found');
+      return ok(200, structuredClone([...rules.values()].filter((rule) => rule.filterId === id)));
+    },
+
+    'POST filters/{id}/rules': (request, id) => {
+      if (!env.isAdmin()) return forbidden();
+      const target = find(id);
+      if (!target) return notFound('The filter was not found');
+      const owned = oldRouteOwns(id);
+      if (owned) return owned;
+      if (target.ownerUserId !== null)
+        return problem(409, 'Rules go on public filters only', { type: PROBLEM_RULES_PUBLIC_ONLY });
+      const kind = request.kind as string;
+      if (kind !== 'priority' && kind !== 'keep_footage')
+        return invalid('The rule was not saved', [
+          { path: 'kind', message: 'Give priority or keep_footage.' },
+        ]);
+      if ([...rules.values()].some((rule) => rule.filterId === id && rule.kind === request.kind))
+        return problem(409, 'The filter has a rule of this kind already', {
+          type: PROBLEM_RULE_EXISTS,
+        });
+      const made: FilterRule = {
+        id: newId('rule'),
+        filterId: id,
+        kind: request.kind,
+        params: request.kind === 'priority' ? { level: request.params?.level ?? 'normal' } : {},
+        on: true,
+        offUntil: null,
+        madeByUserId: env.userId(),
+        created: at(),
+        updated: at(),
+      };
+      rules.set(made.id, made);
+      return ok(201, structuredClone(made));
+    },
+
+    'PUT filters/{id}/rules/{ruleId}': (request, id, query) => {
+      if (!env.isAdmin()) return forbidden();
+      const stored = rules.get(query.get('ruleId') ?? '');
+      if (!stored || stored.filterId !== id) return notFound('The rule was not found');
+      const owned = oldRouteOwns(id);
+      if (owned) return owned;
+      const changed: FilterRule = {
+        ...stored,
+        params:
+          stored.kind === 'priority' && request.params?.level
+            ? { level: request.params.level }
+            : stored.params,
+        on: request.on ?? stored.on,
+        offUntil: request.offUntil ?? null,
+        updated: at(),
+      };
+      rules.set(changed.id, changed);
+      return ok(200, structuredClone(changed));
+    },
+
+    'DELETE filters/{id}/rules/{ruleId}': (_request, id, query) => {
+      if (!env.isAdmin()) return forbidden();
+      const stored = rules.get(query.get('ruleId') ?? '');
+      if (!stored || stored.filterId !== id) return notFound('The rule was not found');
+      const owned = oldRouteOwns(id);
+      if (owned) return owned;
+      rules.delete(stored.id);
+      return noContent;
+    },
+
+    'GET notice-log': (_request, _id, query) => {
+      const user = query.get('user');
+      if (!env.isAdmin() && user !== null && user !== env.userId()) return forbidden();
+      return ok(200, { items: [] });
+    },
+  };
+  return { handlers };
+}

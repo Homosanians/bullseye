@@ -57,6 +57,7 @@ public sealed class ZoneRuleShim(AlertRuleStore rules, AlertRuleInputs inputs, T
                 }
 
                 rules.Insert(connection, transaction, rule);
+                FilterSync.Rule(connection, transaction, rule, null, time.GetUtcNow());
                 all.Add(rule);
                 made++;
                 next++;
@@ -70,6 +71,7 @@ public sealed class ZoneRuleShim(AlertRuleStore rules, AlertRuleInputs inputs, T
             if (!Same(was, now))
             {
                 rules.Update(connection, transaction, now);
+                FilterSync.Rule(connection, transaction, now, null, time.GetUtcNow());
                 all[all.FindIndex(rule => rule.Id == was.Id)] = now;
                 changed++;
             }
@@ -90,6 +92,7 @@ public sealed class ZoneRuleShim(AlertRuleStore rules, AlertRuleInputs inputs, T
             foreach (Rule rule in all.Where(rule => rule.FromZoneId == gone && NamesExactly(rule, cameraId, gone)).ToList())
             {
                 AlertRuleStore.Delete(connection, transaction, rule);
+                FilterSync.RuleGone(connection, transaction, rule.Id);
                 all.RemoveAll(other => other.Id == rule.Id);
                 removed++;
             }

@@ -13,7 +13,7 @@ namespace Bullseye.Control.Host.Alerts;
 
 /// <summary>What one run of <see cref="FilterRuleMigration"/> made.</summary>
 /// <param name="Made">Rules written.</param>
-/// <param name="Muted">Alert rules whose filter's rules are off until an admin's mute ends.</param>
+/// <param name="Muted">Always 0 since the owner's ruling of 2026-11-06 (a mute is notifications only); kept so the record's shape stays.</param>
 /// <param name="PendingRules">Alert rules with no filter yet (made after F1's copy), added to F3's pending list for F5's sync.</param>
 public sealed record FilterRuleCopy(int Made, int Muted, IReadOnlyList<string> PendingRules);
 
@@ -27,8 +27,10 @@ public sealed record FilterRuleCopy(int Made, int Muted, IReadOnlyList<string> P
 /// rule makes its match's review item an alert, push or not (<c>AnalysisResultsIngest.Record</c>); the built-in rule's matches are camera events,
 /// which have no review item, so their footage was never alert footage, and its filter gets the priority only.</item>
 /// <item><b>On or off:</b> a rule switched off matched nothing, so its filter's rules are off.</item>
-/// <item><b>An admin's live mute</b> turns the filter's rules off until the latest such mute ends (owner: "an admin turns rules off"); a
-/// viewer's or an editor's mute stays only their own subscription's pause (F3), never everyone's rules.</item>
+/// <item><b>Mutes are not read:</b> a mute is notifications only, for everyone, admins included; it stays its
+/// user's own subscription's pause (F3), and the filter's rules start on. Turning rules off for everyone is the admin's explicit
+/// <c>filters/{id}/rules</c> route. The first build of this migration set <c>off_until</c> from admins' live mutes (the owner's box had none);
+/// F5b's re-run (<see cref="ResyncKey"/>) clears any <c>off_until</c> that came from a mute.</item>
 /// <item><b>A rule with no filter yet</b> (made after F1's copy) joins <see cref="SubscriptionMigration.PendingKey"/>, the list F5 syncs.</item>
 /// </list>
 /// Until F5 the old routes still write the rules and the mutes; the reader stays on today's path (<see cref="RulePaths"/>), so nothing reads
@@ -83,10 +85,8 @@ public sealed class FilterRuleMigration(ControlDatabase database, TimeProvider t
             }
 
             Dictionary<string, Filter> filters = FilterStore.All(connection, transaction).ToDictionary(filter => filter.Id, StringComparer.Ordinal);
-            Dictionary<string, DateTimeOffset> muted = AdminMutes(connection, transaction, now);
             var pending = new SortedSet<string>(StringComparer.Ordinal);
             int made = 0;
-            int mutedRules = 0;
             foreach (AlertRule rule in AlertRuleStore.List(connection, transaction))
             {
                 if (!filters.TryGetValue(rule.Id, out Filter? filter) || filter.Visibility != FilterVisibility.Public || filter.BuiltIn is not null)
@@ -95,8 +95,6 @@ public sealed class FilterRuleMigration(ControlDatabase database, TimeProvider t
                     continue;
                 }
 
-                DateTimeOffset? offUntil = muted.TryGetValue(rule.Id, out DateTimeOffset until) ? until : null;
-                mutedRules += offUntil is null ? 0 : 1;
                 var rules = new List<(string Kind, FilterRuleParams Params)> { (FilterRuleKinds.Priority, new PriorityParams(rule.Priority)) };
                 if (rule.Builtin is null)
                 {
@@ -105,7 +103,7 @@ public sealed class FilterRuleMigration(ControlDatabase database, TimeProvider t
 
                 foreach ((string kind, FilterRuleParams @params) in rules)
                 {
-                    FilterRuleStore.Insert(connection, transaction, new FilterRule(IdOf(rule.Id, kind), rule.Id, kind, @params, rule.Enabled, offUntil, null, now, now));
+                    FilterRuleStore.Insert(connection, transaction, new FilterRule(IdOf(rule.Id, kind), rule.Id, kind, @params, rule.Enabled, null, null, now, now));
                     made++;
                 }
             }
@@ -126,28 +124,8 @@ public sealed class FilterRuleMigration(ControlDatabase database, TimeProvider t
             }
 
             Meta(connection, transaction, DoneKey, now.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture));
-            return new FilterRuleCopy(made, mutedRules, mine);
+            return new FilterRuleCopy(made, 0, mine);
         });
-    }
-
-    /// <summary>The latest end of the live mutes admins made, per alert rule.</summary>
-    private static Dictionary<string, DateTimeOffset> AdminMutes(SqliteConnection connection, SqliteTransaction transaction, DateTimeOffset now)
-    {
-        var mutes = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
-        using SqliteCommand command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = """
-            SELECT m.rule_id, MAX(m.until_ms) FROM rule_mutes m JOIN users u ON u.id = m.user_id
-            WHERE m.until_ms > $now AND lower(u.role) = 'admin' GROUP BY m.rule_id;
-            """;
-        command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
-        using SqliteDataReader reader = command.ExecuteReader();
-        while (reader.Read())
-        {
-            mutes[reader.GetString(0)] = DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(1));
-        }
-
-        return mutes;
     }
 
     private static bool Has(SqliteConnection connection, SqliteTransaction transaction, string key) => Read(connection, transaction, key) is not null;

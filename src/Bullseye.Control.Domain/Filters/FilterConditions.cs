@@ -639,4 +639,29 @@ public static class FilterLimits
 
     /// <summary>The highest count a count condition asks for (F2).</summary>
     public const int MaxZoneCount = 100;
+
+    /// <summary>
+    /// The distinct live dwell thresholds one zone may have (controller's ruling after F2): a save that would add another is refused with the
+    /// zone and the thresholds in use, never rounded, because the owner's numbers mean what they say.
+    /// </summary>
+    public const int MaxDwellThresholdsPerZone = 8;
+
+    /// <summary>The live dwell thresholds per zone each user's own private filters may add beyond the public ones (PR 137's review).</summary>
+    public const int MaxOwnDwellThresholdsPerZone = 2;
+}
+
+/// <summary>
+/// A saved filter's query form as one clause over an events alias, with its values (the feed and Search take a filter). The host
+/// binds <see cref="Parameters"/> to the statement it adds <see cref="Sql"/> to.
+/// </summary>
+public sealed record FilterClause(string Alias, string Sql, IReadOnlyList<KeyValuePair<string, object>> Parameters)
+{
+    /// <summary>The filter's query form over the alias <paramref name="alias"/>, through the reader's scope; parameter names start with <paramref name="prefix"/>.</summary>
+    public static FilterClause Of(Filter filter, FilterReader reader, FilterContext context, string alias, string prefix)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        var sql = new FilterSqlWriter(prefix);
+        string where = filter.Sql(sql, reader, context, alias);
+        return new FilterClause(alias, where, [.. sql.Parameters]);
+    }
 }

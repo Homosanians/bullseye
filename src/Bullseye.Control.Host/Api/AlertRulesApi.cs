@@ -143,11 +143,13 @@ public static class AlertRulesApi
         ArgumentNullException.ThrowIfNull(api);
 
         api.MapGet("alert-rules", List)
+            .Deprecated()
             .WithName("ListAlertRules").WithTags("Alert rules")
             .RequireAccess(AccessAction.UseApp)
             .Produces<IReadOnlyList<AlertRuleModel>>();
 
         api.MapPost("alert-rules", CreateAsync)
+            .Deprecated()
             .WithName("CreateAlertRule").WithTags("Alert rules")
             .RequireAccess(AccessAction.ChangeSystemSettings)
             .TakesJson<AlertRuleRequest>()
@@ -159,6 +161,7 @@ public static class AlertRulesApi
 
         // Before "alert-rules/{id}", so "order" is never taken for an id.
         api.MapPut("alert-rules/order", OrderAsync)
+            .Deprecated()
             .WithName("OrderAlertRules").WithTags("Alert rules")
             .RequireAccess(AccessAction.ChangeSystemSettings)
             .TakesJson<RuleOrderRequest>()
@@ -169,6 +172,7 @@ public static class AlertRulesApi
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         api.MapPost("alert-rules/preview", PreviewAsync)
+            .Deprecated()
             .WithName("PreviewAlertRule").WithTags("Alert rules")
             .RequireAccess(AccessAction.ChangeSystemSettings)
             .TakesJson<AlertRuleRequest>()
@@ -179,6 +183,7 @@ public static class AlertRulesApi
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         api.MapPut("alert-rules/{id}", UpdateAsync)
+            .Deprecated()
             .WithName("UpdateAlertRule").WithTags("Alert rules")
             .RequireAccess(AccessAction.ChangeSystemSettings)
             .TakesJson<AlertRuleRequest>()
@@ -190,6 +195,7 @@ public static class AlertRulesApi
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         api.MapDelete("alert-rules/{id}", Delete)
+            .Deprecated()
             .WithName("DeleteAlertRule").WithTags("Alert rules")
             .RequireAccess(AccessAction.ChangeSystemSettings)
             .Produces(StatusCodes.Status204NoContent)
@@ -197,12 +203,14 @@ public static class AlertRulesApi
             .ProducesProblem(StatusCodes.Status409Conflict);
 
         api.MapGet("alert-rules/{id}/summary", Summary)
+            .Deprecated()
             .WithName("GetAlertRuleSummary").WithTags("Alert rules")
             .RequireAccess(AccessAction.UseApp)
             .Produces<RuleSummaryModel>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         api.MapPut("alert-rules/{id}/mute", MuteAsync)
+            .Deprecated()
             .WithName("MuteAlertRule").WithTags("Alert rules")
             .RequireAccess(AccessAction.UseApp)
             .TakesJson<RuleMuteRequest>()
@@ -214,6 +222,7 @@ public static class AlertRulesApi
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         api.MapDelete("alert-rules/{id}/mute", Unmute)
+            .Deprecated()
             .WithName("UnmuteAlertRule").WithTags("Alert rules")
             .RequireAccess(AccessAction.UseApp)
             .Produces(StatusCodes.Status204NoContent)
@@ -251,7 +260,11 @@ public static class AlertRulesApi
         {
             (Rule? rule, List<FieldError> errors) = Draft(body.Value!, id, null, all.Count == 0 ? 0 : all.Max(rule => rule.Position) + 1);
             return (rule, errors, [.. all, .. rule is null ? [] : new[] { rule }]);
-        }, (connection, transaction, rule) => rules.Insert(connection, transaction, rule));
+        }, (connection, transaction, rule) =>
+        {
+            rules.Insert(connection, transaction, rule);
+            FilterSync.Rule(connection, transaction, rule, context.SignedInUser()?.Id, time.GetUtcNow());
+        });
         if (written.Refusal is { } refusal)
         {
             return refusal;
@@ -287,7 +300,11 @@ public static class AlertRulesApi
             }
 
             return (rule, errors, [.. all.Select(other => other.Id == id && rule is not null ? rule : other)]);
-        }, (connection, transaction, rule) => rules.Update(connection, transaction, rule));
+        }, (connection, transaction, rule) =>
+        {
+            rules.Update(connection, transaction, rule);
+            FilterSync.Rule(connection, transaction, rule, context.SignedInUser()?.Id, time.GetUtcNow());
+        });
         if (!found)
         {
             return Problems.Missing("The alert rule");
@@ -316,6 +333,7 @@ public static class AlertRulesApi
             }
 
             AlertRuleStore.Delete(connection, transaction, rule);
+            FilterSync.RuleGone(connection, transaction, rule.Id);
             return (rule, true);
         });
         if (rule is null)
@@ -421,7 +439,7 @@ public static class AlertRulesApi
         return Results.Ok(new RuleSummaryModel(seen.Sum(camera => camera.Since), seen.Count == 0 ? null : seen.Max(camera => camera.Last)));
     }
 
-    private static async Task<IResult> MuteAsync(string id, HttpContext context, AlertRuleStore rules, RuleMuteStore mutes, TimeProvider time)
+    private static async Task<IResult> MuteAsync(string id, HttpContext context, ControlDatabase database, AlertRuleStore rules, TimeProvider time)
     {
         JsonBody.Read<RuleMuteRequest> body = await JsonBody.ReadAsync<RuleMuteRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is { } problem)
@@ -437,17 +455,43 @@ public static class AlertRulesApi
         }
 
         DateTimeOffset until = time.GetUtcNow().AddMinutes(body.Value.Minutes.Value);
-        return mutes.Mute(context.SignedInUser()!.Id, id, until) ? Results.Ok(new RuleMuteModel(until)) : Problems.Missing("The alert rule");
+        UserRecord user = context.SignedInUser()!;
+        bool cameraEvents = rules.Find(id)?.Builtin == BuiltinRules.CameraEvents;
+        // R9: the mute and the pause of the user's own subscription to the rule's filter, in one write; nothing more: a mute is notifications
+        // only.
+        try
+        {
+            database.Write((connection, transaction) =>
+            {
+                RuleMuteStore.Mute(connection, transaction, user.Id, id, until);
+                FilterSync.Muted(connection, transaction, user.Id, id, cameraEvents, until, null, time.GetUtcNow());
+                return 0;
+            });
+        }
+        catch (SqliteException failure) when (failure.SqliteErrorCode == 19)
+        {
+            // SQLITE_CONSTRAINT: the user or the rule went away in the meantime.
+            return Problems.Missing("The alert rule");
+        }
+
+        return Results.Ok(new RuleMuteModel(until));
     }
 
-    private static IResult Unmute(string id, HttpContext context, AlertRuleStore rules, RuleMuteStore mutes)
+    private static IResult Unmute(string id, HttpContext context, ControlDatabase database, AlertRuleStore rules, TimeProvider time)
     {
         if (rules.Find(id) is null)
         {
             return Problems.Missing("The alert rule");
         }
 
-        mutes.Unmute(context.SignedInUser()!.Id, id);
+        UserRecord user = context.SignedInUser()!;
+        bool cameraEvents = rules.Find(id)?.Builtin == BuiltinRules.CameraEvents;
+        database.Write((connection, transaction) =>
+        {
+            DateTimeOffset? ended = RuleMuteStore.Unmute(connection, transaction, user.Id, id);
+            FilterSync.Muted(connection, transaction, user.Id, id, cameraEvents, null, ended, time.GetUtcNow());
+            return 0;
+        });
         return Results.NoContent();
     }
 

@@ -896,7 +896,7 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Notifications: the subscriptions were made, but the audit of the rules that pushed only while armed failed ({ErrorType})")]
     public static partial void SubscriptionsAuditFailed(ILogger logger, string errorType);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Filters: {Made} rules made from the alert rules, {Muted} off until an admin's mute ends, {Pending} alert rules left for the filters sync")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Filters: {Made} rules made from the alert rules, {Muted} off by a mute (always 0), {Pending} alert rules left for the filters sync")]
     public static partial void FilterRulesMade(ILogger logger, int made, int muted, int pending);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Filters: making the rules from the alert rules failed ({ErrorType}); nothing was changed, and the next start tries again")]
@@ -913,6 +913,12 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Alert rule {RuleId} was {Change}")]
     public static partial void AlertRuleChanged(ILogger logger, string ruleId, string change);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Filter {FilterId}: {Change}")]
+    public static partial void FilterChanged(ILogger logger, string filterId, string change);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A filter preview took {ElapsedMs} ms and found {Matches} events; capped: {Capped}")]
+    public static partial void FilterPreviewed(ILogger logger, long elapsedMs, int matches, bool capped);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The box was {State}")]
     public static partial void ArmedChanged(ILogger logger, string state);

@@ -449,6 +449,7 @@ public static class ControlApp
         // A project decision, filters rework F1: the filters, and the one-shot copy of today's rules and views into them, after day one.
         builder.Services.AddSingleton(services => new FilterStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new FilterQuery(services.GetRequiredService<LogDatabase>()));
+        builder.Services.AddSingleton<FilterPreviewGate>();
         builder.Services.AddSingleton(services => new FilterMigration(
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<LogDatabase>(),
@@ -474,7 +475,7 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddHostedService(services => services.GetRequiredService<SubscriptionMigration>());
 
-        // F4: the rules on filters, the one-shot move of today's rules' priority, footage keeping and admins' mutes into them, right after the
+        // F4: the rules on filters, the one-shot move of today's rules' priority, and footage keeping into them (mutes stay notifications only), right after the
         // subscriptions; and their reader, which stays on today's path (RulePaths.Live) until F5.
         builder.Services.AddSingleton(services => new FilterRuleStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new FilterRuleMigration(
@@ -822,6 +823,12 @@ public static class ControlApp
                     };
                 }
 
+                // R9: the old alert rules and feed views routes answer for one release, marked deprecated.
+                if (context.Description.ActionDescriptor.EndpointMetadata.OfType<Deprecation.Metadata>().Any())
+                {
+                    operation.Deprecated = true;
+                }
+
                 // A request header a route reads itself (the PTZ client of round 2), documented as an optional parameter.
                 foreach (OptionalHeaderMetadata header in context.Description.ActionDescriptor.EndpointMetadata.OfType<OptionalHeaderMetadata>())
                 {
@@ -950,6 +957,7 @@ public static class ControlApp
         FootageSearchApi.Map(api);
         ZonesApi.Map(api);
         AlertRulesApi.Map(api);
+        FiltersApi.Map(api);
         FeedApi.Map(api);
         IntelligenceApi.Map(api);
         SystemMetricsApi.Map(api);

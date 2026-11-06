@@ -1,0 +1,136 @@
+import { expect, test } from 'vitest';
+import { ApiError, createApiClient } from './client';
+import { MOCK_ADMIN_PASSWORD, createMockControlPlane } from './mock';
+import {
+  FILTER_ALL_EVENTS_ID,
+  FILTER_DETECTIONS_ID,
+  PROBLEM_BUILTIN_RULE,
+  PROBLEM_FILTER_IN_USE,
+  PROBLEM_FORBIDDEN,
+  PROBLEM_RULE_EXISTS,
+  PROBLEM_RULES_PUBLIC_ONLY,
+  PROBLEM_VALIDATION,
+  type CameraScopeModel,
+} from './types';
+
+const NOW = Date.parse('2026-11-06T12:00:00Z');
+const ALL: CameraScopeModel = { kind: 'allExcept', cameras: [] };
+
+function box() {
+  const plane = createMockControlPlane(NOW);
+  return { plane, client: createApiClient({ fetch: plane.fetch }) };
+}
+
+async function problemOf(call: Promise<unknown>) {
+  const error: unknown = await call.then(
+    () => null,
+    (reason: unknown) => reason,
+  );
+  if (!(error instanceof ApiError)) throw new Error('expected an ApiError');
+  return error.problem;
+}
+
+test('the mock lists the built-ins, its rules as public filters and a view as its owner’s private filter', async () => {
+  const { client } = box();
+  await client.signIn({ username: 'admin', password: MOCK_ADMIN_PASSWORD });
+  const view = await client.createFeedView({
+    name: 'Gate cars',
+    filter: { cameras: { include: ['gate'], leaveOut: [] } },
+  });
+  const rules = await client.listAlertRules();
+
+  const { filters } = await client.listFilters();
+
+  expect(filters.slice(0, 2).map((filter) => filter.id)).toEqual([
+    FILTER_ALL_EVENTS_ID,
+    FILTER_DETECTIONS_ID,
+  ]);
+  for (const rule of rules)
+    expect(filters.find((filter) => filter.id === rule.id)?.visibility).toBe('public');
+  expect(filters.find((filter) => filter.id === view.id)?.visibility).toBe('private');
+  expect(await problemOf(client.deleteFilter(FILTER_ALL_EVENTS_ID))).toMatchObject({
+    status: 409,
+    type: PROBLEM_BUILTIN_RULE,
+  });
+  expect(await problemOf(client.deleteFilter(view.id))).toMatchObject({
+    status: 409,
+    type: PROBLEM_FILTER_IN_USE,
+  });
+});
+
+test('the mock keeps a made filter, raises its revision on a conditions change, and places it', async () => {
+  const { client } = box();
+  await client.signIn({ username: 'admin', password: MOCK_ADMIN_PASSWORD });
+
+  const made = await client.createFilter({ name: 'Door', visibility: 'public' });
+  const renamed = await client.updateFilter(made.id, { name: 'Front door' });
+  const changed = await client.updateFilter(made.id, {
+    name: 'Front door',
+    conditions: { version: 1, all: [{ kind: 'camera', include: ['gate'], leaveOut: [] }] },
+  });
+  const places = await client.putFilterPlaces({
+    places: [{ filterId: made.id, pinned: true }, { filterId: FILTER_ALL_EVENTS_ID }],
+  });
+
+  expect([made.revision, renamed.revision, changed.revision]).toEqual([1, 1, 2]);
+  expect(places.map((place) => [place.filterId, place.pinned])).toEqual([
+    [made.id, true],
+    [FILTER_ALL_EVENTS_ID, false],
+  ]);
+  expect((await client.listFilters()).filters[0]?.id).toBe(made.id);
+  expect((await client.previewFilter(made.id)).count).toBeGreaterThanOrEqual(0);
+  expect(await client.previewFilterDraft(changed.conditions ?? { version: 1, all: [] })).toEqual(
+    await client.previewFilter(made.id),
+  );
+  expect(
+    await problemOf(client.updateFilter(made.id, { name: 'Front door', visibility: 'private' })),
+  ).toMatchObject({ status: 422, type: PROBLEM_VALIDATION });
+});
+
+test('the mock keeps one subscription per user and filter, and rules are an admin’s one of a kind', async () => {
+  const { client, plane } = box();
+  await client.signIn({ username: 'admin', password: MOCK_ADMIN_PASSWORD });
+  const door = await client.createFilter({ name: 'Door', visibility: 'public' });
+  const privateOne = await client.createFilter({ name: 'Private' });
+  expect(
+    await problemOf(client.addFilterRule(privateOne.id, { kind: 'keep_footage' })),
+  ).toMatchObject({
+    status: 409,
+    type: PROBLEM_RULES_PUBLIC_ONLY,
+  });
+
+  expect(await client.getMyFilterSubscription(door.id)).toBeNull();
+  const first = await client.putMyFilterSubscription(door.id, { channels: ['push'] });
+  const second = await client.putMyFilterSubscription(door.id, {
+    channels: ['push', 'email'],
+    level: 'critical',
+  });
+  expect(second.id).toBe(first.id);
+  expect((await client.getMyFilterSubscription(door.id))?.level).toBe('critical');
+  await client.addFilterRule(door.id, { kind: 'priority', params: { level: 'urgent' } });
+  expect(await problemOf(client.addFilterRule(door.id, { kind: 'priority' }))).toMatchObject({
+    status: 409,
+    type: PROBLEM_RULE_EXISTS,
+  });
+  const [rule] = await client.listFilterRules(door.id);
+  if (!rule) throw new Error('expected the rule');
+  expect((await client.changeFilterRule(door.id, rule.id, { on: false })).on).toBe(false);
+  await client.removeFilterRule(door.id, rule.id);
+  expect(await client.listFilterRules(door.id)).toEqual([]);
+
+  // A view-only user makes private filters, never public ones, and reads no rules.
+  const created = await client.createUser({ name: 'Cal', level: 'viewOnly', viewScope: ALL });
+  const token = created.invite?.link.split('/#/invite/')[1] ?? '';
+  plane.signOut();
+  await client.acceptInvite(token, 'a-long-enough-password');
+  expect(
+    await problemOf(client.createFilter({ name: 'Mine', visibility: 'public' })),
+  ).toMatchObject({
+    status: 403,
+    type: PROBLEM_FORBIDDEN,
+  });
+  await client.createFilter({ name: 'Mine' });
+  expect((await client.listFilters()).others).toBeUndefined();
+  expect(await problemOf(client.listFilterRules(door.id))).toMatchObject({ status: 403 });
+  expect((await client.getNoticeLog()).items).toEqual([]);
+});

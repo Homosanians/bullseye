@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Filters;
 using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Store;
@@ -63,6 +64,9 @@ public sealed record FeedQuery(
     public bool BoxWide { get; init; }
 
     public IReadOnlyList<(string Source, string Kind)> BoxWideKinds { get; init; } = [];
+
+    /// <summary>A saved filter (F5) the row's event must pass, as its query form; null for none.</summary>
+    public FilterClause? Saved { get; init; }
 }
 
 /// <summary>
@@ -72,6 +76,22 @@ public sealed record FeedQuery(
 /// </summary>
 public sealed class FeedStore(LogDatabase database)
 {
+    /// <summary>
+    /// A saved filter's clause for a row whose event id is <paramref name="eventId"/>: the event of that id passes the filter's query form
+    /// (F5). Binds the filter's values to <paramref name="command"/>. A row with no event passes nothing.
+    /// </summary>
+    public static string SavedFilter(SqliteCommand command, FilterClause saved, string eventId)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(saved);
+        foreach ((string name, object value) in saved.Parameters)
+        {
+            command.Parameters.AddWithValue(name, value);
+        }
+
+        return $"EXISTS (SELECT 1 FROM events {saved.Alias} WHERE {saved.Alias}.id = {eventId} AND {saved.Sql})";
+    }
+
     /// <summary>The most a count says before it says "more".</summary>
     public const int CountCap = 999;
 
@@ -250,6 +270,7 @@ public sealed class FeedStore(LogDatabase database)
         }
 
         Common(command, sql, where, query, "m.id", "m.start_ms", "m.camera_id");
+        Saved(command, where, query, "m.event_id");
         sql.Pick(where, query.Rules, "m.rule_id");
         if (query.UnreviewedOnly)
         {
@@ -265,6 +286,14 @@ public sealed class FeedStore(LogDatabase database)
         }
 
         return where.Count == 0 ? "1" : string.Join(" AND ", where);
+    }
+
+    private static void Saved(SqliteCommand command, List<string> where, FeedQuery query, string eventId)
+    {
+        if (query.Saved is { } saved)
+        {
+            where.Add(SavedFilter(command, saved, eventId));
+        }
     }
 
     private static void Common(SqliteCommand command, FilterSql sql, List<string> where, FeedQuery query, string id, string start, string camera)
@@ -300,6 +329,7 @@ public sealed class FeedStore(LogDatabase database)
         var sql = new FilterSql(command, "$f");
         var where = new List<string>();
         Common(command, sql, where, query, "d.id", "d.start_ms", "d.camera_id");
+        Saved(command, where, query, "d.event_id");
         string filter = sql.Where(query.Filter, "d.camera_id", "d.source", "(SELECT kind FROM events WHERE id = d.event_id)", "o.id = d.id", "d.label");
         if (filter.Length > 0)
         {
@@ -365,6 +395,7 @@ public sealed class FeedStore(LogDatabase database)
         }
 
         Common(command, sql, where, query with { Cameras = null }, "events.id", "events.start_ms", "events.camera_id");
+        Saved(command, where, query, "events.id");
         string filter = sql.Where(query.Filter, "events.camera_id", "events.source", "events.kind", "o.event_id = events.id");
         if (filter.Length > 0)
         {

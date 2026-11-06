@@ -105,6 +105,25 @@ test('the footage lookups take the query the client sends', () => {
   expect(queryOf('devices/{id}/footage/extent')).toEqual([]);
 });
 
+test('the feed and Search take a saved filter', () => {
+  expect(queryOf('feed')).toContain('filter');
+  expect(queryOf('search/events')).toContain('filter');
+  expect(queryOf('notice-log')).toEqual(['user', 'before', 'limit']);
+});
+
+test('the old alert rules and feed views routes are deprecated for one release (R9), and only they', () => {
+  const paths =
+    (document as { paths?: Record<string, Record<string, { deprecated?: boolean }>> }).paths ?? {};
+  const deprecated = Object.entries(paths).flatMap(([path, operations]) =>
+    Object.entries(operations)
+      .filter(([method, operation]) => METHODS.includes(method) && operation.deprecated === true)
+      .map(([method]) => `${method.toUpperCase()} ${path.replace(/^\/?api\/v1\//, '')}`),
+  );
+  const old = serverRoutes().filter((route) => /^\w+ (alert-rules|feed-views)/.test(route));
+  expect(old.length).toBeGreaterThan(0);
+  expect(deprecated.sort()).toEqual(old.sort());
+});
+
 test('nothing is listed as not served that is served', () => {
   const served = serverRoutes();
   expect(NOT_YET_SERVED.filter((route) => served.includes(route))).toEqual([]);

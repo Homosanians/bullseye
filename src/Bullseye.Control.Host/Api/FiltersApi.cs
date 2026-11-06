@@ -1,0 +1,1316 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Alerts;
+using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Notifications;
+using Bullseye.Control.Host.Alerts;
+using Bullseye.Control.Host.Audit;
+using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Notifications;
+using Bullseye.Control.Host.Store;
+using Microsoft.Data.Sqlite;
+
+namespace Bullseye.Control.Host.Api;
+
+/// <summary>
+/// A filter as the routes answer it. <paramref name="Conditions"/> is the stored typed JSON, <c>{"version":1,"all":[…]}</c>, with
+/// cameras the reader may not see left out of its camera conditions and counted in <paramref name="HiddenCameras"/>; null when this release cannot
+/// read it (it matches nothing). <paramref name="BuiltIn"/> is <c>all_events</c>, <c>detections</c>, <c>system:&lt;trigger&gt;</c> or null.
+/// </summary>
+public sealed record FilterModel(
+    string Id,
+    string Name,
+    string Visibility,
+    string? BuiltIn,
+    string? OwnerUserId,
+    string? CreatedBy,
+    JsonElement? Conditions,
+    int Revision,
+    DateTimeOffset Created,
+    DateTimeOffset Updated,
+    int HiddenCameras);
+
+/// <summary>
+/// The filters the user may use, placed ones first in their order, then the rest (system filters last). <paramref name="Others"/>: for an admin,
+/// the other users' private filters, listed apart ("admins can list other users' private filters"); left out for anyone else.
+/// </summary>
+public sealed record FilterListModel(
+    IReadOnlyList<FilterModel> Filters,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<FilterModel>? Others);
+
+/// <summary>
+/// A filter as <c>POST filters</c> and <c>PUT filters/{id}</c> take it: a name of 1 to 60 characters, <c>private</c> (the starting value) or
+/// <c>public</c> (admins only; a public filter is never made private), and the conditions as typed JSON (left out: every event). A PUT left
+/// without visibility keeps it.
+/// </summary>
+public sealed record FilterRequest(string? Name, string? Visibility, JsonElement? Conditions);
+
+/// <summary>One place in the user's list of filters: the filter, pinned, hidden; <paramref name="Position"/> from 0.</summary>
+public sealed record FilterPlaceModel(string FilterId, int Position, bool Pinned, bool Hidden);
+
+/// <summary>One place as sent.</summary>
+public sealed record FilterPlaceRequest(string? FilterId, bool? Pinned, bool? Hidden);
+
+/// <summary>The user's places, in the order wanted; a usable filter left out loses its place.</summary>
+public sealed record FilterPlacesRequest(IReadOnlyList<FilterPlaceRequest?>? Places);
+
+/// <summary>One event the preview found: the event, its camera (null for the box's own), when, its source and kind, its object's label and zones.</summary>
+public sealed record FilterPreviewRowModel(string EventId, string? CameraId, DateTimeOffset At, string Source, string Kind, string? ObjectId, string? Label, IReadOnlyList<string> Zones);
+
+/// <summary>A draft's preview (<c>POST filters/preview</c>): the conditions as the editor holds them, before a save (left out: every event).</summary>
+public sealed record FilterPreviewRequest(JsonElement? Conditions);
+
+/// <summary>"Would have matched <paramref name="Count"/> times in the last 24 h" ("at least" when <paramref name="Capped"/>), on cameras the reader sees, and the newest rows.</summary>
+public sealed record FilterPreviewModel(int Count, bool Capped, IReadOnlyList<FilterPreviewRowModel> Rows);
+
+/// <summary>
+/// A subscription (R4). <paramref name="Channels"/>: <c>push</c>, <c>email</c>. <paramref name="Level"/>: <c>normal</c>,
+/// <c>important</c>, <c>critical</c>. <paramref name="BreakSeconds"/> null is the camera's break. <paramref name="QuietHours"/> is seven strings
+/// of 24 <c>0</c>/<c>1</c>, Monday first, on the box's clock (an hour <c>1</c> is quiet); null for none. <paramref name="SetBy"/>: <c>self</c> or
+/// <c>admin</c>. <paramref name="Policy"/>: <c>may_leave</c> or <c>mandatory</c> (no route sets it). <paramref name="MayLeave"/>: its user may delete it.
+/// </summary>
+public sealed record SubscriptionModel(
+    string Id,
+    string UserId,
+    string FilterId,
+    IReadOnlyList<string> Channels,
+    string Level,
+    int? BreakSeconds,
+    IReadOnlyList<string>? QuietHours,
+    string SetBy,
+    string? SetByUserId,
+    string Policy,
+    DateTimeOffset? PausedUntil,
+    bool MayLeave);
+
+/// <summary>My subscription to a filter, null when I have none.</summary>
+public sealed record MySubscriptionModel(SubscriptionModel? Subscription);
+
+/// <summary>My subscription as sent: channels (at least one), level (left out: normal), the break (null: the camera's), quiet hours, a pause.</summary>
+public sealed record SubscriptionRequest(IReadOnlyList<string?>? Channels, string? Level, int? BreakSeconds, IReadOnlyList<string?>? QuietHours, DateTimeOffset? PausedUntil);
+
+/// <summary>An admin's subscription for a user (<c>POST subscriptions</c>): who, which filter, and as <see cref="SubscriptionRequest"/>; <paramref name="Policy"/> only <c>may_leave</c>.</summary>
+public sealed record AdminSubscriptionRequest(
+    string? UserId, string? FilterId, IReadOnlyList<string?>? Channels, string? Level, int? BreakSeconds, IReadOnlyList<string?>? QuietHours, string? Policy);
+
+/// <summary>
+/// A rule on a filter (R5). <paramref name="Kind"/>: <c>priority</c> (params <c>{"level":"normal"|"urgent"}</c>) or
+/// <c>keep_footage</c> (no params), or a later kind this release keeps and does not act on (params null). <paramref name="On"/>, and off until
+/// <paramref name="OffUntil"/> when given. <paramref name="MadeByUserId"/> null: made by the migration ("System").
+/// </summary>
+public sealed record FilterRuleModel(string Id, string FilterId, string Kind, JsonElement? Params, bool On, DateTimeOffset? OffUntil, string? MadeByUserId, DateTimeOffset Created, DateTimeOffset Updated);
+
+/// <summary>A new rule: its kind and params (without the version).</summary>
+public sealed record FilterRuleRequest(string? Kind, JsonElement? Params);
+
+/// <summary>A rule changed: params (its kind's), on or off, off until a moment; what is left out is kept, but <paramref name="OffUntil"/>, which ends when left out.</summary>
+public sealed record FilterRuleChangeRequest(JsonElement? Params, bool? On, DateTimeOffset? OffUntil);
+
+/// <summary>One notice by one channel (R6): when, to whom, by which subscription and filter at which revision, about which event, and how it went.</summary>
+public sealed record NoticeLogModel(
+    string Id, DateTimeOffset At, string UserId, string SubscriptionId, string FilterId, int FilterRevision, string EventId, string Phase, string Trigger,
+    string Channel, string Level, string Result);
+
+/// <summary>A page of the notice log, newest first; <paramref name="Next"/> is the id to give as <c>before</c>, left out at the end.</summary>
+public sealed record NoticeLogPageModel(IReadOnlyList<NoticeLogModel> Items, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Next);
+
+/// <summary>
+/// The filters of a project decision (F5a): one entity for the feed, Search, the timeline and notifications.
+/// <list type="bullet">
+/// <item><c>filters</c>, <c>filters/{id}</c>, <c>filters/{id}/preview</c>, <c>filters/places</c>, <c>filters/{id}/subscription</c>,
+/// <c>notice-log</c>: anyone signed in, for what they may use. A private filter is its owner's; an admin may read others' (never write them). A
+/// public filter is made, changed and deleted by admins only. Built-ins are never changed or deleted.</item>
+/// <item><c>subscriptions</c> (others' subscriptions) and <c>filters/{id}/rules</c>: admins.</item>
+/// </list>
+/// Every write of a filter, of a rule, and of a subscription an admin sets for someone else is audited (as <c>alert_rule_changed</c>, the
+/// filters' target being the filter's id) and logged.
+/// </summary>
+public static class FiltersApi
+{
+    /// <summary>A filter of 32 conditions of 64 entries each fits well within this.</summary>
+    public const int MaxBodyBytes = 256 * 1024;
+
+    /// <summary>How far back the preview looks: the rule preview's window.</summary>
+    public static TimeSpan PreviewWindow => RulePreview.Window;
+
+    /// <summary>The longest break a subscription takes, in seconds: <c>notifications.break_time</c>'s range.</summary>
+    public const int MaxBreakSeconds = 3600;
+
+    public const int DefaultLogLimit = 50;
+    public const int MaxLogLimit = 200;
+
+    private static readonly System.Security.Cryptography.RandomNumberGenerator Random = System.Security.Cryptography.RandomNumberGenerator.Create();
+
+    private static readonly HashSet<string> Channels = new HashSet<string>(StringComparer.Ordinal) { "push", "email" };
+
+    public static void Map(RouteGroupBuilder api)
+    {
+        ArgumentNullException.ThrowIfNull(api);
+
+        api.MapGet("filters", List)
+            .WithName("ListFilters").WithTags("Filters")
+            .RequireAccess(AccessAction.UseApp)
+            .Produces<FilterListModel>();
+
+        api.MapPost("filters", CreateAsync)
+            .WithName("CreateFilter").WithTags("Filters")
+            .RequireAccess(AccessAction.UseApp)
+            .TakesJson<FilterRequest>()
+            .Produces<FilterModel>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // Before "filters/{id}", so "places" is never taken for an id.
+        api.MapGet("filters/places", Places)
+            .WithName("ListFilterPlaces").WithTags("Filters")
+            .RequireAccess(AccessAction.UseApp)
+            .Produces<IReadOnlyList<FilterPlaceModel>>();
+
+        api.MapPut("filters/places", PutPlacesAsync)
+            .WithName("PutFilterPlaces").WithTags("Filters")
+            .RequireAccess(AccessAction.UseApp)
+            .TakesJson<FilterPlacesRequest>()
+            .Produces<IReadOnlyList<FilterPlaceModel>>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        api.MapPost("filters/preview", PreviewDraftAsync)
+            .WithName("PreviewFilterDraft").WithTags("Filters")
+            .RequireAccess(AccessAction.UseApp)
+            .TakesJson<FilterPreviewRequest>()
+            .Produces<FilterPreviewModel>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+
+        api.MapGet("filters/{id}", Get)
+            .WithName("GetFilter").WithTags("Filters")
+            .RequireAccess(AccessAction.UseApp)
+            .Produces<FilterModel>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        api.MapPut("filters/{id}", UpdateAsync)
+            .WithName("UpdateFilter").WithTags("Filters")
+            .RequireAccess(AccessAction.UseApp)
+            .TakesJson<FilterRequest>()
+            .Produces<FilterModel>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        api.MapDelete("filters/{id}", Delete)
+            .WithName("DeleteFilter").WithTags("Filters")
+            .RequireAccess(AccessAction.UseApp)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        api.MapGet("filters/{id}/preview", PreviewAsync)
+            .WithName("PreviewFilter").WithTags("Filters")
+            .RequireAccess(AccessAction.UseApp)
+            .Produces<FilterPreviewModel>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+
+        api.MapGet("filters/{id}/subscription", MySubscription)
+            .WithName("GetMyFilterSubscription").WithTags("Filters")
+            .RequireAccess(AccessAction.UseApp)
+            .Produces<MySubscriptionModel>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        api.MapPut("filters/{id}/subscription", PutMySubscriptionAsync)
+            .WithName("PutMyFilterSubscription").WithTags("Filters")
+            .RequireAccess(AccessAction.UseApp)
+            .TakesJson<SubscriptionRequest>()
+            .Produces<SubscriptionModel>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        api.MapDelete("filters/{id}/subscription", LeaveMySubscription)
+            .WithName("DeleteMyFilterSubscription").WithTags("Filters")
+            .RequireAccess(AccessAction.UseApp)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        api.MapGet("subscriptions", ListSubscriptions)
+            .WithName("ListSubscriptions").WithTags("Filters")
+            .RequireAccess(AccessAction.ChangeSystemSettings)
+            .Produces<IReadOnlyList<SubscriptionModel>>();
+
+        api.MapPost("subscriptions", PutSubscriptionAsync)
+            .WithName("PutSubscription").WithTags("Filters")
+            .RequireAccess(AccessAction.ChangeSystemSettings)
+            .TakesJson<AdminSubscriptionRequest>()
+            .Produces<SubscriptionModel>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        api.MapDelete("subscriptions/{id}", DeleteSubscription)
+            .WithName("DeleteSubscription").WithTags("Filters")
+            .RequireAccess(AccessAction.ChangeSystemSettings)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        api.MapGet("filters/{id}/rules", ListRules)
+            .WithName("ListFilterRules").WithTags("Filters")
+            .RequireAccess(AccessAction.ChangeSystemSettings)
+            .Produces<IReadOnlyList<FilterRuleModel>>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        api.MapPost("filters/{id}/rules", AddRuleAsync)
+            .WithName("AddFilterRule").WithTags("Filters")
+            .RequireAccess(AccessAction.ChangeSystemSettings)
+            .TakesJson<FilterRuleRequest>()
+            .Produces<FilterRuleModel>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        api.MapPut("filters/{id}/rules/{ruleId}", ChangeRuleAsync)
+            .WithName("ChangeFilterRule").WithTags("Filters")
+            .RequireAccess(AccessAction.ChangeSystemSettings)
+            .TakesJson<FilterRuleChangeRequest>()
+            .Produces<FilterRuleModel>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        api.MapDelete("filters/{id}/rules/{ruleId}", RemoveRule)
+            .WithName("RemoveFilterRule").WithTags("Filters")
+            .RequireAccess(AccessAction.ChangeSystemSettings)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        api.MapGet("notice-log", NoticeLog)
+            .WithName("ListNoticeLog").WithTags("Filters")
+            .RequireAccess(AccessAction.UseApp)
+            .Produces<NoticeLogPageModel>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+    }
+
+    /// <summary>
+    /// Whose eyes a filter is read through: the cameras whose events the user may see (an admin: every one and every event about none), and,
+    /// for anyone else, the box-wide events everyone sees, as the event list and the feed read them (<see cref="FeedApi"/>).
+    /// </summary>
+    internal static FilterReader ReaderOf(Principal viewer, CameraStore cameras) =>
+        viewer.User.Role == Role.Admin
+            ? FilterReader.Admin
+            : new FilterReader(FeedApi.CamerasOf(viewer, cameras), false, [(EventSources.System, SystemEventKinds.RecorderUnreachable), (EventSources.System, SystemEventKinds.BullseyeOffline)]);
+
+    /// <summary>
+    /// The saved filter a feed or Search request names (<c>filter=</c>), as its query form over the alias <c>sf</c>: null with no problem when none
+    /// is named; a 404 when the user may not use it.
+    /// </summary>
+    internal static (FilterClause? Clause, IResult? Problem) Saved(string? id, Principal viewer, FilterStore filters, CameraStore cameras, ZoneStore zones, SettingsStore settings)
+    {
+        if (string.IsNullOrEmpty(id))
+        {
+            return (null, null);
+        }
+
+        if (id.Length > 64 || filters.Find(id) is not { } filter || !Usable(filter, viewer.User.Id))
+        {
+            return (null, Problems.Missing("The filter"));
+        }
+
+        return (FilterClause.Of(filter, ReaderOf(viewer, cameras), FilterEvents.Box(cameras, zones, settings), "sf", "$sf"), null);
+    }
+
+    private static bool Usable(Filter filter, string userId) => filter.OwnerUserId is null || filter.OwnerUserId == userId;
+
+    private static bool IsSystem(Filter filter) => filter.BuiltIn?.StartsWith(BuiltInFilters.SystemPrefix, StringComparison.Ordinal) == true;
+
+    private static IResult List(HttpContext context, FilterStore filters, CameraStore cameras, ZoneStore zones)
+    {
+        Principal viewer = context.Principal()!;
+        Viewing reader = ViewingOf(viewer, cameras, zones);
+        Dictionary<string, int> placed = filters.Places(viewer.User.Id).ToDictionary(place => place.FilterId, place => place.Position, StringComparer.Ordinal);
+        IEnumerable<Filter> usable = filters.Usable(viewer.User.Id)
+            .OrderBy(filter => placed.TryGetValue(filter.Id, out int position) ? 0 : IsSystem(filter) ? 2 : 1)
+            .ThenBy(filter => placed.TryGetValue(filter.Id, out int position) ? position : 0);
+        IReadOnlyList<FilterModel>? others = viewer.User.Role == Role.Admin ? [.. filters.OthersPrivate(viewer.User.Id).Select(filter => Model(filter, reader))] : null;
+        return Results.Ok(new FilterListModel([.. usable.Select(filter => Model(filter, reader))], others));
+    }
+
+    private static IResult Get(string id, HttpContext context, FilterStore filters, CameraStore cameras, ZoneStore zones)
+    {
+        Principal viewer = context.Principal()!;
+        return filters.Find(id) is { } filter && (Usable(filter, viewer.User.Id) || viewer.User.Role == Role.Admin)
+            ? Results.Ok(Model(filter, ViewingOf(viewer, cameras, zones)))
+            : Problems.Missing("The filter");
+    }
+
+    private static async Task<IResult> CreateAsync(HttpContext context, FilterStore filters, CameraStore cameras, ZoneStore zones, ILoggerFactory loggers)
+    {
+        JsonBody.Read<FilterRequest> body = await JsonBody.ReadAsync<FilterRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is { } problem)
+        {
+            return problem;
+        }
+
+        Principal viewer = context.Principal()!;
+        (string? name, FilterVisibility? visibility, FilterConditions? conditions, List<FieldError> errors) = Draft(body.Value!, FilterVisibility.Private);
+        if (errors.Count > 0)
+        {
+            return Problems.Invalid([.. errors]);
+        }
+
+        if (visibility == FilterVisibility.Public && viewer.User.Role != Role.Admin)
+        {
+            return Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "Only an admin makes a filter public");
+        }
+
+        (Filter? made, FilterRefusal refusal, int count) = visibility == FilterVisibility.Public
+            ? WithCount(filters.AddPublic(viewer.User.Id, name!, conditions!))
+            : filters.AddPrivate(viewer.User.Id, name!, conditions!);
+        if (Refused(refusal, count) is { } refused)
+        {
+            return refused;
+        }
+
+        Audit(context, loggers, made!, "created");
+        return Results.Created($"filters/{made!.Id}", Model(made, ViewingOf(viewer, cameras, zones)));
+    }
+
+    private static (Filter? Filter, FilterRefusal Refusal, int Count) WithCount((Filter? Filter, FilterRefusal Refusal) written) => (written.Filter, written.Refusal, 0);
+
+    private static async Task<IResult> UpdateAsync(
+        string id, HttpContext context, FilterStore filters, AlertRuleStore alertRules, FeedViewStore views, CameraStore cameras, ZoneStore zones, SettingsStore settings,
+        ILoggerFactory loggers)
+    {
+        JsonBody.Read<FilterRequest> body = await JsonBody.ReadAsync<FilterRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is { } problem)
+        {
+            return problem;
+        }
+
+        Principal viewer = context.Principal()!;
+        if (filters.Find(id) is not { } stored || !(Usable(stored, viewer.User.Id) || viewer.User.Role == Role.Admin))
+        {
+            return Problems.Missing("The filter");
+        }
+
+        if (stored.BuiltIn is not null)
+        {
+            return BuiltIn();
+        }
+
+        if (MayNotWrite(stored, viewer) is { } refused)
+        {
+            return refused;
+        }
+
+        if (OldRouteOwns(stored, alertRules, views) is { } owned)
+        {
+            return owned;
+        }
+
+        (string? name, FilterVisibility? visibility, FilterConditions? conditions, List<FieldError> errors) = Draft(body.Value!, stored.Visibility);
+        if (errors.Count == 0 && visibility == FilterVisibility.Public && stored.Visibility == FilterVisibility.Private && viewer.User.Role != Role.Admin)
+        {
+            return Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "Only an admin makes a filter public");
+        }
+
+        if (errors.Count > 0)
+        {
+            return Problems.Invalid([.. errors]);
+        }
+
+        // Only an admin writes a public filter or makes one public, and an owner their own private one: neither reads it cut (Model), so a save
+        // never widens a filter by cameras or zones its writer could not see.
+        FieldError? full = null;
+        string? owner = visibility == FilterVisibility.Public ? null : stored.OwnerUserId;
+        (Filter? changed, FilterRefusal refusal) = filters.Change(id, name!, conditions!, visibility!.Value,
+            DwellGuard(id, owner, conditions, FilterEvents.Box(cameras, zones, settings), becomesLive: false, error => full = error));
+        if (full is not null)
+        {
+            return Problems.Invalid(full);
+        }
+
+        if (Refused(refusal, 0) is { } refusedWrite)
+        {
+            return refusedWrite;
+        }
+
+        Audit(context, loggers, changed!, "changed");
+        return Results.Ok(Model(changed!, ViewingOf(viewer, cameras, zones)));
+    }
+
+    private static IResult Delete(string id, HttpContext context, FilterStore filters, AlertRuleStore alertRules, FeedViewStore views, ILoggerFactory loggers)
+    {
+        Principal viewer = context.Principal()!;
+        if (filters.Find(id) is not { } stored || !(Usable(stored, viewer.User.Id) || viewer.User.Role == Role.Admin))
+        {
+            return Problems.Missing("The filter");
+        }
+
+        if (stored.BuiltIn is not null)
+        {
+            return BuiltIn();
+        }
+
+        if (MayNotWrite(stored, viewer) is { } refused)
+        {
+            return refused;
+        }
+
+        if (OldRouteOwns(stored, alertRules, views) is { } owned)
+        {
+            return owned;
+        }
+
+        if (Refused(filters.Remove(id), 0) is { } refusedWrite)
+        {
+            return refusedWrite;
+        }
+
+        Audit(context, loggers, stored, "deleted");
+        return Results.NoContent();
+    }
+
+    private static Task<IResult> PreviewAsync(string id, HttpContext context, FilterStore filters, FilterQuery query, FilterPreviewGate gate, CameraStore cameras,
+        ZoneStore zones, SettingsStore settings, TimeProvider time, ILoggerFactory loggers)
+    {
+        Principal viewer = context.Principal()!;
+        if (filters.Find(id) is not { } filter || !Usable(filter, viewer.User.Id))
+        {
+            return Task.FromResult(Problems.Missing("The filter"));
+        }
+
+        return RunPreviewAsync(filter, context, viewer, query, gate, cameras, zones, settings, time, loggers);
+    }
+
+    /// <summary>The editor's preview before a save (E2): the conditions as sent, read as a saved filter's are, through the reader's scope.</summary>
+    private static async Task<IResult> PreviewDraftAsync(HttpContext context, FilterQuery query, FilterPreviewGate gate, CameraStore cameras, ZoneStore zones,
+        SettingsStore settings, TimeProvider time, ILoggerFactory loggers)
+    {
+        JsonBody.Read<FilterPreviewRequest> body = await JsonBody.ReadAsync<FilterPreviewRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is { } problem)
+        {
+            return problem;
+        }
+
+        // A draft need not be named yet; its conditions are checked as a save's are.
+        (_, _, FilterConditions? conditions, List<FieldError> errors) = Draft(new FilterRequest("Draft", null, body.Value!.Conditions), FilterVisibility.Private);
+        if (errors.Count > 0)
+        {
+            return Problems.Invalid([.. errors]);
+        }
+
+        Principal viewer = context.Principal()!;
+        DateTimeOffset now = time.GetUtcNow();
+        var draft = new Filter("draft", "Draft", viewer.User.Id, FilterVisibility.Private, null, conditions, 1, viewer.User.Id, now, now);
+        return await RunPreviewAsync(draft, context, viewer, query, gate, cameras, zones, settings, time, loggers).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A preview, saved or draft, through the box's <see cref="FilterPreviewGate"/>: at most two at once; one more waits briefly, then is asked to
+    /// come back (429 with <c>Retry-After</c>). A request that closes stops its statement.
+    /// </summary>
+    private static async Task<IResult> RunPreviewAsync(Filter filter, HttpContext context, Principal viewer, FilterQuery query, FilterPreviewGate gate,
+        CameraStore cameras, ZoneStore zones, SettingsStore settings, TimeProvider time, ILoggerFactory loggers)
+    {
+        CancellationToken aborted = context.RequestAborted;
+        if (!await gate.EnterAsync(aborted).ConfigureAwait(false))
+        {
+            context.Response.Headers.RetryAfter = FilterPreviewGate.RetryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+            return Problems.Of(StatusCodes.Status429TooManyRequests, Problems.TooManyPreviews, "Other previews are running", "Ask again in a moment.");
+        }
+
+        Stopwatch watch = Stopwatch.StartNew();
+        int count;
+        bool capped;
+        IReadOnlyList<FilterPreviewRow> rows;
+        try
+        {
+            (count, capped, rows) = query.Preview(filter, ReaderOf(viewer, cameras), FilterEvents.Box(cameras, zones, settings), time.GetUtcNow() - PreviewWindow,
+                RulePreview.MaxObjects, RulePreview.MaxRows, aborted);
+        }
+        catch (Exception stopped) when (aborted.IsCancellationRequested && stopped is SqliteException or OperationCanceledException)
+        {
+            // The request closed: its statement was interrupted, and no one reads the answer.
+            return Results.Empty;
+        }
+        finally
+        {
+            gate.Leave();
+        }
+
+        long elapsedMs = watch.ElapsedMilliseconds;
+        ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
+        ControlLog.FilterPreviewed(logger, elapsedMs, count, capped);
+        return Results.Ok(new FilterPreviewModel(count, capped,
+            [.. rows.Select(row => new FilterPreviewRowModel(row.EventId, row.CameraId, row.At, row.Source, row.Kind, row.ObjectId, row.Label, row.Zones))]));
+    }
+
+    private static IResult Places(HttpContext context, FilterStore filters) =>
+        Results.Ok(filters.Places(context.Principal()!.User.Id).Select(place => new FilterPlaceModel(place.FilterId, place.Position, place.Pinned, place.Hidden)).ToList());
+
+    private static async Task<IResult> PutPlacesAsync(HttpContext context, FilterStore filters)
+    {
+        JsonBody.Read<FilterPlacesRequest> body = await JsonBody.ReadAsync<FilterPlacesRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is { } problem)
+        {
+            return problem;
+        }
+
+        IReadOnlyList<FilterPlaceRequest?> sent = body.Value!.Places ?? [];
+        if (sent.Any(place => place?.FilterId is not { Length: > 0 }))
+        {
+            return Problems.Invalid(new FieldError("places", "Name a filter in each place."));
+        }
+
+        string userId = context.Principal()!.User.Id;
+        FilterPlace[] places = [.. sent.Select((place, i) => new FilterPlace(place!.FilterId!, i, place.Pinned ?? false, place.Hidden ?? false))];
+        if (filters.SetPlaces(userId, places) != FilterRefusal.None)
+        {
+            return Problems.Invalid(new FieldError("places", "Name each filter you may use once; system filters have no place."));
+        }
+
+        return Places(context, filters);
+    }
+
+    private static IResult MySubscription(string id, HttpContext context, FilterStore filters, SubscriptionStore subscriptions)
+    {
+        Principal viewer = context.Principal()!;
+        if (filters.Find(id) is not { } filter || !Usable(filter, viewer.User.Id))
+        {
+            return Problems.Missing("The filter");
+        }
+
+        return Results.Ok(new MySubscriptionModel(subscriptions.Of(viewer.User.Id, id) is { } mine ? Model(mine) : null));
+    }
+
+    private static async Task<IResult> PutMySubscriptionAsync(
+        string id, HttpContext context, FilterStore filters, SubscriptionStore subscriptions, FilterRuleStore rules, CameraStore cameras, ZoneStore zones,
+        SettingsStore settings)
+    {
+        JsonBody.Read<SubscriptionRequest> body = await JsonBody.ReadAsync<SubscriptionRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is { } problem)
+        {
+            return problem;
+        }
+
+        Principal viewer = context.Principal()!;
+        if (filters.Find(id) is not { } filter || !Usable(filter, viewer.User.Id))
+        {
+            return Problems.Missing("The filter");
+        }
+
+        SubscriptionRequest sent = body.Value!;
+        (Subscription? draft, List<FieldError> errors) = SubscriptionOf(sent.Channels, sent.Level, sent.BreakSeconds, sent.QuietHours, null);
+        if (errors.Count > 0)
+        {
+            return Problems.Invalid([.. errors]);
+        }
+
+        // Changing a subscription an admin set keeps who set it and its policy; a new one is the user's own.
+        Subscription? before = subscriptions.Of(viewer.User.Id, id);
+        Subscription subscription = draft! with
+        {
+            Id = before?.Id ?? NewId(),
+            UserId = viewer.User.Id,
+            FilterId = id,
+            SetBy = before?.SetBy ?? SubscriptionSetBy.Self,
+            SetByUserId = before?.SetByUserId,
+            Policy = before?.Policy ?? SubscriptionPolicy.MayLeave,
+            PausedUntil = sent.PausedUntil,
+        };
+        FieldError? full = null;
+        (Subscription? written, _) = subscriptions.Put(subscription,
+            DwellGuard(id, filter.OwnerUserId, filter.Conditions, FilterEvents.Box(cameras, zones, settings), becomesLive: true, error => full = error));
+        if (full is not null)
+        {
+            return Problems.Invalid(full);
+        }
+
+        return written is null ? Problems.Missing("The filter") : Results.Ok(Model(written));
+    }
+
+    private static IResult LeaveMySubscription(string id, HttpContext context, FilterStore filters, SubscriptionStore subscriptions)
+    {
+        Principal viewer = context.Principal()!;
+        if (filters.Find(id) is not { } filter || !Usable(filter, viewer.User.Id) || subscriptions.Of(viewer.User.Id, id) is not { } mine)
+        {
+            return Problems.Missing("The subscription");
+        }
+
+        return subscriptions.Leave(viewer.User.Id, mine.Id)
+            ? Results.NoContent()
+            : Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "An admin set this subscription, and it may not be left");
+    }
+
+    private static IResult ListSubscriptions(SubscriptionStore subscriptions, string? user, string? filter) =>
+        Results.Ok(subscriptions.List(string.IsNullOrEmpty(user) ? null : user, string.IsNullOrEmpty(filter) ? null : filter).Select(Model).ToList());
+
+    private static async Task<IResult> PutSubscriptionAsync(
+        HttpContext context, FilterStore filters, SubscriptionStore subscriptions, FilterRuleStore rules, AccountStore accounts, CameraStore cameras, ZoneStore zones,
+        SettingsStore settings, ILoggerFactory loggers)
+    {
+        JsonBody.Read<AdminSubscriptionRequest> body = await JsonBody.ReadAsync<AdminSubscriptionRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is { } problem)
+        {
+            return problem;
+        }
+
+        AdminSubscriptionRequest sent = body.Value!;
+        (Subscription? draft, List<FieldError> errors) = SubscriptionOf(sent.Channels, sent.Level, sent.BreakSeconds, sent.QuietHours, null);
+        if (sent.Policy is not (null or "may_leave"))
+        {
+            errors.Add(new FieldError("policy", "Must be may_leave; no route sets a mandatory subscription."));
+        }
+
+        if (sent.UserId is not { Length: > 0 })
+        {
+            errors.Add(new FieldError("userId", "Name the user."));
+        }
+
+        if (sent.FilterId is not { Length: > 0 })
+        {
+            errors.Add(new FieldError("filterId", "Name the filter."));
+        }
+
+        if (errors.Count > 0)
+        {
+            return Problems.Invalid([.. errors]);
+        }
+
+        if (accounts.FindUser(sent.UserId!) is not { } user)
+        {
+            return Problems.Missing("The user");
+        }
+
+        if (filters.Find(sent.FilterId!) is not { } filter || !Usable(filter, user.Id))
+        {
+            return Problems.Missing("The filter");
+        }
+
+        Principal admin = context.Principal()!;
+        bool forOther = user.Id != admin.User.Id;
+        Subscription? before = subscriptions.Of(user.Id, filter.Id);
+        Subscription subscription = draft! with
+        {
+            Id = before?.Id ?? NewId(),
+            UserId = user.Id,
+            FilterId = filter.Id,
+            SetBy = forOther ? SubscriptionSetBy.Admin : SubscriptionSetBy.Self,
+            SetByUserId = forOther ? admin.User.Id : null,
+            Policy = SubscriptionPolicy.MayLeave,
+            PausedUntil = before?.PausedUntil,
+        };
+        FieldError? full = null;
+        (Subscription? written, _) = subscriptions.Put(subscription,
+            DwellGuard(filter.Id, filter.OwnerUserId, filter.Conditions, FilterEvents.Box(cameras, zones, settings), becomesLive: true, error => full = error));
+        if (full is not null)
+        {
+            return Problems.Invalid(full);
+        }
+
+        if (written is null)
+        {
+            return Problems.Missing("The filter");
+        }
+
+        if (forOther)
+        {
+            AuditFilter(context, loggers, filter.Id, $"subscribed {user.Name} to the filter {filter.Name}", "subscribed " + user.Id);
+        }
+
+        return Results.Ok(Model(written));
+    }
+
+    private static IResult DeleteSubscription(string id, HttpContext context, SubscriptionStore subscriptions, FilterStore filters, AccountStore accounts, ILoggerFactory loggers)
+    {
+        if (subscriptions.Find(id) is not { } subscription || !subscriptions.Remove(id))
+        {
+            return Problems.Missing("The subscription");
+        }
+
+        if (subscription.UserId != context.Principal()!.User.Id)
+        {
+            string who = accounts.FindUser(subscription.UserId)?.Name ?? "a user";
+            string what = filters.Find(subscription.FilterId)?.Name ?? "a filter";
+            AuditFilter(context, loggers, subscription.FilterId, $"unsubscribed {who} from the filter {what}", "unsubscribed " + subscription.UserId);
+        }
+
+        return Results.NoContent();
+    }
+
+    private static IResult ListRules(string id, FilterStore filters, FilterRuleStore rules) =>
+        filters.Find(id) is null ? Problems.Missing("The filter") : Results.Ok(rules.Of(id).Select(Model).ToList());
+
+    private static async Task<IResult> AddRuleAsync(
+        string id, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, CameraStore cameras, ZoneStore zones, SettingsStore settings,
+        ILoggerFactory loggers)
+    {
+        JsonBody.Read<FilterRuleRequest> body = await JsonBody.ReadAsync<FilterRuleRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is { } problem)
+        {
+            return problem;
+        }
+
+        if (filters.Find(id) is not { } filter)
+        {
+            return Problems.Missing("The filter");
+        }
+
+        string kind = body.Value!.Kind ?? string.Empty;
+        if (ParamsOf(kind, body.Value.Params) is not { } @params)
+        {
+            return Problems.Invalid(new FieldError(kind is FilterRuleKinds.Priority or FilterRuleKinds.KeepFootage ? "params" : "kind",
+                "Give a rule of kind priority (params level normal or urgent) or keep_footage."));
+        }
+
+        if (OldRouteOwns(filter, alertRules, views) is { } owned)
+        {
+            return owned;
+        }
+
+        FieldError? full = null;
+        (FilterRule? made, FilterRuleRefusal refusal) = rules.Add(context.Principal()!.User, id, kind, @params,
+            DwellGuard(id, null, filter.Conditions, FilterEvents.Box(cameras, zones, settings), becomesLive: true, error => full = error));
+        if (full is not null)
+        {
+            return Problems.Invalid(full);
+        }
+
+        if (RuleRefused(refusal) is { } refused)
+        {
+            return refused;
+        }
+
+        AuditFilter(context, loggers, id, $"added the {kind} rule to the filter {filter.Name}", "rule added");
+        return Results.Created($"filters/{id}/rules/{made!.Id}", Model(made));
+    }
+
+    private static async Task<IResult> ChangeRuleAsync(
+        string id, string ruleId, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, ILoggerFactory loggers)
+    {
+        JsonBody.Read<FilterRuleChangeRequest> body = await JsonBody.ReadAsync<FilterRuleChangeRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is { } problem)
+        {
+            return problem;
+        }
+
+        if (filters.Find(id) is not { } filter || rules.Of(id).FirstOrDefault(rule => rule.Id == ruleId) is not { } stored)
+        {
+            return Problems.Missing("The rule");
+        }
+
+        if (OldRouteOwns(filter, alertRules, views) is { } owned)
+        {
+            return owned;
+        }
+
+        FilterRuleChangeRequest sent = body.Value!;
+        FilterRuleParams? @params = null;
+        if (sent.Params is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } && (@params = ParamsOf(stored.Kind, sent.Params)) is null)
+        {
+            return Problems.Invalid(new FieldError("params", "Give the params of the rule's kind."));
+        }
+
+        // Its params and its switch in one write: both, or neither.
+        if (RuleRefused(rules.Set(context.Principal()!.User, ruleId, @params, sent.On ?? stored.On, sent.OffUntil)) is { } refused)
+        {
+            return refused;
+        }
+
+        AuditFilter(context, loggers, id, $"changed the {stored.Kind} rule of the filter {filter.Name}", "rule changed");
+        return Results.Ok(Model(rules.Of(id).First(rule => rule.Id == ruleId)));
+    }
+
+    private static IResult RemoveRule(
+        string id, string ruleId, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, ILoggerFactory loggers)
+    {
+        if (filters.Find(id) is not { } filter || rules.Of(id).FirstOrDefault(rule => rule.Id == ruleId) is not { } stored)
+        {
+            return Problems.Missing("The rule");
+        }
+
+        if (OldRouteOwns(filter, alertRules, views) is { } owned)
+        {
+            return owned;
+        }
+
+        if (RuleRefused(rules.Remove(context.Principal()!.User, ruleId)) is { } refused)
+        {
+            return refused;
+        }
+
+        AuditFilter(context, loggers, id, $"removed the {stored.Kind} rule of the filter {filter.Name}", "rule removed");
+        return Results.NoContent();
+    }
+
+    private static IResult NoticeLog(HttpContext context, NoticeLogStore log, string? user, string? before, string? limit)
+    {
+        Principal viewer = context.Principal()!;
+        var errors = new List<FieldError>();
+        int count = DefaultLogLimit;
+        if (limit is not null && (!int.TryParse(limit, NumberStyles.None, CultureInfo.InvariantCulture, out count) || count is < 1 or > MaxLogLimit))
+        {
+            errors.Add(new FieldError("limit", $"Must be a whole number from 1 to {MaxLogLimit.ToString(CultureInfo.InvariantCulture)}."));
+        }
+
+        long beforeId = 0;
+        if (before is not null && !long.TryParse(before, NumberStyles.None, CultureInfo.InvariantCulture, out beforeId))
+        {
+            errors.Add(new FieldError("before", "Must be a row id."));
+        }
+
+        if (errors.Count > 0)
+        {
+            return Problems.Invalid([.. errors]);
+        }
+
+        bool admin = viewer.User.Role == Role.Admin;
+        if (!admin && user is not null && user != viewer.User.Id)
+        {
+            return Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "Only an admin reads another user's notices");
+        }
+
+        string? whose = admin ? (string.IsNullOrEmpty(user) ? null : user) : viewer.User.Id;
+        IReadOnlyList<(long Id, NoticeLogRow Row)> rows = log.Page(whose, before is null ? null : beforeId, count + 1);
+        bool more = rows.Count > count;
+        NoticeLogModel[] items =
+        [
+            .. rows.Take(count).Select(row => new NoticeLogModel(
+                row.Id.ToString(CultureInfo.InvariantCulture), row.Row.At, row.Row.UserId, row.Row.SubscriptionId, row.Row.FilterId, row.Row.FilterRevision, row.Row.EventId,
+                row.Row.Phase, row.Row.Trigger, row.Row.Channel, NoticeLevels.Name(row.Row.Level), row.Row.Result)),
+        ];
+        return Results.Ok(new NoticeLogPageModel(items, more && items.Length > 0 ? items[^1].Id : null));
+    }
+
+    /// <summary>The filter as sent: its name, visibility (left out: <paramref name="visibility"/>) and conditions, with every problem at its field.</summary>
+    private static (string? Name, FilterVisibility? Visibility, FilterConditions? Conditions, List<FieldError> Errors) Draft(FilterRequest request, FilterVisibility visibility)
+    {
+        var errors = new List<FieldError>();
+        string? name = request.Name;
+        if (name is null || name.Trim().Length == 0 || name.Length > FilterLimits.MaxNameLength || name.Trim().Length != name.Length)
+        {
+            errors.Add(new FieldError("name", $"Must be 1 to {FilterLimits.MaxNameLength.ToString(CultureInfo.InvariantCulture)} characters, not starting or ending with a space."));
+        }
+
+        FilterVisibility? asked = request.Visibility switch
+        {
+            null => visibility,
+            "private" => FilterVisibility.Private,
+            "public" => FilterVisibility.Public,
+            _ => null,
+        };
+        if (asked is null)
+        {
+            errors.Add(new FieldError("visibility", "Must be private or public."));
+        }
+
+        FilterConditions? conditions = FilterConditions.Everything;
+        if (request.Conditions is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } sent)
+        {
+            conditions = FilterConditions.FromJson(sent.GetRawText());
+            if (conditions is null)
+            {
+                errors.Add(new FieldError("conditions", $"Give conditions of version {FilterConditions.Version.ToString(CultureInfo.InvariantCulture)}, each of a kind this release knows."));
+            }
+            else
+            {
+                errors.AddRange(FilterConditions.Check(conditions).Select(found => new FieldError(
+                    found.Path.StartsWith("conditions[", StringComparison.Ordinal) ? "conditions.all" + found.Path["conditions".Length..] : found.Path, found.Message)));
+            }
+        }
+
+        return (name, asked, conditions, errors);
+    }
+
+    /// <summary>
+    /// The dwell room as a check inside the write that makes the filter live or changes it (no time between the check and the write): false,
+    /// with <paramref name="refused"/> told why, when <see cref="DwellRoom"/> refuses.
+    /// </summary>
+    private static Func<SqliteConnection, SqliteTransaction, bool> DwellGuard(
+        string filterId, string? ownerUserId, FilterConditions? conditions, FilterContext box, bool becomesLive, Action<FieldError> refused) =>
+        (connection, transaction) =>
+        {
+            if (conditions is null || DwellRoom(connection, transaction, filterId, ownerUserId, conditions, box, becomesLive) is not { } full)
+            {
+                return true;
+            }
+
+            refused(full);
+            return false;
+        };
+
+    /// <summary>
+    /// The live dwell thresholds per zone (the ruling after F2, as PR 137's review shapes it), counting the filters checked as events arrive
+    /// (one with a subscription or a rule, R7):
+    /// <list type="bullet">
+    /// <item>public filters hold at most <see cref="FilterLimits.MaxDwellThresholdsPerZone"/> per zone;</item>
+    /// <item>each user's own private filters may add at most <see cref="FilterLimits.MaxOwnDwellThresholdsPerZone"/> per zone beyond those.</item>
+    /// </list>
+    /// A write that would add one past either is refused, naming the zone, the public thresholds and (for a private filter) the user's own,
+    /// never another user's; a write that adds none passes.
+    /// </summary>
+    private static FieldError? DwellRoom(
+        SqliteConnection connection, SqliteTransaction transaction, string filterId, string? ownerUserId, FilterConditions conditions, FilterContext box, bool becomesLive)
+    {
+        if (!conditions.All.Any(HasDwell))
+        {
+            return null;
+        }
+
+        var live = new HashSet<string>(
+            SubscriptionStore.All(connection, transaction).Select(subscription => subscription.FilterId)
+                .Concat(FilterRuleStore.All(connection, transaction).Select(rule => rule.FilterId)),
+            StringComparer.Ordinal);
+        if (!becomesLive && !live.Contains(filterId))
+        {
+            // A filter no one is told about and no rule reads is a query when opened: it asks the box to write nothing.
+            return null;
+        }
+
+        Filter[] others = [.. FilterStore.All(connection, transaction).Where(filter => live.Contains(filter.Id) && filter.Id != filterId && filter.Conditions is not null)];
+        Dictionary<string, long[]> Of(IEnumerable<Filter> filters) =>
+            PerZone(LiveFilters.Thresholds([.. filters.Select(filter => new LiveFilter(filter.Id, filter.Conditions!))], box));
+        Dictionary<string, long[]> publicOnes = Of(others.Where(filter => filter.OwnerUserId is null));
+        Dictionary<string, long[]> own = ownerUserId is null ? [] : Of(others.Where(filter => filter.OwnerUserId == ownerUserId));
+        Dictionary<string, long[]> asked = PerZone(LiveFilters.Thresholds([new LiveFilter(filterId, conditions)], box));
+        static string Seconds(IEnumerable<long> ms) => string.Join(", ", ms.Order().Select(value => (value / 1000).ToString(CultureInfo.InvariantCulture)));
+        foreach ((string zone, long[] mine) in asked)
+        {
+            long[] shared = publicOnes.TryGetValue(zone, out long[]? found) ? found : [];
+            string name = zone.Length == 0 ? "the whole picture" : box.Zones.FirstOrDefault(known => known.ZoneId == zone)?.Name ?? zone;
+            if (ownerUserId is null)
+            {
+                int after = shared.Union(mine).Count();
+                if (after > FilterLimits.MaxDwellThresholdsPerZone && after > shared.Length)
+                {
+                    return new FieldError("conditions",
+                        $"The zone {name} has {FilterLimits.MaxDwellThresholdsPerZone.ToString(CultureInfo.InvariantCulture)} public dwell thresholds in use ({Seconds(shared)} s); use one of them.");
+                }
+
+                continue;
+            }
+
+            long[] ownBefore = [.. (own.TryGetValue(zone, out long[]? had) ? had : []).Except(shared)];
+            long[] ownAfter = [.. ownBefore.Union(mine).Except(shared)];
+            if (ownAfter.Length > FilterLimits.MaxOwnDwellThresholdsPerZone && ownAfter.Length > ownBefore.Length)
+            {
+                return new FieldError("conditions",
+                    $"The zone {name} has the public dwell thresholds ({Seconds(shared)} s) and your own {FilterLimits.MaxOwnDwellThresholdsPerZone.ToString(CultureInfo.InvariantCulture)} beyond them ({Seconds(ownBefore)} s); use one of them.");
+            }
+        }
+
+        return null;
+    }
+
+    private static bool HasDwell(FilterCondition condition) =>
+        condition is DwellCondition || condition is AnyOfCondition anyOf && anyOf.Groups.Any(group => group.Any(HasDwell));
+
+    private static Dictionary<string, long[]> PerZone(IReadOnlyList<DwellThreshold> thresholds) =>
+        thresholds.GroupBy(threshold => threshold.ZoneId ?? string.Empty, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Select(threshold => threshold.Ms).Distinct().Order().ToArray(), StringComparer.Ordinal);
+
+    private static (Subscription? Draft, List<FieldError> Errors) SubscriptionOf(
+        IReadOnlyList<string?>? channels, string? level, int? breakSeconds, IReadOnlyList<string?>? quietHours, DateTimeOffset? pausedUntil)
+    {
+        var errors = new List<FieldError>();
+        var kept = new List<string>();
+        if (channels is null || channels.Count == 0)
+        {
+            errors.Add(new FieldError("channels", "Choose push, email or both."));
+        }
+        else
+        {
+            for (int i = 0; i < channels.Count; i++)
+            {
+                if (channels[i] is { } channel && Channels.Contains(channel))
+                {
+                    if (!kept.Contains(channel, StringComparer.Ordinal))
+                    {
+                        kept.Add(channel);
+                    }
+                }
+                else
+                {
+                    errors.Add(new FieldError(string.Create(CultureInfo.InvariantCulture, $"channels[{i}]"), "Must be push or email."));
+                }
+            }
+        }
+
+        NoticeLevel? parsed = level is null ? NoticeLevel.Normal : NoticeLevels.Parse(level);
+        if (parsed is null)
+        {
+            errors.Add(new FieldError("level", "Must be normal, important or critical."));
+        }
+
+        if (breakSeconds is < 0 or > MaxBreakSeconds)
+        {
+            errors.Add(new FieldError("breakSeconds", $"Must be 0 to {MaxBreakSeconds.ToString(CultureInfo.InvariantCulture)} seconds, or null for the camera's break."));
+        }
+
+        WeekSchedule? quiet = null;
+        if (quietHours is not null && !WeekSchedule.TryParse(quietHours, out quiet))
+        {
+            errors.Add(new FieldError("quietHours", "Must be seven days of 24 hours, each 0 or 1, Monday first."));
+        }
+
+        return errors.Count > 0
+            ? (null, errors)
+            : (new Subscription(string.Empty, string.Empty, string.Empty, kept, parsed!.Value, breakSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null, quiet,
+                SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, pausedUntil), errors);
+    }
+
+    private static FilterRuleParams? ParamsOf(string kind, JsonElement? sent)
+    {
+        if (kind is not (FilterRuleKinds.Priority or FilterRuleKinds.KeepFootage))
+        {
+            return null;
+        }
+
+        var fields = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        if (sent is { ValueKind: JsonValueKind.Object } given)
+        {
+            foreach (JsonProperty property in given.EnumerateObject().Where(property => property.Name != "version"))
+            {
+                fields[property.Name] = property.Value;
+            }
+        }
+        else if (sent is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) })
+        {
+            return null;
+        }
+
+        fields["version"] = JsonSerializer.SerializeToElement(FilterRuleParams.Version);
+        return FilterRuleParams.FromJson(kind, JsonSerializer.Serialize(fields));
+    }
+
+    private static string NewId() => Bullseye.Security.GlobalIds.New(DateTimeOffset.UtcNow, Random);
+
+    /// <summary>
+    /// R9, until F5b's flip: a filter that is still an alert rule's or a feed view's is written and deleted through its rule or view only (the
+    /// old routes sync it), so an edit here is never lost at the rule's next save, and nothing is left half-gone. 409 <c>filter-in-use</c>.
+    /// </summary>
+    private static IResult? OldRouteOwns(Filter filter, AlertRuleStore alertRules, FeedViewStore views) =>
+        alertRules.Find(filter.Id) is not null || filter.OwnerUserId is { } owner && views.Find(owner, filter.Id) is not null
+            ? Problems.Of(StatusCodes.Status409Conflict, Problems.FilterInUse, "This filter is still an alert rule or a feed view",
+                "Edit or delete it in Rules, or as a view of the feed; its filter follows.")
+            : null;
+
+    private static IResult BuiltIn() =>
+        Problems.Of(StatusCodes.Status409Conflict, Problems.BuiltinRule, "A built-in filter cannot be changed or deleted", "Hide it from your list instead.");
+
+    /// <summary>A private filter is written by its owner only (an admin may read it); a public one by an admin only.</summary>
+    private static IResult? MayNotWrite(Filter filter, Principal viewer) =>
+        filter.Visibility == FilterVisibility.Public
+            ? viewer.User.Role == Role.Admin ? null : Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "Only an admin changes a public filter")
+            : filter.OwnerUserId == viewer.User.Id ? null : Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "Only its owner changes a private filter");
+
+    private static IResult? Refused(FilterRefusal refusal, int count) => refusal switch
+    {
+        FilterRefusal.None => null,
+        FilterRefusal.NameTaken => Problems.Invalid(new FieldError("name", "Another filter has this name.")),
+        FilterRefusal.TooMany => Problems.Invalid(new FieldError("name",
+            $"You have {count.ToString(CultureInfo.InvariantCulture)} private filters; at most {FilterLimits.MaxPrivatePerUser.ToString(CultureInfo.InvariantCulture)}.")),
+        FilterRefusal.NotFound => Problems.Missing("The filter"),
+        FilterRefusal.BuiltIn => BuiltIn(),
+        FilterRefusal.NotToPrivate => Problems.Invalid(new FieldError("visibility", "A public filter stays public: others may have placed it, subscribed to it or put rules on it.")),
+        _ => Problems.Invalid(new FieldError(string.Empty, "The filter was not written.")),
+    };
+
+    private static IResult? RuleRefused(FilterRuleRefusal refusal) => refusal switch
+    {
+        FilterRuleRefusal.None => null,
+        FilterRuleRefusal.NotAdmin => Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "Only an admin writes rules"),
+        FilterRuleRefusal.NoFilter => Problems.Missing("The filter"),
+        FilterRuleRefusal.NoRule => Problems.Missing("The rule"),
+        FilterRuleRefusal.Exists => Problems.Of(StatusCodes.Status409Conflict, Problems.RuleExists, "The filter has a rule of this kind already", "Change that rule instead."),
+        FilterRuleRefusal.NotPublic => Problems.Of(StatusCodes.Status409Conflict, Problems.RulesPublicOnly, "Rules go on public filters only", "A rule acts for everyone; make the filter public first."),
+        _ => Problems.Invalid(new FieldError(string.Empty, "The rule was not written.")),
+    };
+
+    /// <summary>Whose eyes a filter is answered through: the reader's scope, who they are, and which camera each zone is on.</summary>
+    private sealed record Viewing(FilterReader Reader, string UserId, IReadOnlyDictionary<string, string> ZoneCameras);
+
+    private static Viewing ViewingOf(Principal viewer, CameraStore cameras, ZoneStore zones) =>
+        new(ReaderOf(viewer, cameras), viewer.User.Id, FeedApi.ZonesOf(cameras, zones).GroupBy(zone => zone.ZoneId, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First().CameraId, StringComparer.Ordinal));
+
+    /// <summary>The condition fields that hold zone picks: a pick by id of a zone on a camera the reader may not see is left out of them.</summary>
+    private static readonly string[] ZoneFields = ["include", "leaveOut", "zones"];
+
+    /// <summary>
+    /// The filter as the reader may read it (PR 137's review). The owner's own private filter is theirs, never cut. Elsewhere, cameras the
+    /// reader may not see are left out of the camera conditions, and zone picks by id of zones on those cameras out of the zone, dwell,
+    /// moving, count and first-step conditions; each such condition says how many entries it holds that the reader may not see
+    /// (<c>hidden</c>), so an include of only hidden cameras never reads as "any camera", and the filter counts the cameras
+    /// (<c>hiddenCameras</c>). Line conditions name lines, not cameras, and are left as they are.
+    /// </summary>
+    private static FilterModel Model(Filter filter, Viewing viewing)
+    {
+        FilterReader reader = viewing.Reader;
+        bool cut = reader.Cameras is not null && !(filter.OwnerUserId is { } owner && owner == viewing.UserId);
+        bool Sees(string camera) => reader.Cameras is null || reader.Cameras.Contains(camera, StringComparer.Ordinal);
+        var hidden = new HashSet<string>(StringComparer.Ordinal);
+
+        int Strip(JsonArray group)
+        {
+            foreach (JsonObject condition in group.OfType<JsonObject>())
+            {
+                string? kind = condition["kind"]?.GetValue<string>();
+                int left = 0;
+                if (kind == CameraCondition.Name)
+                {
+                    foreach (string field in new[] { "include", "leaveOut" })
+                    {
+                        if (condition[field] is JsonArray cameras)
+                        {
+                            foreach (JsonNode? camera in cameras.ToList())
+                            {
+                                if (camera?.GetValue<string>() is { } id && !Sees(id))
+                                {
+                                    hidden.Add(id);
+                                    cameras.Remove(camera);
+                                    left++;
+                                }
+                            }
+                        }
+                    }
+                }
+                else if (kind == AnyOfCondition.Name && condition["groups"] is JsonArray groups)
+                {
+                    foreach (JsonArray inner in groups.OfType<JsonArray>())
+                    {
+                        Strip(inner);
+                    }
+                }
+                else if (kind is ZoneCondition.Name or DwellCondition.Name or MovingCondition.Name or CountCondition.Name or FirstStepCondition.Name)
+                {
+                    foreach (string field in ZoneFields)
+                    {
+                        if (condition[field] is JsonArray picks)
+                        {
+                            foreach (JsonNode? pick in picks.ToList())
+                            {
+                                if (pick?["id"]?.GetValue<string>() is { } zone && viewing.ZoneCameras.TryGetValue(zone, out string? camera) && !Sees(camera))
+                                {
+                                    hidden.Add(camera);
+                                    picks.Remove(pick);
+                                    left++;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (left > 0)
+                {
+                    condition["hidden"] = left;
+                }
+            }
+
+            return hidden.Count;
+        }
+
+        JsonElement? conditions = null;
+        if (filter.Conditions is { } read)
+        {
+            JsonNode root = JsonNode.Parse(read.ToJson())!;
+            if (cut && root["all"] is JsonArray all)
+            {
+                Strip(all);
+            }
+
+            conditions = JsonSerializer.SerializeToElement(root);
+        }
+
+        return new FilterModel(
+            filter.Id,
+            filter.Name,
+            filter.Visibility == FilterVisibility.Public ? "public" : "private",
+            filter.BuiltIn,
+            filter.OwnerUserId,
+            filter.CreatedBy,
+            conditions,
+            filter.Revision,
+            filter.Created,
+            filter.Updated,
+            hidden.Count);
+    }
+
+    private static SubscriptionModel Model(Subscription subscription) => new(
+        subscription.Id,
+        subscription.UserId,
+        subscription.FilterId,
+        subscription.Channels,
+        NoticeLevels.Name(subscription.Level),
+        subscription.Break is { } pause ? (int)pause.TotalSeconds : null,
+        subscription.QuietHours?.Days,
+        subscription.SetBy,
+        subscription.SetByUserId,
+        subscription.Policy == SubscriptionPolicy.Mandatory ? "mandatory" : "may_leave",
+        subscription.PausedUntil,
+        subscription.MayLeave);
+
+    private static FilterRuleModel Model(FilterRule rule) => new(
+        rule.Id,
+        rule.FilterId,
+        rule.Kind,
+        rule.Params is { } @params ? ParamsJson(@params) : null,
+        rule.On,
+        rule.OffUntil,
+        rule.MadeByUserId,
+        rule.Created,
+        rule.Updated);
+
+    /// <summary>The params without their version, as the routes take them.</summary>
+    private static JsonElement ParamsJson(FilterRuleParams @params)
+    {
+        using JsonDocument document = JsonDocument.Parse(FilterRuleParams.ToJson(@params));
+        Dictionary<string, JsonElement> fields = document.RootElement.EnumerateObject().Where(property => property.Name != "version")
+            .ToDictionary(property => property.Name, property => property.Value.Clone(), StringComparer.Ordinal);
+        return JsonSerializer.SerializeToElement(fields);
+    }
+
+    private static void Audit(HttpContext context, ILoggerFactory loggers, Filter filter, string change) =>
+        AuditFilter(context, loggers, filter.Id, $"{change} the filter {filter.Name}", change);
+
+    /// <summary>Audits a write about a filter (every filter write, every rule write, every subscription an admin sets for someone), the filter's id as its target.</summary>
+    private static void AuditFilter(HttpContext context, ILoggerFactory loggers, string filterId, string words, string change)
+    {
+        ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
+        ControlLog.FilterChanged(logger, filterId, change);
+        string who = context.SignedInUser()?.Name ?? "A user";
+        context.Record(context.Audit(AuditActions.AlertRuleChanged, $"{who} {words}.", target: filterId));
+    }
+}
