@@ -17,8 +17,8 @@ namespace Bullseye.Control.Host.Alerts;
 /// keep-footage rule, both on or off with the rule; a deleted rule takes its filter with it;</item>
 /// <item>a new or changed view becomes its owner's private filter (same id, <see cref="FilterMigrationMap.FromView"/>); a view with a rule or
 /// priority list has no filter form and stays pending, as F1 left it; a deleted view takes its filter;</item>
-/// <item>a mute pauses the muting user's subscription to the rule's filter, and an admin's mute turns the filter's rules off until the latest
-/// admin's mute ends (F3, F4).</item>
+/// <item>a mute pauses only the muting user's own subscription to the rule's filter, admins' too: a mute is notifications only (owner,
+/// 2026-11-06), never the filter's rules.</item>
 /// </list>
 /// Nothing is synced before the copy that would make it has run (its <c>meta</c> key), so a one-shot migration never meets a row it would make.
 /// Who gets notices of a rule (its push, its matrix rows) is not synced here: that is F5b's re-run of the subscriptions copy.
@@ -150,13 +150,13 @@ public static class FilterSync
     }
 
     /// <summary>
-    /// A mute made or ended: the user's subscription to the rule's filter is paused until <paramref name="until"/> (null: no longer); for an
-    /// admin, the filter's rules are off until the latest live admin's mute ends, or on again when none is left (F4's ruling 1: a viewer's or
-    /// an editor's mute is their own pause only). The built-in camera events rule (<paramref name="cameraEvents"/>) stood for every camera
-    /// event's row, so its mute pauses the user's subscriptions to the camera events' system filters, as F3's copy read it.
+    /// A mute made or ended: the user's own subscription to the rule's filter is paused until <paramref name="until"/> (null: no longer), and
+    /// nothing else. A mute is notifications only, for everyone, admins included: it never turns the filter's
+    /// rules off; that is the admin's explicit <c>filters/{id}/rules</c> route. The built-in camera events rule (<paramref name="cameraEvents"/>)
+    /// stood for every camera event's row, so its mute pauses the user's subscriptions to the camera events' system filters, as F3's copy read it.
     /// </summary>
     public static void Muted(
-        SqliteConnection connection, SqliteTransaction transaction, string userId, bool admin, string ruleId, bool cameraEvents, DateTimeOffset? until, DateTimeOffset now)
+        SqliteConnection connection, SqliteTransaction transaction, string userId, string ruleId, bool cameraEvents, DateTimeOffset? until, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(connection);
         SubscriptionStore.Pause(connection, transaction, userId, ruleId, until, now);
@@ -168,28 +168,6 @@ public static class FilterSync
                 SubscriptionStore.Pause(connection, transaction, userId, system.Id, until, now);
             }
         }
-
-        if (!admin || !Has(connection, transaction, FilterRuleMigration.DoneKey))
-        {
-            return;
-        }
-
-        using SqliteCommand latest = connection.CreateCommand();
-        latest.Transaction = transaction;
-        latest.CommandText = """
-            SELECT MAX(m.until_ms) FROM rule_mutes m JOIN users u ON u.id = m.user_id
-            WHERE m.rule_id = $rule AND m.until_ms > $now AND lower(u.role) = 'admin';
-            """;
-        latest.Parameters.AddWithValue("$rule", ruleId);
-        latest.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
-        object? offUntil = latest.ExecuteScalar() is long ms ? ms : DBNull.Value;
-        using SqliteCommand command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = "UPDATE filter_rules SET off_until_ms = $until, updated_ms = $now WHERE filter_id = $filter;";
-        command.Parameters.AddWithValue("$filter", ruleId);
-        command.Parameters.AddWithValue("$until", offUntil);
-        command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
-        command.ExecuteNonQuery();
     }
 
     /// <summary>

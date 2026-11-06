@@ -61,6 +61,9 @@ public sealed record FilterPlacesRequest(IReadOnlyList<FilterPlaceRequest?>? Pla
 /// <summary>One event the preview found: the event, its camera (null for the box's own), when, its source and kind, its object's label and zones.</summary>
 public sealed record FilterPreviewRowModel(string EventId, string? CameraId, DateTimeOffset At, string Source, string Kind, string? ObjectId, string? Label, IReadOnlyList<string> Zones);
 
+/// <summary>A draft's preview (<c>POST filters/preview</c>): the conditions as the editor holds them, before a save (left out: every event).</summary>
+public sealed record FilterPreviewRequest(JsonElement? Conditions);
+
 /// <summary>"Would have matched <paramref name="Count"/> times in the last 24 h" ("at least" when <paramref name="Capped"/>), on cameras the reader sees, and the newest rows.</summary>
 public sealed record FilterPreviewModel(int Count, bool Capped, IReadOnlyList<FilterPreviewRowModel> Rows);
 
@@ -175,6 +178,16 @@ public static class FiltersApi
             .RequireAccess(AccessAction.UseApp)
             .TakesJson<FilterPlacesRequest>()
             .Produces<IReadOnlyList<FilterPlaceModel>>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        api.MapPost("filters/preview", PreviewDraftAsync)
+            .WithName("PreviewFilterDraft").WithTags("Filters")
+            .RequireAccess(AccessAction.UseApp)
+            .TakesJson<FilterPreviewRequest>()
+            .Produces<FilterPreviewModel>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
@@ -487,6 +500,35 @@ public static class FiltersApi
             return Problems.Missing("The filter");
         }
 
+        return RunPreview(filter, viewer, query, cameras, zones, settings, time, loggers);
+    }
+
+    /// <summary>The editor's preview before a save (E2): the conditions as sent, read as a saved filter's are, through the reader's scope.</summary>
+    private static async Task<IResult> PreviewDraftAsync(HttpContext context, FilterQuery query, CameraStore cameras, ZoneStore zones, SettingsStore settings,
+        TimeProvider time, ILoggerFactory loggers)
+    {
+        JsonBody.Read<FilterPreviewRequest> body = await JsonBody.ReadAsync<FilterPreviewRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is { } problem)
+        {
+            return problem;
+        }
+
+        // A draft need not be named yet; its conditions are checked as a save's are.
+        (_, _, FilterConditions? conditions, List<FieldError> errors) = Draft(new FilterRequest("Draft", null, body.Value!.Conditions), FilterVisibility.Private);
+        if (errors.Count > 0)
+        {
+            return Problems.Invalid([.. errors]);
+        }
+
+        Principal viewer = context.Principal()!;
+        DateTimeOffset now = time.GetUtcNow();
+        var draft = new Filter("draft", "Draft", viewer.User.Id, FilterVisibility.Private, null, conditions, 1, viewer.User.Id, now, now);
+        return RunPreview(draft, viewer, query, cameras, zones, settings, time, loggers);
+    }
+
+    private static IResult RunPreview(Filter filter, Principal viewer, FilterQuery query, CameraStore cameras, ZoneStore zones, SettingsStore settings,
+        TimeProvider time, ILoggerFactory loggers)
+    {
         Stopwatch watch = Stopwatch.StartNew();
         (int count, bool capped, IReadOnlyList<FilterPreviewRow> rows) = query.Preview(
             filter, ReaderOf(viewer, cameras), FilterEvents.Box(cameras, zones, settings), time.GetUtcNow() - PreviewWindow, RulePreview.MaxObjects, RulePreview.MaxRows);

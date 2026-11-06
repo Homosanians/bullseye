@@ -319,6 +319,35 @@ export function createMockFilters(env: FiltersEnv): { handlers: FiltersHandlers 
     return errors;
   };
 
+  /** The demo's events of the last 24 h on cameras I see, by the conditions' cameras only (E2 extends it to the rest). */
+  const preview = (conditions: FilterConditions | null) => {
+    const cameras = (conditions?.all ?? []).flatMap((condition) =>
+      condition.kind === 'camera' ? condition.include : [],
+    );
+    const rows = (env.cameraEvents?.() ?? [])
+      .filter(
+        (event) =>
+          Date.parse(event.start) >= env.now - DAY_MS &&
+          (event.cameraId === null || env.maySeeCamera(event.cameraId)) &&
+          (cameras.length === 0 || (event.cameraId !== null && cameras.includes(event.cameraId))),
+      )
+      .sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
+    return {
+      count: rows.length,
+      capped: false,
+      rows: rows.slice(0, 50).map((event) => ({
+        eventId: event.id,
+        cameraId: event.cameraId,
+        at: event.start,
+        source: event.source,
+        kind: event.kind,
+        objectId: null,
+        label: null,
+        zones: [],
+      })),
+    };
+  };
+
   const builtInRefused = () =>
     problem(409, 'A built-in filter cannot be changed or deleted', { type: PROBLEM_BUILTIN_RULE });
 
@@ -471,31 +500,13 @@ export function createMockFilters(env: FiltersEnv): { handlers: FiltersHandlers 
     'GET filters/{id}/preview': (_request, id) => {
       const filter = find(id);
       if (!filter || !usable(filter)) return notFound('The filter was not found');
-      const cameras = (filter.conditions?.all ?? []).flatMap((condition) =>
-        condition.kind === 'camera' ? condition.include : [],
-      );
-      const rows = (env.cameraEvents?.() ?? [])
-        .filter(
-          (event) =>
-            Date.parse(event.start) >= env.now - DAY_MS &&
-            (event.cameraId === null || env.maySeeCamera(event.cameraId)) &&
-            (cameras.length === 0 || (event.cameraId !== null && cameras.includes(event.cameraId))),
-        )
-        .sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
-      return ok(200, {
-        count: rows.length,
-        capped: false,
-        rows: rows.slice(0, 50).map((event) => ({
-          eventId: event.id,
-          cameraId: event.cameraId,
-          at: event.start,
-          source: event.source,
-          kind: event.kind,
-          objectId: null,
-          label: null,
-          zones: [],
-        })),
-      });
+      return ok(200, preview(filter.conditions));
+    },
+
+    'POST filters/preview': (request) => {
+      const errors = draftErrors({ name: 'Draft', conditions: request.conditions });
+      if (errors.length > 0) return invalid('The preview was not run', errors);
+      return ok(200, preview(request.conditions ?? { version: 1, all: [] }));
     },
 
     'GET filters/{id}/subscription': (_request, id) => {

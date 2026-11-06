@@ -462,10 +462,10 @@ public static class AlertRulesApi
             return Problems.Missing("The alert rule");
         }
 
-        // R9: the mute also pauses the user's subscription to the rule's filter, and an admin's turns its rules off (F3, F4).
+        // R9: the mute also pauses the user's own subscription to the rule's filter, nothing more: a mute is notifications only.
         database.Write((connection, transaction) =>
         {
-            FilterSync.Muted(connection, transaction, user.Id, user.Role == Role.Admin, id, cameraEvents, until, time.GetUtcNow());
+            FilterSync.Muted(connection, transaction, user.Id, id, cameraEvents, until, time.GetUtcNow());
             return 0;
         });
         return Results.Ok(new RuleMuteModel(until));
@@ -483,7 +483,7 @@ public static class AlertRulesApi
         mutes.Unmute(user.Id, id);
         database.Write((connection, transaction) =>
         {
-            FilterSync.Muted(connection, transaction, user.Id, user.Role == Role.Admin, id, cameraEvents, null, time.GetUtcNow());
+            FilterSync.Muted(connection, transaction, user.Id, id, cameraEvents, null, time.GetUtcNow());
             return 0;
         });
         return Results.NoContent();

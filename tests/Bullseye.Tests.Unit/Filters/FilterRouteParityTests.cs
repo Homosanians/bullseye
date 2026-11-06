@@ -86,6 +86,17 @@ public sealed class FilterRouteParityTests
             gateOnly.Count(id => events.Find(id)!.StartUtc >= since),
             (await FiltersApiTests.JsonOf(await vic.GetAsync($"api/v1/filters/{filter}/preview"))).GetProperty("count").GetInt32());
 
+        // The draft preview (E2's editor, before saving): the same answer for the same conditions, through each reader's scope.
+        JsonElement draft = await FiltersApiTests.JsonOf(await host.Client.PostAsJsonAsync("api/v1/filters/preview", new { conditions = Conditions() }));
+        Assert.Equal(preview.ToString(), draft.ToString());
+        Assert.Equal(
+            gateOnly.Count(id => events.Find(id)!.StartUtc >= since),
+            (await FiltersApiTests.JsonOf(await vic.PostAsJsonAsync("api/v1/filters/preview", new { conditions = Conditions() }))).GetProperty("count").GetInt32());
+        using HttpResponseMessage unreadable = await vic.PostAsJsonAsync("api/v1/filters/preview", new { conditions = new { version = 9, all = Array.Empty<object>() } });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, unreadable.StatusCode);
+        Assert.Equal(["conditions"], FiltersApiTests.ErrorPaths(await FiltersApiTests.JsonOf(unreadable)));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.NewBrowser(IPAddress.Parse("192.0.2.40")).PostAsJsonAsync("api/v1/filters/preview", new { conditions = Conditions() })).StatusCode);
+
         // A filter the reader may not use is not found.
         string mine = await FiltersApiTests.MakeAsync(host.Client, "Admin's own");
         Assert.Equal(HttpStatusCode.NotFound, (await vic.GetAsync($"api/v1/feed?show=all&filter={mine}")).StatusCode);

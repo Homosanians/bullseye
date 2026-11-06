@@ -77,21 +77,16 @@ public sealed class FilterRuleMigrationTests : IDisposable
     }
 
     [Fact]
-    public void An_admins_live_mute_turns_the_rules_off_until_it_ends_and_a_viewers_stays_their_pause()
+    public void No_mute_turns_the_rules_off_an_admins_neither()
     {
-        Migration().Run();
+        FilterRuleCopy? copy = Migration().Run();
         IReadOnlyList<FilterRule> all = new FilterRuleStore(_database, _time).All();
 
-        // Ada and Bob (admins) muted the door rule for two hours and for one: off until the later end; on by itself after.
-        Assert.All(all.Where(rule => rule.FilterId == "r-door"), rule => Assert.Equal(Now.AddHours(2), rule.OffUntil));
-        Assert.All(all.Where(rule => rule.FilterId == "r-door"), rule => Assert.False(rule.Acts(Now.AddHours(1))));
-        Assert.All(all.Where(rule => rule.FilterId == "r-door"), rule => Assert.True(rule.Acts(Now.AddHours(2))));
-
-        // Anna (viewer) muted the quiet rule: her own pause (F3), never the rules of everyone.
-        Assert.All(all.Where(rule => rule.FilterId == "r-quiet"), rule => Assert.Null(rule.OffUntil));
-
-        // An ended mute turns nothing off.
-        Assert.All(all.Where(rule => rule.FilterId == "r-events"), rule => Assert.Null(rule.OffUntil));
+        // ("only a"): a mute is notifications only, for everyone, admins included. Ada and Bob (admins) muted the door rule,
+        // Anna (viewer) the quiet one, and a mute of the camera events rule has ended: each is only its user's own pause (F3); every rule acts.
+        Assert.Equal(0, copy!.Muted);
+        Assert.All(all, rule => Assert.Null(rule.OffUntil));
+        Assert.All(all.Where(rule => rule.FilterId == "r-door"), rule => Assert.True(rule.Acts(Now)));
     }
 
     [Fact]
@@ -123,7 +118,8 @@ public sealed class FilterRuleMigrationTests : IDisposable
     [Fact]
     public void A_failed_migration_writes_nothing_and_never_stops_the_host()
     {
-        Execute("DROP TABLE rule_mutes;");
+        // A failure partway, after some rules are written: nothing stays.
+        Execute("CREATE TRIGGER fail_keep BEFORE INSERT ON filter_rules WHEN NEW.kind = 'keep_footage' BEGIN SELECT RAISE(ABORT, 'test'); END;");
         FilterRuleMigration migration = Migration();
 
         Assert.True(migration.StartAsync(CancellationToken.None).IsCompletedSuccessfully);

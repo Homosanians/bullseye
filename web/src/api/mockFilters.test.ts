@@ -78,6 +78,9 @@ test('the mock keeps a made filter, raises its revision on a conditions change, 
   ]);
   expect((await client.listFilters()).filters[0]?.id).toBe(made.id);
   expect((await client.previewFilter(made.id)).count).toBeGreaterThanOrEqual(0);
+  expect(await client.previewFilterDraft(changed.conditions ?? { version: 1, all: [] })).toEqual(
+    await client.previewFilter(made.id),
+  );
   expect(
     await problemOf(client.updateFilter(made.id, { name: 'Front door', visibility: 'private' })),
   ).toMatchObject({ status: 422, type: PROBLEM_VALIDATION });

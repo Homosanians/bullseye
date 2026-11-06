@@ -107,28 +107,33 @@ public sealed class FilterSyncTests
     }
 
     [Fact]
-    public async Task A_mute_pauses_the_users_subscription_and_an_admins_turns_the_rules_off()
+    public async Task A_mute_pauses_only_the_users_own_subscription_and_never_turns_the_rules_off_an_admins_neither()
     {
         await using ControlHostFixture host = await FiltersApiTests.HostAsync();
         string id = (await FiltersApiTests.JsonOf(await host.Client.PostAsJsonAsync(Rules, Rule("At the gate")))).GetProperty("id").GetString()!;
         HttpClient vic = host.NewBrowser(IPAddress.Parse("192.0.2.32"));
-        await ScopedUser.ViewOnly("vic", "gate").SignInAsync(host, vic);
+        string vicId = await ScopedUser.ViewOnly("vic", "gate").SignInAsync(host, vic);
         (await vic.PutAsJsonAsync($"api/v1/filters/{id}/subscription", new { channels = Push, level = "normal" })).EnsureSuccessStatusCode();
+        (await host.Client.PutAsJsonAsync($"api/v1/filters/{id}/subscription", new { channels = Push, level = "normal" })).EnsureSuccessStatusCode();
         SubscriptionStore subscriptions = host.Services.GetRequiredService<SubscriptionStore>();
         FilterRuleStore rules = host.Services.GetRequiredService<FilterRuleStore>();
+        Subscription Vics() => subscriptions.List(vicId, id).Single();
+        Subscription Admins() => subscriptions.List(null, id).Single(subscription => subscription.UserId != vicId);
 
         (await vic.PutAsJsonAsync($"{Rules}/{id}/mute", new { minutes = 60 })).EnsureSuccessStatusCode();
-        Subscription paused = subscriptions.List(null, id).Single();
-        Assert.NotNull(paused.PausedUntil);
+        Assert.NotNull(Vics().PausedUntil);
+        Assert.Null(Admins().PausedUntil);
         Assert.All(rules.Of(id), rule => Assert.Null(rule.OffUntil));
 
+        // A mute is notifications only, for everyone, admins included; priority and keep footage stay on.
+        (await vic.DeleteAsync($"{Rules}/{id}/mute")).EnsureSuccessStatusCode();
         (await host.Client.PutAsJsonAsync($"{Rules}/{id}/mute", new { minutes = 30 })).EnsureSuccessStatusCode();
-        Assert.All(rules.Of(id), rule => Assert.NotNull(rule.OffUntil));
+        Assert.NotNull(Admins().PausedUntil);
+        Assert.Null(Vics().PausedUntil);
+        Assert.All(rules.Of(id), rule => Assert.True(rule.On && rule.OffUntil is null));
 
         (await host.Client.DeleteAsync($"{Rules}/{id}/mute")).EnsureSuccessStatusCode();
-        (await vic.DeleteAsync($"{Rules}/{id}/mute")).EnsureSuccessStatusCode();
-        Assert.All(rules.Of(id), rule => Assert.Null(rule.OffUntil));
-        Assert.Null(subscriptions.List(null, id).Single().PausedUntil);
+        Assert.All(subscriptions.List(null, id), subscription => Assert.Null(subscription.PausedUntil));
     }
 
     [Fact]

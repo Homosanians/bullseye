@@ -474,7 +474,7 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddHostedService(services => services.GetRequiredService<SubscriptionMigration>());
 
-        // F4: the rules on filters, the one-shot move of today's rules' priority, footage keeping and admins' mutes into them, right after the
+        // F4: the rules on filters, the one-shot move of today's rules' priority, and footage keeping into them (mutes stay notifications only), right after the
         // subscriptions; and their reader, which stays on today's path (RulePaths.Live) until F5.
         builder.Services.AddSingleton(services => new FilterRuleStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new FilterRuleMigration(

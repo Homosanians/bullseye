@@ -3378,6 +3378,8 @@ export interface ApiRoutes {
   'DELETE filters/{id}': Route<undefined, undefined>;
   /** "Would have matched N times in the last 24 h", on cameras I see. 404. */
   'GET filters/{id}/preview': Route<undefined, FilterPreview>;
+  /** The editor's draft, before a save: the same window, cap and rows, on cameras I see. 422 at `conditions…`. */
+  'POST filters/preview': Route<{ conditions?: FilterConditions }, FilterPreview>;
   /** My subscription to it, or null. 404. */
   'GET filters/{id}/subscription': Route<undefined, MyFilterSubscription>;
   /** Made or changed; one per user and filter. 404; 422. */
@@ -3412,6 +3414,7 @@ export const FILTERS_ROUTES = [
   'PUT filters/{id}',
   'DELETE filters/{id}',
   'GET filters/{id}/preview',
+  'POST filters/preview',
   'GET filters/{id}/subscription',
   'PUT filters/{id}/subscription',
   'DELETE filters/{id}/subscription',

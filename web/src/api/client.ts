@@ -232,6 +232,7 @@ import type {
   TimeRange,
   UpdateSettingsRequest,
   AdminSubscriptionDraft,
+  FilterConditions,
   FilterPlace,
   FilterPlacesDraft,
   FilterPreview,
@@ -653,6 +654,8 @@ export interface ApiClient {
   updateFilter(filterId: string, draft: SavedFilterDraft): Promise<SavedFilter>;
   deleteFilter(filterId: string): Promise<void>;
   previewFilter(filterId: string): Promise<FilterPreview>;
+  /** The editor's draft, before a save. */
+  previewFilterDraft(conditions: FilterConditions): Promise<FilterPreview>;
   getFilterPlaces(): Promise<FilterPlace[]>;
   putFilterPlaces(places: FilterPlacesDraft): Promise<FilterPlace[]>;
   /** Null when I have none. */
@@ -868,6 +871,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'PUT filters/{id}': isSavedFilter,
   'DELETE filters/{id}': null,
   'GET filters/{id}/preview': isFilterPreview,
+  'POST filters/preview': isFilterPreview,
   'GET filters/{id}/subscription': isMyFilterSubscription,
   'PUT filters/{id}/subscription': isFilterSubscription,
   'DELETE filters/{id}/subscription': null,
@@ -1748,6 +1752,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     deleteFilter(filterId) {
       return call('DELETE filters/{id}', filterId, undefined);
+    },
+    previewFilterDraft(conditions) {
+      return call('POST filters/preview', null, { conditions });
     },
     previewFilter(filterId) {
       return call('GET filters/{id}/preview', filterId, undefined);
