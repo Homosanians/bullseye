@@ -120,19 +120,22 @@ function grid(
   return { asked, onOpen, counted: () => counted };
 }
 
-test('the grid marks alerts from the feed, not from counted types', async () => {
+test('the grid marks from the feed, not from counted types; detections by default', async () => {
   const { asked, counted } = grid({
-    alerts: [row('a1', 'gate', 5), row('a2', 'yard', 40)],
-    detections: [row('d1', 'drive', 20, { show: 'detection' })],
+    alerts: [row('a1', 'drive', 20)],
+    detections: [
+      row('d1', 'gate', 5, { show: 'detection' }),
+      row('d2', 'yard', 40, { show: 'detection' }),
+    ],
   });
   const marks = await screen.findAllByTestId('event-mark');
   expect(marks).toHaveLength(2);
   expect(marks.map((mark) => mark.getAttribute('aria-label'))).toEqual(
     expect.arrayContaining([expect.stringMatching(/Gate/), expect.stringMatching(/Yard/)]),
   );
-  // One reading of the Alerts feed for every camera of the grid, over the time shown.
+  // One reading of the feed for every camera of the grid, over the time shown.
   const marksAsk = asked.find((one) => one.get('from') !== null);
-  expect(marksAsk?.get('show')).toBe('alerts');
+  expect(marksAsk?.get('show')).toBe('detections');
   expect(marksAsk?.getAll('camera')).toEqual(['gate', 'yard', 'drive']);
   expect(counted()).toBe(0);
 });
@@ -154,16 +157,22 @@ test('the grid marks detections when view options choose them', async () => {
 });
 
 test('several rules over one event are one mark', async () => {
-  grid({
-    alerts: [row('a1', 'gate', 5), row('a2', 'gate', 5, { eventId: 'event-a1', ruleId: 'rule-2' })],
-  });
+  grid(
+    {
+      alerts: [
+        row('a1', 'gate', 5),
+        row('a2', 'gate', 5, { eventId: 'event-a1', ruleId: 'rule-2' }),
+      ],
+    },
+    { show: 'alerts' },
+  );
   await screen.findAllByTestId('event-mark');
   expect(screen.getAllByTestId('event-mark')).toHaveLength(1);
 });
 
 test('a mark names its camera and its play opens that camera at the event', async () => {
   const user = userEvent.setup();
-  const { onOpen } = grid({ alerts: [row('a1', 'yard', 5)] });
+  const { onOpen } = grid({ alerts: [row('a1', 'yard', 5)] }, { show: 'alerts' });
   await user.click(await screen.findByTestId('event-mark'));
   const dialog = await screen.findByRole('dialog');
   expect(within(dialog).getByText('Yard', { selector: 'dd' })).toBeInTheDocument();

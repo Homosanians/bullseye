@@ -528,3 +528,14 @@ test('the preview is a headline count over the newest matches as result cards; n
     await screen.findByText('No matches in the last 24 h', undefined, { timeout: 3000 }),
   ).toBeInTheDocument();
 });
+
+test("a converted view's note from the switch-over is shown under its name", async () => {
+  edit(
+    { ...MINE, note: 'Rule limit removed: open the Front door filter instead.' },
+    stubBox(),
+    VIEWER,
+  );
+  expect(
+    await screen.findByText('Rule limit removed: open the Front door filter instead.'),
+  ).toBeInTheDocument();
+});

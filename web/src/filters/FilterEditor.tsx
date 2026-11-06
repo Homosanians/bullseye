@@ -347,6 +347,10 @@ export function FilterEditor({
 
   return (
     <div className={styles.filtersEditor} aria-label={`${filter.name}: conditions`} role="region">
+      {/* F5b: how the filter came to be, when it says something ("Rule limit removed: …"). */}
+      {filter.note !== undefined && filter.note !== null && filter.note !== '' && (
+        <p className={styles.filtersNote}>{filter.note}</p>
+      )}
       {writable && (
         <div className={styles.filtersField}>
           <TextInput
