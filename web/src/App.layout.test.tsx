@@ -71,7 +71,7 @@ test('events is second in the rail and on the phone bar', async () => {
   expect(await screen.findByRole('button', { name: /System health/ })).toBeInTheDocument();
 });
 
-test('on a phone More lists Devices, Cases, Settings, Logs and System, the account and Sign out', async () => {
+test('on a phone More lists Cases, Settings, Logs and System, the account and Sign out', async () => {
   viewportWidth(390);
   const user = userEvent.setup();
   const signedOut = vi.fn();
@@ -84,7 +84,7 @@ test('on a phone More lists Devices, Cases, Settings, Logs and System, the accou
     within(sheet)
       .getAllByRole('link')
       .map((link) => link.textContent),
-  ).toEqual(['Devices', 'Cases', 'Settings', 'Logs', 'System']);
+  ).toEqual(['Cases', 'Settings', 'Logs', 'System']);
   expect(within(sheet).getByText('Signed in as Admin')).toBeInTheDocument();
   // Armed is in More on a phone, as in the top bar on a wider screen.
   expect(await within(sheet).findByRole('switch', { name: 'Armed' })).toBeChecked();
