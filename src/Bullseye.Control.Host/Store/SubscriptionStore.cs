@@ -120,7 +120,7 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
     /// Writes the user's subscription to the filter (one per user and filter, R10): a new one with <paramref name="subscription"/>'s id, or the
     /// one they have changed in place, keeping its id. False when the user or the filter is gone.
     /// </summary>
-    public (Subscription? Subscription, bool Made) Put(Subscription subscription)
+    public (Subscription? Subscription, bool Made) Put(Subscription subscription, Func<SqliteConnection, SqliteTransaction, bool>? check = null)
     {
         ArgumentNullException.ThrowIfNull(subscription);
         DateTimeOffset now = time.GetUtcNow();
@@ -128,6 +128,11 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
         {
             return database.Write((connection, transaction) =>
             {
+                if (check is not null && !check(connection, transaction))
+                {
+                    return ((Subscription?)null, false);
+                }
+
                 using SqliteCommand command = connection.CreateCommand();
                 command.Transaction = transaction;
                 command.CommandText = """
@@ -183,6 +188,37 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
         command.Parameters.AddWithValue("$until", until is { } at ? at.ToUnixTimeMilliseconds() : DBNull.Value);
         command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
         return command.ExecuteNonQuery() > 0;
+    }
+
+    /// <summary>A mute's pause: the user's subscription to the filter is paused until <paramref name="until"/>, unless a pause it has lasts longer.</summary>
+    public static void PauseAtLeast(SqliteConnection connection, SqliteTransaction transaction, string userId, string filterId, DateTimeOffset until, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            UPDATE subscriptions SET paused_until_ms = $until, updated_ms = $now
+            WHERE user_id = $user AND filter_id = $filter AND (paused_until_ms IS NULL OR paused_until_ms < $until);
+            """;
+        command.Parameters.AddWithValue("$user", userId);
+        command.Parameters.AddWithValue("$filter", filterId);
+        command.Parameters.AddWithValue("$until", until.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>A mute's end: the user's pause of the filter ends only when it is the one the mute made (it ends when the mute did).</summary>
+    public static void EndPauseOf(SqliteConnection connection, SqliteTransaction transaction, string userId, string filterId, DateTimeOffset muteUntil, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "UPDATE subscriptions SET paused_until_ms = NULL, updated_ms = $now WHERE user_id = $user AND filter_id = $filter AND paused_until_ms = $until;";
+        command.Parameters.AddWithValue("$user", userId);
+        command.Parameters.AddWithValue("$filter", filterId);
+        command.Parameters.AddWithValue("$until", muteUntil.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
+        command.ExecuteNonQuery();
     }
 
     private static Subscription? Of(SqliteConnection connection, SqliteTransaction transaction, string userId, string filterId)

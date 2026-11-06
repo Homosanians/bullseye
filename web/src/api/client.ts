@@ -609,7 +609,8 @@ export interface ApiClient {
   /** Marks (`true`) or unmarks (`false`) one alert reviewed for this user. */
   setAlertReviewed(alertId: string, reviewed: boolean): Promise<void>;
   /** Marks many alerts reviewed: by ids, or every one before a time that the filter keeps. */
-  markFeedReviewed(request: MarkFeedReviewedRequest): Promise<{ marked: number }>;
+  /** `filter`: a saved filter's id; "mark all" then marks only what that filtered feed shows. */
+  markFeedReviewed(request: MarkFeedReviewedRequest, filter?: string): Promise<{ marked: number }>;
   /** "False alarm" (`true`), or its Undo (`false`). */
   setFalseAlarm(alertId: string, falseAlarm: boolean): Promise<FalseAlarmResult | undefined>;
   /** "Why is this here?". */
@@ -1644,8 +1645,13 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
         undefined,
       );
     },
-    markFeedReviewed(request) {
-      return call('POST feed/reviewed', null, request);
+    markFeedReviewed(request, filter) {
+      return call(
+        'POST feed/reviewed',
+        null,
+        request,
+        filter === undefined ? undefined : { filter },
+      );
     },
     async setFalseAlarm(alertId, falseAlarm) {
       if (falseAlarm) return call('POST feed/{alertId}/false-alarm', alertId, undefined);

@@ -46,7 +46,7 @@ public sealed class FiltersReviewTests
         Assert.Equal(1, camera.GetProperty("hidden").GetInt32());
         Assert.Empty(zone.GetProperty("include").EnumerateArray());
         Assert.Equal(1, zone.GetProperty("hidden").GetInt32());
-        Assert.DoesNotContain("yard", seen.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("yard", seen.GetProperty("conditions").ToString(), StringComparison.OrdinalIgnoreCase);
 
         // Vic's own private filter is hers: never cut, even where it names a camera she no longer sees, and saving it keeps it.
         object both = Conditions(new { kind = "camera", include = GateAndYard, leaveOut = Array.Empty<string>() });

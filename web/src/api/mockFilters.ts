@@ -15,6 +15,7 @@ import {
   NOTICE_LEVELS,
   PROBLEM_BUILTIN_RULE,
   PROBLEM_FILTER_IN_USE,
+  PROBLEM_RULES_PUBLIC_ONLY,
   PROBLEM_RULE_EXISTS,
   SUBSCRIPTION_BREAK_MAX_S,
   SUBSCRIPTION_CHANNELS,
@@ -348,6 +349,15 @@ export function createMockFilters(env: FiltersEnv): { handlers: FiltersHandlers 
     };
   };
 
+  /** Until F5b's flip a rule's or a view's filter is written through its rule or view only (R9). */
+  const oldRouteOwns = (id: string) =>
+    env.alertRules().some((rule) => rule.id === id) ||
+    [...env.feedViews().values()].some((views) => views.some((view) => view.id === id))
+      ? problem(409, 'This filter is still an alert rule or a feed view', {
+          type: PROBLEM_FILTER_IN_USE,
+        })
+      : null;
+
   const builtInRefused = () =>
     problem(409, 'A built-in filter cannot be changed or deleted', { type: PROBLEM_BUILTIN_RULE });
 
@@ -446,6 +456,8 @@ export function createMockFilters(env: FiltersEnv): { handlers: FiltersHandlers 
       const mayWrite =
         stored.visibility === 'public' ? env.isAdmin() : stored.ownerUserId === env.userId();
       if (!mayWrite) return forbidden();
+      const owned = oldRouteOwns(id);
+      if (owned) return owned;
       const errors = draftErrors(request);
       if (errors.length > 0) return invalid('The filter was not saved', errors);
       const visibility = request.visibility ?? stored.visibility;
@@ -482,13 +494,8 @@ export function createMockFilters(env: FiltersEnv): { handlers: FiltersHandlers 
       const mayWrite =
         stored.visibility === 'public' ? env.isAdmin() : stored.ownerUserId === env.userId();
       if (!mayWrite) return forbidden();
-      const isOld =
-        env.alertRules().some((rule) => rule.id === id) ||
-        [...env.feedViews().values()].some((views) => views.some((view) => view.id === id));
-      if (isOld)
-        return problem(409, 'This filter is still an alert rule or a feed view', {
-          type: PROBLEM_FILTER_IN_USE,
-        });
+      const owned = oldRouteOwns(id);
+      if (owned) return owned;
       own.delete(id);
       deleted.add(id);
       for (const [key, subscription] of subscriptions)
@@ -617,7 +624,12 @@ export function createMockFilters(env: FiltersEnv): { handlers: FiltersHandlers 
 
     'POST filters/{id}/rules': (request, id) => {
       if (!env.isAdmin()) return forbidden();
-      if (!find(id)) return notFound('The filter was not found');
+      const target = find(id);
+      if (!target) return notFound('The filter was not found');
+      const owned = oldRouteOwns(id);
+      if (owned) return owned;
+      if (target.ownerUserId !== null)
+        return problem(409, 'Rules go on public filters only', { type: PROBLEM_RULES_PUBLIC_ONLY });
       const kind = request.kind as string;
       if (kind !== 'priority' && kind !== 'keep_footage')
         return invalid('The rule was not saved', [
@@ -646,6 +658,8 @@ export function createMockFilters(env: FiltersEnv): { handlers: FiltersHandlers 
       if (!env.isAdmin()) return forbidden();
       const stored = rules.get(query.get('ruleId') ?? '');
       if (!stored || stored.filterId !== id) return notFound('The rule was not found');
+      const owned = oldRouteOwns(id);
+      if (owned) return owned;
       const changed: FilterRule = {
         ...stored,
         params:
@@ -664,6 +678,8 @@ export function createMockFilters(env: FiltersEnv): { handlers: FiltersHandlers 
       if (!env.isAdmin()) return forbidden();
       const stored = rules.get(query.get('ruleId') ?? '');
       if (!stored || stored.filterId !== id) return notFound('The rule was not found');
+      const owned = oldRouteOwns(id);
+      if (owned) return owned;
       rules.delete(stored.id);
       return noContent;
     },

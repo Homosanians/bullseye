@@ -23,6 +23,12 @@ public enum FilterRuleRefusal
 
     /// <summary>The filter has a rule of this kind already: one per filter and kind (F4's precondition for the routes).</summary>
     Exists,
+
+    /// <summary>A rule acts box-wide: it goes on a public filter only, never on conditions a viewer edits (PR 137's review).</summary>
+    NotPublic,
+
+    /// <summary>The caller's check inside the write refused it.</summary>
+    Checked,
 }
 
 /// <summary>
@@ -95,7 +101,12 @@ public sealed class FilterRuleStore(ControlDatabase database, TimeProvider time)
     }
 
     /// <summary>An admin adds a rule of <paramref name="kind"/> to the filter, on.</summary>
-    public (FilterRule? Rule, FilterRuleRefusal Refusal) Add(User writer, string filterId, string kind, FilterRuleParams @params)
+    /// <remarks>
+    /// A rule acts box-wide, so it goes on public filters only (<see cref="FilterRuleRefusal.NotPublic"/>): never on conditions a viewer edits.
+    /// <paramref name="check"/>, when given, runs inside the write before the rule is added; false refuses it (<see cref="FilterRuleRefusal.Checked"/>).
+    /// </remarks>
+    public (FilterRule? Rule, FilterRuleRefusal Refusal) Add(User writer, string filterId, string kind, FilterRuleParams @params,
+        Func<SqliteConnection, SqliteTransaction, bool>? check = null)
     {
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(filterId);
@@ -112,11 +123,16 @@ public sealed class FilterRuleStore(ControlDatabase database, TimeProvider time)
         {
             using SqliteCommand exists = connection.CreateCommand();
             exists.Transaction = transaction;
-            exists.CommandText = "SELECT 1 FROM filters WHERE id = $id;";
+            exists.CommandText = "SELECT owner_user_id IS NULL FROM filters WHERE id = $id;";
             exists.Parameters.AddWithValue("$id", filterId);
-            if (exists.ExecuteScalar() is null)
+            if (exists.ExecuteScalar() is not long isPublic)
             {
                 return ((FilterRule?)null, FilterRuleRefusal.NoFilter);
+            }
+
+            if (isPublic == 0)
+            {
+                return (null, FilterRuleRefusal.NotPublic);
             }
 
             // One rule of a kind per filter (F4's precondition 8): checked inside the write, which the database's one writer serialises.
@@ -128,6 +144,11 @@ public sealed class FilterRuleStore(ControlDatabase database, TimeProvider time)
             if (same.ExecuteScalar() is not null)
             {
                 return (null, FilterRuleRefusal.Exists);
+            }
+
+            if (check is not null && !check(connection, transaction))
+            {
+                return (null, FilterRuleRefusal.Checked);
             }
 
             Insert(connection, transaction, rule);
@@ -174,6 +195,32 @@ public sealed class FilterRuleStore(ControlDatabase database, TimeProvider time)
             command.Transaction = transaction;
             command.CommandText = "DELETE FROM filter_rules WHERE id = $id;";
             command.Parameters.AddWithValue("$id", ruleId);
+            return command.ExecuteNonQuery() == 0 ? FilterRuleRefusal.NoRule : FilterRuleRefusal.None;
+        });
+    }
+
+    /// <summary>An admin changes a rule in one write: its params (null: kept), on or off, and off until a moment (null: none).</summary>
+    public FilterRuleRefusal Set(User writer, string ruleId, FilterRuleParams? @params, bool on, DateTimeOffset? offUntil)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(ruleId);
+        if (!MayWrite(writer))
+        {
+            return FilterRuleRefusal.NotAdmin;
+        }
+
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                UPDATE filter_rules SET params = COALESCE($params, params), enabled = $enabled, off_until_ms = $until, updated_ms = $now WHERE id = $id;
+                """;
+            command.Parameters.AddWithValue("$id", ruleId);
+            command.Parameters.AddWithValue("$params", @params is null ? DBNull.Value : FilterRuleParams.ToJson(@params));
+            command.Parameters.AddWithValue("$enabled", on ? 1 : 0);
+            command.Parameters.AddWithValue("$until", offUntil is { } until ? until.ToUnixTimeMilliseconds() : DBNull.Value);
+            command.Parameters.AddWithValue("$now", time.GetUtcNow().ToUnixTimeMilliseconds());
             return command.ExecuteNonQuery() == 0 ? FilterRuleRefusal.NoRule : FilterRuleRefusal.None;
         });
     }

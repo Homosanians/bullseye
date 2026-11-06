@@ -8,6 +8,7 @@ import {
   PROBLEM_FILTER_IN_USE,
   PROBLEM_FORBIDDEN,
   PROBLEM_RULE_EXISTS,
+  PROBLEM_RULES_PUBLIC_ONLY,
   PROBLEM_VALIDATION,
   type CameraScopeModel,
 } from './types';
@@ -90,6 +91,13 @@ test('the mock keeps one subscription per user and filter, and rules are an admi
   const { client, plane } = box();
   await client.signIn({ username: 'admin', password: MOCK_ADMIN_PASSWORD });
   const door = await client.createFilter({ name: 'Door', visibility: 'public' });
+  const privateOne = await client.createFilter({ name: 'Private' });
+  expect(
+    await problemOf(client.addFilterRule(privateOne.id, { kind: 'keep_footage' })),
+  ).toMatchObject({
+    status: 409,
+    type: PROBLEM_RULES_PUBLIC_ONLY,
+  });
 
   expect(await client.getMyFilterSubscription(door.id)).toBeNull();
   const first = await client.putMyFilterSubscription(door.id, { channels: ['push'] });

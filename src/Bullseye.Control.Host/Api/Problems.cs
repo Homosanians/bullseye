@@ -106,6 +106,12 @@ public static class Problems
     /// <summary>409 (R9): the filter is still an alert rule or a feed view of the old routes; it is deleted there, for one release.</summary>
     public const string FilterInUse = "urn:bullseye:problem:filter-in-use";
 
+    /// <summary>409 (PR 137's review): a rule acts box-wide, so it goes on a public filter only.</summary>
+    public const string RulesPublicOnly = "urn:bullseye:problem:rules-public-only";
+
+    /// <summary>429: as many filter previews as the box runs at once are running; with <c>Retry-After</c>.</summary>
+    public const string TooManyPreviews = "urn:bullseye:problem:too-many-previews";
+
     /// <summary>409 (Task 9): an admin asked to delete their own account.</summary>
     public const string CannotDeleteYourself = "urn:bullseye:problem:cannot-delete-yourself";
 

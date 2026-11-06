@@ -439,7 +439,7 @@ public static class AlertRulesApi
         return Results.Ok(new RuleSummaryModel(seen.Sum(camera => camera.Since), seen.Count == 0 ? null : seen.Max(camera => camera.Last)));
     }
 
-    private static async Task<IResult> MuteAsync(string id, HttpContext context, ControlDatabase database, AlertRuleStore rules, RuleMuteStore mutes, TimeProvider time)
+    private static async Task<IResult> MuteAsync(string id, HttpContext context, ControlDatabase database, AlertRuleStore rules, TimeProvider time)
     {
         JsonBody.Read<RuleMuteRequest> body = await JsonBody.ReadAsync<RuleMuteRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is { } problem)
@@ -457,21 +457,27 @@ public static class AlertRulesApi
         DateTimeOffset until = time.GetUtcNow().AddMinutes(body.Value.Minutes.Value);
         UserRecord user = context.SignedInUser()!;
         bool cameraEvents = rules.Find(id)?.Builtin == BuiltinRules.CameraEvents;
-        if (!mutes.Mute(user.Id, id, until))
+        // R9: the mute and the pause of the user's own subscription to the rule's filter, in one write; nothing more: a mute is notifications
+        // only.
+        try
         {
+            database.Write((connection, transaction) =>
+            {
+                RuleMuteStore.Mute(connection, transaction, user.Id, id, until);
+                FilterSync.Muted(connection, transaction, user.Id, id, cameraEvents, until, null, time.GetUtcNow());
+                return 0;
+            });
+        }
+        catch (SqliteException failure) when (failure.SqliteErrorCode == 19)
+        {
+            // SQLITE_CONSTRAINT: the user or the rule went away in the meantime.
             return Problems.Missing("The alert rule");
         }
 
-        // R9: the mute also pauses the user's own subscription to the rule's filter, nothing more: a mute is notifications only.
-        database.Write((connection, transaction) =>
-        {
-            FilterSync.Muted(connection, transaction, user.Id, id, cameraEvents, until, time.GetUtcNow());
-            return 0;
-        });
         return Results.Ok(new RuleMuteModel(until));
     }
 
-    private static IResult Unmute(string id, HttpContext context, ControlDatabase database, AlertRuleStore rules, RuleMuteStore mutes, TimeProvider time)
+    private static IResult Unmute(string id, HttpContext context, ControlDatabase database, AlertRuleStore rules, TimeProvider time)
     {
         if (rules.Find(id) is null)
         {
@@ -480,10 +486,10 @@ public static class AlertRulesApi
 
         UserRecord user = context.SignedInUser()!;
         bool cameraEvents = rules.Find(id)?.Builtin == BuiltinRules.CameraEvents;
-        mutes.Unmute(user.Id, id);
         database.Write((connection, transaction) =>
         {
-            FilterSync.Muted(connection, transaction, user.Id, id, cameraEvents, null, time.GetUtcNow());
+            DateTimeOffset? ended = RuleMuteStore.Unmute(connection, transaction, user.Id, id);
+            FilterSync.Muted(connection, transaction, user.Id, id, cameraEvents, null, ended, time.GetUtcNow());
             return 0;
         });
         return Results.NoContent();

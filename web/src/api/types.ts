@@ -3187,6 +3187,10 @@ export const FILTER_SYSTEM_PREFIX = 'system:';
 export const PROBLEM_RULE_EXISTS = 'urn:bullseye:problem:rule-exists';
 /** 409: the filter is still an alert rule or a feed view; for one release it is deleted there (R9). */
 export const PROBLEM_FILTER_IN_USE = 'urn:bullseye:problem:filter-in-use';
+/** 409: a rule acts box-wide, so it goes on a public filter only. */
+export const PROBLEM_RULES_PUBLIC_ONLY = 'urn:bullseye:problem:rules-public-only';
+/** 429, with `Retry-After`: two filter previews are running already. */
+export const PROBLEM_TOO_MANY_PREVIEWS = 'urn:bullseye:problem:too-many-previews';
 
 /** A zone by its id, or every zone of a name (any case). */
 export interface FilterZonePick {
@@ -3196,7 +3200,13 @@ export interface FilterZonePick {
 type FilterHours = { days?: WeekSchedule };
 type FilterFactScore = { minScore?: number; leaveOut?: FilterZonePick[] };
 /** One condition, as the server stores it (typed JSON; kinds are only ever added). */
-export type FilterCondition =
+/**
+ * `hidden`, on a public filter read by someone who may not see every camera: how many entries the
+ * condition holds that they may not see (cameras, or zones on those cameras), left out of its lists. An
+ * include list emptied this way is never "any". An owner's own private filter is never cut.
+ */
+export type FilterCondition = FilterConditionBody & { hidden?: number };
+type FilterConditionBody =
   | { kind: 'camera' | 'source' | 'kind'; include: string[]; leaveOut: string[] }
   | { kind: 'label'; include: string[]; leaveOut: string[]; minConfidence?: number }
   | {

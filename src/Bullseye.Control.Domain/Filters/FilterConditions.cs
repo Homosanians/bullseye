@@ -645,6 +645,9 @@ public static class FilterLimits
     /// zone and the thresholds in use, never rounded, because the owner's numbers mean what they say.
     /// </summary>
     public const int MaxDwellThresholdsPerZone = 8;
+
+    /// <summary>The live dwell thresholds per zone each user's own private filters may add beyond the public ones (PR 137's review).</summary>
+    public const int MaxOwnDwellThresholdsPerZone = 2;
 }
 
 /// <summary>

@@ -150,22 +150,34 @@ public static class FilterSync
     }
 
     /// <summary>
-    /// A mute made or ended: the user's own subscription to the rule's filter is paused until <paramref name="until"/> (null: no longer), and
-    /// nothing else. A mute is notifications only, for everyone, admins included: it never turns the filter's
-    /// rules off; that is the admin's explicit <c>filters/{id}/rules</c> route. The built-in camera events rule (<paramref name="cameraEvents"/>)
-    /// stood for every camera event's row, so its mute pauses the user's subscriptions to the camera events' system filters, as F3's copy read it.
+    /// A mute made (<paramref name="until"/>) or ended (null, <paramref name="ended"/> its end), in the mute's own write: the user's own
+    /// subscription to the rule's filter, and nothing else. A mute pauses it until its end unless a pause it has lasts longer; its end clears
+    /// only the pause it made, never one set through <c>filters/{id}/subscription</c>. A mute is notifications only, for everyone, admins
+    /// included: it never turns the filter's rules off; that is the admin's explicit <c>filters/{id}/rules</c>
+    /// route. The built-in camera events rule (<paramref name="cameraEvents"/>) stood for every camera event's row, so its mute pauses the user's
+    /// subscriptions to the camera events' system filters, as F3's copy read it.
     /// </summary>
     public static void Muted(
-        SqliteConnection connection, SqliteTransaction transaction, string userId, string ruleId, bool cameraEvents, DateTimeOffset? until, DateTimeOffset now)
+        SqliteConnection connection, SqliteTransaction transaction, string userId, string ruleId, bool cameraEvents, DateTimeOffset? until, DateTimeOffset? ended,
+        DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        SubscriptionStore.Pause(connection, transaction, userId, ruleId, until, now);
+        IEnumerable<string> filters = [ruleId];
         if (cameraEvents)
         {
-            foreach (Filter system in FilterStore.All(connection, transaction)
-                .Where(filter => SystemFilters.TriggerOf(filter.BuiltIn) is { } trigger && SystemFilters.IsCameraEvent(trigger)))
+            filters = filters.Concat(FilterStore.All(connection, transaction)
+                .Where(filter => SystemFilters.TriggerOf(filter.BuiltIn) is { } trigger && SystemFilters.IsCameraEvent(trigger)).Select(filter => filter.Id));
+        }
+
+        foreach (string filter in filters)
+        {
+            if (until is { } end)
             {
-                SubscriptionStore.Pause(connection, transaction, userId, system.Id, until, now);
+                SubscriptionStore.PauseAtLeast(connection, transaction, userId, filter, end, now);
+            }
+            else if (ended is { } was)
+            {
+                SubscriptionStore.EndPauseOf(connection, transaction, userId, filter, was, now);
             }
         }
     }

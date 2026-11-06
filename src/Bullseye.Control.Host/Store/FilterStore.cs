@@ -26,6 +26,9 @@ public enum FilterRefusal
 
     /// <summary>A place names a filter the user may not use, or a system filter, or one filter twice.</summary>
     BadPlace,
+
+    /// <summary>The caller's check inside the write refused it.</summary>
+    Checked,
 }
 
 /// <summary>Where a user put a filter (R1): its place in their list, pinned, hidden.</summary>
@@ -223,7 +226,8 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
     /// made public leaves its owner, keeps <c>created_by</c>, and is placed at the end of every user's list; a public one is never made
     /// private. Built-ins are not changed.
     /// </summary>
-    public (Filter? Filter, FilterRefusal Refusal) Change(string id, string name, FilterConditions conditions, FilterVisibility visibility)
+    public (Filter? Filter, FilterRefusal Refusal) Change(string id, string name, FilterConditions conditions, FilterVisibility visibility,
+        Func<SqliteConnection, SqliteTransaction, bool>? check = null)
     {
         ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(name);
@@ -246,6 +250,11 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
                 if (stored.Visibility == FilterVisibility.Public && visibility == FilterVisibility.Private)
                 {
                     return (null, FilterRefusal.NotToPrivate);
+                }
+
+                if (check is not null && !check(connection, transaction))
+                {
+                    return (null, FilterRefusal.Checked);
                 }
 
                 string text = conditions.ToJson();

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Alerts;
@@ -13,6 +14,7 @@ using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
+using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Api;
 
@@ -191,7 +193,8 @@ public static class FiltersApi
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         api.MapGet("filters/{id}", Get)
             .WithName("GetFilter").WithTags("Filters")
@@ -220,11 +223,12 @@ public static class FiltersApi
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
-        api.MapGet("filters/{id}/preview", Preview)
+        api.MapGet("filters/{id}/preview", PreviewAsync)
             .WithName("PreviewFilter").WithTags("Filters")
             .RequireAccess(AccessAction.UseApp)
             .Produces<FilterPreviewModel>()
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         api.MapGet("filters/{id}/subscription", MySubscription)
             .WithName("GetMyFilterSubscription").WithTags("Filters")
@@ -350,10 +354,10 @@ public static class FiltersApi
 
     private static bool IsSystem(Filter filter) => filter.BuiltIn?.StartsWith(BuiltInFilters.SystemPrefix, StringComparison.Ordinal) == true;
 
-    private static IResult List(HttpContext context, FilterStore filters, CameraStore cameras)
+    private static IResult List(HttpContext context, FilterStore filters, CameraStore cameras, ZoneStore zones)
     {
         Principal viewer = context.Principal()!;
-        FilterReader reader = ReaderOf(viewer, cameras);
+        Viewing reader = ViewingOf(viewer, cameras, zones);
         Dictionary<string, int> placed = filters.Places(viewer.User.Id).ToDictionary(place => place.FilterId, place => place.Position, StringComparer.Ordinal);
         IEnumerable<Filter> usable = filters.Usable(viewer.User.Id)
             .OrderBy(filter => placed.TryGetValue(filter.Id, out int position) ? 0 : IsSystem(filter) ? 2 : 1)
@@ -362,15 +366,15 @@ public static class FiltersApi
         return Results.Ok(new FilterListModel([.. usable.Select(filter => Model(filter, reader))], others));
     }
 
-    private static IResult Get(string id, HttpContext context, FilterStore filters, CameraStore cameras)
+    private static IResult Get(string id, HttpContext context, FilterStore filters, CameraStore cameras, ZoneStore zones)
     {
         Principal viewer = context.Principal()!;
         return filters.Find(id) is { } filter && (Usable(filter, viewer.User.Id) || viewer.User.Role == Role.Admin)
-            ? Results.Ok(Model(filter, ReaderOf(viewer, cameras)))
+            ? Results.Ok(Model(filter, ViewingOf(viewer, cameras, zones)))
             : Problems.Missing("The filter");
     }
 
-    private static async Task<IResult> CreateAsync(HttpContext context, FilterStore filters, CameraStore cameras, ILoggerFactory loggers)
+    private static async Task<IResult> CreateAsync(HttpContext context, FilterStore filters, CameraStore cameras, ZoneStore zones, ILoggerFactory loggers)
     {
         JsonBody.Read<FilterRequest> body = await JsonBody.ReadAsync<FilterRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is { } problem)
@@ -399,13 +403,13 @@ public static class FiltersApi
         }
 
         Audit(context, loggers, made!, "created");
-        return Results.Created($"filters/{made!.Id}", Model(made, ReaderOf(viewer, cameras)));
+        return Results.Created($"filters/{made!.Id}", Model(made, ViewingOf(viewer, cameras, zones)));
     }
 
     private static (Filter? Filter, FilterRefusal Refusal, int Count) WithCount((Filter? Filter, FilterRefusal Refusal) written) => (written.Filter, written.Refusal, 0);
 
     private static async Task<IResult> UpdateAsync(
-        string id, HttpContext context, FilterStore filters, SubscriptionStore subscriptions, FilterRuleStore rules, CameraStore cameras, ZoneStore zones, SettingsStore settings,
+        string id, HttpContext context, FilterStore filters, AlertRuleStore alertRules, FeedViewStore views, CameraStore cameras, ZoneStore zones, SettingsStore settings,
         ILoggerFactory loggers)
     {
         JsonBody.Read<FilterRequest> body = await JsonBody.ReadAsync<FilterRequest>(context, MaxBodyBytes).ConfigureAwait(false);
@@ -430,15 +434,15 @@ public static class FiltersApi
             return refused;
         }
 
+        if (OldRouteOwns(stored, alertRules, views) is { } owned)
+        {
+            return owned;
+        }
+
         (string? name, FilterVisibility? visibility, FilterConditions? conditions, List<FieldError> errors) = Draft(body.Value!, stored.Visibility);
         if (errors.Count == 0 && visibility == FilterVisibility.Public && stored.Visibility == FilterVisibility.Private && viewer.User.Role != Role.Admin)
         {
             return Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "Only an admin makes a filter public");
-        }
-
-        if (errors.Count == 0 && DwellRoom(id, conditions!, filters, subscriptions, rules, FilterEvents.Box(cameras, zones, settings)) is { } full)
-        {
-            errors.Add(full);
         }
 
         if (errors.Count > 0)
@@ -446,14 +450,24 @@ public static class FiltersApi
             return Problems.Invalid([.. errors]);
         }
 
-        (Filter? changed, FilterRefusal refusal) = filters.Change(id, name!, conditions!, visibility!.Value);
+        // Only an admin writes a public filter or makes one public, and an owner their own private one: neither reads it cut (Model), so a save
+        // never widens a filter by cameras or zones its writer could not see.
+        FieldError? full = null;
+        string? owner = visibility == FilterVisibility.Public ? null : stored.OwnerUserId;
+        (Filter? changed, FilterRefusal refusal) = filters.Change(id, name!, conditions!, visibility!.Value,
+            DwellGuard(id, owner, conditions, FilterEvents.Box(cameras, zones, settings), becomesLive: false, error => full = error));
+        if (full is not null)
+        {
+            return Problems.Invalid(full);
+        }
+
         if (Refused(refusal, 0) is { } refusedWrite)
         {
             return refusedWrite;
         }
 
         Audit(context, loggers, changed!, "changed");
-        return Results.Ok(Model(changed!, ReaderOf(viewer, cameras)));
+        return Results.Ok(Model(changed!, ViewingOf(viewer, cameras, zones)));
     }
 
     private static IResult Delete(string id, HttpContext context, FilterStore filters, AlertRuleStore alertRules, FeedViewStore views, ILoggerFactory loggers)
@@ -474,12 +488,9 @@ public static class FiltersApi
             return refused;
         }
 
-        // R9: for one release a rule's or a view's filter goes with its rule or view, through the old routes, so nothing is left half-gone
-        // (a rule alerting with no filter, or a filter coming back at the rule's next edit).
-        if (alertRules.Find(id) is not null || stored.OwnerUserId is { } owner && views.Find(owner, id) is not null)
+        if (OldRouteOwns(stored, alertRules, views) is { } owned)
         {
-            return Problems.Of(StatusCodes.Status409Conflict, Problems.FilterInUse, "This filter is still an alert rule or a feed view",
-                "Delete the rule in Rules, or the view in the feed, and its filter goes with it.");
+            return owned;
         }
 
         if (Refused(filters.Remove(id), 0) is { } refusedWrite)
@@ -491,21 +502,21 @@ public static class FiltersApi
         return Results.NoContent();
     }
 
-    private static IResult Preview(string id, HttpContext context, FilterStore filters, FilterQuery query, CameraStore cameras, ZoneStore zones, SettingsStore settings,
-        TimeProvider time, ILoggerFactory loggers)
+    private static Task<IResult> PreviewAsync(string id, HttpContext context, FilterStore filters, FilterQuery query, FilterPreviewGate gate, CameraStore cameras,
+        ZoneStore zones, SettingsStore settings, TimeProvider time, ILoggerFactory loggers)
     {
         Principal viewer = context.Principal()!;
         if (filters.Find(id) is not { } filter || !Usable(filter, viewer.User.Id))
         {
-            return Problems.Missing("The filter");
+            return Task.FromResult(Problems.Missing("The filter"));
         }
 
-        return RunPreview(filter, viewer, query, cameras, zones, settings, time, loggers);
+        return RunPreviewAsync(filter, context, viewer, query, gate, cameras, zones, settings, time, loggers);
     }
 
     /// <summary>The editor's preview before a save (E2): the conditions as sent, read as a saved filter's are, through the reader's scope.</summary>
-    private static async Task<IResult> PreviewDraftAsync(HttpContext context, FilterQuery query, CameraStore cameras, ZoneStore zones, SettingsStore settings,
-        TimeProvider time, ILoggerFactory loggers)
+    private static async Task<IResult> PreviewDraftAsync(HttpContext context, FilterQuery query, FilterPreviewGate gate, CameraStore cameras, ZoneStore zones,
+        SettingsStore settings, TimeProvider time, ILoggerFactory loggers)
     {
         JsonBody.Read<FilterPreviewRequest> body = await JsonBody.ReadAsync<FilterPreviewRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is { } problem)
@@ -523,15 +534,42 @@ public static class FiltersApi
         Principal viewer = context.Principal()!;
         DateTimeOffset now = time.GetUtcNow();
         var draft = new Filter("draft", "Draft", viewer.User.Id, FilterVisibility.Private, null, conditions, 1, viewer.User.Id, now, now);
-        return RunPreview(draft, viewer, query, cameras, zones, settings, time, loggers);
+        return await RunPreviewAsync(draft, context, viewer, query, gate, cameras, zones, settings, time, loggers).ConfigureAwait(false);
     }
 
-    private static IResult RunPreview(Filter filter, Principal viewer, FilterQuery query, CameraStore cameras, ZoneStore zones, SettingsStore settings,
-        TimeProvider time, ILoggerFactory loggers)
+    /// <summary>
+    /// A preview, saved or draft, through the box's <see cref="FilterPreviewGate"/>: at most two at once; one more waits briefly, then is asked to
+    /// come back (429 with <c>Retry-After</c>). A request that closes stops its statement.
+    /// </summary>
+    private static async Task<IResult> RunPreviewAsync(Filter filter, HttpContext context, Principal viewer, FilterQuery query, FilterPreviewGate gate,
+        CameraStore cameras, ZoneStore zones, SettingsStore settings, TimeProvider time, ILoggerFactory loggers)
     {
+        CancellationToken aborted = context.RequestAborted;
+        if (!await gate.EnterAsync(aborted).ConfigureAwait(false))
+        {
+            context.Response.Headers.RetryAfter = FilterPreviewGate.RetryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+            return Problems.Of(StatusCodes.Status429TooManyRequests, Problems.TooManyPreviews, "Other previews are running", "Ask again in a moment.");
+        }
+
         Stopwatch watch = Stopwatch.StartNew();
-        (int count, bool capped, IReadOnlyList<FilterPreviewRow> rows) = query.Preview(
-            filter, ReaderOf(viewer, cameras), FilterEvents.Box(cameras, zones, settings), time.GetUtcNow() - PreviewWindow, RulePreview.MaxObjects, RulePreview.MaxRows);
+        int count;
+        bool capped;
+        IReadOnlyList<FilterPreviewRow> rows;
+        try
+        {
+            (count, capped, rows) = query.Preview(filter, ReaderOf(viewer, cameras), FilterEvents.Box(cameras, zones, settings), time.GetUtcNow() - PreviewWindow,
+                RulePreview.MaxObjects, RulePreview.MaxRows, aborted);
+        }
+        catch (Exception stopped) when (aborted.IsCancellationRequested && stopped is SqliteException or OperationCanceledException)
+        {
+            // The request closed: its statement was interrupted, and no one reads the answer.
+            return Results.Empty;
+        }
+        finally
+        {
+            gate.Leave();
+        }
+
         long elapsedMs = watch.ElapsedMilliseconds;
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         ControlLog.FilterPreviewed(logger, elapsedMs, count, capped);
@@ -595,11 +633,6 @@ public static class FiltersApi
 
         SubscriptionRequest sent = body.Value!;
         (Subscription? draft, List<FieldError> errors) = SubscriptionOf(sent.Channels, sent.Level, sent.BreakSeconds, sent.QuietHours, null);
-        if (errors.Count == 0 && filter.Conditions is { } conditions && DwellRoom(id, conditions, filters, subscriptions, rules, FilterEvents.Box(cameras, zones, settings)) is { } full)
-        {
-            errors.Add(full);
-        }
-
         if (errors.Count > 0)
         {
             return Problems.Invalid([.. errors]);
@@ -617,7 +650,14 @@ public static class FiltersApi
             Policy = before?.Policy ?? SubscriptionPolicy.MayLeave,
             PausedUntil = sent.PausedUntil,
         };
-        (Subscription? written, _) = subscriptions.Put(subscription);
+        FieldError? full = null;
+        (Subscription? written, _) = subscriptions.Put(subscription,
+            DwellGuard(id, filter.OwnerUserId, filter.Conditions, FilterEvents.Box(cameras, zones, settings), becomesLive: true, error => full = error));
+        if (full is not null)
+        {
+            return Problems.Invalid(full);
+        }
+
         return written is null ? Problems.Missing("The filter") : Results.Ok(Model(written));
     }
 
@@ -679,11 +719,6 @@ public static class FiltersApi
             return Problems.Missing("The filter");
         }
 
-        if (filter.Conditions is { } conditions && DwellRoom(filter.Id, conditions, filters, subscriptions, rules, FilterEvents.Box(cameras, zones, settings)) is { } full)
-        {
-            return Problems.Invalid(full);
-        }
-
         Principal admin = context.Principal()!;
         bool forOther = user.Id != admin.User.Id;
         Subscription? before = subscriptions.Of(user.Id, filter.Id);
@@ -697,7 +732,14 @@ public static class FiltersApi
             Policy = SubscriptionPolicy.MayLeave,
             PausedUntil = before?.PausedUntil,
         };
-        (Subscription? written, _) = subscriptions.Put(subscription);
+        FieldError? full = null;
+        (Subscription? written, _) = subscriptions.Put(subscription,
+            DwellGuard(filter.Id, filter.OwnerUserId, filter.Conditions, FilterEvents.Box(cameras, zones, settings), becomesLive: true, error => full = error));
+        if (full is not null)
+        {
+            return Problems.Invalid(full);
+        }
+
         if (written is null)
         {
             return Problems.Missing("The filter");
@@ -732,7 +774,7 @@ public static class FiltersApi
         filters.Find(id) is null ? Problems.Missing("The filter") : Results.Ok(rules.Of(id).Select(Model).ToList());
 
     private static async Task<IResult> AddRuleAsync(
-        string id, HttpContext context, FilterStore filters, FilterRuleStore rules, SubscriptionStore subscriptions, CameraStore cameras, ZoneStore zones, SettingsStore settings,
+        string id, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, CameraStore cameras, ZoneStore zones, SettingsStore settings,
         ILoggerFactory loggers)
     {
         JsonBody.Read<FilterRuleRequest> body = await JsonBody.ReadAsync<FilterRuleRequest>(context, MaxBodyBytes).ConfigureAwait(false);
@@ -753,12 +795,19 @@ public static class FiltersApi
                 "Give a rule of kind priority (params level normal or urgent) or keep_footage."));
         }
 
-        if (filter.Conditions is { } conditions && DwellRoom(id, conditions, filters, subscriptions, rules, FilterEvents.Box(cameras, zones, settings)) is { } full)
+        if (OldRouteOwns(filter, alertRules, views) is { } owned)
+        {
+            return owned;
+        }
+
+        FieldError? full = null;
+        (FilterRule? made, FilterRuleRefusal refusal) = rules.Add(context.Principal()!.User, id, kind, @params,
+            DwellGuard(id, null, filter.Conditions, FilterEvents.Box(cameras, zones, settings), becomesLive: true, error => full = error));
+        if (full is not null)
         {
             return Problems.Invalid(full);
         }
 
-        (FilterRule? made, FilterRuleRefusal refusal) = rules.Add(context.Principal()!.User, id, kind, @params);
         if (RuleRefused(refusal) is { } refused)
         {
             return refused;
@@ -768,7 +817,8 @@ public static class FiltersApi
         return Results.Created($"filters/{id}/rules/{made!.Id}", Model(made));
     }
 
-    private static async Task<IResult> ChangeRuleAsync(string id, string ruleId, HttpContext context, FilterStore filters, FilterRuleStore rules, ILoggerFactory loggers)
+    private static async Task<IResult> ChangeRuleAsync(
+        string id, string ruleId, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, ILoggerFactory loggers)
     {
         JsonBody.Read<FilterRuleChangeRequest> body = await JsonBody.ReadAsync<FilterRuleChangeRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is { } problem)
@@ -781,35 +831,39 @@ public static class FiltersApi
             return Problems.Missing("The rule");
         }
 
-        FilterRuleChangeRequest sent = body.Value!;
-        User writer = context.Principal()!.User;
-        if (sent.Params is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) })
+        if (OldRouteOwns(filter, alertRules, views) is { } owned)
         {
-            if (ParamsOf(stored.Kind, sent.Params) is not { } @params)
-            {
-                return Problems.Invalid(new FieldError("params", "Give the params of the rule's kind."));
-            }
-
-            if (RuleRefused(rules.Change(writer, ruleId, @params)) is { } refused)
-            {
-                return refused;
-            }
+            return owned;
         }
 
-        if (RuleRefused(rules.Turn(writer, ruleId, sent.On ?? stored.On, sent.OffUntil)) is { } refusedTurn)
+        FilterRuleChangeRequest sent = body.Value!;
+        FilterRuleParams? @params = null;
+        if (sent.Params is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } && (@params = ParamsOf(stored.Kind, sent.Params)) is null)
         {
-            return refusedTurn;
+            return Problems.Invalid(new FieldError("params", "Give the params of the rule's kind."));
+        }
+
+        // Its params and its switch in one write: both, or neither.
+        if (RuleRefused(rules.Set(context.Principal()!.User, ruleId, @params, sent.On ?? stored.On, sent.OffUntil)) is { } refused)
+        {
+            return refused;
         }
 
         AuditFilter(context, loggers, id, $"changed the {stored.Kind} rule of the filter {filter.Name}", "rule changed");
         return Results.Ok(Model(rules.Of(id).First(rule => rule.Id == ruleId)));
     }
 
-    private static IResult RemoveRule(string id, string ruleId, HttpContext context, FilterStore filters, FilterRuleStore rules, ILoggerFactory loggers)
+    private static IResult RemoveRule(
+        string id, string ruleId, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, ILoggerFactory loggers)
     {
         if (filters.Find(id) is not { } filter || rules.Of(id).FirstOrDefault(rule => rule.Id == ruleId) is not { } stored)
         {
             return Problems.Missing("The rule");
+        }
+
+        if (OldRouteOwns(filter, alertRules, views) is { } owned)
+        {
+            return owned;
         }
 
         if (RuleRefused(rules.Remove(context.Principal()!.User, ruleId)) is { } refused)
@@ -901,28 +955,79 @@ public static class FiltersApi
     }
 
     /// <summary>
-    /// The controller's ruling after F2: at most <see cref="FilterLimits.MaxDwellThresholdsPerZone"/> distinct live dwell thresholds per zone. A
-    /// filter checked as events arrive (one with a subscription or a rule, R7) that would add another to a zone with that many is refused,
-    /// naming the zone and the thresholds in use; a write that adds none passes.
+    /// The dwell room as a check inside the write that makes the filter live or changes it (no time between the check and the write): false,
+    /// with <paramref name="refused"/> told why, when <see cref="DwellRoom"/> refuses.
     /// </summary>
-    private static FieldError? DwellRoom(string filterId, FilterConditions conditions, FilterStore filters, SubscriptionStore subscriptions, FilterRuleStore rules, FilterContext box)
+    private static Func<SqliteConnection, SqliteTransaction, bool> DwellGuard(
+        string filterId, string? ownerUserId, FilterConditions? conditions, FilterContext box, bool becomesLive, Action<FieldError> refused) =>
+        (connection, transaction) =>
+        {
+            if (conditions is null || DwellRoom(connection, transaction, filterId, ownerUserId, conditions, box, becomesLive) is not { } full)
+            {
+                return true;
+            }
+
+            refused(full);
+            return false;
+        };
+
+    /// <summary>
+    /// The live dwell thresholds per zone (the ruling after F2, as PR 137's review shapes it), counting the filters checked as events arrive
+    /// (one with a subscription or a rule, R7):
+    /// <list type="bullet">
+    /// <item>public filters hold at most <see cref="FilterLimits.MaxDwellThresholdsPerZone"/> per zone;</item>
+    /// <item>each user's own private filters may add at most <see cref="FilterLimits.MaxOwnDwellThresholdsPerZone"/> per zone beyond those.</item>
+    /// </list>
+    /// A write that would add one past either is refused, naming the zone, the public thresholds and (for a private filter) the user's own,
+    /// never another user's; a write that adds none passes.
+    /// </summary>
+    private static FieldError? DwellRoom(
+        SqliteConnection connection, SqliteTransaction transaction, string filterId, string? ownerUserId, FilterConditions conditions, FilterContext box, bool becomesLive)
     {
         if (!conditions.All.Any(HasDwell))
         {
             return null;
         }
 
-        var live = new HashSet<string>(subscriptions.All().Select(subscription => subscription.FilterId).Concat(rules.All().Select(rule => rule.FilterId)), StringComparer.Ordinal);
-        List<LiveFilter> others = [.. filters.All().Where(filter => live.Contains(filter.Id) && filter.Id != filterId && filter.Conditions is not null).Select(filter => new LiveFilter(filter.Id, filter.Conditions!))];
-        Dictionary<string, long[]> before = PerZone(LiveFilters.Thresholds(others, box));
-        Dictionary<string, long[]> after = PerZone(LiveFilters.Thresholds([.. others, new LiveFilter(filterId, conditions)], box));
-        foreach ((string zone, long[] ms) in after)
+        var live = new HashSet<string>(
+            SubscriptionStore.All(connection, transaction).Select(subscription => subscription.FilterId)
+                .Concat(FilterRuleStore.All(connection, transaction).Select(rule => rule.FilterId)),
+            StringComparer.Ordinal);
+        if (!becomesLive && !live.Contains(filterId))
         {
-            if (ms.Length > FilterLimits.MaxDwellThresholdsPerZone && ms.Length > (before.TryGetValue(zone, out long[]? had) ? had.Length : 0))
+            // A filter no one is told about and no rule reads is a query when opened: it asks the box to write nothing.
+            return null;
+        }
+
+        Filter[] others = [.. FilterStore.All(connection, transaction).Where(filter => live.Contains(filter.Id) && filter.Id != filterId && filter.Conditions is not null)];
+        Dictionary<string, long[]> Of(IEnumerable<Filter> filters) =>
+            PerZone(LiveFilters.Thresholds([.. filters.Select(filter => new LiveFilter(filter.Id, filter.Conditions!))], box));
+        Dictionary<string, long[]> publicOnes = Of(others.Where(filter => filter.OwnerUserId is null));
+        Dictionary<string, long[]> own = ownerUserId is null ? [] : Of(others.Where(filter => filter.OwnerUserId == ownerUserId));
+        Dictionary<string, long[]> asked = PerZone(LiveFilters.Thresholds([new LiveFilter(filterId, conditions)], box));
+        static string Seconds(IEnumerable<long> ms) => string.Join(", ", ms.Order().Select(value => (value / 1000).ToString(CultureInfo.InvariantCulture)));
+        foreach ((string zone, long[] mine) in asked)
+        {
+            long[] shared = publicOnes.TryGetValue(zone, out long[]? found) ? found : [];
+            string name = zone.Length == 0 ? "the whole picture" : box.Zones.FirstOrDefault(known => known.ZoneId == zone)?.Name ?? zone;
+            if (ownerUserId is null)
             {
-                string name = zone.Length == 0 ? "the whole picture" : box.Zones.FirstOrDefault(known => known.ZoneId == zone)?.Name ?? zone;
-                string inUse = string.Join(", ", (before.TryGetValue(zone, out long[]? used) ? used : []).Select(value => (value / 1000).ToString(CultureInfo.InvariantCulture)));
-                return new FieldError("conditions", $"The zone {name} has {FilterLimits.MaxDwellThresholdsPerZone.ToString(CultureInfo.InvariantCulture)} dwell thresholds in use ({inUse} s); use one of them.");
+                int after = shared.Union(mine).Count();
+                if (after > FilterLimits.MaxDwellThresholdsPerZone && after > shared.Length)
+                {
+                    return new FieldError("conditions",
+                        $"The zone {name} has {FilterLimits.MaxDwellThresholdsPerZone.ToString(CultureInfo.InvariantCulture)} public dwell thresholds in use ({Seconds(shared)} s); use one of them.");
+                }
+
+                continue;
+            }
+
+            long[] ownBefore = [.. (own.TryGetValue(zone, out long[]? had) ? had : []).Except(shared)];
+            long[] ownAfter = [.. ownBefore.Union(mine).Except(shared)];
+            if (ownAfter.Length > FilterLimits.MaxOwnDwellThresholdsPerZone && ownAfter.Length > ownBefore.Length)
+            {
+                return new FieldError("conditions",
+                    $"The zone {name} has the public dwell thresholds ({Seconds(shared)} s) and your own {FilterLimits.MaxOwnDwellThresholdsPerZone.ToString(CultureInfo.InvariantCulture)} beyond them ({Seconds(ownBefore)} s); use one of them.");
             }
         }
 
@@ -1012,6 +1117,16 @@ public static class FiltersApi
 
     private static string NewId() => Bullseye.Security.GlobalIds.New(DateTimeOffset.UtcNow, Random);
 
+    /// <summary>
+    /// R9, until F5b's flip: a filter that is still an alert rule's or a feed view's is written and deleted through its rule or view only (the
+    /// old routes sync it), so an edit here is never lost at the rule's next save, and nothing is left half-gone. 409 <c>filter-in-use</c>.
+    /// </summary>
+    private static IResult? OldRouteOwns(Filter filter, AlertRuleStore alertRules, FeedViewStore views) =>
+        alertRules.Find(filter.Id) is not null || filter.OwnerUserId is { } owner && views.Find(owner, filter.Id) is not null
+            ? Problems.Of(StatusCodes.Status409Conflict, Problems.FilterInUse, "This filter is still an alert rule or a feed view",
+                "Edit or delete it in Rules, or as a view of the feed; its filter follows.")
+            : null;
+
     private static IResult BuiltIn() =>
         Problems.Of(StatusCodes.Status409Conflict, Problems.BuiltinRule, "A built-in filter cannot be changed or deleted", "Hide it from your list instead.");
 
@@ -1040,34 +1155,105 @@ public static class FiltersApi
         FilterRuleRefusal.NoFilter => Problems.Missing("The filter"),
         FilterRuleRefusal.NoRule => Problems.Missing("The rule"),
         FilterRuleRefusal.Exists => Problems.Of(StatusCodes.Status409Conflict, Problems.RuleExists, "The filter has a rule of this kind already", "Change that rule instead."),
+        FilterRuleRefusal.NotPublic => Problems.Of(StatusCodes.Status409Conflict, Problems.RulesPublicOnly, "Rules go on public filters only", "A rule acts for everyone; make the filter public first."),
         _ => Problems.Invalid(new FieldError(string.Empty, "The rule was not written.")),
     };
 
-    /// <summary>The filter as the reader may read it: cameras they may not see left out of its camera conditions, and counted.</summary>
-    private static FilterModel Model(Filter filter, FilterReader reader)
+    /// <summary>Whose eyes a filter is answered through: the reader's scope, who they are, and which camera each zone is on.</summary>
+    private sealed record Viewing(FilterReader Reader, string UserId, IReadOnlyDictionary<string, string> ZoneCameras);
+
+    private static Viewing ViewingOf(Principal viewer, CameraStore cameras, ZoneStore zones) =>
+        new(ReaderOf(viewer, cameras), viewer.User.Id, FeedApi.ZonesOf(cameras, zones).GroupBy(zone => zone.ZoneId, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First().CameraId, StringComparer.Ordinal));
+
+    /// <summary>The condition fields that hold zone picks: a pick by id of a zone on a camera the reader may not see is left out of them.</summary>
+    private static readonly string[] ZoneFields = ["include", "leaveOut", "zones"];
+
+    /// <summary>
+    /// The filter as the reader may read it (PR 137's review). The owner's own private filter is theirs, never cut. Elsewhere, cameras the
+    /// reader may not see are left out of the camera conditions, and zone picks by id of zones on those cameras out of the zone, dwell,
+    /// moving, count and first-step conditions; each such condition says how many entries it holds that the reader may not see
+    /// (<c>hidden</c>), so an include of only hidden cameras never reads as "any camera", and the filter counts the cameras
+    /// (<c>hiddenCameras</c>). Line conditions name lines, not cameras, and are left as they are.
+    /// </summary>
+    private static FilterModel Model(Filter filter, Viewing viewing)
     {
+        FilterReader reader = viewing.Reader;
+        bool cut = reader.Cameras is not null && !(filter.OwnerUserId is { } owner && owner == viewing.UserId);
         bool Sees(string camera) => reader.Cameras is null || reader.Cameras.Contains(camera, StringComparer.Ordinal);
         var hidden = new HashSet<string>(StringComparer.Ordinal);
-        IReadOnlyList<FilterCondition> Strip(IReadOnlyList<FilterCondition> group) =>
-        [
-            .. group.Select(condition => condition switch
-            {
-                CameraCondition camera => new CameraCondition(new Pick<string>(Keep(camera.Cameras.Include), Keep(camera.Cameras.LeaveOut))),
-                AnyOfCondition anyOf => new AnyOfCondition([.. anyOf.Groups.Select(Strip)]),
-                _ => condition,
-            }),
-        ];
-        List<string> Keep(IReadOnlyList<string> cameras)
+
+        int Strip(JsonArray group)
         {
-            foreach (string camera in cameras.Where(camera => !Sees(camera)))
+            foreach (JsonObject condition in group.OfType<JsonObject>())
             {
-                hidden.Add(camera);
+                string? kind = condition["kind"]?.GetValue<string>();
+                int left = 0;
+                if (kind == CameraCondition.Name)
+                {
+                    foreach (string field in new[] { "include", "leaveOut" })
+                    {
+                        if (condition[field] is JsonArray cameras)
+                        {
+                            foreach (JsonNode? camera in cameras.ToList())
+                            {
+                                if (camera?.GetValue<string>() is { } id && !Sees(id))
+                                {
+                                    hidden.Add(id);
+                                    cameras.Remove(camera);
+                                    left++;
+                                }
+                            }
+                        }
+                    }
+                }
+                else if (kind == AnyOfCondition.Name && condition["groups"] is JsonArray groups)
+                {
+                    foreach (JsonArray inner in groups.OfType<JsonArray>())
+                    {
+                        Strip(inner);
+                    }
+                }
+                else if (kind is ZoneCondition.Name or DwellCondition.Name or MovingCondition.Name or CountCondition.Name or FirstStepCondition.Name)
+                {
+                    foreach (string field in ZoneFields)
+                    {
+                        if (condition[field] is JsonArray picks)
+                        {
+                            foreach (JsonNode? pick in picks.ToList())
+                            {
+                                if (pick?["id"]?.GetValue<string>() is { } zone && viewing.ZoneCameras.TryGetValue(zone, out string? camera) && !Sees(camera))
+                                {
+                                    hidden.Add(camera);
+                                    picks.Remove(pick);
+                                    left++;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (left > 0)
+                {
+                    condition["hidden"] = left;
+                }
             }
 
-            return [.. cameras.Where(Sees)];
+            return hidden.Count;
         }
 
-        JsonElement? conditions = filter.Conditions is { } read ? JsonDocument.Parse(new FilterConditions(Strip(read.All)).ToJson()).RootElement.Clone() : null;
+        JsonElement? conditions = null;
+        if (filter.Conditions is { } read)
+        {
+            JsonNode root = JsonNode.Parse(read.ToJson())!;
+            if (cut && root["all"] is JsonArray all)
+            {
+                Strip(all);
+            }
+
+            conditions = JsonSerializer.SerializeToElement(root);
+        }
+
         return new FilterModel(
             filter.Id,
             filter.Name,

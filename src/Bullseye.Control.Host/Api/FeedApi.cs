@@ -143,6 +143,7 @@ public static class FeedApi
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         api.MapPut("feed/{alertId}/reviewed", (string alertId, HttpContext context, FeedStore feed, AlertMarkStore marks) => Reviewed(alertId, context, feed, marks, true))
@@ -399,7 +400,9 @@ public static class FeedApi
         return Results.NoContent();
     }
 
-    private static async Task<IResult> MarkManyAsync(HttpContext context, FeedStore feed, AlertMarkStore marks, CameraStore cameras, ZoneStore zones)
+    // "Mark all" through a saved filter (query filter=) marks only what that filtered feed shows.
+    private static async Task<IResult> MarkManyAsync(
+        HttpContext context, FeedStore feed, AlertMarkStore marks, CameraStore cameras, ZoneStore zones, FilterStore filters, SettingsStore settings, string? filter)
     {
         JsonBody.Read<MarkReviewedRequest> body = await JsonBody.ReadAsync<MarkReviewedRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is { } problem)
@@ -424,12 +427,12 @@ public static class FeedApi
             errors.Add(new FieldError("ids", "Each id must be a row id."));
         }
 
-        FeedFilter filter = FeedFilter.Any;
+        FeedFilter feedFilter = FeedFilter.Any;
         if (request.Filter is { } sent)
         {
             (FeedFilter? read, List<FieldError> filterErrors) = FilterOf(sent, "filter");
             errors.AddRange(filterErrors);
-            filter = read ?? FeedFilter.Any;
+            feedFilter = read ?? FeedFilter.Any;
         }
 
         if (errors.Count > 0)
@@ -442,6 +445,12 @@ public static class FeedApi
             return Problems.NoSession();
         }
 
+        (Domain.Filters.FilterClause? saved, IResult? unknown) = FiltersApi.Saved(filter, viewer, filters, cameras, zones, settings);
+        if (unknown is not null)
+        {
+            return unknown;
+        }
+
         List<string> ids;
         if (request.Ids is { } asked)
         {
@@ -449,7 +458,7 @@ public static class FeedApi
         }
         else
         {
-            FeedQuery query = Query(viewer, cameras, zones, filter, true, null, null, null, MaxLimit);
+            FeedQuery query = Query(viewer, cameras, zones, feedFilter, true, null, null, null, MaxLimit) with { Saved = saved };
             ids = [.. feed.AlertIds(query, request.Before!.Value, MaxMarkAll)];
         }
 
