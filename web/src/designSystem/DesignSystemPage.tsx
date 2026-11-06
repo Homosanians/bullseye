@@ -2048,6 +2048,33 @@ function FiltersDoDontPattern() {
         bad={bad([<span key="a">• A vendor kind</span>])}
       />
       <FilterDoDont
+        title="Room to edit"
+        why="Squeezed into the narrow left column: the switch cut off, every line wrapped."
+        good={bad([
+          <span key="a">Middle column: the editor, its parts in two columns</span>,
+          <span key="b">Left: the list, the row marked Editing</span>,
+        ])}
+        bad={bad([<span key="a">Left column: Whole picture | Only i…</span>])}
+      />
+      <FilterDoDont
+        title="Zones by name"
+        why="A zone's id on screen ('Zones: zone-gate') says nothing."
+        good={bad([<span key="a">Zones: Dune on Dune</span>])}
+        bad={bad([<span key="a">Zones: zone-gate</span>])}
+      />
+      <FilterDoDont
+        title="A picture's own words"
+        why="Words drawn in the picture's corner under the card's kind chip read as stray text ('Person 14Z')."
+        good={bad([<span key="a">[Gate 12:04:05Z] … picture … [Person]</span>])}
+        bad={bad([<span key="a">[Person]14Z</span>])}
+      />
+      <FilterDoDont
+        title="A drop the list refuses"
+        why="A row that snaps back unexplained looks broken."
+        good={bad([<span key="a">Dashed in the danger colour: 'Pinned filters stay first'</span>])}
+        bad={bad([<span key="a">The row jumps back after the drop</span>])}
+      />
+      <FilterDoDont
         title="Where"
         why="'Zones is not intuitive, it should be incorporated to cameras': each camera its whole picture or some zones."
         good={bad([

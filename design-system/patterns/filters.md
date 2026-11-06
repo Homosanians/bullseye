@@ -14,7 +14,9 @@ The model:
 - **The list** (`useFilters`, `web/src/filters/`): All events and Detections first, then my filters, public and private: pinned first, then in my order (`filters/places`). Hidden ones are kept out of every picker and listed apart ("Hidden (2)"), where they are shown again. System filters (camera offline and the rest) are listed only on the Notifications tab.
 - **One reading, shared:** the Events page's left column, Live's Feed tab and the phone's chips (`FeedPicker`), and View options' "Timeline events" read the same list in the same order. A write anywhere reads it again.
 - **A choice** is `all`, `detections` or `filter:<id>`; a saved filter is every event under it (`feed?show=all&filter=`, Search's `filter=`, the marks' `filter=`). `view:<id>` is that view's private filter, `alerts` is Detections.
-- **A row** (`FilterColumn`): a press opens the filter, its editor under it. Marks after the name: a pin when pinned, `Users` when public, `Lock` when private, each read out (", public"). No "⋯": **pin and hide are small icon buttons on the row**, shown on hover or focus on a desktop and always on touch; delete is in the editor, confirmed. **My filters are put in order by a grip** (`SortableList`). Nothing on a row says what is the default: no "Normal · Pushes · 0 today".
+- **The list** holds All events and Detections like any filter: hidden and moved too (the owner's model). Pinned ones stay first; a drop that would put an unpinned one above them is refused visibly.
+- **A row says only what differs** (`GET filters/summary`, one read): a bell, filled, when it notifies me; quiet badges "Urgent", "Keeps footage", "Off until 18:00"; its count in the last 24 h on its own at the right ("46", "999+"). Nothing for the default.
+- **A row** (`FilterColumn`): a press opens the filter; on a wide screen the editor opens in the middle column, elsewhere under it. Marks after the name: a pin when pinned, `Users` when public, `Lock` when private, each read out (", public"). No "⋯": **pin and hide are small icon buttons on the row**, shown on hover or focus on a desktop and always on touch; delete is in the editor, confirmed. **My filters are put in order by a grip** (`SortableList`). Nothing on a row says what is the default: no "Normal · Pushes · 0 today".
 - **An administrator** also sees "Others' private filters", apart and read-only: a press shows their conditions in words, never their results.
 
 ## The editor: Conditions · Notify · Rules
@@ -31,6 +33,8 @@ Under the selected filter (a built-in's folds until "Conditions, Save as filter,
   - **Kept as it is:** an OR group of another shape, `counted`, a second condition of one kind: named, saved unchanged.
   - **Under the conditions:** the filter in one plain line ("Fence · Walkway zone · person, vehicle or animal"); "The same object must be in the zone and have the label." when both are set; "Walkway is on Fence, so the camera tick adds nothing" when a ticked camera is implied by a ticked zone; hidden cameras ("Cameras: + 2 cameras you can't see. They are kept.").
 - **The preview** (`PreviewStrip`): the count as a headline, "Would have matched 46 times in the last 24 h" ("once", "1,000+"), over the newest matches as the Events results' cards (`ResultCard`: picture, time chip, camera); a card opens the player. A skeleton while counted; "No matches in the last 24 h"; a busy box (429) said calmly, "The box is counting other previews; trying again in 2 s.", the last count kept. The draft's (`POST filters/preview`) 500 ms after a change, the saved filter's own otherwise.
+- **Conditions this screen can't read** (another version or kind): "This filter uses conditions this screen can't edit."; a save sends the name only and the server keeps them; no Save as. A save that changed no condition leaves them out too.
+- **Save as is refused on a filter cut to what I may see** ("Save as can't copy the cameras you can't see: ask an administrator."): a copy would widen to any camera.
 - **A draft is not the results:** "Not saved: the results show the filter as saved."
 - **Actions:** Save, Save as filter (any list: the draft with the page's search added), Discard changes, Delete (confirmed). 422s at their fields. Until the switch-over (F5b) a filter still a rule or a view: "**Editing comes with the switch-over.**", a status.
 - **Notify** (`NotifyMe`): "Notify me" on or off; on, its words ("Push, critical · Set by admin") and the one subscription editor (`SubscriptionForm`): **Level** Normal | Important | Critical ("Critical arrives as important in the browser."), **At most once every** (a `DurationField`; empty: the camera's), **Pause**, and under **More** the channels (Push, E-mail: an override of Settings' channels per level). No quiet hours here: they are the user's, in Settings. One an administrator set may be left when its policy is `may_leave`; otherwise the switch is off and says so. **An administrator** on a public filter also has **Notify others**: "Notify everyone", or users ticked and "Save who is notified": subscriptions set by admin, `may_leave`.
@@ -39,7 +43,8 @@ Under the selected filter (a built-in's folds until "Conditions, Save as filter,
 ## The Notifications tab (`#/events/notifications`)
 
 - **What notifies me:** "System" first (Camera offline, Camera back online, Recorder unreachable, Storage problem, Bullseye offline), then my filters' subscriptions, each a link to its filter and editable in place with the same `SubscriptionForm`.
-- **Subscriptions of others** (administrators): a user, their subscriptions, "Subscribe them to" a public filter.
+- **Subscriptions of others** (administrators): a user, their subscriptions each "Their own" or "Set by admin", "Subscribe them to" a public filter. A change keeps who set it and its policy (the server's own rule).
+- **A result of a saved filter** says "Why is this here?" with the filter in one line, and offers "Pause notifications 1 h" when the filter notifies me.
 - **Notices sent:** mine, everyone's for an administrator ("To"): Sent, Filter, Revision, Channel, Level, Result.
 
 ## Settings › Notifications: how notices reach me
@@ -63,6 +68,11 @@ The page draws each pair on the shared `DoDont` (Patterns › "Filters: Do and D
 - **Words.** **Do:** Schedule, Objects, Event types, Only / All except. **Don't:** Hours, Labels, Kinds, Only these / Leave out, Matches (strange labels).
 - **Event types.** **Do:** a pictogram on every kind. **Don't:** grey bullet dots.
 - **Where.** **Do:** each camera: whole picture or some zones. **Don't:** a separate Zones section ("Zones is not intuitive, it should be incorporated to cameras").
+
+- **Room to edit.** **Do:** a wide screen edits in the middle column, in place of the results ("Back to the results"), its parts in two columns from 1280 px; the left column keeps the list, the row marked "Editing". **Don't:** the editor squeezed into the left column, its switches cut off (the owner's look at 1750 px).
+- **Zones by name.** **Do:** "Dune on Dune". **Don't:** a zone's id ("zone-gate").
+- **A picture's own words.** **Do:** the mock's picture words at the top, clear of the card's kind chip. **Don't:** words under the chip, read as "Person 14Z".
+- **A drop the list refuses.** **Do:** the row dashed in the danger colour, "Pinned filters stay first" said, then put back. **Don't:** a row that snaps back unexplained.
 
 ## Audit words (`screens/logLabels.ts`)
 
