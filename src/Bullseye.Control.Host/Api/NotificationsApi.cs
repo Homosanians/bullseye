@@ -247,7 +247,7 @@ public static class NotificationsApi
 
         return new NotificationRulesModel(
             [
-                .. store.Rules(user.Id, isAdmin)
+                .. store.Shown(user.Id, isAdmin)
                     .Where(rule => NotificationRules.IsListedFor(isAdmin, rule.Trigger))
                     .Select(rule =>
                     {

@@ -22,21 +22,24 @@ public enum NotificationPath
 }
 
 /// <summary>
-/// The one place the box chooses its notification path (F3). It stays on the matrix until F5: until then the old routes still write the matrix,
-/// the mutes and the rules, which the subscriptions would not see. Before F5 flips it (<c>NotificationPathFlipTests</c> guards this):
-/// <list type="number">
-/// <item>re-run the copy of the matrix under a new key (<c>subscriptions_from_matrix_2</c>, <see cref="SubscriptionMigration.ResyncKey"/>):
-/// the users added since F3's copy, the matrix rows they changed, their mutes, and the rules made or changed since;</item>
-/// <item>send the admins' one-time notice of the rules that pushed only while armed (<see cref="SubscriptionMigration.ArmedOnlyNotice"/>, the
-/// number in <see cref="SubscriptionMigration.ArmedOnlyKey"/>).</item>
+/// The one place the box chooses its notification path (F3): the subscriptions since F5b. The box takes it only once F5b's re-run has written
+/// <see cref="SubscriptionMigration.ResyncKey"/> (<see cref="Alerts.FilterPaths"/>; <c>NotificationPathFlipTests</c>): until then, and while
+/// the re-run fails, it stays on the matrix. F5b built F3's preconditions:
+/// <list type="bullet">
+/// <item>the re-run of the copy (<see cref="Alerts.Switchover"/>): the users added since, the matrix rows changed since, the mutes as pauses of
+/// the muter's own subscription only, and the rules made or changed since, the pending ones included; after it, the old routes' writes keep
+/// the subscriptions in step (<see cref="SubscriptionSync"/>);</item>
+/// <item>the admins' one-time notice of the rules that pushed only while armed (<see cref="SubscriptionMigration.ArmedOnlyNotice"/>), sent once
+/// at the switch and only when there are any;</item>
+/// <item>the subscriptions and filters cached by revision (<see cref="FilterCache"/>).</item>
 /// </list>
 /// </summary>
 public static class NotificationPaths
 {
-    public const NotificationPath Live = NotificationPath.Matrix;
+    public const NotificationPath Live = NotificationPath.Subscriptions;
 }
 
-/// <summary>A test's choice of path for the host it starts (registered as a service); the box registers none and runs <see cref="NotificationPaths.Live"/>.</summary>
+/// <summary>A test's choice of path for the host it starts (registered as a service), taken as it is; the box registers none and runs <see cref="NotificationPaths.Live"/>.</summary>
 public sealed record NotificationPathChoice(NotificationPath Path);
 
 /// <summary>
@@ -62,6 +65,80 @@ public sealed partial class NotificationDispatcher
     private readonly FilterStore? _filters;
     private readonly ZoneStore? _zones;
     private readonly ObjectStore? _objects;
+    private readonly Alerts.FilterPaths? _paths;
+    private readonly FilterCache? _cache;
+    private readonly Alerts.EventRules? _eventRules;
+    private int _armedOnlyAsked;
+
+    /// <summary>The path notices go by now: the configured one, taken by the box only once the switch's re-run ran.</summary>
+    public NotificationPath Path => _paths?.Notifications ?? _path;
+
+    /// <summary>The subscriptions and filters as of now: from the cache when there is one (read again only when they changed).</summary>
+    private (IReadOnlyList<Subscription> Subscriptions, IReadOnlyDictionary<string, Filter> Filters) Subscribed()
+    {
+        if (_cache is not null)
+        {
+            FilterSnapshot snapshot = _cache.Current();
+            return (snapshot.Subscriptions, snapshot.Filters);
+        }
+
+        return (_subscriptions!.All(), _filters!.All().ToDictionary(filter => filter.Id, StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// The event with its priority read from the rules' verdict once events' priority comes from the rules on filters (F5b; the notice's
+    /// "Urgent:"): an alert's words say urgent when the verdict is. Unchanged on today's path, and for an event with no alert words.
+    /// </summary>
+    private BoxEvent WithVerdict(BoxEvent e)
+    {
+        if (_eventRules is not { Path: Alerts.RulePath.FilterRules } rules || !e.Data.ContainsKey(AlertData.Priority))
+        {
+            return e;
+        }
+
+        string priority = VerdictWord(rules, e);
+        return e.Data[AlertData.Priority] == priority ? e : e with { Data = new Dictionary<string, string>(e.Data, StringComparer.Ordinal) { [AlertData.Priority] = priority } };
+    }
+
+    private static string VerdictWord(Alerts.EventRules rules, BoxEvent e) => rules.Note(e).Priority == Priority.Urgent ? "urgent" : "normal";
+
+    /// <summary>
+    /// The admins' one-time notice at the switch (owner: "N subscriptions used to notify only while armed and now always do"): once, when the
+    /// box goes by subscriptions, and only when N &gt; 0. Every active admin, on every channel that can reach them; a failure is logged, not retried.
+    /// </summary>
+    public async Task TellArmedOnlyAsync(CancellationToken cancellation)
+    {
+        if (_paths is null || Path != NotificationPath.Subscriptions || Interlocked.Exchange(ref _armedOnlyAsked, 1) != 0 || _paths.TakeArmedOnly() is not { } count)
+        {
+            return;
+        }
+
+        DateTimeOffset now = _time.GetUtcNow();
+        var notice = new Notice("armed-only", "armed-only", "armed-only", null, "Armed no longer holds notifications", SubscriptionMigration.ArmedOnlyNotice(count),
+            "#/settings/notifications", now);
+        foreach (UserRecord admin in _accounts.ListUsers().Where(user => user.Role == Role.Admin && user.Status == UserStatus.Active))
+        {
+            foreach (INotificationChannel channel in _channels.Values.Where(channel => channel.UnavailableReason(admin) is null))
+            {
+                try
+                {
+                    using var limit = new CancellationTokenSource(SendLimit, _time);
+                    using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, limit.Token);
+                    await channel.DeliverAsync(admin, notice, linked.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+                {
+                    return;
+                }
+#pragma warning disable CA1031 // The notice is told once; a channel that fails is logged and not tried again.
+                catch (Exception error)
+#pragma warning restore CA1031
+                {
+                    ControlLog.ArmedOnlyNoticeFailed(_logger, channel.Name, error.GetType().Name);
+                }
+            }
+        }
+    }
 
     private async Task HandleBySubscriptionsAsync(EventChange change, CancellationToken cancellation)
     {
@@ -72,14 +149,13 @@ public sealed partial class NotificationDispatcher
         }
 
         string? changeTrigger = NotificationRules.TriggerOf(change);
-        IReadOnlyList<Subscription> subscriptions = _subscriptions!.All();
+        (IReadOnlyList<Subscription> subscriptions, IReadOnlyDictionary<string, Filter> filters) = Subscribed();
         if (subscriptions.Count == 0)
         {
             return;
         }
 
         // R7: only the filters that carry a subscription, each checked once for the change.
-        Dictionary<string, Filter> filters = _filters!.All().ToDictionary(filter => filter.Id, StringComparer.Ordinal);
         Lazy<(FilterEvent Event, FilterContext Context)> read = new(() => ReadForFilters(e));
         var noticing = new Dictionary<string, Noticing>(StringComparer.Ordinal);
         foreach (string filterId in subscriptions.Select(subscription => subscription.FilterId).Distinct(StringComparer.Ordinal))
@@ -206,8 +282,8 @@ public sealed partial class NotificationDispatcher
     /// <summary>The retries of the subscription path: each repeats the notice its log row was for, if its subscription still wants it.</summary>
     private async Task DeliverDueBySubscriptionsAsync(CancellationToken cancellation)
     {
-        Dictionary<string, Subscription> subscriptions = _subscriptions!.All().ToDictionary(subscription => subscription.Id, StringComparer.Ordinal);
-        Dictionary<string, Filter> filters = _filters!.All().ToDictionary(filter => filter.Id, StringComparer.Ordinal);
+        (IReadOnlyList<Subscription> all, IReadOnlyDictionary<string, Filter> filters) = Subscribed();
+        Dictionary<string, Subscription> subscriptions = all.ToDictionary(subscription => subscription.Id, StringComparer.Ordinal);
         foreach (PendingDelivery due in _store.Due(_time.GetUtcNow(), 50))
         {
             cancellation.ThrowIfCancellationRequested();
@@ -280,7 +356,7 @@ public sealed partial class NotificationDispatcher
         {
             [AlertData.Rule] = match.RuleId,
             [AlertData.RuleName] = match.RuleName,
-            [AlertData.Priority] = match.Priority,
+            [AlertData.Priority] = _eventRules is { Path: Alerts.RulePath.FilterRules } rules ? VerdictWord(rules, e) : match.Priority,
             [AlertData.Match] = match.Id,
             [AlertData.RuleZoneNames] = string.Join(", ", match.Zones.Select(id => zones.FirstOrDefault(zone => zone.Id == id)?.Name).OfType<string>()),
             [AlertData.RuleTrigger] = match.Trigger,

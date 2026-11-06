@@ -5,6 +5,7 @@ using System.Text.Json;
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Store;
 using Bullseye.Security;
@@ -52,11 +53,17 @@ public sealed class FeedApiTests
         return (e.Id, id);
     }
 
-    private static string Alert(ControlHostFixture host, (string EventId, string ObjectId) seen, string rule = "r-gate", string priority = "normal", string[]? zones = null)
+    private static string Alert(ControlHostFixture host, (string EventId, string ObjectId) seen, string rule = "r-gate", string priority = "normal", string[]? zones = null, bool verdict = true)
     {
         BoxEvent e = host.Events.Find(seen.EventId)!;
         AlertMatchStore matches = host.Services.GetRequiredService<AlertMatchStore>();
         string id = matches.Add(rule, rule == "r-gate" ? "People at the gate" : "Rule " + rule, priority, e.CameraId!, e.Id, seen.ObjectId, "i-" + seen.ObjectId, e.StartUtc, MatchTriggers.Enters, zones ?? [])!;
+
+        // F5b: the box has switched, so a row's priority is its event's kept verdict, as the rules' reader keeps it when an urgent rule's filter passes it.
+        if (priority == "urgent" && verdict)
+        {
+            host.Services.GetRequiredService<VerdictStore>().Note(e.Id, new StoredVerdict(new RuleVerdict(Priority.Urgent, false), [rule]));
+        }
         if (e.EndUtc is { } end)
         {
             matches.End(e.Id, end);
@@ -109,6 +116,21 @@ public sealed class FeedApiTests
         Assert.Single(Ids(await GetAsync(host.Client, "?rule=r-other")));
         Assert.Equal(3, JsonDocument.Parse(await host.Client.GetStringAsync($"{Feed}/unreviewed-count")).RootElement.GetProperty("count").GetInt32());
         Assert.Equal(3, JsonDocument.Parse(await vic.GetStringAsync($"{Feed}/unreviewed-count")).RootElement.GetProperty("count").GetInt32());
+    }
+
+    [Fact]
+    public async Task After_the_switch_a_rows_priority_is_its_events_verdict_and_one_from_before_keeps_its_matchs()
+    {
+        // F5b: the urgent lane reads the rules' kept verdict, not alert_matches.priority. A row from before the switch has no verdict and keeps
+        // the priority its match was given; a row after it with no verdict is normal (no rule acted on its event).
+        await using ControlHostFixture host = await HostAsync();
+        string before = Alert(host, Seen(host, "gate", TimeSpan.FromMinutes(-10)), priority: "urgent", verdict: false);
+        string matchOnly = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(1)), priority: "urgent", verdict: false);
+        string ruled = Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(2)), priority: "urgent");
+
+        Assert.Equal([ruled, before], Ids(await GetAsync(host.Client, "?priority=urgent")));
+        Assert.Equal([matchOnly], Ids(await GetAsync(host.Client, "?priority=normal")));
+        Assert.Equal([ruled, before, matchOnly], Ids(await GetAsync(host.Client, "")));
     }
 
     [Fact]

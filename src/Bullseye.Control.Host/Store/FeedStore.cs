@@ -74,7 +74,13 @@ public sealed record FeedQuery(
 /// urgent first, then newest; the rest newest first. Every page is one bounded read in id order with a limit, paged by the last id. It opens
 /// its own read connections and never takes the writer lock.
 /// </summary>
-public sealed class FeedStore(LogDatabase database)
+/// <remarks>
+/// <paramref name="verdictsFrom"/> (F5b): once events' priority comes from the rules on filters, when the box switched (read at
+/// each query; null: today's path). An alert row's priority, its lane and its <c>priority</c> filter are then its event's kept verdict
+/// (<c>event_verdicts</c>); a row from before the switch with no verdict keeps the priority its match was given; one after it with no verdict
+/// is normal (no rule acted on its event).
+/// </remarks>
+public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdictsFrom = null)
 {
     /// <summary>
     /// A saved filter's clause for a row whose event id is <paramref name="eventId"/>: the event of that id passes the filter's query form
@@ -98,11 +104,17 @@ public sealed class FeedStore(LogDatabase database)
     /// <summary>The most alert rows the groups of a page count.</summary>
     public const int GroupCap = 10_000;
 
-    private const string AlertColumns = """
+    private string AlertColumns => $"""
         m.id, m.camera_id, m.start_ms, m.end_ms, m.event_id, m.object_id, m.review_item_id, COALESCE(o.source, e.source, ''), e.kind, o.label,
-        o.max_score, m.zones, m.rule_id, m.rule_name, m.priority, m.trigger, m.pushed,
+        o.max_score, m.zones, m.rule_id, m.rule_name, {PriorityOf("m")}, m.trigger, m.pushed,
         EXISTS (SELECT 1 FROM alert_marks k WHERE k.alert_id = m.id AND k.user_id = $user), o.best_frame_ref
         """;
+
+    /// <summary>The priority of the alert row <paramref name="m"/>: its match's on today's path; its event's kept verdict once switched.</summary>
+    private string PriorityOf(string m) => verdictsFrom?.Invoke() is { } from
+        ? string.Create(CultureInfo.InvariantCulture,
+            $"COALESCE((SELECT v.priority FROM event_verdicts v WHERE v.event_id = {m}.event_id), CASE WHEN {m}.start_ms < {from.ToUnixTimeMilliseconds()} THEN {m}.priority ELSE 'normal' END)")
+        : $"{m}.priority";
 
     /// <summary>A page of the feed, and the id to ask the next page below; null at the end.</summary>
     public (IReadOnlyList<FeedRow> Rows, string? Next) Page(FeedShow show, FeedQuery query)
@@ -249,23 +261,23 @@ public sealed class FeedStore(LogDatabase database)
     {
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "SELECT priority FROM alert_matches WHERE id = $id;";
+        command.CommandText = $"SELECT {PriorityOf("m")} FROM alert_matches m WHERE m.id = $id;";
         command.Parameters.AddWithValue("$id", id);
         return FeedFilter.PriorityOf(command.ExecuteScalar() as string);
     }
 
-    private static string AlertWhere(SqliteCommand command, FeedQuery query, Priority? priority)
+    private string AlertWhere(SqliteCommand command, FeedQuery query, Priority? priority)
     {
         var sql = new FilterSql(command, "$f");
         var where = new List<string>();
         if (priority is { } p)
         {
-            where.Add("m.priority = $priority");
+            where.Add($"{PriorityOf("m")} = $priority");
             command.Parameters.AddWithValue("$priority", FeedFilter.PriorityName(p));
         }
         else if (query.Priority is { } asked)
         {
-            where.Add("m.priority = $priority");
+            where.Add($"{PriorityOf("m")} = $priority");
             command.Parameters.AddWithValue("$priority", FeedFilter.PriorityName(asked));
         }
 

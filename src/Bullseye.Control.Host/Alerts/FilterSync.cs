@@ -2,6 +2,7 @@ using System.Text.Json;
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Notifications;
+using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
 using Microsoft.Data.Sqlite;
 
@@ -21,7 +22,8 @@ namespace Bullseye.Control.Host.Alerts;
 /// 2026-11-06), never the filter's rules.</item>
 /// </list>
 /// Nothing is synced before the copy that would make it has run (its <c>meta</c> key), so a one-shot migration never meets a row it would make.
-/// Who gets notices of a rule (its push, its matrix rows) is not synced here: that is F5b's re-run of the subscriptions copy.
+/// Who gets notices of a rule (its push, its matrix rows) is synced here once the box has switched (<see cref="SubscriptionSync"/>); before it,
+/// F5b's re-run of the subscriptions copy does it.
 /// </summary>
 public static class FilterSync
 {
@@ -79,6 +81,13 @@ public static class FilterSync
             {
                 FilterRuleStore.Insert(connection, transaction, new FilterRule(FilterRuleMigration.IdOf(rule.Id, kind), rule.Id, kind, @params, rule.Enabled, null, userId, at, at));
             }
+        }
+
+        // F5b (R9): once switched, who gets the rule's notices (its push, the matrix rows it is made from, its cooldown as the break, its
+        // priority as the starting level) is the subscriptions' too, written in the same step.
+        if (SubscriptionSync.Switched(connection, transaction))
+        {
+            SubscriptionSync.Everyone(connection, transaction, at, rule.Id);
         }
     }
 

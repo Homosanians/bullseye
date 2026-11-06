@@ -314,7 +314,7 @@ public sealed class FiltersApiTests
 
         Assert.Equal(HttpStatusCode.OK, set.StatusCode);
         Assert.Equal(("admin", "may_leave"), (made.GetProperty("setBy").GetString(), made.GetProperty("policy").GetString()));
-        Assert.Equal(made.GetProperty("id").GetString(), listed.EnumerateArray().Single().GetProperty("id").GetString());
+        Assert.Equal(made.GetProperty("id").GetString(), listed.EnumerateArray().Single(row => row.GetProperty("filterId").GetString() == door).GetProperty("id").GetString());
         Assert.True(vicsView.GetProperty("mayLeave").GetBoolean());
 
         // May leave: the user leaves it.

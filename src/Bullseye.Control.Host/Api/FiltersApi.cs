@@ -409,7 +409,7 @@ public static class FiltersApi
     private static (Filter? Filter, FilterRefusal Refusal, int Count) WithCount((Filter? Filter, FilterRefusal Refusal) written) => (written.Filter, written.Refusal, 0);
 
     private static async Task<IResult> UpdateAsync(
-        string id, HttpContext context, FilterStore filters, AlertRuleStore alertRules, FeedViewStore views, CameraStore cameras, ZoneStore zones, SettingsStore settings,
+        string id, HttpContext context, FilterStore filters, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths, CameraStore cameras, ZoneStore zones, SettingsStore settings,
         ILoggerFactory loggers)
     {
         JsonBody.Read<FilterRequest> body = await JsonBody.ReadAsync<FilterRequest>(context, MaxBodyBytes).ConfigureAwait(false);
@@ -434,7 +434,7 @@ public static class FiltersApi
             return refused;
         }
 
-        if (OldRouteOwns(stored, alertRules, views) is { } owned)
+        if (OldRouteOwns(stored, alertRules, views, paths) is { } owned)
         {
             return owned;
         }
@@ -470,7 +470,7 @@ public static class FiltersApi
         return Results.Ok(Model(changed!, ViewingOf(viewer, cameras, zones)));
     }
 
-    private static IResult Delete(string id, HttpContext context, FilterStore filters, AlertRuleStore alertRules, FeedViewStore views, ILoggerFactory loggers)
+    private static IResult Delete(string id, HttpContext context, FilterStore filters, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths, ILoggerFactory loggers)
     {
         Principal viewer = context.Principal()!;
         if (filters.Find(id) is not { } stored || !(Usable(stored, viewer.User.Id) || viewer.User.Role == Role.Admin))
@@ -488,7 +488,7 @@ public static class FiltersApi
             return refused;
         }
 
-        if (OldRouteOwns(stored, alertRules, views) is { } owned)
+        if (OldRouteOwns(stored, alertRules, views, paths) is { } owned)
         {
             return owned;
         }
@@ -774,7 +774,7 @@ public static class FiltersApi
         filters.Find(id) is null ? Problems.Missing("The filter") : Results.Ok(rules.Of(id).Select(Model).ToList());
 
     private static async Task<IResult> AddRuleAsync(
-        string id, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, CameraStore cameras, ZoneStore zones, SettingsStore settings,
+        string id, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths, CameraStore cameras, ZoneStore zones, SettingsStore settings,
         ILoggerFactory loggers)
     {
         JsonBody.Read<FilterRuleRequest> body = await JsonBody.ReadAsync<FilterRuleRequest>(context, MaxBodyBytes).ConfigureAwait(false);
@@ -795,7 +795,7 @@ public static class FiltersApi
                 "Give a rule of kind priority (params level normal or urgent) or keep_footage."));
         }
 
-        if (OldRouteOwns(filter, alertRules, views) is { } owned)
+        if (OldRouteOwns(filter, alertRules, views, paths) is { } owned)
         {
             return owned;
         }
@@ -818,7 +818,7 @@ public static class FiltersApi
     }
 
     private static async Task<IResult> ChangeRuleAsync(
-        string id, string ruleId, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, ILoggerFactory loggers)
+        string id, string ruleId, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths, ILoggerFactory loggers)
     {
         JsonBody.Read<FilterRuleChangeRequest> body = await JsonBody.ReadAsync<FilterRuleChangeRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is { } problem)
@@ -831,7 +831,7 @@ public static class FiltersApi
             return Problems.Missing("The rule");
         }
 
-        if (OldRouteOwns(filter, alertRules, views) is { } owned)
+        if (OldRouteOwns(filter, alertRules, views, paths) is { } owned)
         {
             return owned;
         }
@@ -854,14 +854,14 @@ public static class FiltersApi
     }
 
     private static IResult RemoveRule(
-        string id, string ruleId, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, ILoggerFactory loggers)
+        string id, string ruleId, HttpContext context, FilterStore filters, FilterRuleStore rules, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths, ILoggerFactory loggers)
     {
         if (filters.Find(id) is not { } filter || rules.Of(id).FirstOrDefault(rule => rule.Id == ruleId) is not { } stored)
         {
             return Problems.Missing("The rule");
         }
 
-        if (OldRouteOwns(filter, alertRules, views) is { } owned)
+        if (OldRouteOwns(filter, alertRules, views, paths) is { } owned)
         {
             return owned;
         }
@@ -1118,11 +1118,13 @@ public static class FiltersApi
     private static string NewId() => Bullseye.Security.GlobalIds.New(DateTimeOffset.UtcNow, Random);
 
     /// <summary>
-    /// R9, until F5b's flip: a filter that is still an alert rule's or a feed view's is written and deleted through its rule or view only (the
+    /// R9, until F5b's switch: a filter that is still an alert rule's or a feed view's is written and deleted through its rule or view only (the
     /// old routes sync it), so an edit here is never lost at the rule's next save, and nothing is left half-gone. 409 <c>filter-in-use</c>.
+    /// Once switched the new tables are the truth: such a filter is written here like any other, and its delete takes its old row with it
+    /// (<see cref="FilterStore.Remove"/>).
     /// </summary>
-    private static IResult? OldRouteOwns(Filter filter, AlertRuleStore alertRules, FeedViewStore views) =>
-        alertRules.Find(filter.Id) is not null || filter.OwnerUserId is { } owner && views.Find(owner, filter.Id) is not null
+    private static IResult? OldRouteOwns(Filter filter, AlertRuleStore alertRules, FeedViewStore views, FilterPaths paths) =>
+        paths.SwitchedAt is null && (alertRules.Find(filter.Id) is not null || (filter.OwnerUserId is { } owner && views.Find(owner, filter.Id) is not null))
             ? Problems.Of(StatusCodes.Status409Conflict, Problems.FilterInUse, "This filter is still an alert rule or a feed view",
                 "Edit or delete it in Rules, or as a view of the feed; its filter follows.")
             : null;

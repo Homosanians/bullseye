@@ -108,9 +108,15 @@ public sealed partial class NotificationDispatcher : BackgroundService
         NoticeLogStore? notices = null,
         FilterStore? filters = null,
         ZoneStore? zones = null,
-        ObjectStore? objects = null)
+        ObjectStore? objects = null,
+        Alerts.FilterPaths? paths = null,
+        FilterCache? cache = null,
+        Alerts.EventRules? eventRules = null)
     {
         _path = path;
+        _paths = paths;
+        _cache = cache;
+        _eventRules = eventRules;
         _subscriptions = subscriptions;
         _notices = notices;
         _filters = filters;
@@ -177,7 +183,7 @@ public sealed partial class NotificationDispatcher : BackgroundService
     public async Task HandleAsync(EventChange change, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(change);
-        if (_path == NotificationPath.Subscriptions)
+        if (Path == NotificationPath.Subscriptions)
         {
             await HandleBySubscriptionsAsync(change, cancellation).ConfigureAwait(false);
             return;
@@ -188,7 +194,7 @@ public sealed partial class NotificationDispatcher : BackgroundService
             return;
         }
 
-        BoxEvent e = change.Event;
+        BoxEvent e = WithVerdict(change.Event);
         string phase = NoticeTexts.PhaseName(change.Phase);
 
         // A camera event that alerts is a match of the built-in camera events rule, a row of the Alerts feed; a detector's
@@ -363,7 +369,7 @@ public sealed partial class NotificationDispatcher : BackgroundService
     /// <summary>Sends the retries whose time has come. The timer calls this every <see cref="DueInterval"/>; a test may too.</summary>
     public async Task DeliverDueAsync(CancellationToken cancellation)
     {
-        if (_path == NotificationPath.Subscriptions)
+        if (Path == NotificationPath.Subscriptions)
         {
             await DeliverDueBySubscriptionsAsync(cancellation).ConfigureAwait(false);
             return;
@@ -406,6 +412,7 @@ public sealed partial class NotificationDispatcher : BackgroundService
         {
             try
             {
+                await TellArmedOnlyAsync(stoppingToken).ConfigureAwait(false);
                 await DeliverDueAsync(stoppingToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

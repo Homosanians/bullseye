@@ -52,7 +52,8 @@ public sealed class FilterRuleParityTests(ITestOutputHelper output)
             string[] listed =
             [
                 // Today every object grouped into an alert review item (30 s apart or less) keeps alert footage, one no rule matched too: the
-                // person walking by while the Gate's person came in. On the filters' rules only the events a keeping filter passed do.
+                // person walking by while the Gate's person came in. On the filters' rules only the events a keeping filter passed do: the
+                // controller's ruling for F5b (only matched events keep alert footage); it changes no kept segment, as below.
                 "passer-by beside the gate person (the review item's spread)",
             ];
             string[] differ = [.. today.Alert.Keys.Where(name => today.Alert[name] != rules.Alert[name]).Order(StringComparer.Ordinal)];
@@ -280,7 +281,7 @@ public sealed class FilterRuleParityTests(ITestOutputHelper output)
             var marker = new BoxEvent("f4-marker", "test_marker", "marker", null, EventSeverity.Info, Now, null, "-", new Dictionary<string, string>());
             Get<IEventBus>().Publish(new EventChange(marker, EventPhase.Started));
             DateTime limit = DateTime.UtcNow.AddSeconds(10);
-            while (!rules.Seen(marker.Id))
+            while (rules.LastNoted != marker.Id)
             {
                 Assert.True(DateTime.UtcNow < limit, "The reader did not take the changes.");
                 await Task.Delay(10);

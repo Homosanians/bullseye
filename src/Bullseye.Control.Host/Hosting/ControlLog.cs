@@ -902,6 +902,15 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "Filters: making the rules from the alert rules failed ({ErrorType}); nothing was changed, and the next start tries again")]
     public static partial void FilterRulesFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Filters: the switch's re-run synced {Rules} alert rules, removed {Gone} filters of rules gone, cleared {MuteOffs} rule offs from mutes and wrote {Subscriptions} subscriptions; notices and rules now go through the filters")]
+    public static partial void SwitchoverMade(ILogger logger, int rules, int gone, int muteOffs, int subscriptions);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Filters: the switch's re-run failed ({ErrorType}); nothing was changed, the box stays on today's paths, and the next start tries again")]
+    public static partial void SwitchoverFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Notifications: the admins' armed-only notice failed on {Channel} ({ErrorType}); it is not sent again")]
+    public static partial void ArmedOnlyNoticeFailed(ILogger logger, string channel, string errorType);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Filters: the feed view {View} has a rule or priority list that no filter condition says yet; it is left for the filters sync (F5)")]
     public static partial void FilterViewPending(ILogger logger, string view);
 

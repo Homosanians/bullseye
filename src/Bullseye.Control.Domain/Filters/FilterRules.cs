@@ -151,7 +151,8 @@ public static class FilterRuleReader
 
     /// <summary>
     /// The verdict of the rules on the event: urgent when a filter it passes carries an urgent priority rule, keeping when one carries a
-    /// keep-footage rule. <paramref name="checking"/> is told each filter checked (a test's count of the work).
+    /// keep-footage rule. <paramref name="checking"/> is told each filter checked (a test's count of the work); <paramref name="passing"/>
+    /// each filter the event passed (kept with the verdict).
     /// </summary>
     public static RuleVerdict Of(
         IReadOnlyList<FilterRule> rules,
@@ -159,7 +160,8 @@ public static class FilterRuleReader
         FilterEvent e,
         FilterContext context,
         DateTimeOffset now,
-        Action<string>? checking = null)
+        Action<string>? checking = null,
+        Action<string>? passing = null)
     {
         ArgumentNullException.ThrowIfNull(rules);
         ArgumentNullException.ThrowIfNull(filters);
@@ -179,6 +181,7 @@ public static class FilterRuleReader
                 continue;
             }
 
+            passing?.Invoke(filterId);
             foreach (FilterRule rule in rules.Where(rule => rule.FilterId == filterId && rule.Acts(now)))
             {
                 verdict = verdict.With(rule.Params switch

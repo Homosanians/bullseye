@@ -306,6 +306,32 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
                 return FilterRefusal.BuiltIn;
             }
 
+            // F5b: the new tables are the truth; a filter that is still an alert rule's or a feed view's takes its old row with it, so the
+            // old routes, which answer for one release, do not show it or bring it back. The built-in camera events rule is never deleted.
+            if (AlertRuleStore.List(connection, transaction).FirstOrDefault(rule => rule.Id == id) is { } rule)
+            {
+                if (rule.Builtin is not null)
+                {
+                    return FilterRefusal.BuiltIn;
+                }
+
+                AlertRuleStore.Delete(connection, transaction, rule);
+            }
+
+            if (stored.OwnerUserId is { } owner)
+            {
+                using SqliteCommand view = connection.CreateCommand();
+                view.Transaction = transaction;
+                view.CommandText = "DELETE FROM feed_views WHERE id = $id AND user_id = $user;";
+                view.Parameters.AddWithValue("$id", id);
+                view.Parameters.AddWithValue("$user", owner);
+                if (view.ExecuteNonQuery() > 0)
+                {
+                    Alerts.FilterSync.ViewGone(connection, transaction, id, owner);
+                    return FilterRefusal.None;
+                }
+            }
+
             Delete(connection, transaction, id);
             return FilterRefusal.None;
         });
