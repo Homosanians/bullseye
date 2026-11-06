@@ -51,6 +51,8 @@ public sealed class SwitchedBoxTests
         FakeNotificationChannel.Call told = Assert.Single(push.Calls);
         Assert.Equal(ControlHostFixture.AdminUser, host.Services.GetRequiredService<AccountStore>().FindUser(told.UserId)!.Name);
         Assert.Equal("3 subscriptions used to notify only while armed and now always do", told.Notice.Body);
+        // What notifies whom is on the Events page now (E2 review): the notice opens its Notifications tab.
+        Assert.Equal("#/events/notifications", told.Notice.Path);
     }
 
     [Fact]

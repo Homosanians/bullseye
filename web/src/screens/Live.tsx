@@ -68,6 +68,7 @@ import { useScreenSteps } from './live/useScreenSteps';
 import { GridTimelineDock } from './live/GridTimelineDock';
 import { AlertTypeChips, PhoneAlerts, TODAY_TICK_MS, useTodayAlerts } from './live/PhoneAlerts';
 import { filterIdOf, showOf } from '../feed/feedChoice';
+import { useFilters } from '../filters/useFilters';
 import { FeedPicker } from '../feed/FeedPicker';
 import { conditionCount } from '../feed/feedRows';
 import { useFeedMarks } from '../feed/useFeedMarks';
@@ -76,7 +77,7 @@ import { StageMenuSlotContext } from './timeline/stageMenuSlot';
 import { useCameraSettings } from './live/LiveCameraSettings';
 import { LiveHeader } from './live/LiveHeader';
 import { liveLayout } from './live/phoneLayout';
-import { useLivePrefs } from './live/livePrefs';
+import { timelineChoice, useLivePrefs } from './live/livePrefs';
 import { tilesOnScreen, useGridScrub } from './live/gridScrub';
 
 export { liveHref, openedIn };
@@ -464,7 +465,13 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   }, []);
   // The grid's timeline marks the Alerts of its cameras: View options (this browser's) turn them
   // off, or leave some cameras out.
-  const [{ events: timelineEvents, eventsHidden, gridTimeline, otherStrip }] = useLivePrefs();
+  const [{ events: storedTimelineEvents, eventsHidden, gridTimeline, otherStrip }] = useLivePrefs();
+  const timelineFilters = useFilters();
+  const timelineEvents = timelineChoice(
+    storedTimelineEvents,
+    { has: (id) => timelineFilters.find(id) !== null },
+    timelineFilters.loaded && !timelineFilters.failed,
+  );
   const gridMarks = useMemo(() => {
     if (load.status !== 'ready' || timelineEvents === 'off') return null;
     const hidden = new Set(eventsHidden);

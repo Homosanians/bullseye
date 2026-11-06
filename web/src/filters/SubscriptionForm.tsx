@@ -235,11 +235,10 @@ export function SubscriptionForm({
           {value === null ? newLabel : 'Save'}
         </Button>
         {onCancel !== undefined && <Button onClick={onCancel}>Cancel</Button>}
-        {value !== null && onLeave !== undefined && (
+        {value !== null && value.mayLeave && onLeave !== undefined && (
           <Button
             variant="link"
-            disabled={busy || !value.mayLeave}
-            title={value.mayLeave ? undefined : MAY_NOT_LEAVE}
+            disabled={busy}
             onClick={() => {
               setBusy(true);
               onLeave().then(

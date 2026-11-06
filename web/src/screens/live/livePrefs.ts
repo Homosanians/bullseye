@@ -34,6 +34,19 @@ export function parseTimelineEvents(value: string | null): TimelineEvents {
   return 'detections';
 }
 
+/**
+ * The timeline's choice as it can be drawn: a filter that is gone (deleted, or no longer mine to
+ * use) marks Detections, once the filters are read; until then the choice stands.
+ */
+export function timelineChoice(
+  events: TimelineEvents,
+  filters: { has: (id: string) => boolean },
+  read: boolean,
+): TimelineEvents {
+  if (!events.startsWith('filter:') || !read) return events;
+  return filters.has(events.slice('filter:'.length)) ? events : 'detections';
+}
+
 export interface LivePrefs {
   columns: ColumnsChoice;
   list: boolean;
