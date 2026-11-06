@@ -128,8 +128,8 @@ for (const width of [375, 768, 1280, 1600]) {
       }
       // The icon buttons are one size.
       for (const box of boxes.slice(0, 3)) expect(box?.width).toBeCloseTo(boxes[0]?.width ?? 0, 0);
-      await expect(row[3]).toHaveText('1×');
-      await expect(row[4]).toHaveText(/^(HQ|LQ)$/);
+      await expect(bar.getByRole('button', { name: /^Playback speed, / })).toHaveText('1×');
+      await expect(bar.getByRole('button', { name: /^Picture quality / })).toHaveText(/^(HQ|LQ)$/);
       for (const each of row) await expect(each).toHaveAttribute('title', /.+/);
 
       // The time: elapsed / length, on the bar's line.

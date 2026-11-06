@@ -49,3 +49,23 @@
   color: var(--color-text-tertiary);
   cursor: pointer;
 }
+
+/*
+ * With `headerActions` (a player's previous, next and download): the title gives way with an
+ * ellipsis; the actions and the close keep their size, the close last.
+ */
+.withActions {
+  gap: var(--space-1);
+}
+
+.withActions > .title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.withActions > .close {
+  margin-left: 0;
+}

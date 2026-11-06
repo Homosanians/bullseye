@@ -157,6 +157,42 @@
   }
 }
 
+/*
+ * A title bar with actions (`headerActions`: a player's previous, next and download): the title at
+ * the start, cut with an ellipsis, then the actions and the close in one line as tall as the
+ * buttons. After the phone's rules, so that it holds there too.
+ */
+.title.withActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-1);
+  height: auto;
+  min-height: var(--line-height-md);
+  padding: 0;
+  text-align: start;
+}
+
+.withActions > .heading {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.withActions > .close {
+  position: static;
+  flex: none;
+}
+
+@media (max-width: 599px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  .title.withActions {
+    min-height: var(--size-sheet-bar);
+    padding: 0 var(--space-1) 0 var(--space-4);
+  }
+}
+
 /* The title may take the focus (a progress window); it has no ring, as the dialog itself has none. */
 .heading:focus-visible {
   outline: 0;

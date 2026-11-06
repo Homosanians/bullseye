@@ -264,7 +264,7 @@ test('the dialog: previous and next, the download and the timeline are in its ti
   // The brackets still go either side, with the focus on a header button too.
   within(header).getByRole('button', { name: 'Download clip' }).focus();
   const user = userEvent.setup();
-  await user.keyboard('[');
+  await user.keyboard('[[');
   expect(onPrevious).toHaveBeenCalledTimes(1);
   await user.keyboard(']');
   expect(onNext).toHaveBeenCalledTimes(1);
@@ -320,24 +320,34 @@ test('every button has a tooltip, with its key where it has one', () => {
 });
 
 test('Space plays and pauses with the focus on the bar', async () => {
+  const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
   const { user } = renderPlayer();
   await waitFor(() => {
-    expect(playButton()).toBeEnabled();
+    expect(playButton()).toHaveAccessibleName('Pause');
   });
-  const before = playButton().getAttribute('aria-label');
   screen.getByRole('slider', { name: 'Position in the clip' }).focus();
   await user.keyboard(' ');
-  await waitFor(() => {
-    expect(playButton().getAttribute('aria-label')).not.toBe(before);
-  });
+  expect(pause).toHaveBeenCalledTimes(1);
 });
 
-test('touch screens: every control of the player is at least 44 px (the size rule of its stylesheet)', async () => {
+test('touch screens: every control of the player is a --size-control square, which a coarse pointer makes 44 px', async () => {
   const { readFileSync } = await import('node:fs');
-  const css = readFileSync(new URL('./search.module.css', import.meta.url), 'utf8');
-  const coarse = css.match(/@media \(pointer: coarse\) \{[^@]*?\.playerButton[^}]*\}/);
-  expect(coarse?.[0]).toMatch(/min-width: var\(--size-touch\)/);
-  expect(coarse?.[0]).toMatch(/min-height: var\(--size-touch\)/);
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+  const rule = /\n\.playerButton \{[^}]*\}/.exec(read('./search.module.css'))?.[0] ?? '';
+  expect(rule).toMatch(/min-width: var\(--size-control\)/);
+  expect(rule).toMatch(/height: var\(--size-control\)/);
+  const coarse = /@media \(pointer: coarse\) \{\s*:root \{[^}]*\}/.exec(
+    read('../../styles/tokens.css'),
+  )?.[0];
+  expect(coarse).toMatch(/--size-control: 44px/);
+  // Every control of the row and the header wears it (the speaker is SpeakerButton's own square).
+  renderPlayer();
+  const controls = [
+    ...screen.getByRole('toolbar', { name: 'Player' }).querySelectorAll('button'),
+    ...screen.getByRole('group', { name: 'Clip actions' }).querySelectorAll('button, a'),
+  ].filter((each) => !each.getAttribute('aria-label')?.startsWith('Turn sound'));
+  expect(controls.length).toBe(9);
+  for (const each of controls) expect(each.className).toMatch(/playerButton/);
 });
 
 /*

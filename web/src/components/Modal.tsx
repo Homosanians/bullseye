@@ -22,6 +22,11 @@ export interface ModalProps {
   compact?: boolean;
   /** `wide`: room for a picture (`--size-modal-wide`) instead of the 340 px dialog. */
   size?: 'default' | 'wide';
+  /**
+   * Icon actions in the title bar, before the close (a player's previous, next and download): the
+   * title then sits at the start of the bar, not centred.
+   */
+  headerActions?: ReactNode;
   children: ReactNode;
 }
 
@@ -41,6 +46,7 @@ export function Modal({
   initialFocus = 'content',
   compact = false,
   size = 'default',
+  headerActions,
   children,
 }: ModalProps) {
   const titleId = useId();
@@ -96,10 +102,11 @@ export function Modal({
         onBlur={clearSettle}
       >
         {/* A div, not a header: outside the page layout a header would be a second banner landmark. */}
-        <div className={styles.title}>
+        <div className={cx(styles.title, headerActions !== undefined && styles.withActions)}>
           <h2 ref={heading} id={titleId} tabIndex={-1} className={styles.heading}>
             {title}
           </h2>
+          {headerActions}
           <button
             type="button"
             className={styles.close}
