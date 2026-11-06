@@ -175,3 +175,16 @@ test("the feed's list keeps to the kinds the timeline's event filter shows", asy
     expect(within(again).getAllByTestId('feed-row')).toHaveLength(1);
   });
 });
+
+test("the wheel over the grid's Feed tab scrolls the list; over the scroller's head it stays the scroller's", async () => {
+  scroller();
+  await userEvent.click(await screen.findByRole('tab', { name: 'Feed' }));
+  const list = await screen.findByRole('list', { name: 'Alerts' });
+  const [row] = within(list).getAllByTestId('feed-row');
+  const overRow = new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true });
+  (row as HTMLElement).dispatchEvent(overRow);
+  expect(overRow.defaultPrevented).toBe(false);
+  const overHead = new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true });
+  screen.getByRole('tab', { name: 'Feed' }).dispatchEvent(overHead);
+  expect(overHead.defaultPrevented).toBe(true);
+});
