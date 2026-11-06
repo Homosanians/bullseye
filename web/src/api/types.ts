@@ -2915,6 +2915,8 @@ export interface EventSearchQuery {
   types?: EventType[];
   before?: string;
   limit?: number;
+  /** A saved filter's id: the events must also pass it. 404 when the user may not use it. */
+  filter?: string;
 }
 export const FOOTAGE_STATES = ['available', 'expired', 'not-allowed', 'unknown'] as const;
 export type FootageState = (typeof FOOTAGE_STATES)[number];
@@ -3160,6 +3162,267 @@ export const PHASE_1F_ROUTES = [
   'GET reindex',
 ] as const satisfies readonly RouteKey[];
 
+// ---------- Filters (F5a) ----------
+// One entity for the feed, Search, the timeline and notifications. A private filter is its owner's (at most
+// FILTERS_PRIVATE_MAX); a public one is an admin's and belongs to the box. Subscriptions and rules are records on
+// top. The old `alert-rules*` and `feed-views*` routes answer for one release, deprecated (R9).
+
+export const FILTER_VISIBILITIES = ['private', 'public'] as const;
+export type FilterVisibility = (typeof FILTER_VISIBILITIES)[number];
+export const FILTER_NAME_MAX = 60;
+export const FILTERS_PRIVATE_MAX = 100;
+/** Conditions in a filter at most, those in OR groups counted. */
+export const FILTER_CONDITIONS_MAX = 32;
+export const FILTER_CONDITIONS_VERSION = 1;
+export const FILTER_ALL_EVENTS_ID = '00000000000000000000000000000001';
+export const FILTER_DETECTIONS_ID = '00000000000000000000000000000002';
+/** A system filter's `builtIn` starts with this: `system:<trigger>` (a notification's own filter; it has no place). */
+export const FILTER_SYSTEM_PREFIX = 'system:';
+/** 409: the filter has a rule of this kind already (one per filter and kind). */
+export const PROBLEM_RULE_EXISTS = 'urn:bullseye:problem:rule-exists';
+
+/** A zone by its id, or every zone of a name (any case). */
+export interface FilterZonePick {
+  id?: string;
+  name?: string;
+}
+type FilterHours = { days?: WeekSchedule };
+type FilterFactScore = { minScore?: number; leaveOut?: FilterZonePick[] };
+/** One condition, as the server stores it (typed JSON; kinds are only ever added). */
+export type FilterCondition =
+  | { kind: 'camera' | 'source' | 'kind'; include: string[]; leaveOut: string[] }
+  | { kind: 'label'; include: string[]; leaveOut: string[]; minConfidence?: number }
+  | {
+      kind: 'zone';
+      include: FilterZonePick[];
+      leaveOut: FilterZonePick[];
+      wholeFrameWhenPtzAway?: boolean;
+    }
+  | { kind: 'time'; days: WeekSchedule }
+  | ({ kind: 'dwell'; zones: FilterZonePick[]; seconds: number } & FilterHours & FilterFactScore)
+  | ({ kind: 'moving'; zones: FilterZonePick[]; wholeFrameWhenPtzAway?: boolean } & FilterHours &
+      FilterFactScore)
+  | ({ kind: 'first_step' } & FilterHours & FilterFactScore)
+  | { kind: 'count'; zones: FilterZonePick[]; atLeast: number }
+  | {
+      kind: 'line';
+      include: string[];
+      leaveOut: string[];
+      direction?: 'a_to_b' | 'b_to_a';
+      source?: 'camera' | 'ours';
+    }
+  | { kind: 'counted' }
+  | { kind: 'any_of'; groups: FilterCondition[][] };
+/** The conditions joined by AND; none is every event. */
+export interface FilterConditions {
+  version: number;
+  all: FilterCondition[];
+}
+/**
+ * A filter. `conditions` is null when this release cannot read them (it matches nothing); cameras the
+ * reader may not see are left out of them and counted in `hiddenCameras`.
+ */
+export interface SavedFilter {
+  id: string;
+  name: string;
+  visibility: FilterVisibility;
+  builtIn: string | null; // 'all_events' | 'detections' | 'system:<trigger>'
+  ownerUserId: string | null;
+  createdBy: string | null;
+  conditions: FilterConditions | null;
+  revision: number; // raised on every change of the conditions
+  created: string;
+  updated: string;
+  hiddenCameras: number;
+}
+/** Mine: placed first in my order, then the rest (system filters last). `others`: an admin's view of other users' private filters. */
+export interface SavedFilterList {
+  filters: SavedFilter[];
+  others?: SavedFilter[];
+}
+/** `visibility` left out: private on create, unchanged on update. `conditions` left out: every event. */
+export interface SavedFilterDraft {
+  name: string;
+  visibility?: FilterVisibility;
+  conditions?: FilterConditions;
+}
+export interface FilterPlace {
+  filterId: string;
+  position: number;
+  pinned: boolean;
+  hidden: boolean;
+}
+export interface FilterPlacesDraft {
+  places: { filterId: string; pinned?: boolean; hidden?: boolean }[];
+}
+export interface FilterPreviewRow {
+  eventId: string;
+  cameraId: string | null;
+  at: string;
+  source: string;
+  kind: string;
+  objectId: string | null;
+  label: string | null;
+  zones: string[];
+}
+/** "Would have matched `count` times in the last 24 h" (at least, when `capped`), and the newest rows. */
+export interface FilterPreview {
+  count: number;
+  capped: boolean;
+  rows: FilterPreviewRow[];
+}
+export const NOTICE_LEVELS = ['normal', 'important', 'critical'] as const;
+export type NoticeLevel = (typeof NOTICE_LEVELS)[number];
+export const SUBSCRIPTION_CHANNELS = ['push', 'email'] as const;
+export type SubscriptionChannel = (typeof SUBSCRIPTION_CHANNELS)[number];
+export const SUBSCRIPTION_SET_BY = ['self', 'admin'] as const;
+export const SUBSCRIPTION_POLICIES = ['may_leave', 'mandatory'] as const;
+/** A break at most, in seconds (`notifications.break_time`'s range). */
+export const SUBSCRIPTION_BREAK_MAX_S = 3600;
+/** One user's "notify me about this filter". `breakSeconds` null: the camera's break. `quietHours`: an hour '1' is quiet. */
+export interface FilterSubscription {
+  id: string;
+  userId: string;
+  filterId: string;
+  channels: SubscriptionChannel[];
+  level: NoticeLevel;
+  breakSeconds: number | null;
+  quietHours: WeekSchedule | null;
+  setBy: (typeof SUBSCRIPTION_SET_BY)[number];
+  setByUserId: string | null;
+  policy: (typeof SUBSCRIPTION_POLICIES)[number];
+  pausedUntil: string | null;
+  mayLeave: boolean;
+}
+export interface MyFilterSubscription {
+  subscription: FilterSubscription | null;
+}
+export interface FilterSubscriptionDraft {
+  channels: SubscriptionChannel[];
+  level?: NoticeLevel;
+  breakSeconds?: number | null;
+  quietHours?: WeekSchedule | null;
+  pausedUntil?: string | null;
+}
+/** An admin's subscription for a user; no route sets `mandatory`. */
+export interface AdminSubscriptionDraft {
+  userId: string;
+  filterId: string;
+  channels: SubscriptionChannel[];
+  level?: NoticeLevel;
+  breakSeconds?: number | null;
+  quietHours?: WeekSchedule | null;
+  policy?: 'may_leave';
+}
+export const FILTER_RULE_KINDS = ['priority', 'keep_footage'] as const;
+export type FilterRuleKind = (typeof FILTER_RULE_KINDS)[number];
+/** An admin's rule on a filter. `params` null: a kind or version this release keeps and does not act on. */
+export interface FilterRule {
+  id: string;
+  filterId: string;
+  kind: string;
+  params: Record<string, unknown> | null;
+  on: boolean;
+  offUntil: string | null;
+  madeByUserId: string | null; // null: the migration ("System")
+  created: string;
+  updated: string;
+}
+export interface FilterRuleDraft {
+  kind: FilterRuleKind;
+  params?: { level?: RulePriority };
+}
+/** `offUntil` left out ends an off-until. */
+export interface FilterRuleChange {
+  params?: { level?: RulePriority };
+  on?: boolean;
+  offUntil?: string | null;
+}
+export interface NoticeLogRow {
+  id: string;
+  at: string;
+  userId: string;
+  subscriptionId: string;
+  filterId: string;
+  filterRevision: number;
+  eventId: string;
+  phase: string;
+  trigger: string;
+  channel: string;
+  level: NoticeLevel;
+  result: string; // sending | sent | pending | failed | skipped
+}
+/** Newest first; `next` is the id to give as `before`. */
+export interface NoticeLogPage {
+  items: NoticeLogRow[];
+  next?: string;
+}
+export const NOTICE_LOG_MAX_LIMIT = 200;
+
+export interface ApiRoutes {
+  /** Mine and the box's, and for an admin the others' private ones apart. */
+  'GET filters': Route<undefined, SavedFilterList>;
+  /** 201. Public: admins only (403). 422 at `name` (taken, or `FILTERS_PRIVATE_MAX` reached, with the count), `visibility`, `conditions…`. */
+  'POST filters': Route<SavedFilterDraft, SavedFilter>;
+  /** My places, in my order. */
+  'GET filters/places': Route<undefined, FilterPlace[]>;
+  /** My places as given, in that order; a filter left out loses its place. 422. */
+  'PUT filters/places': Route<FilterPlacesDraft, FilterPlace[]>;
+  /** One I may use (an admin: any). 404. */
+  'GET filters/{id}': Route<undefined, SavedFilter>;
+  /** Its owner (private) or an admin (public). 403; 404; 409 a built-in; 422 as POST, and `visibility` public to private. */
+  'PUT filters/{id}': Route<SavedFilterDraft, SavedFilter>;
+  /** 204. 403; 404; 409 a built-in. */
+  'DELETE filters/{id}': Route<undefined, undefined>;
+  /** "Would have matched N times in the last 24 h", on cameras I see. 404. */
+  'GET filters/{id}/preview': Route<undefined, FilterPreview>;
+  /** My subscription to it, or null. 404. */
+  'GET filters/{id}/subscription': Route<undefined, MyFilterSubscription>;
+  /** Made or changed; one per user and filter. 404; 422. */
+  'PUT filters/{id}/subscription': Route<FilterSubscriptionDraft, FilterSubscription>;
+  /** 204. 403 when an admin set it and it may not be left; 404. */
+  'DELETE filters/{id}/subscription': Route<undefined, undefined>;
+  /** Admins. Query `user`, `filter`. */
+  'GET subscriptions': Route<undefined, FilterSubscription[]>;
+  /** Admins: made or changed for a user (audited). 404; 422 (`policy` mandatory). */
+  'POST subscriptions': Route<AdminSubscriptionDraft, FilterSubscription>;
+  /** Admins. 204; 404. */
+  'DELETE subscriptions/{id}': Route<undefined, undefined>;
+  /** Admins. 404. */
+  'GET filters/{id}/rules': Route<undefined, FilterRule[]>;
+  /** Admins. 201; 404; 409 `PROBLEM_RULE_EXISTS`; 422. */
+  'POST filters/{id}/rules': Route<FilterRuleDraft, FilterRule>;
+  /** Admins. 404; 422. */
+  'PUT filters/{id}/rules/{ruleId}': Route<FilterRuleChange, FilterRule>;
+  /** Admins. 204; 404. */
+  'DELETE filters/{id}/rules/{ruleId}': Route<undefined, undefined>;
+  /** Mine; an admin's: everyone's, or `user`'s. Query `user`, `before`, `limit`. 403; 422. */
+  'GET notice-log': Route<undefined, NoticeLogPage>;
+}
+
+/** The filters routes (F5a). */
+export const FILTERS_ROUTES = [
+  'GET filters',
+  'POST filters',
+  'GET filters/places',
+  'PUT filters/places',
+  'GET filters/{id}',
+  'PUT filters/{id}',
+  'DELETE filters/{id}',
+  'GET filters/{id}/preview',
+  'GET filters/{id}/subscription',
+  'PUT filters/{id}/subscription',
+  'DELETE filters/{id}/subscription',
+  'GET subscriptions',
+  'POST subscriptions',
+  'DELETE subscriptions/{id}',
+  'GET filters/{id}/rules',
+  'POST filters/{id}/rules',
+  'PUT filters/{id}/rules/{ruleId}',
+  'DELETE filters/{id}/rules/{ruleId}',
+  'GET notice-log',
+] as const satisfies readonly RouteKey[];
+
 export const ROUTES = [
   ...PHASE_1_ROUTES,
   ...PHASE_1B_ROUTES,
@@ -3169,6 +3432,7 @@ export const ROUTES = [
   ...PHASE_1J_ROUTES,
   ...SYSTEM_ROUTES,
   ...PHASE_1F_ROUTES,
+  ...FILTERS_ROUTES,
 ] as const satisfies readonly RouteKey[];
 
 // Fails to compile when a route is in ApiRoutes and not in ROUTES.

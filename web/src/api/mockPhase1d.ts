@@ -401,7 +401,12 @@ function ruleErrors(draft: AlertRuleDraft, others: AlertRule[]): FieldError[] {
   return errors;
 }
 
-export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers } {
+export function createMockPhase1d(env: Phase1dEnv): {
+  handlers: Phase1dHandlers;
+  /** The rules and every user's views as the old routes leave them, for the filters mock (F5a). */
+  alertRules: () => readonly AlertRule[];
+  feedViews: () => ReadonlyMap<string, readonly FeedView[]>;
+} {
   const rules = makeRules();
   const mutes = new Map<string, Map<string, number>>();
   const muteOf = (ruleId: string) => {
@@ -1188,5 +1193,5 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
     },
   };
 
-  return { handlers };
+  return { handlers, alertRules: () => rules, feedViews: () => views };
 }
