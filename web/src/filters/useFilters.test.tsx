@@ -31,7 +31,13 @@ test('the lists: All events and Detections first, then mine pinned first and in 
     ],
   });
   expect(lists.builtIns.map((filter) => filter.name)).toEqual(['All events', 'Detections']);
-  expect(lists.shown.map((filter) => filter.name)).toEqual(['My cars', 'Front door people']);
+  // All events and Detections are listed like any filter: unplaced, they come first.
+  expect(lists.shown.map((filter) => filter.name)).toEqual([
+    'My cars',
+    'All events',
+    'Detections',
+    'Front door people',
+  ]);
   expect(lists.system.map((filter) => filter.name)).toEqual(['Camera offline']);
   const hidden = filterLists({
     loaded: true,
@@ -41,7 +47,11 @@ test('the lists: All events and Detections first, then mine pinned first and in 
     places: [{ filterId: door.id, position: 0, pinned: false, hidden: true }],
   });
   expect(hidden.hidden.map((filter) => filter.name)).toEqual(['Front door people']);
-  expect(hidden.shown.map((filter) => filter.name)).toEqual(['My cars']);
+  expect(hidden.shown.map((filter) => filter.name)).toEqual([
+    'All events',
+    'Detections',
+    'My cars',
+  ]);
 });
 
 test('the built-ins are offered even when the filters cannot be read', () => {
@@ -68,10 +78,13 @@ test('pin, move and hide send every place, built-ins first, as the route replace
     'mine',
     'rule-door',
   ]);
-  expect(result.current.lists.shown.map((filter) => filter.id)).toEqual(['mine', 'rule-door']);
+  expect(result.current.lists.shown.map((filter) => filter.id).slice(2)).toEqual([
+    'mine',
+    'rule-door',
+  ]);
 
   await act(() => result.current.place(placesWith(result.current, 'rule-door', { pinned: true })));
-  expect(result.current.lists.shown.map((filter) => filter.id)).toEqual(['rule-door', 'mine']);
+  expect(result.current.lists.shown.map((filter) => filter.id)[0]).toBe('rule-door');
   await act(() => result.current.place(placesWith(result.current, 'mine', { hidden: true })));
   expect(sent().places.find((one) => one.filterId === 'mine')).toEqual({
     filterId: 'mine',
@@ -91,7 +104,7 @@ test('screens that list the filters share one reading', async () => {
   await waitFor(() => {
     expect(second.result.current.loaded).toBe(true);
   });
-  expect(first.result.current.lists.shown).toHaveLength(2);
+  expect(first.result.current.lists.shown).toHaveLength(4);
   expect(box.asked.filter((one) => one.path === 'filters')).toHaveLength(1);
 });
 

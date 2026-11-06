@@ -1,7 +1,7 @@
 import { Select } from '../components/Select';
 import { ToggleChip } from '../components/ToggleChip';
 import type { FilterLists } from '../filters/useFilters';
-import { type FeedChoice, filterChoice, filterIdOf } from './feedChoice';
+import { type FeedChoice, filterChoice } from './feedChoice';
 import styles from './feed.module.css';
 
 export interface FeedPickerProps {
@@ -25,12 +25,10 @@ export function pickerOptions(
   lists: FilterLists,
   choice: FeedChoice,
 ): { value: FeedChoice; label: string }[] {
-  const chosenId = filterIdOf(choice);
-  return [
-    ...lists.builtIns,
-    ...lists.shown,
-    ...lists.hidden.filter((filter) => filter.id === chosenId),
-  ].map((filter) => ({ value: choiceOf(filter), label: filter.name }));
+  // A hidden one is listed while it is the one chosen.
+  return [...lists.shown, ...lists.hidden.filter((filter) => choiceOf(filter) === choice)].map(
+    (filter) => ({ value: choiceOf(filter), label: filter.name }),
+  );
 }
 
 /**

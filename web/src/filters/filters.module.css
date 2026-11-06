@@ -122,6 +122,18 @@
   white-space: nowrap;
 }
 
+.filtersBellOn {
+  fill: currentColor;
+}
+
+/* A row's count in the last 24 h, on its own at the right edge. */
+.filtersCount {
+  margin-left: auto;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
 .filtersMark {
   display: inline-flex;
   color: var(--color-text-secondary);

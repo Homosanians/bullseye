@@ -1,6 +1,8 @@
-import { Eye, EyeOff, Lock, Pin, PinOff, Users } from 'lucide-react';
+import { Bell, Eye, EyeOff, Lock, Pin, PinOff, Users } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { SavedFilter } from '../api/types';
+import type { FilterSummary } from '../api/types';
+import { Badge } from '../components/Badge';
 import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
 import { SortableList } from '../components/SortableList';
@@ -8,7 +10,14 @@ import { type FeedChoice } from '../feed/feedChoice';
 import { choiceOf } from '../feed/FeedPicker';
 import { conditionWords } from './conditionWords';
 import { placesInOrder, placesWith, type Filters } from './useFilters';
+import { badgesOf, useFilterSummary } from './useFilterSummary';
 import styles from './filters.module.css';
+
+/** "46", "999+": a row's count in the last 24 h, on its own at the right. */
+const countWords = (summary: FilterSummary | undefined) =>
+  summary === undefined
+    ? ''
+    : `${summary.count.toLocaleString('en-US')}${summary.capped ? '+' : ''}`;
 
 export interface FilterColumnProps {
   filters: Filters;
@@ -35,6 +44,8 @@ export function FilterColumn({ filters, choice, onChoose, editor, cameraName }: 
   // All events and Detections, so the list under them stays in view; each filter keeps its choice.
   const [editing, setEditing] = useState<Readonly<Record<string, boolean>>>({});
   const [refusal, setRefusal] = useState<string | null>(null);
+  const summary = useFilterSummary(filters);
+  const pinnedIds = new Set(filters.places.filter((one) => one.pinned).map((one) => one.filterId));
 
   const place = (filterId: string, change: Parameters<typeof placesWith>[2]) => {
     setRefusal(null);
@@ -75,6 +86,23 @@ export function FilterColumn({ filters, choice, onChoose, editor, cameraName }: 
               <span className={styles.filtersMark} title="Only you see it">
                 <Icon icon={Lock} size="sm" />
                 <span className={styles.filtersHiddenWords}>, private</span>
+              </span>
+            )}
+            {badgesOf(summary.get(filter.id)).map((badge) => (
+              <Badge key={badge} variant="subtle">
+                {badge}
+              </Badge>
+            ))}
+            {summary.get(filter.id)?.notifiesMe === true && (
+              <span className={styles.filtersMark} title="Notifies you">
+                <Icon icon={Bell} size="sm" className={styles.filtersBellOn} />
+                <span className={styles.filtersHiddenWords}>, notifies you</span>
+              </span>
+            )}
+            {summary.get(filter.id) !== undefined && (
+              <span className={styles.filtersCount} title="In the last 24 h">
+                {countWords(summary.get(filter.id))}
+                <span className={styles.filtersHiddenWords}> in the last 24 h</span>
               </span>
             )}
           </button>
@@ -126,24 +154,27 @@ export function FilterColumn({ filters, choice, onChoose, editor, cameraName }: 
 
   return (
     <nav aria-label="Filters" className={styles.filtersColumn}>
-      <ul className={styles.filtersList}>{lists.builtIns.map((filter) => item(filter, false))}</ul>
       {lists.shown.length > 0 && (
-        <>
-          <h3 className={styles.filtersGroupTitle}>My filters</h3>
-          <SortableList
-            label="My filters"
-            items={lists.shown}
-            keyOf={(filter) => filter.id}
-            nameOf={(filter) => filter.name}
-            render={(filter) => item(filter, true, false, 'div')}
-            onMove={(keys) => {
-              setRefusal(null);
-              filters.place(placesInOrder(filters, keys)).catch(() => {
-                setRefusal('Your order could not be saved.');
-              });
-            }}
-          />
-        </>
+        <SortableList
+          label="Filters"
+          items={lists.shown}
+          keyOf={(filter) => filter.id}
+          nameOf={(filter) => filter.name}
+          render={(filter) => item(filter, true, false, 'div')}
+          // Pinned first: a filter that is not pinned never goes above a pinned one.
+          canDrop={(_key, order) =>
+            order.every(
+              (id, at) => at === 0 || !(pinnedIds.has(id) && !pinnedIds.has(order[at - 1] ?? '')),
+            )
+          }
+          refusal="Pinned filters stay first: pin it to put it there"
+          onMove={(keys) => {
+            setRefusal(null);
+            filters.place(placesInOrder(filters, keys)).catch(() => {
+              setRefusal('Your order could not be saved.');
+            });
+          }}
+        />
       )}
       {lists.hidden.length > 0 && (
         <>

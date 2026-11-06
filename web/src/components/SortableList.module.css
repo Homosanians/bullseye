@@ -19,6 +19,12 @@
   box-shadow: var(--shadow-popover);
 }
 
+.sortableRow[data-refused] {
+  outline: 2px dashed var(--color-text-danger);
+  outline-offset: -2px;
+  cursor: not-allowed;
+}
+
 .sortableGrip {
   display: inline-flex;
   flex: none;

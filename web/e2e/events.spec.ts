@@ -75,7 +75,7 @@ async function shownNames(page: Page, layout: Layout): Promise<string[]> {
   if (layout === 'wide')
     return page
       .getByRole('navigation', { name: 'Filters' })
-      .locator('button[class*="filtersListButton"]')
+      .locator('button[class*="filtersListButton"] [class*="filtersListName"]')
       .allTextContents();
   if (layout === 'narrow')
     return page.getByRole('group', { name: 'Show' }).getByRole('button').allTextContents();

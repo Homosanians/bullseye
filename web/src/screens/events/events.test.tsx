@@ -104,7 +104,7 @@ const columns = () => document.querySelector<HTMLElement>('[data-layout]');
 const filtersNav = () => screen.getByRole('navigation', { name: 'Filters' });
 /** The left column's filters by their names (not their place menus, nor the editor's buttons). */
 const filterNames = () =>
-  [...filtersNav().querySelectorAll('button.filtersListButton')].map(
+  [...filtersNav().querySelectorAll('button.filtersListButton .filtersListName')].map(
     (button) => button.textContent,
   );
 const current = () => document.querySelector<HTMLElement>('li[aria-current="true"]');
@@ -117,12 +117,7 @@ test('a wide screen has three columns: the filters and the editor, the results, 
   expect(columns()).toHaveAttribute('data-layout', 'wide');
   // The All events, Detections, then my filters (public and private); no Alerts.
   await waitFor(() => {
-    expect(filterNames()).toEqual([
-      'All events',
-      'Detections',
-      'Front door people, public',
-      'My cars, private',
-    ]);
+    expect(filterNames()).toEqual(['All events', 'Detections', 'Front door people', 'My cars']);
   });
   expect(within(filtersNav()).getByRole('button', { name: 'Detections' })).toHaveAttribute(
     'aria-current',
@@ -381,4 +376,37 @@ test('a search after the feed starts fresh, and nothing is selected while result
   await waitFor(() => {
     expect(document.querySelector('li[data-event-id^="3-"]')).not.toBeNull();
   });
+});
+
+test('a row says only what differs: a bell when it notifies me, Urgent, and its count on its own', async () => {
+  renderEvents('?show=detections', 1600);
+  await screen.findByText(/results?$/);
+  const door = await waitFor(() => {
+    const row = within(filtersNav())
+      .getByRole('button', { name: /^Front door people/ })
+      .closest('li');
+    if (!row) throw new Error('no row');
+    expect(row).toHaveTextContent('46');
+    return row;
+  });
+  expect(within(door).getByText('Urgent')).toBeInTheDocument();
+  expect(within(door).getByTitle('Notifies you')).toBeInTheDocument();
+  const mine = within(filtersNav())
+    .getByRole('button', { name: /^My cars/ })
+    .closest('li');
+  expect(mine).not.toHaveTextContent('Urgent');
+  expect(mine?.querySelector('[title="Notifies you"]')).toBeNull();
+  // Nothing in a middle-dot line.
+  expect(filtersNav()).not.toHaveTextContent(/ · /);
+});
+
+test('All events and Detections can be hidden and moved like any filter', async () => {
+  renderEvents('?show=detections', 1600);
+  await screen.findByText(/results?$/);
+  await waitFor(() => {
+    expect(
+      within(filtersNav()).getByRole('button', { name: 'Hide All events from my lists' }),
+    ).toBeInTheDocument();
+  });
+  expect(within(filtersNav()).getByRole('button', { name: 'Move Detections' })).toBeInTheDocument();
 });

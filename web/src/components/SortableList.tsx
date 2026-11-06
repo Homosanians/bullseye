@@ -14,6 +14,10 @@ export interface SortableListProps<Item> {
   render: (item: Item) => ReactNode;
   /** The new order, once an item is dropped. */
   onMove: (keys: string[]) => void;
+  /** Whether an order may be dropped (pinned first, say); refused, the row shows it and goes back. */
+  canDrop?: (key: string, order: readonly string[]) => boolean;
+  /** Said when a drop is refused ("Pinned filters stay first"). */
+  refusal?: string;
 }
 
 const move = <T,>(list: readonly T[], from: number, to: number): T[] => {
@@ -36,11 +40,23 @@ export function SortableList<Item>({
   nameOf,
   render,
   onMove,
+  canDrop = () => true,
+  refusal = 'It cannot go there',
 }: SortableListProps<Item>) {
   const keys = items.map(keyOf);
   const [order, setOrder] = useState<string[] | null>(null);
   const [lifted, setLifted] = useState<string | null>(null);
   const [said, setSaid] = useState('');
+  // The list changed under a lifted row (read again): the drag is cancelled, never sent half-known.
+  const [heldKeys, setHeldKeys] = useState(keys.join('\n'));
+  if (heldKeys !== keys.join('\n')) {
+    setHeldKeys(keys.join('\n'));
+    if (lifted !== null) {
+      setLifted(null);
+      setOrder(null);
+      setSaid('The list changed; the row was put back.');
+    }
+  }
   const rows = useRef(new Map<string, HTMLLIElement>());
   const dragging = useRef<{ key: string; pointerId: number } | null>(null);
   const shown = order ?? keys;
@@ -52,9 +68,14 @@ export function SortableList<Item>({
   const place = (key: string, list: readonly string[]) =>
     `${name(key)}, ${String(list.indexOf(key) + 1)} of ${String(list.length)}`;
 
+  const refused = lifted !== null && order !== null && !canDrop(lifted, order);
   const drop = (key: string, list: string[]) => {
     setLifted(null);
     setOrder(null);
+    if (!canDrop(key, list)) {
+      setSaid(`${refusal}. ${name(key)} put back, ${place(key, keys)}.`);
+      return;
+    }
     setSaid(`${place(key, list)}. Dropped.`);
     if (list.join('\n') !== keys.join('\n')) onMove(list);
   };
@@ -88,7 +109,7 @@ export function SortableList<Item>({
     const to = Math.min(list.length - 1, Math.max(0, at + step));
     const next = move(list, at, to);
     setOrder(next);
-    setSaid(place(key, next));
+    setSaid(canDrop(key, next) ? place(key, next) : `${place(key, next)}. ${refusal}.`);
   };
 
   const onDown = (key: string) => (event: PointerEvent<HTMLButtonElement>) => {
@@ -136,6 +157,7 @@ export function SortableList<Item>({
               }}
               className={styles.sortableRow}
               data-lifted={lifted === key || undefined}
+              data-refused={(lifted === key && refused) || undefined}
             >
               <button
                 type="button"

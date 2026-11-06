@@ -161,9 +161,9 @@ function fallback(id: string, name: string, builtIn: string): SavedFilter {
 }
 
 export interface FilterLists {
-  /** All events, then Detections: always first, never deleted. */
+  /** All events and Detections (read, or this release's own until they are): never deleted. */
   builtIns: readonly SavedFilter[];
-  /** My filters shown, public and private: pinned first, then in my order. */
+  /** The filters shown, built-ins included, public and private: pinned first, then in my order. */
   shown: readonly SavedFilter[];
   /** My filters I hid: kept out of the pickers, listed apart in the left column to be shown again. */
   hidden: readonly SavedFilter[];
@@ -182,13 +182,17 @@ export function filterLists(snapshot: FiltersSnapshot): FilterLists {
       (FALLBACK_BUILT_INS.find((filter) => filter.builtIn === key) as SavedFilter),
   );
   const place = new Map(snapshot.places.map((one) => [one.filterId, one]));
-  const own = read.filter((filter) => filter.builtIn === null);
+  // All events and Detections are placed like any filter (the owner's model: hidden and moved too);
+  // until they are read, the release's own stand in.
+  const listed = [...builtIns, ...read.filter((filter) => filter.builtIn === null)];
   const rank = (filter: SavedFilter) => {
     const at = place.get(filter.id);
-    // Unplaced filters come after the placed ones, in the server's order.
-    return (at?.pinned ? 0 : 1) * 1e9 + (at?.position ?? 1e6 + own.indexOf(filter));
+    // Unplaced: the built-ins first, then the rest after the placed ones, in the server's order.
+    const unplaced =
+      filter.builtIn !== null ? -1e6 + builtIns.indexOf(filter) : 1e6 + listed.indexOf(filter);
+    return (at?.pinned ? 0 : 1) * 1e9 + (at?.position ?? unplaced);
   };
-  const ordered = [...own].sort((a, b) => rank(a) - rank(b));
+  const ordered = [...listed].sort((a, b) => rank(a) - rank(b));
   return {
     builtIns,
     shown: ordered.filter((filter) => place.get(filter.id)?.hidden !== true),
@@ -264,8 +268,8 @@ export function placesWith(
   change: { pinned?: boolean; hidden?: boolean; move?: -1 | 1 },
 ): { filterId: string; pinned: boolean; hidden: boolean }[] {
   const place = new Map(filters.places.map((one) => [one.filterId, one]));
-  const order = [...filters.lists.builtIns, ...filters.lists.shown, ...filters.lists.hidden].filter(
-    (filter) => filters.filters.some((one) => one.id === filter.id),
+  const order = [...filters.lists.shown, ...filters.lists.hidden].filter((filter) =>
+    filters.filters.some((one) => one.id === filter.id),
   );
   const ids = order.map((filter) => filter.id);
   const at = ids.indexOf(filterId);
@@ -299,11 +303,9 @@ export function placesInOrder(
   shownIds: readonly string[],
 ): { filterId: string; pinned: boolean; hidden: boolean }[] {
   const place = new Map(filters.places.map((one) => [one.filterId, one]));
-  const ids = [
-    ...filters.lists.builtIns.map((filter) => filter.id),
-    ...shownIds,
-    ...filters.lists.hidden.map((filter) => filter.id),
-  ].filter((id) => filters.filters.some((one) => one.id === id));
+  const ids = [...shownIds, ...filters.lists.hidden.map((filter) => filter.id)].filter((id) =>
+    filters.filters.some((one) => one.id === id),
+  );
   return ids.map((id) => ({
     filterId: id,
     pinned: place.get(id)?.pinned ?? false,

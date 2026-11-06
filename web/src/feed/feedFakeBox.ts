@@ -192,6 +192,31 @@ export function fakeFeedBox(options: { views?: FeedView[]; filters?: SavedFilter
       return Promise.resolve(json({ items: rows }));
     }
     if (route === 'GET filters') return Promise.resolve(json({ filters }));
+    if (route === 'GET filters/summary')
+      return Promise.resolve(
+        json([
+          {
+            filterId: 'rule-door',
+            count: 46,
+            capped: false,
+            notifiesMe: true,
+            rules: [
+              {
+                id: 'r1',
+                filterId: 'rule-door',
+                kind: 'priority',
+                params: { level: 'urgent' },
+                on: true,
+                offUntil: null,
+                madeByUserId: null,
+                created: at(60),
+                updated: at(60),
+              },
+            ],
+          },
+          { filterId: 'mine', count: 0, capped: false, notifiesMe: false, rules: [] },
+        ]),
+      );
     if (route === 'GET filters/places') return Promise.resolve(json(places));
     if (route === 'PUT filters/places') {
       const draft = body as { places: { filterId: string; pinned?: boolean; hidden?: boolean }[] };
