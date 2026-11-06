@@ -46,6 +46,15 @@ const MODES: readonly { value: Mode; label: string }[] = [
 ];
 
 const NO_PICK: RulePick = { include: [], leaveOut: [] };
+
+/**
+ * How a section combines: nothing ticked limits nothing
+ * ("Any"); ticks under Only these are any of them; under Leave out, none of them.
+ */
+export function combineWords(pick: RulePick<unknown>, mode: Mode): string {
+  if (pick.include.length === 0 && pick.leaveOut.length === 0) return 'Any';
+  return mode === 'include' ? 'Any of these' : 'None of these';
+}
 const NO_ZONES: RulePick<RuleZonePick> = { include: [], leaveOut: [] };
 
 const modeOf = <T,>(pick: RulePick<T> | undefined): Mode =>
@@ -270,7 +279,10 @@ export function FilterFields({ for: show, filter, onChange, cameras }: FilterFie
       {(withZones.length > 0 || names.length > 0) && (
         <section className={styles.feedSheetSection} aria-label="Zones">
           <div className={styles.feedSheetHead}>
-            <h3 className={styles.feedSheetTitle}>Zones</h3>
+            <h3 className={styles.feedSheetTitle}>
+              Zones
+              <span className={styles.feedSheetCombine}>{combineWords(zonesPick, zoneMode)}</span>
+            </h3>
             <SegmentedControl
               label="Zones"
               variant="track"
@@ -416,7 +428,10 @@ function PickSection({
   return (
     <section className={styles.feedSheetSection} aria-label={title}>
       <div className={styles.feedSheetHead}>
-        <h3 className={styles.feedSheetTitle}>{title}</h3>
+        <h3 className={styles.feedSheetTitle}>
+          {title}
+          <span className={styles.feedSheetCombine}>{combineWords(pick, mode)}</span>
+        </h3>
         <SegmentedControl
           label={title}
           variant="track"

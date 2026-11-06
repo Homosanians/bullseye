@@ -132,6 +132,33 @@
   min-width: 0;
 }
 
+/* Between two parts of a filter: every part must pass. */
+.filtersFields > section + section::before {
+  content: 'and';
+  display: block;
+  margin-bottom: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  text-transform: uppercase;
+}
+
+.filtersAnd {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  text-transform: uppercase;
+}
+
+/* The filter in one plain line, under its conditions. */
+.filtersSummary {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-control);
+}
+
 .filtersField,
 .filtersForm {
   display: flex;

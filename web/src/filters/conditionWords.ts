@@ -68,3 +68,102 @@ export function conditionWords(
       return `${head} (${String(condition.groups.length)})`;
   }
 }
+
+/** "a, b or c". */
+export function orWords(words: readonly string[]): string {
+  if (words.length <= 1) return words[0] ?? '';
+  return `${words.slice(0, -1).join(', ')} or ${words.at(-1) ?? ''}`;
+}
+
+export interface SummaryNames {
+  camera: (id: string) => string;
+  /** A zone's name by its id (a zone named by name is its own name). */
+  zone: (id: string) => string;
+}
+
+const zonePickName = (pick: FilterZonePick, names: SummaryNames) =>
+  pick.id !== undefined ? names.zone(pick.id) : (pick.name ?? '');
+
+/**
+ * The filter in one plain line: each condition a part,
+ * the parts joined by " · " (all must pass), the values inside one by "or" (any of them):
+ * "Fence · Walkway zone · person, vehicle or animal".
+ */
+export function filterSummary(all: readonly FilterCondition[], names: SummaryNames): string {
+  const not = (words: readonly string[]) => (words.length === 0 ? '' : `not ${orWords(words)}`);
+  const parts = all.flatMap((condition): string[] => {
+    switch (condition.kind) {
+      case 'camera':
+        return [
+          orWords(condition.include.map(names.camera)) || not(condition.leaveOut.map(names.camera)),
+        ];
+      case 'zone': {
+        const inside = condition.include.map((pick) => zonePickName(pick, names));
+        const outside = condition.leaveOut.map((pick) => zonePickName(pick, names));
+        return [inside.length > 0 ? `${orWords(inside)} zone` : `not in ${orWords(outside)}`];
+      }
+      case 'label': {
+        const labels =
+          condition.include.length > 0
+            ? orWords(condition.include.map(kindLabel).map((one) => one.toLowerCase()))
+            : condition.leaveOut.length > 0
+              ? `any object but ${orWords(condition.leaveOut.map(kindLabel).map((one) => one.toLowerCase()))}`
+              : 'any object';
+        return [
+          condition.minConfidence === undefined
+            ? labels
+            : `${labels} at ${String(Math.round(condition.minConfidence * 100))} % or more`,
+        ];
+      }
+      case 'source':
+      case 'kind':
+        return [orWords(condition.include) || not(condition.leaveOut)];
+      case 'time':
+        return ['at some hours'];
+      case 'dwell':
+        return [`stays ${String(condition.seconds)} s or more`];
+      case 'moving':
+        return ['moving'];
+      case 'first_step':
+        return ['first confirmed step'];
+      case 'count':
+        return [`${String(condition.atLeast)} or more in the zone`];
+      case 'line':
+        return ['crosses a line'];
+      case 'counted':
+        return ['counted by the camera events rule'];
+      case 'any_of':
+        return ['any of the groups'];
+    }
+  });
+  return parts.filter((part) => part !== '').join(' · ') || 'Every event';
+}
+
+/** Zone and label on one filter apply to one object: said once, plainly. */
+export const SAME_OBJECT_HINT = 'The same object must be in the zone and have the label.';
+
+export function sameObjectHint(all: readonly FilterCondition[]): string | null {
+  const zone = all.some((one) => one.kind === 'zone' && one.include.length > 0);
+  const label = all.some((one) => one.kind === 'label' && one.include.length > 0);
+  return zone && label ? SAME_OBJECT_HINT : null;
+}
+
+/**
+ * A camera ticked that a ticked zone already implies (the zone is on it): "Walkway is on Fence,
+ * so the camera tick adds nothing".
+ */
+export function impliedCameraNotes(
+  all: readonly FilterCondition[],
+  zones: ReadonlyMap<string, { name: string; cameraId: string }>,
+  cameraName: (id: string) => string,
+): string[] {
+  const cameras = all.find((one) => one.kind === 'camera');
+  const zone = all.find((one) => one.kind === 'zone');
+  if (cameras?.kind !== 'camera' || zone?.kind !== 'zone') return [];
+  return zone.include.flatMap((pick) => {
+    const found = pick.id === undefined ? undefined : zones.get(pick.id);
+    return found !== undefined && cameras.include.includes(found.cameraId)
+      ? [`${found.name} is on ${cameraName(found.cameraId)}, so the camera tick adds nothing`]
+      : [];
+  });
+}

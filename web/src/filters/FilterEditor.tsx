@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type SubmitEvent } from 'react';
+import { Fragment, useEffect, useMemo, useState, type SubmitEvent } from 'react';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
 import {
@@ -44,6 +44,7 @@ import {
   type FactCondition,
   type FactKind,
 } from './filterDraft';
+import { filterSummary, impliedCameraNotes, sameObjectHint } from './conditionWords';
 import { FilterRules } from './FilterRules';
 import { NotifyMe } from './NotifyMe';
 import {
@@ -122,7 +123,8 @@ export function FilterEditor({
   const [savingAs, setSavingAs] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [adding, setAdding] = useState('');
-  const zoneNames = useZoneNames(cameras);
+  const { names: zoneNames, byId: zonesById } = useZones(cameras);
+  const cameraNameOf = (id: string) => cameras.find((camera) => camera.id === id)?.name ?? id;
 
   const changed = !sameConditions(draft, saved);
   const renamed = name !== filter.name || visibility !== filter.visibility;
@@ -370,6 +372,7 @@ export function FilterEditor({
       )}
 
       <h3 className={styles.filtersSectionTitle}>Conditions</h3>
+      <p className={styles.filtersNote}>Every part must pass; inside a part, any of its ticks.</p>
       <div className={styles.filtersFields}>
         <FilterFields
           for="rule"
@@ -388,6 +391,7 @@ export function FilterEditor({
           </p>
         );
       })}
+      <p className={styles.filtersAnd}>and</p>
       <div className={styles.filtersField}>
         <Checkbox
           label="Detected objects only"
@@ -433,6 +437,7 @@ export function FilterEditor({
           </>
         )}
       </div>
+      <p className={styles.filtersAnd}>and</p>
       <div className={styles.filtersField}>
         <Switch
           label="Only at some hours"
@@ -450,7 +455,14 @@ export function FilterEditor({
           />
         )}
       </div>
-      {all.map((condition, index) => (isFact(condition) ? factCard(condition, index) : null))}
+      {all.map((condition, index) =>
+        isFact(condition) ? (
+          <Fragment key={`fact-${String(index)}`}>
+            <p className={styles.filtersAnd}>and</p>
+            {factCard(condition, index)}
+          </Fragment>
+        ) : null,
+      )}
       {kept.length > 0 && (
         <div className={styles.filtersCard} role="group" aria-label="Kept as it is">
           <div className={styles.filtersSectionHead}>
@@ -485,6 +497,18 @@ export function FilterEditor({
         </p>
       )}
 
+      <p className={styles.filtersSummary} aria-label="In short">
+        {filterSummary(all, {
+          camera: cameraNameOf,
+          zone: (id) => zonesById.get(id)?.name ?? id,
+        })}
+      </p>
+      {sameObjectHint(all) !== null && <p className={styles.filtersNote}>{sameObjectHint(all)}</p>}
+      {impliedCameraNotes(all, zonesById, cameraNameOf).map((note) => (
+        <p key={note} className={styles.filtersNote}>
+          {note}
+        </p>
+      ))}
       <p role="status" className={styles.filtersPreview}>
         {previewWords(preview)}
       </p>
@@ -574,9 +598,15 @@ export function FilterEditor({
 }
 
 /** The zone names of the cameras, once each, for the stateful conditions' zones. */
-function useZoneNames(cameras: readonly SheetCamera[]): string[] {
+function useZones(cameras: readonly SheetCamera[]): {
+  names: string[];
+  byId: ReadonlyMap<string, { name: string; cameraId: string }>;
+} {
   const api = useApi();
-  const [names, setNames] = useState<string[]>([]);
+  const [found, setFound] = useState<{
+    names: string[];
+    byId: ReadonlyMap<string, { name: string; cameraId: string }>;
+  }>({ names: [], byId: new Map() });
   const key = cameras.map((camera) => camera.id).join(',');
   useEffect(() => {
     let live = true;
@@ -584,21 +614,26 @@ function useZoneNames(cameras: readonly SheetCamera[]): string[] {
     void Promise.all(
       ids.map((id) =>
         api.getZones(id).then(
-          (list) => list.filter((zone) => zone.kind === 'alert'),
-          () => [] as Zone[],
+          (list) =>
+            list.filter((zone) => zone.kind === 'alert').map((zone) => ({ ...zone, cameraId: id })),
+          () => [] as (Zone & { cameraId: string })[],
         ),
       ),
     ).then((lists) => {
       if (!live) return;
       const byName = new Map<string, string>();
-      for (const zone of lists.flat()) byName.set(zone.name.toLowerCase(), zone.name);
-      setNames([...byName.values()].sort((a, b) => a.localeCompare(b)));
+      const byId = new Map<string, { name: string; cameraId: string }>();
+      for (const zone of lists.flat()) {
+        byName.set(zone.name.toLowerCase(), zone.name);
+        byId.set(zone.id, { name: zone.name, cameraId: zone.cameraId });
+      }
+      setFound({ names: [...byName.values()].sort((a, b) => a.localeCompare(b)), byId });
     });
     return () => {
       live = false;
     };
   }, [api, key]);
-  return names;
+  return found;
 }
 
 /** "Save as filter": a name (and, for an administrator, who sees it); the 422s at their fields. */

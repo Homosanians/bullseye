@@ -248,6 +248,14 @@
   gap: var(--space-2);
 }
 
+/* How a section combines, after its title: "Any", "Any of these", "None of these". */
+.feedSheetCombine {
+  margin-left: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+}
+
 .feedSheetTitle {
   margin: 0;
   font-size: var(--font-size-md);
