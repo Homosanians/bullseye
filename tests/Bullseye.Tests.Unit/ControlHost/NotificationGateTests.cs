@@ -1,0 +1,286 @@
+using System.Security.Cryptography;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Alerts;
+using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Notifications;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Alerts;
+using Bullseye.Control.Host.Analysis;
+using Bullseye.Control.Host.Events;
+using Bullseye.Control.Host.Notifications;
+using Bullseye.Control.Host.Store;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit.Abstractions;
+using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>
+/// The owner's gate for F3: "everyone who got a notice still gets the same notice". One fixture stream of events, the box's own included, goes
+/// through today's dispatcher (the matrix) on one box and through the subscription path on another, set up alike and migrated by
+/// <see cref="SubscriptionMigration"/>. The notices must be the same, to the same users, on the same channels, in the same order. The only
+/// difference allowed is the rules that pushed only while armed, which now always go out; the test lists them.
+/// </summary>
+public sealed class NotificationGateTests(ITestOutputHelper output)
+{
+    private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
+
+    [Fact]
+    public async Task Everyone_who_got_a_notice_still_gets_the_same_notice_through_the_subscriptions()
+    {
+        await using AlertWalk today = await AlertWalk.StartAsync(email: true);
+        await using AlertWalk subscribed = await AlertWalk.StartAsync(path: NotificationPath.Subscriptions, email: true);
+        foreach (AlertWalk walk in new[] { today, subscribed })
+        {
+            Arrange(walk);
+        }
+
+        Migrate(subscribed);
+        foreach (AlertWalk walk in new[] { today, subscribed })
+        {
+            await StreamAsync(walk);
+        }
+
+        List<string> before = Notices(today);
+        List<string> after = Notices(subscribed);
+        output.WriteLine("Today:" + Environment.NewLine + string.Join(Environment.NewLine, before));
+        output.WriteLine("Subscriptions:" + Environment.NewLine + string.Join(Environment.NewLine, after));
+
+        // The armed-only rule "Night gate" sent nothing while disarmed; through subscriptions it always notifies. These, and only these, differ.
+        string[] armedOnly = [.. after.Where(line => line.Contains("alert_rule.Night gate", StringComparison.Ordinal))];
+        output.WriteLine("Now always (armed only before):" + Environment.NewLine + string.Join(Environment.NewLine, armedOnly));
+        Assert.NotEmpty(armedOnly);
+        Assert.DoesNotContain(before, line => line.Contains("alert_rule.Night gate", StringComparison.Ordinal));
+        Assert.Equal(before, [.. after.Where(line => !armedOnly.Contains(line))]);
+
+        // The stream reaches every kind of notice: none agrees by sending nothing.
+        foreach (string trigger in new[]
+        {
+            NotificationTriggers.CameraOffline, NotificationTriggers.CameraOnline, NotificationTriggers.RecorderUnreachable, NotificationTriggers.StorageProblem,
+            NotificationTriggers.BullseyeOffline, "onvif_profile_t.tamper", "onvif_profile_m.line_cross", "alert_rule.",
+        })
+        {
+            Assert.Contains(before, line => line.Contains(" " + trigger, StringComparison.Ordinal));
+        }
+
+        Assert.Contains(before, line => line.StartsWith("anna email", StringComparison.Ordinal));
+        Assert.Contains(before, line => line.Contains("more)", StringComparison.Ordinal) || line.Contains("held", StringComparison.Ordinal));
+        Assert.DoesNotContain(before, line => line.StartsWith("olga", StringComparison.Ordinal));
+
+        // Every notice of the subscription path has its log row, with its filter's revision.
+        NoticeLogStore log = subscribed.Host.Services.GetRequiredService<NoticeLogStore>();
+        IReadOnlyList<NoticeLogRow> rows = log.Newest(null, 1000);
+        Assert.Equal(after.Count, rows.Count(row => row.Result == DeliveryStates.Sent));
+        FilterStore filters = subscribed.Host.Services.GetRequiredService<FilterStore>();
+        Assert.All(rows, row => Assert.Equal(filters.Find(row.FilterId)!.Revision, row.FilterRevision));
+    }
+
+    [Fact]
+    public async Task A_pause_quiet_hours_and_a_mute_hold_the_users_notices()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync(path: NotificationPath.Subscriptions, email: true);
+        Arrange(walk);
+        Migrate(walk);
+        SubscriptionStore store = walk.Host.Services.GetRequiredService<SubscriptionStore>();
+        string anna = User(walk, "anna").Id;
+        Subscription tamper = store.All().Single(subscription => subscription.UserId == anna && subscription.FilterId == SystemFilters.IdOf("onvif_profile_t.tamper"));
+        Execute(walk, $"UPDATE subscriptions SET paused_until_ms = {walk.Host.Time.GetUtcNow().AddMinutes(10).ToUnixTimeMilliseconds()} WHERE id = '{tamper.Id}';");
+
+        await RaiseAsync(walk, CameraEventSources.ProfileT, CameraEventKinds.Tamper, "gate");
+        Assert.DoesNotContain(walk.Push.Calls, call => call.UserId == anna);
+
+        // Paused no more, but quiet at every hour: still nothing. Then neither: the notice goes.
+        walk.Host.Time.Advance(TimeSpan.FromMinutes(11));
+        string always = System.Text.Json.JsonSerializer.Serialize(Enumerable.Repeat(new string('1', 24), 7));
+        Execute(walk, $"UPDATE subscriptions SET quiet_hours = '{always}' WHERE id = '{tamper.Id}';");
+        await RaiseAsync(walk, CameraEventSources.ProfileT, CameraEventKinds.Tamper, "gate");
+        Assert.DoesNotContain(walk.Push.Calls, call => call.UserId == anna);
+
+        Execute(walk, $"UPDATE subscriptions SET quiet_hours = NULL WHERE id = '{tamper.Id}';");
+        await RaiseAsync(walk, CameraEventSources.ProfileT, CameraEventKinds.Tamper, "gate");
+        Assert.Contains(walk.Push.Calls, call => call.UserId == anna && call.Notice.Trigger == "onvif_profile_t.tamper");
+    }
+
+    [Fact]
+    public async Task A_retry_repeats_the_notice_its_log_row_was_for_and_the_row_follows_it()
+    {
+        await using AlertWalk walk = await AlertWalk.StartAsync(path: NotificationPath.Subscriptions, email: true);
+        Arrange(walk);
+        Migrate(walk);
+        string anna = User(walk, "anna").Id;
+        bool refusing = true;
+        walk.Push.Outcome = _ => refusing ? DeliveryOutcome.Retry : DeliveryOutcome.Sent;
+
+        await RaiseAsync(walk, CameraEventSources.ProfileT, CameraEventKinds.Tamper, "gate");
+        refusing = false;
+        NoticeLogStore log = walk.Host.Services.GetRequiredService<NoticeLogStore>();
+        NoticeLogRow first = Assert.Single(log.Newest(anna, 10), row => row.Channel == "push");
+        Assert.Equal(DeliveryStates.Pending, first.Result);
+
+        walk.Host.Time.Advance(NotificationDispatcher.RetryDelays[0]);
+        await walk.Host.Services.GetRequiredService<NotificationDispatcher>().DeliverDueAsync(CancellationToken.None);
+
+        Assert.Equal(DeliveryStates.Sent, Assert.Single(log.Newest(anna, 10), row => row.Channel == "push").Result);
+        Assert.Equal(2, walk.Push.Calls.Count(call => call.UserId == anna && call.Notice.Trigger == "onvif_profile_t.tamper"));
+    }
+
+    /// <summary>The same users, matrix, rules, mutes and Armed on each box.</summary>
+    private static void Arrange(AlertWalk walk)
+    {
+        AccountStore accounts = walk.Host.Services.GetRequiredService<AccountStore>();
+        AlertWalk.AddCamera(walk.Host, "yard", "Yard");
+        UserRecord anna = accounts.CreateUser(new NewUser("anna", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
+        UserRecord ivan = accounts.CreateUser(new NewUser("ivan", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
+        accounts.CreateUser(new NewUser("olga", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, null));
+        UserRecord petr = accounts.CreateUser(new NewUser("petr", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
+
+        // Anna: tamper and line crossing by push and e-mail, camera offline by e-mail too, motion on, the Gate's rule by e-mail as well.
+        NotificationStore notifications = walk.Host.Services.GetRequiredService<NotificationStore>();
+        string gateRule = walk.RuleTrigger(AlertWalk.GateZone);
+        RuleSetting[] annas =
+        [
+            .. notifications.Rules(anna.Id, isAdmin: false).Select(row => row.Trigger switch
+            {
+                "onvif_profile_t.tamper" or "onvif_profile_m.line_cross" => row with { Push = true, Email = true },
+                NotificationTriggers.CameraOffline => row with { Push = true, Email = true },
+                NotificationTriggers.CameraOnline => row with { Push = true },
+                "onvif_profile_t.motion" => row with { Push = true },
+                _ when row.Trigger == gateRule => row with { Push = true, Email = true },
+                _ => row,
+            }),
+        ];
+        notifications.Save(anna.Id, annas, CameraScope.All);
+
+        // Ivan: only the yard in his own camera filter, so nothing about the gate.
+        notifications.Save(ivan.Id, notifications.Rules(ivan.Id, isAdmin: false), CameraScope.NoneExcept("yard"));
+
+        // The Drive's rule has a break of its own; the Porch's is muted by Anna for an hour; "Night gate" pushes only while armed, and the box is
+        // disarmed (its break is its own, so that its notices, which now always go, hold no other). The camera's counted list lets its line crossing and tamper alert.
+        walk.EditRule(AlertWalk.DriveZone, rule => rule with { Cooldown = TimeSpan.FromMinutes(10) });
+        AlertRuleStore rules = walk.Host.Services.GetRequiredService<AlertRuleStore>();
+        var night = new Rule("r-night", "Night gate", true, null, RuleConditions.Any with { Zones = Pick.Only(ZonePick.ById(AlertWalk.GateZone)), Labels = Pick.Only("person") },
+            RuleTrigger.Enters, null, null, Priority.Normal, true, TimeSpan.Zero, true, false, null, [], 50);
+        walk.Host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
+        {
+            rules.Insert(connection, transaction, night);
+            return 0;
+        });
+        notifications.Save(anna.Id, [.. notifications.Rules(anna.Id, isAdmin: false).Select(row => row.Trigger == night.MatrixTrigger ? row with { Push = true } : row)], CameraScope.All);
+
+        // Petr: only "Night gate" of the Gate's rules, so while disarmed today the person at the Gate tells him nothing.
+        notifications.Save(petr.Id, [.. notifications.Rules(petr.Id, isAdmin: false).Select(row =>
+            row.Trigger == night.MatrixTrigger ? row with { Push = true } : row.Trigger == gateRule ? row with { Push = false, Email = false } : row)], CameraScope.All);
+        Rule porch = rules.List().Single(rule => rule.FromZoneId == AlertWalk.PorchZone);
+        walk.Host.Services.GetRequiredService<RuleMuteStore>().Mute(anna.Id, porch.Id, walk.Host.Time.GetUtcNow().AddHours(1));
+        Assert.Empty(walk.Host.Services.GetRequiredService<ArmedService>().Switch(false));
+        walk.Save(walk.Layer with { CountedEvents = [new CountedEvent(EventSource.OnvifProfileM), new CountedEvent(EventSource.OnvifProfileT, CameraEventKinds.Tamper)] });
+    }
+
+    /// <summary>F1's copy and F2's backfill for the rules made since the start, then the subscriptions from the matrix, as at an update.</summary>
+    private static void Migrate(AlertWalk walk)
+    {
+        DateTimeOffset now = walk.Host.Time.GetUtcNow();
+        walk.Host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
+        {
+            FilterMigration.Copy(connection, transaction, now, new Dictionary<string, string>());
+            FilterFactsBackfill.Fill(connection, transaction, now);
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"DELETE FROM subscriptions; DELETE FROM meta WHERE key IN ('{SubscriptionMigration.DoneKey}', '{SubscriptionMigration.ArmedOnlyKey}');";
+            return command.ExecuteNonQuery();
+        });
+        SubscriptionCopy copy = walk.Host.Services.GetRequiredService<SubscriptionMigration>().Run()!;
+        Assert.Empty(copy.PendingRules);
+        Assert.True(copy.ArmedOnly > 0);
+    }
+
+    /// <summary>The fixture stream: our detector's people and cars, the camera's own events, the box's own notices.</summary>
+    private static async Task StreamAsync(AlertWalk walk)
+    {
+        // A person into the Gate (the Gate's rule and "Night gate"); a car into the Drive; a person into the Porch (Anna muted it).
+        await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone]));
+        walk.Host.Time.Advance(TimeSpan.FromSeconds(20));
+        await walk.WalkAsync(walk.Track("confirmed", 2, label: "vehicle", entered: [AlertWalk.DriveZone]));
+        walk.Host.Time.Advance(TimeSpan.FromSeconds(20));
+        await walk.WalkAsync(walk.Track("confirmed", 3, entered: [AlertWalk.PorchZone]));
+
+        // Within the break: another person at the Gate is held and counted; another car within the Drive's own break too.
+        walk.Host.Time.Advance(TimeSpan.FromSeconds(20));
+        await walk.WalkAsync(walk.Track("confirmed", 4, entered: [AlertWalk.GateZone]));
+        await walk.WalkAsync(walk.Track("confirmed", 5, label: "vehicle", entered: [AlertWalk.DriveZone]));
+
+        // The camera's own: tamper (never held), line crossing, motion (not counted), its person (our detector is on: not its to alert).
+        walk.Host.Time.Advance(TimeSpan.FromMinutes(6));
+        await RaiseAsync(walk, CameraEventSources.ProfileT, CameraEventKinds.Tamper, "gate");
+        await RaiseAsync(walk, CameraEventSources.ProfileM, CameraEventKinds.LineCross, "gate");
+        await RaiseAsync(walk, CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate");
+        await RaiseAsync(walk, CameraEventSources.ProfileM, CameraEventKinds.Person, "gate");
+
+        // After the breaks, a person at the Gate again, and the earlier notices folded into it.
+        walk.Host.Time.Advance(TimeSpan.FromMinutes(6));
+        await walk.WalkAsync(walk.Track("confirmed", 6, entered: [AlertWalk.GateZone]));
+
+        // The box's own: the yard offline and back, the recorder (once loud, once a planned start's quiet), storage, Bullseye offline.
+        BoxEvent offline = SystemEvent(walk, SystemEventKinds.CameraOffline, "yard");
+        await walk.HandleAsync(new EventChange(offline, EventPhase.Started));
+        walk.Host.Time.Advance(TimeSpan.FromMinutes(2));
+        await walk.HandleAsync(new EventChange(offline with { EndUtc = walk.Host.Time.GetUtcNow() }, EventPhase.Ended));
+        await walk.HandleAsync(new EventChange(SystemEvent(walk, SystemEventKinds.RecorderUnreachable, null), EventPhase.Started));
+        await walk.HandleAsync(new EventChange(SystemEvent(walk, SystemEventKinds.RecorderUnreachable, null, quiet: true), EventPhase.Started));
+        await walk.HandleAsync(new EventChange(SystemEvent(walk, SystemEventKinds.StorageProblem, null), EventPhase.Started));
+        BoxEvent outage = SystemEvent(walk, SystemEventKinds.BullseyeOffline, null);
+        await walk.HandleAsync(new EventChange(outage with { EndUtc = walk.Host.Time.GetUtcNow().AddSeconds(1) }, EventPhase.Ended));
+    }
+
+    private static BoxEvent SystemEvent(AlertWalk walk, string kind, string? camera, bool quiet = false)
+    {
+        DateTimeOffset now = walk.Host.Time.GetUtcNow();
+        var data = new Dictionary<string, string>(StringComparer.Ordinal) { [OutageData.Reason] = OutageData.Updated };
+        if (quiet)
+        {
+            data[OutageData.Quiet] = "true";
+        }
+
+        return new BoxEvent(EventIds.New(now, Random), EventSources.System, kind, camera, EventSeverity.Warning, now, null, "Something happened.", data);
+    }
+
+    private static async Task RaiseAsync(AlertWalk walk, string source, string kind, string camera)
+    {
+        DateTimeOffset now = walk.Host.Time.GetUtcNow();
+        await walk.HandleAsync(new EventChange(new BoxEvent(EventIds.New(now, Random), source, kind, camera, EventSeverity.Info, now, null, "The camera says so.",
+            new Dictionary<string, string>()), EventPhase.Started));
+    }
+
+    /// <summary>Every notice sent, in order, by user name and channel: what a user sees, the box's own ids aside.</summary>
+    private static List<string> Notices(AlertWalk walk)
+    {
+        AccountStore accounts = walk.Host.Services.GetRequiredService<AccountStore>();
+        Dictionary<string, string> names = walk.Host.Services.GetRequiredService<AlertRuleStore>().List()
+            .ToDictionary(rule => NotificationTriggers.ForAlertRule(rule.Id), rule => "alert_rule." + rule.Name, StringComparer.Ordinal);
+        var calls = new List<(int Order, string Line)>();
+        int order = 0;
+        foreach ((string channel, FakeNotificationChannel fake) in new[] { ("push", walk.Push), ("email", walk.Email!) })
+        {
+            foreach (FakeNotificationChannel.Call call in fake.Calls)
+            {
+                Notice n = call.Notice;
+                calls.Add((order++, $"{accounts.FindUser(call.UserId)!.Name} {channel} {names.GetValueOrDefault(n.Trigger, n.Trigger)} {n.CameraId} {n.Phase} | {n.Title} | {n.Body} | {n.Path} | {n.AtUtc:O} | image {n.Image is not null} | {n.Alert}"));
+            }
+        }
+
+        // Push and e-mail are recorded apart: each in its own order, push first. A rule is named by its name: its id is the box's own.
+        return [.. calls.Select(call => call.Line)];
+    }
+
+    private static UserRecord User(AlertWalk walk, string name) => walk.Host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Name == name);
+
+    private static void Execute(AlertWalk walk, string sql) => walk.Host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        return command.ExecuteNonQuery();
+    });
+}

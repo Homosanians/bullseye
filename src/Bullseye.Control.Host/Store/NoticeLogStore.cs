@@ -1,0 +1,135 @@
+using Bullseye.Control.Domain.Notifications;
+using Microsoft.Data.Sqlite;
+
+namespace Bullseye.Control.Host.Store;
+
+/// <summary>One notice by one channel as the notice log keeps it (R6): who, which subscription and filter (at which revision), which event and change, the trigger it was worded by, the channel and the level it sent, and how it went.</summary>
+public sealed record NoticeLogRow(
+    DateTimeOffset At,
+    string UserId,
+    string SubscriptionId,
+    string FilterId,
+    int FilterRevision,
+    string EventId,
+    string Phase,
+    string Trigger,
+    string Channel,
+    NoticeLevel Level,
+    string Result);
+
+/// <summary>
+/// The notice log in the log database (R6: "Keep a log for pushes to see the truth"), keyed as the delivery log is
+/// (event, phase, user, channel). Each notice of the subscription path writes its row before it is sent, and the row follows the delivery's state
+/// (<see cref="DeliveryStates"/>). Kept like the audit log: <see cref="AuditStore.Purge"/> removes it by the same age.
+/// </summary>
+public sealed class NoticeLogStore(LogDatabase database)
+{
+    private const string Columns = "at_ms, user_id, subscription_id, filter_id, filter_revision, event_id, phase, trigger, channel, level, result";
+
+    /// <summary>Writes the row of a notice about to go; false when that notice (event, phase, user, channel) has a row already.</summary>
+    public bool Begin(NoticeLogRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"""
+                INSERT OR IGNORE INTO notice_log ({Columns}, updated_ms)
+                VALUES ($at, $user, $subscription, $filter, $revision, $event, $phase, $trigger, $channel, $level, $result, $at);
+                """;
+            command.Parameters.AddWithValue("$at", row.At.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$user", row.UserId);
+            command.Parameters.AddWithValue("$subscription", row.SubscriptionId);
+            command.Parameters.AddWithValue("$filter", row.FilterId);
+            command.Parameters.AddWithValue("$revision", row.FilterRevision);
+            command.Parameters.AddWithValue("$event", row.EventId);
+            command.Parameters.AddWithValue("$phase", row.Phase);
+            command.Parameters.AddWithValue("$trigger", row.Trigger);
+            command.Parameters.AddWithValue("$channel", row.Channel);
+            command.Parameters.AddWithValue("$level", NoticeLevels.Name(row.Level));
+            command.Parameters.AddWithValue("$result", row.Result);
+            return command.ExecuteNonQuery() > 0;
+        });
+    }
+
+    /// <summary>The notice's result as its delivery goes on.</summary>
+    public void Finish(string eventId, string phase, string userId, string channel, string result, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                UPDATE notice_log SET result = $result, updated_ms = $now
+                WHERE event_id = $event AND phase = $phase AND user_id = $user AND channel = $channel;
+                """;
+            command.Parameters.AddWithValue("$result", result);
+            command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$event", eventId);
+            command.Parameters.AddWithValue("$phase", phase);
+            command.Parameters.AddWithValue("$user", userId);
+            command.Parameters.AddWithValue("$channel", channel);
+            return command.ExecuteNonQuery();
+        });
+    }
+
+    /// <summary>The row of a notice; null when there is none.</summary>
+    public NoticeLogRow? Find(string eventId, string phase, string userId, string channel)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {Columns} FROM notice_log WHERE event_id = $event AND phase = $phase AND user_id = $user AND channel = $channel;";
+        command.Parameters.AddWithValue("$event", eventId);
+        command.Parameters.AddWithValue("$phase", phase);
+        command.Parameters.AddWithValue("$user", userId);
+        command.Parameters.AddWithValue("$channel", channel);
+        return Read(command).FirstOrDefault();
+    }
+
+    /// <summary>True once the subscription noticed this event, by any channel: one notice per track per subscription.</summary>
+    public bool Noticed(string eventId, string subscriptionId)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT 1 FROM notice_log WHERE subscription_id = $subscription AND event_id = $event LIMIT 1;";
+        command.Parameters.AddWithValue("$subscription", subscriptionId);
+        command.Parameters.AddWithValue("$event", eventId);
+        return command.ExecuteScalar() is not null;
+    }
+
+    /// <summary>The newest rows, of one user or of everyone, newest first.</summary>
+    public IReadOnlyList<NoticeLogRow> Newest(string? userId, int max)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {Columns} FROM notice_log WHERE $user IS NULL OR user_id = $user ORDER BY id DESC LIMIT $max;";
+        command.Parameters.AddWithValue("$user", (object?)userId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$max", Math.Max(0, max));
+        return Read(command);
+    }
+
+    private static List<NoticeLogRow> Read(SqliteCommand command)
+    {
+        var rows = new List<NoticeLogRow>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new NoticeLogRow(
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(0)),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.GetString(3),
+                (int)reader.GetInt64(4),
+                reader.GetString(5),
+                reader.GetString(6),
+                reader.GetString(7),
+                reader.GetString(8),
+                NoticeLevels.Parse(reader.GetString(9)) ?? NoticeLevel.Normal,
+                reader.GetString(10)));
+        }
+
+        return rows;
+    }
+}

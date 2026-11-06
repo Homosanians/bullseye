@@ -284,6 +284,37 @@ public sealed class OutageRecorderTests
         Assert.Equal(up, rig.Logs.Events.Find(unreachable.Id)!.EndUtc);
     }
 
+    [Theory]
+    [InlineData(Wire.OutageReason.StoppedUnexpectedly, false)]
+    [InlineData(Wire.OutageReason.LostPower, false)]
+    [InlineData(Wire.OutageReason.Updated, true)]
+    public async Task A_quiet_unreachable_of_a_start_quiets_only_an_update_and_a_crash_or_power_loss_is_still_told(Wire.OutageReason reason, bool quiet)
+    {
+        // F3 review: a recorder silent since our own start is recorded quiet (a planned restart). It told no one, so it makes the outage quiet
+        // only when the outage was an update; after a crash or a power loss that took over a minute to come back, the outage is told.
+        using var rig = new Rig();
+        rig.Media.Down = true;
+        for (int pass = 0; pass < 14; pass++)
+        {
+            await rig.PassAsync();
+            rig.Advance(TimeSpan.FromSeconds(5));
+        }
+
+        BoxEvent unreachable = Assert.Single(rig.Open.Open());
+        Assert.Equal("true", unreachable.Data[OutageData.Quiet]);
+
+        DateTimeOffset up = rig.Now;
+        rig.Media.Down = false;
+        rig.Started(up);
+        rig.Offer("b1", Start.AddMinutes(-2), up, reason);
+        await rig.PassAsync();
+
+        BoxEvent outage = Assert.Single(rig.Outages());
+        Assert.Equal(quiet, outage.Data.ContainsKey(OutageData.Quiet));
+        Assert.Empty(rig.Open.Open());
+        Assert.Equal(up, rig.Logs.Events.Find(unreachable.Id)!.EndUtc);
+    }
+
     [Fact]
     public async Task A_clean_stop_is_still_recorded_and_notified()
     {

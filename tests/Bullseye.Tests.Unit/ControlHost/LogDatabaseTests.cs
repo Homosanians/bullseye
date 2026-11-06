@@ -102,6 +102,7 @@ public sealed class LogDatabaseTests
                 "audit", "audit_by_action", "audit_by_actor", "audit_by_actor_id", "audit_by_time",
                 "events", "events_by_camera", "events_by_camera_type", "events_by_type", "events_kinds", "events_open",
                 "meta",
+                "notice_log", "notice_log_by_subscription", "notice_log_by_time", "notice_log_by_user",
                 "object_links", "object_links_by_b",
                 "objects", "objects_by_camera", "objects_by_event", "objects_by_label", "objects_by_review_item", "objects_open", "objects_open_detector",
                 "review_items", "review_items_by_camera",
@@ -109,7 +110,7 @@ public sealed class LogDatabaseTests
                 "wrong_detections", "wrong_detections_by_alert",
             ],
             names);
-        Assert.Equal(8, LogDatabase.SchemaVersion);
+        Assert.Equal(9, LogDatabase.SchemaVersion);
     }
 
     [Fact]
@@ -208,7 +209,7 @@ public sealed class LogDatabaseTests
 
         using LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance, [.. LogDatabase.Migrations.Take(6)]);
 
-        Assert.Equal(8, LogDatabase.SchemaVersion);
+        Assert.Equal(9, LogDatabase.SchemaVersion);
         Assert.Equal("6", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal(
             ["review_marks", "wrong_detections"],
@@ -238,7 +239,7 @@ public sealed class LogDatabaseTests
 
         using LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance);
 
-        Assert.Equal("8", Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
+        Assert.Equal(LogDatabase.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), Scalar(database, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal(0L, Scalar(database, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'review_marks';"));
         Assert.Equal(1L, Scalar(database, "SELECT COUNT(*) FROM alert_matches;"));
         Run(database, "INSERT INTO alert_marks (alert_id, user_id, reviewed_ms) VALUES ('m', 'u', 1);");

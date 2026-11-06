@@ -187,6 +187,15 @@ public sealed class AuditStore(LogDatabase database)
                 removed = byAge.ExecuteNonQuery();
             }
 
+            using (SqliteCommand notices = connection.CreateCommand())
+            {
+                // F3 (R6): the notice log is kept like the audit log, by the same age. Its rows are not counted with the audit's.
+                notices.Transaction = transaction;
+                notices.CommandText = "DELETE FROM notice_log WHERE at_ms < $before;";
+                notices.Parameters.AddWithValue("$before", olderThan.ToUnixTimeMilliseconds());
+                notices.ExecuteNonQuery();
+            }
+
             using SqliteCommand byCount = connection.CreateCommand();
             byCount.Transaction = transaction;
 

@@ -32,7 +32,7 @@ namespace Bullseye.Control.Host.Notifications;
 /// </list>
 /// Nothing a channel or an exception says reaches a notice or a log; only the kind of exception is logged.
 /// </summary>
-public sealed class NotificationDispatcher : BackgroundService
+public sealed partial class NotificationDispatcher : BackgroundService
 {
     /// <summary>How often the delivery log is looked at for retries that are due.</summary>
     public static readonly TimeSpan DueInterval = TimeSpan.FromSeconds(30);
@@ -102,8 +102,25 @@ public sealed class NotificationDispatcher : BackgroundService
         AlertRuleStore? rules = null,
         AlertMatchStore? matches = null,
         Alerts.ArmedService? armed = null,
-        RuleMuteStore? mutes = null)
+        RuleMuteStore? mutes = null,
+        NotificationPath path = NotificationPaths.Live,
+        SubscriptionStore? subscriptions = null,
+        NoticeLogStore? notices = null,
+        FilterStore? filters = null,
+        ZoneStore? zones = null,
+        ObjectStore? objects = null)
     {
+        _path = path;
+        _subscriptions = subscriptions;
+        _notices = notices;
+        _filters = filters;
+        _zones = zones;
+        _objects = objects;
+        if (path == NotificationPath.Subscriptions && (subscriptions is null || notices is null || filters is null))
+        {
+            throw new ArgumentException("The subscription path needs the subscriptions, the notice log and the filters.", nameof(path));
+        }
+
         _armed = armed;
         _mutes = mutes;
         _stills = stills;
@@ -160,6 +177,12 @@ public sealed class NotificationDispatcher : BackgroundService
     public async Task HandleAsync(EventChange change, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(change);
+        if (_path == NotificationPath.Subscriptions)
+        {
+            await HandleBySubscriptionsAsync(change, cancellation).ConfigureAwait(false);
+            return;
+        }
+
         if (NotificationRules.TriggerOf(change) is not { } trigger || !MayAlert(change.Event))
         {
             return;
@@ -244,7 +267,7 @@ public sealed class NotificationDispatcher : BackgroundService
             Notice notice = NoticeTexts.WithHeld(baseNotice, decision.Folded, decision.HeldInBreak, CameraName(e.CameraId));
             foreach (INotificationChannel channel in taken)
             {
-                pushed |= await DeliverAsync(user, channel, notice, previousAttempts: 0, cancellation).ConfigureAwait(false);
+                pushed |= await DeliverAsync(user, channel, notice, previousAttempts: 0, cancellation).ConfigureAwait(false) == DeliveryStates.Sent;
             }
         }
 
@@ -340,6 +363,12 @@ public sealed class NotificationDispatcher : BackgroundService
     /// <summary>Sends the retries whose time has come. The timer calls this every <see cref="DueInterval"/>; a test may too.</summary>
     public async Task DeliverDueAsync(CancellationToken cancellation)
     {
+        if (_path == NotificationPath.Subscriptions)
+        {
+            await DeliverDueBySubscriptionsAsync(cancellation).ConfigureAwait(false);
+            return;
+        }
+
         foreach (PendingDelivery due in _store.Due(_time.GetUtcNow(), DueBatch))
         {
             cancellation.ThrowIfCancellationRequested();
@@ -512,8 +541,8 @@ public sealed class NotificationDispatcher : BackgroundService
         }
     }
 
-    /// <returns>True when the channel took the notice.</returns>
-    private async Task<bool> DeliverAsync(UserRecord user, INotificationChannel channel, Notice notice, int previousAttempts, CancellationToken cancellation)
+    /// <returns>The delivery's state after this try (<see cref="DeliveryStates"/>): sent when the channel took the notice; "sending" when the host stopped.</returns>
+    private async Task<string> DeliverAsync(UserRecord user, INotificationChannel channel, Notice notice, int previousAttempts, CancellationToken cancellation)
     {
         string camera = notice.CameraId ?? "-";
         DeliveryOutcome outcome;
@@ -530,7 +559,7 @@ public sealed class NotificationDispatcher : BackgroundService
         {
             // The host is stopping, not the channel failing: the row stays "sending" and the next start sets it aside
             // (the send may have gone, so it is never repeated).
-            return false;
+            return DeliveryStates.Sending;
         }
 #pragma warning disable CA1031 // A channel that throws is a send that did not go; only the kind of exception is kept.
         catch (Exception error)
@@ -541,10 +570,12 @@ public sealed class NotificationDispatcher : BackgroundService
         }
 
         int attempts = previousAttempts + 1;
+        string state;
         switch (outcome)
         {
             case DeliveryOutcome.Sent:
                 _store.FinishDelivery(notice.EventId, notice.Phase, user.Id, channel.Name, DeliveryStates.Sent, null);
+                state = DeliveryStates.Sent;
                 _sent.Add(1);
                 ControlLog.NotificationSent(_logger, channel.Name, notice.Trigger, camera, attempts);
                 break;
@@ -556,15 +587,17 @@ public sealed class NotificationDispatcher : BackgroundService
                 }
 
                 _store.FinishDelivery(notice.EventId, notice.Phase, user.Id, channel.Name, DeliveryStates.Pending, _time.GetUtcNow() + delay);
+                state = DeliveryStates.Pending;
                 ControlLog.NotificationWillRetry(_logger, channel.Name, notice.Trigger, camera, attempts, (int)delay.TotalMinutes);
                 break;
             default:
                 _store.FinishDelivery(notice.EventId, notice.Phase, user.Id, channel.Name, DeliveryStates.Failed, null);
+                state = DeliveryStates.Failed;
                 _failed.Add(1);
                 ControlLog.NotificationGivenUp(_logger, channel.Name, notice.Trigger, camera, attempts);
                 break;
         }
 
-        return outcome == DeliveryOutcome.Sent;
+        return state;
     }
 }

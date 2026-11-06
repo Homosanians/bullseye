@@ -122,7 +122,7 @@ public sealed class OutageRecorder
         }
 
         (string reason, EventSeverity severity, string why) = Describe(outage);
-        bool quiet = QuietenUnreachable(start, end);
+        bool quiet = QuietenUnreachable(start, end, reason);
         string? toVersion = reason == OutageData.Updated && outage.ToVersion.Length > 0 ? outage.ToVersion : null;
         if (last is { EndUtc: { } lastEnd } && lastEnd >= start - SystemEventWatch.RecorderGrace && !last.Data.ContainsKey(OutageData.Notified))
         {
@@ -204,23 +204,25 @@ public sealed class OutageRecorder
     }
 
     /// <summary>
-    /// True when a <c>recorder_unreachable</c> event started within the outage: users were told already. That event, if still open, ends
-    /// where the outage did.
+    /// True when the outage is told already, or is not to be told: a loud <c>recorder_unreachable</c> event started within it (users were told),
+    /// or a quiet one did (a planned restart of our own processes, <see cref="SystemEventWatch.PlannedStartLimit"/>) and the outage was an
+    /// update. A quiet one told no one: after a crash or a power loss that took the recorder over a minute to come back, the outage is told
+    /// (F3 review). A <c>recorder_unreachable</c> event of the outage that is still open, quiet or loud, ends where the outage did.
     /// </summary>
-    private bool QuietenUnreachable(DateTimeOffset start, DateTimeOffset end)
+    private bool QuietenUnreachable(DateTimeOffset start, DateTimeOffset end, string reason)
     {
-        IReadOnlyList<BoxEvent> told = _store.List(new EventQuery(start, end.AddMilliseconds(1), EventSources.System, SystemEventKinds.RecorderUnreachable, null, null, 1));
-        if (told.Count == 0)
+        IReadOnlyList<BoxEvent> within = _store.List(new EventQuery(start, end.AddMilliseconds(1), EventSources.System, SystemEventKinds.RecorderUnreachable, null, null, UnsettledAtStart));
+        if (within.Count == 0)
         {
             return false;
         }
 
-        if (_events.Find(EventSources.System, SystemEventKinds.RecorderUnreachable, null, RecorderKey) is { } open && open.Id == told[0].Id)
+        if (_events.Find(EventSources.System, SystemEventKinds.RecorderUnreachable, null, RecorderKey) is { } open && within.Any(e => e.Id == open.Id))
         {
             _events.Close(EventSources.System, SystemEventKinds.RecorderUnreachable, null, RecorderKey, end);
         }
 
-        return true;
+        return within.Any(e => !e.Data.ContainsKey(OutageData.Quiet)) || reason == OutageData.Updated;
     }
 
     private void Settle(DateTimeOffset now, Wire.StatusReply status)

@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 17;
+    public const int SchemaVersion = 18;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -548,6 +548,45 @@ public sealed class ControlDatabase : IDisposable
             ('00000000000000000000000000000002', 'Detections', NULL, 'public', 'detections',
                 '{"version":1,"all":[{"kind":"label","include":[],"leaveOut":[]}]}', 1, NULL,
                 CAST(strftime('%s', 'now') AS INTEGER) * 1000, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
+        """,
+
+        // 18: A project decision, filters rework F3. A subscription is one user's "notify me about this filter" (R4): its channels (a JSON array of
+        // channel names), level, break between notices (null: the camera's notifications.break_time), quiet hours (seven days of 24 hours, as a
+        // schedule), who set it, whether its user may leave it, and until when it is paused. One per user and filter (R10); it goes with its
+        // user and with its filter. There is no "only while armed" (Armed is deferred). The system filters (R8, built_in 'system:<trigger>')
+        // are made by the one-shot SubscriptionMigration (their ids are hashes SQL cannot make); like the other built-ins they are never deleted,
+        // and they are no one's place in the feed: a new user is placed the public filters but not them.
+        """
+        CREATE TABLE subscriptions (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+            filter_id TEXT NOT NULL REFERENCES filters (id) ON DELETE CASCADE,
+            channels TEXT NOT NULL,
+            level TEXT NOT NULL DEFAULT 'normal' CHECK (level IN ('normal', 'important', 'critical')),
+            break_ms INTEGER CHECK (break_ms IS NULL OR break_ms BETWEEN 0 AND 86400000),
+            quiet_hours TEXT,
+            set_by TEXT NOT NULL CHECK (set_by IN ('self', 'admin')),
+            set_by_user_id TEXT,
+            policy TEXT NOT NULL DEFAULT 'may_leave' CHECK (policy IN ('may_leave', 'mandatory')),
+            paused_until_ms INTEGER,
+            created_ms INTEGER NOT NULL,
+            updated_ms INTEGER NOT NULL,
+            UNIQUE (user_id, filter_id)
+        );
+        CREATE INDEX subscriptions_by_filter ON subscriptions (filter_id);
+        CREATE TRIGGER filters_system_stay BEFORE DELETE ON filters
+        WHEN OLD.built_in LIKE 'system:%'
+        BEGIN
+            SELECT RAISE(ABORT, 'A built-in filter cannot be deleted.');
+        END;
+        DROP TRIGGER users_get_filter_places;
+        CREATE TRIGGER users_get_filter_places AFTER INSERT ON users
+        BEGIN
+            INSERT INTO filter_places (user_id, filter_id, position)
+            SELECT NEW.id, id, ROW_NUMBER() OVER (
+                    ORDER BY CASE built_in WHEN 'all_events' THEN 0 WHEN 'detections' THEN 1 ELSE 2 END, created_ms, id) - 1
+            FROM filters WHERE owner_user_id IS NULL AND (built_in IS NULL OR built_in NOT LIKE 'system:%');
+        END;
         """,
     ];
 

@@ -111,6 +111,25 @@ public static class LiveFilters
         return until;
     }
 
+    /// <summary>
+    /// The distinct least scores the live filters' fact conditions ask for (F3): a track's better score is worth an event update only when it
+    /// reaches one of them, so the score facts follow these, never the number of filters or every rise of the score.
+    /// </summary>
+    public static IReadOnlyList<double> LeastScores(IReadOnlyList<LiveFilter> filters)
+    {
+        ArgumentNullException.ThrowIfNull(filters);
+        return
+        [
+            .. filters.SelectMany(filter => Groups(filter.Conditions.All)).SelectMany(group => group).Select(condition => condition switch
+            {
+                DwellCondition dwell => dwell.MinScore,
+                MovingCondition moving => moving.MinScore,
+                FirstStepCondition first => first.MinScore,
+                _ => null,
+            }).OfType<double>().Distinct().Order(),
+        ];
+    }
+
     /// <summary>The AND groups of a filter: its top level, and each group of its OR groups.</summary>
     public static IEnumerable<IReadOnlyList<FilterCondition>> Groups(IReadOnlyList<FilterCondition> all)
     {

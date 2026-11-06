@@ -14,6 +14,9 @@ namespace Bullseye.Control.Domain.Filters;
 /// <param name="LookedFor">The camera's detector is on and looks for the track's label: the dwell anywhere in the picture counts.</param>
 /// <param name="Thresholds">The distinct dwells the live filters ask for (<see cref="LiveFilters.Thresholds"/>).</param>
 /// <param name="OthersInside">How many other open objects of ours are inside a zone now.</param>
+/// <param name="Score">The track's best score by this step, as the alert rules read it at this step (F3: a least score at the match).</param>
+/// <param name="LeastScores">The distinct least scores the live filters ask for (<see cref="LiveFilters.LeastScores"/>): a better score is written
+/// only when it reaches one of them, so the writes follow those, never every rise.</param>
 public sealed record TrackStep(
     long NowMs,
     long? EndMs,
@@ -24,7 +27,13 @@ public sealed record TrackStep(
     bool Away,
     bool LookedFor,
     IReadOnlyList<DwellThreshold> Thresholds,
-    Func<string, int> OthersInside);
+    Func<string, int> OthersInside,
+    double Score = 0,
+    IReadOnlyList<double>? LeastScores = null)
+{
+    /// <summary>True when a score rising from <paramref name="written"/> to this step's reaches one of the least scores asked for.</summary>
+    public bool Reaches(double written) => LeastScores is { } least && least.Any(min => written < min && min <= Score);
+}
 
 /// <summary>
 /// The facts of one track as the box writes them into its event (R3; F2), kept between steps so that each step writes only what
@@ -76,6 +85,14 @@ public sealed class TrackFacts
             }
 
             ZoneVisitFact visit = list[at];
+            if (outMs == 0 && step.EndMs is null && step.Score > 0 && (visit.Best is not { } best || step.Reaches(best)))
+            {
+                // The best score while inside: a Stays rule reads its least score at any sweep while the visit is open.
+                visit = visit with { Best = step.Score };
+                list[at] = visit;
+                touched.Add(zone);
+            }
+
             long? final = outMs > 0 ? outMs - inMs : step.EndMs is { } end ? end - inMs : null;
             long dwell = final ?? (step.Away ? visit.DwellMs : step.NowMs - inMs);
             if (dwell > visit.DwellMs && (final is not null || ComesOfAge(step, zone, visit.DwellMs, dwell)))
@@ -92,7 +109,7 @@ public sealed class TrackFacts
                 long inMs = step.Visits.Where(visit => visit.Zone == zone).Select(visit => (long?)visit.InMs).LastOrDefault() ?? step.NowMs;
                 if (Visit(zone, inMs, step, touched) is (List<ZoneVisitFact> list, int at) && !list[at].Moving)
                 {
-                    list[at] = list[at] with { Moving = true };
+                    list[at] = list[at] with { Moving = true, Score = step.Score };
                     touched.Add(zone);
                 }
             }
@@ -101,7 +118,12 @@ public sealed class TrackFacts
         TrackFact track = _track;
         if (step.FirstStep && track.FirstStepMs is null)
         {
-            track = track with { FirstStepMs = step.NowMs };
+            track = track with
+            {
+                FirstStepMs = step.NowMs,
+                FirstScore = step.Score,
+                FirstZones = [.. step.Entered.Concat(Inside(step)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
+            };
         }
 
         if (step.Moving && track.MovingMs is null)
@@ -112,6 +134,11 @@ public sealed class TrackFacts
         if (step.Moving && step.Away && track.AwayMovingMs is null)
         {
             track = track with { AwayMovingMs = step.NowMs };
+        }
+
+        if (step.EndMs is null && NextStep(track.Steps, step) is { } kept)
+        {
+            track = track with { Steps = kept };
         }
 
         if (step.LookedFor)
@@ -175,6 +202,39 @@ public sealed class TrackFacts
 
         touched.Add(zone);
         return (list, list.Count - 1);
+    }
+
+    /// <summary>The zones the track is inside at this step: its visits with no out time.</summary>
+    private static IEnumerable<string> Inside(TrackStep step) =>
+        step.Visits.Where(visit => visit.OutMs == 0 && EventFacts.ZoneKey(visit.Zone) is not null).Select(visit => visit.Zone);
+
+    /// <summary>
+    /// The steps with this one kept (F3), when it differs from the last in its zones, the camera away, moving or a score that reaches a least
+    /// score asked for, or, while it moves
+    /// with the camera away, starts another quarter of an hour; null when the last still stands for it.
+    /// </summary>
+    private static List<StepFact>? NextStep(IReadOnlyList<StepFact>? steps, TrackStep step)
+    {
+        string[] inside = [.. Inside(step).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        var now = new StepFact(step.NowMs, inside, step.Away, step.Moving, step.Score);
+        StepFact? last = steps is { Count: > 0 } ? steps[^1] : null;
+        if (last is not null && last.Zones.SequenceEqual(inside, StringComparer.Ordinal) && last.Away == step.Away && last.Moving == step.Moving
+            && !step.Reaches(last.Score) && !(step.Away && step.Moving && last.AtMs / EventFacts.StepSlotMs != step.NowMs / EventFacts.StepSlotMs))
+        {
+            return null;
+        }
+
+        List<StepFact> kept = [.. steps ?? []];
+        if (kept.Count >= EventFacts.MaxSteps)
+        {
+            kept[^1] = now;
+        }
+        else
+        {
+            kept.Add(now);
+        }
+
+        return kept;
     }
 
     /// <summary>A dwell that passed one of the zone's thresholds since it was last written.</summary>

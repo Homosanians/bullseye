@@ -1,0 +1,168 @@
+using System.Security.Cryptography;
+using System.Text;
+using Bullseye.Control.Domain.Alerts;
+using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Filters;
+
+namespace Bullseye.Control.Domain.Notifications;
+
+/// <summary>
+/// How loud a notice is: the user picks it for their own subscription; an admin's priority rule sets where it starts. Critical
+/// sounds through silent mode only where the platform allows it, and goes out as important elsewhere (<see cref="NoticeLevels.ForChannel"/>).
+/// </summary>
+public enum NoticeLevel
+{
+    Normal,
+    Important,
+    Critical,
+}
+
+/// <summary>Whether the user may leave a subscription an admin set: may leave by default; the enterprise package adds mandatory (R4).</summary>
+public enum SubscriptionPolicy
+{
+    MayLeave,
+    Mandatory,
+}
+
+/// <summary>Who set a subscription (R4): the user for themselves, or an admin for them.</summary>
+public static class SubscriptionSetBy
+{
+    public const string Self = "self";
+    public const string Admin = "admin";
+}
+
+/// <summary>
+/// One user's "notify me about this filter" (R4): a record of its own pointing at a filter. Its channels, its level, the break
+/// between its notices (null: the camera's break, <c>notifications.break_time</c>), its quiet hours, who set it and whether they may leave it,
+/// and until when it is paused. There is no "only while armed" (Armed is deferred).
+/// </summary>
+public sealed record Subscription(
+    string Id,
+    string UserId,
+    string FilterId,
+    IReadOnlyList<string> Channels,
+    NoticeLevel Level,
+    TimeSpan? Break,
+    WeekSchedule? QuietHours,
+    string SetBy,
+    string? SetByUserId,
+    SubscriptionPolicy Policy,
+    DateTimeOffset? PausedUntil)
+{
+    /// <summary>True when the subscription sends by this channel.</summary>
+    public bool On(string channel) => Channels.Contains(channel, StringComparer.Ordinal);
+
+    /// <summary>True while the user's pause lasts.</summary>
+    public bool Paused(DateTimeOffset now) => PausedUntil is { } until && now < until;
+
+    /// <summary>True within the quiet hours, read on the box's clock.</summary>
+    public bool Quiet(DateTimeOffset now, TimeZoneInfo boxZone)
+    {
+        ArgumentNullException.ThrowIfNull(boxZone);
+        return QuietHours is { } hours && hours.IsOn(now, boxZone);
+    }
+
+    /// <summary>
+    /// Whether its user may leave it: always when they set it themselves; one an admin set, while its policy is "may leave" (R4: mandatory exists in
+    /// the model, and no route sets it yet).
+    /// </summary>
+    public bool MayLeave => SetBy == SubscriptionSetBy.Self || Policy == SubscriptionPolicy.MayLeave;
+}
+
+/// <summary>The levels' names as stored, and how each channel carries them.</summary>
+public static class NoticeLevels
+{
+    /// <summary>The channels that have a critical mode of their own. Web push and e-mail have none; the native app (later) will.</summary>
+    public static IReadOnlySet<string> WithCritical { get; } = new HashSet<string>(StringComparer.Ordinal);
+
+    public static string Name(NoticeLevel level) => level switch
+    {
+        NoticeLevel.Important => "important",
+        NoticeLevel.Critical => "critical",
+        _ => "normal",
+    };
+
+    public static NoticeLevel? Parse(string? text) => text switch
+    {
+        "normal" => NoticeLevel.Normal,
+        "important" => NoticeLevel.Important,
+        "critical" => NoticeLevel.Critical,
+        _ => null,
+    };
+
+    /// <summary>The level a channel sends: critical goes out as important where the channel has no critical mode.</summary>
+    public static NoticeLevel ForChannel(NoticeLevel level, string channel)
+    {
+        ArgumentNullException.ThrowIfNull(channel);
+        return level == NoticeLevel.Critical && !WithCritical.Contains(channel) ? NoticeLevel.Important : level;
+    }
+
+    /// <summary>The level a migrated alert rule's subscriptions start at: an urgent rule's are important (its notices say "Urgent:").</summary>
+    public static NoticeLevel ForPriority(Priority priority) => priority == Priority.Urgent ? NoticeLevel.Important : NoticeLevel.Normal;
+}
+
+/// <summary>
+/// The system filters (R8): built-in filters over the box's own notices, one per row of today's matrix, so that every notice has a
+/// filter to subscribe to. Their <c>built_in</c> is <c>system:&lt;trigger&gt;</c>: the five system notices (a camera offline and back online, the
+/// recorder not answering, Bullseye offline, storage), and each camera event's own row (never pooled). A system filter notifies at
+/// the change its trigger names (<see cref="NotificationRules.TriggerOf"/>: a camera back online is the end of its offline event); its
+/// conditions are what it shows as a list. Their ids are made of the trigger, so every box names them alike. Pure.
+/// </summary>
+public static class SystemFilters
+{
+    /// <summary>Every system filter's trigger, in the matrix's order.</summary>
+    public static IReadOnlyList<string> Triggers => NotificationTriggers.All;
+
+    public static string BuiltInOf(string trigger)
+    {
+        ArgumentNullException.ThrowIfNull(trigger);
+        return BuiltInFilters.SystemPrefix + trigger;
+    }
+
+    /// <summary>The trigger of a system filter's <c>built_in</c>; null for any other filter.</summary>
+    public static string? TriggerOf(string? builtIn) =>
+        builtIn is not null && builtIn.StartsWith(BuiltInFilters.SystemPrefix, StringComparison.Ordinal) && builtIn.Length > BuiltInFilters.SystemPrefix.Length
+            ? builtIn[BuiltInFilters.SystemPrefix.Length..]
+            : null;
+
+    /// <summary>The fixed id of a trigger's system filter: the first 32 hex digits of the SHA-256 of its <c>built_in</c>.</summary>
+    public static string IdOf(string trigger)
+    {
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(BuiltInOf(trigger)));
+        return Convert.ToHexStringLower(hash)[..32];
+    }
+
+    /// <summary>The system filter's name, as Settings › Notifications lists it.</summary>
+    public static string NameOf(string trigger)
+    {
+        ArgumentNullException.ThrowIfNull(trigger);
+        return trigger switch
+        {
+            NotificationTriggers.CameraOffline => "Camera offline",
+            NotificationTriggers.CameraOnline => "Camera back online",
+            NotificationTriggers.RecorderUnreachable => "Recorder not answering",
+            NotificationTriggers.BullseyeOffline => "Bullseye offline",
+            NotificationTriggers.StorageProblem => "Storage problem",
+            _ => trigger,
+        };
+    }
+
+    /// <summary>What the system filter shows as a list: the events of its source and kind (a camera back online: the ended offline events).</summary>
+    public static FilterConditions ConditionsOf(string trigger)
+    {
+        ArgumentNullException.ThrowIfNull(trigger);
+        (string source, string kind) = trigger switch
+        {
+            NotificationTriggers.CameraOffline or NotificationTriggers.CameraOnline => (EventSources.System, SystemEventKinds.CameraOffline),
+            NotificationTriggers.RecorderUnreachable => (EventSources.System, SystemEventKinds.RecorderUnreachable),
+            NotificationTriggers.BullseyeOffline => (EventSources.System, SystemEventKinds.BullseyeOffline),
+            NotificationTriggers.StorageProblem => (EventSources.System, SystemEventKinds.StorageProblem),
+            _ => (trigger[..trigger.IndexOf('.', StringComparison.Ordinal)], trigger[(trigger.IndexOf('.', StringComparison.Ordinal) + 1)..]),
+        };
+        return new FilterConditions([new SourceCondition(Pick.Only(source)), new KindCondition(Pick.Only(kind))]);
+    }
+
+    /// <summary>True for the trigger of a camera event's own row, our detector's old rows included (<c>server_analytics.&lt;label&gt;</c>).</summary>
+    public static bool IsCameraEvent(string trigger) => NotificationTriggers.IsCameraEvent(trigger) || trigger.StartsWith(AnalysisSources.ServerAnalytics + ".", StringComparison.Ordinal);
+}

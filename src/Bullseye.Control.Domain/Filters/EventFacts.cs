@@ -6,16 +6,22 @@ namespace Bullseye.Control.Domain.Filters;
 /// <summary>
 /// One visit of a track in a zone, as the event keeps it (F2, R3): its in time, how long it lasted as far as written (<see cref="DwellMs"/>),
 /// whether the track entered moving (an alert rule's Enters: an object that stood there never entered), and how many of our objects were
-/// inside the zone when it entered, itself counted.
+/// inside the zone when it entered, itself counted. F3: the track's score when it entered moving (<see cref="Score"/>, an Enters rule's least
+/// score is read there), and the best score it reached while the visit was open (<see cref="Best"/>, a Stays rule's is read at any sweep while
+/// inside); null where not written.
 /// </summary>
-public sealed record ZoneVisitFact(long InMs, long DwellMs, bool Moving, int Count);
+public sealed record ZoneVisitFact(long InMs, long DwellMs, bool Moving, int Count, double? Score = null, double? Best = null);
 
 /// <summary>
 /// The facts of a whole track, as the event keeps them (F2, R3): its start; how long it was seen, as far as written (the dwell of "anywhere in
 /// the picture"); its first confirmed step, for a label the detector looked for; when it was first seen moving; when it was first seen moving
 /// while a PTZ camera was away from home (D26). Each moment is kept so that a schedule is read at the moment of the fact.
 /// </summary>
-public sealed record TrackFact(long StartMs, long DwellMs, long? FirstStepMs, long? MovingMs, long? AwayMovingMs)
+/// <para>F3: the score and the zones it was inside at its first confirmed step (<see cref="FirstScore"/>, <see cref="FirstZones"/>), and its
+/// <see cref="Steps"/>: where it was at the moments an alert rule asked about it, so that a least score, a zone left out and the whole picture
+/// while away are read at the moment of the match.</para>
+public sealed record TrackFact(long StartMs, long DwellMs, long? FirstStepMs, long? MovingMs, long? AwayMovingMs, double? FirstScore = null,
+    IReadOnlyList<string>? FirstZones = null, IReadOnlyList<StepFact>? Steps = null)
 {
     /// <summary>The fact as its <see cref="EventFacts.TrackKey"/> value.</summary>
     public string ToJson()
@@ -29,6 +35,45 @@ public sealed record TrackFact(long StartMs, long DwellMs, long? FirstStepMs, lo
             WriteMoment(json, "first", FirstStepMs);
             WriteMoment(json, "moving", MovingMs);
             WriteMoment(json, "awayMoving", AwayMovingMs);
+            if (FirstScore is { } score)
+            {
+                json.WriteNumber("firstScore", score);
+            }
+
+            if (FirstZones is { } zones)
+            {
+                json.WriteStartArray("firstZones");
+                foreach (string zone in zones)
+                {
+                    json.WriteStringValue(zone);
+                }
+
+                json.WriteEndArray();
+            }
+
+            if (Steps is { } steps)
+            {
+                json.WriteStartArray("steps");
+                foreach (StepFact step in steps)
+                {
+                    json.WriteStartObject();
+                    json.WriteNumber("at", step.AtMs);
+                    json.WriteStartArray("zones");
+                    foreach (string zone in step.Zones)
+                    {
+                        json.WriteStringValue(zone);
+                    }
+
+                    json.WriteEndArray();
+                    json.WriteBoolean("away", step.Away);
+                    json.WriteBoolean("moving", step.Moving);
+                    json.WriteNumber("score", step.Score);
+                    json.WriteEndObject();
+                }
+
+                json.WriteEndArray();
+            }
+
             json.WriteEndObject();
         }
 
@@ -43,6 +88,13 @@ public sealed record TrackFact(long StartMs, long DwellMs, long? FirstStepMs, lo
         }
     }
 }
+
+/// <summary>
+/// A moment of a track as the box keeps it (F3): when, the zones it was inside, whether a PTZ camera was away from home, whether it had moved, and
+/// its best score by then. A new one is kept when any of these changes, and, while it moves with the camera away, at each quarter of an hour
+/// (<see cref="EventFacts.StepSlotMs"/>), so that an hourly schedule is asked at a step of each of its hours. It holds until the next one.
+/// </summary>
+public sealed record StepFact(long AtMs, IReadOnlyList<string> Zones, bool Away, bool Moving, double Score);
 
 /// <summary>One crossing of a line: the line's name, whose line it is (<see cref="LineCrossedCondition.FromCamera"/> or ours, F2b), the way it was crossed when known, and when.</summary>
 public sealed record LineFact(string Line, string Source, string? Direction, long AtMs);
@@ -71,6 +123,12 @@ public static class EventFacts
 
     /// <summary>The visits of one zone a track keeps at most: a later one replaces the last, so the newest visit is always there.</summary>
     public const int MaxVisits = 32;
+
+    /// <summary>The steps of a track it keeps at most (F3): a later one replaces the last, so the newest is always there.</summary>
+    public const int MaxSteps = 32;
+
+    /// <summary>A quarter of an hour: every time zone's hour starts on one, so a step kept per quarter meets each hour of a schedule.</summary>
+    public const long StepSlotMs = 15 * 60 * 1000;
 
     /// <summary>True for a key a fact is kept under.</summary>
     public static bool IsFact(string key)
@@ -111,6 +169,16 @@ public static class EventFacts
                 json.WriteNumber("dwell", visit.DwellMs);
                 json.WriteBoolean("moving", visit.Moving);
                 json.WriteNumber("count", visit.Count);
+                if (visit.Score is { } score)
+                {
+                    json.WriteNumber("score", score);
+                }
+
+                if (visit.Best is { } best)
+                {
+                    json.WriteNumber("best", best);
+                }
+
                 json.WriteEndObject();
             }
 
@@ -144,7 +212,8 @@ public static class EventFacts
             using var document = JsonDocument.Parse(text);
             JsonElement root = document.RootElement;
             return root.ValueKind == JsonValueKind.Object && Number(root, "start") is { } start && Number(root, "dwell") is { } dwell
-                ? new TrackFact(start, dwell, Number(root, "first"), Number(root, "moving"), Number(root, "awayMoving"))
+                ? new TrackFact(start, dwell, Number(root, "first"), Number(root, "moving"), Number(root, "awayMoving"), Real(root, "firstScore"),
+                    Strings(root, "firstZones"), ReadSteps(root))
                 : null;
         }
         catch (JsonException)
@@ -231,7 +300,7 @@ public static class EventFacts
                 if (item.ValueKind == JsonValueKind.Object && Number(item, "in") is { } inMs && Number(item, "dwell") is { } dwell && Number(item, "count") is { } count)
                 {
                     bool moving = item.TryGetProperty("moving", out JsonElement flag) && flag.ValueKind == JsonValueKind.True;
-                    visits.Add(new ZoneVisitFact(inMs, dwell, moving, (int)Math.Clamp(count, 0, int.MaxValue)));
+                    visits.Add(new ZoneVisitFact(inMs, dwell, moving, (int)Math.Clamp(count, 0, int.MaxValue), Real(item, "score"), Real(item, "best")));
                 }
             }
 
@@ -245,6 +314,35 @@ public static class EventFacts
 
     private static long? Number(JsonElement item, string name) =>
         item.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out long number) ? number : null;
+
+    private static string[]? Strings(JsonElement item, string name) =>
+        item.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.Array
+            ? [.. value.EnumerateArray().Where(zone => zone.ValueKind == JsonValueKind.String).Select(zone => zone.GetString()!)]
+            : null;
+
+    private static List<StepFact>? ReadSteps(JsonElement root)
+    {
+        if (!root.TryGetProperty("steps", out JsonElement steps) || steps.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var list = new List<StepFact>();
+        foreach (JsonElement item in steps.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.Object && Number(item, "at") is { } at)
+            {
+                list.Add(new StepFact(at, Strings(item, "zones") ?? [], Flag(item, "away"), Flag(item, "moving"), Real(item, "score") ?? 0));
+            }
+        }
+
+        return list;
+    }
+
+    private static bool Flag(JsonElement item, string name) => item.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.True;
+
+    private static double? Real(JsonElement item, string name) =>
+        item.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out double number) ? number : null;
 
     private static string? Text(JsonElement item, string name) =>
         item.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;

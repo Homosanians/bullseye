@@ -145,21 +145,35 @@ public static class FilterMigrationMap
             return new FilterConditions([new CountedCondition()]);
         }
 
-        List<FilterCondition> all = [.. FromRule(rule).All.Where(condition => condition is not TimeCondition)];
         RuleConditions conditions = rule.Conditions;
         IReadOnlyList<ZonePick> zones = conditions.Zones.Include;
+        IReadOnlyList<ZonePick>? leaveOut = conditions.Zones.LeaveOut.Count > 0 ? conditions.Zones.LeaveOut : null;
+
+        // F3: the zones left out move into the fact condition, read at the moment of the match; the zone condition keeps the rule's own zones.
+        List<FilterCondition> all =
+        [
+            .. FromRule(rule).All.Where(condition => condition is not TimeCondition).Select(condition => condition is ZoneCondition zone
+                ? (zones.Count > 0 ? zone with { Zones = Pick.Only([.. zones]) } : null)
+                : condition).OfType<FilterCondition>(),
+        ];
+        if (!all.Any(condition => condition is LabelCondition or ZoneCondition))
+        {
+            // A rule only ever matched objects: with its zone condition gone, its label condition asks for one.
+            all.Add(new LabelCondition(conditions.Labels, rule.MinScore));
+        }
+
         if (rule.Trigger.Kind == RuleTriggerKind.Stays)
         {
             // A Stays rule without its seconds never matched (the editor refuses it): its filter matches nothing, as an OR group of none.
-            all.Add(rule.Trigger.StaysSeconds is > 0 and var seconds ? new DwellCondition(zones, seconds, rule.Schedule) : new AnyOfCondition([]));
+            all.Add(rule.Trigger.StaysSeconds is > 0 and var seconds ? new DwellCondition(zones, seconds, rule.Schedule, rule.MinScore, leaveOut) : new AnyOfCondition([]));
         }
         else if (zones.Count == 0)
         {
-            all.Add(new FirstStepCondition(rule.Schedule));
+            all.Add(new FirstStepCondition(rule.Schedule, rule.MinScore, leaveOut));
         }
         else
         {
-            all.Add(new MovingCondition(zones, rule.Schedule, rule.PtzAwayWholeFrame));
+            all.Add(new MovingCondition(zones, rule.Schedule, rule.PtzAwayWholeFrame, rule.MinScore, leaveOut));
         }
 
         return new FilterConditions(all);

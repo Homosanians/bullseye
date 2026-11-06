@@ -192,6 +192,20 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
     }
 
     /// <summary>
+    /// The object made from the event with its paths and the zones it entered, as a filter reads it (F3: the subscription path); null when
+    /// there is none.
+    /// </summary>
+    public ObjectRow? FullByEvent(string eventId)
+    {
+        ArgumentNullException.ThrowIfNull(eventId);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {FullColumns} FROM objects WHERE event_id = $event ORDER BY id LIMIT 1;";
+        command.Parameters.AddWithValue("$event", eventId);
+        return ReadObjects(command, full: true).FirstOrDefault();
+    }
+
+    /// <summary>
     /// Our detector's object of the track <paramref name="trackId"/> on the camera; null when there is none. An open one is found through
     /// <c>objects_open_detector</c>, an ended one through <c>objects_by_camera</c> by its id, which begins with the track's start.
     /// </summary>
