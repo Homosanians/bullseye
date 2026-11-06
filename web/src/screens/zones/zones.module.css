@@ -265,7 +265,7 @@
   backdrop-filter: var(--blur-chrome);
 }
 
-/* An alert zone's rule, in place of its labels and hours: the rule's name, then "Edit in Rules". */
+/* An alert zone's rule, in place of its labels and hours: the rule's name, then "Edit its filter". */
 .zoneRuleLine {
   display: inline-flex;
   flex-wrap: wrap;

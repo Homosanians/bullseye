@@ -26,13 +26,17 @@ for (const { width, height } of [
       await page.goto('./#/live');
       const chips = page.getByRole('group', { name: 'Show' });
       await expect(chips).toBeVisible();
-      await expect(chips.getByRole('button')).toHaveText(['Alerts', 'Detections', 'All events']);
-      await expect(chips.getByRole('button', { name: 'Alerts' })).toHaveAttribute(
+      // The Events page's list: All events, Detections, then the box's public filters.
+      await expect(chips.getByRole('button').nth(0)).toHaveText('All events');
+      await expect(chips.getByRole('button').nth(1)).toHaveText('Detections');
+      await expect(chips.getByRole('button', { name: 'Gate' })).toBeVisible();
+      // Detections, the default for Live with many cameras.
+      await expect(chips.getByRole('button', { name: 'Detections' })).toHaveAttribute(
         'aria-pressed',
         'true',
       );
       // Each chip is a finger's size.
-      const box = await chips.getByRole('button', { name: 'Alerts' }).boundingBox();
+      const box = await chips.getByRole('button', { name: 'Detections' }).boundingBox();
       expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
       expect(await noSidewaysScroll(page)).toBe(true);
 

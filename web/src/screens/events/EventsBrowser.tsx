@@ -212,8 +212,10 @@ export function EventsBrowser({
   // The address says the list and its conditions; it is put in place, not added to the history.
   const addressKey = eventsHref(list, conditions);
   useEffect(() => {
-    // After every change, and after the shell put an old address's redirect in place.
+    // After every change, and after the shell put an old address's redirect in place; never once
+    // the address has left the page (a render that lands after a link to Live must not undo it).
     if (window.location.hash === addressKey) return;
+    if (!/^#\/events(?:[/?]|$)/.test(window.location.hash)) return;
     replaceAddress(addressKey);
   });
 

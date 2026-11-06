@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { fontsReady, settledBox } from './boxes';
+import { fontsReady } from './boxes';
 import { expect, test } from './fixtures';
 
 /** The settings content scrolls inside `main`: neither it nor the page may scroll sideways. */
@@ -14,71 +14,27 @@ async function expectNoSidewaysScroll(page: Page) {
   );
 }
 
-test('notifications page at phone width', async ({ page }) => {
+test('notifications page at phone width: my subscriptions, the notices sent, no matrix', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('./#/settings/notifications');
 
-  await expect(page.getByRole('heading', { name: 'What to notify' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'My subscriptions' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'This device' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Notices sent' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Mail server' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What to notify' })).toHaveCount(0);
+  // The system filters come first, each editable in place.
+  const system = page.getByRole('list', { name: 'System notices' });
+  await expect(system.getByRole('listitem').first()).toContainText('Camera offline');
   await fontsReady(page);
   await expectNoSidewaysScroll(page);
 
-  // Every toggle and every text action is a finger high.
-  const targets = page.locator(
-    'main button[aria-pressed], main button:has-text("Remove"), main button:has-text("Turn on push")',
-  );
-  const count = await targets.count();
-  expect(count).toBeGreaterThan(8);
-  for (let at = 0; at < count; at++) {
-    const box = await targets.nth(at).boundingBox();
-    expect(box?.height ?? 0, `target ${at.toString()} is 44 px high`).toBeGreaterThanOrEqual(43.5);
-    expect(box?.width ?? 0, `target ${at.toString()} is 44 px wide`).toBeGreaterThanOrEqual(43.5);
-  }
-  // Each row's toggles stay inside the screen at the right.
-  const last = await page.getByRole('button', { name: 'E-mail for Camera offline' }).boundingBox();
-  expect((last?.x ?? 0) + (last?.width ?? 0)).toBeLessThanOrEqual(375);
-});
-
-test('a change of the camera filter enables Save, and saving keeps the rule rows their size', async ({
-  page,
-}) => {
-  await page.goto('./#/settings/notifications');
-  const row = page.getByRole('listitem').filter({ hasText: 'Camera offline' }).first();
-  await expect(row).toBeVisible();
-  await fontsReady(page);
-  const before = await settledBox(row);
-  const save = page.getByRole('button', { name: 'Save' }).first();
-
-  // The mock box has no push device, so the bell is greyed until one is added; the filter is not.
-  await expect(page.getByRole('button', { name: 'Push for Camera offline' })).toBeDisabled();
-  await page.getByRole('radio', { name: 'Only' }).first().check({ force: true });
-  await expect(save).toBeEnabled();
-  await save.click();
-
-  await expect(page.getByRole('button', { name: 'Saved' })).toBeVisible();
-  // The row keeps its size (scrolling to the button may move it, so only its size is compared).
-  const after = await row.boundingBox();
-  expect([after?.width, after?.height]).toEqual([before.width, before.height]);
-});
-
-test('a row that cannot notify says why, and its link opens the type in Events', async ({
-  page,
-}) => {
-  await page.goto('./#/settings/notifications');
-  // Input signal starts not detected; motion is detected but not an Alert.
-  const input = page.getByRole('listitem').filter({ hasText: 'Input signal' });
-  await expect(input).toContainText('Not detected: turn on in Events › Event types');
-  await expect(page.getByRole('listitem').filter({ hasText: 'Motion' }).first()).toContainText(
-    'Not an alert: turn on Alert in Events › Event types',
-  );
-  await expect(
-    page.getByRole('button', { name: 'Push for Input signal' }),
-  ).toHaveAccessibleDescription('Not detected: turn on in Events › Event types');
-
-  await input.getByRole('link', { name: 'Events › Event types' }).click();
-  await expect(page).toHaveURL(/#\/settings\/events$/);
-  await expect(page.getByRole('checkbox', { name: 'Detect Input signal' })).toBeFocused();
+  await system.getByRole('listitem').first().getByRole('button', { name: 'Notify me' }).click();
+  await system.getByRole('listitem').first().getByRole('button', { name: 'Notify me' }).click();
+  await expect(system.getByRole('listitem').first()).toContainText('Push, normal');
+  await expectNoSidewaysScroll(page);
 });
 
 test('the manifest and the service worker are served by the app', async ({ page }) => {

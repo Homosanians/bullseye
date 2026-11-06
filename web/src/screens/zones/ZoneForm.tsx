@@ -49,7 +49,7 @@ const RULE_INFO =
 /**
  * The chosen zone's fields: its name, its kind and, for an alert zone, its labels and hours. A
  * saved alert zone with its rule shows, in place of its labels and hours, which rule
- * it alerts through, with "Edit in Rules" for an administrator: the rule is their one place.
+ * it alerts through, with "Edit its filter" for an administrator: the rule is their one place.
  */
 export function ZoneForm({ zone, errors, onSet, cameraMinBoxHeight }: ZoneFormProps) {
   const error = (field: string) => errors[`${zone.key}.${field}`];
@@ -180,7 +180,7 @@ export function ZoneForm({ zone, errors, onSet, cameraMinBoxHeight }: ZoneFormPr
   );
 }
 
-/** "Alerts through the rule Gate", and for an administrator "Edit in Rules". */
+/** "Alerts through the rule Gate", and for an administrator "Edit its filter". */
 function RuleLine({ ruleId }: { ruleId: string }) {
   const api = useApi();
   const { isAdmin } = usePermissions();

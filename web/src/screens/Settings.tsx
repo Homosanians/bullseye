@@ -54,8 +54,13 @@ export const STORAGE_TABS = [
 
 type StorageTabId = 'storage' | 'retention';
 
-/** Every setting a row of the global pages edits. */
-const GLOBAL_PATHS = Object.values(SECTION_PATHS).flat();
+/**
+ * Every setting a row of the global pages edits. Read when first asked, not when this module is
+ * loaded: `areas.ts` and the sections import each other, and a test that starts inside a section
+ * (a camera's panel) loads this module before the sections are done.
+ */
+let globalPaths: readonly string[] | null = null;
+const GLOBAL_PATHS = (): readonly string[] => (globalPaths ??= Object.values(SECTION_PATHS).flat());
 
 /** "The unsaved change … is lost." / "The 3 unsaved changes … are lost." */
 const lostText = (count: number, where: string) =>
@@ -189,7 +194,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
     load: () => api.getSettings(),
     update: (request) => api.updateSettings(request),
     onSaved,
-    ownPaths: GLOBAL_PATHS,
+    ownPaths: GLOBAL_PATHS(),
     // Bullseye's motion returns to what the global detector gives it: off where it is on.
     inheritedValue: (path) =>
       path === SERVER_MOTION_PATH ? eventRecordDefault(path) : settingDefault(path),

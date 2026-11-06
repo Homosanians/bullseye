@@ -1,11 +1,12 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { expectNoSidewaysScroll } from './layout';
 
 /*
- * The Events page over the mocked box (the events page plan): Search and the feed as one page,
- * three columns on a wide screen, two at a mid width, one on a phone; old addresses land on the
- * same results; the selected result plays at once; a search kept is a view on the left.
+ * The Events page over the mocked box (the events page plan): Search and the feed as
+ * one page, three columns on a wide screen, two at a mid width, one on a phone; old addresses land
+ * on the same results; the selected result plays at once; the saved filters on the left, the
+ * selected one's editor under it, Notify me and Rules; my subscriptions and the notices sent.
  */
 
 const NOW = new Date('2026-10-24T12:00:00Z');
@@ -24,6 +25,66 @@ const LAYOUTS = [
   { width: 1280, layout: 'wide' },
   { width: 1600, layout: 'wide' },
 ] as const;
+
+type Layout = (typeof LAYOUTS)[number]['layout'];
+
+/** The selected filter's editor: in the left column on a wide screen, at the top of the Filters sheet otherwise. */
+async function editorOf(page: Page, layout: Layout, name: string): Promise<Locator> {
+  if (layout !== 'wide') {
+    const sheet = page.getByRole('dialog', { name: 'Filters' });
+    if (!(await sheet.isVisible())) await page.getByRole('button', { name: /^Filters/ }).click();
+  }
+  const editor = page.getByRole('region', { name: `${name}: conditions` });
+  await expect(editor).toBeVisible();
+  return editor;
+}
+
+/** Closes the Filters sheet where there is one. */
+async function closeSheet(page: Page, layout: Layout) {
+  if (layout === 'wide') return;
+  await page.getByRole('button', { name: /^Show / }).click();
+  await expect(page.getByRole('dialog', { name: 'Filters' })).toHaveCount(0);
+}
+
+/** "Save as filter" from the editor: a name, and for an administrator who sees it. */
+async function saveAs(page: Page, editor: Locator, name: string, everyone = false) {
+  await editor.getByRole('button', { name: 'Save as filter' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Save as filter' });
+  await dialog.getByRole('textbox', { name: 'Name' }).fill(name);
+  if (everyone)
+    await dialog
+      .locator('label')
+      .filter({ hasText: /^Everyone$/ })
+      .click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
+/** The lists shown: the left column's buttons, the picker's options or the phone's chips (their marks' words left out). */
+async function listNames(page: Page, layout: Layout): Promise<string[]> {
+  return (await shownNames(page, layout)).map((name) =>
+    name.replace(/, (public|private|pinned)$/, ''),
+  );
+}
+
+async function shownNames(page: Page, layout: Layout): Promise<string[]> {
+  if (layout === 'wide')
+    return page
+      .getByRole('navigation', { name: 'Filters' })
+      .locator('button[class*="filtersListButton"]')
+      .allTextContents();
+  if (layout === 'narrow')
+    return page.getByRole('group', { name: 'Show' }).getByRole('button').allTextContents();
+  await page.getByRole('combobox', { name: 'Show' }).click();
+  const names = await page.getByRole('option').allTextContents();
+  await page.keyboard.press('Escape');
+  return names;
+}
+
+const goTo = (page: Page, hash: string) =>
+  page.evaluate((to) => {
+    window.location.hash = to;
+  }, hash);
 
 for (const { width, layout } of LAYOUTS) {
   test.describe(`at ${String(width)} px`, () => {
@@ -62,7 +123,7 @@ for (const { width, layout } of LAYOUTS) {
       await page.keyboard.press('ArrowUp');
       await expect(rows.first()).toHaveAttribute('aria-current', 'true');
       if (layout === 'wide') {
-        await expect(region.getByRole('navigation', { name: 'Lists' })).toBeVisible();
+        await expect(region.getByRole('navigation', { name: 'Filters' })).toBeVisible();
         // The page fills the width: the player's column reaches the right edge.
         const box = await pane.boundingBox();
         if (!box) throw new Error('the player has no box');
@@ -70,20 +131,135 @@ for (const { width, layout } of LAYOUTS) {
         expect(box.width).toBeGreaterThanOrEqual(400);
       }
     });
+
+    test('the owner walk, an admin: the public filter Входная дверь with its preview, Ann and Ivan subscribed, the notices sent with its revision', async ({
+      page,
+    }) => {
+      await open(page, './#/events?show=detections');
+      // An admin makes the public filter from Detections: a person.
+      const detections = await editorOf(page, layout, 'Detections');
+      await detections
+        .getByRole('region', { name: 'Labels' })
+        .getByRole('checkbox', { name: 'Person' })
+        .click();
+      await expect(
+        detections.getByText('Not saved: the results show the filter as saved.'),
+      ).toBeVisible();
+      await saveAs(page, detections, 'Входная дверь', true);
+      await expect(page).toHaveURL(/#\/events\?filter=[^&]+$/);
+      const door = await editorOf(page, layout, 'Входная дверь');
+      // The preview shows what it would have matched.
+      await expect(
+        door.getByText(
+          /^Would have matched [\d,]+\+? times? in the last 24 hours$|^Would have matched once/,
+        ),
+      ).toBeVisible();
+      await expect(door.getByRole('region', { name: 'Rules' })).toBeVisible();
+      await expectNoSidewaysScroll(page, `the editor at ${String(width)} px`);
+      await closeSheet(page, layout);
+      expect(await listNames(page, layout)).toContain('Входная дверь');
+
+      // Ann subscribes with critical push, Ivan (Ben in the mock) with e-mail: set by the admin.
+      await goTo(page, '#/settings/notifications');
+      const others = page.getByRole('region', { name: 'Subscriptions of others' });
+      await expect(others).toBeVisible();
+      const subscribe = async (user: string, level: 'Critical' | null, email: boolean) => {
+        await others.getByRole('combobox', { name: 'User' }).click();
+        await page.getByRole('option', { name: user }).click();
+        await others.getByRole('combobox', { name: 'Subscribe them to' }).click();
+        await page.getByRole('option', { name: 'Входная дверь' }).click();
+        if (level !== null)
+          await others
+            .locator('label')
+            .filter({ hasText: new RegExp(`^${level}$`) })
+            .click();
+        if (email) {
+          await others.getByRole('checkbox', { name: 'E-mail' }).check();
+          await others.getByRole('checkbox', { name: 'Push' }).uncheck();
+        }
+        await others.getByRole('button', { name: 'Subscribe them' }).click();
+      };
+      await subscribe('Ann', 'Critical', false);
+      await expect(page.getByRole('list', { name: 'Their subscriptions' })).toContainText(
+        'Push, critical · set by an administrator',
+      );
+      await subscribe('Ben', null, true);
+      await expect(page.getByRole('list', { name: 'Their subscriptions' })).toContainText(
+        'E-mail, normal · set by an administrator',
+      );
+
+      // The notices sent show the filter with its revision, its channel and its level.
+      await goTo(page, '#/settings/general');
+      await goTo(page, '#/settings/notifications');
+      const log = page.getByRole('table');
+      await expect(log.getByRole('row').filter({ hasText: 'Входная дверь' }).first()).toBeVisible();
+      await expect(
+        log
+          .getByRole('row')
+          .filter({ hasText: /AnnВходная дверь1PushCriticalSent/ })
+          .first(),
+      ).toBeVisible();
+      await expect(
+        log
+          .getByRole('row')
+          .filter({ hasText: /BenВходная дверь1E-mailNormalSent/ })
+          .first(),
+      ).toBeVisible();
+      await expectNoSidewaysScroll(page, `My subscriptions at ${String(width)} px`);
+    });
+
+    test('the owner walk, a viewer: a private filter Мои машины, in Events, the Feed tab and the timeline', async ({
+      page,
+    }) => {
+      // ?as=view signs the mocked box in as Ann, View only on every camera.
+      await open(page, './?as=view#/events?show=detections');
+      const detections = await editorOf(page, layout, 'Detections');
+      // A viewer saves private filters only: no "Who sees it", no Rules.
+      await expect(detections.getByRole('region', { name: 'Rules' })).toHaveCount(0);
+      await detections
+        .getByRole('region', { name: 'Labels' })
+        .getByRole('checkbox', { name: 'Vehicle' })
+        .click();
+      await saveAs(page, detections, 'Мои машины');
+      await expect(page).toHaveURL(/#\/events\?filter=[^&]+$/);
+      const mine = await editorOf(page, layout, 'Мои машины');
+      await expect(mine.getByRole('button', { name: 'Delete' })).toBeVisible();
+      await closeSheet(page, layout);
+      expect(await listNames(page, layout)).toContain('Мои машины');
+
+      if (layout === 'narrow') return;
+      // Live's Feed tab beside one camera's timeline offers it, and lists under it.
+      await goTo(page, '#/live/gate');
+      const time = page.getByRole('region', { name: 'Time' });
+      await time.getByRole('tab', { name: 'Feed' }).click();
+      await time.getByRole('combobox', { name: 'Show' }).click();
+      await page.getByRole('option', { name: 'Мои машины' }).click();
+      await expect(time.getByRole('combobox', { name: 'Show' })).toHaveText(/Мои машины/);
+
+      // The grid's timeline marks it too: View options › Timeline events lists it.
+      await goTo(page, '#/live');
+      await page.getByRole('button', { name: 'View options' }).click();
+      const options = page.getByRole('dialog', { name: 'View options' });
+      await options.getByRole('combobox', { name: 'Timeline events' }).click();
+      await page.getByRole('option', { name: 'Мои машины' }).click();
+      await expect(options.getByRole('combobox', { name: 'Timeline events' })).toHaveText(
+        /Мои машины/,
+      );
+    });
   });
 }
 
 test.describe('on a wide screen', () => {
-  // No list chosen before on this browser: the Alerts page opened on Alerts.
+  // No list chosen before on this browser: the page opens on Detections.
   test.use({ viewport: { width: 1600, height: 1000 }, feedChoice: null });
 
-  test('an old alerts link opens the alerts, and the owner search plays at once and is kept as a view, on the left and on Live', async ({
+  test('an old alerts link opens Detections, and a search on All events is saved as a filter, on the left and on Live', async ({
     page,
   }) => {
     const region = await open(page, './#/alerts');
-    await expect(page).toHaveURL(/#\/events\?show=alerts$/);
-    const lists = region.getByRole('navigation', { name: 'Lists' });
-    await expect(lists.getByRole('button', { name: 'Alerts' })).toHaveAttribute(
+    await expect(page).toHaveURL(/#\/events\?show=detections$/);
+    const lists = region.getByRole('navigation', { name: 'Filters' });
+    await expect(lists.getByRole('button', { name: 'Detections' })).toHaveAttribute(
       'aria-current',
       'true',
     );
@@ -95,47 +271,30 @@ test.describe('on a wide screen', () => {
     await page.getByRole('option', { name: 'Yesterday' }).click();
     const filters = region.getByRole('region', { name: 'Event filters' });
     await filters.getByRole('checkbox', { name: 'All cameras' }).click();
-    await filters.getByRole('checkbox', { name: 'Gate', exact: true }).click();
-    await filters.getByRole('checkbox', { name: 'Camera alarms', exact: true }).click();
-    await filters.getByRole('checkbox', { name: 'Vehicle, Camera analytics' }).click();
+    // The search's own cameras: after the filter editor's lists in the column.
+    await filters.getByRole('checkbox', { name: 'Gate', exact: true }).last().click();
+    await filters.getByRole('checkbox', { name: 'Camera alarms', exact: true }).last().click();
+    await filters.getByRole('checkbox', { name: 'Vehicle, Camera analytics' }).last().click();
     await expect(page).toHaveURL(/#\/events\?show=all&range=yesterday&camera=gate&/);
-    // All events cannot hold a view yet: Save is there, off, and says why.
-    await region.getByRole('button', { name: 'View' }).click();
-    await expect(page.getByRole('menuitem', { name: 'Save as view' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
-    await page.keyboard.press('Escape');
-    // Detections keeps the search; its first result plays at once.
-    await lists.getByRole('button', { name: 'Detections' }).click();
-    await expect(page).toHaveURL(/#\/events\?show=detections&range=yesterday&camera=gate&/);
-    await expect(page).toHaveURL(/type=onvif_profile_m\.person/);
     const rows = region.locator('section[aria-label] > ul > li');
     await expect(rows.first()).toHaveAttribute('aria-current', 'true');
     const pane = page.getByRole('complementary', { name: 'Player' });
     await expect(pane.getByRole('region', { name: 'Gate' })).toBeVisible();
-    await expect(pane.getByText('Person').first()).toBeVisible();
 
-    // "Save as view" keeps it as a list of its own (a filter after F5), current on the left.
-    await region.getByRole('button', { name: 'View' }).click();
-    await page.getByRole('menuitem', { name: 'Save as view' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Save as view' });
-    await dialog.getByRole('textbox', { name: 'Name' }).fill('Gate people');
-    await dialog.getByRole('button', { name: 'Save' }).click();
-    await expect(lists.getByRole('button', { name: 'Gate people' })).toHaveAttribute(
+    // "Save as filter" on All events (the E1 follow-up: any list) keeps the search's cameras and kinds.
+    const editor = page.getByRole('region', { name: 'All events: conditions' });
+    await saveAs(page, editor, 'Gate people');
+    await expect(lists.getByRole('button', { name: /^Gate people(?!:)/ })).toHaveAttribute(
       'aria-current',
       'true',
     );
-    // A view keeps no time: the time stays a condition over it.
-    await expect(page).toHaveURL(/#\/events\?view=[^&]+&range=yesterday$/);
+    // A filter keeps what, never when: the time stays a search over it.
+    await expect(page).toHaveURL(/#\/events\?filter=[^&]+&range=yesterday$/);
 
     // It is a feed tab on Live too: the Feed picker beside the camera's timeline offers it.
     await page.goto('./#/live/gate');
     const time = page.getByRole('region', { name: 'Time' });
     await time.getByRole('tab', { name: 'Feed' }).click();
-    await expect(
-      time.getByRole('combobox', { name: 'Show' }).or(time.getByRole('group', { name: 'Show' })),
-    ).toBeVisible();
     await time.getByRole('combobox', { name: 'Show' }).click();
     await expect(page.getByRole('option', { name: 'Gate people' })).toBeVisible();
   });
@@ -144,12 +303,12 @@ test.describe('on a wide screen', () => {
 test.describe('for a user who may watch live only', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
-  test('the alerts open with no player: the details and the way to live', async ({ page }) => {
+  test('the detections open with no player: the details and the way to live', async ({ page }) => {
     const asked: string[] = [];
     page.on('request', (request) => {
       asked.push(new URL(request.url()).pathname);
     });
-    const region = await open(page, './?as=live#/events?show=alerts');
+    const region = await open(page, './?as=live#/events?show=detections');
     const pane = page.getByRole('complementary', { name: 'Player' });
     await expect(pane.getByText('Live view only for this camera.')).toBeVisible();
     await expect(pane.getByRole('link', { name: 'Go to live' })).toBeVisible();

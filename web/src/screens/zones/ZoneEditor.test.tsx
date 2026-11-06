@@ -148,9 +148,9 @@ test('a saved alert zone names its rule in place of its labels and hours', async
   await choose(user, zones, 'Gate');
   // Since the Rules tab the labels and hours are the rule's, edited there alone.
   expect(await within(zones).findByText('Through the rule Gate')).toBeInTheDocument();
-  expect(within(zones).getByRole('link', { name: 'Edit in Rules' })).toHaveAttribute(
+  expect(within(zones).getByRole('link', { name: 'Edit its filter' })).toHaveAttribute(
     'href',
-    '#/events/rules/rule-gate',
+    '#/events?filter=rule-gate',
   );
   expect(within(zones).queryByRole('group', { name: 'Look for' })).toBeNull();
   expect(within(zones).queryByRole('radiogroup', { name: 'Schedule' })).toBeNull();

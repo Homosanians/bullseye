@@ -42,13 +42,10 @@ export const SCREENS: readonly Screen[] = [
     hash: '#/events?show=all&range=24h',
     ready: (page) => page.getByRole('region', { name: 'Events' }),
   },
+  // A saved filter with its editor, Notify me and Rules; the old Rules tab opens it.
   {
-    hash: '#/events/rules',
-    ready: (page) => page.getByRole('list', { name: 'Alert rules' }),
-  },
-  {
-    hash: '#/events/rules/new',
-    ready: (page) => page.getByRole('form', { name: 'New alert rule' }),
+    hash: '#/events/rules/rule-gate',
+    ready: (page) => page.getByRole('region', { name: 'Events' }).getByText(/^[\d,]+\+? results?$/),
   },
   {
     hash: '#/cases/shed-break-in',
