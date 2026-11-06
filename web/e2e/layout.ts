@@ -37,14 +37,17 @@ export const SCREENS: readonly Screen[] = [
         .or(page.getByRole('button', { name: 'Timeline', exact: true }))
         .first(),
   },
-  { hash: '#/search', ready: (page) => page.getByRole('region', { name: 'Search' }) },
-  { hash: '#/alerts', ready: (page) => page.getByTestId('feed-panel') },
+  { hash: '#/events', ready: (page) => page.getByRole('region', { name: 'Events' }) },
   {
-    hash: '#/alerts/rules',
+    hash: '#/events?show=all&range=24h',
+    ready: (page) => page.getByRole('region', { name: 'Events' }),
+  },
+  {
+    hash: '#/events/rules',
     ready: (page) => page.getByRole('list', { name: 'Alert rules' }),
   },
   {
-    hash: '#/alerts/rules/new',
+    hash: '#/events/rules/new',
     ready: (page) => page.getByRole('form', { name: 'New alert rule' }),
   },
   {

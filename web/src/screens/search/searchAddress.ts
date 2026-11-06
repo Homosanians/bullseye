@@ -2,8 +2,9 @@ import type { FeedShow } from '../../api/types';
 import { ZoneClock } from '../zoneClock';
 
 /*
- * A search lives in the address, so a bookmark keeps it (D11): `#/search?tab=events&range=yesterday
- * &camera=gate&source=onvif_profile_m&type=onvif_profile_t.motion`. A preset stays a preset ("the
+ * A search lives in the address, so a bookmark keeps it (D11). Search's old address
+ * (`#/search?tab=events&range=yesterday&camera=gate&source=onvif_profile_m&type=onvif_profile_t.motion`)
+ * is read here and opens the Events page (`screens/events/eventsAddress.ts`). A preset stays a preset ("the
  * last 24 hours" is true when the address is opened); a custom range is two instants in
  * milliseconds. An address with a value this build cannot use falls back to the default of that
  * one part.
@@ -12,8 +13,11 @@ import { ZoneClock } from '../zoneClock';
 export const RANGE_PRESETS = ['1h', '24h', 'today', 'yesterday', '7d', '30d'] as const;
 export type RangePreset = (typeof RANGE_PRESETS)[number];
 
+/** Any time (the Events page's lists, as the feed lists them), a preset, or a custom range. */
+export type EventRange = 'any' | RangePreset | { from: number; to: number };
+
 export interface EventSearchState {
-  range: RangePreset | { from: number; to: number };
+  range: EventRange;
   cameras: string[];
   /** A whole source: every kind of it (`source=`). */
   sources: string[];
@@ -80,21 +84,30 @@ function milliseconds(value: string | null): number | null {
   return Number.isSafeInteger(ms) ? ms : null;
 }
 
-function rangeOfQuery(query: URLSearchParams): EventSearchState['range'] {
+function rangeOfQuery(
+  query: URLSearchParams,
+  fallback: EventRange = DEFAULT_RANGE,
+): EventSearchState['range'] {
   const written = query.get('range');
   if (isPreset(written)) return written;
+  if (written === 'any') return 'any';
   const from = milliseconds(query.get('from'));
   const to = milliseconds(query.get('to'));
   if (written === 'custom' && from !== null && to !== null && to > from) return { from, to };
-  return DEFAULT_RANGE;
+  return fallback;
 }
 
-/** What follows `#/search?` (a leading `?` is allowed: it is what the router hands a screen). */
-export function parseSearch(query: string): SearchAddress {
-  const params = new URLSearchParams(query.startsWith('?') ? query.slice(1) : query);
+/**
+ * The conditions of a query (`range`, `camera`, `source`, `type`, `show`); a range the query does
+ * not name is `fallback`: Search's last 24 hours, or any time on the Events page.
+ */
+export function conditionsOf(
+  params: URLSearchParams,
+  fallback: EventRange = DEFAULT_RANGE,
+): EventSearchState {
   const cameras = unique(params.getAll('camera'));
   const events: EventSearchState = {
-    range: rangeOfQuery(params),
+    range: rangeOfQuery(params, fallback),
     cameras,
     sources: unique(params.getAll('source')),
     types: unique(params.getAll('type').filter(isType)),
@@ -106,6 +119,14 @@ export function parseSearch(query: string): SearchAddress {
   if (params.has('camera') && cameras.length === 0) events.noCameras = true;
   const show = params.get('show');
   if (show === 'alerts' || show === 'detections') events.show = show;
+  return events;
+}
+
+/** What followed `#/search?` (a leading `?` is allowed: it is what the router hands a screen). */
+export function parseSearch(query: string): SearchAddress {
+  const params = new URLSearchParams(query.startsWith('?') ? query.slice(1) : query);
+  const events = conditionsOf(params);
+  const cameras = events.cameras;
   const mode = params.get('mode') === 'days' ? 'days' : 'moment';
   const at = milliseconds(params.get('at'));
   const from = params.get('from');
@@ -120,42 +141,27 @@ export function parseSearch(query: string): SearchAddress {
   return { tab: params.get('tab') === 'footage' ? 'footage' : 'events', events, footage };
 }
 
-/** The hash of a search; the parts of a tab that is not shown are left out. */
-export function searchHref(state: {
-  tab: SearchTab;
-  events?: EventSearchState;
-  footage?: FootageSearchState;
-}): string {
-  const query = new URLSearchParams();
-  query.set('tab', state.tab);
-  if (state.tab === 'events') {
-    const events = state.events;
-    if (events) {
-      if (typeof events.range === 'string') {
-        query.set('range', events.range);
-      } else {
-        query.set('range', 'custom');
-        query.set('from', String(events.range.from));
-        query.set('to', String(events.range.to));
-      }
-      for (const camera of events.cameras) query.append('camera', camera);
-      if (events.noCameras === true && events.cameras.length === 0) query.append('camera', '');
-      for (const source of events.sources) query.append('source', source);
-      for (const type of events.types) query.append('type', type);
-      if (events.none === true) query.append('type', 'none');
-      if (events.show !== undefined && events.show !== 'all') query.set('show', events.show);
-    }
+/**
+ * Writes a search's conditions into `query`: the range (`any` left out when `anyUnwritten`, the
+ * Events page's default), the cameras, sources and kinds. `show` is the caller's.
+ */
+export function writeConditions(
+  query: URLSearchParams,
+  events: EventSearchState,
+  { anyUnwritten = false }: { anyUnwritten?: boolean } = {},
+): void {
+  if (typeof events.range === 'string') {
+    if (!(anyUnwritten && events.range === 'any')) query.set('range', events.range);
   } else {
-    const footage = state.footage;
-    if (footage) {
-      query.set('mode', footage.mode);
-      if (footage.at !== undefined) query.set('at', String(Math.round(footage.at)));
-      if (footage.from !== undefined) query.set('from', footage.from);
-      if (footage.to !== undefined) query.set('to', footage.to);
-      for (const camera of footage.cameras) query.append('camera', camera);
-    }
+    query.set('range', 'custom');
+    query.set('from', String(events.range.from));
+    query.set('to', String(events.range.to));
   }
-  return `#/search?${query.toString()}`;
+  for (const camera of events.cameras) query.append('camera', camera);
+  if (events.noCameras === true && events.cameras.length === 0) query.append('camera', '');
+  for (const source of events.sources) query.append('source', source);
+  for (const type of events.types) query.append('type', type);
+  if (events.none === true) query.append('type', 'none');
 }
 
 /** The instants a preset means now, in `zone`: today and yesterday are days of the box. */
@@ -166,6 +172,8 @@ export function rangeOf(
 ): { from: number; to: number } {
   if (typeof range !== 'string') return range;
   switch (range) {
+    case 'any':
+      return { from: 0, to: now };
     case '1h':
       return { from: now - HOUR_MS, to: now };
     case '24h':

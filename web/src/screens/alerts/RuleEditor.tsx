@@ -25,7 +25,7 @@ import { navigate } from '../../navigation';
 import { describeError } from '../errors';
 import { parseNumber } from '../settings/fields';
 import { useZoneClock } from '../useZoneClock';
-import { RULES_HREF } from './alertsAddress';
+import { RULES_HREF } from '../events/eventsAddress';
 import { draftFromSeed, draftOf, filterOf, conditionsOf, newDraft, takeSeed } from './ruleDraft';
 import { ruleWords } from './ruleWords';
 import styles from './alerts.module.css';

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import type { Device, EventClass, EventKind } from '../../api/types';
 import { Button } from '../../components/Button';
 import { CheckboxTree, type CheckboxTreeItem } from '../../components/CheckboxTree';
@@ -215,6 +215,8 @@ export interface SearchFiltersProps {
   onChange: (next: EventSearchState) => void;
   /** Inside a sheet: always open, without the fold toggle. */
   sheet: boolean;
+  /** Above the cameras: the Events page's lists and its time. */
+  top?: ReactNode;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   activeCount: number;
@@ -233,6 +235,7 @@ export function SearchFilters({
   onOpenChange,
   activeCount,
   onClear,
+  top,
 }: SearchFiltersProps) {
   const groups = useMemo(() => groupsOf(kinds, state, classes), [kinds, state, classes]);
   const checked = useMemo(() => checkedOf(groups, state), [groups, state]);
@@ -270,6 +273,7 @@ export function SearchFilters({
       onOpenChange={onOpenChange}
       sheet={sheet}
       activeCount={activeCount}
+      top={top}
       footer={
         activeCount > 0 ? (
           <Button variant="link" className={styles.touch} onClick={onClear}>

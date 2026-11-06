@@ -29,12 +29,15 @@ async function pretendPictures(page: Page) {
 async function openPlayer(page: Page) {
   await page.clock.setFixedTime(NOW);
   await page.goto('./#/search?camera=gate');
-  const region = page.getByRole('region', { name: 'Search' });
+  const region = page.getByRole('region', { name: 'Events' });
   await expect(region.getByText(/^[\d,]+\+? results?$/)).toBeVisible();
   const rows = region.locator('section[aria-label] > ul > li');
   const playable = rows.filter({ hasNotText: /Footage expired|Live view only/ });
   await playable.first().getByRole('button').first().click();
-  const player = page.getByRole('dialog', { name: 'Gate' });
+  // A dialog (a sheet on a phone), or the Events page's player pane on a wider screen.
+  const player = page
+    .getByRole('dialog', { name: 'Gate' })
+    .or(page.getByRole('complementary', { name: 'Player' }).getByRole('region', { name: 'Gate' }));
   await expect(player).toBeVisible();
   await expect(player.getByRole('slider', { name: 'Position in the clip' })).toBeVisible();
   return player;

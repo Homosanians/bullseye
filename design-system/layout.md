@@ -20,13 +20,13 @@ Orientation and pointer are separate axes:
 
 ## Navigation
 
-The rail, the bottom bar and More come from one list (`areas.ts`), in the order of Live, Alerts, Recordings, Search, Devices, Cases at the top; Settings, Logs and System at the bottom. **An area joins the list only when its screen is built** (on a "Plates: This area is not built yet" page): no placeholder page is ever shown, and an unbuilt area's address opens Live as any unknown one. Plates (its module's, 1f) and Automations (Phase 3) join in their places when built. A phone's bottom bar is Live, Alerts, Recordings, Search and More, which holds the rest in that order ([patterns/alerts.md](patterns/alerts.md)).
+The rail, the bottom bar and More come from one list (`areas.ts`): Live, Events, Recordings, Devices, Cases at the top; Settings, Logs and System at the bottom. **An area joins the list only when its screen is built** (on a "Plates: This area is not built yet" page): no placeholder page is ever shown, and an unbuilt area's address opens Live as any unknown one. Plates (its module's, 1f) and Automations (Phase 3) join in their places when built. A phone's bottom bar is Live, Events, Recordings, Devices and More, which holds the rest in that order (Devices took the place Search left) ([patterns/events.md](patterns/events.md)).
 
 ## Grids
 
 - **Shell:** top bar `--size-topbar`, rail `--size-rail` (0 on a phone), content scrolls under the top bar. Page padding `--space-4` at every tier.
 - **Settings:** menu `--size-settings-menu` | content up to `--size-settings-content`, rows with a `--size-settings-label` label column (compact below 1024 and in side panels).
-- **List with filters:** `--size-filter-sidebar` column | list | optional `--size-side-panel` panel.
+- **List with filters:** `--size-filter-sidebar` column | list | optional `--size-side-panel` panel. The Events page's player pane is that panel, growing with the width ([patterns/events.md](patterns/events.md)).
 - **Cards and tiles:** `repeat(auto-fill, minmax(<least width>, 1fr))` with `--space-2` gaps; the least width is a `--size-*` token (a grid tile: `--size-strip-tile`).
 - **Live grid:** columns by `autoColumns` (choice or Auto's tier, capped by the count and by the least tile width), 16:9 tiles.
 - **Dashboard rows:** equal flexible cards, `--space-2` apart, wrapping to one column on a phone.

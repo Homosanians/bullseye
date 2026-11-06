@@ -8,30 +8,72 @@ import {
   type EventSearchQuery,
   type EventSearchResponse,
   type FeedFilter,
+  type FeedRow,
+  type RulePick,
 } from '../../api/types';
 import { rowEvent, scopedFilter } from '../../feed/feedRows';
 import { isCameraStatus } from '../../events/eventWords';
 import { rangeOf, searchesNothing, type EventSearchState } from './searchAddress';
 
 /**
+ * The feed's filter for a search's conditions, over `base` (a view's own filter, or
+ * none): the cameras chosen, the sources and the kinds (a `type=`'s kind) each replace the base's
+ * "Only these" of their list, and its "Leave out" lists, zones and labels stay. What a search asks
+ * the feed and what "Save as view" keeps are this one filter.
+ */
+export function conditionsFilter(
+  base: FeedFilter,
+  conditions: Pick<EventSearchState, 'cameras' | 'sources' | 'types'>,
+): FeedFilter {
+  const kinds = conditions.types.map((type) => type.slice(type.indexOf('.') + 1));
+  const only = (list: readonly string[], was: RulePick | undefined): RulePick => ({
+    include: [...list],
+    leaveOut: was?.leaveOut ?? [],
+  });
+  const filter: FeedFilter = { ...base };
+  if (conditions.sources.length > 0) filter.sources = only(conditions.sources, base.sources);
+  if (kinds.length > 0) filter.kinds = only([...new Set(kinds)], base.kinds);
+  if (conditions.cameras.length > 0) filter.cameras = only(conditions.cameras, base.cameras);
+  return filter;
+}
+
+/**
+ * A feed row as a result: its rule and label are its details, and the row is kept for its actions.
+ * The feed says nothing of the footage: a user who may not play recordings (`mayPlay` false) gets
+ * it as not allowed, so no player is built for them and the way to live is offered instead.
+ */
+export function hitOfRow(row: FeedRow, mayPlay = true): EventHit {
+  return {
+    event: { ...rowEvent(row), id: row.id },
+    details: {
+      rule: row.ruleName ?? null,
+      objectClass: row.label,
+      confidence: row.score,
+      timeSource: null,
+    },
+    footage: mayPlay ? 'available' : 'not-allowed',
+    ...(row.priority === 'urgent' ? { urgent: true } : {}),
+    feedRow: row,
+  };
+}
+
+/**
  * One page of the search: every event (`GET search/events`), or the Alerts or the Detections
- * from the feed, as results. A feed row's rule and label are its details; the
- * feed pages by its own cursor, and counts no total.
+ * from the feed, as results. The feed pages by its own cursor, and counts no total.
  */
 export async function searchPage(
   api: ApiClient,
   state: Pick<EventSearchState, 'show'>,
   query: EventSearchQuery,
+  /** The user may play recordings: a feed row's footage is theirs (`hitOfRow`). */
+  mayPlay = true,
 ): Promise<EventSearchResponse> {
   const show = state.show ?? 'all';
   if (show === 'all') return api.searchEvents(query);
-  const kinds = (query.types ?? []).map((type) => type.slice(type.indexOf('.') + 1));
-  const chosen: FeedFilter = {
-    ...(query.sources && query.sources.length > 0
-      ? { sources: { include: [...query.sources], leaveOut: [] } }
-      : {}),
-    ...(kinds.length > 0 ? { kinds: { include: kinds, leaveOut: [] } } : {}),
-  };
+  const chosen = conditionsFilter(
+    {},
+    { cameras: [], sources: query.sources ?? [], types: query.types ?? [] },
+  );
   // The cameras chosen, or above the feed's scope (64) no list: every camera, as the feed does.
   const filter: FeedFilter =
     query.cameras && query.cameras.length > 0 ? scopedFilter(chosen, query.cameras) : chosen;
@@ -42,18 +84,29 @@ export async function searchPage(
     limit: Math.min(query.limit ?? PAGE_SIZE, FEED_MAX_LIMIT),
   });
   return {
-    items: page.items.map((row): EventHit => ({
-      event: { ...rowEvent(row), id: row.id },
-      details: {
-        rule: row.ruleName ?? null,
-        objectClass: row.label,
-        confidence: row.score,
-        timeSource: null,
-      },
-      footage: 'available',
-      ...(row.priority === 'urgent' ? { urgent: true } : {}),
-    })),
+    items: page.items.map((row) => hitOfRow(row, mayPlay)),
     ...(page.next ? { next: page.next } : {}),
+  };
+}
+
+/** The range of a search as the server is asked it: no start for any time. */
+function askedRange(state: EventSearchState, now: number, zone: string) {
+  const { from, to } = rangeOf(state.range, now, zone);
+  return {
+    from: state.range === 'any' ? '' : new Date(from).toISOString(),
+    to: new Date(to).toISOString(),
+  };
+}
+
+/** The query of one page: the range (no `from` for any time), the cameras, sources and kinds. */
+function queryOf(state: EventSearchState, from: string, to: string): EventSearchQuery {
+  return {
+    ...(from === '' ? {} : { from }),
+    to,
+    cameras: state.cameras,
+    sources: state.sources,
+    types: state.types,
+    limit: PAGE_SIZE,
   };
 }
 
@@ -75,7 +128,7 @@ interface Held {
   items: EventHit[];
   next: string | null;
   total: SearchTotal | null;
-  /** The range, fixed when the first page was asked, so that the pages that follow ask the same. */
+  /** The range, fixed when the first page was asked, so that the pages that follow ask the same; no start (empty) for any time. */
   from: string;
   to: string;
   /** The page is full: more exists that is not kept. */
@@ -188,7 +241,13 @@ export function eventMatches(
 }
 
 /** The search of events, paged by cursor. Changing the state or asking again starts from the top. */
-export function useEventSearch(api: ApiClient, state: EventSearchState, zone: string): EventSearch {
+export function useEventSearch(
+  api: ApiClient,
+  state: EventSearchState,
+  zone: string,
+  /** The user may play recordings (`searchPage`). */
+  mayPlay = true,
+): EventSearch {
   const [attempt, setAttempt] = useState(0);
   const key = `${JSON.stringify(state)}#${String(attempt)}`;
   const [held, setHeld] = useState<Held | null>(null);
@@ -202,19 +261,10 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
 
   useEffect(() => {
     let current = true;
-    const { from, to } = rangeOf(state.range, Date.now(), zone);
-    const fromIso = new Date(from).toISOString();
-    const toIso = new Date(to).toISOString();
+    const { from: fromIso, to: toIso } = askedRange(state, Date.now(), zone);
     // Every event type or every camera cleared: nothing to ask for (the answer is made below).
     if (searchesNothing(state)) return;
-    searchPage(api, state, {
-      from: fromIso,
-      to: toIso,
-      cameras: state.cameras,
-      sources: state.sources,
-      types: state.types,
-      limit: PAGE_SIZE,
-    }).then(
+    searchPage(api, state, queryOf(state, fromIso, toIso), mayPlay).then(
       (page) => {
         if (!current) return;
         setHeld({
@@ -251,7 +301,7 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
     };
     // The state is in the key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, key, zone]);
+  }, [api, key, zone, mayPlay]);
 
   const more = useCallback(() => {
     const { held: now, loadingMore: busy, key: wanted } = latest.current;
@@ -261,15 +311,15 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
     const next = now.next;
     setLoadingFor(base.key);
     setMoreFailed(null);
-    searchPage(api, base.state, {
-      from: base.from,
-      to: base.to,
-      cameras: base.state.cameras,
-      sources: base.state.sources,
-      types: base.state.types,
-      before: next,
-      limit: PAGE_SIZE,
-    }).then(
+    searchPage(
+      api,
+      base.state,
+      {
+        ...queryOf(base.state, base.from, base.to),
+        before: next,
+      },
+      mayPlay,
+    ).then(
       (page) => {
         setHeld((last) => {
           // The same search, and the same end of it (a refresh of the top can start the list over).
@@ -292,7 +342,7 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
         setLoadingFor(null);
       },
     );
-  }, [api]);
+  }, [api, mayPlay]);
 
   const reload = useCallback(() => {
     setAttempt((count) => count + 1);
@@ -312,7 +362,7 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
       const base = now;
       ask.busy = true;
       // The start stays where the first page put it; a relative range's end is now again.
-      const toIso = new Date(rangeOf(base.state.range, Date.now(), zone).to).toISOString();
+      const toIso = askedRange(base.state, Date.now(), zone).to;
       const done = () => {
         ask.busy = false;
         if (ask.again) {
@@ -320,14 +370,12 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
           run();
         }
       };
-      searchPage(api, base.state, {
-        from: base.from,
-        to: toIso > base.to ? toIso : base.to,
-        cameras: base.state.cameras,
-        sources: base.state.sources,
-        types: base.state.types,
-        limit: PAGE_SIZE,
-      }).then(
+      searchPage(
+        api,
+        base.state,
+        queryOf(base.state, base.from, toIso > base.to ? toIso : base.to),
+        mayPlay,
+      ).then(
         (page) => {
           setHeld((last) =>
             last?.key !== base.key || last.failed !== null
@@ -341,9 +389,12 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
       );
     }
     run();
-  }, [api, zone]);
+  }, [api, zone, mayPlay]);
 
   if (searchesNothing(state)) {
+    // Nothing asked (every type or camera cleared, or the Events page reading the feed): the last
+    // results go, so a later search starts from its own first page, never from them dimmed.
+    if (held !== null) setHeld(null);
     return {
       status: 'ready',
       stale: false,

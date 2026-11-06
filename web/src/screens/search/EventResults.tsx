@@ -137,6 +137,8 @@ export interface EventResultsProps {
   noCameras?: boolean;
   /** What is listed: Alerts in the accent colour, Detections muted. */
   show?: FeedShow;
+  /** The result playing in the Events page's player pane; marked `aria-current`. */
+  selectedId?: string | null;
 }
 
 /** How many rows (or cards) the skeleton of a search draws: about a screen's worth. */
@@ -188,6 +190,7 @@ export function EventResults({
   noTypes = false,
   noCameras = false,
   show = 'all',
+  selectedId = null,
 }: EventResultsProps) {
   const sentinel = useRef<HTMLDivElement>(null);
   const { more, hasMore, loadingMore, moreError, items } = search;
@@ -319,6 +322,7 @@ export function EventResults({
                         onOpen={onOpen}
                         tag={tagOf(hit)}
                         fresh={search.fresh.has(hit.event.id)}
+                        selected={hit.event.id === selectedId}
                       />
                     ) : (
                       <ResultRow
@@ -328,6 +332,7 @@ export function EventResults({
                         onOpen={onOpen}
                         tag={tagOf(hit)}
                         fresh={search.fresh.has(hit.event.id)}
+                        selected={hit.event.id === selectedId}
                       />
                     ),
                   )}

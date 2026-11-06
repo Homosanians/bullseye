@@ -17,7 +17,14 @@ import styles from './search.module.css';
  * left, the kind's glyph at the bottom left and the confidence at the bottom right when the
  * camera sent one. The same facts follow in words, for a screen reader.
  */
-export function ResultCard({ hit, cameraName, onOpen, tag, fresh = false }: ResultProps) {
+export function ResultCard({
+  hit,
+  cameraName,
+  onOpen,
+  tag,
+  fresh = false,
+  selected = false,
+}: ResultProps) {
   const { event, details } = hit;
   const access = accessOf(hit);
   const still = useEventStill(event);
@@ -69,6 +76,7 @@ export function ResultCard({ hit, cameraName, onOpen, tag, fresh = false }: Resu
       className={cx(styles.card, hoverGrowth.hoverGrowLayer, fresh && styles.fresh)}
       data-event-id={event.id}
       data-fresh={fresh || undefined}
+      aria-current={selected || undefined}
     >
       {access === 'no-camera' ? (
         <div className={styles.cardBody}>

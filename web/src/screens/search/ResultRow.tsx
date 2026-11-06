@@ -32,6 +32,8 @@ export interface ResultProps {
   tag: string | null;
   /** It came in after the search was shown: it plays a short arrival. */
   fresh?: boolean;
+  /** It is the one playing in the Events page's player pane (`aria-current`). */
+  selected?: boolean;
 }
 
 /** The slot at the left of a row: the picture's, or a plain box where there is no picture to ask for. */
@@ -177,7 +179,14 @@ function More({ hit, name }: { hit: EventHit; name: string }) {
 }
 
 /** One result on a phone: a row at least 72 px high. */
-export function ResultRow({ hit, cameraName, onOpen, tag, fresh = false }: ResultProps) {
+export function ResultRow({
+  hit,
+  cameraName,
+  onOpen,
+  tag,
+  fresh = false,
+  selected = false,
+}: ResultProps) {
   const access = accessOf(hit);
   // After a dwell on its picture (the focus: on the row), the picture loops the event's action.
   const preview = useHoverPreview(access === 'play' ? hit.event : null, {
@@ -192,6 +201,7 @@ export function ResultRow({ hit, cameraName, onOpen, tag, fresh = false }: Resul
       className={cx(styles.row, hoverGrowth.hoverGrowLayer, fresh && styles.fresh)}
       data-event-id={hit.event.id}
       data-fresh={fresh || undefined}
+      aria-current={selected || undefined}
     >
       {access === 'no-camera' ? (
         <div className={styles.rowBody}>

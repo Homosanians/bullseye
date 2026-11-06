@@ -150,7 +150,7 @@ test('a saved alert zone names its rule in place of its labels and hours', async
   expect(await within(zones).findByText('Through the rule Gate')).toBeInTheDocument();
   expect(within(zones).getByRole('link', { name: 'Edit in Rules' })).toHaveAttribute(
     'href',
-    '#/alerts/rules/rule-gate',
+    '#/events/rules/rule-gate',
   );
   expect(within(zones).queryByRole('group', { name: 'Look for' })).toBeNull();
   expect(within(zones).queryByRole('radiogroup', { name: 'Schedule' })).toBeNull();

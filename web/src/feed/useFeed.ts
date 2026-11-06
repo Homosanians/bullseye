@@ -53,8 +53,8 @@ export function useFeed(
   filter: FeedFilter,
   cameras: readonly string[] | null,
   enabled: boolean,
-  /** The sheet's time, read at each ask on the box's days (`clock`); any time by default. */
-  time: FeedTime = 'any',
+  /** The sheet's time, read at each ask on the box's days (`clock`); any time by default; or a custom range. */
+  time: FeedTime | { from: number; to: number } = 'any',
   clock: Pick<ZoneClock, 'day'> | null = null,
 ): Feed {
   const api = useApi();
@@ -62,15 +62,18 @@ export function useFeed(
     () => filterFor(show, scopedFilter(filter, cameras)),
     [show, filter, cameras],
   );
-  const key = `${show}|${time}|${JSON.stringify(asked)}`;
+  // The time by its value: a custom range made again with the same instants is the same time.
+  const timeKey = JSON.stringify(time);
+  const key = `${show}|${timeKey}|${JSON.stringify(asked)}`;
   const clockRef = useRef(clock);
   useEffect(() => {
     clockRef.current = clock;
   });
   const when = useCallback(() => {
     const at = clockRef.current;
-    return (at === null ? null : timeRange(time, Date.now(), at)) ?? {};
-  }, [time]);
+    const asked = JSON.parse(timeKey) as FeedTime | { from: number; to: number };
+    return (at === null ? null : timeRange(asked, Date.now(), at)) ?? {};
+  }, [timeKey]);
   const [held, setHeld] = useState<Held>(() => fresh(key));
   const current = held.key === key ? held : fresh(key);
   if (held.key !== key) setHeld(current);

@@ -101,6 +101,13 @@ export interface ClipPlayerProps {
   tooLongWords: string;
   neighbours: PlayerNeighbours;
   onClose: () => void;
+  /**
+   * Where it is drawn: `dialog` (the default) a modal on a wide screen and a sheet on a phone;
+   * `pane` in the page, beside a list (the Events page's right column), with no close.
+   */
+  frame?: 'dialog' | 'pane';
+  /** The facts and actions under the player (in a dialog, an alert's actions only). */
+  details?: ReactNode;
 }
 
 /**
@@ -108,20 +115,32 @@ export interface ClipPlayerProps {
  * with a scrub bar of the window, play and pause, a frame back and forward, a jump to the span's
  * start, the speed, the quality (Auto plays HQ, and LQ over a hole of HQ, as Playback does), the
  * items either side, the window as an MP4 and the way on to the timeline. A modal on a wide screen,
- * a sheet on a phone. Footage that cannot be played builds no player and says why. Closing stops
+ * a sheet on a phone, or a pane in the page (`frame="pane"`): one player, three frames. Footage
+ * that cannot be played builds no player and says why. Closing (or another item in a pane) stops
  * the player and lets go of it.
  */
 export function ClipPlayer(props: ClipPlayerProps & { playerKey: string }) {
   const phone = useMediaQuery(PHONE_QUERY);
-  const { playerKey, onClose, title, ...rest } = props;
+  const { playerKey, onClose, title, frame = 'dialog', details, ...rest } = props;
   const body = <PlayerBody key={playerKey} title={title} {...rest} />;
+  if (frame === 'pane') {
+    return (
+      <section className={styles.playerPane} aria-label={title}>
+        <h2 className={styles.playerPaneTitle}>{title}</h2>
+        {body}
+        {details}
+      </section>
+    );
+  }
   return phone ? (
     <BottomSheet title={title} onClose={onClose}>
       {body}
+      {details}
     </BottomSheet>
   ) : (
     <Modal title={title} size="wide" onClose={onClose}>
       {body}
+      {details}
     </Modal>
   );
 }
@@ -139,6 +158,10 @@ export interface QuickPlayerProps {
   /** Opens another result in this player. */
   onGo?: (hit: EventHit) => void;
   onClose: () => void;
+  /** A modal (or a phone's sheet), or a pane in the page; see `ClipPlayer`. */
+  frame?: 'dialog' | 'pane';
+  /** In a pane: the facts and actions under the player. */
+  details?: ReactNode;
 }
 
 /** The player of a search result: its clip window, from the camera's pre-roll before the event to its post-roll after. */
@@ -151,6 +174,8 @@ export function QuickPlayer({
   next = null,
   onGo,
   onClose,
+  frame = 'dialog',
+  details,
 }: QuickPlayerProps) {
   const { event } = hit;
   const ongoing = event.end === null;
@@ -190,6 +215,8 @@ export function QuickPlayer({
         onNext: next === null ? null : () => onGo?.(next),
       }}
       onClose={onClose}
+      frame={frame}
+      details={details}
     />
   );
 }
@@ -205,7 +232,7 @@ function PlayerBody({
   downloadStream,
   tooLongWords,
   neighbours,
-}: Omit<ClipPlayerProps, 'onClose'>) {
+}: Omit<ClipPlayerProps, 'onClose' | 'frame' | 'details'>) {
   const api = useApi();
   const { has } = usePermissions();
   const clock = useZoneClock();

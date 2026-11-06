@@ -28,7 +28,8 @@ for (const { width, height, phone } of [
       page,
     }) => {
       await page.goto('./#/alerts');
-      await expect(page.getByTestId('feed-panel')).toBeVisible();
+      await expect(page).toHaveURL(/#\/events\?show=/);
+      await expect(page.getByRole('region', { name: 'Events' })).toBeVisible();
       await page.getByRole('tab', { name: 'Rules' }).click();
       const list = page.getByRole('list', { name: 'Alert rules' });
       await expect(list.getByTestId('rule-row').first()).toBeVisible();
@@ -54,7 +55,7 @@ for (const { width, height, phone } of [
 
       await editor.getByRole('textbox', { name: 'Name' }).fill('Front door people');
       await editor.getByRole('button', { name: 'Save' }).click();
-      await expect(page).toHaveURL(/#\/alerts\/rules$/);
+      await expect(page).toHaveURL(/#\/events\/rules$/);
       await expect(list.getByRole('link', { name: 'Front door people' })).toBeVisible();
     });
   });
