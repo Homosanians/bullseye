@@ -302,10 +302,15 @@ public sealed class FilterParityTests(ITestOutputHelper output)
         // Private filters carry no subscription or rule: they are queries when opened, and nothing at event time (R7), whatever their N.
         int hundredPrivate = await WritesAsync(parity => AddPrivate(parity, 99));
 
-        output.WriteLine($"Fact writes: 1 live filter {one}, 100 filters {hundredLive}, 1 + 99 private {hundredPrivate}");
+        // F3: a score that creeps up at every step writes no more than a steady one: the score facts follow the least scores live filters
+        // ask for, never every rise.
+        int creeping = await WritesAsync(parity => { }, creep: true);
+
+        output.WriteLine($"Fact writes: 1 live filter {one}, 100 filters {hundredLive}, 1 + 99 private {hundredPrivate}, a creeping score {creeping}");
         Assert.InRange(one, 3, 12);
         Assert.Equal(one, hundredLive);
         Assert.Equal(one, hundredPrivate);
+        Assert.Equal(one, creeping);
     }
 
     [Fact]
@@ -348,7 +353,7 @@ public sealed class FilterParityTests(ITestOutputHelper output)
         }
     }
 
-    private static async Task<int> WritesAsync(Action<Parity> arrange)
+    private static async Task<int> WritesAsync(Action<Parity> arrange, bool creep = false)
     {
         await using Parity parity = await Parity.StartAsync();
         parity.Walk.EditRule(AlertWalk.GateZone, rule => rule with { Trigger = new RuleTrigger(RuleTriggerKind.Stays, 30) });
@@ -359,6 +364,11 @@ public sealed class FilterParityTests(ITestOutputHelper output)
         DateTimeOffset inside = await person.WalkInAsync(AlertWalk.GateZone);
         while (parity.Walk.Host.Time.GetUtcNow() < inside.AddSeconds(40))
         {
+            if (creep)
+            {
+                person.Score += 0.01;
+            }
+
             await person.StandAsync(ptzAway: false, new Visit(AlertWalk.GateZone, inside));
         }
 
@@ -586,6 +596,13 @@ public sealed class FilterParityTests(ITestOutputHelper output)
         private double _score = 0.8;
 
         public DateTimeOffset Start { get; } = parity.Walk.Host.Time.GetUtcNow();
+
+        /// <summary>The track's best score as the next change sends it.</summary>
+        public double Score
+        {
+            get => _score;
+            set => _score = value;
+        }
 
         private AlertWalk Walk => parity.Walk;
 

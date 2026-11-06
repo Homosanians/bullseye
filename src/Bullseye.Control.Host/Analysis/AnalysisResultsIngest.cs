@@ -804,7 +804,7 @@ public sealed class AnalysisResultsIngest : IDisposable
         int Others(string zone) => _followed.Values.Count(other => other != followed && other.CameraId == followed.CameraId && other.Inside.Any(visit => visit.ZoneId == zone));
         IReadOnlyDictionary<string, string> changed = followed.Facts.Step(new TrackStep(
             nowMs, end?.ToUnixTimeMilliseconds(), visits, [.. entered.Where(zone => zone.Length > 0).Distinct(StringComparer.Ordinal)], followed.Moving, seenMoving && lookedFor,
-            away, lookedFor, thresholds, Others, row.MaxScore ?? change?.MaxScore ?? 0));
+            away, lookedFor, thresholds, Others, row.MaxScore ?? change?.MaxScore ?? 0, _live.For(row.CameraId, setup.Rules, ContextOf(row.CameraId, setup)).LeastScores));
         if (changed.Count > 0 && _events.Mark(AnalysisSources.ServerAnalytics, row.Label, row.CameraId, followed.TrackId, changed) is not null)
         {
             FactWrites++;

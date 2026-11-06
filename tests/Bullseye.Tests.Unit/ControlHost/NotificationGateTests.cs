@@ -53,7 +53,7 @@ public sealed class NotificationGateTests(ITestOutputHelper output)
         output.WriteLine("Now always (armed only before):" + Environment.NewLine + string.Join(Environment.NewLine, armedOnly));
         Assert.NotEmpty(armedOnly);
         Assert.DoesNotContain(before, line => line.Contains("alert_rule.Night gate", StringComparison.Ordinal));
-        Assert.Equal(before, [.. after.Except(armedOnly)]);
+        Assert.Equal(before, [.. after.Where(line => !armedOnly.Contains(line))]);
 
         // The stream reaches every kind of notice: none agrees by sending nothing.
         foreach (string trigger in new[]
