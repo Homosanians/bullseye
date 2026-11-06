@@ -11,7 +11,8 @@ test('search offers alerts detections and all events', async () => {
   // An old address keeps the choice, All events when it named none; the Events page writes it.
   const alerts = parseSearch('tab=events&range=24h&show=alerts').events;
   expect(alerts.show).toBe('alerts');
-  expect(eventsHref('alerts', alerts)).toContain('show=alerts');
+  // Alerts is no fixed list any more: the Events page writes Detections.
+  expect(eventsHref('alerts', alerts)).toContain('show=detections');
   const all = parseSearch('tab=events&range=24h').events;
   expect(all.show).toBeUndefined();
   expect(eventsHref('all', all)).toContain('show=all');

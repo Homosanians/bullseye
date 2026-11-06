@@ -158,7 +158,7 @@ test('on a phone the bare settings address is the menu page, where nothing is cu
 test('the notifications section is a page, not a promise of one', async () => {
   window.location.hash = '#/settings/notifications';
   renderSettings();
-  expect(await screen.findByRole('heading', { name: 'What to notify' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'My subscriptions' })).toBeInTheDocument();
   expect(screen.queryByText(/come in a later version of Bullseye/)).not.toBeInTheDocument();
 });
 

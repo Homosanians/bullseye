@@ -128,7 +128,11 @@ test('a wide screen has three columns: the filters and the editor, the results, 
     'aria-current',
     'true',
   );
-  // The selected filter's editor sits under it.
+  // The selected filter's editor sits under it, folded on a built-in until asked.
+  expect(screen.queryByRole('region', { name: 'Detections: conditions' })).toBeNull();
+  await userEvent.click(
+    within(filtersNav()).getByRole('button', { name: 'Conditions, Save as filter, Notify me' }),
+  );
   expect(screen.getByRole('region', { name: 'Detections: conditions' })).toBeInTheDocument();
   expect(screen.getByRole('region', { name: 'Event filters' })).toBeInTheDocument();
   expect(screen.getByRole('complementary', { name: 'Player' })).toBeInTheDocument();

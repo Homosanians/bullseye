@@ -1,6 +1,7 @@
 import { Lock, Pin, Users } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { SavedFilter } from '../api/types';
+import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
 import { MenuButton } from '../components/MenuButton';
 import { type FeedChoice } from '../feed/feedChoice';
@@ -29,6 +30,9 @@ export function FilterColumn({ filters, choice, onChoose, editor, cameraName }: 
   const { lists } = filters;
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const [othersOpen, setOthersOpen] = useState<string | null>(null);
+  // The editor under the selected filter: open on my own filters and the public ones, folded on
+  // All events and Detections, so the list under them stays in view; each filter keeps its choice.
+  const [editing, setEditing] = useState<Readonly<Record<string, boolean>>>({});
   const [refusal, setRefusal] = useState<string | null>(null);
 
   const place = (filterId: string, change: Parameters<typeof placesWith>[2]) => {
@@ -103,7 +107,17 @@ export function FilterColumn({ filters, choice, onChoose, editor, cameraName }: 
             />
           )}
         </div>
-        {current && editor}
+        {current && (
+          <EditorFold
+            filter={filter}
+            open={editing[filter.id]}
+            onOpen={(open) => {
+              setEditing((was) => ({ ...was, [filter.id]: open }));
+            }}
+          >
+            {editor}
+          </EditorFold>
+        )}
       </li>
     );
   };
@@ -178,5 +192,39 @@ export function FilterColumn({ filters, choice, onChoose, editor, cameraName }: 
         </p>
       )}
     </nav>
+  );
+}
+
+/**
+ * The editor under the selected filter, folded or open: open on my own filters and the public
+ * ones, folded on All events and Detections (so the list under them stays in view) until asked.
+ */
+export function EditorFold({
+  filter,
+  open,
+  onOpen,
+  children,
+}: {
+  filter: Pick<SavedFilter, 'builtIn'>;
+  /** The choice made, or undefined for the default. */
+  open?: boolean;
+  onOpen: (open: boolean) => void;
+  children: ReactNode;
+}) {
+  const shown = open ?? filter.builtIn === null;
+  return (
+    <>
+      <Button
+        variant="link"
+        className={styles.filtersEditToggle}
+        aria-expanded={shown}
+        onClick={() => {
+          onOpen(!shown);
+        }}
+      >
+        {shown ? 'Hide the conditions' : 'Conditions, Save as filter, Notify me'}
+      </Button>
+      {shown && children}
+    </>
   );
 }

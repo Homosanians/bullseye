@@ -25,7 +25,7 @@ import { useEventKinds } from '../../events/useKindClasses';
 import { filterChoice, filterIdOf, showOf, type FeedChoice } from '../../feed/feedChoice';
 import { FeedPicker, choiceOf } from '../../feed/FeedPicker';
 import { useFeedState, type FeedState } from '../../feed/useFeedState';
-import { FilterColumn } from '../../filters/FilterColumn';
+import { EditorFold, FilterColumn } from '../../filters/FilterColumn';
 import { FilterEditor } from '../../filters/FilterEditor';
 import { replaceAddress } from '../../navigation';
 import { formatClock, formatDateWords } from '../../time/boxTime';
@@ -282,6 +282,7 @@ export function EventsBrowser({
     source.kind === 'feed' ? feedResults : source.kind === 'search' ? searchResults : WAITING;
 
   const [sheet, setSheet] = useState(false);
+  const [sheetEditing, setSheetEditing] = useState<boolean | undefined>(undefined);
   const [choosingRange, setChoosingRange] = useState(false);
   const [open, setOpen] = useState(true);
   const [view_, setView] = useState<ResultsView>('grid');
@@ -532,7 +533,14 @@ export function EventsBrowser({
             setSheet(false);
           }}
         >
-          <div className={styles.eventsSheetBody}>{conditionsColumn(true, editor)}</div>
+          <div className={styles.eventsSheetBody}>{conditionsColumn(
+              true,
+              selected !== null && (
+                <EditorFold filter={selected} open={sheetEditing} onOpen={setSheetEditing}>
+                  {editor}
+                </EditorFold>
+              ),
+            )}</div>
           <Button
             variant="primary"
             block

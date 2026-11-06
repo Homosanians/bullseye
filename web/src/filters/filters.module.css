@@ -110,6 +110,11 @@
 }
 
 /* ---------- The editor, under the selected filter ---------- */
+.filtersEditToggle {
+  align-self: flex-start;
+  margin: var(--space-1) var(--space-3) 0;
+}
+
 .filtersEditor {
   display: flex;
   flex-direction: column;

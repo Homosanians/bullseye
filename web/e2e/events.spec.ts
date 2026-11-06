@@ -35,6 +35,10 @@ async function editorOf(page: Page, layout: Layout, name: string): Promise<Locat
     if (!(await sheet.isVisible())) await page.getByRole('button', { name: /^Filters/ }).click();
   }
   const editor = page.getByRole('region', { name: `${name}: conditions` });
+  // A built-in's editor is folded until asked.
+  const unfold = page.getByRole('button', { name: 'Conditions, Save as filter, Notify me' });
+  await unfold.or(editor).first().waitFor();
+  if (await unfold.isVisible()) await unfold.click();
   await expect(editor).toBeVisible();
   return editor;
 }
@@ -282,7 +286,7 @@ test.describe('on a wide screen', () => {
     await expect(pane.getByRole('region', { name: 'Gate' })).toBeVisible();
 
     // "Save as filter" on All events (the E1 follow-up: any list) keeps the search's cameras and kinds.
-    const editor = page.getByRole('region', { name: 'All events: conditions' });
+    const editor = await editorOf(page, 'wide', 'All events');
     await saveAs(page, editor, 'Gate people');
     await expect(lists.getByRole('button', { name: /^Gate people(?!:)/ })).toHaveAttribute(
       'aria-current',
