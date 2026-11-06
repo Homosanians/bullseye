@@ -24,6 +24,7 @@ function SubscriptionRow({
   onLeave,
   leaveLabel,
   pause,
+  others = false,
 }: {
   filter: SavedFilter | null;
   filterName: string;
@@ -32,6 +33,8 @@ function SubscriptionRow({
   onLeave?: () => Promise<void>;
   leaveLabel?: string;
   pause?: boolean;
+  /** An admin's view of someone's: says whose it is, "Their own" or "Set by admin". */
+  others?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -46,7 +49,13 @@ function SubscriptionRow({
         </span>
         <span className={styles.subscriptionWords}>
           {subscription === null ? 'Off' : subscriptionWords(subscription)}
-          {subscription?.setBy === 'admin' && ' · set by an administrator'}
+          {subscription === null
+            ? ''
+            : subscription.setBy === 'admin'
+              ? ' · Set by admin'
+              : others
+                ? ' · Their own'
+                : ''}
         </span>
         {!open && (
           <Button
@@ -112,18 +121,13 @@ export function MySubscriptionsCard() {
   useEffect(() => {
     if (!filters.loaded) return;
     let live = true;
-    // No route lists my own subscriptions: each filter I can read is asked (E2's question to the owner).
+    // One read of every subscription of mine (E2 review: no call per filter).
     const list = ids === '' ? [] : ids.split(',');
-    void Promise.all(
-      list.map((id) =>
-        api.getMyFilterSubscription(id).then(
-          (subscription) => [id, subscription] as const,
-          () => [id, null] as const,
-        ),
-      ),
-    ).then(
-      (pairs) => {
-        if (live) setMine(new Map(pairs));
+    api.listMySubscriptions().then(
+      (subscriptions) => {
+        if (!live) return;
+        const byFilter = new Map(subscriptions.map((one) => [one.filterId, one]));
+        setMine(new Map(list.map((id) => [id, byFilter.get(id) ?? null])));
       },
       () => {
         if (live) setFailed(true);
@@ -278,6 +282,7 @@ export function OthersSubscriptionsCard() {
                 filterName={filter?.name ?? subscription.filterId}
                 subscription={subscription}
                 pause={false}
+                others
                 leaveLabel="Remove"
                 onSave={async (draft) => {
                   await api.putSubscription({
