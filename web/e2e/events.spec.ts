@@ -54,10 +54,11 @@ for (const { width, layout } of LAYOUTS) {
       await expect(rows.first()).toHaveAttribute('aria-current', 'true');
       await expect(pane.getByText('When')).toBeVisible();
       await expect(pane.getByRole('toolbar', { name: 'Player' })).toBeVisible();
-      // Down moves the selection, and the player follows.
-      await page.locator('body').click({ position: { x: 1, y: 1 } });
+      // In the results Down moves the selection and the focus with it; the player follows.
+      await rows.first().getByRole('button').first().focus();
       await page.keyboard.press('ArrowDown');
       await expect(rows.nth(1)).toHaveAttribute('aria-current', 'true');
+      await expect(rows.nth(1).getByRole('button').first()).toBeFocused();
       await page.keyboard.press('ArrowUp');
       await expect(rows.first()).toHaveAttribute('aria-current', 'true');
       if (layout === 'wide') {
@@ -137,5 +138,27 @@ test.describe('on a wide screen', () => {
     ).toBeVisible();
     await time.getByRole('combobox', { name: 'Show' }).click();
     await expect(page.getByRole('option', { name: 'Gate people' })).toBeVisible();
+  });
+});
+
+test.describe('for a user who may watch live only', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  test('the alerts open with no player: the details and the way to live', async ({ page }) => {
+    const asked: string[] = [];
+    page.on('request', (request) => {
+      asked.push(new URL(request.url()).pathname);
+    });
+    const region = await open(page, './?as=live#/events?show=alerts');
+    const pane = page.getByRole('complementary', { name: 'Player' });
+    await expect(pane.getByText('Live view only for this camera.')).toBeVisible();
+    await expect(pane.getByRole('link', { name: 'Go to live' })).toBeVisible();
+    await expect(pane.getByText('When')).toBeVisible();
+    await expect(pane.locator('video')).toHaveCount(0);
+    await expect(region.locator('section[aria-label] > ul > li').first()).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    expect(asked.filter((path) => /coverage|\/clip|\/play/.test(path))).toEqual([]);
   });
 });
