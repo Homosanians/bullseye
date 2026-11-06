@@ -9,7 +9,7 @@ import { AsAdmin } from '../../test/asAdmin';
 import { RecordedPlayer, type RecordedPlayerOptions } from '../../video/recordedPlayer';
 import { FILL_WORDS } from '../holeFill';
 import { forgetRecordedChoices, recordedChoice } from '../recordedQuality';
-import { ClipPlayer } from './QuickPlayer';
+import { ClipPlayer, type PlayerNeighbours } from './QuickPlayer';
 
 const FROM = Date.parse('2026-10-24T11:00:00Z');
 const TO = FROM + 60_000;
@@ -46,7 +46,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderPlayer(options: { downloadStream?: StreamRole; span?: boolean } = {}) {
+function renderPlayer(
+  options: {
+    downloadStream?: StreamRole;
+    span?: boolean;
+    frame?: 'dialog' | 'pane';
+    neighbours?: PlayerNeighbours;
+  } = {},
+) {
   const box = createMockControlPlane(FROM, {});
   const clips: URL[] = [];
   const covered = { asked: 0 };
@@ -96,13 +103,13 @@ function renderPlayer(options: { downloadStream?: StreamRole; span?: boolean } =
             span: options.span === true ? { startMs: FROM + 5000, endMs: FROM + 15_000 } : null,
           }}
           access="play"
-          startWords="Go to the clip's start"
           {...(options.downloadStream === undefined
             ? {}
             : { downloadStream: options.downloadStream })}
           tooLongWords="Too long."
-          neighbours={{ noun: 'clip', onPrevious: null, onNext: null }}
+          neighbours={options.neighbours ?? { noun: 'clip', onPrevious: null, onNext: null }}
           onClose={() => undefined}
+          {...(options.frame === undefined ? {} : { frame: options.frame })}
         />
       </AsAdmin>
     </ApiContext>,
@@ -110,17 +117,15 @@ function renderPlayer(options: { downloadStream?: StreamRole; span?: boolean } =
   return { ...view, clips, covered, user: userEvent.setup() };
 }
 
-const quality = (name: string) =>
-  within(screen.getByRole('radiogroup', { name: 'Picture quality' })).getByRole('radio', {
-    name: name === 'HQ' ? 'High quality (main stream)' : 'Low quality (sub stream)',
-  });
+/** The quality chip: one small button that shows the quality played and toggles it. */
+const quality = () => screen.getByRole('button', { name: /^Picture quality/ });
 
 test('Auto plays high quality: HQ is chosen, from the window start, and the frame step is a main frame', async () => {
   renderPlayer();
   await waitFor(() => {
     expect(seek).toHaveBeenCalledWith(FROM);
   });
-  expect(quality('HQ')).toBeChecked();
+  expect(quality()).toHaveTextContent('HQ');
   expect(screen.queryByRole('img', { name: FILL_WORDS })).toBeNull();
 
   const user = userEvent.setup();
@@ -142,7 +147,7 @@ test('over a hole of high quality the low quality plays, marked on the picture',
 
   expect(await screen.findByRole('img', { name: FILL_WORDS })).toBeInTheDocument();
   // The quality wanted stays HQ: it comes back where main has footage.
-  expect(quality('HQ')).toBeChecked();
+  expect(quality()).toHaveTextContent('HQ');
 
   await user.keyboard('{Shift>}{ArrowRight}{/Shift}');
   await waitFor(() => {
@@ -152,8 +157,8 @@ test('over a hole of high quality the low quality plays, marked on the picture',
 
 test('the viewer picks LQ: it is remembered for the camera, as the Playback bar does', async () => {
   const { user } = renderPlayer();
-  await user.click(quality('LQ'));
-  expect(quality('LQ')).toBeChecked();
+  await user.click(quality());
+  expect(quality()).toHaveTextContent('LQ');
   expect(recordedChoice('gate')).toBe('sub');
 });
 
@@ -174,18 +179,165 @@ test('Download asks for the window with no stream, which the server answers with
   expect(Date.parse(url?.searchParams.get('to') ?? '')).toBe(TO);
 });
 
-test('a window with a span draws it, and the start button goes to the span; without one, to the window start', async () => {
+test('a window with a span draws it; there is no start button, and Home goes to the window start from anywhere in the player', async () => {
   const first = renderPlayer({ span: true });
   expect(document.querySelector('[class*="scrubEvent"]')).not.toBeNull();
-  await first.user.click(screen.getByRole('button', { name: "Go to the clip's start" }));
-  expect(seek).toHaveBeenLastCalledWith(FROM + 5000);
+  // A drag of the bar or Home does it.
+  expect(screen.queryByRole('button', { name: /start/i })).toBeNull();
   first.unmount();
 
   const second = renderPlayer();
   expect(document.querySelector('[class*="scrubEvent"]')).toBeNull();
   await second.user.click(screen.getByRole('button', { name: 'Next frame' }));
-  await second.user.click(screen.getByRole('button', { name: "Go to the clip's start" }));
+  expect(seek).toHaveBeenLastCalledWith(FROM + 50);
+  // The focus is on a button of the row, not on the bar: Home is still the player's.
+  await second.user.keyboard('{Home}');
   expect(seek).toHaveBeenLastCalledWith(FROM);
+});
+
+/*
+ * The controls: one playback row, play/pause, the
+ * frames and the speed on the left, the sound and the quality on the right; the time beside the
+ * bar; the items either side, the download and the timeline in the frame's header.
+ */
+
+/** The names of the buttons and links inside, in order. */
+const names = (element: HTMLElement) =>
+  [...element.querySelectorAll('button, a')].map(
+    (each) => each.getAttribute('aria-label') ?? each.textContent,
+  );
+const playButton = () => screen.getByRole('button', { name: /^(Play|Pause)$/ });
+
+test('the playback row: play, frame back, frame forward and the speed, then the quality; nothing else', async () => {
+  renderPlayer();
+  const bar = screen.getByRole('toolbar', { name: 'Player' });
+  await waitFor(() => {
+    expect(playButton()).toBeEnabled();
+  });
+  // The speaker sits before the quality where the footage has sound (its own test, below).
+  expect(
+    names(bar)
+      .filter((name) => !name?.startsWith('Turn sound'))
+      .map((name) => (name === 'Play' ? 'Pause' : name)),
+  ).toEqual([
+    'Pause',
+    'Previous frame',
+    'Next frame',
+    'Playback speed, 1×',
+    'Picture quality HQ, switch to LQ',
+  ]);
+  expect(within(bar).getByRole('button', { name: 'Playback speed, 1×' })).toHaveTextContent('1×');
+  expect(quality()).toHaveTextContent('HQ');
+});
+
+test('the speed is a compact "1×" button that opens a small list', async () => {
+  const setRate = vi.spyOn(RecordedPlayer.prototype, 'setRate');
+  const { user } = renderPlayer();
+  const speed = screen.getByRole('button', { name: 'Playback speed, 1×' });
+
+  await user.click(speed);
+  const list = screen.getByRole('menu', { name: 'Playback speed' });
+  await user.click(within(list).getByRole('menuitemradio', { name: '2×' }));
+
+  expect(setRate).toHaveBeenLastCalledWith(2);
+  expect(screen.getByRole('button', { name: 'Playback speed, 2×' })).toHaveTextContent('2×');
+  expect(screen.queryByRole('menu', { name: 'Playback speed' })).toBeNull();
+  window.localStorage.removeItem('bullseye.search.speed');
+});
+
+test('the dialog: previous and next, the download and the timeline are in its title bar, before Close', async () => {
+  const onPrevious = vi.fn();
+  const onNext = vi.fn();
+  renderPlayer({ neighbours: { noun: 'clip', onPrevious, onNext } });
+  const dialog = screen.getByRole('dialog', { name: 'Gate' });
+  const heading = within(dialog).getByRole('heading', { name: 'Gate' });
+  const header = within(dialog).getByRole('group', { name: 'Clip actions' });
+  // In the title bar, beside the title: not inside the heading that names the dialog.
+  expect(heading.parentElement?.contains(header)).toBe(true);
+  expect(heading.contains(header)).toBe(false);
+  expect(names(header)).toEqual(['Previous clip', 'Next clip', 'Download clip', 'Open in timeline']);
+  const bar = screen.getByRole('toolbar', { name: 'Player' });
+  for (const name of ['Previous clip', 'Next clip', 'Download clip', 'Open in timeline']) {
+    expect(within(bar).queryByRole('button', { name })).toBeNull();
+    expect(within(bar).queryByRole('link', { name })).toBeNull();
+  }
+  // The brackets still go either side, with the focus on a header button too.
+  within(header).getByRole('button', { name: 'Download clip' }).focus();
+  const user = userEvent.setup();
+  await user.keyboard('[');
+  expect(onPrevious).toHaveBeenCalledTimes(1);
+  await user.keyboard(']');
+  expect(onNext).toHaveBeenCalledTimes(1);
+});
+
+test('the pane: the same actions in its header, beside its title', () => {
+  renderPlayer({ frame: 'pane' });
+  const pane = screen.getByRole('region', { name: 'Gate' });
+  const heading = within(pane).getByRole('heading', { name: 'Gate' });
+  const header = within(pane).getByRole('group', { name: 'Clip actions' });
+  expect(heading.parentElement?.contains(header)).toBe(true);
+  expect(names(header)).toEqual(['Previous clip', 'Next clip', 'Download clip', 'Open in timeline']);
+});
+
+test('the time is beside the bar as elapsed / length, and the clock shows over the bar on a hover', async () => {
+  const { user } = renderPlayer();
+  const time = screen.getByText('0:00 / 1:00');
+  const slider = screen.getByRole('slider', { name: 'Position in the clip' });
+  expect(slider.parentElement).toBe(time.parentElement);
+  // No clock line under the bar any more: the clock is the bar's hover tip, and the details'.
+  expect(document.querySelector('time')).toBeNull();
+
+  slider.focus();
+  await user.keyboard('{Shift>}{ArrowRight}{/Shift}{ArrowRight}{ArrowRight}');
+  expect(screen.getByText('0:12 / 1:00')).toBeInTheDocument();
+  await user.keyboard('{End}');
+  expect(screen.getByText('1:00 / 1:00')).toBeInTheDocument();
+
+  vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue(
+    DOMRect.fromRect({ x: 0, y: 0, width: 600, height: 20 }),
+  );
+  fireEvent.pointerMove(slider, { pointerId: 1, pointerType: 'mouse', clientX: 300 });
+  expect(slider.textContent).toMatch(/\d{1,2}:\d{2}:\d{2}/);
+});
+
+test('every button has a tooltip, with its key where it has one', () => {
+  renderPlayer({ neighbours: { noun: 'clip', onPrevious: vi.fn(), onNext: vi.fn() } });
+  const tip = (name: string) => {
+    const element = screen.getByRole(name === 'Open in timeline' ? 'link' : 'button', { name });
+    // A disabled button gets no hover: its tooltip is on its wrapper.
+    return element.getAttribute('title') ?? element.parentElement?.getAttribute('title');
+  };
+  const play = playButton().getAttribute('aria-label') ?? '';
+  expect(tip(play)).toBe(`${play} (Space)`);
+  expect(tip('Previous frame')).toBe('Previous frame (,)');
+  expect(tip('Next frame')).toBe('Next frame (.)');
+  expect(tip('Playback speed, 1×')).toBe('Playback speed 1×');
+  expect(tip('Picture quality HQ, switch to LQ')).toBe('High quality (main stream). Switch to LQ');
+  expect(tip('Previous clip')).toBe('Previous clip ([)');
+  expect(tip('Next clip')).toBe('Next clip (])');
+  expect(tip('Download clip')).toBe('Download the clip as MP4');
+  expect(tip('Open in timeline')).toBe('Open in the full timeline here');
+});
+
+test('Space plays and pauses with the focus on the bar', async () => {
+  const { user } = renderPlayer();
+  await waitFor(() => {
+    expect(playButton()).toBeEnabled();
+  });
+  const before = playButton().getAttribute('aria-label');
+  screen.getByRole('slider', { name: 'Position in the clip' }).focus();
+  await user.keyboard(' ');
+  await waitFor(() => {
+    expect(playButton().getAttribute('aria-label')).not.toBe(before);
+  });
+});
+
+test('touch screens: every control of the player is at least 44 px (the size rule of its stylesheet)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('./search.module.css', import.meta.url), 'utf8');
+  const coarse = css.match(/@media \(pointer: coarse\) \{[^@]*?\.playerButton[^}]*\}/);
+  expect(coarse?.[0]).toMatch(/min-width: var\(--size-touch\)/);
+  expect(coarse?.[0]).toMatch(/min-height: var\(--size-touch\)/);
 });
 
 /*

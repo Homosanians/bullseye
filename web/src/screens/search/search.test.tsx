@@ -1079,12 +1079,14 @@ test('the scrub bar is a slider over the clip window that the arrows, shift, hom
   expect(seek).toHaveBeenLastCalledWith(from);
 });
 
-test('the go to start button seeks to the event start, after the pre-roll', async () => {
+test('Home goes back to the start of the clip, the pre-roll before the event: there is no start button', async () => {
   const { dialog, start, seek, user } = await openPlayer();
+  expect(within(dialog).queryByRole('button', { name: "Go to the event's start" })).toBeNull();
 
-  await user.click(within(dialog).getByRole('button', { name: "Go to the event's start" }));
+  await user.click(within(dialog).getByRole('button', { name: 'Next frame' }));
+  await user.keyboard('{Home}');
 
-  expect(seek).toHaveBeenLastCalledWith(start);
+  expect(seek).toHaveBeenLastCalledWith(start - 5000);
 });
 
 test('a frame step pauses and moves one frame of the main stream, by the keys too', async () => {
@@ -1112,7 +1114,12 @@ test('the speed is remembered by the browser and set on the next player', async 
   const setRate = vi.spyOn(RecordedPlayer.prototype, 'setRate');
   const { dialog, user } = await openPlayer();
 
-  await chooseOption('Playback speed', '2×', user);
+  await user.click(within(dialog).getByRole('button', { name: 'Playback speed, 1×' }));
+  await user.click(
+    within(screen.getByRole('menu', { name: 'Playback speed' })).getByRole('menuitemradio', {
+      name: '2×',
+    }),
+  );
 
   expect(setRate).toHaveBeenLastCalledWith(2);
   expect(window.localStorage.getItem('bullseye.search.speed')).toBe('2');
@@ -1120,7 +1127,7 @@ test('the speed is remembered by the browser and set on the next player', async 
   setRate.mockClear();
   await user.click(firstPlayable().open);
   const again = await screen.findByRole('dialog', { name: 'Gate' });
-  expect(within(again).getByRole('combobox', { name: 'Playback speed' })).toHaveTextContent('2×');
+  expect(within(again).getByRole('button', { name: 'Playback speed, 2×' })).toHaveTextContent('2×');
   await waitFor(() => {
     expect(setRate).toHaveBeenCalledWith(2);
   });
