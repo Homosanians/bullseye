@@ -78,11 +78,14 @@ public sealed class FilterPaths
         }
     }
 
+    /// <summary>The meta key listing the admins told the armed-only notice (a JSON array of user ids), until it is done.</summary>
+    public const string ArmedOnlyAdminsKey = "subscriptions_armed_only_told_admins";
+
     /// <summary>
-    /// The number for the admins' one-time notice (<see cref="SubscriptionMigration.ArmedOnlyNotice"/>), taken once: null when it was taken
-    /// already, or there is none to tell (N = 0 is marked told and never sent).
+    /// The number for the admins' one-time notice (<see cref="SubscriptionMigration.ArmedOnlyNotice"/>) while it is not done; null when it is,
+    /// or when there is none to tell (N = 0 is marked done and never sent).
     /// </summary>
-    public int? TakeArmedOnly() => _database.Write((connection, transaction) =>
+    public int? ArmedOnlyPending() => _database.Write((connection, transaction) =>
     {
         if (Read(connection, transaction, ArmedOnlyToldKey) is not null)
         {
@@ -90,8 +93,34 @@ public sealed class FilterPaths
         }
 
         int count = Read(connection, transaction, SubscriptionMigration.ArmedOnlyKey) is { } text && int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : 0;
+        if (count == 0)
+        {
+            Switchover.Meta(connection, transaction, ArmedOnlyToldKey, "0");
+            return null;
+        }
+
+        return count;
+    });
+
+    /// <summary>Takes the notice for one admin, once (review finding 7): true when this admin had not been told yet; marked before the send.</summary>
+    public bool TakeArmedOnlyFor(string adminId) => _database.Write((connection, transaction) =>
+    {
+        var told = new SortedSet<string>(Read(connection, transaction, ArmedOnlyAdminsKey) is { } text ? System.Text.Json.JsonSerializer.Deserialize<string[]>(text) ?? [] : [],
+            StringComparer.Ordinal);
+        if (!told.Add(adminId))
+        {
+            return false;
+        }
+
+        Switchover.Meta(connection, transaction, ArmedOnlyAdminsKey, System.Text.Json.JsonSerializer.Serialize(told));
+        return true;
+    });
+
+    /// <summary>Every admin of the moment was told: the notice is done.</summary>
+    public void ArmedOnlyDone(int count) => _database.Write((connection, transaction) =>
+    {
         Switchover.Meta(connection, transaction, ArmedOnlyToldKey, count.ToString(CultureInfo.InvariantCulture));
-        return count > 0 ? count : null;
+        return 0;
     });
 
     internal static string? Read(SqliteConnection connection, SqliteTransaction? transaction, string key)

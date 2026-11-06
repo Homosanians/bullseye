@@ -107,7 +107,7 @@ public sealed partial class NotificationDispatcher
     /// </summary>
     public async Task TellArmedOnlyAsync(CancellationToken cancellation)
     {
-        if (_paths is null || Path != NotificationPath.Subscriptions || Interlocked.Exchange(ref _armedOnlyAsked, 1) != 0 || _paths.TakeArmedOnly() is not { } count)
+        if (_paths is null || Path != NotificationPath.Subscriptions || Interlocked.Exchange(ref _armedOnlyAsked, 1) != 0 || _paths.ArmedOnlyPending() is not { } count)
         {
             return;
         }
@@ -117,6 +117,17 @@ public sealed partial class NotificationDispatcher
             "#/settings/notifications", now);
         foreach (UserRecord admin in _accounts.ListUsers().Where(user => user.Role == Role.Admin && user.Status == UserStatus.Active))
         {
+            // Told per admin, marked before the send (review finding 7): a stop leaves the others for the next start, and no one is told twice.
+            if (cancellation.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (!_paths.TakeArmedOnlyFor(admin.Id))
+            {
+                continue;
+            }
+
             foreach (INotificationChannel channel in _channels.Values.Where(channel => channel.UnavailableReason(admin) is null))
             {
                 try
@@ -136,6 +147,11 @@ public sealed partial class NotificationDispatcher
                     ControlLog.ArmedOnlyNoticeFailed(_logger, channel.Name, error.GetType().Name);
                 }
             }
+        }
+
+        if (!cancellation.IsCancellationRequested)
+        {
+            _paths.ArmedOnlyDone(count);
         }
     }
 

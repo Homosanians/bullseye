@@ -54,6 +54,33 @@ public sealed class SwitchedBoxTests
     }
 
     [Fact]
+    public async Task An_armed_only_notice_cut_off_by_a_stop_tells_the_other_admins_at_the_next_start_and_never_repeats()
+    {
+        // Review finding 7: told per admin. A stop after the first admin's notice leaves the rest for the next start; the first is not told twice.
+        var push = new FakeNotificationChannel("push");
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(services => services.AddSingleton<INotificationChannel>(push));
+        host.Services.GetRequiredService<AccountStore>().CreateUser(
+            new NewUser("ada", null, Role.Admin, PermissionRules.DefaultFor(Role.Admin), CameraScope.All, CameraScope.None, "a-long-enough-password"));
+        Execute(host, $"DELETE FROM meta WHERE key = '{FilterPaths.ArmedOnlyToldKey}'; UPDATE meta SET value = '2' WHERE key = '{SubscriptionMigration.ArmedOnlyKey}';");
+        using var stopping = new CancellationTokenSource();
+        push.Outcome = _ =>
+        {
+            stopping.Cancel();
+            return DeliveryOutcome.Sent;
+        };
+
+        await Dispatcher(host).TellArmedOnlyAsync(stopping.Token);
+        Assert.Single(push.Calls);
+
+        push.Outcome = _ => DeliveryOutcome.Sent;
+        await Dispatcher(host).TellArmedOnlyAsync(CancellationToken.None);
+        await Dispatcher(host).TellArmedOnlyAsync(CancellationToken.None);
+
+        Assert.Equal(2, push.Calls.Count);
+        Assert.Equal(2, push.Calls.Select(call => call.UserId).Distinct().Count());
+    }
+
+    [Fact]
     public async Task A_user_made_later_gets_their_roles_subscriptions_and_the_matrix_route_reads_and_writes_the_subscriptions()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
