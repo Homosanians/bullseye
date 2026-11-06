@@ -558,7 +558,6 @@ button.cardBody:focus-visible {
 }
 
 .playerTime {
-  margin: 0;
   color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
 }
@@ -644,10 +643,13 @@ button.cardBody:focus-visible {
   pointer-events: none;
 }
 
-/* The toolbar: the playing controls, then the results either side, Download and the timeline. */
+/*
+ * The controls (design-system/components.md › Player controls). One look: borderless icon buttons, all one --size-control square, which a coarse
+ * pointer makes 44 px; play/pause is the only filled one. One row: playing on the left, sound and
+ * quality on the right. The items either side, the download and the timeline are the header's.
+ */
 .playerBar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
@@ -655,45 +657,120 @@ button.cardBody:focus-visible {
 
 .playerGroup {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
 }
 
-.playerIcon {
-  width: var(--size-control);
+/* The frame's header: the title, then its actions (a dialog's and a sheet's are in their title bar). */
+.playerPaneHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.playerPaneHead > .playerPaneTitle {
+  flex: 1;
+  min-width: 0;
+}
+
+.playerHeader {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* The bar, and the time beside it: elapsed / length. */
+.playerScrubRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.playerScrubRow > .scrub {
+  flex: 1;
+  min-width: 0;
+}
+
+.playerScrubRow > .playerTime {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* Every control of the row and the header: a link (the timeline) looks the same, never underlined. */
+.playerButton {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: var(--size-control);
+  height: var(--size-control);
   padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-button);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.playerButton:hover:not(:disabled) {
+  background: var(--color-surface-chip);
+}
+
+.playerButton:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.playerButton:disabled {
+  color: var(--color-text-placeholder);
+  cursor: default;
+}
+
+/* Play/pause: the one filled control. */
+.playerPlay {
+  background: var(--color-accent-fill);
+  color: var(--color-text-on-accent);
+}
+
+.playerPlay:hover:not(:disabled) {
+  background: var(--color-accent-hover);
+}
+
+.playerPlay:disabled {
+  background: var(--color-accent-disabled);
+  color: var(--color-text-on-accent-disabled);
+}
+
+/* The quality: a small chip (HQ or LQ) that toggles; the target is still the square around it. */
+.playerChip:hover:not(:disabled) {
+  background: transparent;
+}
+
+.playerChipFace {
+  display: inline-flex;
+  align-items: center;
+  height: var(--size-chip);
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-chip);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+}
+
+.playerChip:hover .playerChipFace {
+  background: var(--color-surface-hover);
 }
 
 .playerTip {
   display: inline-flex;
-}
-
-.playerSpeed {
-  width: 5.5rem;
-}
-
-/* "Open in timeline" is a link that looks like the other icon buttons, never underlined text. */
-.playerIconLink {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--size-control);
-  height: var(--size-control);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-control);
-  color: var(--color-text-primary);
-  text-decoration: none;
-}
-
-.playerIconLink:hover {
-  background: var(--color-surface-hover);
-}
-
-.playerIconLink:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
 }
 
 .spinning {
@@ -743,17 +820,6 @@ button.cardBody:focus-visible {
   /* The sheet fills the screen's height; the picture stays at the top. */
   .player {
     min-height: 60dvh;
-  }
-
-  .playerIcon,
-  .playerIconLink {
-    width: var(--size-touch);
-    height: var(--size-touch);
-  }
-
-  /* The select's box, not its button, so that the value stays in the middle. */
-  .playerSpeed div:has(> [role='combobox']) {
-    height: var(--size-touch);
   }
 
   .playerLink {

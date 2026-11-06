@@ -52,19 +52,17 @@ Hidden everywhere until the owner decides it. The server keeps its state and sch
 
 ## Do and Don't
 
-The design system page draws each pair (`DoDont`, "Filters: Do and Don't"); a Don't is a failing test.
+The page draws each pair on the shared `DoDont` (Patterns › "Filters: Do and Don't"); a Don't is a failing test (README rule 19).
 
-| Rule | Do | Don't | Why |
-|---|---|---|---|
-| A row's actions | pin and hide icons on the row; delete in the editor | a "⋯" on the row | "Design sucks": a row opens on a press |
-| What a row says | a quiet badge only when not the default; the count on its own | "Normal · Pushes · 0 today" | middle-dot meta lines say nothing |
-| Order | a grip, dragged (`SortableList`) | Move up / Move down in a menu | |
-| A list of ticks | All, None; Any / Any of these | ticks alone | "is it OR or AND?" |
-| A duration | `DurationField` (sec, min, hours) | a bare seconds input | |
-| The preview | a headline count over result cards | one line of text | "ugly typography with no pictures" |
-| Words | Schedule, Objects, Event types, Only / All except | Hours, Labels, Kinds, Only these / Leave out, Matches | strange labels |
-| Event types | a pictogram on every kind | grey bullet dots | |
-| Where | each camera: whole picture or some zones | a separate Zones section | "Zones is not intuitive, it should be incorporated to cameras" |
+- **A row's actions.** **Do:** pin and hide icons on the row; delete in the editor. **Don't:** a "⋯" on the row ("Design sucks": a row opens on a press).
+- **What a row says.** **Do:** a quiet badge only when not the default; the count on its own. **Don't:** "Normal · Pushes · 0 today" (middle-dot meta lines say nothing).
+- **Order.** **Do:** a grip, dragged (`SortableList`). **Don't:** Move up / Move down in a menu.
+- **A list of ticks.** **Do:** All, None; Any / Any of these. **Don't:** ticks alone ("is it OR or AND?").
+- **A duration.** **Do:** `DurationField` (sec, min, hours). **Don't:** a bare seconds input.
+- **The preview.** **Do:** a headline count over result cards. **Don't:** one line of text ("ugly typography with no pictures").
+- **Words.** **Do:** Schedule, Objects, Event types, Only / All except. **Don't:** Hours, Labels, Kinds, Only these / Leave out, Matches (strange labels).
+- **Event types.** **Do:** a pictogram on every kind. **Don't:** grey bullet dots.
+- **Where.** **Do:** each camera: whole picture or some zones. **Don't:** a separate Zones section ("Zones is not intuitive, it should be incorporated to cameras").
 
 ## Audit words (`screens/logLabels.ts`)
 

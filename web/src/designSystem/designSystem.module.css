@@ -425,47 +425,37 @@
   background: var(--color-surface-raised);
 }
 
-/* ---------- Do / Don't (a counter-example is a failing test) ---------- */
+/* A rule's Do and Don't side by side (DoDont): the right one first, each with its one-line why. */
 .doDont {
-  margin: 0 0 var(--space-group);
-}
-
-.doDontTitle {
-  margin-bottom: var(--space-2);
-  font-weight: var(--font-weight-bold);
-}
-
-.doDontPair {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(calc(8 * var(--size-control)), 1fr));
-  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: var(--space-group);
 }
 
-.doDontDo,
-.doDontDont {
+.doDontCase {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-  padding: var(--space-3);
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-4);
   border: var(--border-width) solid var(--color-border);
-  border-top: 3px solid var(--color-status-success);
-  border-radius: var(--radius-control);
+  border-top: var(--space-1) solid var(--color-text-success);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
 }
 
-.doDontDont {
-  border-top-color: var(--color-status-danger);
+.doDontCase[data-verdict='dont'] {
+  border-top-color: var(--color-text-danger);
 }
 
-.doDontWord {
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-bold);
+.doDontExample {
+  min-width: 0;
 }
 
 .doDontWhy {
-  margin: 0;
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
 }
 
 /* A Don't drawn as it was: plain, never a working control. */

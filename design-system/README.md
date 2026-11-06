@@ -38,11 +38,11 @@ Sleek, dense, quiet: a dark-first NVR interface in the manner of the reference, 
 11. **Motion is short and optional.** Every animation has a reduced-motion form; hover feedback scales, never pulses.
 12. **Both themes, AA contrast.** Text 4.5:1, control edges and dots 3:1; check light and dark.
 14. **Content keeps its container's padding.** The first and last thing in a card, panel or dialog sit the container's padding from its edges; spacing comes from the container (`gap`, padding), never from a child's margin.
-16. **A counter-example is a failing test**: every UI fix puts the wrong version beside the right one as a Don't (`DoDont` on the page, a "Do and Don't" table in the pattern), with a one-line why.
 15. **Nothing is wider than its container.** Text wraps, a head's actions go under its title, a note wraps inside its panel; only strips and tables scroll sideways.
 16. **The same element looks and behaves the same everywhere.** One component, one look, one set of parts; a variant is a prop, never a screen's copy.
 17. **No words that repeat the control.** Drop captions, end labels and times the control, its value or a picture already shows; what is left lines up with what it labels.
 18. **Whole or not at all.** A tile, picture or row on screen is whole at rest, or not drawn; no fraction of one.
+19. **A counter-example is a failing test**: every UI fix puts the wrong version beside the right one as a Don't (`DoDont` on the page, `{ example, why }` for each side; a "**Do:** … **Don't:** …" line under the rule in the markdown; one format everywhere).
 19. **Colours follow the theme.** Only the video area and what lies over it keep the dark colours.
 20. **A state always ends.** Every loading, waiting or pending state ends in a result or says why it cannot.
 21. **Owner rulings win.** A dated "(owner, …)" rule in a pattern file overrides anything general here.

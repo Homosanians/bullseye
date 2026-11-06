@@ -435,7 +435,7 @@ test.describe('for a user who may watch live only', () => {
     // The Events page's player pane at this width (a dialog on a phone).
     const dialog = page.getByRole('dialog').or(page.getByRole('complementary', { name: 'Player' }));
     await expect(dialog.getByText('Live view only for this camera.')).toBeVisible();
-    await expect(dialog.getByRole('button', { name: 'Play' })).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Play', exact: true })).toBeDisabled();
     await expect(dialog.getByRole('link', { name: 'Go to live' })).toHaveAttribute(
       'href',
       '#/live/gate',

@@ -9,6 +9,8 @@ export interface BottomSheetProps {
   title: string;
   /** Called on Escape, on the close button and on a press on the scrim above the sheet. */
   onClose: () => void;
+  /** Icon actions in the title bar, before the close (a player's previous, next and download). */
+  headerActions?: ReactNode;
   children: ReactNode;
 }
 
@@ -17,7 +19,7 @@ export interface BottomSheetProps {
  * is one. Like the modal, it makes the page behind inert, holds the focus and closes on Escape.
  * It keeps clear of the home indicator with the safe-area inset.
  */
-export function BottomSheet({ title, onClose, children }: BottomSheetProps) {
+export function BottomSheet({ title, onClose, headerActions, children }: BottomSheetProps) {
   const titleId = useId();
   const scrim = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
@@ -42,10 +44,15 @@ export function BottomSheet({ title, onClose, children }: BottomSheetProps) {
         tabIndex={-1}
         className={styles.sheet}
       >
-        <div className={styles.head}>
+        <div
+          className={
+            headerActions === undefined ? styles.head : `${styles.head} ${styles.withActions}`
+          }
+        >
           <h2 id={titleId} className={styles.title}>
             {title}
           </h2>
+          {headerActions}
           <button
             type="button"
             className={styles.close}

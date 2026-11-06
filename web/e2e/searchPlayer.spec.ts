@@ -83,6 +83,91 @@ for (const width of [1280, 360]) {
   });
 }
 
+/*
+ * The player's controls: one row of borderless
+ * buttons of one size (play/pause, frames, speed; sound and quality on the right), the time beside
+ * the bar, and previous/next, the download and the timeline in the frame's header. A touch screen
+ * gets 44 px targets.
+ */
+for (const width of [375, 768, 1280, 1600]) {
+  test.describe(`the event player's controls at ${String(width)} px`, () => {
+    const touch = width < 1024;
+    test.use({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch });
+
+    test('one playback row, the time beside the bar, the other actions in the header', async ({
+      page,
+    }) => {
+      const player = await openPlayer(page, '?recordings=wait');
+      const bar = player.getByRole('toolbar', { name: 'Player' });
+      const play = bar.getByRole('button', { name: /^(Play|Pause)$/ });
+      await expect(play).toBeEnabled();
+      await expect(play).toHaveAttribute('title', /\(Space\)$/);
+
+      // The row: play, frame back, frame forward, the speed; the quality last.
+      const row = [
+        play,
+        bar.getByRole('button', { name: 'Previous frame' }),
+        bar.getByRole('button', { name: 'Next frame' }),
+        bar.getByRole('button', { name: /^Playback speed, / }),
+        bar.getByRole('button', { name: /^Picture quality / }),
+      ];
+      const boxes = await Promise.all(row.map((each) => each.boundingBox()));
+      const playerBox = await player.boundingBox();
+      if (!playerBox) throw new Error('no player box');
+      const min = touch ? 43.5 : 31.5;
+      let left = -Infinity;
+      for (const box of boxes) {
+        if (!box) throw new Error('a control has no box');
+        expect(box.x).toBeGreaterThan(left);
+        left = box.x;
+        expect(box.height).toBeGreaterThanOrEqual(min);
+        expect(box.width).toBeGreaterThanOrEqual(min);
+        // One line: every control on the first one's.
+        expect(Math.abs(box.y - (boxes[0]?.y ?? 0))).toBeLessThan(1);
+        expect(box.x + box.width).toBeLessThanOrEqual(playerBox.x + playerBox.width + 0.5);
+      }
+      // The icon buttons are one size.
+      for (const box of boxes.slice(0, 3)) expect(box?.width).toBeCloseTo(boxes[0]?.width ?? 0, 0);
+      await expect(bar.getByRole('button', { name: /^Playback speed, / })).toHaveText('1×');
+      await expect(bar.getByRole('button', { name: /^Picture quality / })).toHaveText(/^(HQ|LQ)$/);
+      for (const each of row) await expect(each).toHaveAttribute('title', /.+/);
+
+      // The time: elapsed / length, on the bar's line.
+      const slider = player.getByRole('slider', { name: 'Position in the clip' });
+      const time = player.getByText(/^\d+:\d\d \/ \d+:\d\d$/);
+      await expect(time).toBeVisible();
+      const [sliderBox, timeBox] = await Promise.all([slider.boundingBox(), time.boundingBox()]);
+      if (!sliderBox || !timeBox) throw new Error('no box');
+      expect(timeBox.x).toBeGreaterThanOrEqual(sliderBox.x + sliderBox.width - 0.5);
+      expect(timeBox.y + timeBox.height / 2).toBeGreaterThan(sliderBox.y);
+      expect(timeBox.y + timeBox.height / 2).toBeLessThan(sliderBox.y + sliderBox.height);
+      await expect(player.getByRole('button', { name: "Go to the event's start" })).toHaveCount(0);
+
+      // The header: previous and next, the download and the timeline, out of the row.
+      const header = player.getByRole('group', { name: 'Event actions' });
+      const actions = [
+        header.getByRole('button', { name: 'Previous event' }),
+        header.getByRole('button', { name: 'Next event' }),
+        header.getByRole('button', { name: 'Download clip' }),
+        header.getByRole('link', { name: 'Open in timeline' }),
+      ];
+      const heading = player.getByRole('heading', { name: 'Gate' });
+      const headingBox = await heading.boundingBox();
+      if (!headingBox) throw new Error('no heading box');
+      for (const each of actions) {
+        const box = await each.boundingBox();
+        if (!box) throw new Error('a header action has no box');
+        expect(box.height).toBeGreaterThanOrEqual(min);
+        // On the title's line.
+        expect(box.y).toBeLessThan(headingBox.y + headingBox.height);
+        expect(box.y + box.height).toBeGreaterThan(headingBox.y);
+      }
+      await expect(bar.getByRole('button', { name: 'Download clip' })).toHaveCount(0);
+      await expectNoSidewaysScroll(page, `the event player at ${String(width)} px`);
+    });
+  });
+}
+
 for (const width of [1440, 1280, 768, 360]) {
   test.describe(`the event player's sound at ${String(width)} px`, () => {
     test.use({ viewport: { width, height: 800 }, hasTouch: width < 600 });

@@ -89,6 +89,7 @@ import { CameraHoverTable } from '../screens/settings/StorageOverview';
 import { cameraFootage } from '../screens/settings/storageSegments';
 import type { SavedFilter, StreamEstimate } from '../api/types';
 import styles from './designSystem.module.css';
+import { PlayerControlsSpecimen } from './PlayerControlsSpecimen';
 
 /** The Feed's picker lists the filters the Events page does: All events, Detections, then mine. */
 const DS_FILTER: SavedFilter = {
@@ -341,6 +342,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['settings', 'Settings card'],
       ['options', 'Options panel'],
       ['feed', 'Feed and filter sheet'],
+      ['player-controls', 'Player controls'],
       ['alert-rules', 'Alert rules'],
       ['feedback', 'Feedback'],
     ],
@@ -658,6 +660,7 @@ export function DesignSystemPage() {
         <FeedPattern />
         <FiltersPattern />
         <FiltersDoDontPattern />
+        <PlayerControlsPattern />
         <TalkPattern />
         <FeedbackPattern />
       </main>
@@ -1881,6 +1884,18 @@ function FiltersPattern() {
   );
 }
 
+function PlayerControlsPattern() {
+  return (
+    <Block
+      id="player-controls"
+      title="Player controls"
+      rule="The clip player (ClipPlayer, in a dialog, a sheet or a pane): borderless icon buttons, all one --size-control square (44 px on touch), play/pause the only filled one. One playback row: play/pause, frame back, frame forward and the speed (a 1× button with a small list) on the left; the sound and the quality (one HQ/LQ chip that toggles) on the right. Elapsed / length beside the bar, the clock on its hover and in the details. Previous, next, Download and Open in timeline in the frame's header. Every button has a tooltip with its key; Home goes to the start."
+    >
+      <PlayerControlsSpecimen />
+    </Block>
+  );
+}
+
 function TalkPattern() {
   return (
     <Block
@@ -1918,6 +1933,29 @@ function FeedbackPattern() {
 
 const DS_SPECIMEN_FILTERS = ['Front door', 'Dune cars', 'Back yard'];
 
+/** One of the filter rules on the shared `DoDont`: its title over the pair, the Don't's why in the owner's words. */
+function FilterDoDont({
+  title,
+  why,
+  good,
+  bad,
+}: {
+  title: string;
+  why: string;
+  good: ReactNode;
+  bad: ReactNode;
+}) {
+  return (
+    <>
+      <h3 className={styles.sub}>{title}</h3>
+      <DoDont
+        good={{ example: good, why: 'As the filter list and editor draw it.' }}
+        bad={{ example: bad, why }}
+      />
+    </>
+  );
+}
+
 /** The owner's design review of the filter list and editor (2026-11-06), each rule as a Do and a Don't. */
 function FiltersDoDontPattern() {
   const [order, setOrder] = useState(DS_SPECIMEN_FILTERS);
@@ -1937,19 +1975,19 @@ function FiltersDoDontPattern() {
       title="Filters: Do and Don't"
       rule="Each of the owner's points on the filter list and editor (2026-11-06: 'Design sucks'), the wrong specimen beside the right one (patterns/filters.md)."
     >
-      <DoDont
+      <FilterDoDont
         title="A row's actions"
         why="No '…' on rows: a row opens on a press; pin and hide are icons on it, delete is in the editor."
         good={bad([<span key="a">Front door</span>, <span key="b">📌 👁</span>])}
         bad={bad([<span key="a">Front door</span>, <span key="b">⋯</span>])}
       />
-      <DoDont
+      <FilterDoDont
         title="What a row says"
         why="No middle-dot meta lines: a quiet badge only when it differs from the default, the count on its own."
         good={bad([<span key="a">Front door · Urgent</span>, <span key="b">46 today</span>])}
         bad={bad([<span key="a">Front door</span>, <span key="b">Normal · Pushes · 0 today</span>])}
       />
-      <DoDont
+      <FilterDoDont
         title="Order"
         why="Reorder by dragging a handle, not Move up / Move down in a menu."
         good={
@@ -1964,13 +2002,13 @@ function FiltersDoDontPattern() {
         }
         bad={bad([<span key="a">Front door</span>, <span key="b">Move up · Move down</span>])}
       />
-      <DoDont
+      <FilterDoDont
         title="A list of ticks"
         why="Every list of checkboxes has All and None, and says Any or Any of these."
         good={bad([<span key="a">Objects · Any of these</span>, <span key="b">All · None</span>])}
         bad={bad([<span key="a">Objects</span>, <span key="b">☐ Person ☐ Vehicle ☐ Animal</span>])}
       />
-      <DoDont
+      <FilterDoDont
         title="A duration"
         why="A time is the duration field (sec, min, hours), never a bare seconds input."
         good={
@@ -1984,7 +2022,7 @@ function FiltersDoDontPattern() {
         }
         bad={bad([<span key="a">For at least</span>, <span key="b">[ 30 ] s</span>])}
       />
-      <DoDont
+      <FilterDoDont
         title="The preview"
         why="Today's ugly typography with no pictures: a headline count over the newest matches as cards."
         good={bad([
@@ -1993,13 +2031,13 @@ function FiltersDoDontPattern() {
         ])}
         bad={bad([<span key="a">This rule would have matched 46 times in the last 24 h</span>])}
       />
-      <DoDont
+      <FilterDoDont
         title="Words"
         why="Plain words: Schedule, Objects, Event types, Only / All except, Show events that…"
         good={bad([<span key="a">Schedule · Objects · Event types · Only / All except</span>])}
         bad={bad([<span key="a">Hours · Labels · Kinds · Only these / Leave out · Matches</span>])}
       />
-      <DoDont
+      <FilterDoDont
         title="Event types"
         why="No grey bullet dots: every kind has a pictogram, a generic one where none fits."
         good={bad([
@@ -2009,7 +2047,7 @@ function FiltersDoDontPattern() {
         ])}
         bad={bad([<span key="a">• A vendor kind</span>])}
       />
-      <DoDont
+      <FilterDoDont
         title="Where"
         why="'Zones is not intuitive, it should be incorporated to cameras': each camera its whole picture or some zones."
         good={bad([

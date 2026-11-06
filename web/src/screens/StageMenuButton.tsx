@@ -61,6 +61,8 @@ export interface StageMenuButtonProps {
   menuClassName?: string;
   /** The menu hangs from the side of its button that has room: its right edge when the button is in the right half of the screen. */
   alignToRoom?: boolean;
+  /** Nothing to act on (a clip this browser cannot play): the button is disabled and opens nothing. */
+  disabled?: boolean;
 }
 
 /**
@@ -87,6 +89,7 @@ export function StageMenuButton({
   icon = false,
   menuClassName,
   alignToRoom = false,
+  disabled = false,
 }: StageMenuButtonProps) {
   const root = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -197,7 +200,7 @@ export function StageMenuButton({
   const onPointerEnter = (event: PointerEvent) => {
     clear(leave);
     // A button that opens on a press opens on nothing else: a pointer resting on it opens nothing.
-    if (event.pointerType === 'touch' || open || pressed.current || pressOpens) return;
+    if (event.pointerType === 'touch' || open || pressed.current || pressOpens || disabled) return;
     clear(hover);
     hover.current = setTimeout(() => {
       hover.current = null;
@@ -297,6 +300,7 @@ export function StageMenuButton({
         ref={button}
         type="button"
         className={className}
+        disabled={disabled}
         data-text={icon ? undefined : ''}
         aria-label={label}
         title={title}
