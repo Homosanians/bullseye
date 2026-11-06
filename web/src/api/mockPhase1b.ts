@@ -83,6 +83,14 @@ export function mockClassOf(source: string, kind: string): EventClass {
     : 'status';
 }
 
+/** The mock's copy of `EventClasses.IsCameraStatus`: a camera's status report, for Logs only. */
+export function mockIsCameraStatus(source: string, kind: string): boolean {
+  return (
+    (source === 'onvif_profile_t' || source === 'onvif_profile_m') &&
+    mockClassOf(source, kind) === 'status'
+  );
+}
+
 export type Answer<Body> =
   | { kind: 'ok'; status: 200 | 201 | 202 | 204; body: Body }
   | { kind: 'problem'; problem: ProblemDetails };

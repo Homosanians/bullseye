@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { ApiError, createApiClient } from './client';
 import { MOCK_ADMIN_PASSWORD, createMockControlPlane } from './mock';
+import { mockIsCameraStatus } from './mockPhase1b';
 import {
   PROBLEM_FORBIDDEN,
   PROBLEM_NOT_FOUND,
@@ -207,6 +208,20 @@ test('the mock feed lists alerts with their rule, groups them and pages each row
   expect(
     detections.items.every((row) => row.show === 'detection' && row.ruleId === undefined),
   ).toBe(true);
+});
+
+test("the mock feed's All events leave out a camera's status reports, as the server's", async () => {
+  const { client } = box();
+  await client.signIn({ username: 'admin', password: MOCK_ADMIN_PASSWORD });
+  const rows = [];
+  let before: string | undefined;
+  do {
+    const page = await client.getFeed('all', {}, { limit: 100, before });
+    rows.push(...page.items);
+    before = page.next;
+  } while (before !== undefined);
+  expect(rows.some((row) => row.source === 'onvif_profile_t')).toBe(true);
+  expect(rows.filter((row) => mockIsCameraStatus(row.source, row.kind ?? ''))).toEqual([]);
 });
 
 test('the mock marks an alert reviewed and False alarm undoes back to unreviewed', async () => {

@@ -60,6 +60,7 @@ import {
   MOCK_ALERT_RULES,
   forbidden,
   invalid,
+  mockIsCameraStatus,
   noContent,
   notFound,
   ok,
@@ -943,12 +944,14 @@ export function createMockPhase1d(env: Phase1dEnv): { handlers: Phase1dHandlers 
             zones: [...rest.zones],
           };
         });
-      // The demo's camera events too: every one under All events, the camera's analytics of a
+      // The demo's camera events too: every one but a status report under All events, the camera's analytics of a
       // detector label under Detections, and the types ticked Alert as the built-in rule's alerts.
       const builtin = rules.find((rule) => rule.builtin !== null);
       const eventRows = (env.cameraEvents?.() ?? []).flatMap((event): FeedRow[] => {
         const cameraId = event.cameraId;
         if (cameraId === null || !env.maySeeCamera(cameraId)) return [];
+        // A camera's status reports (its processor load) are in Logs only, never in the feed.
+        if (mockIsCameraStatus(event.source, event.kind)) return [];
         const kept =
           show === 'all' ||
           (show === 'detections'
