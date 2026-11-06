@@ -342,12 +342,13 @@ export function drawable(state: BlockState<unknown>, nowMs: number): boolean {
  * once it is no longer fresh; one held only ahead of the view is not asked again until the view
  * reaches it (an idle page does not keep the blocks around it fresh). The block of now, when `live`, is asked
  * again every `LIVE_BLOCK_REFRESH_MS`; and whenever told of something newer than it holds
- * (`saidMs`), at most every `SAID_REFRESH_MIN_MS`.
+ * (`saidMs`), at most every `SAID_REFRESH_MIN_MS`, as is a block that holds what was told of
+ * (`holdsSaid`: an event that began before the edge of the block of now).
  */
 export function due(
   state: BlockState<unknown>,
   nowMs: number,
-  block: { holdsNow: boolean; shown: boolean; live: boolean; saidMs: number },
+  block: { holdsNow: boolean; holdsSaid?: boolean; shown: boolean; live: boolean; saidMs: number },
 ): boolean {
   if (state.asking) return false;
   if (state.failures > 0) {
@@ -358,10 +359,10 @@ export function due(
   if (!block.shown) return false;
   const age = blockAge(state.held.fetchedMs, nowMs);
   if (age !== 'fresh') return true;
-  if (!block.holdsNow) return false;
+  if (!block.holdsNow && block.holdsSaid !== true) return false;
   const since = nowMs - state.held.fetchedMs;
   return (
-    (block.live && since >= LIVE_BLOCK_REFRESH_MS) ||
+    (block.live && block.holdsNow && since >= LIVE_BLOCK_REFRESH_MS) ||
     (block.saidMs > state.held.fetchedMs && since >= SAID_REFRESH_MIN_MS)
   );
 }

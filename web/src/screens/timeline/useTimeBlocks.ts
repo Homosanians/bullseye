@@ -44,7 +44,9 @@ export interface TimeBlocks<T> {
  * a filter), kept in the page's block store (timeBlocks.ts) and asked for by `fetch` as the owner's
  * age rule says: the ones it shows, one either side and one more the way it travels. The block of
  * now is asked again whenever `saidMs` (something newer was heard, as an event on the socket)
- * passes the time it was asked; the socket brings the rest.
+ * passes the time it was asked; the socket brings the rest. `saidFromMs` is where the oldest of
+ * what was heard begins: the blocks from it to now are asked again too (an event that began just
+ * before the edge of the block of now is in the block before it).
  */
 export function useTimeBlocks<T>(
   source: string,
@@ -53,6 +55,7 @@ export function useTimeBlocks<T>(
   toMs: number,
   fetch: (fromMs: number, toMs: number) => Promise<T>,
   saidMs = 0,
+  saidFromMs = Number.POSITIVE_INFINITY,
 ): TimeBlocks<T> {
   const api = useApi();
   const store = blockStoreOf(api);
@@ -121,6 +124,7 @@ export function useTimeBlocks<T>(
         // The socket brings what is new: no live refresh on a clock, only when it says so.
         const block = {
           holdsNow: start === nowBlock,
+          holdsSaid: start + lengthMs > saidFromMs && start <= nowBlock,
           shown: shown.includes(start),
           live: false,
           saidMs,
@@ -134,7 +138,7 @@ export function useTimeBlocks<T>(
     };
     // `wantedKey` is what `starts` and `keyOf` are; `nowStep` has the ages looked at again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [store, enabled, wantedKey, nowStep, saidMs, version]);
+  }, [store, enabled, wantedKey, nowStep, saidMs, saidFromMs, version]);
 
   if (!enabled) return { held: [], settled: [], loading: false, failed: false };
   return read;

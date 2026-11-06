@@ -229,6 +229,16 @@ describe('the owner’s age rule, block by block', () => {
     expect(due(held(0), 10 * MIN, { ...shown, shown: false })).toBe(false);
   });
 
+  it('a block holding a word heard, not the block of now: on that newer word, at most every 5 s', () => {
+    // An event that began before the edge of the block of now, said after it.
+    const heard = { ...shown, holdsSaid: true, saidMs: 3_000 };
+    expect(due(held(0), 4_000, heard)).toBe(false);
+    expect(due(held(0), 5_000, heard)).toBe(true);
+    // An older word, or none, leaves it until it ages; so does `live`, which is the block of now's.
+    expect(due(held(4_000), 10_000, heard)).toBe(false);
+    expect(due(held(0), 30_000, { ...shown, holdsSaid: true, live: true })).toBe(false);
+  });
+
   it('the block of now: every 30 s live, and on a newer word at most every 5 s', () => {
     const now = { holdsNow: true, shown: true, live: true, saidMs: 0 };
     expect(due(held(0), 29_000, now)).toBe(false);
