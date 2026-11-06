@@ -36,15 +36,15 @@ afterEach(() => {
 });
 
 test('alerts is second in the rail and on the phone bar', async () => {
-  // The Live, Alerts, Recordings, Search, Automations, Devices, Cases.
+  // The Live, Alerts, Recordings, Search, Devices, Cases (Automations joins in Phase 3).
   viewportWidth(1280);
   const wide = renderApp();
   expect(
     within(screen.getByRole('navigation', { name: 'Main' }))
       .getAllByRole('link')
       .map((link) => link.getAttribute('aria-label'))
-      .slice(0, 7),
-  ).toEqual(['Live', 'Alerts', 'Recordings', 'Search', 'Automations', 'Devices', 'Cases']);
+      .slice(0, 6),
+  ).toEqual(['Live', 'Alerts', 'Recordings', 'Search', 'Devices', 'Cases']);
   wide.unmount();
 
   // Under 600 px the navigation is a bottom bar of four areas and More, not the rail.
@@ -68,7 +68,7 @@ test('alerts is second in the rail and on the phone bar', async () => {
   expect(await screen.findByRole('button', { name: /System health/ })).toBeInTheDocument();
 });
 
-test('on a phone More lists Automations, Devices, Cases, Settings, Logs and System, the account and Sign out', async () => {
+test('on a phone More lists Devices, Cases, Settings, Logs and System, the account and Sign out', async () => {
   viewportWidth(390);
   const user = userEvent.setup();
   const signedOut = vi.fn();
@@ -81,7 +81,7 @@ test('on a phone More lists Automations, Devices, Cases, Settings, Logs and Syst
     within(sheet)
       .getAllByRole('link')
       .map((link) => link.textContent),
-  ).toEqual(['Automations', 'Devices', 'Cases', 'Settings', 'Logs', 'System']);
+  ).toEqual(['Devices', 'Cases', 'Settings', 'Logs', 'System']);
   expect(within(sheet).getByText('Signed in as Admin')).toBeInTheDocument();
   // Armed is in More on a phone, as in the top bar on a wider screen.
   expect(await within(sheet).findByRole('switch', { name: 'Armed' })).toBeChecked();
@@ -125,7 +125,7 @@ test('at 1024 px and up the navigation is the icon rail, with the theme and acco
   renderApp();
 
   const rail = screen.getByRole('navigation', { name: 'Main' });
-  expect(within(rail).getAllByRole('link')).toHaveLength(10);
+  expect(within(rail).getAllByRole('link')).toHaveLength(9);
   expect(within(rail).queryByRole('button', { name: 'More' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Dark theme' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Signed in as Admin' })).toBeInTheDocument();
@@ -140,7 +140,7 @@ test('on a tablet the navigation is still the rail, its names tooltips', () => {
   renderApp();
 
   const rail = screen.getByRole('navigation', { name: 'Main' });
-  expect(within(rail).getAllByRole('link')).toHaveLength(10);
+  expect(within(rail).getAllByRole('link')).toHaveLength(9);
   expect(within(rail).getByRole('link', { name: 'Live' })).toHaveAttribute('title', 'Live');
 });
 
@@ -243,12 +243,30 @@ test('the top bar keeps its height with filled slots', () => {
   }
 });
 
-test('the old rules link opens automations', () => {
+test('the old rules link opens the Alerts page', () => {
   viewportWidth(1280);
-  window.location.hash = '#/rules/7';
+  window.location.hash = '#/rules';
   renderApp();
 
-  expect(screen.getByRole('link', { name: 'Automations' })).toHaveAttribute('aria-current', 'page');
-  expect(window.location.hash).toBe('#/automations/7');
+  expect(screen.getByRole('link', { name: 'Alerts' })).toHaveAttribute('aria-current', 'page');
+  expect(window.location.hash).toBe('#/alerts');
   expect(screen.queryByRole('link', { name: 'Rules' })).not.toBeInTheDocument();
+});
+
+test('an area whose screen is not built is never shown: not in the rail, its address opens Live as any unknown one', async () => {
+  // The spec: a module's UI exists only when it is on and built; the plates module
+  // is on in the mock, and its screen comes in 1f. Automations comes in Phase 3.
+  viewportWidth(1280);
+  window.location.hash = '#/plates';
+  const first = renderApp();
+  expect(await screen.findByRole('link', { name: 'Live' })).toHaveAttribute('aria-current', 'page');
+  const rail = screen.getByRole('navigation', { name: 'Main' });
+  expect(within(rail).queryByRole('link', { name: 'Plates' })).not.toBeInTheDocument();
+  expect(within(rail).queryByRole('link', { name: 'Automations' })).not.toBeInTheDocument();
+  expect(screen.queryByText(/not built yet/)).not.toBeInTheDocument();
+  first.unmount();
+
+  window.location.hash = '#/automations';
+  renderApp();
+  expect(await screen.findByRole('link', { name: 'Live' })).toHaveAttribute('aria-current', 'page');
 });
