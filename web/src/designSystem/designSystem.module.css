@@ -424,3 +424,36 @@
   border-radius: var(--radius-card);
   background: var(--color-surface-raised);
 }
+
+/* A rule's Do and Don't side by side (DoDont): the right one first, each with its one-line why. */
+.doDont {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: var(--space-group);
+}
+
+.doDontCase {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-top: var(--space-1) solid var(--color-text-success);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+}
+
+.doDontCase[data-verdict='dont'] {
+  border-top-color: var(--color-text-danger);
+}
+
+.doDontExample {
+  min-width: 0;
+}
+
+.doDontWhy {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}

@@ -84,6 +84,7 @@ import { cameraFootage } from '../screens/settings/storageSegments';
 import notifyStyles from '../screens/settings/notifications.module.css';
 import type { StreamEstimate } from '../api/types';
 import styles from './designSystem.module.css';
+import { PlayerControlsSpecimen } from './PlayerControlsSpecimen';
 
 /** A user's views in the Feed's picker, after All events. */
 const DS_VIEWS = [{ id: 'street', name: 'No street', filter: {}, position: 0 }];
@@ -321,6 +322,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['settings', 'Settings card'],
       ['options', 'Options panel'],
       ['feed', 'Feed and filter sheet'],
+      ['player-controls', 'Player controls'],
       ['alert-rules', 'Alert rules'],
       ['feedback', 'Feedback'],
     ],
@@ -637,6 +639,7 @@ export function DesignSystemPage() {
         <ModulesPattern />
         <OptionsPattern />
         <FeedPattern />
+        <PlayerControlsPattern />
         <AlertRulesPattern />
         <TalkPattern />
         <FeedbackPattern />
@@ -1901,6 +1904,18 @@ function AlertRulesPattern() {
         </Block>
       </MeContext>
     </ApiContext>
+  );
+}
+
+function PlayerControlsPattern() {
+  return (
+    <Block
+      id="player-controls"
+      title="Player controls"
+      rule="The clip player (ClipPlayer, in a dialog, a sheet or a pane): borderless icon buttons, all one --size-control square (44 px on touch), play/pause the only filled one. One playback row: play/pause, frame back, frame forward and the speed (a 1× button with a small list) on the left; the sound and the quality (one HQ/LQ chip that toggles) on the right. Elapsed / length beside the bar, the clock on its hover and in the details. Previous, next, Download and Open in timeline in the frame's header. Every button has a tooltip with its key; Home goes to the start."
+    >
+      <PlayerControlsSpecimen />
+    </Block>
   );
 }
 

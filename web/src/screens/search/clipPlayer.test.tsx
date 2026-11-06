@@ -255,7 +255,12 @@ test('the dialog: previous and next, the download and the timeline are in its ti
   // In the title bar, beside the title: not inside the heading that names the dialog.
   expect(heading.parentElement?.contains(header)).toBe(true);
   expect(heading.contains(header)).toBe(false);
-  expect(names(header)).toEqual(['Previous clip', 'Next clip', 'Download clip', 'Open in timeline']);
+  expect(names(header)).toEqual([
+    'Previous clip',
+    'Next clip',
+    'Download clip',
+    'Open in timeline',
+  ]);
   const bar = screen.getByRole('toolbar', { name: 'Player' });
   for (const name of ['Previous clip', 'Next clip', 'Download clip', 'Open in timeline']) {
     expect(within(bar).queryByRole('button', { name })).toBeNull();
@@ -276,7 +281,12 @@ test('the pane: the same actions in its header, beside its title', () => {
   const heading = within(pane).getByRole('heading', { name: 'Gate' });
   const header = within(pane).getByRole('group', { name: 'Clip actions' });
   expect(heading.parentElement?.contains(header)).toBe(true);
-  expect(names(header)).toEqual(['Previous clip', 'Next clip', 'Download clip', 'Open in timeline']);
+  expect(names(header)).toEqual([
+    'Previous clip',
+    'Next clip',
+    'Download clip',
+    'Open in timeline',
+  ]);
 });
 
 test('the time is beside the bar as elapsed / length, and the clock shows over the bar on a hover', async () => {
