@@ -182,12 +182,15 @@ public sealed class MediaLink : BackgroundService
     private long? _footageBuiltAt;
     private ByteString? _footageRefused;
     private bool _footageCoarsened;
+    private readonly Alerts.EventRules? _rules;
 
     /// <param name="events">The event log the event footage set is built from; without it none is sent.</param>
     /// <param name="bus">Camera events published here mark the event footage set changed.</param>
-    public MediaLink(IMediaCore media, ControlDatabase database, CameraStore cameras, SettingsStore settings, TimeProvider time, ILoggerFactory loggers, Meter meter, CaseStore? cases = null, EventStore? events = null, IEventBus? bus = null, RecordingWatch? recording = null)
+    /// <param name="rules">Where the rows' alert footage comes from (F4, <see cref="Alerts.RulePaths"/>); none: today's review items.</param>
+    public MediaLink(IMediaCore media, ControlDatabase database, CameraStore cameras, SettingsStore settings, TimeProvider time, ILoggerFactory loggers, Meter meter, CaseStore? cases = null, EventStore? events = null, IEventBus? bus = null, RecordingWatch? recording = null, Alerts.EventRules? rules = null)
     {
         _recording = recording;
+        _rules = rules;
         ArgumentNullException.ThrowIfNull(loggers);
         ArgumentNullException.ThrowIfNull(meter);
         _media = media ?? throw new ArgumentNullException(nameof(media));
@@ -662,6 +665,11 @@ public sealed class MediaLink : BackgroundService
         // A source counted with every kind takes in its single kinds.
         counted.RemoveWhere(pair => pair.Kind is not null && counted.Contains((pair.Source, null)));
         IReadOnlyList<EventFootageRow> rows = stored.Count == 0 ? [] : _events!.FootageRows(endedSince, counted);
+        if (_rules is not null)
+        {
+            rows = _rules.Keeping(rows);
+        }
+
         EventFootageSet set = EventFootage.Protect(rows, id => settings.Resolve(id).Settings, stored, now);
         Wire.EventFootage footage = ToWire(set);
         if (set.Coarsened && !_footageCoarsened)

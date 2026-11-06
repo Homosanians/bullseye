@@ -145,7 +145,8 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         // An event is an alert's when one of its objects is in a review item that alerted (objects_by_event, then the item's key).
         command.CommandText = $"""
             SELECT camera_id, source, kind, start_ms, end_ms,
-                EXISTS (SELECT 1 FROM objects o JOIN review_items r ON r.id = o.review_item_id WHERE o.event_id = events.id AND r.severity = '{ObjectStore.Alert}')
+                EXISTS (SELECT 1 FROM objects o JOIN review_items r ON r.id = o.review_item_id WHERE o.event_id = events.id AND r.severity = '{ObjectStore.Alert}'),
+                id
             FROM events WHERE ({string.Join(" OR ", pairs)}) AND camera_id IS NOT NULL AND ({ended});
             """;
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -161,7 +162,8 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
                 Shared(reader.GetString(2)),
                 DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)),
                 reader.IsDBNull(4) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4)),
-                reader.GetInt64(5) != 0));
+                reader.GetInt64(5) != 0,
+                reader.GetString(6)));
         }
 
         return rows;

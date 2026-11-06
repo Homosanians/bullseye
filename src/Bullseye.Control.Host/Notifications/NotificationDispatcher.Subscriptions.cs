@@ -309,10 +309,19 @@ public sealed partial class NotificationDispatcher
     }
 
     /// <summary>The event as a filter's in-memory form reads it: its data as now, its object as the log holds it, the zones and cameras of the moment.</summary>
-    private (FilterEvent Event, FilterContext Context) ReadForFilters(BoxEvent e)
+    private (FilterEvent Event, FilterContext Context) ReadForFilters(BoxEvent e) => FilterEvents.Read(e, _objects, _zones, _settings);
+}
+
+/// <summary>How the host reads one event for the filters' in-memory form (the dispatcher's subscriptions, F3; the rules' reader, F4).</summary>
+public static class FilterEvents
+{
+    /// <summary>The event as a filter's in-memory form reads it: its data as now, its object as the log holds it, the zones and cameras of the moment.</summary>
+    public static (FilterEvent Event, FilterContext Context) Read(BoxEvent e, ObjectStore? objectStore, ZoneStore? zoneStore, SettingsStore settingsStore)
     {
+        ArgumentNullException.ThrowIfNull(e);
+        ArgumentNullException.ThrowIfNull(settingsStore);
         var objects = new List<FilterObject>();
-        if (_objects?.FullByEvent(e.Id) is { } row)
+        if (objectStore?.FullByEvent(e.Id) is { } row)
         {
             objects.Add(new FilterObject(row.Label, row.MaxScore, row.ZonesEntered ?? [], row.PtzAway));
         }
@@ -321,13 +330,13 @@ public sealed partial class NotificationDispatcher
         var cameras = new List<FilterCamera>();
         if (e.CameraId is { } camera)
         {
-            zones.AddRange((_zones?.List(camera) ?? []).Select(zone => new FilterZone(camera, zone.Id, zone.Name)));
-            EffectiveSettings settings = _settings.Resolve(camera).Settings;
+            zones.AddRange((zoneStore?.List(camera) ?? []).Select(zone => new FilterZone(camera, zone.Id, zone.Name)));
+            EffectiveSettings settings = settingsStore.Resolve(camera).Settings;
             cameras.Add(new FilterCamera(camera, settings.DetectionEnabled,
                 [.. settings.CountedEvents.OfType<CountedEvent>().Select(counted => (EventSourceNames.Name(counted.Source), counted.Kind))]));
         }
 
-        var context = new FilterContext(zones, _settings.ResolveGlobal().Settings.TimeZone, cameras);
+        var context = new FilterContext(zones, settingsStore.ResolveGlobal().Settings.TimeZone, cameras);
         return (new FilterEvent(e.Id, e.CameraId, e.Source, e.Kind, e.StartUtc, objects, e.Data), context);
     }
 }

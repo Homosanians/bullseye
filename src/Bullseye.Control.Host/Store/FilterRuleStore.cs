@@ -1,0 +1,173 @@
+using System.Security.Cryptography;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Filters;
+using Bullseye.Security;
+using Microsoft.Data.Sqlite;
+
+namespace Bullseye.Control.Host.Store;
+
+/// <summary>Why a rule was not written.</summary>
+public enum FilterRuleRefusal
+{
+    /// <summary>Written.</summary>
+    None,
+
+    /// <summary>Only admins write rules ("The admin makes such rules").</summary>
+    NotAdmin,
+
+    /// <summary>There is no such filter.</summary>
+    NoFilter,
+
+    /// <summary>There is no such rule.</summary>
+    NoRule,
+}
+
+/// <summary>
+/// The rules on filters (R5), in the control database (<c>filter_rules</c>). Only admins write them: every write here takes the
+/// writer and refuses anyone else (there are no routes until F5; they will ask the same). The one-shot migration writes inside its own
+/// transaction (<see cref="Insert"/>). A row whose params this release cannot read is kept, and does nothing. May be used from several threads.
+/// </summary>
+public sealed class FilterRuleStore(ControlDatabase database, TimeProvider time)
+{
+    private const string Columns = "id, filter_id, kind, params, enabled, off_until_ms, made_by_user_id, created_ms, updated_ms";
+
+    private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
+
+    /// <summary>Every rule, by filter and id.</summary>
+    public IReadOnlyList<FilterRule> All()
+    {
+        using SqliteConnection connection = database.Connect();
+        return All(connection, null);
+    }
+
+    /// <summary>Every rule, read inside a caller's transaction.</summary>
+    public static IReadOnlyList<FilterRule> All(SqliteConnection connection, SqliteTransaction? transaction)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"SELECT {Columns} FROM filter_rules ORDER BY filter_id, id;";
+        var rules = new List<FilterRule>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            string kind = reader.GetString(2);
+            rules.Add(new FilterRule(
+                reader.GetString(0),
+                reader.GetString(1),
+                kind,
+                FilterRuleParams.FromJson(kind, reader.GetString(3)),
+                reader.GetInt64(4) != 0,
+                reader.IsDBNull(5) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(5)),
+                reader.IsDBNull(6) ? null : reader.GetString(6),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(7)),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(8))));
+        }
+
+        return rules;
+    }
+
+    /// <summary>Adds a rule inside a caller's transaction (the migration; the admin check is the caller's).</summary>
+    public static void Insert(SqliteConnection connection, SqliteTransaction transaction, FilterRule rule)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(rule);
+        string paramsJson = FilterRuleParams.ToJson(rule.Params ?? throw new ArgumentException("A rule is written with params this release can read.", nameof(rule)));
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"""
+            INSERT INTO filter_rules ({Columns})
+            VALUES ($id, $filter, $kind, $params, $enabled, $until, $by, $created, $updated);
+            """;
+        command.Parameters.AddWithValue("$id", rule.Id);
+        command.Parameters.AddWithValue("$filter", rule.FilterId);
+        command.Parameters.AddWithValue("$kind", rule.Kind);
+        command.Parameters.AddWithValue("$params", paramsJson);
+        command.Parameters.AddWithValue("$enabled", rule.On ? 1 : 0);
+        command.Parameters.AddWithValue("$until", rule.OffUntil is { } until ? until.ToUnixTimeMilliseconds() : DBNull.Value);
+        command.Parameters.AddWithValue("$by", (object?)rule.MadeByUserId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$created", rule.Created.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$updated", rule.Updated.ToUnixTimeMilliseconds());
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>An admin adds a rule of <paramref name="kind"/> to the filter, on.</summary>
+    public (FilterRule? Rule, FilterRuleRefusal Refusal) Add(User writer, string filterId, string kind, FilterRuleParams @params)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(filterId);
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(@params);
+        if (!MayWrite(writer))
+        {
+            return (null, FilterRuleRefusal.NotAdmin);
+        }
+
+        DateTimeOffset now = time.GetUtcNow();
+        var rule = new FilterRule(GlobalIds.New(now, Random), filterId, kind, @params, true, null, writer.Id, now, now);
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand exists = connection.CreateCommand();
+            exists.Transaction = transaction;
+            exists.CommandText = "SELECT 1 FROM filters WHERE id = $id;";
+            exists.Parameters.AddWithValue("$id", filterId);
+            if (exists.ExecuteScalar() is null)
+            {
+                return ((FilterRule?)null, FilterRuleRefusal.NoFilter);
+            }
+
+            Insert(connection, transaction, rule);
+            return (rule, FilterRuleRefusal.None);
+        });
+    }
+
+    /// <summary>An admin turns a rule on or off, or off until a moment (<paramref name="offUntil"/>, then on again by itself).</summary>
+    public FilterRuleRefusal Turn(User writer, string ruleId, bool on, DateTimeOffset? offUntil)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(ruleId);
+        if (!MayWrite(writer))
+        {
+            return FilterRuleRefusal.NotAdmin;
+        }
+
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE filter_rules SET enabled = $enabled, off_until_ms = $until, updated_ms = $now WHERE id = $id;";
+            command.Parameters.AddWithValue("$id", ruleId);
+            command.Parameters.AddWithValue("$enabled", on ? 1 : 0);
+            command.Parameters.AddWithValue("$until", offUntil is { } until ? until.ToUnixTimeMilliseconds() : DBNull.Value);
+            command.Parameters.AddWithValue("$now", time.GetUtcNow().ToUnixTimeMilliseconds());
+            return command.ExecuteNonQuery() == 0 ? FilterRuleRefusal.NoRule : FilterRuleRefusal.None;
+        });
+    }
+
+    /// <summary>An admin removes a rule.</summary>
+    public FilterRuleRefusal Remove(User writer, string ruleId)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(ruleId);
+        if (!MayWrite(writer))
+        {
+            return FilterRuleRefusal.NotAdmin;
+        }
+
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "DELETE FROM filter_rules WHERE id = $id;";
+            command.Parameters.AddWithValue("$id", ruleId);
+            return command.ExecuteNonQuery() == 0 ? FilterRuleRefusal.NoRule : FilterRuleRefusal.None;
+        });
+    }
+
+    /// <summary>Whether the user may write rules: admins only, by role, whatever their camera scopes.</summary>
+    public static bool MayWrite(User writer)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        return writer.Role == Role.Admin;
+    }
+}

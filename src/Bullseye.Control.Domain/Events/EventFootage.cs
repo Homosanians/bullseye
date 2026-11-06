@@ -8,14 +8,18 @@ namespace Bullseye.Control.Domain.Events;
 /// <param name="Kind">What it is, within the source.</param>
 /// <param name="Start">When it began.</param>
 /// <param name="End">When it ended; null while it is open.</param>
-/// <param name="Alert">Whether its review item is an alert: its footage, when it counts, is alert footage too.</param>
-public readonly record struct EventFootageRow(string? CameraId, string Source, string Kind, DateTimeOffset Start, DateTimeOffset? End, bool Alert = false)
+/// <param name="Alert">
+/// Whether its footage, when it counts, is alert footage too: today, whether its review item is an alert; on the filters' rules (F4), whether a
+/// keep-footage rule's filter passed it.
+/// </param>
+/// <param name="EventId">The event's id, for the reader of the filters' rules; null where only the footage matters.</param>
+public readonly record struct EventFootageRow(string? CameraId, string Source, string Kind, DateTimeOffset Start, DateTimeOffset? End, bool Alert = false, string? EventId = null)
 {
     /// <summary>The row of an event as the log holds it.</summary>
     public static EventFootageRow From(BoxEvent boxEvent)
     {
         ArgumentNullException.ThrowIfNull(boxEvent);
-        return new(boxEvent.CameraId, boxEvent.Source, boxEvent.Kind, boxEvent.StartUtc, boxEvent.EndUtc);
+        return new(boxEvent.CameraId, boxEvent.Source, boxEvent.Kind, boxEvent.StartUtc, boxEvent.EndUtc, EventId: boxEvent.Id);
     }
 }
 

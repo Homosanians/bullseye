@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 18;
+    public const int SchemaVersion = 19;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -587,6 +587,25 @@ public sealed class ControlDatabase : IDisposable
                     ORDER BY CASE built_in WHEN 'all_events' THEN 0 WHEN 'detections' THEN 1 ELSE 2 END, created_ms, id) - 1
             FROM filters WHERE owner_user_id IS NULL AND (built_in IS NULL OR built_in NOT LIKE 'system:%');
         END;
+        """,
+
+        // 19: A project decision, filters rework F4. A rule on a filter (R5) is an admin's record on top of it: its kind, its params (typed JSON
+        // with a version), on or off, off until a moment (then on again by itself), and who made it (null: the migration). It goes with its
+        // filter. The kind has no CHECK: a later action (ptz_autotrack, webhook, mqtt, siren) is a new kind, never a change of this table.
+        // The one-shot FilterRuleMigration fills it from today's alert rules.
+        """
+        CREATE TABLE filter_rules (
+            id TEXT PRIMARY KEY,
+            filter_id TEXT NOT NULL REFERENCES filters (id) ON DELETE CASCADE,
+            kind TEXT NOT NULL,
+            params TEXT NOT NULL,
+            enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+            off_until_ms INTEGER,
+            made_by_user_id TEXT,
+            created_ms INTEGER NOT NULL,
+            updated_ms INTEGER NOT NULL
+        );
+        CREATE INDEX filter_rules_by_filter ON filter_rules (filter_id);
         """,
     ];
 
