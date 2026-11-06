@@ -462,6 +462,17 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddHostedService(services => services.GetRequiredService<FilterFactsBackfill>());
 
+        // F3: the subscriptions, and the one-shot move of today's matrix, mutes and rule pushes into them, right after the backfill.
+        builder.Services.AddSingleton(services => new SubscriptionStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new NoticeLogStore(services.GetRequiredService<LogDatabase>()));
+        builder.Services.AddSingleton(services => new SubscriptionMigration(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<NotificationStore>(),
+            services.GetRequiredService<IAuditLog>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddHostedService(services => services.GetRequiredService<SubscriptionMigration>());
+
         // 1d Task 12b: the AI host, local on its socket or remote over mutual TLS, dialled only while a camera uses the
         // detector; the marker that has the supervisor run a local one; the pusher that keeps it at the configuration (a test swaps in its fake).
         builder.Services.AddSingleton(services => new AnalysisSupervisorMarker(

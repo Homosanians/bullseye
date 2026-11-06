@@ -887,6 +887,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "Filters: the backfill of facts into the rule filters failed ({ErrorType}); nothing was changed, and the next start tries again")]
     public static partial void FiltersBackfillFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Notifications: {Made} subscriptions made from the matrix, {SystemFilters} system filters, {ArmedOnly} that used to notify only while armed, {Pending} rules left for the filters sync")]
+    public static partial void SubscriptionsMade(ILogger logger, int made, int systemFilters, int armedOnly, int pending);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: making the subscriptions from the matrix failed ({ErrorType}); nothing was changed, and the next start tries again")]
+    public static partial void SubscriptionsFailed(ILogger logger, string errorType);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Filters: the feed view {View} has a rule or priority list that no filter condition says yet; it is left for the filters sync (F5)")]
     public static partial void FilterViewPending(ILogger logger, string view);
 

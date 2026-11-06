@@ -220,6 +220,31 @@ public sealed class LogDatabase : IDisposable
             UNIQUE (review_item_id, user_id)) WITHOUT ROWID;
         CREATE INDEX wrong_detections_by_alert ON wrong_detections (alert_id) WHERE alert_id IS NOT NULL;
         """,
+
+        // A project decision, filters rework F3 (R6): the notice log, the truth of what was sent ("Keep a log for pushes to see the truth").
+        // One row per notice and channel, keyed as the delivery log is (event, phase, user, channel), with the subscription, its filter and the
+        // filter's revision it matched, the level the channel sent, and the result as the delivery goes on (sending, sent, pending, failed,
+        // skipped). Kept like the audit log: purged with it, by age. No foreign keys: the users and filters live in the control database.
+        """
+        CREATE TABLE notice_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            at_ms INTEGER NOT NULL,
+            user_id TEXT NOT NULL,
+            subscription_id TEXT NOT NULL,
+            filter_id TEXT NOT NULL,
+            filter_revision INTEGER NOT NULL,
+            event_id TEXT NOT NULL,
+            phase TEXT NOT NULL,
+            trigger TEXT NOT NULL,
+            channel TEXT NOT NULL,
+            level TEXT NOT NULL CHECK (level IN ('normal', 'important', 'critical')),
+            result TEXT NOT NULL,
+            updated_ms INTEGER NOT NULL,
+            UNIQUE (event_id, phase, user_id, channel));
+        CREATE INDEX notice_log_by_user ON notice_log (user_id, at_ms);
+        CREATE INDEX notice_log_by_time ON notice_log (at_ms);
+        CREATE INDEX notice_log_by_subscription ON notice_log (subscription_id, event_id);
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;
