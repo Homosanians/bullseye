@@ -27,7 +27,11 @@ namespace Bullseye.Control.Host.Alerts;
 /// </summary>
 public static class FilterSync
 {
-    /// <summary>A new or changed rule: its public filter and its rules.</summary>
+    /// <summary>
+    /// A new or changed rule: its public filter and its rules. Once switched (F5b, review finding 1) the new tables are the truth: a change of
+    /// an existing rule (<paramref name="before"/> given) carries only the fields it changed (the name, the conditions, the priority, on or off),
+    /// never re-copying the others over what the new routes wrote. Before the switch, and for a new rule, everything is copied.
+    /// </summary>
     /// <param name="before">The rule as it was, when an old route changed it: the subscriptions still at its cooldown and priority follow.</param>
     public static void Rule(SqliteConnection connection, SqliteTransaction transaction, AlertRule rule, string? userId, DateTimeOffset now, AlertRule? before = null)
     {
@@ -46,15 +50,21 @@ public static class FilterSync
             return;
         }
 
-        string name = FreeName(connection, transaction, rule.Name, rule.Id, null);
+        bool switched = SubscriptionSync.Switched(connection, transaction);
+        bool delta = switched && stored is not null && before is not null;
+        bool named = !delta || before!.Name != rule.Name;
+        bool conditioned = !delta || FilterMigrationMap.WithFacts(before!).ToJson() != conditions.ToJson();
+        bool prioritised = !delta || before!.Priority != rule.Priority;
+        bool turned = !delta || before!.Enabled != rule.Enabled;
+        string name = named ? FreeName(connection, transaction, rule.Name, rule.Id, null) : stored!.Name;
         if (stored is null)
         {
             FilterStore.Insert(connection, transaction, new Filter(rule.Id, name, null, FilterVisibility.Public, null, conditions, 1, userId, at, at));
             FilterStore.PlaceForEveryone(connection, transaction, rule.Id);
         }
-        else
+        else if (named || conditioned)
         {
-            Update(connection, transaction, rule.Id, name, conditions, at);
+            Update(connection, transaction, rule.Id, name, conditioned ? conditions : stored.Conditions!, at);
         }
 
         if (!Has(connection, transaction, FilterRuleMigration.DoneKey))
@@ -70,15 +80,21 @@ public static class FilterSync
 
         foreach ((string kind, FilterRuleParams @params) in rules)
         {
+            bool carries = kind == FilterRuleKinds.Priority ? prioritised : !delta;
+            if (!carries && !turned)
+            {
+                continue;
+            }
+
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = "UPDATE filter_rules SET params = $params, enabled = $enabled, updated_ms = $now WHERE filter_id = $filter AND kind = $kind;";
+            command.CommandText = $"UPDATE filter_rules SET {(carries ? "params = $params, " : string.Empty)}{(turned ? "enabled = $enabled, " : string.Empty)}updated_ms = $now WHERE filter_id = $filter AND kind = $kind;";
             command.Parameters.AddWithValue("$filter", rule.Id);
             command.Parameters.AddWithValue("$kind", kind);
             command.Parameters.AddWithValue("$params", FilterRuleParams.ToJson(@params));
             command.Parameters.AddWithValue("$enabled", rule.Enabled ? 1 : 0);
             command.Parameters.AddWithValue("$now", at.ToUnixTimeMilliseconds());
-            if (command.ExecuteNonQuery() == 0)
+            if (command.ExecuteNonQuery() == 0 && carries)
             {
                 FilterRuleStore.Insert(connection, transaction, new FilterRule(FilterRuleMigration.IdOf(rule.Id, kind), rule.Id, kind, @params, rule.Enabled, null, userId, at, at));
             }

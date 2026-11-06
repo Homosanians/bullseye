@@ -3,6 +3,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Alerts;
+using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Events;
@@ -128,6 +130,43 @@ public sealed class SwitchedBoxTests
         Assert.Equal(own, kept.Id);
         Assert.Equal(Email, kept.Channels);
         Assert.Equal((NoticeLevel.Critical, (TimeSpan?)TimeSpan.FromMinutes(10)), (kept.Level, kept.Break));
+    }
+
+    [Fact]
+    public async Task An_old_route_write_carries_only_what_it_changed_and_never_undoes_the_new_routes_edits()
+    {
+        // Review finding 1: once switched the new tables are the truth. An admin makes the rule's filter urgent, turns its footage keeping off
+        // and changes its conditions through the new routes; a later save of the rule through the old route that only renames it carries the
+        // name, and nothing else.
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        FilterRuleStore rules = host.Services.GetRequiredService<FilterRuleStore>();
+        FilterStore filters = host.Services.GetRequiredService<FilterStore>();
+        object Rule(string name) => new
+        {
+            name,
+            enabled = true,
+            conditions = new { cameras = new { include = Gate }, labels = new { include = Person } },
+            trigger = new { kind = "enters" },
+            priority = "normal",
+        };
+
+        string id = JsonDocument.Parse(await (await host.Client.PostAsJsonAsync("api/v1/alert-rules", Rule("At the gate"))).Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetString()!;
+        string priority = rules.Of(id).Single(rule => rule.Kind == FilterRuleKinds.Priority).Id;
+        string keep = rules.Of(id).Single(rule => rule.Kind == FilterRuleKinds.KeepFootage).Id;
+        (await host.Client.PutAsJsonAsync($"api/v1/filters/{id}/rules/{priority}", new { @params = new { level = "urgent" }, on = true })).EnsureSuccessStatusCode();
+        (await host.Client.PutAsJsonAsync($"api/v1/filters/{id}/rules/{keep}", new { on = false })).EnsureSuccessStatusCode();
+        (await host.Client.PutAsJsonAsync($"api/v1/filters/{id}", new { name = "At the gate", conditions = new { version = 1, all = Array.Empty<object>() } })).EnsureSuccessStatusCode();
+        string conditions = filters.Find(id)!.Conditions!.ToJson();
+
+        (await host.Client.PutAsJsonAsync($"api/v1/alert-rules/{id}", Rule("Gate people"))).EnsureSuccessStatusCode();
+
+        Assert.Equal("Gate people", filters.Find(id)!.Name);
+        Assert.Equal(conditions, filters.Find(id)!.Conditions!.ToJson());
+        Assert.Equal(new PriorityParams(Priority.Urgent), rules.Of(id).Single(rule => rule.Id == priority).Params);
+        Assert.False(rules.Of(id).Single(rule => rule.Id == keep).On);
+        Assert.True(rules.Of(id).Single(rule => rule.Id == priority).On);
     }
 
     private static readonly string[] Gate = ["gate"];
