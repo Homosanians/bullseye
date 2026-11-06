@@ -128,7 +128,7 @@ public sealed record NoticeLogPageModel(IReadOnlyList<NoticeLogModel> Items, [pr
 /// public filter is made, changed and deleted by admins only. Built-ins are never changed or deleted.</item>
 /// <item><c>subscriptions</c> (others' subscriptions) and <c>filters/{id}/rules</c>: admins.</item>
 /// </list>
-/// Every write of a filter, of a rule, and of a subscription an admin sets for someone else is audited (as <c>alert_rule_changed</c>, the
+/// Every write of a filter, of a rule, and of a subscription an admin sets for someone else is audited (as <c>filter_changed</c>, <c>filter_rule_changed</c> or <c>subscription_changed</c>, the
 /// filters' target being the filter's id) and logged.
 /// </summary>
 public static class FiltersApi
@@ -747,7 +747,7 @@ public static class FiltersApi
 
         if (forOther)
         {
-            AuditFilter(context, loggers, filter.Id, $"subscribed {user.Name} to the filter {filter.Name}", "subscribed " + user.Id);
+            AuditFilter(context, loggers, AuditActions.SubscriptionChanged, filter.Id, $"subscribed {user.Name} to the filter {filter.Name}", "subscribed " + user.Id);
         }
 
         return Results.Ok(Model(written));
@@ -764,7 +764,7 @@ public static class FiltersApi
         {
             string who = accounts.FindUser(subscription.UserId)?.Name ?? "a user";
             string what = filters.Find(subscription.FilterId)?.Name ?? "a filter";
-            AuditFilter(context, loggers, subscription.FilterId, $"unsubscribed {who} from the filter {what}", "unsubscribed " + subscription.UserId);
+            AuditFilter(context, loggers, AuditActions.SubscriptionChanged, subscription.FilterId, $"unsubscribed {who} from the filter {what}", "unsubscribed " + subscription.UserId);
         }
 
         return Results.NoContent();
@@ -813,7 +813,7 @@ public static class FiltersApi
             return refused;
         }
 
-        AuditFilter(context, loggers, id, $"added the {kind} rule to the filter {filter.Name}", "rule added");
+        AuditFilter(context, loggers, AuditActions.FilterRuleChanged, id, $"added the {kind} rule to the filter {filter.Name}", "rule added");
         return Results.Created($"filters/{id}/rules/{made!.Id}", Model(made));
     }
 
@@ -849,7 +849,7 @@ public static class FiltersApi
             return refused;
         }
 
-        AuditFilter(context, loggers, id, $"changed the {stored.Kind} rule of the filter {filter.Name}", "rule changed");
+        AuditFilter(context, loggers, AuditActions.FilterRuleChanged, id, $"changed the {stored.Kind} rule of the filter {filter.Name}", "rule changed");
         return Results.Ok(Model(rules.Of(id).First(rule => rule.Id == ruleId)));
     }
 
@@ -871,7 +871,7 @@ public static class FiltersApi
             return refused;
         }
 
-        AuditFilter(context, loggers, id, $"removed the {stored.Kind} rule of the filter {filter.Name}", "rule removed");
+        AuditFilter(context, loggers, AuditActions.FilterRuleChanged, id, $"removed the {stored.Kind} rule of the filter {filter.Name}", "rule removed");
         return Results.NoContent();
     }
 
@@ -1303,14 +1303,14 @@ public static class FiltersApi
     }
 
     private static void Audit(HttpContext context, ILoggerFactory loggers, Filter filter, string change) =>
-        AuditFilter(context, loggers, filter.Id, $"{change} the filter {filter.Name}", change);
+        AuditFilter(context, loggers, AuditActions.FilterChanged, filter.Id, $"{change} the filter {filter.Name}", change);
 
     /// <summary>Audits a write about a filter (every filter write, every rule write, every subscription an admin sets for someone), the filter's id as its target.</summary>
-    private static void AuditFilter(HttpContext context, ILoggerFactory loggers, string filterId, string words, string change)
+    private static void AuditFilter(HttpContext context, ILoggerFactory loggers, string action, string filterId, string words, string change)
     {
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         ControlLog.FilterChanged(logger, filterId, change);
         string who = context.SignedInUser()?.Name ?? "A user";
-        context.Record(context.Audit(AuditActions.AlertRuleChanged, $"{who} {words}.", target: filterId));
+        context.Record(context.Audit(action, $"{who} {words}.", target: filterId));
     }
 }

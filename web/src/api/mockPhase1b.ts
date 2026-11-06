@@ -773,6 +773,23 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     'Admin created the alert rule Gate at night.',
   );
   addAudit(114, 'armed_changed', 'user', 'Ann', null, 'Ann disarmed the box.');
+  addAudit(116, 'filter_changed', 'user', 'Admin', null, 'Admin created the filter Front door.');
+  addAudit(
+    117,
+    'subscription_changed',
+    'user',
+    'Admin',
+    null,
+    'Admin subscribed Ann to the filter Front door.',
+  );
+  addAudit(
+    118,
+    'filter_rule_changed',
+    'user',
+    'Admin',
+    null,
+    'Admin added the priority rule to the filter Front door.',
+  );
   addAudit(120, 'share_revoked', 'user', 'Admin', null, 'Admin revoked a share link of Parcel.');
   addAudit(180, 'settings_changed', 'user', 'Admin', null, 'Admin changed the retention settings.');
   addAudit(240, 'mail_settings_changed', 'user', 'Admin', null, 'Admin changed the mail server.');
