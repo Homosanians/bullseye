@@ -75,7 +75,8 @@ public sealed class NotificationGateTests(ITestOutputHelper output)
             Assert.Contains(before, line => line.Contains(" " + trigger, StringComparison.Ordinal));
         }
 
-        Assert.Contains(before, line => line.StartsWith("anna push alert_rule.Lingering", StringComparison.Ordinal));
+        Assert.Contains(before, line => line.StartsWith("anna push alert_rule.Lingering", StringComparison.Ordinal) && !line.Contains("Urgent", StringComparison.Ordinal));
+        Assert.Contains(before, line => line.StartsWith("admin push alert_rule.the Porch", StringComparison.Ordinal) && line.Contains("| Urgent: ", StringComparison.Ordinal));
         Assert.Contains(before, line => line.StartsWith("vera push alert_rule.Anyone at the gate", StringComparison.Ordinal));
         Assert.Contains(before, line => line.StartsWith("admin push alert_rule.", StringComparison.Ordinal));
         Assert.DoesNotContain(before, line => line.StartsWith("admin push alert_rule.the Gate", StringComparison.Ordinal));
@@ -177,6 +178,10 @@ public sealed class NotificationGateTests(ITestOutputHelper output)
         // The Drive's rule has a break of its own; the Porch's is muted by Anna for an hour; "Night gate" pushes only while armed, and the box is
         // disarmed (its break is its own, so that its notices, which now always go, hold no other). The camera's counted list lets its line crossing and tamper alert.
         walk.EditRule(AlertWalk.DriveZone, rule => rule with { Cooldown = TimeSpan.FromMinutes(10) });
+
+        // F5b: the Porch's rule is urgent. Its notices say "Urgent:"; a notice of another rule about the same event (the Stays rule on the
+        // Porch) does not, as today a match's priority is its own rule's, not the event's.
+        walk.EditRule(AlertWalk.PorchZone, rule => rule with { Priority = Priority.Urgent });
         AlertRuleStore rules = walk.Host.Services.GetRequiredService<AlertRuleStore>();
         var night = new Rule("r-night", "Night gate", true, null, RuleConditions.Any with { Zones = Pick.Only(ZonePick.ById(AlertWalk.GateZone)), Labels = Pick.Only("person") },
             RuleTrigger.Enters, null, null, Priority.Normal, true, TimeSpan.Zero, true, false, null, [], 50);

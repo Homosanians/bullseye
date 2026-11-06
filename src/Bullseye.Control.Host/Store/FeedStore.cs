@@ -77,8 +77,8 @@ public sealed record FeedQuery(
 /// <remarks>
 /// <paramref name="verdictsFrom"/> (F5b): once events' priority comes from the rules on filters, when the box switched (read at
 /// each query; null: today's path). An alert row's priority, its lane and its <c>priority</c> filter are then its event's kept verdict
-/// (<c>event_verdicts</c>); a row from before the switch with no verdict keeps the priority its match was given; one after it with no verdict
-/// is normal (no rule acted on its event).
+/// (<c>event_verdicts</c>) for the row's rule's filter; a row from before the switch with no verdict keeps the priority its match was given;
+/// one after it with no verdict is normal (no rule acted on its event).
 /// </remarks>
 public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdictsFrom = null)
 {
@@ -110,10 +110,15 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
         EXISTS (SELECT 1 FROM alert_marks k WHERE k.alert_id = m.id AND k.user_id = $user), o.best_frame_ref
         """;
 
-    /// <summary>The priority of the alert row <paramref name="m"/>: its match's on today's path; its event's kept verdict once switched.</summary>
+    /// <summary>
+    /// The priority of the alert row <paramref name="m"/>: its match's on today's path; once switched, its event's kept verdict for the row's
+    /// rule's filter (urgent when the event passed that filter while its urgent priority rule acted).
+    /// </summary>
     private string PriorityOf(string m) => verdictsFrom?.Invoke() is { } from
-        ? string.Create(CultureInfo.InvariantCulture,
-            $"COALESCE((SELECT v.priority FROM event_verdicts v WHERE v.event_id = {m}.event_id), CASE WHEN {m}.start_ms < {from.ToUnixTimeMilliseconds()} THEN {m}.priority ELSE 'normal' END)")
+        ? string.Create(CultureInfo.InvariantCulture, $"""
+            COALESCE((SELECT CASE WHEN EXISTS (SELECT 1 FROM json_each(v.urgent) u WHERE u.value = {m}.rule_id) THEN 'urgent' ELSE 'normal' END
+                FROM event_verdicts v WHERE v.event_id = {m}.event_id), CASE WHEN {m}.start_ms < {from.ToUnixTimeMilliseconds()} THEN {m}.priority ELSE 'normal' END)
+            """)
         : $"{m}.priority";
 
     /// <summary>A page of the feed, and the id to ask the next page below; null at the end.</summary>

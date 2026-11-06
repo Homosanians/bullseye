@@ -16,8 +16,8 @@ namespace Bullseye.Tests.Unit.Filters;
 /// </summary>
 public sealed class VerdictStoreTests
 {
-    private static readonly StoredVerdict Urgent = new(new RuleVerdict(Priority.Urgent, false), ["f-door"]);
-    private static readonly StoredVerdict Keeps = new(new RuleVerdict(Priority.Normal, true), ["f-yard"]);
+    private static readonly StoredVerdict Urgent = new(new RuleVerdict(Priority.Urgent, false), ["f-door"], ["f-door"]);
+    private static readonly StoredVerdict Keeps = new(new RuleVerdict(Priority.Normal, true), ["f-yard"], []);
 
     [Fact]
     public void A_verdict_is_sticky_kept_across_a_restart_and_purged_with_its_event()
@@ -35,6 +35,7 @@ public sealed class VerdictStoreTests
 
         Assert.Equal((Priority.Urgent, true), (both.Verdict.Priority, both.Verdict.KeepsFootage));
         Assert.Equal(["f-door", "f-yard"], both.Filters);
+        Assert.Equal(["f-door"], both.Urgent);
         Assert.Equal(both.Verdict, after.Verdict);
 
         // A restart: a new store over the same file reads what was kept.

@@ -62,7 +62,7 @@ public sealed class FeedApiTests
         // F5b: the box has switched, so a row's priority is its event's kept verdict, as the rules' reader keeps it when an urgent rule's filter passes it.
         if (priority == "urgent" && verdict)
         {
-            host.Services.GetRequiredService<VerdictStore>().Note(e.Id, new StoredVerdict(new RuleVerdict(Priority.Urgent, false), [rule]));
+            host.Services.GetRequiredService<VerdictStore>().Note(e.Id, new StoredVerdict(new RuleVerdict(Priority.Urgent, false), [rule], [rule]));
         }
         if (e.EndUtc is { } end)
         {

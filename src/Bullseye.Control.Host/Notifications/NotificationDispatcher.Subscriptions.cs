@@ -87,20 +87,19 @@ public sealed partial class NotificationDispatcher
 
     /// <summary>
     /// The event with its priority read from the rules' verdict once events' priority comes from the rules on filters (F5b; the notice's
-    /// "Urgent:"): an alert's words say urgent when the verdict is. Unchanged on today's path, and for an event with no alert words.
+    /// "Urgent:"): an alert's words say urgent when the verdict holds its rule's filter and that filter's priority rule is urgent, as today
+    /// its match's priority did. Unchanged on today's path, and for an event with no alert words.
     /// </summary>
     private BoxEvent WithVerdict(BoxEvent e)
     {
-        if (_eventRules is not { Path: Alerts.RulePath.FilterRules } rules || !e.Data.ContainsKey(AlertData.Priority))
+        if (_eventRules is not { Path: Alerts.RulePath.FilterRules } rules || !e.Data.ContainsKey(AlertData.Priority) || e.Data.GetValueOrDefault(AlertData.Rule) is not { } rule)
         {
             return e;
         }
 
-        string priority = VerdictWord(rules, e);
+        string priority = Alerts.EventRules.UrgentBy(rules.NoteFull(e), rule) ? "urgent" : "normal";
         return e.Data[AlertData.Priority] == priority ? e : e with { Data = new Dictionary<string, string>(e.Data, StringComparer.Ordinal) { [AlertData.Priority] = priority } };
     }
-
-    private static string VerdictWord(Alerts.EventRules rules, BoxEvent e) => rules.Note(e).Priority == Priority.Urgent ? "urgent" : "normal";
 
     /// <summary>
     /// The admins' one-time notice at the switch (owner: "N subscriptions used to notify only while armed and now always do"): once, when the
@@ -157,10 +156,11 @@ public sealed partial class NotificationDispatcher
 
         // R7: only the filters that carry a subscription, each checked once for the change.
         Lazy<(FilterEvent Event, FilterContext Context)> read = new(() => ReadForFilters(e));
+        Lazy<StoredVerdict?> verdict = new(() => _eventRules is { Path: Alerts.RulePath.FilterRules } rules ? rules.NoteFull(e) : null);
         var noticing = new Dictionary<string, Noticing>(StringComparer.Ordinal);
         foreach (string filterId in subscriptions.Select(subscription => subscription.FilterId).Distinct(StringComparer.Ordinal))
         {
-            if (filters.TryGetValue(filterId, out Filter? filter) && NoticingOf(filter, change, changeTrigger, read) is { } found)
+            if (filters.TryGetValue(filterId, out Filter? filter) && NoticingOf(filter, change, changeTrigger, read, verdict) is { } found)
             {
                 noticing[filterId] = found;
             }
@@ -322,7 +322,7 @@ public sealed partial class NotificationDispatcher
     /// from that match (its zones, its moment, its priority), whichever update brought it. Any other: a camera event's row at its start, when the
     /// event passes it (a filter with no wording of its own yet tells nothing; F5 and F6 word them).
     /// </summary>
-    private Noticing? NoticingOf(Filter filter, EventChange change, string? changeTrigger, Lazy<(FilterEvent Event, FilterContext Context)> read)
+    private Noticing? NoticingOf(Filter filter, EventChange change, string? changeTrigger, Lazy<(FilterEvent Event, FilterContext Context)> read, Lazy<StoredVerdict?> verdict)
     {
         BoxEvent e = change.Event;
         if (SystemFilters.TriggerOf(filter.BuiltIn) is { } system)
@@ -342,21 +342,21 @@ public sealed partial class NotificationDispatcher
                 return null;
             }
 
-            return new Noticing(NotificationTriggers.ForAlertRule(rule.Id), WordedBy(e, match), match.Id);
+            return new Noticing(NotificationTriggers.ForAlertRule(rule.Id), WordedBy(e, match, verdict), match.Id);
         }
 
         return change.Phase == EventPhase.Started && NotificationTriggers.ForCameraEvent(e.Source, e.Kind) is { } row ? new Noticing(row, e, null) : null;
     }
 
     /// <summary>The event with its alert's words taken from this match, as the ingest wrote them when the match came (<see cref="AlertData"/>).</summary>
-    private BoxEvent WordedBy(BoxEvent e, AlertMatchRow match)
+    private BoxEvent WordedBy(BoxEvent e, AlertMatchRow match, Lazy<StoredVerdict?> verdict)
     {
         IReadOnlyList<Domain.Analysis.Zone> zones = _zones?.List(match.CameraId) ?? [];
         var data = new Dictionary<string, string>(e.Data, StringComparer.Ordinal)
         {
             [AlertData.Rule] = match.RuleId,
             [AlertData.RuleName] = match.RuleName,
-            [AlertData.Priority] = _eventRules is { Path: Alerts.RulePath.FilterRules } rules ? VerdictWord(rules, e) : match.Priority,
+            [AlertData.Priority] = verdict.Value is { } kept ? (Alerts.EventRules.UrgentBy(kept, match.RuleId) ? "urgent" : "normal") : match.Priority,
             [AlertData.Match] = match.Id,
             [AlertData.RuleZoneNames] = string.Join(", ", match.Zones.Select(id => zones.FirstOrDefault(zone => zone.Id == id)?.Name).OfType<string>()),
             [AlertData.RuleTrigger] = match.Trigger,

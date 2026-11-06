@@ -128,6 +128,16 @@ public sealed class EventRules : IHostedService, IDisposable
         return kept;
     }
 
+    /// <summary>
+    /// Whether a notice through <paramref name="filterId"/> says "Urgent:" (F5b): the event passed that filter while its urgent priority rule
+    /// acted (the kept verdict holds it), as today a match's priority was its own rule's, not the event's.
+    /// </summary>
+    public static bool UrgentBy(StoredVerdict verdict, string filterId)
+    {
+        ArgumentNullException.ThrowIfNull(verdict);
+        return verdict.Urgent.Contains(filterId, StringComparer.Ordinal);
+    }
+
     /// <summary>Whether the event has a kept verdict (a rule acted on it as it arrived).</summary>
     public bool Seen(string eventId) => _verdicts.Find(eventId) is not null;
 
@@ -168,6 +178,7 @@ public sealed class EventRules : IHostedService, IDisposable
         (FilterEvent read, FilterContext context) = FilterEvents.Read(e, _objects, _zones, _settings);
         var passed = new List<string>();
         RuleVerdict verdict = FilterRuleReader.Of(snapshot.Rules, snapshot.Filters, read, context, now, passing: passed.Add);
-        return new StoredVerdict(verdict, [.. passed.Order(StringComparer.Ordinal)]);
+        string[] urgent = [.. passed.Where(filter => snapshot.Rules.Any(rule => rule.FilterId == filter && rule.Acts(now) && rule.Params is PriorityParams { Level: Priority.Urgent }))];
+        return new StoredVerdict(verdict, [.. passed.Order(StringComparer.Ordinal)], [.. urgent.Order(StringComparer.Ordinal)]);
     }
 }
