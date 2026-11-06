@@ -93,6 +93,12 @@ public sealed record SubscriptionModel(
 /// <summary>My subscription to a filter, null when I have none.</summary>
 public sealed record MySubscriptionModel(SubscriptionModel? Subscription);
 
+/// <summary>
+/// One listed filter in <c>GET filters/summary</c> (E2 review, add-only): its rules (the list's badges), whether it notifies me (the bell), and
+/// how many events passed it in the last 24 h, <paramref name="Capped"/> past <c>SummaryCountCap</c>.
+/// </summary>
+public sealed record FilterSummaryModel(string FilterId, int Count, bool Capped, bool NotifiesMe, IReadOnlyList<FilterRuleModel> Rules);
+
 /// <summary>My subscription as sent: channels (at least one), level (left out: normal), the break (null: the camera's), quiet hours, a pause.</summary>
 public sealed record SubscriptionRequest(IReadOnlyList<string?>? Channels, string? Level, int? BreakSeconds, IReadOnlyList<string?>? QuietHours, DateTimeOffset? PausedUntil);
 
@@ -134,6 +140,9 @@ public sealed record NoticeLogPageModel(IReadOnlyList<NoticeLogModel> Items, [pr
 /// </summary>
 public static class FiltersApi
 {
+    /// <summary>The list's summary counts at most this many filters (the placed and shown ones first): one read for the left column, bounded.</summary>
+    public const int SummaryMaxFilters = 40;
+
     /// <summary>A filter of 32 conditions of 64 entries each fits well within this.</summary>
     public const int MaxBodyBytes = 256 * 1024;
 
@@ -171,6 +180,12 @@ public static class FiltersApi
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         // Before "filters/{id}", so "places" is never taken for an id.
+        api.MapGet("filters/summary", Summary)
+            .WithName("FilterSummary").WithTags("Filters")
+            .WithDescription($"My listed filters (at most {SummaryMaxFilters}, placed and shown first, built-ins included, system ones never): each one's rules, whether it notifies me, and its count in the last 24 h (capped). One read for the list.")
+            .RequireAccess(AccessAction.UseApp)
+            .Produces<IReadOnlyList<FilterSummaryModel>>();
+
         api.MapGet("filters/places", Places)
             .WithName("ListFilterPlaces").WithTags("Filters")
             .RequireAccess(AccessAction.UseApp)
@@ -254,6 +269,12 @@ public static class FiltersApi
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
+
+        api.MapGet("subscriptions/mine", MySubscriptions)
+            .WithName("MySubscriptions").WithTags("Filters")
+            .WithDescription("Every subscription of the signed-in user, on the filters they may use.")
+            .RequireAccess(AccessAction.UseApp)
+            .Produces<IReadOnlyList<SubscriptionModel>>();
 
         api.MapGet("subscriptions", ListSubscriptions)
             .WithName("ListSubscriptions").WithTags("Filters")
@@ -441,6 +462,13 @@ public static class FiltersApi
         }
 
         (string? name, FilterVisibility? visibility, FilterConditions? conditions, List<FieldError> errors) = Draft(body.Value!, stored.Visibility);
+        // Conditions left out keep the stored ones (E2 review, add-only): a rename never turns a filter into every event.
+        bool keepConditions = body.Value!.Conditions is not { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) };
+        if (keepConditions)
+        {
+            conditions = null;
+        }
+
         if (errors.Count == 0 && visibility == FilterVisibility.Public && stored.Visibility == FilterVisibility.Private && viewer.User.Role != Role.Admin)
         {
             return Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "Only an admin makes a filter public");
@@ -455,8 +483,8 @@ public static class FiltersApi
         // never widens a filter by cameras or zones its writer could not see.
         FieldError? full = null;
         string? owner = visibility == FilterVisibility.Public ? null : stored.OwnerUserId;
-        (Filter? changed, FilterRefusal refusal) = filters.Change(id, name!, conditions!, visibility!.Value,
-            DwellGuard(id, owner, conditions, FilterEvents.Box(cameras, zones, settings), becomesLive: false, error => full = error));
+        (Filter? changed, FilterRefusal refusal) = filters.Change(id, name!, conditions, visibility!.Value,
+            DwellGuard(id, owner, conditions ?? stored.Conditions, FilterEvents.Box(cameras, zones, settings), becomesLive: false, error => full = error));
         if (full is not null)
         {
             return Problems.Invalid(full);
@@ -675,6 +703,62 @@ public static class FiltersApi
             : Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "An admin set this subscription, and it may not be left");
     }
 
+    private static IResult MySubscriptions(HttpContext context, SubscriptionStore subscriptions, FilterStore filters)
+    {
+        string userId = context.Principal()!.User.Id;
+        HashSet<string> usable = [.. filters.Usable(userId).Select(filter => filter.Id)];
+        return Results.Ok(subscriptions.List(userId, null).Where(one => usable.Contains(one.FilterId)).Select(Model).ToList());
+    }
+
+    /// <summary>
+    /// The list's summary: for my listed filters, at most <see cref="SummaryMaxFilters"/>, their rules (the badges), whether one notifies me (the
+    /// bell) and how many events passed it in the last 24 h, each count capped at <see cref="SummaryCountCap"/> and read through the same bounded
+    /// query as the preview (a range of the event key, never a scan), behind the preview gate once for the whole list.
+    /// </summary>
+    private static async Task<IResult> Summary(HttpContext context, FilterStore filters, SubscriptionStore subscriptions, FilterRuleStore rules, FilterQuery query,
+        FilterPreviewGate gate, CameraStore cameras, ZoneStore zones, SettingsStore settings, TimeProvider time)
+    {
+        Principal viewer = context.Principal()!;
+        Dictionary<string, FilterPlace> placed = filters.Places(viewer.User.Id).ToDictionary(place => place.FilterId, StringComparer.Ordinal);
+        List<Filter> listed = [.. filters.Usable(viewer.User.Id)
+            .Where(filter => !IsSystem(filter) && !(placed.TryGetValue(filter.Id, out FilterPlace? place) && place.Hidden))
+            .OrderBy(filter => placed.TryGetValue(filter.Id, out FilterPlace? place) ? place.Position : int.MaxValue)
+            .Take(SummaryMaxFilters)];
+        HashSet<string> mine = [.. subscriptions.List(viewer.User.Id, null).Select(one => one.FilterId)];
+        CancellationToken aborted = context.RequestAborted;
+        if (!await gate.EnterAsync(aborted).ConfigureAwait(false))
+        {
+            context.Response.Headers.RetryAfter = FilterPreviewGate.RetryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+            return Problems.Of(StatusCodes.Status429TooManyRequests, Problems.TooManyPreviews, "Other previews are running", "Ask again in a moment.");
+        }
+
+        try
+        {
+            FilterReader reader = ReaderOf(viewer, cameras);
+            FilterContext box = FilterEvents.Box(cameras, zones, settings);
+            DateTimeOffset since = time.GetUtcNow() - PreviewWindow;
+            List<FilterSummaryModel> rows = [];
+            foreach (Filter filter in listed)
+            {
+                (int count, bool capped, _) = query.Preview(filter, reader, box, since, SummaryCountCap, 0, aborted);
+                rows.Add(new FilterSummaryModel(filter.Id, count, capped, mine.Contains(filter.Id), [.. rules.Of(filter.Id).Select(Model)]));
+            }
+
+            return Results.Ok(rows);
+        }
+        catch (Exception stopped) when (aborted.IsCancellationRequested && stopped is SqliteException or OperationCanceledException)
+        {
+            return Results.Empty;
+        }
+        finally
+        {
+            gate.Leave();
+        }
+    }
+
+    /// <summary>A list count stops here and says "999+".</summary>
+    public const int SummaryCountCap = 999;
+
     private static IResult ListSubscriptions(SubscriptionStore subscriptions, string? user, string? filter) =>
         Results.Ok(subscriptions.List(string.IsNullOrEmpty(user) ? null : user, string.IsNullOrEmpty(filter) ? null : filter).Select(Model).ToList());
 
@@ -728,9 +812,11 @@ public static class FiltersApi
             Id = before?.Id ?? NewId(),
             UserId = user.Id,
             FilterId = filter.Id,
-            SetBy = forOther ? SubscriptionSetBy.Admin : SubscriptionSetBy.Self,
-            SetByUserId = forOther ? admin.User.Id : null,
-            Policy = SubscriptionPolicy.MayLeave,
+            // A change keeps who set it and its policy (E2 review): an admin never takes over a user's own subscription, nor unlocks a
+            // mandatory one. Only a new one is set by the admin, may leave.
+            SetBy = before?.SetBy ?? (forOther ? SubscriptionSetBy.Admin : SubscriptionSetBy.Self),
+            SetByUserId = before is not null ? before.SetByUserId : forOther ? admin.User.Id : null,
+            Policy = before?.Policy ?? SubscriptionPolicy.MayLeave,
             PausedUntil = before?.PausedUntil,
         };
         FieldError? full = null;
@@ -748,7 +834,10 @@ public static class FiltersApi
 
         if (forOther)
         {
-            AuditFilter(context, loggers, AuditActions.SubscriptionChanged, filter.Id, $"subscribed {user.Name} to the filter {filter.Name}", "subscribed " + user.Id);
+            string words = before is null
+                ? $"subscribed {user.Name} to the filter {filter.Name}"
+                : $"changed the subscription of {user.Name} to the filter {filter.Name}";
+            AuditFilter(context, loggers, AuditActions.SubscriptionChanged, filter.Id, words, "subscribed " + user.Id);
         }
 
         return Results.Ok(Model(written));

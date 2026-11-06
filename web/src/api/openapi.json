@@ -10509,6 +10509,50 @@
         }
       }
     },
+    "/api/v1/filters/summary": {
+      "get": {
+        "tags": [
+          "Filters"
+        ],
+        "description": "My listed filters (at most 40, placed and shown first, built-ins included, system ones never): each one\u0027s rules, whether it notifies me, and its count in the last 24 h (capped). One read for the list.",
+        "operationId": "FilterSummary",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FilterSummaryModel"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/filters/places": {
       "get": {
         "tags": [
@@ -11378,6 +11422,50 @@
               "application/problem\u002Bjson": {
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/subscriptions/mine": {
+      "get": {
+        "tags": [
+          "Filters"
+        ],
+        "description": "Every subscription of the signed-in user, on the filters they may use.",
+        "operationId": "MySubscriptions",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SubscriptionModel"
+                  }
                 }
               }
             }
@@ -19671,6 +19759,41 @@
           "updated": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "FilterSummaryModel": {
+        "required": [
+          "filterId",
+          "count",
+          "capped",
+          "notifiesMe",
+          "rules"
+        ],
+        "type": "object",
+        "properties": {
+          "filterId": {
+            "type": "string"
+          },
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "capped": {
+            "type": "boolean"
+          },
+          "notifiesMe": {
+            "type": "boolean"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilterRuleModel"
+            }
           }
         }
       },

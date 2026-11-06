@@ -225,14 +225,14 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
     /// <summary>
     /// Changes a filter's name, conditions and visibility. The revision goes up only when the conditions' text changes (R1). A private filter
     /// made public leaves its owner, keeps <c>created_by</c>, and is placed at the end of every user's list; a public one is never made
-    /// private. Built-ins are not changed.
+    /// private. Built-ins are not changed. <paramref name="conditions"/> null keeps the stored ones as they are, whatever their version (E2 review:
+    /// a rename of a filter this release cannot read never turns it into every event).
     /// </summary>
-    public (Filter? Filter, FilterRefusal Refusal) Change(string id, string name, FilterConditions conditions, FilterVisibility visibility,
+    public (Filter? Filter, FilterRefusal Refusal) Change(string id, string name, FilterConditions? conditions, FilterVisibility visibility,
         Func<SqliteConnection, SqliteTransaction, bool>? check = null)
     {
         ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(name);
-        ArgumentNullException.ThrowIfNull(conditions);
         long now = time.GetUtcNow().ToUnixTimeMilliseconds();
         try
         {
@@ -258,19 +258,19 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
                     return (null, FilterRefusal.Checked);
                 }
 
-                string text = conditions.ToJson();
-                bool changed = ConditionsText(connection, transaction, id) != text;
+                string? text = conditions?.ToJson();
+                bool changed = text is not null && ConditionsText(connection, transaction, id) != text;
                 using (SqliteCommand command = connection.CreateCommand())
                 {
                     command.Transaction = transaction;
                     command.CommandText = """
-                        UPDATE filters SET name = $name, conditions = $conditions, revision = revision + $bump, updated_ms = $now,
+                        UPDATE filters SET name = $name, conditions = COALESCE($conditions, conditions), revision = revision + $bump, updated_ms = $now,
                             visibility = $visibility, owner_user_id = CASE WHEN $visibility = 'public' THEN NULL ELSE owner_user_id END
                         WHERE id = $id;
                         """;
                     command.Parameters.AddWithValue("$id", id);
                     command.Parameters.AddWithValue("$name", name);
-                    command.Parameters.AddWithValue("$conditions", text);
+                    command.Parameters.AddWithValue("$conditions", (object?)text ?? DBNull.Value);
                     command.Parameters.AddWithValue("$bump", changed ? 1 : 0);
                     command.Parameters.AddWithValue("$now", now);
                     command.Parameters.AddWithValue("$visibility", visibility == FilterVisibility.Public ? "public" : "private");
