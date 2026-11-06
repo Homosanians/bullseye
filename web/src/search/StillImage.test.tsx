@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { STILL_ASPECT_RATIO, StillImage } from './StillImage';
+import { STILL_NOT_YET_RETRY_MS } from './useStill';
 import { STILL_AT_HEADER, StillLoader, StillLoaderContext, type StillFetch } from './stills';
 
 beforeEach(() => {
@@ -280,4 +281,36 @@ test('a result off the screen gets its picture too, without coming into view', a
     'src',
     'blob:still',
   );
+});
+
+test('a picture not written yet keeps the skeleton and is asked again on screen until it is there', async () => {
+  // New events from the socket stayed grey with no skeleton, since their
+  // recording was still being written (409) and a slot on screen never asked again.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const answers = [409, 409, 200];
+    let asked = 0;
+    const { container } = withLoader(
+      () => answer(answers[Math.min(asked++, answers.length - 1)] ?? 200),
+      <StillImage cameraName="Gate" time="3:05:12 PM" still={{ url: '/s', atMs: 0 }} />,
+    );
+    const slot = () => container.querySelector('[data-still]');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(asked).toBe(1);
+    expect(slot()).toHaveAttribute('data-still', 'loading');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(STILL_NOT_YET_RETRY_MS * 1.5);
+    });
+    expect(asked).toBe(2);
+    expect(slot()).toHaveAttribute('data-still', 'loading');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(STILL_NOT_YET_RETRY_MS * 1.5);
+    });
+    expect(asked).toBe(3);
+    expect(slot()).toHaveAttribute('data-still', 'picture');
+  } finally {
+    vi.useRealTimers();
+  }
 });

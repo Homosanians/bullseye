@@ -6,10 +6,19 @@ import { stillMomentOf, useStillLoader, type StillResult } from './stills';
 export const STILL_NEAR_PX = 200;
 
 /**
+ * How long a slot on screen waits to ask again for a picture whose recording is still being
+ * written (409, `not-yet`), as a new event from the socket's is. The box asks
+ * for "a minute" in words and sends no `Retry-After` for it; this asks a few times in that minute.
+ */
+export const STILL_NOT_YET_RETRY_MS = 10_000;
+
+/**
  * The still at `url` for the slot `element`. Every slot asks; one within `STILL_NEAR_PX` of the
  * screen goes before those further off, and scrolling only changes the turn. The ask is aborted
- * when the slot leaves the page. A slot with no picture (not yet written, busy, failed) asks again
- * only when it comes into view again, never in a loop.
+ * when the slot leaves the page. A slot whose picture is not written yet stays on its way (null,
+ * a skeleton) and asks again every `STILL_NOT_YET_RETRY_MS` while it is on screen. A slot with no
+ * picture for another reason (no recording, busy, failed) asks again only when it comes into view
+ * again, never in a loop.
  * Null until there is an answer, and for a null `url`.
  */
 export function useStill(
@@ -38,6 +47,10 @@ export function useStill(
     let shown = false;
     /** Answered with no picture: asked again only when it comes into view. */
     let missed = false;
+    /** On (or near) the screen, as the observer last said; on without an observer. */
+    let onScreen = node === null || typeof IntersectionObserver === 'undefined';
+    /** The next ask for a picture not written yet. */
+    let again: ReturnType<typeof setTimeout> | null = null;
     const start = (near: boolean) => {
       if (asking || shown) return;
       if (loader.has(url)) {
@@ -61,6 +74,19 @@ export function useStill(
       void loader.load(url, mine.signal, near, node).then((answer) => {
         asking = false;
         if (mine.signal.aborted || (answer.kind === 'none' && answer.reason === 'aborted')) return;
+        if (answer.kind === 'none' && answer.reason === 'not-yet') {
+          // Still on its way: the skeleton stays, and it is asked again while on screen.
+          missed = true;
+          if (onScreen) {
+            again = setTimeout(() => {
+              again = null;
+              if (!onScreen || mine.signal.aborted) return;
+              missed = false;
+              start(true);
+            }, STILL_NOT_YET_RETRY_MS);
+          }
+          return;
+        }
         shown = answer.kind === 'picture';
         missed = !shown;
         setHeld({ url, result: answer });
@@ -69,6 +95,7 @@ export function useStill(
     if (node === null || typeof IntersectionObserver === 'undefined') {
       start(true);
       return () => {
+        if (again !== null) clearTimeout(again);
         mine.abort();
       };
     }
@@ -78,6 +105,7 @@ export function useStill(
     const observer = new IntersectionObserver(
       (entries) => {
         const near = entries.some((entry) => entry.isIntersecting);
+        onScreen = near;
         if (asking) loader.near(url, near);
         else if (shown && loader.has(url)) {
           if (near) loader.near(url, true);
@@ -97,6 +125,7 @@ export function useStill(
     );
     observer.observe(node);
     return () => {
+      if (again !== null) clearTimeout(again);
       observer.disconnect();
       mine.abort();
       loader.release(url);

@@ -85,11 +85,10 @@ test('every item of the bottom bar goes where it says, and More holds the rest',
     'page',
   );
 
-  for (const area of ['Automations', 'Devices', 'Cases', 'Settings', 'Logs', 'System']) {
+  for (const area of ['Devices', 'Cases', 'Settings', 'Logs', 'System']) {
     await bar(page).getByRole('button', { name: 'More' }).tap();
     const sheet = page.getByRole('dialog', { name: 'More' });
     await expect(sheet.getByRole('link')).toHaveText([
-      'Automations',
       'Devices',
       'Cases',
       'Settings',

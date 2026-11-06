@@ -143,17 +143,6 @@ test('Devices lists the cameras', async () => {
   });
 });
 
-test('an area without a screen shows a placeholder', async () => {
-  window.location.hash = '#/automations/7';
-  renderApp();
-
-  expect(await screen.findByRole('region', { name: 'Automations' })).toHaveTextContent(
-    'not built yet',
-  );
-  expect(screen.getByRole('link', { name: 'Automations' })).toHaveAttribute('aria-current', 'page');
-  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Automations');
-});
-
 test('the component gallery is not part of a build that does not ask for it', async () => {
   window.location.hash = '#/gallery';
   renderApp();

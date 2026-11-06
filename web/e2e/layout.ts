@@ -47,7 +47,6 @@ export const SCREENS: readonly Screen[] = [
     hash: '#/alerts/rules/new',
     ready: (page) => page.getByRole('form', { name: 'New alert rule' }),
   },
-  { hash: '#/automations', ready: (page) => page.getByRole('region', { name: 'Automations' }) },
   {
     hash: '#/cases/shed-break-in',
     ready: (page) => page.getByRole('textbox', { name: 'Case title' }),

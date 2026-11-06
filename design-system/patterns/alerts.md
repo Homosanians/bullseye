@@ -4,8 +4,8 @@ A project decision. Words: [writing.md](../writing.md); the feed's own rows, pic
 
 ## The page
 
-- **Second in the navigation:** Live, Alerts, Recordings, Search, (Plates, its module's), Automations, Devices, Cases; Settings, Logs and System at the bottom (`areas.ts`; the order is the spec's). Lucide `Bell`. On a phone the bottom bar is Live, Alerts, Recordings, Search and More; Devices is in More with the rest.
-- **Rules is renamed Automations** (Phase 3's rules that make the system do things), a placeholder until then. `#/rules` and anything after it open `#/automations` and the address says so (`RENAMED_AREAS`). Alert rules and automations are never one page.
+- **Second in the navigation:** Live, Alerts, Recordings, Search, Devices, Cases (Plates, its module's, and Automations join when built, [layout.md](../layout.md)); Settings, Logs and System at the bottom (`areas.ts`; the order is the spec's). Lucide `Bell`. On a phone the bottom bar is Live, Alerts, Recordings, Search and More; Devices is in More with the rest.
+- **Automations** (Phase 3's rules that make the system do things) is not in the rail until it is built. The old `#/rules` opens the Alerts page, whose Rules tab holds the alert rules, and the address says so (`RENAMED_AREAS`). Alert rules and automations are never one page.
 - `#/alerts` is the **Feed** tab: `FeedPanel` over every camera the user sees (the picker, the filter sheet, the views and the list, as beside the timeline), the page's own height, its list scrolling alone, up to `--size-settings-content` wide. A row plays its camera from its start less the pre-roll (`liveHref`). Task 17's catch-up review joins it here.
 - **Rules** (`#/alerts/rules`) is a second capsule `Tabs` tab, for an administrator only: anyone else sees the feed alone, no tab bar, whatever the address says.
 
