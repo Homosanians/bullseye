@@ -95,7 +95,7 @@ public sealed class SubscriptionMigration(ControlDatabase database, Notification
             using SqliteDataReader reader = command.ExecuteReader();
             while (reader.Read())
             {
-                users.Add((reader.GetString(0), reader.GetString(1) == "admin"));
+                users.Add((reader.GetString(0), string.Equals(reader.GetString(1), nameof(Domain.Access.Role.Admin), StringComparison.OrdinalIgnoreCase)));
             }
         }
 

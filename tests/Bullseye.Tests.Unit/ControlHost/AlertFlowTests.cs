@@ -641,10 +641,11 @@ internal sealed class AlertWalk : IAsyncDisposable
     private readonly string _site;
     private readonly SettingsLayer _layer;
 
-    private AlertWalk(ControlHostFixture host, FakeNotificationChannel push, SettingsLayer layer)
+    private AlertWalk(ControlHostFixture host, FakeNotificationChannel push, SettingsLayer layer, FakeNotificationChannel? email = null)
     {
         Host = host;
         Push = push;
+        Email = email;
         _layer = layer;
         _start = host.Time.GetUtcNow().AddMinutes(-1);
         _site = host.Services.GetRequiredService<ControlDatabase>().SiteId();
@@ -664,11 +665,27 @@ internal sealed class AlertWalk : IAsyncDisposable
 
     public FakeNotificationChannel Push { get; }
 
+    /// <summary>The e-mail channel, when the walk was started with one.</summary>
+    public FakeNotificationChannel? Email { get; }
+
     /// <param name="alertZones">False: the camera has the exclusion zone only, no alert zone.</param>
-    public static async Task<AlertWalk> StartAsync(bool ptzAwayAlerts = false, IReadOnlyList<string>? wake = null, bool alertZones = true)
+    /// <param name="path">The dispatcher's path (F3's gate test runs both); today's by default.</param>
+    /// <param name="email">Register an e-mail channel too.</param>
+    public static async Task<AlertWalk> StartAsync(bool ptzAwayAlerts = false, IReadOnlyList<string>? wake = null, bool alertZones = true,
+        NotificationPath path = NotificationPath.Matrix, bool email = false)
     {
         var push = new FakeNotificationChannel("push");
-        ControlHostFixture host = await ControlHostFixture.StartAsync(services => services.AddSingleton<INotificationChannel>(push));
+        FakeNotificationChannel? mail = email ? new FakeNotificationChannel("email") : null;
+        ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
+        {
+            services.AddSingleton<INotificationChannel>(push);
+            if (mail is not null)
+            {
+                services.AddSingleton<INotificationChannel>(mail);
+            }
+
+            services.AddSingleton(new NotificationPathChoice(path));
+        });
         AddCamera(host, "gate", "Gate");
         var layer = new SettingsLayer { DetectionEnabled = true, PtzAwayAlerts = ptzAwayAlerts, DetectionWake = wake ?? DetectorWake.Default };
         host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", layer);
@@ -683,7 +700,7 @@ internal sealed class AlertWalk : IAsyncDisposable
                 exclude,
             ]
             : [exclude]));
-        return new AlertWalk(host, push, layer);
+        return new AlertWalk(host, push, layer, mail);
     }
 
     public static void AddCamera(ControlHostFixture host, string id, string name) =>
@@ -762,6 +779,21 @@ internal sealed class AlertWalk : IAsyncDisposable
         }
 
         await DeliverAsync();
+    }
+
+    /// <summary>A change of an event the test made (a system event, a camera's), kept in the log and handed to the dispatcher.</summary>
+    public async Task HandleAsync(EventChange change)
+    {
+        if (Host.Events.Find(change.Event.Id) is null)
+        {
+            Host.Events.Insert(change.Event);
+        }
+        else
+        {
+            Host.Events.Update(change.Event);
+        }
+
+        await Host.Services.GetRequiredService<NotificationDispatcher>().HandleAsync(change, CancellationToken.None);
     }
 
     /// <summary>A camera event that starts now, handed to the dispatcher.</summary>

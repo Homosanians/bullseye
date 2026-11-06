@@ -683,7 +683,13 @@ public static class ControlApp
             services.GetRequiredService<AlertRuleStore>(),
             services.GetRequiredService<AlertMatchStore>(),
             services.GetRequiredService<ArmedService>(),
-            services.GetRequiredService<RuleMuteStore>()));
+            services.GetRequiredService<RuleMuteStore>(),
+            services.GetService<NotificationPathChoice>()?.Path ?? NotificationPaths.Live,
+            services.GetRequiredService<SubscriptionStore>(),
+            services.GetRequiredService<NoticeLogStore>(),
+            services.GetRequiredService<FilterStore>(),
+            services.GetRequiredService<ZoneStore>(),
+            services.GetRequiredService<ObjectStore>()));
         builder.Services.AddHostedService<LogServices>();
 
         // Task 22: the network page. One named client for the connectivity check: 15 s to connect, 60 s a request, no redirect, no cookie.
