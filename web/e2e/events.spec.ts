@@ -143,7 +143,7 @@ for (const { width, layout } of LAYOUTS) {
       // An admin makes the public filter from Detections: a person.
       const detections = await editorOf(page, layout, 'Detections');
       await detections
-        .getByRole('region', { name: 'Labels' })
+        .getByRole('region', { name: 'Objects' })
         .getByRole('checkbox', { name: 'Person' })
         .click();
       await expect(
@@ -221,7 +221,7 @@ for (const { width, layout } of LAYOUTS) {
       // A viewer saves private filters only: no "Who sees it", no Rules.
       await expect(detections.getByRole('region', { name: 'Rules' })).toHaveCount(0);
       await detections
-        .getByRole('region', { name: 'Labels' })
+        .getByRole('region', { name: 'Objects' })
         .getByRole('checkbox', { name: 'Vehicle' })
         .click();
       await saveAs(page, detections, 'Мои машины');

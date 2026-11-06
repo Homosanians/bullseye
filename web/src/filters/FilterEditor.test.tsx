@@ -196,7 +196,7 @@ test('every condition shows: the lists, the least score, a stateful one counted 
   edit(DOOR, stubBox());
   const editor = screen.getByRole('region', { name: 'Входная дверь: conditions' });
   expect(within(editor).getByRole('region', { name: 'Cameras' })).toBeInTheDocument();
-  expect(within(editor).getByRole('region', { name: 'Labels' })).toBeInTheDocument();
+  expect(within(editor).getByRole('region', { name: 'Objects' })).toBeInTheDocument();
   expect(
     within(editor).getByText("Cameras: + 2 cameras you can't see. They are kept."),
   ).toBeInTheDocument();

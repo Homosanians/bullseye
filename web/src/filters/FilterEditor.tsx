@@ -44,7 +44,14 @@ import {
   type FactCondition,
   type FactKind,
 } from './filterDraft';
-import { filterSummary, impliedCameraNotes, sameObjectHint } from './conditionWords';
+import { CameraPlaces } from './CameraPlaces';
+import {
+  conditionWords,
+  filterSummary,
+  impliedCameraNotes,
+  sameObjectHint,
+} from './conditionWords';
+import { convertZones, placesOf, withPlaces, type Places } from './places';
 import { FilterRules } from './FilterRules';
 import { NotifyMe } from './NotifyMe';
 import {
@@ -123,7 +130,10 @@ export function FilterEditor({
   const [savingAs, setSavingAs] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [adding, setAdding] = useState('');
-  const { names: zoneNames, byId: zonesById } = useZones(cameras);
+  const { names: zoneNames, byId: zonesById, byCamera: zonesByCamera } = useZones(cameras);
+  // The Cameras section's own state while it is what wrote the conditions: a camera switched to
+  // "Only in zones" with none picked yet is not stored, and must not fold back (`places.ts`).
+  const [placesHeld, setPlacesHeld] = useState<{ base: string; places: Places } | null>(null);
   const cameraNameOf = (id: string) => cameras.find((camera) => camera.id === id)?.name ?? id;
 
   const changed = !sameConditions(draft, saved);
@@ -138,6 +148,13 @@ export function FilterEditor({
   const leastScore = leastScoreOf(all);
   const time = timeOf(all);
   const kept = keptAsIs(all);
+  const read = placesOf(all);
+  const places =
+    placesHeld !== null && placesHeld.base === JSON.stringify(all)
+      ? placesHeld.places
+      : read.places;
+  const legacyZone = all.findIndex((condition) => condition.kind === 'zone');
+  const converted = legacyZone < 0 ? null : convertZones(all, zonesById);
 
   const failed = (failure: unknown) => {
     const fields = fieldErrorsOf(failure);
@@ -374,11 +391,44 @@ export function FilterEditor({
       <h3 className={styles.filtersSectionTitle}>Conditions</h3>
       <p className={styles.filtersNote}>Every part must pass; inside a part, any of its ticks.</p>
       <div className={styles.filtersFields}>
+        <CameraPlaces
+          cameras={cameras}
+          zones={zonesByCamera}
+          value={places}
+          admin={isAdmin}
+          onChange={(next) => {
+            const written = withPlaces(all, next);
+            setPlacesHeld({ base: JSON.stringify(written), places: next });
+            set(written);
+          }}
+        />
+        {legacyZone >= 0 && (
+          <div className={styles.filtersCard} role="group" aria-label="Zones, as a condition">
+            <p className={styles.filtersNote}>
+              {conditionWords(all[legacyZone] as FilterCondition, cameraNameOf)}. Edited elsewhere,
+              shown as a condition: kept as it is.
+              {converted === null
+                ? ' Zones named across cameras, or left out, cannot be picked per camera here.'
+                : ''}
+            </p>
+            {converted !== null && writable && (
+              <Button
+                variant="link"
+                onClick={() => {
+                  set(converted);
+                }}
+              >
+                Pick these zones per camera
+              </Button>
+            )}
+          </div>
+        )}
         <FilterFields
           for="rule"
+          places={false}
           filter={picks}
           onChange={(next) => {
-            set(withPicks(all, next, objectsOnly));
+            set(withPicks(all, next, objectsOnly, ['label', 'source', 'kind']));
           }}
           cameras={cameras}
         />
@@ -601,12 +651,14 @@ export function FilterEditor({
 function useZones(cameras: readonly SheetCamera[]): {
   names: string[];
   byId: ReadonlyMap<string, { name: string; cameraId: string }>;
+  byCamera: ReadonlyMap<string, readonly Zone[]>;
 } {
   const api = useApi();
   const [found, setFound] = useState<{
     names: string[];
     byId: ReadonlyMap<string, { name: string; cameraId: string }>;
-  }>({ names: [], byId: new Map() });
+    byCamera: ReadonlyMap<string, readonly Zone[]>;
+  }>({ names: [], byId: new Map(), byCamera: new Map() });
   const key = cameras.map((camera) => camera.id).join(',');
   useEffect(() => {
     let live = true;
@@ -627,7 +679,14 @@ function useZones(cameras: readonly SheetCamera[]): {
         byName.set(zone.name.toLowerCase(), zone.name);
         byId.set(zone.id, { name: zone.name, cameraId: zone.cameraId });
       }
-      setFound({ names: [...byName.values()].sort((a, b) => a.localeCompare(b)), byId });
+      const byCamera = new Map<string, Zone[]>();
+      for (const zone of lists.flat())
+        byCamera.set(zone.cameraId, [...(byCamera.get(zone.cameraId) ?? []), zone]);
+      setFound({
+        names: [...byName.values()].sort((a, b) => a.localeCompare(b)),
+        byId,
+        byCamera,
+      });
     });
     return () => {
       live = false;

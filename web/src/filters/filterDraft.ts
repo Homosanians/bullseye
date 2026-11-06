@@ -10,6 +10,7 @@ import {
   type WeekSchedule,
 } from '../api/types';
 import type { EventSearchState } from '../screens/search/searchAddress';
+import { isPlacesGroup } from './places';
 
 /*
  * A filter's conditions as the editor edits them (R2). The editor works on the stored
@@ -37,8 +38,8 @@ export const KIND_WORDS: Record<FilterCondition['kind'], string> = {
   zone: 'Zones',
   label: 'Objects',
   source: 'Sources',
-  kind: 'Kinds',
-  time: 'Time of day and week',
+  kind: 'Event types',
+  time: 'Schedule',
   dwell: 'Stays in a zone',
   moving: 'Moving in a zone',
   first_step: 'First confirmed step',
@@ -106,9 +107,11 @@ export function withPicks(
   all: readonly FilterCondition[],
   picks: FeedFilter,
   objectsOnly: boolean,
+  /** The kinds the fields edit; the editor's cameras and zones are `places.ts`'. */
+  kinds: readonly PickKind[] = ['camera', 'zone', 'label', 'source', 'kind'],
 ): FilterCondition[] {
   let next = [...all];
-  for (const kind of ['camera', 'zone', 'label', 'source', 'kind'] as const) {
+  for (const kind of kinds) {
     const pick = picks[FEED_KEYS[kind]] as RulePick<unknown> | undefined;
     const at = indexOf(next, kind);
     const keep = !emptyPick(pick) || (kind === 'label' && objectsOnly);
@@ -203,6 +206,10 @@ export function keptAsIs(all: readonly FilterCondition[]): number[] {
   const seen = new Set<string>();
   const kept: number[] = [];
   all.forEach((condition, index) => {
+    // The cameras' own OR group is the Cameras section's; any other is kept as it is.
+    if (isPlacesGroup(condition)) return;
+    // A separate zone condition (an older filter's) is shown apart, with its way to convert.
+    if (condition.kind === 'zone') return;
     if (condition.kind === 'any_of' || condition.kind === 'counted') {
       kept.push(index);
       return;

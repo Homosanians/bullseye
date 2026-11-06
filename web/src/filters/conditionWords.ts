@@ -1,6 +1,7 @@
 import type { FilterCondition, FilterZonePick } from '../api/types';
 import { kindLabel } from '../events/eventWords';
 import { COUNTED_FROM_CREATION, KIND_WORDS, hiddenWords, isFact } from './filterDraft';
+import { isPlacesGroup, placesOf, placesSummary } from './places';
 
 const zoneWords = (zones: readonly FilterZonePick[]) =>
   zones.length === 0 ? 'any zone' : zones.map((zone) => zone.name ?? zone.id ?? '').join(', ');
@@ -133,7 +134,11 @@ export function filterSummary(all: readonly FilterCondition[], names: SummaryNam
       case 'counted':
         return ['counted by the camera events rule'];
       case 'any_of':
-        return ['any of the groups'];
+        return [
+          isPlacesGroup(condition)
+            ? placesSummary(placesOf([condition]).places, names)
+            : 'any of the groups',
+        ];
     }
   });
   return parts.filter((part) => part !== '').join(' · ') || 'Every event';

@@ -256,6 +256,11 @@
   font-weight: var(--font-weight-regular);
 }
 
+.feedSheetAllNone {
+  display: flex;
+  gap: var(--space-3);
+}
+
 .feedSheetTitle {
   margin: 0;
   font-size: var(--font-size-md);

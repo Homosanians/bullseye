@@ -152,7 +152,7 @@ test('leave out street on two cameras hides only those', async () => {
   await screen.findByRole('list', { name: 'Detections' });
   await userEvent.click(screen.getByRole('button', { name: 'Filter' }));
   const zones = await screen.findByRole('region', { name: 'Zones' });
-  await userEvent.click(within(zones).getByRole('radio', { name: 'Leave out' }));
+  await userEvent.click(within(zones).getByRole('radio', { name: 'All except' }));
   await userEvent.click(await within(zones).findByRole('checkbox', { name: 'Street, 2 cameras' }));
   await userEvent.click(screen.getByRole('button', { name: 'Done' }));
   await waitFor(() => {
@@ -172,7 +172,7 @@ test('the sheet offers the box kinds once each by name with their pictograms and
   await choose('All events');
   await screen.findByRole('list', { name: 'All events' });
   await userEvent.click(screen.getByRole('button', { name: 'Filter' }));
-  const kinds = await screen.findByRole('region', { name: 'Kinds' });
+  const kinds = await screen.findByRole('region', { name: 'Event types' });
   const ticks = await within(kinds).findAllByRole('checkbox');
   // A camera's person and ours are one "Person"; a status report is never offered.
   expect(ticks.map((tick) => tick.closest('label')?.textContent)).toEqual([
