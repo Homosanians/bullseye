@@ -180,6 +180,8 @@ export interface MockFilters {
   passes: (filterId: string, event: MockEventFacts) => boolean | null;
   /** Whether a saved filter is one I may use (`feed?filter=` answers 404 otherwise). */
   usable: (filterId: string) => boolean;
+  /** Whether a filter's priority rule is on at urgent: its events are urgent (the server's verdicts, simply). */
+  urgent: (filterId: string) => boolean;
 }
 
 export function createMockFilters(env: FiltersEnv): MockFilters {
@@ -882,5 +884,13 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
     if (!filter || !usable(filter)) return null;
     return mockPasses(filter.conditions, event);
   };
-  return { handlers, passes, usable: usableId };
+  const urgent = (id: string) =>
+    [...rules.values()].some(
+      (rule) =>
+        rule.filterId === id &&
+        rule.kind === 'priority' &&
+        rule.on &&
+        rule.params?.level === 'urgent',
+    );
+  return { handlers, passes, usable: usableId, urgent };
 }

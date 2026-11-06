@@ -315,7 +315,12 @@ public static class FeedApi
             return unknown;
         }
 
-        FeedQuery query = Query(viewer, cameras, zones, feedFilter, reviewed == "unreviewed", start, end, string.IsNullOrEmpty(before) ? null : before, count) with { Saved = saved };
+        FeedQuery query = Query(viewer, cameras, zones, feedFilter, reviewed == "unreviewed", start, end, string.IsNullOrEmpty(before) ? null : before, count) with
+        {
+            Saved = saved,
+            // A saved filter's events come urgent first, as its verdicts say (E2 review).
+            SavedId = saved is null ? null : filter,
+        };
         (IReadOnlyList<FeedRow> rows, string? next) = feed.Page(asked!.Value, query);
         if (asked != FeedShow.Alerts || query.Before is not null)
         {

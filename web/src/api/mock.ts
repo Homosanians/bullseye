@@ -723,6 +723,7 @@ export function createMockControlPlane(
     hasCamera: (cameraId) => findDevice(cameraId) !== undefined,
     cameraEvents: () => phase1c.events(),
     savedFilter: (filterId, event) => filters.passes(filterId, event),
+    savedUrgent: (filterId) => filters.urgent(filterId),
     countsEvent: (cameraId, source, kind) => {
       const list = settingsStore.cameraValue(cameraId, 'events.counted');
       return (

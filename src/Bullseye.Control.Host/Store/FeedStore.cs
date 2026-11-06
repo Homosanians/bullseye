@@ -67,6 +67,9 @@ public sealed record FeedQuery(
 
     /// <summary>A saved filter (F5) the row's event must pass, as its query form; null for none.</summary>
     public FilterClause? Saved { get; init; }
+
+    /// <summary>The saved filter's id (<c>feed?filter=</c>): its events come urgent first, as its verdicts say (E2 review).</summary>
+    public string? SavedId { get; init; }
 }
 
 /// <summary>
@@ -212,6 +215,22 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
         command.Parameters.AddWithValue("$cap", CountCap + 1);
         int count = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
         return (Math.Min(count, CountCap), count > CountCap);
+    }
+
+    /// <summary>The query plan of a saved filter's events lane (a test's look: an index, never every event).</summary>
+    internal string EventLanePlan(FeedQuery query, Priority lane)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = EventsCommand(connection, query, lane, query.Limit);
+        command.CommandText = "EXPLAIN QUERY PLAN " + command.CommandText;
+        var lines = new List<string>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            lines.Add(reader.GetString(3));
+        }
+
+        return string.Join('\n', lines);
     }
 
     /// <summary>The query plan of one lane's page (a test's look at what it reads: an index, never every alert row).</summary>
@@ -421,10 +440,46 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
         return (rows, rows.Count >= query.Limit ? rows[^1].Id : null);
     }
 
+    /// <summary>
+    /// The events page: every event the user sees under the query, newest first. Under a saved filter (<see cref="FeedQuery.SavedId"/>), two
+    /// lanes as Alerts had (E2 review): urgent first, then the rest, each newest first; a cursor on a normal row reads the normal rows below it.
+    /// </summary>
     private (IReadOnlyList<FeedRow>, string?) Events(FeedQuery query)
     {
-        using SqliteConnection connection = database.Connect();
-        using SqliteCommand command = connection.CreateCommand();
+        if (query.SavedId is null)
+        {
+            using SqliteConnection plain = database.Connect();
+            using SqliteCommand all = EventsCommand(plain, query, null, query.Limit);
+            List<FeedRow> rows = ReadEvents(all, null);
+            return (rows, rows.Count >= query.Limit ? rows[^1].Id : null);
+        }
+
+        Priority? cursor = query.Before is { } before ? (IsUrgentEvent(before, query.SavedId) ? Priority.Urgent : Priority.Normal) : null;
+        var lanes = new List<(Priority Priority, string? Below)>();
+        if (cursor != Priority.Normal)
+        {
+            lanes.Add((Priority.Urgent, query.Before));
+        }
+
+        lanes.Add((Priority.Normal, cursor == Priority.Normal ? query.Before : null));
+        var found = new List<FeedRow>();
+        foreach ((Priority lane, string? below) in lanes)
+        {
+            using SqliteConnection connection = database.Connect();
+            using SqliteCommand command = EventsCommand(connection, query with { Before = below }, lane, query.Limit - found.Count);
+            found.AddRange(ReadEvents(command, FeedFilter.PriorityName(lane)));
+            if (found.Count >= query.Limit)
+            {
+                break;
+            }
+        }
+
+        return (found, found.Count >= query.Limit ? found[^1].Id : null);
+    }
+
+    private SqliteCommand EventsCommand(SqliteConnection connection, FeedQuery query, Priority? lane, int take)
+    {
+        SqliteCommand command = connection.CreateCommand();
         var sql = new FilterSql(command, "$f");
         var where = new List<string>();
 
@@ -458,8 +513,19 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
             where.Add(filter);
         }
 
+        if (lane is { } asked && query.SavedId is { } savedId)
+        {
+            string urgent = EventUrgent(command, savedId);
+            where.Add(asked == Priority.Urgent ? urgent : $"NOT {urgent}");
+        }
+
         command.CommandText = $"SELECT id, camera_id, start_ms, end_ms, source, kind FROM events WHERE {string.Join(" AND ", where)} ORDER BY id DESC LIMIT $take;";
-        command.Parameters.AddWithValue("$take", query.Limit);
+        command.Parameters.AddWithValue("$take", take);
+        return command;
+    }
+
+    private static List<FeedRow> ReadEvents(SqliteCommand command, string? priority)
+    {
         var rows = new List<FeedRow>();
         using SqliteDataReader reader = command.ExecuteReader();
         while (reader.Read())
@@ -469,10 +535,43 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
                 DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)),
                 reader.IsDBNull(3) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)),
                 reader.GetString(0), null, null, reader.GetString(4), reader.GetString(5), null, null, [],
-                null, null, null, null, false, false, null));
+                null, null, priority, null, false, false, null));
         }
 
-        return (rows, rows.Count >= query.Limit ? rows[^1].Id : null);
+        return rows;
+    }
+
+    /// <summary>
+    /// A saved filter's urgent events, as one indexed set of ids: those whose kept verdict names the filter urgent (the partial index
+    /// <c>event_verdicts_urgent</c>), and, from before the switch with no verdict, those its rule's match was given urgent (F5b's fallback, the
+    /// filter's id being its rule's; <c>alert_matches_by_priority</c>). Not switched yet: the rule's urgent matches alone.
+    /// </summary>
+    private string EventUrgent(SqliteCommand command, string savedId)
+    {
+        command.Parameters.AddWithValue("$savedId", savedId);
+        if (verdictsFrom?.Invoke() is not { } from)
+        {
+            return "events.id IN (SELECT event_id FROM alert_matches WHERE priority = 'urgent' AND rule_id = $savedId AND event_id IS NOT NULL)";
+        }
+
+        command.Parameters.AddWithValue("$switched", from.ToUnixTimeMilliseconds());
+        return """
+            events.id IN (
+                SELECT v.event_id FROM event_verdicts v WHERE v.urgent <> '[]' AND EXISTS (SELECT 1 FROM json_each(v.urgent) u WHERE u.value = $savedId)
+                UNION ALL
+                SELECT m.event_id FROM alert_matches m
+                WHERE m.priority = 'urgent' AND m.rule_id = $savedId AND m.start_ms < $switched AND m.event_id IS NOT NULL
+                    AND NOT EXISTS (SELECT 1 FROM event_verdicts w WHERE w.event_id = m.event_id))
+            """;
+    }
+
+    private bool IsUrgentEvent(string id, string savedId)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT EXISTS (SELECT 1 FROM events WHERE events.id = $id AND {EventUrgent(command, savedId)});";
+        command.Parameters.AddWithValue("$id", id);
+        return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture) == 1;
     }
 
     /// <summary>

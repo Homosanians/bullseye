@@ -438,3 +438,12 @@ test('on a filter that notifies me, a result offers Pause notifications 1 h and 
   });
   expect(await within(pane).findByText(/^Paused until \d\d:\d\d$/)).toBeInTheDocument();
 });
+
+test("a saved filter's urgent events come first under Urgent, as Alerts had them", async () => {
+  renderEvents('?filter=rule-door', 1600);
+  await screen.findByText(/results?$/);
+  await waitFor(() => {
+    expect(current()).toHaveAttribute('data-event-id', 'e-urgent');
+  });
+  expect(screen.getByRole('heading', { name: 'Urgent' })).toBeInTheDocument();
+});

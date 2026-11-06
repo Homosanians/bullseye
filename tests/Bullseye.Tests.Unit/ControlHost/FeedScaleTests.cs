@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Bullseye.Control.Domain.Alerts;
+using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Host.Store;
 using Microsoft.Data.Sqlite;
 using Xunit.Abstractions;
@@ -35,6 +36,38 @@ public sealed class FeedScaleTests(ITestOutputHelper output) : IDisposable
 
         Assert.DoesNotContain(plan.Split('\n'), line => line.StartsWith("SCAN m", StringComparison.Ordinal));
         Assert.Contains("event_verdicts_urgent", plan, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_saved_filters_urgent_lane_reads_through_an_index_never_every_event()
+    {
+        // E2 review: a saved filter's results keep the urgent lane, keyed on the filter in the kept verdicts (and, from before the switch,
+        // its rule's urgent matches), each side through its index.
+        var feed = new FeedStore(_harness.Database, () => DateTimeOffset.FromUnixTimeMilliseconds(1700000000000));
+        var query = new FeedQuery("ann", null, FeedFilter.Any.Resolve([]), FeedFilter.Any.Rules, null, false, null, null, null, 50) { SavedId = "r0" };
+
+        string plan = feed.EventLanePlan(query, Priority.Urgent);
+        output.WriteLine(plan);
+
+        Assert.DoesNotContain(plan.Split('\n'), line => line.StartsWith("SCAN events", StringComparison.Ordinal));
+        Assert.Contains("event_verdicts_urgent", plan, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_lists_summary_count_reads_a_range_of_the_event_key_never_every_event()
+    {
+        // E2 review: GET filters/summary counts each listed filter with the preview's count, the last 24 h as a range of the key.
+        var query = new FilterQuery(_harness.Database);
+        var person = new Filter("f", "People", null, FilterVisibility.Public, null,
+            FilterConditions.FromJson("{\"version\":1,\"all\":[{\"kind\":\"label\",\"include\":[\"person\"],\"leaveOut\":[]}]}"), 1, null,
+            DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
+
+        IReadOnlyList<string> plan = query.PlanPreview(person, new FilterReader(null, true, []), new FilterContext([], TimeZoneInfo.Utc),
+            DateTimeOffset.FromUnixTimeMilliseconds(1700000000000));
+        output.WriteLine(string.Join('\n', plan));
+
+        Assert.DoesNotContain(plan, line => line.StartsWith("SCAN e", StringComparison.Ordinal));
+        Assert.Contains(plan, line => line.StartsWith("SEARCH e", StringComparison.Ordinal) && line.Contains("id>?", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -79,6 +112,8 @@ public sealed class FeedScaleTests(ITestOutputHelper output) : IDisposable
             ("switched: alerts, first page", () => switched.Page(FeedShow.Alerts, Query(FeedFilter.Any))),
             ("switched: alerts, urgent only", () => switched.Page(FeedShow.Alerts, Query(FeedFilter.Any with { Priority = Priority.Urgent }))),
             ("switched: alerts, half the cameras", () => switched.Page(FeedShow.Alerts, Query(FeedFilter.Any, cameras: someCameras))),
+            ("switched: a saved filter's events, urgent first", () => switched.Page(FeedShow.All, Query(FeedFilter.Any) with { SavedId = "r0" })),
+            ("the list's summary: 40 filters' counts in 24 h", () => SummaryCounts(40)),
         ];
         var slow = new List<string>();
         foreach ((string name, Action run) in reads)
@@ -95,6 +130,23 @@ public sealed class FeedScaleTests(ITestOutputHelper output) : IDisposable
         }
 
         Assert.Empty(slow);
+    }
+
+    /// <summary>The list's summary as <c>GET filters/summary</c> counts it: each filter's count of the last 24 h, capped (the box's last day).</summary>
+    private void SummaryCounts(int filters)
+    {
+        var query = new FilterQuery(_harness.Database);
+        var reader = new FilterReader(null, true, []);
+        var context = new FilterContext([], TimeZoneInfo.Utc);
+        DateTimeOffset since = DateTimeOffset.FromUnixTimeMilliseconds(1700000000000 + (Objects * 1000L) - 86_400_000);
+        string[] labels = ["person", "vehicle", "animal"];
+        for (int n = 0; n < filters; n++)
+        {
+            var filter = new Filter($"f{n}", $"F{n}", null, FilterVisibility.Public, null,
+                FilterConditions.FromJson($"{{\"version\":1,\"all\":[{{\"kind\":\"label\",\"include\":[\"{labels[n % 3]}\"],\"leaveOut\":[]}}]}}"), 1, null,
+                DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
+            query.Preview(filter, reader, context, since, 999, 0);
+        }
     }
 
     private void Seed()

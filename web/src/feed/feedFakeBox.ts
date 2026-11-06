@@ -197,7 +197,13 @@ export function fakeFeedBox(options: { views?: FeedView[]; filters?: SavedFilter
       const saved = url.searchParams.get('filter');
       const rows =
         saved !== null
-          ? FAKE_ALL.filter((one) => one.label === (saved === 'mine' ? 'vehicle' : 'person'))
+          ? [
+              ...FAKE_ALL.filter((one) => one.label === (saved === 'mine' ? 'vehicle' : 'person')),
+              // The door rule's filter keeps its urgent lane (E2 review): an older urgent event.
+              ...(saved === 'rule-door'
+                ? [{ ...row('e-urgent', 40, { show: 'event' }), priority: 'urgent' as const }]
+                : []),
+            ]
           : show === 'alerts'
             ? FAKE_ALERTS
             : show === 'detections'

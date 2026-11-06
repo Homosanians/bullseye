@@ -99,6 +99,8 @@ export interface Phase1dEnv {
   countsEvent?: (cameraId: string, source: string, kind: string) => boolean;
   /** `feed?filter=`: whether a row passes a saved filter; null when the user may not use it. */
   savedFilter?: (filterId: string, event: MockEventFacts) => boolean | null;
+  /** Whether a saved filter's events are urgent (its priority rule on at urgent): its feed comes urgent first. */
+  savedUrgent?: (filterId: string) => boolean;
 }
 
 const DAY_MS = 86_400_000;
@@ -1014,12 +1016,22 @@ export function createMockPhase1d(env: Phase1dEnv): {
             ]
           : [base];
       });
+      // A saved filter's events keep the urgent lane (E2 review): urgent when its priority rule says so.
+      const lane =
+        savedId !== null && show === 'all'
+          ? (row: FeedRow): FeedRow => ({
+              ...row,
+              priority: env.savedUrgent?.(savedId) === true ? 'urgent' : 'normal',
+            })
+          : (row: FeedRow) => row;
       // Urgent first, then newest; the cursor is a place in that order, found before the filter.
-      const ordered = [...visibleRows, ...eventRows].sort(
-        (a, b) =>
-          Number(b.priority === 'urgent') - Number(a.priority === 'urgent') ||
-          b.start.localeCompare(a.start),
-      );
+      const ordered = [...visibleRows, ...eventRows]
+        .map(lane)
+        .sort(
+          (a, b) =>
+            Number(b.priority === 'urgent') - Number(a.priority === 'urgent') ||
+            b.start.localeCompare(a.start),
+        );
       const before = query.get('before');
       const at = before === null ? -1 : ordered.findIndex((row) => row.id === before);
       const kept = ordered.filter((row) => passes(row, query));
