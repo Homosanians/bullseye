@@ -303,7 +303,7 @@ public static class AlertRulesApi
         }, (connection, transaction, rule) =>
         {
             rules.Update(connection, transaction, rule);
-            FilterSync.Rule(connection, transaction, rule, context.SignedInUser()?.Id, time.GetUtcNow());
+            FilterSync.Rule(connection, transaction, rule, context.SignedInUser()?.Id, time.GetUtcNow(), before);
         });
         if (!found)
         {

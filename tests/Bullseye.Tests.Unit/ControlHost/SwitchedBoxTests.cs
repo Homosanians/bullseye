@@ -86,6 +86,53 @@ public sealed class SwitchedBoxTests
         Assert.Equal((false, true), (shown.GetProperty("push").GetBoolean(), shown.GetProperty("email").GetBoolean()));
     }
 
+    [Fact]
+    public async Task A_users_own_subscription_written_through_the_new_route_outlives_the_old_routes_writes()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        SubscriptionStore subscriptions = host.Services.GetRequiredService<SubscriptionStore>();
+        string admin = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Role.Admin).Id;
+        object Rule(string name, int cooldown) => new
+        {
+            name,
+            enabled = true,
+            conditions = new { cameras = new { include = Gate }, labels = new { include = Person } },
+            trigger = new { kind = "enters" },
+            priority = "normal",
+            push = true,
+            cooldownSeconds = cooldown,
+        };
+
+        JsonElement made = JsonDocument.Parse(await (await host.Client.PostAsJsonAsync("api/v1/alert-rules", Rule("At the gate", 60))).Content.ReadAsStringAsync()).RootElement;
+        string id = made.GetProperty("id").GetString()!;
+
+        // The admin makes it e-mail only, critical, with a break of their own, through the new route.
+        Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"api/v1/filters/{id}/subscription",
+            new { channels = Email, level = "critical", breakSeconds = 600 })).StatusCode);
+        string own = subscriptions.Of(admin, id)!.Id;
+
+        // The old routes write again: the rule renamed, its cooldown changed; the matrix saved as it is shown. The user's own choices stay.
+        (await host.Client.PutAsJsonAsync($"api/v1/alert-rules/{id}", Rule("Gate people", 120))).EnsureSuccessStatusCode();
+        JsonElement shown = JsonDocument.Parse(await host.Client.GetStringAsync("api/v1/notifications/rules")).RootElement;
+        object[] rows = [.. shown.GetProperty("rules").EnumerateArray().Select(row => (object)new
+        {
+            trigger = row.GetProperty("trigger").GetString(),
+            push = row.GetProperty("push").GetBoolean(),
+            email = row.GetProperty("email").GetBoolean(),
+        })];
+        (await host.Client.PutAsJsonAsync("api/v1/notifications/rules", new { rules = rows, cameras = shown.GetProperty("cameras") })).EnsureSuccessStatusCode();
+
+        Subscription kept = subscriptions.Of(admin, id)!;
+        Assert.Equal(own, kept.Id);
+        Assert.Equal(Email, kept.Channels);
+        Assert.Equal((NoticeLevel.Critical, (TimeSpan?)TimeSpan.FromMinutes(10)), (kept.Level, kept.Break));
+    }
+
+    private static readonly string[] Gate = ["gate"];
+    private static readonly string[] Person = ["person"];
+
     private static NotificationDispatcher Dispatcher(ControlHostFixture host) => new(
         host.Services.GetRequiredService<IEventBus>(),
         host.Services.GetRequiredService<NotificationStore>(),

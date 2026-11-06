@@ -178,7 +178,7 @@ public sealed class Switchover(ControlDatabase database, TimeProvider time, ILog
             int muteOffs = ClearMuteOffs(connection, transaction);
 
             // The subscriptions: every user's matrix in effect, then the live mutes as pauses of the muter's own subscription only.
-            int subscriptions = SubscriptionSync.Everyone(connection, transaction, now);
+            int subscriptions = SubscriptionSync.Everyone(connection, transaction, now, rerun: true);
             AlertRule? cameraEvents = alertRules.FirstOrDefault(rule => rule.Builtin == BuiltinRules.CameraEvents);
             foreach ((string user, string rule, DateTimeOffset until) in Mutes(connection, transaction, now))
             {

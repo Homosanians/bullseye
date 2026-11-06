@@ -33,6 +33,19 @@ public sealed class FeedScaleTests(ITestOutputHelper output) : IDisposable
 
         Seed();
         var feed = new FeedStore(_harness.Database);
+
+        // F5b: once switched, the urgent lane reads each row's kept verdict; half the log is from before the switch, and every tenth event
+        // after it has a verdict.
+        DateTimeOffset switchedAt = DateTimeOffset.FromUnixTimeMilliseconds(1700000000000 + (Objects / 2 * 1000L));
+        var switched = new FeedStore(_harness.Database, () => switchedAt);
+        _harness.Database.Write((connection, transaction) =>
+        {
+            Run(connection, transaction, $"""
+                INSERT INTO event_verdicts (event_id, priority, keeps, filters, urgent, updated_ms)
+                SELECT id, 'urgent', 1, '[]', '["r0"]', 1 FROM events WHERE start_ms >= {switchedAt.ToUnixTimeMilliseconds()} AND (start_ms / 1000) % 10 = 0;
+                """);
+            return 0;
+        });
         var street = new FeedFilter(RuleConditions.Any with { Zones = new Pick<ZonePick>([], [ZonePick.ById("z-street-3")]) }, Pick.Any<string>(), null);
         string[] someCameras = [.. Enumerable.Range(0, Cameras / 2).Select(n => $"cam{n}")];
         FeedQuery Query(FeedFilter filter, bool unreviewed = false, IReadOnlyList<string>? cameras = null) =>
@@ -49,6 +62,9 @@ public sealed class FeedScaleTests(ITestOutputHelper output) : IDisposable
             ("alerts, half the cameras", () => feed.Page(FeedShow.Alerts, Query(FeedFilter.Any, cameras: someCameras))),
             ("detections, leave out a zone", () => feed.Page(FeedShow.Detections, Query(street))),
             ("unreviewed count", () => feed.Unreviewed("ann", someCameras)),
+            ("switched: alerts, first page", () => switched.Page(FeedShow.Alerts, Query(FeedFilter.Any))),
+            ("switched: alerts, urgent only", () => switched.Page(FeedShow.Alerts, Query(FeedFilter.Any with { Priority = Priority.Urgent }))),
+            ("switched: alerts, half the cameras", () => switched.Page(FeedShow.Alerts, Query(FeedFilter.Any, cameras: someCameras))),
         ];
         var slow = new List<string>();
         foreach ((string name, Action run) in reads)

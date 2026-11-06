@@ -64,6 +64,15 @@ public sealed class ZoneRuleShim(AlertRuleStore rules, AlertRuleInputs inputs, T
             }
 
             AlertRuleInputs.WriteRows(connection, transaction, [.. result.Rows.Where(row => all.Any(rule => rule.MatrixTrigger == row.Row.Trigger))]);
+
+            // F5b: once switched, the new rules' matrix rows just written are their subscriptions too.
+            if (Notifications.SubscriptionSync.Switched(connection, transaction))
+            {
+                foreach (Rule rule in all.TakeLast(made))
+                {
+                    Notifications.SubscriptionSync.Everyone(connection, transaction, time.GetUtcNow(), rule.Id);
+                }
+            }
         }
 
         void Update(Rule was, Rule now)
@@ -71,7 +80,7 @@ public sealed class ZoneRuleShim(AlertRuleStore rules, AlertRuleInputs inputs, T
             if (!Same(was, now))
             {
                 rules.Update(connection, transaction, now);
-                FilterSync.Rule(connection, transaction, now, null, time.GetUtcNow());
+                FilterSync.Rule(connection, transaction, now, null, time.GetUtcNow(), was);
                 all[all.FindIndex(rule => rule.Id == was.Id)] = now;
                 changed++;
             }

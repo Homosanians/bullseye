@@ -16,13 +16,16 @@ namespace Bullseye.Control.Host.Notifications;
 /// user's matrix in effect (<see cref="NotificationStore.Rules(SqliteConnection, SqliteTransaction?, string, bool)"/>) with a filter (a system
 /// filter, or a rule's public filter):
 /// <list type="bullet">
-/// <item><b>It sends</b> (push or e-mail; a rule's only while the rule pushes): the user's own subscription has the row's channels, the
-/// rule's cooldown as its break (other rows: the camera's), and the level the filter's priority rule starts it at (urgent: important). A new
-/// one is paused while the user's mute of the rule lasts. Its pause and quiet hours are the user's and stay.</item>
+/// <item><b>It sends</b> (push or e-mail; a rule's only while the rule pushes): the user's own subscription has the row's channels. A new
+/// one starts at the rule's cooldown as its break (other rows: the camera's), at the level the filter's priority rule starts it at (urgent:
+/// important), and paused while the user's mute of the rule lasts. An existing one keeps its level, break, pause and quiet hours, which the user
+/// may have set through <c>filters/{id}/subscription</c>; only a change of the rule itself through the old route (<see cref="RuleBefore"/>)
+/// carries its new cooldown and priority to the subscriptions still at the old ones. F5b's one-time re-run sets them all, as F3's copy did.</item>
 /// <item><b>It does not send:</b> the user's own subscription to that filter goes.</item>
 /// <item><b>A subscription an admin set</b> is never touched: the matrix never knew it.</item>
 /// </list>
-/// Inside the caller's transaction, so the old route's write and its subscriptions are one.
+/// Inside the caller's transaction, so the old route's write and its subscriptions are one. The other way, a user's own subscription to a
+/// matrix filter written through the new routes writes their matrix row (<see cref="Matrix"/>), so the old route reads and keeps the same.
 /// </summary>
 public static class SubscriptionSync
 {
@@ -41,13 +44,16 @@ public static class SubscriptionSync
 
     /// <summary>Every user's subscriptions to the matrix's filters, as their matrix in effect is now; <paramref name="onlyFilter"/>: that filter's only.</summary>
     /// <returns>How many subscriptions were made, changed or removed.</returns>
-    public static int Everyone(SqliteConnection connection, SqliteTransaction transaction, DateTimeOffset now, string? onlyFilter = null)
+    /// <param name="rerun">True for F5b's re-run: every subscription's level and break are set from the rule, as F3's copy set them.</param>
+    /// <param name="before">The rule as it was before an old route changed it: subscriptions still at its cooldown and priority follow the new ones.</param>
+    public static int Everyone(SqliteConnection connection, SqliteTransaction transaction, DateTimeOffset now, string? onlyFilter = null, bool rerun = false,
+        RuleBefore? before = null)
     {
         ArgumentNullException.ThrowIfNull(connection);
         int changed = 0;
         foreach ((string id, bool admin) in Users(connection, transaction))
         {
-            changed += User(connection, transaction, id, admin, now, onlyFilter);
+            changed += User(connection, transaction, id, admin, now, onlyFilter, rerun, before);
         }
 
         return changed;
@@ -65,7 +71,8 @@ public static class SubscriptionSync
 
     /// <summary>One user's subscriptions to the matrix's filters, as their matrix in effect is now; <paramref name="onlyFilter"/>: that filter's only.</summary>
     /// <returns>How many subscriptions were made, changed or removed.</returns>
-    public static int User(SqliteConnection connection, SqliteTransaction transaction, string userId, bool isAdmin, DateTimeOffset now, string? onlyFilter = null)
+    public static int User(SqliteConnection connection, SqliteTransaction transaction, string userId, bool isAdmin, DateTimeOffset now, string? onlyFilter = null,
+        bool rerun = false, RuleBefore? before = null)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(userId);
@@ -136,8 +143,21 @@ public static class SubscriptionSync
                     SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, paused), now);
                 changed++;
             }
-            else if (!had.Channels.SequenceEqual(channels, StringComparer.Ordinal) || had.Level != level || had.Break != pause)
+            else
             {
+                // Live, an existing subscription keeps what its user set; a rule's own change carries to those still at its old values.
+                if (!rerun)
+                {
+                    bool follows = before is not null && own && before.RuleId == filterId;
+                    level = follows && had.Level == NoticeLevels.ForPriority(before!.Priority) ? level : had.Level;
+                    pause = follows && had.Break == before!.Cooldown ? pause : had.Break;
+                }
+
+                if (had.Channels.SequenceEqual(channels, StringComparer.Ordinal) && had.Level == level && had.Break == pause)
+                {
+                    continue;
+                }
+
                 Execute(connection, transaction, "UPDATE subscriptions SET channels = $channels, level = $level, break_ms = $break, updated_ms = $now WHERE id = $id;",
                     ("$id", had.Id), ("$channels", JsonSerializer.Serialize(channels)), ("$level", NoticeLevels.Name(level)),
                     ("$break", pause is { } span ? (long)span.TotalMilliseconds : DBNull.Value), ("$now", now.ToUnixTimeMilliseconds()));
@@ -146,6 +166,39 @@ public static class SubscriptionSync
         }
 
         return changed;
+    }
+
+    /// <summary>
+    /// The user's matrix row of a filter of the matrix (a system filter, or a rule's public filter) written from their own subscription to it,
+    /// once switched: its channels, or off when they have none. A subscription an admin set is not the user's row. Inside the caller's
+    /// transaction, after the new route's write.
+    /// </summary>
+    public static void Matrix(SqliteConnection connection, SqliteTransaction transaction, string userId, string filterId)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        if (!Switched(connection, transaction) || FilterStore.Find(connection, transaction, filterId) is not { } filter)
+        {
+            return;
+        }
+
+        string? trigger = SystemFilters.TriggerOf(filter.BuiltIn)
+            ?? (filter.BuiltIn is null && AlertRuleStore.List(connection, transaction).Any(rule => rule.Id == filterId && rule.Builtin is null) ? NotificationTriggers.ForAlertRule(filterId) : null);
+        if (trigger is null)
+        {
+            return;
+        }
+
+        Subscription? own = SubscriptionStore.All(connection, transaction).FirstOrDefault(subscription => subscription.UserId == userId && subscription.FilterId == filterId);
+        if (own is { SetBy: not SubscriptionSetBy.Self })
+        {
+            return;
+        }
+
+        Execute(connection, transaction, """
+            INSERT INTO notification_rules (user_id, trigger, push, email) VALUES ($user, $trigger, $push, $email)
+            ON CONFLICT (user_id, trigger) DO UPDATE SET push = excluded.push, email = excluded.email;
+            """,
+            ("$user", userId), ("$trigger", trigger), ("$push", own?.On("push") == true ? 1 : 0), ("$email", own?.On("email") == true ? 1 : 0));
     }
 
     /// <summary>
@@ -198,3 +251,6 @@ public static class SubscriptionSync
         command.ExecuteNonQuery();
     }
 }
+
+/// <summary>An alert rule's cooldown and priority before an old route changed it (F5b's live sync: what the subscriptions may still be at).</summary>
+public sealed record RuleBefore(string RuleId, TimeSpan? Cooldown, Priority Priority);

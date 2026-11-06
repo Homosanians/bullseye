@@ -28,7 +28,8 @@ namespace Bullseye.Control.Host.Alerts;
 public static class FilterSync
 {
     /// <summary>A new or changed rule: its public filter and its rules.</summary>
-    public static void Rule(SqliteConnection connection, SqliteTransaction transaction, AlertRule rule, string? userId, DateTimeOffset now)
+    /// <param name="before">The rule as it was, when an old route changed it: the subscriptions still at its cooldown and priority follow.</param>
+    public static void Rule(SqliteConnection connection, SqliteTransaction transaction, AlertRule rule, string? userId, DateTimeOffset now, AlertRule? before = null)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(rule);
@@ -87,7 +88,8 @@ public static class FilterSync
         // priority as the starting level) is the subscriptions' too, written in the same step.
         if (SubscriptionSync.Switched(connection, transaction))
         {
-            SubscriptionSync.Everyone(connection, transaction, at, rule.Id);
+            SubscriptionSync.Everyone(connection, transaction, at, rule.Id,
+                before: before is null ? null : new RuleBefore(before.Id, before.Cooldown, before.Priority));
         }
     }
 
