@@ -111,7 +111,8 @@ public sealed class FiltersApiTests
             Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("api/v1/notice-log")).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"{Filters}/places")).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"{Filters}/{door}/preview")).StatusCode);
-            Assert.Equal(HttpStatusCode.NoContent, (await client.GetAsync($"{Filters}/{door}/subscription")).StatusCode);
+            JsonElement none = await JsonOf(await client.GetAsync($"{Filters}/{door}/subscription"));
+            Assert.Equal(JsonValueKind.Null, none.GetProperty("subscription").ValueKind);
         }
 
         // Signed out: nothing.
@@ -266,7 +267,7 @@ public sealed class FiltersApiTests
 
         JsonElement made = await JsonOf(await vic.PutAsJsonAsync(sub, new { channels = Push, level = "critical", breakSeconds = 60 }));
         JsonElement changed = await JsonOf(await vic.PutAsJsonAsync(sub, new { channels = PushAndEmail, level = "normal" }));
-        JsonElement read = await JsonOf(await vic.GetAsync(sub));
+        JsonElement read = (await JsonOf(await vic.GetAsync(sub))).GetProperty("subscription");
 
         Assert.Equal(made.GetProperty("id").GetString(), changed.GetProperty("id").GetString());
         Assert.Equal(("self", "may_leave", "normal"), (read.GetProperty("setBy").GetString(), read.GetProperty("policy").GetString(), read.GetProperty("level").GetString()));
@@ -287,7 +288,7 @@ public sealed class FiltersApiTests
         Assert.Equal(["quietHours"], await RefusedAsync(new { channels = Push, level = "normal", quietHours = OneHour }));
 
         Assert.Equal(HttpStatusCode.NoContent, (await vic.DeleteAsync(sub)).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await vic.GetAsync(sub)).StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await JsonOf(await vic.GetAsync(sub))).GetProperty("subscription").ValueKind);
         Assert.Equal(HttpStatusCode.NotFound, (await vic.DeleteAsync(sub)).StatusCode);
     }
 
@@ -309,7 +310,7 @@ public sealed class FiltersApiTests
         using HttpResponseMessage set = await host.Client.PostAsJsonAsync("api/v1/subscriptions", new { userId = vicId, filterId = door, channels = Email, level = "important" });
         JsonElement made = await JsonOf(set);
         JsonElement listed = await JsonOf(await host.Client.GetAsync($"api/v1/subscriptions?user={vicId}"));
-        JsonElement vicsView = await JsonOf(await vic.GetAsync($"{Filters}/{door}/subscription"));
+        JsonElement vicsView = (await JsonOf(await vic.GetAsync($"{Filters}/{door}/subscription"))).GetProperty("subscription");
 
         Assert.Equal(HttpStatusCode.OK, set.StatusCode);
         Assert.Equal(("admin", "may_leave"), (made.GetProperty("setBy").GetString(), made.GetProperty("policy").GetString()));

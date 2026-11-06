@@ -84,6 +84,9 @@ public sealed record SubscriptionModel(
     DateTimeOffset? PausedUntil,
     bool MayLeave);
 
+/// <summary>My subscription to a filter, null when I have none.</summary>
+public sealed record MySubscriptionModel(SubscriptionModel? Subscription);
+
 /// <summary>My subscription as sent: channels (at least one), level (left out: normal), the break (null: the camera's), quiet hours, a pause.</summary>
 public sealed record SubscriptionRequest(IReadOnlyList<string?>? Channels, string? Level, int? BreakSeconds, IReadOnlyList<string?>? QuietHours, DateTimeOffset? PausedUntil);
 
@@ -213,8 +216,7 @@ public static class FiltersApi
         api.MapGet("filters/{id}/subscription", MySubscription)
             .WithName("GetMyFilterSubscription").WithTags("Filters")
             .RequireAccess(AccessAction.UseApp)
-            .Produces<SubscriptionModel>()
-            .Produces(StatusCodes.Status204NoContent)
+            .Produces<MySubscriptionModel>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         api.MapPut("filters/{id}/subscription", PutMySubscriptionAsync)
@@ -522,7 +524,7 @@ public static class FiltersApi
             return Problems.Missing("The filter");
         }
 
-        return subscriptions.Of(viewer.User.Id, id) is { } mine ? Results.Ok(Model(mine)) : Results.NoContent();
+        return Results.Ok(new MySubscriptionModel(subscriptions.Of(viewer.User.Id, id) is { } mine ? Model(mine) : null));
     }
 
     private static async Task<IResult> PutMySubscriptionAsync(
