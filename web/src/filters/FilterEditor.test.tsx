@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createApiClient } from '../api/client';
@@ -154,6 +154,11 @@ function stubBox(answer: (sent: Sent) => Answer | undefined = () => undefined) {
       if (/^PUT filters\/[^/]+$/.test(route)) return json(200, { ...DOOR, ...(body as object) });
       if (route === 'POST filters')
         return json(201, { ...MINE, id: 'made', ...(body as object), revision: 1 });
+      if (/^DELETE filters\/[^/]+\/rules\/[^/]+$/.test(route)) {
+        const id = path.split('/')[3];
+        rules = rules.filter((rule) => rule.id !== id);
+        return json(204);
+      }
       if (/^DELETE filters\/[^/]+$/.test(route)) return json(204);
       return json(404, { type: 'about:blank', title: 'Not found', status: 404 });
     },
@@ -469,19 +474,32 @@ test('an admin notifies everyone on a public filter: subscriptions set by admin,
   expect(within(others).getByRole('checkbox', { name: 'Ann' })).toBeChecked();
 });
 
-test('rules, for an admin on a public filter: priority, keep footage, on or off for everyone with an end', async () => {
+test('rules: priority is Normal | Urgent (normal is no rule), keep footage one switch, and one Turn off for everyone with its end', async () => {
   const box = stubBox();
   const { user } = edit(DOOR, box);
   const rules = await screen.findByRole('region', { name: 'Rules' });
-  await user.click(within(rules).getAllByRole('button', { name: 'Add' })[0] as HTMLElement);
-  const priority = await within(rules).findByRole('group', { name: 'Priority' });
-  expect(posted(box, 'POST', /^filters\/door\/rules$/)[0]?.body).toEqual({
-    kind: 'priority',
-    params: { level: 'urgent' },
+  // No switch, no "On.", no "Remove the rule": Normal is the default, no rule at all.
+  expect(within(rules).getByRole('radio', { name: 'Normal' })).toBeChecked();
+  expect(within(rules).queryByRole('button', { name: 'Remove the rule' })).toBeNull();
+  await user.click(within(rules).getByRole('radio', { name: 'Urgent' }));
+  await waitFor(() => {
+    expect(posted(box, 'POST', /^filters\/door\/rules$/)[0]?.body).toEqual({
+      kind: 'priority',
+      params: { level: 'urgent' },
+    });
   });
-  await chooseOption('Turn off for everyone', 'For 24 hours', user);
-  await act(async () => {
-    await user.click(within(priority).getByRole('button', { name: 'Turn off' }));
+  await user.click(within(rules).getByRole('switch', { name: 'Keep footage' }));
+  await waitFor(() => {
+    expect(posted(box, 'POST', /^filters\/door\/rules$/)[1]?.body).toEqual({
+      kind: 'keep_footage',
+    });
+  });
+  // One secondary button opens the end; every rule of the filter turns off for everyone.
+  await user.click(within(rules).getByRole('button', { name: 'Turn off for everyone…' }));
+  await chooseOption('Until', 'For 24 hours', user);
+  await user.click(within(rules).getByRole('button', { name: 'Turn off' }));
+  await waitFor(() => {
+    expect(posted(box, 'PUT', /^filters\/door\/rules\/rule-/)).toHaveLength(2);
   });
   const off = posted(box, 'PUT', /^filters\/door\/rules\/rule-priority$/)[0]?.body as {
     on: boolean;
@@ -489,15 +507,11 @@ test('rules, for an admin on a public filter: priority, keep footage, on or off 
   };
   expect(off.on).toBe(false);
   expect(Date.parse(off.offUntil)).toBeGreaterThan(Date.now() + 23 * 3_600_000);
-  expect(await within(rules).findByText(/Off for everyone until/)).toBeInTheDocument();
-  // A change of level sends the end it has, so it is not cleared by being left out.
-  await user.click(within(priority).getByRole('radio', { name: 'Normal' }));
+  expect(await within(rules).findByText(/^Off for everyone until/)).toBeInTheDocument();
+  // Back to Normal takes the priority rule away.
+  await user.click(within(rules).getByRole('radio', { name: 'Normal' }));
   await waitFor(() => {
-    expect(posted(box, 'PUT', /^filters\/door\/rules\/rule-priority$/)).toHaveLength(2);
-  });
-  expect(posted(box, 'PUT', /rule-priority$/)[1]?.body).toEqual({
-    offUntil: off.offUntil,
-    params: { level: 'normal' },
+    expect(posted(box, 'DELETE', /^filters\/door\/rules\/rule-priority$/)).toHaveLength(1);
   });
 });
 

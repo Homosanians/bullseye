@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useApi } from '../api/context';
-import type {
-  FilterRule,
-  FilterRuleChange,
-  FilterRuleKind,
-  RulePriority,
-  SavedFilter,
-} from '../api/types';
+import type { FilterRule, FilterRuleKind, RulePriority, SavedFilter } from '../api/types';
 import { Button } from '../components/Button';
 import { InfoTip } from '../components/InfoTip';
 import { SegmentedControl } from '../components/SegmentedControl';
@@ -19,10 +13,9 @@ export const RULE_WORDS: Record<FilterRuleKind, string> = {
   priority: 'Priority',
   keep_footage: 'Keep footage',
 };
-const RULE_INFO: Record<FilterRuleKind, string> = {
-  priority: 'Urgent comes first in the feed; it is where subscriptions start their level.',
-  keep_footage: "Footage of what this filter matches is kept longer (the event's own retention).",
-};
+const PRIORITY_INFO =
+  'Urgent comes first in the feed, and is where subscriptions start their level. Normal is no rule.';
+const KEEP_INFO = "Footage of what this filter matches is kept longer (the event's own retention).";
 const OFF_FOR = [
   { value: '', label: 'Until turned on again' },
   { value: '1', label: 'For 1 hour' },
@@ -30,18 +23,21 @@ const OFF_FOR = [
   { value: '168', label: 'For 7 days' },
 ];
 
-/** "Off until 6 Nov, 18:00", "Off", "On". */
-export function ruleStateWords(rule: FilterRule, now = Date.now()): string {
-  if (rule.on) return 'On';
-  if (rule.offUntil !== null && Date.parse(rule.offUntil) > now)
-    return `Off for everyone until ${new Date(rule.offUntil).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`;
-  return 'Off for everyone';
+/** "Off for everyone until 6 Nov 2026, 18:00", "Off for everyone", or null while the rules act. */
+export function rulesOffWords(rules: readonly FilterRule[], now = Date.now()): string | null {
+  if (rules.length === 0 || rules.some((rule) => rule.on)) return null;
+  const until = rules
+    .map((rule) => (rule.offUntil === null ? null : Date.parse(rule.offUntil)))
+    .filter((at): at is number => at !== null && at > now);
+  if (until.length === 0) return 'Off for everyone';
+  return `Off for everyone until ${new Date(Math.min(...until)).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`;
 }
 
 /**
- * The administrator's Rules of a public filter (R5): its priority (normal or urgent)
- * and keeping its footage, each on or off. "Turn off for everyone" is the owner's explicit switch,
- * with an optional end; a mute is a subscription's only. Every change is audited.
+ * The administrator's Rules of a public filter (R5):
+ * Priority, one Normal | Urgent choice (normal is no rule); Keep footage, one switch; and one
+ * "Turn off for everyone…" that opens its end (the owner's explicit switch; a mute is a
+ * subscription's only). Every change is audited.
  */
 export function FilterRules({ filter }: { filter: SavedFilter }) {
   const api = useApi();
@@ -49,7 +45,8 @@ export function FilterRules({ filter }: { filter: SavedFilter }) {
   const [refusal, setRefusal] = useState<string | null>(null);
   const [inUse, setInUse] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [offFor, setOffFor] = useState<Record<string, string>>({});
+  const [choosingOff, setChoosingOff] = useState(false);
+  const [offFor, setOffFor] = useState('');
 
   useEffect(() => {
     let live = true;
@@ -83,16 +80,14 @@ export function FilterRules({ filter }: { filter: SavedFilter }) {
     }
   }, []);
 
-  const put = (rule: FilterRule, change: FilterRuleChange) =>
-    run(async () => {
-      // `offUntil` left out ends an off-until: the one set is always sent back.
-      const kept = await api.changeFilterRule(filter.id, rule.id, {
-        offUntil: rule.offUntil,
-        ...change,
-      });
-      setRules((list) => (list ?? []).map((one) => (one.id === kept.id ? kept : one)));
-    });
-
+  if (rules === null) return null;
+  const priority = rules.find((rule) => rule.kind === 'priority');
+  const keep = rules.find((rule) => rule.kind === 'keep_footage');
+  const urgent = priority !== undefined && priority.params?.level === 'urgent';
+  const off = rulesOffWords(rules);
+  const replace = (kept: FilterRule) => {
+    setRules((list) => (list ?? []).map((one) => (one.id === kept.id ? kept : one)));
+  };
   const add = (kind: FilterRuleKind) =>
     run(async () => {
       const made = await api.addFilterRule(filter.id, {
@@ -101,14 +96,25 @@ export function FilterRules({ filter }: { filter: SavedFilter }) {
       });
       setRules((list) => [...(list ?? []), made]);
     });
-
   const remove = (rule: FilterRule) =>
     run(async () => {
       await api.removeFilterRule(filter.id, rule.id);
       setRules((list) => (list ?? []).filter((one) => one.id !== rule.id));
     });
+  /** Every rule on, or off for everyone with its end. */
+  const turn = (on: boolean, offUntil: string | null) =>
+    run(async () => {
+      for (const rule of rules) {
+        replace(
+          await api.changeFilterRule(
+            filter.id,
+            rule.id,
+            on ? { on: true, offUntil: null } : { on: false, offUntil },
+          ),
+        );
+      }
+    });
 
-  if (rules === null) return null;
   return (
     <section className={styles.filtersSection} aria-label="Rules">
       <div className={styles.filtersSectionHead}>
@@ -117,93 +123,98 @@ export function FilterRules({ filter }: { filter: SavedFilter }) {
           For everyone who reads this filter. Administrators only; each change is audited.
         </InfoTip>
       </div>
-      {(['priority', 'keep_footage'] as const).map((kind) => {
-        const rule = rules.find((one) => one.kind === kind);
-        if (rule === undefined)
-          return (
-            <div key={kind} className={styles.filtersRule}>
-              <span>{RULE_WORDS[kind]}</span>
-              <Button
-                variant="link"
-                disabled={busy}
-                onClick={() => {
-                  void add(kind);
-                }}
-              >
-                Add
-              </Button>
-            </div>
-          );
-        const level = (rule.params?.level as RulePriority | undefined) ?? 'normal';
-        return (
-          <div
-            key={kind}
-            className={styles.filtersRuleCard}
-            aria-label={RULE_WORDS[kind]}
-            role="group"
-          >
-            <Switch
-              label={RULE_WORDS[kind]}
-              checked={rule.on}
-              disabled={busy}
-              after={<InfoTip about={RULE_WORDS[kind]}>{RULE_INFO[kind]}</InfoTip>}
-              onChange={(on) => {
-                void put(rule, on ? { on: true, offUntil: null } : { on: false });
-              }}
-            />
-            <p className={styles.filtersNote}>{ruleStateWords(rule)}.</p>
-            {kind === 'priority' && (
-              <SegmentedControl<RulePriority>
-                label="Priority"
-                options={[
-                  { value: 'normal', label: 'Normal' },
-                  { value: 'urgent', label: 'Urgent' },
-                ]}
-                value={level}
-                onChange={(next) => {
-                  void put(rule, { params: { level: next } });
-                }}
-              />
-            )}
-            {rule.on && (
-              <div className={styles.filtersRow}>
-                <Select
-                  label="Turn off for everyone"
-                  options={OFF_FOR}
-                  value={offFor[rule.id] ?? ''}
-                  onChange={(event) => {
-                    setOffFor((was) => ({ ...was, [rule.id]: event.target.value }));
-                  }}
-                />
-                <Button
-                  disabled={busy}
-                  onClick={() => {
-                    const hours = offFor[rule.id] ?? '';
-                    void put(rule, {
-                      on: false,
-                      offUntil:
-                        hours === ''
-                          ? null
-                          : new Date(Date.now() + Number(hours) * 3_600_000).toISOString(),
-                    });
-                  }}
-                >
-                  Turn off
-                </Button>
-              </div>
-            )}
+      <div className={styles.filtersRow}>
+        <SegmentedControl<RulePriority>
+          label="Priority"
+          options={[
+            { value: 'normal', label: 'Normal' },
+            { value: 'urgent', label: 'Urgent' },
+          ]}
+          value={urgent ? 'urgent' : 'normal'}
+          onChange={(next) => {
+            if (next === 'normal') {
+              if (priority) void remove(priority);
+            } else if (priority) {
+              void run(async () => {
+                replace(
+                  await api.changeFilterRule(filter.id, priority.id, {
+                    offUntil: priority.offUntil,
+                    params: { level: 'urgent' },
+                  }),
+                );
+              });
+            } else void add('priority');
+          }}
+        />
+        <InfoTip about="Priority">{PRIORITY_INFO}</InfoTip>
+      </div>
+      <Switch
+        label="Keep footage"
+        checked={keep !== undefined}
+        disabled={busy}
+        after={<InfoTip about="Keep footage">{KEEP_INFO}</InfoTip>}
+        onChange={(on) => {
+          if (on) void add('keep_footage');
+          else if (keep) void remove(keep);
+        }}
+      />
+      {rules.length > 0 &&
+        (off !== null ? (
+          <div className={styles.filtersRow}>
+            <span className={styles.filtersNote}>{off}</span>
             <Button
-              variant="linkDanger"
               disabled={busy}
               onClick={() => {
-                void remove(rule);
+                void turn(true, null);
               }}
             >
-              Remove the rule
+              Turn on
             </Button>
           </div>
-        );
-      })}
+        ) : choosingOff ? (
+          <div className={styles.filtersRow}>
+            <Select
+              label="Until"
+              options={OFF_FOR}
+              value={offFor}
+              onChange={(event) => {
+                setOffFor(event.target.value);
+              }}
+            />
+            <Button
+              disabled={busy}
+              onClick={() => {
+                setChoosingOff(false);
+                void turn(
+                  false,
+                  offFor === ''
+                    ? null
+                    : new Date(Date.now() + Number(offFor) * 3_600_000).toISOString(),
+                );
+              }}
+            >
+              Turn off
+            </Button>
+            <Button
+              variant="link"
+              onClick={() => {
+                setChoosingOff(false);
+              }}
+            >
+              Cancel
+            </Button>
+          </div>
+        ) : (
+          <Button
+            className={styles.filtersMore}
+            disabled={busy}
+            onClick={() => {
+              setChoosingOff(true);
+            }}
+          >
+            Turn off for everyone…
+          </Button>
+        ))}
       {inUse && (
         <p role="status" className={styles.filtersNote}>
           <strong>Editing comes with the switch-over.</strong> {SWITCH_OVER_DETAIL}
