@@ -151,7 +151,8 @@ public static class ControlApp
             services.GetRequiredService<CaseStore>(),
             services.GetRequiredService<EventStore>(),
             services.GetRequiredService<IEventBus>(),
-            services.GetRequiredService<RecordingWatch>()));
+            services.GetRequiredService<RecordingWatch>(),
+            services.GetRequiredService<EventRules>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<MediaLink>());
         // The video relay (Task 28): the tickets it hands the media core, signed with the key file the core checks them with.
         builder.Services.AddSingleton(services => new MediaTickets(
@@ -472,6 +473,26 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddHostedService(services => services.GetRequiredService<SubscriptionMigration>());
+
+        // F4: the rules on filters, the one-shot move of today's rules' priority, footage keeping and admins' mutes into them, right after the
+        // subscriptions; and their reader, which stays on today's path (RulePaths.Live) until F5.
+        builder.Services.AddSingleton(services => new FilterRuleStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new FilterRuleMigration(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddHostedService(services => services.GetRequiredService<FilterRuleMigration>());
+        builder.Services.AddSingleton(services => new EventRules(
+            services.GetService<RulePathChoice>()?.Path ?? RulePaths.Live,
+            services.GetRequiredService<FilterRuleStore>(),
+            services.GetRequiredService<FilterStore>(),
+            services.GetRequiredService<EventStore>(),
+            services.GetService<ObjectStore>(),
+            services.GetService<ZoneStore>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<IEventBus>(),
+            services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddHostedService(services => services.GetRequiredService<EventRules>());
 
         // 1d Task 12b: the AI host, local on its socket or remote over mutual TLS, dialled only while a camera uses the
         // detector; the marker that has the supervisor run a local one; the pusher that keeps it at the configuration (a test swaps in its fake).

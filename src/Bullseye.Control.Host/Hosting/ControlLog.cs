@@ -896,6 +896,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Notifications: the subscriptions were made, but the audit of the rules that pushed only while armed failed ({ErrorType})")]
     public static partial void SubscriptionsAuditFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Filters: {Made} rules made from the alert rules, {Muted} off until an admin's mute ends, {Pending} alert rules left for the filters sync")]
+    public static partial void FilterRulesMade(ILogger logger, int made, int muted, int pending);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Filters: making the rules from the alert rules failed ({ErrorType}); nothing was changed, and the next start tries again")]
+    public static partial void FilterRulesFailed(ILogger logger, string errorType);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Filters: the feed view {View} has a rule or priority list that no filter condition says yet; it is left for the filters sync (F5)")]
     public static partial void FilterViewPending(ILogger logger, string view);
 
