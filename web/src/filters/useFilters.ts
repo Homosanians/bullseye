@@ -28,7 +28,13 @@ export interface FiltersSnapshot {
   places: readonly FilterPlace[];
 }
 
-const EMPTY: FiltersSnapshot = { loaded: false, failed: false, filters: [], others: [], places: [] };
+const EMPTY: FiltersSnapshot = {
+  loaded: false,
+  failed: false,
+  filters: [],
+  others: [],
+  places: [],
+};
 
 interface Store {
   snapshot: FiltersSnapshot;
@@ -169,7 +175,9 @@ export interface Filters extends FiltersSnapshot {
    * Writes my places: `order` is my filters' ids in the order wanted (built-ins first, as they
    * stay), each with its pin and hide. The whole list is sent, as the route replaces it.
    */
-  place: (places: readonly { filterId: string; pinned: boolean; hidden: boolean }[]) => Promise<void>;
+  place: (
+    places: readonly { filterId: string; pinned: boolean; hidden: boolean }[],
+  ) => Promise<void>;
 }
 
 /** The saved filters and my places, read once and shared (see the file's note). */
@@ -229,11 +237,9 @@ export function placesWith(
   change: { pinned?: boolean; hidden?: boolean; move?: -1 | 1 },
 ): { filterId: string; pinned: boolean; hidden: boolean }[] {
   const place = new Map(filters.places.map((one) => [one.filterId, one]));
-  const order = [
-    ...filters.lists.builtIns,
-    ...filters.lists.shown,
-    ...filters.lists.hidden,
-  ].filter((filter) => filters.filters.some((one) => one.id === filter.id));
+  const order = [...filters.lists.builtIns, ...filters.lists.shown, ...filters.lists.hidden].filter(
+    (filter) => filters.filters.some((one) => one.id === filter.id),
+  );
   const ids = order.map((filter) => filter.id);
   const at = ids.indexOf(filterId);
   if (change.move !== undefined && at >= 0) {

@@ -1,0 +1,455 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, test, vi } from 'vitest';
+import { createApiClient } from '../api/client';
+import { ApiContext } from '../api/context';
+import {
+  PROBLEM_FILTER_IN_USE,
+  PROBLEM_TOO_MANY_PREVIEWS,
+  type FilterRule,
+  type FilterSubscription,
+  type Me,
+  type SavedFilter,
+} from '../api/types';
+import { ADMIN_ME, AsAdmin } from '../test/asAdmin';
+import { chooseOption } from '../test/chooseOption';
+import { FilterEditor } from './FilterEditor';
+import { PREVIEW_WAIT_MS } from './useFilterPreview';
+
+vi.setConfig({ testTimeout: 20_000 });
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const VIEWER: Me = { ...ADMIN_ME, id: 'vic', name: 'Vic', isAdmin: false, level: 'viewOnly' };
+
+const DOOR: SavedFilter = {
+  id: 'door',
+  name: 'Входная дверь',
+  visibility: 'public',
+  builtIn: null,
+  ownerUserId: null,
+  createdBy: 'you',
+  conditions: {
+    version: 1,
+    all: [
+      { kind: 'camera', include: ['gate'], leaveOut: [], hidden: 2 },
+      { kind: 'label', include: ['person'], leaveOut: [], minConfidence: 0.6 },
+      { kind: 'dwell', zones: [{ name: 'Porch' }], seconds: 10 },
+      { kind: 'any_of', groups: [[{ kind: 'counted' }]] },
+    ],
+  },
+  revision: 3,
+  created: '2026-11-01T00:00:00Z',
+  updated: '2026-11-01T00:00:00Z',
+  hiddenCameras: 2,
+};
+
+const MINE: SavedFilter = {
+  ...DOOR,
+  id: 'mine',
+  name: 'Мои машины',
+  visibility: 'private',
+  ownerUserId: 'vic',
+  conditions: { version: 1, all: [{ kind: 'label', include: ['car'], leaveOut: [] }] },
+};
+
+const DETECTIONS: SavedFilter = {
+  ...DOOR,
+  id: '00000000000000000000000000000002',
+  name: 'Detections',
+  builtIn: 'detections',
+  conditions: { version: 1, all: [{ kind: 'label', include: [], leaveOut: [] }] },
+};
+
+interface Sent {
+  method: string;
+  path: string;
+  body?: unknown;
+}
+
+type Answer = { status: number; body?: unknown; headers?: Record<string, string> };
+
+/** A box answering the editor's routes; `answer` may override any of them. */
+function stubBox(answer: (sent: Sent) => Answer | undefined = () => undefined) {
+  const sent: Sent[] = [];
+  let subscription: FilterSubscription | null = null;
+  let rules: FilterRule[] = [];
+  const api = createApiClient({
+    fetch: (input, init) => {
+      const url = new URL(input, 'https://box.example');
+      const path = url.pathname.replace(/^\/api\/v1\//, '');
+      const method = init?.method ?? 'GET';
+      const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined;
+      const one: Sent = { method, path, ...(body === undefined ? {} : { body }) };
+      sent.push(one);
+      const json = (status: number, value?: unknown, headers: Record<string, string> = {}) =>
+        Promise.resolve(
+          value === undefined
+            ? new Response(null, { status })
+            : new Response(JSON.stringify(value), {
+                status,
+                headers: {
+                  'content-type': status >= 400 ? 'application/problem+json' : 'application/json',
+                  ...headers,
+                },
+              }),
+        );
+      const own = answer(one);
+      if (own) return json(own.status, own.body, own.headers);
+      const route = `${method} ${path}`;
+      if (/^GET devices\/[^/]+\/zones$/.test(route)) return json(200, []);
+      if (route === 'GET events/kinds') return json(200, { items: [] });
+      if (/^GET filters\/[^/]+\/preview$/.test(route))
+        return json(200, { count: 12, capped: false, rows: [] });
+      if (route === 'POST filters/preview') return json(200, { count: 4, capped: false, rows: [] });
+      if (/^GET filters\/[^/]+\/subscription$/.test(route)) return json(200, { subscription });
+      if (/^PUT filters\/[^/]+\/subscription$/.test(route)) {
+        const draft = body as Partial<FilterSubscription>;
+        subscription = {
+          id: 'sub-1',
+          userId: 'you',
+          filterId: path.split('/')[1] ?? '',
+          channels: draft.channels ?? ['push'],
+          level: draft.level ?? 'normal',
+          breakSeconds: draft.breakSeconds ?? null,
+          quietHours: draft.quietHours ?? null,
+          setBy: 'self',
+          setByUserId: null,
+          policy: 'may_leave',
+          pausedUntil: draft.pausedUntil ?? null,
+          mayLeave: true,
+        };
+        return json(200, subscription);
+      }
+      if (/^GET filters\/[^/]+\/rules$/.test(route)) return json(200, rules);
+      if (/^POST filters\/[^/]+\/rules$/.test(route)) {
+        const draft = body as { kind: string; params?: Record<string, unknown> };
+        const made: FilterRule = {
+          id: `rule-${draft.kind}`,
+          filterId: 'door',
+          kind: draft.kind,
+          params: draft.params ?? {},
+          on: true,
+          offUntil: null,
+          madeByUserId: 'you',
+          created: '2026-11-06T10:00:00.000Z',
+          updated: '2026-11-06T10:00:00.000Z',
+        };
+        rules = [...rules, made];
+        return json(201, made);
+      }
+      if (/^PUT filters\/[^/]+\/rules\/[^/]+$/.test(route)) {
+        const change = body as Partial<FilterRule>;
+        const id = path.split('/')[3];
+        rules = rules.map((rule) => (rule.id === id ? { ...rule, ...change } : rule));
+        return json(
+          200,
+          rules.find((rule) => rule.id === id),
+        );
+      }
+      if (/^PUT filters\/[^/]+$/.test(route)) return json(200, { ...DOOR, ...(body as object) });
+      if (route === 'POST filters')
+        return json(201, { ...MINE, id: 'made', ...(body as object), revision: 1 });
+      if (/^DELETE filters\/[^/]+$/.test(route)) return json(204);
+      return json(404, { type: 'about:blank', title: 'Not found', status: 404 });
+    },
+  });
+  return { api, sent };
+}
+
+function edit(
+  filter: SavedFilter,
+  box: ReturnType<typeof stubBox>,
+  me: Me = ADMIN_ME,
+  handlers: Partial<{ onSavedAs: () => void; onChanged: () => void; onDeleted: () => void }> = {},
+) {
+  const props = {
+    onSavedAs: vi.fn(),
+    onChanged: vi.fn(),
+    onDeleted: vi.fn(),
+    ...handlers,
+  };
+  render(
+    <ApiContext value={box.api}>
+      <AsAdmin me={me}>
+        <FilterEditor
+          filter={filter}
+          cameras={[
+            { id: 'gate', name: 'Gate' },
+            { id: 'yard', name: 'Yard' },
+          ]}
+          search={{ cameras: ['yard'], sources: [], types: [] }}
+          {...props}
+        />
+      </AsAdmin>
+    </ApiContext>,
+  );
+  return { ...props, user: userEvent.setup() };
+}
+
+const posted = (box: ReturnType<typeof stubBox>, method: string, path: RegExp) =>
+  box.sent.filter((one) => one.method === method && path.test(one.path));
+
+test('every condition shows: the lists, the least score, a stateful one counted from its making, hidden cameras, the rest kept', async () => {
+  edit(DOOR, stubBox());
+  const editor = screen.getByRole('region', { name: 'Входная дверь: conditions' });
+  expect(within(editor).getByRole('region', { name: 'Cameras' })).toBeInTheDocument();
+  expect(within(editor).getByRole('region', { name: 'Labels' })).toBeInTheDocument();
+  expect(
+    within(editor).getByText("Cameras: + 2 cameras you can't see. They are kept."),
+  ).toBeInTheDocument();
+  expect(within(editor).getByRole('checkbox', { name: 'Detected objects only' })).toBeChecked();
+  expect(within(editor).getByRole('spinbutton', { name: 'At least' })).toHaveValue(60);
+  const dwell = within(editor).getByRole('group', { name: 'Stays in a zone' });
+  expect(within(dwell).getByText('Counted from when it was created.')).toBeInTheDocument();
+  expect(within(dwell).getByRole('spinbutton', { name: 'For at least' })).toHaveValue(10);
+  expect(within(editor).getByRole('group', { name: 'Kept as it is' })).toHaveTextContent(
+    'Any of these groups',
+  );
+  // The saved filter's own preview.
+  expect(
+    await screen.findByText('Would have matched 12 times in the last 24 hours'),
+  ).toBeInTheDocument();
+});
+
+test('a change is a draft: its preview is asked after a pause, and Save writes the conditions as they are', async () => {
+  const box = stubBox();
+  const { user, onChanged } = edit(DOOR, box);
+  await screen.findByText('Would have matched 12 times in the last 24 hours');
+  await chooseOption('Add condition', 'Count in a zone', user);
+  const count = screen.getByRole('group', { name: 'Count in a zone' });
+  expect(within(count).getByText('Counted from when it was created.')).toBeInTheDocument();
+  expect(screen.getByText('Not saved: the results show the filter as saved.')).toBeInTheDocument();
+  await waitFor(
+    () => {
+      expect(posted(box, 'POST', /^filters\/preview$/)).toHaveLength(1);
+    },
+    { timeout: PREVIEW_WAIT_MS * 4 },
+  );
+  expect(
+    await screen.findByText('Would have matched 4 times in the last 24 hours'),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(onChanged).toHaveBeenCalled();
+  });
+  const put = posted(box, 'PUT', /^filters\/door$/)[0]?.body as {
+    conditions: { all: { kind: string; hidden?: number }[] };
+  };
+  // The hidden cameras' count and the OR group go back as they were read.
+  expect(put.conditions.all.map((one) => one.kind)).toEqual([
+    'camera',
+    'label',
+    'dwell',
+    'any_of',
+    'count',
+  ]);
+  expect(put.conditions.all[0]?.hidden).toBe(2);
+});
+
+test('a busy box (429) is waited on calmly, the last count kept', async () => {
+  let busy = true;
+  const box = stubBox((sent) =>
+    sent.method === 'POST' && sent.path === 'filters/preview' && busy
+      ? {
+          status: 429,
+          body: { type: PROBLEM_TOO_MANY_PREVIEWS, title: 'Too many previews', status: 429 },
+          headers: { 'Retry-After': '1' },
+        }
+      : undefined,
+  );
+  const { user } = edit(DOOR, box);
+  await screen.findByText('Would have matched 12 times in the last 24 hours');
+  await user.click(screen.getByRole('checkbox', { name: 'Detected objects only' }));
+  expect(
+    await screen.findByText('The box is counting other previews; trying again in 1 s.'),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).toBeNull();
+  busy = false;
+  expect(
+    await screen.findByText('Would have matched 4 times in the last 24 hours', undefined, {
+      timeout: 4000,
+    }),
+  ).toBeInTheDocument();
+});
+
+test('the 422s are shown at their fields: the name, a condition, the conditions', async () => {
+  const box = stubBox((sent) =>
+    sent.method === 'PUT' && sent.path === 'filters/door'
+      ? {
+          status: 422,
+          body: {
+            type: 'urn:bullseye:problem:validation',
+            title: 'The filter was not saved',
+            status: 422,
+            errors: [
+              { path: 'name', message: 'Another filter has this name.' },
+              {
+                path: 'conditions.all[2]',
+                message: 'Porch has 8 dwell thresholds in use: 5, 10, 15.',
+              },
+            ],
+          },
+        }
+      : undefined,
+  );
+  const { user } = edit(DOOR, box);
+  await user.clear(screen.getByRole('textbox', { name: 'Name' }));
+  await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Gate');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText('Another filter has this name.')).toBeInTheDocument();
+  const dwell = screen.getByRole('group', { name: 'Stays in a zone' });
+  expect(within(dwell).getByRole('alert')).toHaveTextContent('Porch has 8 dwell thresholds in use');
+});
+
+test('a filter that is still an alert rule or a view says editing comes with the switch-over', async () => {
+  const box = stubBox((sent) =>
+    sent.method === 'PUT' && sent.path === 'filters/door'
+      ? {
+          status: 409,
+          body: { type: PROBLEM_FILTER_IN_USE, title: 'In use', status: 409 },
+        }
+      : undefined,
+  );
+  const { user } = edit(DOOR, box);
+  await user.click(screen.getByRole('checkbox', { name: 'Detected objects only' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText('Editing comes with the switch-over.')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('save as filter makes a new one with the search kept, from any list; public is for admins only', async () => {
+  const box = stubBox();
+  const { user, onSavedAs } = edit(DETECTIONS, box, VIEWER);
+  // A built-in: no Save, no Delete, no name; Save as filter only.
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Save as filter' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Save as filter' });
+  expect(within(dialog).queryByRole('radiogroup', { name: 'Who sees it' })).toBeNull();
+  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Мои машины');
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(onSavedAs).toHaveBeenCalled();
+  });
+  expect(posted(box, 'POST', /^filters$/)[0]?.body).toEqual({
+    name: 'Мои машины',
+    visibility: 'private',
+    conditions: {
+      version: 1,
+      all: [
+        { kind: 'label', include: [], leaveOut: [] },
+        { kind: 'camera', include: ['yard'], leaveOut: [] },
+      ],
+    },
+  });
+});
+
+test('delete asks first; a viewer edits their own private filter, never a public one', async () => {
+  const box = stubBox();
+  const { user, onDeleted } = edit(MINE, box, VIEWER);
+  await user.click(screen.getByRole('button', { name: 'Delete' }));
+  const confirm = await screen.findByRole('dialog', { name: 'Delete Мои машины?' });
+  await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+  await waitFor(() => {
+    expect(onDeleted).toHaveBeenCalled();
+  });
+  expect(posted(box, 'DELETE', /^filters\/mine$/)).toHaveLength(1);
+});
+
+test('a viewer reads a public filter: no Save, no Delete, no Rules', async () => {
+  edit(DOOR, stubBox(), VIEWER);
+  await screen.findByText('Would have matched 12 times in the last 24 hours');
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Rules' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Save as filter' })).toBeInTheDocument();
+});
+
+test('notify me: push at critical says how the browser shows it, and writes my subscription', async () => {
+  const box = stubBox();
+  const { user } = edit(DOOR, box);
+  const notify = await screen.findByRole('region', { name: 'Notify me' });
+  expect(
+    await within(notify).findByText('You are not notified about this filter.'),
+  ).toBeInTheDocument();
+  await user.click(within(notify).getByRole('button', { name: 'Notify me' }));
+  await user.click(within(notify).getByRole('radio', { name: 'Critical' }));
+  expect(
+    within(notify).getByText('Critical arrives as important in the browser.'),
+  ).toBeInTheDocument();
+  await user.click(within(notify).getByRole('button', { name: 'Notify me' }));
+  expect(await within(notify).findByText('You are notified: Push, critical.')).toBeInTheDocument();
+  expect(posted(box, 'PUT', /^filters\/door\/subscription$/)[0]?.body).toMatchObject({
+    channels: ['push'],
+    level: 'critical',
+    breakSeconds: null,
+    quietHours: null,
+  });
+});
+
+test('a subscription an admin set and that may not be left cannot be left', async () => {
+  const set: FilterSubscription = {
+    id: 's',
+    userId: 'vic',
+    filterId: 'door',
+    channels: ['email'],
+    level: 'normal',
+    breakSeconds: null,
+    quietHours: null,
+    setBy: 'admin',
+    setByUserId: 'you',
+    policy: 'mandatory',
+    pausedUntil: null,
+    mayLeave: false,
+  };
+  const box = stubBox((sent) =>
+    sent.method === 'GET' && sent.path === 'filters/door/subscription'
+      ? { status: 200, body: { subscription: set } }
+      : undefined,
+  );
+  const { user } = edit(DOOR, box, VIEWER);
+  const notify = await screen.findByRole('region', { name: 'Notify me' });
+  expect(
+    await within(notify).findByText(/E-mail, normal\. Set by an administrator\./),
+  ).toBeInTheDocument();
+  await user.click(within(notify).getByRole('button', { name: 'Change' }));
+  expect(within(notify).getByRole('button', { name: 'Stop notifying me' })).toBeDisabled();
+  expect(
+    within(notify).getByText('An administrator set this subscription and it may not be left.'),
+  ).toBeInTheDocument();
+});
+
+test('rules, for an admin on a public filter: priority, keep footage, on or off for everyone with an end', async () => {
+  const box = stubBox();
+  const { user } = edit(DOOR, box);
+  const rules = await screen.findByRole('region', { name: 'Rules' });
+  await user.click(within(rules).getAllByRole('button', { name: 'Add' })[0] as HTMLElement);
+  const priority = await within(rules).findByRole('group', { name: 'Priority' });
+  expect(posted(box, 'POST', /^filters\/door\/rules$/)[0]?.body).toEqual({
+    kind: 'priority',
+    params: { level: 'urgent' },
+  });
+  await chooseOption('Turn off for everyone', 'For 24 hours', user);
+  await act(async () => {
+    await user.click(within(priority).getByRole('button', { name: 'Turn off' }));
+  });
+  const off = posted(box, 'PUT', /^filters\/door\/rules\/rule-priority$/)[0]?.body as {
+    on: boolean;
+    offUntil: string;
+  };
+  expect(off.on).toBe(false);
+  expect(Date.parse(off.offUntil)).toBeGreaterThan(Date.now() + 23 * 3_600_000);
+  expect(await within(rules).findByText(/Off for everyone until/)).toBeInTheDocument();
+  // A change of level sends the end it has, so it is not cleared by being left out.
+  await user.click(within(priority).getByRole('radio', { name: 'Normal' }));
+  await waitFor(() => {
+    expect(posted(box, 'PUT', /^filters\/door\/rules\/rule-priority$/)).toHaveLength(2);
+  });
+  expect(posted(box, 'PUT', /rule-priority$/)[1]?.body).toEqual({
+    offUntil: off.offUntil,
+    params: { level: 'normal' },
+  });
+});

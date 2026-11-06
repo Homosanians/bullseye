@@ -939,7 +939,9 @@ export function TimeScroller({
   const feedState = useFeedState(feedTabs || (cameras !== undefined && gridDetections !== null));
   const followsFeed =
     feedTabs &&
-    (feedState.show !== 'all' || feedState.filter.saved !== undefined || conditionCount(feedState.filter) > 0);
+    (feedState.show !== 'all' ||
+      feedState.filter.saved !== undefined ||
+      conditionCount(feedState.filter) > 0);
   const ownCamera = useMemo(() => [deviceId], [deviceId]);
   const eventSingle = useEventMarks(
     deviceId,

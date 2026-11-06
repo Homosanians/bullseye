@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
-import type {
-  FilterSubscription,
-  NoticeLogRow,
-  SavedFilter,
-  UserSummary,
-} from '../../api/types';
+import type { FilterSubscription, NoticeLogRow, SavedFilter, UserSummary } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Select } from '../../components/Select';
 import { SettingGroup } from '../../components/SettingRow';
-import { CHANNEL_WORDS, LEVEL_WORDS, SubscriptionForm, subscriptionWords } from '../../filters/SubscriptionForm';
+import {
+  CHANNEL_WORDS,
+  LEVEL_WORDS,
+  SubscriptionForm,
+  subscriptionWords,
+} from '../../filters/SubscriptionForm';
 import { isSystemFilter, useFilters } from '../../filters/useFilters';
 import { formatDateTime } from '../../time/boxTime';
 import { filterHref } from '../events/eventsAddress';
@@ -96,7 +96,12 @@ export function MySubscriptionsCard() {
   const [mine, setMine] = useState<ReadonlyMap<string, FilterSubscription | null> | null>(null);
   const [failed, setFailed] = useState(false);
   const readable = useMemo(
-    () => [...filters.lists.system, ...filters.lists.builtIns, ...filters.lists.shown, ...filters.lists.hidden],
+    () => [
+      ...filters.lists.system,
+      ...filters.lists.builtIns,
+      ...filters.lists.shown,
+      ...filters.lists.hidden,
+    ],
     [filters.lists],
   );
   const ids = readable
@@ -427,7 +432,8 @@ export function NoticeLogCard() {
                   <td>{filterName(row.filterId)}</td>
                   <td>{row.filterRevision}</td>
                   <td>
-                    {(CHANNEL_WORDS as Record<string, string | undefined>)[row.channel] ?? row.channel}
+                    {(CHANNEL_WORDS as Record<string, string | undefined>)[row.channel] ??
+                      row.channel}
                   </td>
                   <td>{LEVEL_WORDS[row.level]}</td>
                   <td>{RESULT_WORDS[row.result] ?? row.result}</td>

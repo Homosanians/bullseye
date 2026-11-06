@@ -120,9 +120,7 @@ function typeChips(
 function listWords(choice: FeedChoice, state: FeedState): string {
   if (state.saved !== null) return state.saved.name;
   if (filterIdOf(choice) !== null) return 'Filter';
-  return (
-    state.filters.lists.builtIns.find((filter) => choiceOf(filter) === choice)?.name ?? choice
-  );
+  return state.filters.lists.builtIns.find((filter) => choiceOf(filter) === choice)?.name ?? choice;
 }
 
 /** Where the results come from (the seam E2's filters plug into). */

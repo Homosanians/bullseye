@@ -56,7 +56,11 @@ export function conditionWords(
       return `${head}: ${zoneWords(condition.zones)}, ${String(condition.atLeast)} or more.${tail}`;
     case 'line':
       return `${head}: ${condition.include.join(', ') || 'any line'}${
-        condition.direction === undefined ? '' : condition.direction === 'a_to_b' ? ', A to B' : ', B to A'
+        condition.direction === undefined
+          ? ''
+          : condition.direction === 'a_to_b'
+            ? ', A to B'
+            : ', B to A'
       }.${tail}`;
     case 'counted':
       return head;

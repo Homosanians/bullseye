@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useApi } from '../api/context';
-import type { FilterRule, FilterRuleChange, FilterRuleKind, RulePriority, SavedFilter } from '../api/types';
+import type {
+  FilterRule,
+  FilterRuleChange,
+  FilterRuleKind,
+  RulePriority,
+  SavedFilter,
+} from '../api/types';
 import { Button } from '../components/Button';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
@@ -107,7 +113,9 @@ export function FilterRules({ filter }: { filter: SavedFilter }) {
       <div className={styles.filtersSectionHead}>
         <h3 className={styles.filtersSectionTitle}>Rules</h3>
       </div>
-      <p className={styles.filtersNote}>For everyone who reads this filter. Administrators only; each change is audited.</p>
+      <p className={styles.filtersNote}>
+        For everyone who reads this filter. Administrators only; each change is audited.
+      </p>
       {(['priority', 'keep_footage'] as const).map((kind) => {
         const rule = rules.find((one) => one.kind === kind);
         if (rule === undefined)
@@ -127,7 +135,12 @@ export function FilterRules({ filter }: { filter: SavedFilter }) {
           );
         const level = (rule.params?.level as RulePriority | undefined) ?? 'normal';
         return (
-          <div key={kind} className={styles.filtersRuleCard} aria-label={RULE_WORDS[kind]} role="group">
+          <div
+            key={kind}
+            className={styles.filtersRuleCard}
+            aria-label={RULE_WORDS[kind]}
+            role="group"
+          >
             <Switch
               label={RULE_WORDS[kind]}
               checked={rule.on}

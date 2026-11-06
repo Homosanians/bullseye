@@ -45,12 +45,22 @@ import {
 } from './filterDraft';
 import { FilterRules } from './FilterRules';
 import { NotifyMe } from './NotifyMe';
-import { SWITCH_OVER_DETAIL, SWITCH_OVER_WORDS, fieldErrorsOf, isFilterInUse, refusalWords } from './problems';
+import {
+  SWITCH_OVER_DETAIL,
+  SWITCH_OVER_WORDS,
+  fieldErrorsOf,
+  isFilterInUse,
+  refusalWords,
+} from './problems';
 import { previewWords, useFilterPreview } from './useFilterPreview';
 import styles from './filters.module.css';
 
 /** Whether I may change a filter: never a built-in; a public one as an admin; a private one as its owner. */
-export function mayWrite(filter: SavedFilter, me: { id: string } | null, isAdmin: boolean): boolean {
+export function mayWrite(
+  filter: SavedFilter,
+  me: { id: string } | null,
+  isAdmin: boolean,
+): boolean {
   if (filter.builtIn !== null) return false;
   return filter.visibility === 'public' ? isAdmin : filter.ownerUserId === me?.id;
 }
@@ -181,7 +191,11 @@ export function FilterEditor({
     const zonesOf = (one: { zones: { name?: string; id?: string }[] }) =>
       new Set(one.zones.map((zone) => zone.name ?? zone.id ?? ''));
     const zonePicker = (one: Extract<FactCondition, { zones: unknown }>) => (
-      <div className={styles.filtersChecks} role="group" aria-label={`${KIND_WORDS[one.kind]}: zones`}>
+      <div
+        className={styles.filtersChecks}
+        role="group"
+        aria-label={`${KIND_WORDS[one.kind]}: zones`}
+      >
         {zoneNames.length === 0 && <p className={styles.filtersNote}>No zones are drawn yet.</p>}
         {zoneNames.map((zone) => {
           const chosen = zonesOf(one);
@@ -290,7 +304,9 @@ export function FilterEditor({
                 put(next);
               }}
             />
-            <p className={styles.filtersNote}>A crossing whose direction the camera does not say matches no direction.</p>
+            <p className={styles.filtersNote}>
+              A crossing whose direction the camera does not say matches no direction.
+            </p>
           </>
         )}
         {errors.get(index) !== undefined && (
@@ -345,8 +361,8 @@ export function FilterEditor({
       )}
       {filter.builtIn !== null && (
         <p className={styles.filtersNote}>
-          A built-in list: it cannot be changed or deleted. Change the conditions and save them as
-          a filter of your own.
+          A built-in list: it cannot be changed or deleted. Change the conditions and save them as a
+          filter of your own.
         </p>
       )}
 
@@ -465,7 +481,9 @@ export function FilterEditor({
       <p role="status" className={styles.filtersPreview}>
         {previewWords(preview)}
       </p>
-      {changed && <p className={styles.filtersDraft}>Not saved: the results show the filter as saved.</p>}
+      {changed && (
+        <p className={styles.filtersDraft}>Not saved: the results show the filter as saved.</p>
+      )}
       {inUse && (
         <p role="status" className={styles.filtersNote}>
           <strong>{SWITCH_OVER_WORDS}.</strong> {SWITCH_OVER_DETAIL}
@@ -557,10 +575,12 @@ function useZoneNames(cameras: readonly SheetCamera[]): string[] {
     let live = true;
     const ids = key === '' ? [] : key.split(',');
     void Promise.all(
-      ids.map((id) => api.getZones(id).then(
-        (list) => list.filter((zone) => zone.kind === 'alert'),
-        () => [] as Zone[],
-      )),
+      ids.map((id) =>
+        api.getZones(id).then(
+          (list) => list.filter((zone) => zone.kind === 'alert'),
+          () => [] as Zone[],
+        ),
+      ),
     ).then((lists) => {
       if (!live) return;
       const byName = new Map<string, string>();
@@ -598,13 +618,15 @@ function SaveAsDialog({
       return;
     }
     setSaving(true);
-    api.createFilter({ name: name.trim(), visibility, conditions }).then(onSaved, (failure: unknown) => {
-      setSaving(false);
-      const fields = fieldErrorsOf(failure);
-      setErrors(
-        fields.length > 0 ? errorsByPlace(fields) : new Map([['name', refusalWords(failure)]]),
-      );
-    });
+    api
+      .createFilter({ name: name.trim(), visibility, conditions })
+      .then(onSaved, (failure: unknown) => {
+        setSaving(false);
+        const fields = fieldErrorsOf(failure);
+        setErrors(
+          fields.length > 0 ? errorsByPlace(fields) : new Map([['name', refusalWords(failure)]]),
+        );
+      });
   };
   return (
     <Modal title="Save as filter" onClose={onCancel} compact>
@@ -631,11 +653,13 @@ function SaveAsDialog({
             onChange={setVisibility}
           />
         )}
-        {[...errors].filter(([place]) => place !== 'name').map(([place, message]) => (
-          <p key={String(place)} role="alert" className={styles.filtersError}>
-            {message}
-          </p>
-        ))}
+        {[...errors]
+          .filter(([place]) => place !== 'name')
+          .map(([place, message]) => (
+            <p key={String(place)} role="alert" className={styles.filtersError}>
+              {message}
+            </p>
+          ))}
         <ModalActions>
           <Button block type="button" onClick={onCancel}>
             Cancel

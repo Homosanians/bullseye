@@ -51,7 +51,10 @@ export const KIND_WORDS: Record<FilterCondition['kind'], string> = {
 export const COUNTED_FROM_CREATION = 'Counted from when it was created.';
 
 const pickFromZones = (picks: readonly FilterZonePick[]): RuleZonePick[] =>
-  picks.map((pick) => ({ id: pick.id ?? null, name: pick.id === undefined ? (pick.name ?? '') : null }));
+  picks.map((pick) => ({
+    id: pick.id ?? null,
+    name: pick.id === undefined ? (pick.name ?? '') : null,
+  }));
 const zonesFromPick = (picks: readonly RuleZonePick[]): FilterZonePick[] =>
   picks.map((pick) => (pick.id !== null ? { id: pick.id } : { name: pick.name ?? '' }));
 
@@ -125,7 +128,13 @@ export function withPicks(
     if (at >= 0) {
       const was = next[at] as FilterCondition;
       // The same lists stay the same object: an unchanged condition goes back exactly as read.
-      if (JSON.stringify({ include: (was as { include: unknown }).include, leaveOut: (was as { leaveOut: unknown }).leaveOut }) === JSON.stringify(lists)) continue;
+      if (
+        JSON.stringify({
+          include: (was as { include: unknown }).include,
+          leaveOut: (was as { leaveOut: unknown }).leaveOut,
+        }) === JSON.stringify(lists)
+      )
+        continue;
       next[at] = { ...was, ...lists } as FilterCondition;
     } else {
       next.push({ kind, ...lists } as FilterCondition);
@@ -237,7 +246,9 @@ export function withSearch(
     const was = all[at] as Extract<FilterCondition, { kind: typeof kind }>;
     // Both must pass: what the search names inside what the filter names (or all it names, when none).
     const include =
-      was.include.length === 0 ? [...new Set(values)] : was.include.filter((one) => values.includes(one));
+      was.include.length === 0
+        ? [...new Set(values)]
+        : was.include.filter((one) => values.includes(one));
     all = all.map((one, index) => (index === at ? { ...was, include } : one));
   };
   add('camera', search.cameras);

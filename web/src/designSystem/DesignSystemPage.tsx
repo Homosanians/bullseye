@@ -1447,7 +1447,6 @@ function EventTypesPattern() {
   );
 }
 
-
 function SettingsPattern() {
   const [labels, setLabels] = useState<readonly string[]>(['person', 'vehicle']);
   const [wake, setWake] = useState<readonly string[]>(['motion']);

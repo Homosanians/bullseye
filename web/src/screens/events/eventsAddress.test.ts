@@ -67,7 +67,9 @@ test('a list as it is has no conditions in its address, and a search keeps them'
   const search = parseEvents('?filter=f1&range=7d&camera=gate');
   expect(search.list).toBe('filter:f1');
   expect(isListAsIs(search.conditions)).toBe(false);
-  expect(eventsHref('filter:f1', search.conditions)).toBe('#/events?filter=f1&range=7d&camera=gate');
+  expect(eventsHref('filter:f1', search.conditions)).toBe(
+    '#/events?filter=f1&range=7d&camera=gate',
+  );
   // No list named: the one chosen last.
   expect(parseEvents('').list).toBeNull();
   // Every camera cleared is a condition too.

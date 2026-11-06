@@ -11,11 +11,15 @@ export const SWITCH_OVER_DETAIL =
   'This filter is still an alert rule or a view of the last release. It can be edited here once the box has moved to filters.';
 
 export const isFilterInUse = (failure: unknown) =>
-  failure instanceof ApiError && failure.status === 409 && failure.problem.type === PROBLEM_FILTER_IN_USE;
+  failure instanceof ApiError &&
+  failure.status === 409 &&
+  failure.problem.type === PROBLEM_FILTER_IN_USE;
 
 /** A 422's field errors, or none. */
 export function fieldErrorsOf(failure: unknown): FieldError[] {
-  return failure instanceof ApiError && failure.status === 422 ? (failure.problem.errors ?? []) : [];
+  return failure instanceof ApiError && failure.status === 422
+    ? (failure.problem.errors ?? [])
+    : [];
 }
 
 /** A refusal in one line: the server's title, or the switch-over's words. */

@@ -70,10 +70,11 @@ export async function searchPage(
 ): Promise<EventSearchResponse> {
   const show = state.show ?? 'all';
   if (show === 'all') return api.searchEvents(query);
-  const chosen = conditionsFilter(
-    query.filter === undefined ? {} : { saved: query.filter },
-    { cameras: [], sources: query.sources ?? [], types: query.types ?? [] },
-  );
+  const chosen = conditionsFilter(query.filter === undefined ? {} : { saved: query.filter }, {
+    cameras: [],
+    sources: query.sources ?? [],
+    types: query.types ?? [],
+  });
   // The cameras chosen, or above the feed's scope (64) no list: every camera, as the feed does.
   const filter: FeedFilter =
     query.cameras && query.cameras.length > 0 ? scopedFilter(chosen, query.cameras) : chosen;

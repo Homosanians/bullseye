@@ -83,7 +83,11 @@ export interface MockEventFacts {
   zones?: readonly string[];
 }
 
-const pickPasses = (include: readonly string[], leaveOut: readonly string[], value: string | null) =>
+const pickPasses = (
+  include: readonly string[],
+  leaveOut: readonly string[],
+  value: string | null,
+) =>
   (include.length === 0 || (value !== null && include.includes(value))) &&
   (value === null || !leaveOut.includes(value));
 
@@ -195,6 +199,26 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
     builtIn(FILTER_DETECTIONS_ID, 'Detections', 'detections', [
       { kind: 'label', include: [], leaveOut: [] },
     ]),
+    // The system filters (R8): a notice's own, listed last, never placed.
+    ...(
+      [
+        ['camera_offline', 'Camera offline'],
+        ['camera_online', 'Camera back online'],
+        ['recorder_unreachable', 'Recorder unreachable'],
+        ['storage_problem', 'Storage problem'],
+        ['bullseye_offline', 'Bullseye offline'],
+      ] as const
+    ).map(([trigger, name], at) =>
+      builtIn(
+        `0000000000000000000000000000001${String(at)}`,
+        name,
+        `${FILTER_SYSTEM_PREFIX}${trigger}`,
+        [
+          { kind: 'source', include: ['system'], leaveOut: [] },
+          { kind: 'kind', include: [trigger], leaveOut: [] },
+        ],
+      ),
+    ),
   ];
   /** Filters made or changed through these routes, by id; a rule's or view's is kept here once changed. */
   const own = new Map<string, SavedFilter>();

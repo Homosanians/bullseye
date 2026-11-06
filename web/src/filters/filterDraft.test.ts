@@ -1,0 +1,136 @@
+import { expect, test } from 'vitest';
+import type { FilterCondition, FilterConditions } from '../api/types';
+import { conditionWords } from './conditionWords';
+import {
+  COUNTED_FROM_CREATION,
+  errorsByPlace,
+  hiddenWords,
+  isFact,
+  keptAsIs,
+  leastScoreOf,
+  newFact,
+  picksOf,
+  timeOf,
+  withLeastScore,
+  withPicks,
+  withSearch,
+  withTime,
+} from './filterDraft';
+
+const DOOR: FilterCondition[] = [
+  { kind: 'camera', include: ['door'], leaveOut: [], hidden: 2 },
+  { kind: 'label', include: ['person'], leaveOut: [], minConfidence: 0.6 },
+  { kind: 'zone', include: [{ id: 'z-porch' }], leaveOut: [], wholeFrameWhenPtzAway: true },
+  { kind: 'dwell', zones: [{ name: 'Porch' }], seconds: 10 },
+  { kind: 'any_of', groups: [[{ kind: 'source', include: ['onvif_profile_m'], leaveOut: [] }]] },
+  { kind: 'counted' },
+];
+
+test('the lists of camera, object, zone, source and kind are what the filter fields edit', () => {
+  expect(picksOf(DOOR)).toEqual({
+    cameras: { include: ['door'], leaveOut: [] },
+    labels: { include: ['person'], leaveOut: [] },
+    zones: { include: [{ id: 'z-porch', name: null }], leaveOut: [] },
+  });
+});
+
+test('a list put back keeps what the editor does not show, and an unchanged one is the same object', () => {
+  const next = withPicks(
+    DOOR,
+    { ...picksOf(DOOR), cameras: { include: ['door', 'gate'], leaveOut: [] } },
+    true,
+  );
+  // The hidden cameras' count, the zone's PTZ choice, the OR group and counted go back as read.
+  expect(next[0]).toEqual({ kind: 'camera', include: ['door', 'gate'], leaveOut: [], hidden: 2 });
+  expect(next[2]).toBe(DOOR[2]);
+  expect(next.slice(3)).toEqual(DOOR.slice(3));
+  // A new list is added at the end; a list emptied takes its condition away.
+  const kinds = withPicks(
+    DOOR,
+    { ...picksOf(DOOR), kinds: { include: ['tamper'], leaveOut: [] } },
+    true,
+  );
+  expect(kinds.at(-1)).toEqual({ kind: 'kind', include: ['tamper'], leaveOut: [] });
+  const noZone = withPicks(DOOR, { ...picksOf(DOOR), zones: { include: [], leaveOut: [] } }, true);
+  expect(noZone.some((condition) => condition.kind === 'zone')).toBe(false);
+});
+
+test('an object condition with no label is any detected object, and stays while asked', () => {
+  const detections: FilterCondition[] = [{ kind: 'label', include: [], leaveOut: [] }];
+  expect(withPicks(detections, {}, true)).toEqual(detections);
+  expect(withPicks(detections, {}, false)).toEqual([]);
+});
+
+test('the least score is inherited or the filter own, in percent', () => {
+  expect(leastScoreOf(DOOR)).toBe(60);
+  const inherit = withLeastScore(DOOR, null);
+  expect(leastScoreOf(inherit)).toBeNull();
+  expect(inherit[1]).toEqual({ kind: 'label', include: ['person'], leaveOut: [] });
+  expect(leastScoreOf(withLeastScore([], 75))).toBe(75);
+});
+
+test('time of day and week is one condition, every hour when there is none', () => {
+  expect(timeOf(DOOR)).toBeNull();
+  const nights = Array.from({ length: 7 }, () => `${'1'.repeat(6)}${'0'.repeat(16)}11`);
+  const timed = withTime(DOOR, nights);
+  expect(timeOf(timed)).toEqual(nights);
+  expect(withTime(timed, null)).toEqual(DOOR);
+});
+
+test('each stateful kind starts with its own fields and says it counts from when it was made', () => {
+  expect(newFact('dwell')).toEqual({ kind: 'dwell', zones: [], seconds: 30 });
+  expect(newFact('moving')).toEqual({ kind: 'moving', zones: [] });
+  expect(newFact('first_step')).toEqual({ kind: 'first_step' });
+  expect(newFact('count')).toEqual({ kind: 'count', zones: [], atLeast: 2 });
+  expect(newFact('line')).toEqual({ kind: 'line', include: [], leaveOut: [] });
+  expect(DOOR.filter(isFact).map((one) => one.kind)).toEqual(['dwell']);
+  expect(conditionWords(DOOR[3] as FilterCondition)).toContain(COUNTED_FROM_CREATION);
+});
+
+test('an OR group, counted and a second condition of a kind are kept as they are', () => {
+  expect(keptAsIs(DOOR)).toEqual([4, 5]);
+  expect(keptAsIs([...DOOR, { kind: 'camera', include: ['yard'], leaveOut: [] }])).toEqual([
+    4, 5, 6,
+  ]);
+});
+
+test('a condition with cameras I may not see says how many, and they are kept', () => {
+  expect(hiddenWords(DOOR[0] as FilterCondition)).toBe("+ 2 cameras you can't see");
+  expect(hiddenWords({ kind: 'zone', include: [], leaveOut: [], hidden: 1 })).toBe(
+    "+ 1 zone you can't see",
+  );
+  expect(hiddenWords(DOOR[1] as FilterCondition)).toBeNull();
+});
+
+test('save as filter of a search adds its cameras, sources and kinds inside the filter', () => {
+  const conditions: FilterConditions = {
+    version: 1,
+    all: [{ kind: 'camera', include: ['gate', 'door'], leaveOut: [] }],
+  };
+  expect(
+    withSearch(conditions, {
+      cameras: ['gate', 'yard'],
+      sources: [],
+      types: ['onvif_profile_m.person', 'server_analytics.person'],
+    }).all,
+  ).toEqual([
+    { kind: 'camera', include: ['gate'], leaveOut: [] },
+    { kind: 'source', include: ['onvif_profile_m', 'server_analytics'], leaveOut: [] },
+    { kind: 'kind', include: ['person'], leaveOut: [] },
+  ]);
+  // No search: the filter as it is.
+  expect(withSearch(conditions, { cameras: [], sources: [], types: [] })).toEqual(conditions);
+});
+
+test('a 422 is shown at its field: the name, the visibility, a condition or the conditions', () => {
+  const placed = errorsByPlace([
+    { path: 'name', message: 'Another filter has this name.' },
+    { path: 'conditions.all[3].seconds', message: 'A 9th threshold on Porch.' },
+    { path: 'conditions', message: 'At most 32 conditions.' },
+    { path: 'visibility', message: 'A public filter stays public.' },
+  ]);
+  expect(placed.get('name')).toBe('Another filter has this name.');
+  expect(placed.get(3)).toBe('A 9th threshold on Porch.');
+  expect(placed.get('conditions')).toBe('At most 32 conditions.');
+  expect(placed.get('visibility')).toBe('A public filter stays public.');
+});
