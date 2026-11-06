@@ -11,17 +11,22 @@ import { EVENTS_HREF, RULES_HREF, parseEvents, type EventsTab } from './eventsAd
 import { EventsBrowser } from './EventsBrowser';
 import styles from './events.module.css';
 
-/** The devices the user sees: the cameras' names, Search's cameras and the rule editor's. */
-export function useDevices(): Device[] {
+/**
+ * The devices the user sees: the cameras' names, Search's cameras and the rule editor's; null until
+ * they are read (none when they cannot be).
+ */
+export function useDevices(): Device[] | null {
   const api = useApi();
-  const [devices, setDevices] = useState<Device[]>([]);
+  const [devices, setDevices] = useState<Device[] | null>(null);
   useEffect(() => {
     let live = true;
     api.listDevices().then(
       (list) => {
         if (live) setDevices(list);
       },
-      () => undefined,
+      () => {
+        if (live) setDevices([]);
+      },
     );
     return () => {
       live = false;
@@ -73,7 +78,7 @@ export function Events({ path }: ScreenProps) {
             <RuleEditor
               key={place.editing}
               ruleId={place.editing}
-              cameras={devices.filter((device) => device.kind === 'camera')}
+              cameras={(devices ?? []).filter((device) => device.kind === 'camera')}
             />
           )}
         </TabPanel>

@@ -37,8 +37,12 @@ export function conditionsFilter(
   return filter;
 }
 
-/** A feed row as a result: its rule and label are its details, and the row is kept for its actions. */
-export function hitOfRow(row: FeedRow): EventHit {
+/**
+ * A feed row as a result: its rule and label are its details, and the row is kept for its actions.
+ * The feed says nothing of the footage: a user who may not play recordings (`mayPlay` false) gets
+ * it as not allowed, so no player is built for them and the way to live is offered instead.
+ */
+export function hitOfRow(row: FeedRow, mayPlay = true): EventHit {
   return {
     event: { ...rowEvent(row), id: row.id },
     details: {
@@ -47,7 +51,7 @@ export function hitOfRow(row: FeedRow): EventHit {
       confidence: row.score,
       timeSource: null,
     },
-    footage: 'available',
+    footage: mayPlay ? 'available' : 'not-allowed',
     ...(row.priority === 'urgent' ? { urgent: true } : {}),
     feedRow: row,
   };
@@ -61,6 +65,8 @@ export async function searchPage(
   api: ApiClient,
   state: Pick<EventSearchState, 'show'>,
   query: EventSearchQuery,
+  /** The user may play recordings: a feed row's footage is theirs (`hitOfRow`). */
+  mayPlay = true,
 ): Promise<EventSearchResponse> {
   const show = state.show ?? 'all';
   if (show === 'all') return api.searchEvents(query);
@@ -78,7 +84,7 @@ export async function searchPage(
     limit: Math.min(query.limit ?? PAGE_SIZE, FEED_MAX_LIMIT),
   });
   return {
-    items: page.items.map(hitOfRow),
+    items: page.items.map((row) => hitOfRow(row, mayPlay)),
     ...(page.next ? { next: page.next } : {}),
   };
 }
@@ -235,7 +241,13 @@ export function eventMatches(
 }
 
 /** The search of events, paged by cursor. Changing the state or asking again starts from the top. */
-export function useEventSearch(api: ApiClient, state: EventSearchState, zone: string): EventSearch {
+export function useEventSearch(
+  api: ApiClient,
+  state: EventSearchState,
+  zone: string,
+  /** The user may play recordings (`searchPage`). */
+  mayPlay = true,
+): EventSearch {
   const [attempt, setAttempt] = useState(0);
   const key = `${JSON.stringify(state)}#${String(attempt)}`;
   const [held, setHeld] = useState<Held | null>(null);
@@ -252,7 +264,7 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
     const { from: fromIso, to: toIso } = askedRange(state, Date.now(), zone);
     // Every event type or every camera cleared: nothing to ask for (the answer is made below).
     if (searchesNothing(state)) return;
-    searchPage(api, state, queryOf(state, fromIso, toIso)).then(
+    searchPage(api, state, queryOf(state, fromIso, toIso), mayPlay).then(
       (page) => {
         if (!current) return;
         setHeld({
@@ -289,7 +301,7 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
     };
     // The state is in the key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, key, zone]);
+  }, [api, key, zone, mayPlay]);
 
   const more = useCallback(() => {
     const { held: now, loadingMore: busy, key: wanted } = latest.current;
@@ -299,10 +311,15 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
     const next = now.next;
     setLoadingFor(base.key);
     setMoreFailed(null);
-    searchPage(api, base.state, {
-      ...queryOf(base.state, base.from, base.to),
-      before: next,
-    }).then(
+    searchPage(
+      api,
+      base.state,
+      {
+        ...queryOf(base.state, base.from, base.to),
+        before: next,
+      },
+      mayPlay,
+    ).then(
       (page) => {
         setHeld((last) => {
           // The same search, and the same end of it (a refresh of the top can start the list over).
@@ -325,7 +342,7 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
         setLoadingFor(null);
       },
     );
-  }, [api]);
+  }, [api, mayPlay]);
 
   const reload = useCallback(() => {
     setAttempt((count) => count + 1);
@@ -357,6 +374,7 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
         api,
         base.state,
         queryOf(base.state, base.from, toIso > base.to ? toIso : base.to),
+        mayPlay,
       ).then(
         (page) => {
           setHeld((last) =>
@@ -371,9 +389,12 @@ export function useEventSearch(api: ApiClient, state: EventSearchState, zone: st
       );
     }
     run();
-  }, [api, zone]);
+  }, [api, zone, mayPlay]);
 
   if (searchesNothing(state)) {
+    // Nothing asked (every type or camera cleared, or the Events page reading the feed): the last
+    // results go, so a later search starts from its own first page, never from them dimmed.
+    if (held !== null) setHeld(null);
     return {
       status: 'ready',
       stale: false,

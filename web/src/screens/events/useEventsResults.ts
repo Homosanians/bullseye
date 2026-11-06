@@ -30,12 +30,21 @@ export function useFeedResults(
   clock: ZoneClock,
   /** Off while the other source is the page's: nothing is asked and no socket is open. */
   enabled = true,
+  /**
+   * The cameras the list keeps to (Alerts and Detections: the user's cameras, as the Alerts page
+   * did), or null for every event the user sees, the server's own included (All events, as Search).
+   * No camera at all lists nothing.
+   */
+  cameras: readonly string[] | null = null,
+  /** The user may play recordings (`hitOfRow`). */
+  mayPlay = true,
 ): EventSearch {
-  const feed = useFeed(show, filter, null, enabled, time, clock);
-  const items = useMemo(() => feed.rows.map(hitOfRow), [feed.rows]);
+  const none = cameras !== null && cameras.length === 0;
+  const feed = useFeed(show, filter, cameras, enabled && !none, time, clock);
+  const items = useMemo(() => feed.rows.map((row) => hitOfRow(row, mayPlay)), [feed.rows, mayPlay]);
   // The rows that came after the first page shown play their arrival, as a search's do.
   const key = `${show}|${JSON.stringify(time)}|${JSON.stringify(filter)}`;
-  const read = items.length > 0 || feed.done;
+  const read = items.length > 0 || feed.done || none;
   const [first, setFirst] = useState<{ key: string; ids: ReadonlySet<string> } | null>(null);
   if (read && first?.key !== key) {
     setFirst({ key, ids: new Set(items.map((hit) => hit.event.id)) });
@@ -54,7 +63,7 @@ export function useFeedResults(
     stale: false,
     items,
     total: null,
-    hasMore: read && !feed.done && !failedFirst,
+    hasMore: read && !none && !feed.done && !failedFirst,
     capped: false,
     error: failedFirst ? new Error('The list could not be loaded') : null,
     loadingMore: feed.loading,
@@ -88,8 +97,10 @@ export function useLiveSearch(
   note: (source: string, kind: string) => void,
   /** Off while the feed is the page's source: no socket is open (and `state` asks nothing). */
   enabled = true,
+  /** The user may play recordings (`searchPage`). */
+  mayPlay = true,
 ): EventSearch {
-  const search = useEventSearch(api, state, zone);
+  const search = useEventSearch(api, state, zone, mayPlay);
   useEffect(() => {
     for (const hit of search.items) note(hit.event.source, hit.event.kind);
   }, [search.items, note]);

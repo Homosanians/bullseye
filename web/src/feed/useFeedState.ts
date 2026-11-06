@@ -29,8 +29,16 @@ const NO_FILTER: FeedFilter = {};
  * marks, which follow it. The choice is remembered per user; the filter is the one set now, and
  * goes when another choice is made, except that a view brings its own.
  */
-export function useFeedState(enabled: boolean): FeedState {
-  const [choice, setChoice] = useFeedChoice();
+export function useFeedState(
+  enabled: boolean,
+  /**
+   * The list an address names (the Events page's `?show=` or `?view=`): shown in place of the one
+   * remembered, which stays as it was; only a list the user picks (`choose`) is remembered.
+   */
+  shown: FeedChoice | null = null,
+): FeedState {
+  const [remembered, setChoice] = useFeedChoice();
+  const choice = shown ?? remembered;
   const views = useFeedViews(enabled);
   const viewId = viewIdOf(choice);
   const view = viewId === null ? null : (views.views.find((one) => one.id === viewId) ?? null);

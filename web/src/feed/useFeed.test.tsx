@@ -61,3 +61,32 @@ test('a new event reads the first page again and keeps the pages read below it',
   });
   expect(result.current.done).toBe(true);
 });
+
+test('a custom time made again with the same instants does not ask again', async () => {
+  let asks = 0;
+  const fetch: Fetch = () => {
+    asks += 1;
+    return Promise.resolve(Response.json({ items: [row('a1')] }));
+  };
+  const api = createApiClient({ fetch });
+  const sockets = fakeSockets();
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ApiContext value={api}>
+      <LiveSocketContext value={sockets.create}>{children}</LiveSocketContext>
+    </ApiContext>
+  );
+  const filter = {};
+  const clock = { day: () => ({ fromMs: 0, toMs: 1 }) };
+  // A new object each render, the same two instants.
+  const { result, rerender } = renderHook(
+    () => useFeed('detections', filter, null, true, { from: 1000, to: 2000 }, clock),
+    { wrapper },
+  );
+  await waitFor(() => {
+    expect(result.current.rows.map((one) => one.id)).toEqual(['a1']);
+  });
+  rerender();
+  rerender();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(asks).toBe(1);
+});

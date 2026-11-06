@@ -238,7 +238,9 @@
   }
 
   .eventsColumns:not([data-layout='wide']) .eventsTime {
-    flex: 1 1 160px;
+    /* It gives way, so Filters, the Filter button and the view's "⋯" stay on its row. */
+    flex: 1 1 0;
+    min-width: 0;
   }
 
   .eventsFilterButton,

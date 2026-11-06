@@ -1,6 +1,7 @@
 import { LayoutGrid, List, ListFilter, SlidersHorizontal } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
+import { usePermissions } from '../../api/permissions';
 import {
   PROFILE_M_KINDS,
   PROFILE_T_KINDS,
@@ -88,6 +89,7 @@ const KNOWN_KINDS: readonly EventKind[] = [
 /** No classes from the server yet: only the server's own events can be told from a detection. */
 const NO_CLASSES: ReadonlyMap<string, EventClass> = new Map();
 const NO_FILTER: FeedFilter = {};
+const NO_DEVICES: readonly Device[] = [];
 /** The search while the feed is the source: nothing to ask. */
 const NOTHING: EventSearchState = { ...LIST_AS_IS, none: true };
 
@@ -151,7 +153,16 @@ const WAITING: EventSearch = {
  * as it is reads the feed; a condition set makes it a search over the events-search route. The
  * list and the conditions live in the address.
  */
-export function EventsBrowser({ path, devices }: { path: string; devices: readonly Device[] }) {
+export function EventsBrowser({
+  path,
+  devices: read,
+}: {
+  path: string;
+  /** Null until they are read. */
+  devices: readonly Device[] | null;
+}) {
+  const devices = read ?? NO_DEVICES;
+  const mayPlay = usePermissions().has('playback');
   const api = useApi();
   const zone = searchZone();
   const clock = useZoneClock();
@@ -160,19 +171,19 @@ export function EventsBrowser({ path, devices }: { path: string; devices: readon
   const phone = useMediaQuery(PHONE_QUERY);
 
   // The list: the one the address names, else the one this user chose last (`useFeedState`).
-  const feedState = useFeedState(true);
   const parsed = useMemo(() => parseEvents(path), [path]);
   const [asked, setConditions] = useState<EventSearchState>(parsed.conditions);
-  // A new address (the first, a link, the rail, Back) puts its list and its conditions in place,
-  // before anything is asked of the server.
-  const [placed, setPlaced] = useState<string | null>(null);
+  // The list the address names, shown without being remembered: only a list picked is (`chooseList`).
+  const [addressList, setAddressList] = useState<FeedChoice | null>(parsed.list);
+  // A new address (a link, the rail, Back) puts its list and its conditions in place.
+  const [placed, setPlaced] = useState(path);
   if (placed !== path) {
     setPlaced(path);
     setConditions(parsed.conditions);
-    if (parsed.list !== null && parsed.list !== feedState.choice) feedState.choose(parsed.list);
+    setAddressList(parsed.list);
   }
-  const pending = placed !== path;
-  const list: FeedChoice = pending && parsed.list !== null ? parsed.list : feedState.choice;
+  const feedState = useFeedState(true, addressList);
+  const list: FeedChoice = feedState.choice;
   const show = showOf(list);
   const viewId = viewIdOf(list);
   const view = feedState.view;
@@ -202,7 +213,7 @@ export function EventsBrowser({ path, devices }: { path: string; devices: readon
   const addressKey = eventsHref(list, conditions);
   useEffect(() => {
     // After every change, and after the shell put an old address's redirect in place.
-    if (pending || window.location.hash === addressKey) return;
+    if (window.location.hash === addressKey) return;
     replaceAddress(addressKey);
   });
 
@@ -219,6 +230,11 @@ export function EventsBrowser({ path, devices }: { path: string; devices: readon
         .map((device) => ({ id: device.id, name: device.name })),
     [devices],
   );
+  // The cameras Alerts and Detections keep to (the user's, as the Alerts page did); null until read.
+  const cameraIds = useMemo(
+    () => (read === null ? null : sheetCameras.map((camera) => camera.id)),
+    [read, sheetCameras],
+  );
 
   // The list's own filter (a view's, or the filter sheet's: zones, labels, rules, priority) with
   // the conditions over it: what is listed, and what "Save as view" keeps.
@@ -230,7 +246,7 @@ export function EventsBrowser({ path, devices }: { path: string; devices: readon
   // Where the results come from (the seam E2's filters plug into): the feed for a list as it is
   // and for a list under a filter the search cannot say; the events search for the conditions.
   const source: Source =
-    pending || (viewId !== null && view === null)
+    (viewId !== null && view === null) || (cameraIds === null && show !== 'all')
       ? { kind: 'wait' }
       : searchesNothing(conditions)
         ? { kind: 'search', state: { ...conditions, show } }
@@ -246,6 +262,9 @@ export function EventsBrowser({ path, devices }: { path: string; devices: readon
     source.kind === 'feed' ? source.time : 'any',
     clock,
     source.kind === 'feed',
+    // All events takes in the server's own events, as Search did; the others the user's cameras.
+    source.kind === 'feed' && source.show !== 'all' ? cameraIds : null,
+    mayPlay,
   );
   const searchJson = source.kind === 'search' ? JSON.stringify(source.state) : '';
   const searchState = useMemo<EventSearchState>(
@@ -259,6 +278,7 @@ export function EventsBrowser({ path, devices }: { path: string; devices: readon
     classes,
     note,
     source.kind === 'search',
+    mayPlay,
   );
   const search =
     source.kind === 'feed' ? feedResults : source.kind === 'search' ? searchResults : WAITING;
@@ -272,11 +292,13 @@ export function EventsBrowser({ path, devices }: { path: string; devices: readon
   // The list is the base and the conditions an unsaved search over it (E-R3): another list keeps
   // them ("Person, Gate, Yesterday" stays from Alerts to Detections).
   const chooseList = (next: FeedChoice) => {
+    setAddressList(null);
     feedState.choose(next);
   };
   // A view just saved (or one deleted) holds the cameras and kinds now; only the time stays, as a
   // view stores none.
   const chooseSaved = (next: FeedChoice) => {
+    setAddressList(null);
     feedState.choose(next);
     setConditions({ ...LIST_AS_IS, range: conditions.range });
   };
@@ -626,7 +648,15 @@ function ResultsColumns({
     [search.items, now, zone],
   );
   const ids = useMemo(() => shown.map((hit) => hit.event.id), [shown]);
-  const { selectedId, select } = useSelection(ids, selectionKey, paned);
+  // The results' column: Up and Down move the selection there. Nothing is selected while the
+  // results shown are the last search's, dimmed until the new one lands.
+  const resultsRegion = useRef<HTMLDivElement>(null);
+  const { selectedId, select } = useSelection(
+    ids,
+    selectionKey,
+    paned && !search.stale,
+    resultsRegion,
+  );
   const [opened, setOpened] = useState<EventHit | null>(null);
   const selected = paned ? (shown.find((hit) => hit.event.id === selectedId) ?? null) : opened;
   const neighbours = selected === null ? null : neighboursOf(shown, selected.event.id);
@@ -642,7 +672,7 @@ function ResultsColumns({
   return (
     <div className={styles.eventsColumns} data-layout={layout}>
       {left !== null && <div className={styles.eventsLeft}>{left}</div>}
-      <div className={styles.eventsResults}>
+      <div className={styles.eventsResults} ref={resultsRegion}>
         {header}
         {chips}
         <EventResults
