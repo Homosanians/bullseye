@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Host.Store;
 using Microsoft.Data.Sqlite;
 
@@ -151,12 +152,23 @@ public static class FilterSync
     /// <summary>
     /// A mute made or ended: the user's subscription to the rule's filter is paused until <paramref name="until"/> (null: no longer); for an
     /// admin, the filter's rules are off until the latest live admin's mute ends, or on again when none is left (F4's ruling 1: a viewer's or
-    /// an editor's mute is their own pause only).
+    /// an editor's mute is their own pause only). The built-in camera events rule (<paramref name="cameraEvents"/>) stood for every camera
+    /// event's row, so its mute pauses the user's subscriptions to the camera events' system filters, as F3's copy read it.
     /// </summary>
-    public static void Muted(SqliteConnection connection, SqliteTransaction transaction, string userId, bool admin, string ruleId, DateTimeOffset? until, DateTimeOffset now)
+    public static void Muted(
+        SqliteConnection connection, SqliteTransaction transaction, string userId, bool admin, string ruleId, bool cameraEvents, DateTimeOffset? until, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(connection);
         SubscriptionStore.Pause(connection, transaction, userId, ruleId, until, now);
+        if (cameraEvents)
+        {
+            foreach (Filter system in FilterStore.All(connection, transaction)
+                .Where(filter => SystemFilters.TriggerOf(filter.BuiltIn) is { } trigger && SystemFilters.IsCameraEvent(trigger)))
+            {
+                SubscriptionStore.Pause(connection, transaction, userId, system.Id, until, now);
+            }
+        }
+
         if (!admin || !Has(connection, transaction, FilterRuleMigration.DoneKey))
         {
             return;

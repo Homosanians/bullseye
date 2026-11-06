@@ -456,6 +456,7 @@ public static class AlertRulesApi
 
         DateTimeOffset until = time.GetUtcNow().AddMinutes(body.Value.Minutes.Value);
         UserRecord user = context.SignedInUser()!;
+        bool cameraEvents = rules.Find(id)?.Builtin == BuiltinRules.CameraEvents;
         if (!mutes.Mute(user.Id, id, until))
         {
             return Problems.Missing("The alert rule");
@@ -464,7 +465,7 @@ public static class AlertRulesApi
         // R9: the mute also pauses the user's subscription to the rule's filter, and an admin's turns its rules off (F3, F4).
         database.Write((connection, transaction) =>
         {
-            FilterSync.Muted(connection, transaction, user.Id, user.Role == Role.Admin, id, until, time.GetUtcNow());
+            FilterSync.Muted(connection, transaction, user.Id, user.Role == Role.Admin, id, cameraEvents, until, time.GetUtcNow());
             return 0;
         });
         return Results.Ok(new RuleMuteModel(until));
@@ -478,10 +479,11 @@ public static class AlertRulesApi
         }
 
         UserRecord user = context.SignedInUser()!;
+        bool cameraEvents = rules.Find(id)?.Builtin == BuiltinRules.CameraEvents;
         mutes.Unmute(user.Id, id);
         database.Write((connection, transaction) =>
         {
-            FilterSync.Muted(connection, transaction, user.Id, user.Role == Role.Admin, id, null, time.GetUtcNow());
+            FilterSync.Muted(connection, transaction, user.Id, user.Role == Role.Admin, id, cameraEvents, null, time.GetUtcNow());
             return 0;
         });
         return Results.NoContent();

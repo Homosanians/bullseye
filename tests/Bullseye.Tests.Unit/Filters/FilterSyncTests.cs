@@ -68,7 +68,8 @@ public sealed class FilterSyncTests
         (await host.Client.PutAsJsonAsync($"{Rules}/{id}", Rule("Yard people", "normal", camera: "yard"))).EnsureSuccessStatusCode();
         Assert.Equal("Yard people (2)", filters.Find(id)!.Name);
 
-        // Deleted: its filter goes, with its rules.
+        // Never deleted through the filters route while it is a rule (409); deleted as a rule, its filter goes, with its rules.
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.DeleteAsync($"api/v1/filters/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"{Rules}/{id}")).StatusCode);
         Assert.Null(filters.Find(id));
         Assert.Empty(rules.Of(id));
@@ -99,6 +100,8 @@ public sealed class FilterSyncTests
             Assert.Contains(withRules, FilterMigration.PendingViews(connection, null));
         }
 
+        // For one release a view's filter goes with its view, never through the filters route.
+        Assert.Equal(HttpStatusCode.Conflict, (await vic.DeleteAsync($"api/v1/filters/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await vic.DeleteAsync($"api/v1/feed-views/{id}")).StatusCode);
         Assert.Null(filters.Find(id));
     }
@@ -126,5 +129,28 @@ public sealed class FilterSyncTests
         (await vic.DeleteAsync($"{Rules}/{id}/mute")).EnsureSuccessStatusCode();
         Assert.All(rules.Of(id), rule => Assert.Null(rule.OffUntil));
         Assert.Null(subscriptions.List(null, id).Single().PausedUntil);
+    }
+
+    [Fact]
+    public async Task A_mute_of_the_built_in_rule_pauses_the_users_camera_event_subscriptions_as_F3_read_it()
+    {
+        await using ControlHostFixture host = await FiltersApiTests.HostAsync();
+        string builtIn = host.Services.GetRequiredService<AlertRuleStore>().List().Single(rule => rule.Builtin == BuiltinRules.CameraEvents).Id;
+        string cameraEvent = SystemFilters.IdOf(NotificationTriggers.All.First(SystemFilters.IsCameraEvent));
+        string offline = SystemFilters.IdOf(NotificationTriggers.All.First(trigger => !SystemFilters.IsCameraEvent(trigger)));
+        HttpClient vic = host.NewBrowser(IPAddress.Parse("192.0.2.32"));
+        string vicId = await ScopedUser.ViewOnly("vic", "gate").SignInAsync(host, vic);
+        foreach (string filter in new[] { cameraEvent, offline })
+        {
+            (await vic.PutAsJsonAsync($"api/v1/filters/{filter}/subscription", new { channels = Push, level = "normal" })).EnsureSuccessStatusCode();
+        }
+
+        SubscriptionStore subscriptions = host.Services.GetRequiredService<SubscriptionStore>();
+        (await vic.PutAsJsonAsync($"{Rules}/{builtIn}/mute", new { minutes = 60 })).EnsureSuccessStatusCode();
+        Assert.NotNull(subscriptions.List(vicId, cameraEvent).Single().PausedUntil);
+        Assert.Null(subscriptions.List(vicId, offline).Single().PausedUntil);
+
+        (await vic.DeleteAsync($"{Rules}/{builtIn}/mute")).EnsureSuccessStatusCode();
+        Assert.Null(subscriptions.List(vicId, cameraEvent).Single().PausedUntil);
     }
 }

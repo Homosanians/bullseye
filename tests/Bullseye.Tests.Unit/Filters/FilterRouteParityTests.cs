@@ -92,6 +92,43 @@ public sealed class FilterRouteParityTests
         Assert.Equal(HttpStatusCode.NotFound, (await vic.GetAsync($"api/v1/search/events?filter={mine}")).StatusCode);
     }
 
+    /// <summary>
+    /// The listed difference: an event that holds two objects. The query form reads every object of the event; the live reader
+    /// (<see cref="FilterEvents.Read"/>, F3's and F4's) reads its first only (<c>ObjectStore.FullByEvent</c>). Our detector writes one object
+    /// per event, so live events never differ; this pins the difference so that a change to either side is seen.
+    /// </summary>
+    [Fact]
+    public async Task An_event_with_two_objects_is_found_by_the_query_through_either_and_by_the_live_reader_through_its_first()
+    {
+        await using ControlHostFixture host = await FiltersApiTests.HostAsync();
+        DateTimeOffset start = Base.AddHours(40);
+        string two = EventIds.Prefix(start) + "000000000000ffff";
+        host.Services.GetRequiredService<LogDatabase>().Write((connection, transaction) =>
+        {
+            Insert(connection, transaction, two, "gate", AnalysisSources.ServerAnalytics, "car", start, []);
+            InsertObject(connection, transaction, two, "gate", "car", start, ["z-gate"], 0.9, "a");
+            InsertObject(connection, transaction, two, "gate", "person", start, ["z-gate"], 0.8, "b");
+            return 0;
+        });
+        object people = new
+        {
+            version = 1,
+            all = new object[]
+            {
+                new { kind = "label", include = new[] { "person" }, leaveOut = Array.Empty<string>(), minConfidence = 0.5 },
+                new { kind = "zone", include = new[] { new { id = "z-gate" } }, leaveOut = Array.Empty<object>() },
+            },
+        };
+        string filter = await FiltersApiTests.MakeAsync(host.Client, "People at the gate", "public", people);
+
+        (FilterEvent e, FilterContext context) = FilterEvents.Read(host.Services.GetRequiredService<EventStore>().Find(two)!, host.Services.GetRequiredService<ObjectStore>(),
+            host.Services.GetRequiredService<ZoneStore>(), host.Services.GetRequiredService<SettingsStore>());
+
+        Assert.False(host.Services.GetRequiredService<FilterStore>().Find(filter)!.Passes(e, FilterReader.Admin, context));
+        Assert.Equal([two], await FeedAsync(host.Client, filter));
+        Assert.Equal([two], await SearchAsync(host.Client, filter));
+    }
+
     private static async Task<string[]> FeedAsync(HttpClient client, string filter)
     {
         var ids = new List<string>();
@@ -131,10 +168,10 @@ public sealed class FilterRouteParityTests
         {
             for (int i = 0; i < 48; i++)
             {
-                string id = $"0000000000000000000000ev{i:00}";
+                DateTimeOffset start = Base.AddMinutes(61 * i);
+                string id = EventIds.Prefix(start) + $"{i:x16}";
                 string camera = i % 2 == 0 ? "gate" : "yard";
                 string zone = camera == "gate" ? "z-gate" : "z-yard";
-                DateTimeOffset start = Base.AddMinutes(61 * i);
                 bool motion = i % 6 == 5;
                 string label = i % 3 == 1 ? "car" : "person";
                 bool inZone = i % 4 != 3;
@@ -176,7 +213,7 @@ public sealed class FilterRouteParityTests
         command.ExecuteNonQuery();
     }
 
-    private static void InsertObject(SqliteConnection connection, SqliteTransaction transaction, string eventId, string camera, string label, DateTimeOffset start, string[] zones, double score)
+    private static void InsertObject(SqliteConnection connection, SqliteTransaction transaction, string eventId, string camera, string label, DateTimeOffset start, string[] zones, double score, string suffix = "o")
     {
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -184,7 +221,7 @@ public sealed class FilterRouteParityTests
             INSERT INTO objects (id, camera_id, source, label, start_ms, end_ms, zones_entered, max_score, event_id, ptz_away, updated_ms)
             VALUES ($id, $camera, $source, $label, $start, $end, $zones, $score, $event, 0, $start);
             """;
-        command.Parameters.AddWithValue("$id", eventId + "o");
+        command.Parameters.AddWithValue("$id", eventId + suffix);
         command.Parameters.AddWithValue("$camera", camera);
         command.Parameters.AddWithValue("$source", AnalysisSources.ServerAnalytics);
         command.Parameters.AddWithValue("$label", label);

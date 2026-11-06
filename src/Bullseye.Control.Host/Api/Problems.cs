@@ -103,6 +103,9 @@ public static class Problems
     /// <summary>409 (F5): a filter has a rule of this kind already; one per filter and kind.</summary>
     public const string RuleExists = "urn:bullseye:problem:rule-exists";
 
+    /// <summary>409 (R9): the filter is still an alert rule or a feed view of the old routes; it is deleted there, for one release.</summary>
+    public const string FilterInUse = "urn:bullseye:problem:filter-in-use";
+
     /// <summary>409 (Task 9): an admin asked to delete their own account.</summary>
     public const string CannotDeleteYourself = "urn:bullseye:problem:cannot-delete-yourself";
 

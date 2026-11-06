@@ -443,7 +443,7 @@ public static class FiltersApi
         return Results.Ok(Model(changed!, ReaderOf(viewer, cameras)));
     }
 
-    private static IResult Delete(string id, HttpContext context, FilterStore filters, ILoggerFactory loggers)
+    private static IResult Delete(string id, HttpContext context, FilterStore filters, AlertRuleStore alertRules, FeedViewStore views, ILoggerFactory loggers)
     {
         Principal viewer = context.Principal()!;
         if (filters.Find(id) is not { } stored || !(Usable(stored, viewer.User.Id) || viewer.User.Role == Role.Admin))
@@ -459,6 +459,14 @@ public static class FiltersApi
         if (MayNotWrite(stored, viewer) is { } refused)
         {
             return refused;
+        }
+
+        // R9: for one release a rule's or a view's filter goes with its rule or view, through the old routes, so nothing is left half-gone
+        // (a rule alerting with no filter, or a filter coming back at the rule's next edit).
+        if (alertRules.Find(id) is not null || stored.OwnerUserId is { } owner && views.Find(owner, id) is not null)
+        {
+            return Problems.Of(StatusCodes.Status409Conflict, Problems.FilterInUse, "This filter is still an alert rule or a feed view",
+                "Delete the rule in Rules, or the view in the feed, and its filter goes with it.");
         }
 
         if (Refused(filters.Remove(id), 0) is { } refusedWrite)

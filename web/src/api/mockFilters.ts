@@ -14,6 +14,7 @@ import {
   FILTERS_ROUTES,
   NOTICE_LEVELS,
   PROBLEM_BUILTIN_RULE,
+  PROBLEM_FILTER_IN_USE,
   PROBLEM_RULE_EXISTS,
   SUBSCRIPTION_BREAK_MAX_S,
   SUBSCRIPTION_CHANNELS,
@@ -452,6 +453,13 @@ export function createMockFilters(env: FiltersEnv): { handlers: FiltersHandlers 
       const mayWrite =
         stored.visibility === 'public' ? env.isAdmin() : stored.ownerUserId === env.userId();
       if (!mayWrite) return forbidden();
+      const isOld =
+        env.alertRules().some((rule) => rule.id === id) ||
+        [...env.feedViews().values()].some((views) => views.some((view) => view.id === id));
+      if (isOld)
+        return problem(409, 'This filter is still an alert rule or a feed view', {
+          type: PROBLEM_FILTER_IN_USE,
+        });
       own.delete(id);
       deleted.add(id);
       for (const [key, subscription] of subscriptions)

@@ -5,6 +5,7 @@ import {
   FILTER_ALL_EVENTS_ID,
   FILTER_DETECTIONS_ID,
   PROBLEM_BUILTIN_RULE,
+  PROBLEM_FILTER_IN_USE,
   PROBLEM_FORBIDDEN,
   PROBLEM_RULE_EXISTS,
   PROBLEM_VALIDATION,
@@ -49,6 +50,10 @@ test('the mock lists the built-ins, its rules as public filters and a view as it
   expect(await problemOf(client.deleteFilter(FILTER_ALL_EVENTS_ID))).toMatchObject({
     status: 409,
     type: PROBLEM_BUILTIN_RULE,
+  });
+  expect(await problemOf(client.deleteFilter(view.id))).toMatchObject({
+    status: 409,
+    type: PROBLEM_FILTER_IN_USE,
   });
 });
 

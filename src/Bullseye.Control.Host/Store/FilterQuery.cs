@@ -50,11 +50,15 @@ public sealed class FilterQuery(LogDatabase database)
         ArgumentNullException.ThrowIfNull(context);
         using SqliteConnection connection = database.Connect();
         int count;
+
+        // An event's id begins with its start: the id range keeps both reads on the key, never a scan of the whole log.
+        string lower = Bullseye.Control.Domain.Events.EventIds.Prefix(since);
         using (SqliteCommand command = connection.CreateCommand())
         {
             var sql = new FilterSqlWriter();
             string where = filter.Sql(sql, reader, context);
-            command.CommandText = $"SELECT COUNT(*) FROM (SELECT 1 FROM events e WHERE e.start_ms >= $since AND {where} LIMIT $cap);";
+            command.CommandText = $"SELECT COUNT(*) FROM (SELECT 1 FROM events e WHERE e.id >= $lower AND e.start_ms >= $since AND {where} LIMIT $cap);";
+            command.Parameters.AddWithValue("$lower", lower);
             FilterSqlFunctions.Bind(command, sql);
             command.Parameters.AddWithValue("$since", since.ToUnixTimeMilliseconds());
             command.Parameters.AddWithValue("$cap", cap);
@@ -69,11 +73,12 @@ public sealed class FilterQuery(LogDatabase database)
             command.CommandText = $"""
                 SELECT e.id, e.camera_id, e.start_ms, e.source, e.kind, o.id, o.label, o.zones_entered
                 FROM events e LEFT JOIN objects o ON o.id = (SELECT id FROM objects WHERE event_id = e.id ORDER BY id LIMIT 1)
-                WHERE e.start_ms >= $since AND {where} ORDER BY e.id DESC LIMIT $rows;
+                WHERE e.id >= $lower AND e.start_ms >= $since AND {where} ORDER BY e.id DESC LIMIT $rows;
                 """;
             FilterSqlFunctions.Bind(command, sql);
             command.Parameters.AddWithValue("$since", since.ToUnixTimeMilliseconds());
             command.Parameters.AddWithValue("$rows", rows);
+            command.Parameters.AddWithValue("$lower", lower);
             using SqliteDataReader reader2 = command.ExecuteReader();
             while (reader2.Read())
             {

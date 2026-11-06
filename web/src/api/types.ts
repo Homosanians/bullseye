@@ -3180,6 +3180,8 @@ export const FILTER_DETECTIONS_ID = '00000000000000000000000000000002';
 export const FILTER_SYSTEM_PREFIX = 'system:';
 /** 409: the filter has a rule of this kind already (one per filter and kind). */
 export const PROBLEM_RULE_EXISTS = 'urn:bullseye:problem:rule-exists';
+/** 409: the filter is still an alert rule or a feed view; for one release it is deleted there (R9). */
+export const PROBLEM_FILTER_IN_USE = 'urn:bullseye:problem:filter-in-use';
 
 /** A zone by its id, or every zone of a name (any case). */
 export interface FilterZonePick {
