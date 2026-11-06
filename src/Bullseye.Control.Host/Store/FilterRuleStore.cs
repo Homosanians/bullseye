@@ -20,6 +20,9 @@ public enum FilterRuleRefusal
 
     /// <summary>There is no such rule.</summary>
     NoRule,
+
+    /// <summary>The filter has a rule of this kind already: one per filter and kind (F4's precondition for the routes).</summary>
+    Exists,
 }
 
 /// <summary>
@@ -116,6 +119,17 @@ public sealed class FilterRuleStore(ControlDatabase database, TimeProvider time)
                 return ((FilterRule?)null, FilterRuleRefusal.NoFilter);
             }
 
+            // One rule of a kind per filter (F4's precondition 8): checked inside the write, which the database's one writer serialises.
+            using SqliteCommand same = connection.CreateCommand();
+            same.Transaction = transaction;
+            same.CommandText = "SELECT 1 FROM filter_rules WHERE filter_id = $filter AND kind = $kind;";
+            same.Parameters.AddWithValue("$filter", filterId);
+            same.Parameters.AddWithValue("$kind", kind);
+            if (same.ExecuteScalar() is not null)
+            {
+                return (null, FilterRuleRefusal.Exists);
+            }
+
             Insert(connection, transaction, rule);
             return (rule, FilterRuleRefusal.None);
         });
@@ -162,6 +176,36 @@ public sealed class FilterRuleStore(ControlDatabase database, TimeProvider time)
             command.Parameters.AddWithValue("$id", ruleId);
             return command.ExecuteNonQuery() == 0 ? FilterRuleRefusal.NoRule : FilterRuleRefusal.None;
         });
+    }
+
+    /// <summary>An admin changes a rule's params (a priority rule's level).</summary>
+    public FilterRuleRefusal Change(User writer, string ruleId, FilterRuleParams @params)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(ruleId);
+        ArgumentNullException.ThrowIfNull(@params);
+        if (!MayWrite(writer))
+        {
+            return FilterRuleRefusal.NotAdmin;
+        }
+
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE filter_rules SET params = $params, updated_ms = $now WHERE id = $id;";
+            command.Parameters.AddWithValue("$id", ruleId);
+            command.Parameters.AddWithValue("$params", FilterRuleParams.ToJson(@params));
+            command.Parameters.AddWithValue("$now", time.GetUtcNow().ToUnixTimeMilliseconds());
+            return command.ExecuteNonQuery() == 0 ? FilterRuleRefusal.NoRule : FilterRuleRefusal.None;
+        });
+    }
+
+    /// <summary>The rules of one filter.</summary>
+    public IReadOnlyList<FilterRule> Of(string filterId)
+    {
+        ArgumentNullException.ThrowIfNull(filterId);
+        return [.. All().Where(rule => rule.FilterId == filterId)];
     }
 
     /// <summary>Whether the user may write rules: admins only, by role, whatever their camera scopes.</summary>

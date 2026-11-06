@@ -339,4 +339,26 @@ public static class FilterEvents
         var context = new FilterContext(zones, settingsStore.ResolveGlobal().Settings.TimeZone, cameras);
         return (new FilterEvent(e.Id, e.CameraId, e.Source, e.Kind, e.StartUtc, objects, e.Data), context);
     }
+
+    /// <summary>
+    /// The context of a filter's query form over the whole box (F5's feed, Search and preview): every camera's zones of the moment, the box's
+    /// clock, and every camera's detector switch and counted events, as <see cref="Read"/> gives them for one camera.
+    /// </summary>
+    public static FilterContext Box(CameraStore cameraStore, ZoneStore zoneStore, SettingsStore settingsStore)
+    {
+        ArgumentNullException.ThrowIfNull(cameraStore);
+        ArgumentNullException.ThrowIfNull(zoneStore);
+        ArgumentNullException.ThrowIfNull(settingsStore);
+        var zones = new List<FilterZone>();
+        var cameras = new List<FilterCamera>();
+        foreach (string camera in cameraStore.List().Select(device => device.Id))
+        {
+            zones.AddRange(zoneStore.List(camera).Select(zone => new FilterZone(camera, zone.Id, zone.Name)));
+            EffectiveSettings settings = settingsStore.Resolve(camera).Settings;
+            cameras.Add(new FilterCamera(camera, settings.DetectionEnabled,
+                [.. settings.CountedEvents.OfType<CountedEvent>().Select(counted => (EventSourceNames.Name(counted.Source), counted.Kind))]));
+        }
+
+        return new FilterContext(zones, settingsStore.ResolveGlobal().Settings.TimeZone, cameras);
+    }
 }

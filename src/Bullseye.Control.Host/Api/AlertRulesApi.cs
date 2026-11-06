@@ -251,7 +251,11 @@ public static class AlertRulesApi
         {
             (Rule? rule, List<FieldError> errors) = Draft(body.Value!, id, null, all.Count == 0 ? 0 : all.Max(rule => rule.Position) + 1);
             return (rule, errors, [.. all, .. rule is null ? [] : new[] { rule }]);
-        }, (connection, transaction, rule) => rules.Insert(connection, transaction, rule));
+        }, (connection, transaction, rule) =>
+        {
+            rules.Insert(connection, transaction, rule);
+            FilterSync.Rule(connection, transaction, rule, context.SignedInUser()?.Id, time.GetUtcNow());
+        });
         if (written.Refusal is { } refusal)
         {
             return refusal;
@@ -287,7 +291,11 @@ public static class AlertRulesApi
             }
 
             return (rule, errors, [.. all.Select(other => other.Id == id && rule is not null ? rule : other)]);
-        }, (connection, transaction, rule) => rules.Update(connection, transaction, rule));
+        }, (connection, transaction, rule) =>
+        {
+            rules.Update(connection, transaction, rule);
+            FilterSync.Rule(connection, transaction, rule, context.SignedInUser()?.Id, time.GetUtcNow());
+        });
         if (!found)
         {
             return Problems.Missing("The alert rule");
@@ -316,6 +324,7 @@ public static class AlertRulesApi
             }
 
             AlertRuleStore.Delete(connection, transaction, rule);
+            FilterSync.RuleGone(connection, transaction, rule.Id);
             return (rule, true);
         });
         if (rule is null)
@@ -421,7 +430,7 @@ public static class AlertRulesApi
         return Results.Ok(new RuleSummaryModel(seen.Sum(camera => camera.Since), seen.Count == 0 ? null : seen.Max(camera => camera.Last)));
     }
 
-    private static async Task<IResult> MuteAsync(string id, HttpContext context, AlertRuleStore rules, RuleMuteStore mutes, TimeProvider time)
+    private static async Task<IResult> MuteAsync(string id, HttpContext context, ControlDatabase database, AlertRuleStore rules, RuleMuteStore mutes, TimeProvider time)
     {
         JsonBody.Read<RuleMuteRequest> body = await JsonBody.ReadAsync<RuleMuteRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is { } problem)
@@ -437,17 +446,35 @@ public static class AlertRulesApi
         }
 
         DateTimeOffset until = time.GetUtcNow().AddMinutes(body.Value.Minutes.Value);
-        return mutes.Mute(context.SignedInUser()!.Id, id, until) ? Results.Ok(new RuleMuteModel(until)) : Problems.Missing("The alert rule");
+        UserRecord user = context.SignedInUser()!;
+        if (!mutes.Mute(user.Id, id, until))
+        {
+            return Problems.Missing("The alert rule");
+        }
+
+        // R9: the mute also pauses the user's subscription to the rule's filter, and an admin's turns its rules off (F3, F4).
+        database.Write((connection, transaction) =>
+        {
+            FilterSync.Muted(connection, transaction, user.Id, user.Role == Role.Admin, id, until, time.GetUtcNow());
+            return 0;
+        });
+        return Results.Ok(new RuleMuteModel(until));
     }
 
-    private static IResult Unmute(string id, HttpContext context, AlertRuleStore rules, RuleMuteStore mutes)
+    private static IResult Unmute(string id, HttpContext context, ControlDatabase database, AlertRuleStore rules, RuleMuteStore mutes, TimeProvider time)
     {
         if (rules.Find(id) is null)
         {
             return Problems.Missing("The alert rule");
         }
 
-        mutes.Unmute(context.SignedInUser()!.Id, id);
+        UserRecord user = context.SignedInUser()!;
+        mutes.Unmute(user.Id, id);
+        database.Write((connection, transaction) =>
+        {
+            FilterSync.Muted(connection, transaction, user.Id, user.Role == Role.Admin, id, null, time.GetUtcNow());
+            return 0;
+        });
         return Results.NoContent();
     }
 

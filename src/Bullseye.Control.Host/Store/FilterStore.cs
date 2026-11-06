@@ -14,6 +14,18 @@ public enum FilterRefusal
 
     /// <summary>The owner has <see cref="FilterLimits.MaxPrivatePerUser"/> private filters already (R10).</summary>
     TooMany,
+
+    /// <summary>There is no such filter.</summary>
+    NotFound,
+
+    /// <summary>A built-in filter (All events, Detections, a system filter) is not changed or deleted.</summary>
+    BuiltIn,
+
+    /// <summary>A public filter is not made private: others have placed it, subscribed to it, or carry rules on it (F5's ruling).</summary>
+    NotToPrivate,
+
+    /// <summary>A place names a filter the user may not use, or a system filter, or one filter twice.</summary>
+    BadPlace,
 }
 
 /// <summary>Where a user put a filter (R1): its place in their list, pinned, hidden.</summary>
@@ -170,6 +182,241 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
         command.Parameters.AddWithValue("$user", userId);
         command.Parameters.AddWithValue("$filter", filterId);
         return command.ExecuteNonQuery() > 0;
+    }
+
+    /// <summary>The private filters of every user but <paramref name="userId"/>: what an admin may list, never write.</summary>
+    public IReadOnlyList<Filter> OthersPrivate(string userId)
+    {
+        ArgumentNullException.ThrowIfNull(userId);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {Columns} FROM filters WHERE owner_user_id IS NOT NULL AND owner_user_id <> $user ORDER BY owner_user_id, created_ms, id;";
+        command.Parameters.AddWithValue("$user", userId);
+        return Read(command);
+    }
+
+    /// <summary>An admin's public filter: it belongs to the box, keeps <paramref name="createdBy"/>, and is placed at the end of every user's list.</summary>
+    public (Filter? Filter, FilterRefusal Refusal) AddPublic(string createdBy, string name, FilterConditions conditions)
+    {
+        ArgumentNullException.ThrowIfNull(createdBy);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(conditions);
+        DateTimeOffset now = DateTimeOffset.FromUnixTimeMilliseconds(time.GetUtcNow().ToUnixTimeMilliseconds());
+        var filter = new Filter(GlobalIds.New(now, Random), name, null, FilterVisibility.Public, null, conditions, 1, createdBy, now, now);
+        try
+        {
+            return database.Write((connection, transaction) =>
+            {
+                Insert(connection, transaction, filter);
+                PlaceForEveryone(connection, transaction, filter.Id);
+                return ((Filter?)filter, FilterRefusal.None);
+            });
+        }
+        catch (SqliteException failure) when (failure.SqliteErrorCode == 19 && failure.Message.Contains("UNIQUE", StringComparison.Ordinal))
+        {
+            return (null, FilterRefusal.NameTaken);
+        }
+    }
+
+    /// <summary>
+    /// Changes a filter's name, conditions and visibility. The revision goes up only when the conditions' text changes (R1). A private filter
+    /// made public leaves its owner, keeps <c>created_by</c>, and is placed at the end of every user's list; a public one is never made
+    /// private. Built-ins are not changed.
+    /// </summary>
+    public (Filter? Filter, FilterRefusal Refusal) Change(string id, string name, FilterConditions conditions, FilterVisibility visibility)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(conditions);
+        long now = time.GetUtcNow().ToUnixTimeMilliseconds();
+        try
+        {
+            return database.Write((connection, transaction) =>
+            {
+                if (Find(connection, transaction, id) is not { } stored)
+                {
+                    return ((Filter?)null, FilterRefusal.NotFound);
+                }
+
+                if (stored.BuiltIn is not null)
+                {
+                    return (null, FilterRefusal.BuiltIn);
+                }
+
+                if (stored.Visibility == FilterVisibility.Public && visibility == FilterVisibility.Private)
+                {
+                    return (null, FilterRefusal.NotToPrivate);
+                }
+
+                string text = conditions.ToJson();
+                bool changed = ConditionsText(connection, transaction, id) != text;
+                using (SqliteCommand command = connection.CreateCommand())
+                {
+                    command.Transaction = transaction;
+                    command.CommandText = """
+                        UPDATE filters SET name = $name, conditions = $conditions, revision = revision + $bump, updated_ms = $now,
+                            visibility = $visibility, owner_user_id = CASE WHEN $visibility = 'public' THEN NULL ELSE owner_user_id END
+                        WHERE id = $id;
+                        """;
+                    command.Parameters.AddWithValue("$id", id);
+                    command.Parameters.AddWithValue("$name", name);
+                    command.Parameters.AddWithValue("$conditions", text);
+                    command.Parameters.AddWithValue("$bump", changed ? 1 : 0);
+                    command.Parameters.AddWithValue("$now", now);
+                    command.Parameters.AddWithValue("$visibility", visibility == FilterVisibility.Public ? "public" : "private");
+                    command.ExecuteNonQuery();
+                }
+
+                if (stored.Visibility == FilterVisibility.Private && visibility == FilterVisibility.Public)
+                {
+                    PlaceForEveryone(connection, transaction, id);
+                }
+
+                return (Find(connection, transaction, id), FilterRefusal.None);
+            });
+        }
+        catch (SqliteException failure) when (failure.SqliteErrorCode == 19 && failure.Message.Contains("UNIQUE", StringComparison.Ordinal))
+        {
+            return (null, FilterRefusal.NameTaken);
+        }
+    }
+
+    /// <summary>Deletes a filter, with its places, subscriptions and rules (the keys cascade). Built-ins are not deleted.</summary>
+    public FilterRefusal Remove(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        return database.Write((connection, transaction) =>
+        {
+            if (Find(connection, transaction, id) is not { } stored)
+            {
+                return FilterRefusal.NotFound;
+            }
+
+            if (stored.BuiltIn is not null)
+            {
+                return FilterRefusal.BuiltIn;
+            }
+
+            Delete(connection, transaction, id);
+            return FilterRefusal.None;
+        });
+    }
+
+    /// <summary>
+    /// Puts the user's places as given, in that order: every filter named must be one they may use and not a system filter, each once. A
+    /// filter left out loses its place (it is listed after the placed ones).
+    /// </summary>
+    public FilterRefusal SetPlaces(string userId, IReadOnlyList<FilterPlace> places)
+    {
+        ArgumentNullException.ThrowIfNull(userId);
+        ArgumentNullException.ThrowIfNull(places);
+        if (places.Select(place => place.FilterId).Distinct(StringComparer.Ordinal).Count() != places.Count)
+        {
+            return FilterRefusal.BadPlace;
+        }
+
+        return database.Write((connection, transaction) =>
+        {
+            using (SqliteCommand usable = connection.CreateCommand())
+            {
+                usable.Transaction = transaction;
+                usable.CommandText = "SELECT id FROM filters WHERE (owner_user_id IS NULL OR owner_user_id = $user) AND (built_in IS NULL OR built_in NOT LIKE 'system:%');";
+                usable.Parameters.AddWithValue("$user", userId);
+                var ids = new HashSet<string>(StringComparer.Ordinal);
+                using SqliteDataReader reader = usable.ExecuteReader();
+                while (reader.Read())
+                {
+                    ids.Add(reader.GetString(0));
+                }
+
+                if (!places.All(place => ids.Contains(place.FilterId)))
+                {
+                    return FilterRefusal.BadPlace;
+                }
+            }
+
+            using (SqliteCommand clear = connection.CreateCommand())
+            {
+                clear.Transaction = transaction;
+                clear.CommandText = "DELETE FROM filter_places WHERE user_id = $user;";
+                clear.Parameters.AddWithValue("$user", userId);
+                clear.ExecuteNonQuery();
+            }
+
+            using SqliteCommand insert = connection.CreateCommand();
+            insert.Transaction = transaction;
+            insert.CommandText = "INSERT INTO filter_places (user_id, filter_id, position, pinned, hidden) VALUES ($user, $filter, $position, $pinned, $hidden);";
+            insert.Parameters.AddWithValue("$user", userId);
+            SqliteParameter filter = insert.Parameters.Add("$filter", SqliteType.Text);
+            SqliteParameter position = insert.Parameters.Add("$position", SqliteType.Integer);
+            SqliteParameter pinned = insert.Parameters.Add("$pinned", SqliteType.Integer);
+            SqliteParameter hidden = insert.Parameters.Add("$hidden", SqliteType.Integer);
+            for (int i = 0; i < places.Count; i++)
+            {
+                filter.Value = places[i].FilterId;
+                position.Value = i;
+                pinned.Value = places[i].Pinned ? 1 : 0;
+                hidden.Value = places[i].Hidden ? 1 : 0;
+                insert.ExecuteNonQuery();
+            }
+
+            return FilterRefusal.None;
+        });
+    }
+
+    /// <summary>The filter of this id inside a caller's transaction; null when there is none.</summary>
+    public static Filter? Find(SqliteConnection connection, SqliteTransaction? transaction, string id)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"SELECT {Columns} FROM filters WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        return Read(command).FirstOrDefault();
+    }
+
+    /// <summary>The stored text of a filter's conditions, as written; null when there is no such filter.</summary>
+    public static string? ConditionsText(SqliteConnection connection, SqliteTransaction? transaction, string id)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT conditions FROM filters WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteScalar() as string;
+    }
+
+    /// <summary>Deletes a filter inside a caller's transaction (its places, subscriptions and rules cascade).</summary>
+    public static void Delete(SqliteConnection connection, SqliteTransaction transaction, string id)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "DELETE FROM filters WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>Places a public filter at the end of every user's list, where they have not placed it; inside a caller's transaction.</summary>
+    public static void PlaceForEveryone(SqliteConnection connection, SqliteTransaction transaction, string filterId)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        var users = new List<string>();
+        using (SqliteCommand command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = "SELECT id FROM users ORDER BY id;";
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                users.Add(reader.GetString(0));
+            }
+        }
+
+        foreach (string user in users)
+        {
+            Place(connection, transaction, user, filterId);
+        }
     }
 
     private static int Count(SqliteConnection connection, SqliteTransaction? transaction, string userId)

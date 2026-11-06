@@ -662,6 +662,7 @@ public static class FeedApi
     {
         FeedViewRefusal.NotFound => Problems.Missing("The view"),
         FeedViewRefusal.NameTaken => Problems.Invalid(new FieldError("name", "Another of your views has this name.")),
+        FeedViewRefusal.TooManyFilters => Problems.Invalid(new FieldError("name", $"You have {Domain.Filters.FilterLimits.MaxPrivatePerUser.ToString(CultureInfo.InvariantCulture)} private filters, the most there may be; a view is one of them.")),
         _ => Problems.Invalid(new FieldError("name", $"At most {FeedViewStore.MaxViews.ToString(CultureInfo.InvariantCulture)} views.")),
     };
 

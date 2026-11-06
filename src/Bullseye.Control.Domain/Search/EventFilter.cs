@@ -58,4 +58,7 @@ public sealed record EventFilter(
 
     /// <summary>The  one filter beyond the lanes: leave-out lists, labels and "In zone" (zones as ids); null for none.</summary>
     public Alerts.ResolvedFilter? Narrow { get; init; }
+
+    /// <summary>A saved filter the events must also pass, as its query form over its own alias; null for none.</summary>
+    public Filters.FilterClause? Saved { get; init; }
 }

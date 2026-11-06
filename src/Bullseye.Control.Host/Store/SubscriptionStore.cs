@@ -97,6 +97,128 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
         });
     }
 
+    /// <summary>The user's subscription to the filter; null when they have none.</summary>
+    public Subscription? Of(string userId, string filterId)
+    {
+        ArgumentNullException.ThrowIfNull(userId);
+        ArgumentNullException.ThrowIfNull(filterId);
+        return Where("user_id = $user AND filter_id = $filter", ("$user", userId), ("$filter", filterId)).FirstOrDefault();
+    }
+
+    /// <summary>The subscription of this id; null when there is none.</summary>
+    public Subscription? Find(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        return Where("id = $id", ("$id", id)).FirstOrDefault();
+    }
+
+    /// <summary>The subscriptions of one user, of one filter, of both, or every one (a null asks nothing of it).</summary>
+    public IReadOnlyList<Subscription> List(string? userId, string? filterId) =>
+        Where("($user IS NULL OR user_id = $user) AND ($filter IS NULL OR filter_id = $filter)", ("$user", userId), ("$filter", filterId));
+
+    /// <summary>
+    /// Writes the user's subscription to the filter (one per user and filter, R10): a new one with <paramref name="subscription"/>'s id, or the
+    /// one they have changed in place, keeping its id. False when the user or the filter is gone.
+    /// </summary>
+    public (Subscription? Subscription, bool Made) Put(Subscription subscription)
+    {
+        ArgumentNullException.ThrowIfNull(subscription);
+        DateTimeOffset now = time.GetUtcNow();
+        try
+        {
+            return database.Write((connection, transaction) =>
+            {
+                using SqliteCommand command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = """
+                    UPDATE subscriptions SET channels = $channels, level = $level, break_ms = $break, quiet_hours = $quiet, set_by = $setBy,
+                        set_by_user_id = $setByUser, policy = $policy, paused_until_ms = $paused, updated_ms = $now
+                    WHERE user_id = $user AND filter_id = $filter;
+                    """;
+                command.Parameters.AddWithValue("$user", subscription.UserId);
+                command.Parameters.AddWithValue("$filter", subscription.FilterId);
+                command.Parameters.AddWithValue("$channels", JsonSerializer.Serialize(subscription.Channels));
+                command.Parameters.AddWithValue("$level", NoticeLevels.Name(subscription.Level));
+                command.Parameters.AddWithValue("$break", subscription.Break is { } pause ? (long)pause.TotalMilliseconds : DBNull.Value);
+                command.Parameters.AddWithValue("$quiet", subscription.QuietHours is { } quiet ? JsonSerializer.Serialize(quiet.Days) : DBNull.Value);
+                command.Parameters.AddWithValue("$setBy", subscription.SetBy);
+                command.Parameters.AddWithValue("$setByUser", (object?)subscription.SetByUserId ?? DBNull.Value);
+                command.Parameters.AddWithValue("$policy", subscription.Policy == SubscriptionPolicy.Mandatory ? "mandatory" : "may_leave");
+                command.Parameters.AddWithValue("$paused", subscription.PausedUntil is { } until ? until.ToUnixTimeMilliseconds() : DBNull.Value);
+                command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
+                bool made = command.ExecuteNonQuery() == 0 && Insert(connection, transaction, subscription, now);
+                return (Of(connection, transaction, subscription.UserId, subscription.FilterId), made);
+            });
+        }
+        catch (SqliteException failure) when (failure.SqliteErrorCode == 19)
+        {
+            // SQLITE_CONSTRAINT: a key that names no one.
+            return (null, false);
+        }
+    }
+
+    /// <summary>Deletes a subscription whoever set it (an admin's route); false when there is none.</summary>
+    public bool Remove(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "DELETE FROM subscriptions WHERE id = $id;";
+            command.Parameters.AddWithValue("$id", id);
+            return command.ExecuteNonQuery() > 0;
+        });
+    }
+
+    /// <summary>Pauses the user's subscription to the filter until a moment, or ends the pause (null); inside a caller's transaction. False when they have none.</summary>
+    public static bool Pause(SqliteConnection connection, SqliteTransaction transaction, string userId, string filterId, DateTimeOffset? until, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "UPDATE subscriptions SET paused_until_ms = $until, updated_ms = $now WHERE user_id = $user AND filter_id = $filter;";
+        command.Parameters.AddWithValue("$user", userId);
+        command.Parameters.AddWithValue("$filter", filterId);
+        command.Parameters.AddWithValue("$until", until is { } at ? at.ToUnixTimeMilliseconds() : DBNull.Value);
+        command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    private static Subscription? Of(SqliteConnection connection, SqliteTransaction transaction, string userId, string filterId)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"SELECT {Columns} FROM subscriptions WHERE user_id = $user AND filter_id = $filter;";
+        command.Parameters.AddWithValue("$user", userId);
+        command.Parameters.AddWithValue("$filter", filterId);
+        using SqliteDataReader reader = command.ExecuteReader();
+        return reader.Read() ? Read(reader) : null;
+    }
+
+    private List<Subscription> Where(string where, params (string Name, string? Value)[] values)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {Columns} FROM subscriptions WHERE {where} ORDER BY created_ms, rowid;";
+        foreach ((string name, string? value) in values)
+        {
+            command.Parameters.AddWithValue(name, (object?)value ?? DBNull.Value);
+        }
+
+        var all = new List<Subscription>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            if (Read(reader) is { } subscription)
+            {
+                all.Add(subscription);
+            }
+        }
+
+        return all;
+    }
+
     private static Subscription? Read(SqliteDataReader reader)
     {
         string[]? channels;
