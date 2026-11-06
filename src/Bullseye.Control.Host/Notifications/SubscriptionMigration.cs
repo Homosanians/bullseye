@@ -46,6 +46,12 @@ public sealed class SubscriptionMigration(ControlDatabase database, Notification
     /// <summary>The <c>meta</c> key that holds how many subscriptions used to notify only while armed, for the admins' notice at the flip.</summary>
     public const string ArmedOnlyKey = "subscriptions_armed_only";
 
+    /// <summary>
+    /// The <c>meta</c> key F5's re-run of the copy must write before the dispatcher switches to subscriptions (<see cref="NotificationPaths"/>):
+    /// F3's copy is stale by then. Not built in F3; the flip's guard test asks for it.
+    /// </summary>
+    public const string ResyncKey = "subscriptions_from_matrix_2";
+
     /// <summary>The <c>meta</c> key that lists the rules left for F5 (a JSON array of ids), when there are any.</summary>
     public const string PendingKey = "subscriptions_pending_rules";
 
@@ -193,7 +199,24 @@ public sealed class SubscriptionMigration(ControlDatabase database, Notification
             return new SubscriptionCopy(made, systemFilters, armedOnly, [.. pending]);
         });
 
-        // After the commit, once: the run that wrote the key is the only one that gets here with rules to tell.
+        // Once the subscriptions are stored, once: the run that wrote the key is the only one that gets here with rules to tell. A failure
+        // here is the audit's alone: it is logged as such, never as "nothing was changed".
+        try
+        {
+            AuditArmedOnly(armedRules);
+        }
+#pragma warning disable CA1031 // The subscriptions are made; an audit that fails must not undo or hide that.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            ControlLog.SubscriptionsAuditFailed(logger, error.GetType().Name);
+        }
+
+        return copy;
+    }
+
+    private void AuditArmedOnly(IEnumerable<(AlertRule Rule, int Count)> armedRules)
+    {
         foreach ((AlertRule rule, int count) in armedRules)
         {
             audit.Write(new AuditEntry(
@@ -208,8 +231,6 @@ public sealed class SubscriptionMigration(ControlDatabase database, Notification
                     $"The alert rule {rule.Name} pushed only while armed. Armed is deferred: its {count} subscriptions will notify whenever it matches once notices go through subscriptions."),
                 null));
         }
-
-        return copy;
     }
 
     private static Dictionary<(string User, string Rule), DateTimeOffset> Mutes(SqliteConnection connection, SqliteTransaction transaction, DateTimeOffset now)

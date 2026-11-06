@@ -59,8 +59,11 @@ public sealed class SystemEventWatch : BackgroundService
     private DateTimeOffset? _unreachableFrom;
     private bool _wasUnreachable;
 
-    /// <summary>When this process started: a recorder silent since then is one of our own processes starting with it.</summary>
-    private readonly DateTimeOffset _started;
+    /// <summary>
+    /// When this process started, on the monotonic clock (<see cref="TimeProvider.GetTimestamp"/>): a recorder silent since then is one of our
+    /// own processes starting with it. Never the wall clock, which an NTP step at boot can move back and so stretch the planned start.
+    /// </summary>
+    private readonly long _started;
 
     /// <summary>True once the media core has answered since this process started.</summary>
     private bool _answered;
@@ -81,7 +84,7 @@ public sealed class SystemEventWatch : BackgroundService
         _outages = outages;
         _time = time;
         _logger = loggers.CreateLogger(ControlLog.HostCategory);
-        _started = time.GetUtcNow();
+        _started = time.GetTimestamp();
     }
 
     /// <summary>
@@ -158,7 +161,7 @@ public sealed class SystemEventWatch : BackgroundService
         DateTimeOffset since = snapshot.UnreachableSince ?? (_unreachableFrom ??= now);
         if (now - since >= RecorderGrace)
         {
-            bool planned = !_answered && now - _started < PlannedStartLimit;
+            bool planned = !_answered && _time.GetElapsedTime(_started) < PlannedStartLimit;
             if (!planned && _events.Find(EventSources.System, SystemEventKinds.RecorderUnreachable, null, RecorderKey) is { } open
                 && open.Data.ContainsKey(OutageData.Quiet))
             {

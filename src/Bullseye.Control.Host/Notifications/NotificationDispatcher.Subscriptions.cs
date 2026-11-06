@@ -23,8 +23,13 @@ public enum NotificationPath
 
 /// <summary>
 /// The one place the box chooses its notification path (F3). It stays on the matrix until F5: until then the old routes still write the matrix,
-/// the mutes and the rules, which the subscriptions would not see. F5 flips it, and sends the admins' one-time notice of the rules that pushed
-/// only while armed (<see cref="SubscriptionMigration.ArmedOnlyNotice"/>) as it does.
+/// the mutes and the rules, which the subscriptions would not see. Before F5 flips it (<c>NotificationPathFlipTests</c> guards this):
+/// <list type="number">
+/// <item>re-run the copy of the matrix under a new key (<c>subscriptions_from_matrix_2</c>, <see cref="SubscriptionMigration.ResyncKey"/>):
+/// the users added since F3's copy, the matrix rows they changed, their mutes, and the rules made or changed since;</item>
+/// <item>send the admins' one-time notice of the rules that pushed only while armed (<see cref="SubscriptionMigration.ArmedOnlyNotice"/>, the
+/// number in <see cref="SubscriptionMigration.ArmedOnlyKey"/>).</item>
+/// </list>
 /// </summary>
 public static class NotificationPaths
 {

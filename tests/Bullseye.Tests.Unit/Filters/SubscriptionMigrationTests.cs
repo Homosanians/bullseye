@@ -133,6 +133,19 @@ public sealed class SubscriptionMigrationTests : IDisposable
     }
 
     [Fact]
+    public void An_audit_that_fails_after_the_commit_leaves_the_subscriptions_made_and_says_so()
+    {
+        // F3 review: the armed-only audit is written once the subscriptions are stored; its failure is the audit's alone.
+        var migration = new SubscriptionMigration(_database, new NotificationStore(_database), new ThrowingAudit(), _time, NullLogger.Instance);
+
+        SubscriptionCopy? copy = migration.Run();
+
+        Assert.NotNull(copy);
+        Assert.Equal(copy.Made, new SubscriptionStore(_database, _time).All().Count);
+        Assert.NotNull(Meta(SubscriptionMigration.DoneKey));
+    }
+
+    [Fact]
     public void It_runs_once_after_the_backfill_and_a_second_run_changes_nothing()
     {
         Execute("DELETE FROM meta WHERE key = '" + FilterFactsBackfill.DoneKey + "';");
@@ -244,6 +257,11 @@ public sealed class SubscriptionMigrationTests : IDisposable
         command.Transaction = transaction;
         command.CommandText = sql;
         command.ExecuteNonQuery();
+    }
+
+    private sealed class ThrowingAudit : IAuditLog
+    {
+        public void Write(AuditEntry entry) => throw new InvalidOperationException("The audit queue is gone.");
     }
 
     private sealed class KeptAudit : IAuditLog

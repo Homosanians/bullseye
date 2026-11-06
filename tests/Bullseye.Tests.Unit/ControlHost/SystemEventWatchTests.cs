@@ -203,6 +203,25 @@ public sealed class SystemEventWatchTests
     }
 
     [Fact]
+    public async Task A_wall_clock_stepped_back_at_boot_does_not_stretch_the_planned_start()
+    {
+        // F3 review: the planned start is timed on the monotonic clock, so an NTP step back right after boot cannot keep the recorder quiet.
+        using var rig = new Rig();
+        rig.Logs.Time.StepWallClock(TimeSpan.FromHours(-1));
+        rig.Media.Down = true;
+        TimeSpan waited = TimeSpan.Zero;
+        while (waited < SystemEventWatch.PlannedStartLimit + TimeSpan.FromSeconds(10))
+        {
+            await rig.PassAsync();
+            rig.Advance(TimeSpan.FromSeconds(5));
+            waited += TimeSpan.FromSeconds(5);
+        }
+
+        BoxEvent loud = Assert.Single(rig.Open());
+        Assert.False(loud.Data.ContainsKey(OutageData.Quiet));
+    }
+
+    [Fact]
     public async Task A_recorder_that_stops_answering_after_it_answered_once_is_told_as_before()
     {
         using var rig = new Rig();
