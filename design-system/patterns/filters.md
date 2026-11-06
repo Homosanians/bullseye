@@ -15,7 +15,8 @@ The model:
 - **One reading, shared:** the Events page's left column, Live's Feed tab and the phone's chips (`FeedPicker`), and View options' "Timeline events" read the same list in the same order. A write anywhere reads it again.
 - **A choice** is `all`, `detections` or `filter:<id>`; a saved filter is every event under it (`feed?show=all&filter=`, Search's `filter=`, the marks' `filter=`). `view:<id>` is that view's private filter, `alerts` is Detections.
 - **The list** holds All events and Detections like any filter: hidden and moved too (the owner's model). Pinned ones stay first; a drop that would put an unpinned one above them is refused visibly.
-- **A row says only what differs** (`GET filters/summary`, one read): a bell, filled, when it notifies me; quiet badges "Urgent", "Keeps footage", "Off until 18:00"; its count in the last 24 h on its own at the right ("46", "999+"). Nothing for the default.
+- **A row says only what differs** (`GET filters/summary`, one read): a bell, filled, when it notifies me; quiet badges "Urgent", "Keeps footage", "Off until 18:00"; its count in the last 24 h at the right of the same line ("46", "999+"; read out "in the last 24 h", never "today"). Nothing for the default.
+- **A saved filter's results come urgent first** under "Urgent", as Alerts had them: the kept verdicts naming the filter, and from before the switch its rule's urgent matches.
 - **A row** (`FilterColumn`): a press opens the filter; on a wide screen the editor opens in the middle column, elsewhere under it. Marks after the name: a pin when pinned, `Users` when public, `Lock` when private, each read out (", public"). No "⋯": **pin and hide are small icon buttons on the row**, shown on hover or focus on a desktop and always on touch; delete is in the editor, confirmed. **My filters are put in order by a grip** (`SortableList`). Nothing on a row says what is the default: no "Normal · Pushes · 0 today".
 - **An administrator** also sees "Others' private filters", apart and read-only: a press shows their conditions in words, never their results.
 
@@ -73,6 +74,14 @@ The page draws each pair on the shared `DoDont` (Patterns › "Filters: Do and D
 - **Zones by name.** **Do:** "Dune on Dune". **Don't:** a zone's id ("zone-gate").
 - **A picture's own words.** **Do:** the mock's picture words at the top, clear of the card's kind chip. **Don't:** words under the chip, read as "Person 14Z".
 - **A drop the list refuses.** **Do:** the row dashed in the danger colour, "Pinned filters stay first" said, then put back. **Don't:** a row that snaps back unexplained.
+
+- **A row on one line.** **Do:** the grip, the pencil, pin and hide over the row's end on hover or focus (always on touch); the name on at most two lines; bell and badges; the count at the right on the same line; the row being edited shown by the selected style and its pencil. **Don't:** the count on its own line, a badge and "0" on a second, "Hide the conditions" or "Editing" under the row.
+- **Search while editing.** **Do:** the left column's own search (Time, Cameras, Event type) folded behind "Search". **Don't:** two camera lists on screen at once.
+- **AND.** **Do:** one thin rule with AND at its middle, between two parts. **Don't:** AND trailing a list or leading another.
+- **Rules.** **Do:** Priority one Normal | Urgent (normal is no rule); Keep footage one switch; one "Turn off for everyone…" that opens its end. **Don't:** a switch, "On.", a segmented control and "Remove the rule" for one choice.
+- **Least confidence.** **Do:** "Only events with a detected object", then "Least confidence: Camera's default | Custom", the value only for Custom. **Don't:** "The camera's | Own".
+- **Actions and preview.** **Do:** the preview held at the top of the side; Save, Save as filter, Delete in a footer held at the bottom, Save off with "No changes". **Don't:** Save in the middle of the form, the preview between the conditions and the actions.
+- **Counts say their window.** **Do:** "46" with "in the last 24 h". **Don't:** "today" (the server counts the last 24 h).
 
 ## Audit words (`screens/logLabels.ts`)
 

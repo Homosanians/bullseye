@@ -35,10 +35,21 @@ async function editorOf(page: Page, layout: Layout, name: string): Promise<Locat
     if (!(await sheet.isVisible())) await page.getByRole('button', { name: /^Filters/ }).click();
   }
   const editor = page.getByRole('region', { name: `${name}: conditions` });
-  // A built-in's editor is folded until asked.
-  const unfold = page.getByRole('button', { name: 'Conditions, Save as filter, Notify me' });
-  await unfold.or(editor).first().waitFor();
-  if (await unfold.isVisible()) await unfold.click();
+  if (layout === 'wide') {
+    // A wide screen edits in the middle column: the row's pencil opens it.
+    if (!(await editor.isVisible())) {
+      const pencil = page
+        .getByRole('navigation', { name: 'Filters' })
+        .getByRole('button', { name: `Edit ${name}` });
+      await pencil.focus();
+      await pencil.click();
+    }
+  } else {
+    // A built-in's editor is folded until asked.
+    const unfold = page.getByRole('button', { name: 'Conditions, Save as filter, Notify me' });
+    await unfold.or(editor).first().waitFor();
+    if (await unfold.isVisible()) await unfold.click();
+  }
   await expect(editor).toBeVisible();
   return editor;
 }

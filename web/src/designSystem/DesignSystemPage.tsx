@@ -2075,6 +2075,58 @@ function FiltersDoDontPattern() {
         bad={bad([<span key="a">The row jumps back after the drop</span>])}
       />
       <FilterDoDont
+        title="A row on one line"
+        why="The count dropped to its own line, a badge and '0' on a second, 'Hide the conditions' and 'Editing' under the row."
+        good={bad([<span key="a">⠿ Front door · Urgent 🔔</span>, <span key="b">46</span>])}
+        bad={bad([
+          <span key="a">Objects any…</span>,
+          <span key="b">Keeps footage 0 / Hide the conditions / Editing</span>,
+        ])}
+      />
+      <FilterDoDont
+        title="Search while editing"
+        why="Two camera lists on screen at once is confusing."
+        good={bad([<span key="a">The list, then Search (folded)</span>])}
+        bad={bad([<span key="a">The editor's Cameras and the search's Cameras side by side</span>])}
+      />
+      <FilterDoDont
+        title="AND"
+        why="AND trailed some lists and led others."
+        good={bad([<span key="a">──── AND ────</span>])}
+        bad={bad([<span key="a">Animal</span>, <span key="b">AND (under the list)</span>])}
+      />
+      <FilterDoDont
+        title="Rules"
+        why="A switch, 'On.', a segmented control and 'Remove the rule' for one choice."
+        good={bad([
+          <span key="a">Priority: Normal | Urgent · Keep footage ◉ · Turn off for everyone…</span>,
+        ])}
+        bad={bad([<span key="a">◉ Priority · On. · Normal | Urgent · Remove the rule</span>])}
+      />
+      <FilterDoDont
+        title="Least confidence"
+        why="'Detected objects only / The camera's | Own' did not say what it is."
+        good={bad([<span key="a">Least confidence: Camera's default | Custom [60] %</span>])}
+        bad={bad([<span key="a">The camera's | Own</span>])}
+      />
+      <FilterDoDont
+        title="Actions and preview"
+        why="Save in the middle of the form; the preview between the conditions and the actions."
+        good={bad([
+          <span key="a">
+            Preview held at the top of the side; Save · No changes · Save as filter · Delete in a
+            footer
+          </span>,
+        ])}
+        bad={bad([<span key="a">…conditions… Would have matched … Save … Notify …</span>])}
+      />
+      <FilterDoDont
+        title="Counts say their window"
+        why="'Today' when the server counts the last 24 h."
+        good={bad([<span key="a">46 in the last 24 h</span>])}
+        bad={bad([<span key="a">46 today</span>])}
+      />
+      <FilterDoDont
         title="Where"
         why="'Zones is not intuitive, it should be incorporated to cameras': each camera its whole picture or some zones."
         good={bad([
