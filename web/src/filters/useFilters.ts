@@ -41,8 +41,10 @@ interface Store {
   listeners: Set<() => void>;
   /** The reading in flight, so that screens opening together ask once. */
   reading: Promise<void> | null;
-  /** Bumped by each reading: an older answer that lands late is dropped. */
+  /** Bumped by each reading and each write of places: an older answer that lands late is dropped. */
   ticket: number;
+  /** The places write in flight: the next waits for it. */
+  writing: Promise<void>;
 }
 
 const stores = new WeakMap<ApiClient, Store>();
@@ -52,13 +54,20 @@ const NO_CLIENT: Store = {
   listeners: new Set(),
   reading: null,
   ticket: 0,
+  writing: Promise.resolve(),
 };
 
 function storeOf(api: ApiClient | null): Store {
   if (api === null) return NO_CLIENT;
   let store = stores.get(api);
   if (!store) {
-    store = { snapshot: EMPTY, listeners: new Set(), reading: null, ticket: 0 };
+    store = {
+      snapshot: EMPTY,
+      listeners: new Set(),
+      reading: null,
+      ticket: 0,
+      writing: Promise.resolve(),
+    };
     stores.set(api, store);
   }
   return store;
@@ -202,14 +211,21 @@ export function useFilters(enabled = true): Filters {
   const place = useCallback<Filters['place']>(
     async (places) => {
       if (api === null) return;
-      // Shown at once; the server's answer is the order kept.
+      // Shown at once, and a reading in flight is dropped (its places are older than these).
+      store.ticket++;
       publish(store, {
         ...store.snapshot,
         places: places.map((one, position) => ({ ...one, position })),
       });
-      try {
+      // One write at a time, in the order asked: two quick moves never land out of order.
+      const write = store.writing.then(async () => {
+        const ticket = ++store.ticket;
         const kept = await api.putFilterPlaces({ places: places.map((one) => ({ ...one })) });
-        publish(store, { ...store.snapshot, places: kept });
+        if (ticket === store.ticket) publish(store, { ...store.snapshot, places: kept });
+      });
+      store.writing = write.catch(() => undefined);
+      try {
+        await write;
       } catch (failure) {
         await readFilters(api);
         throw failure;

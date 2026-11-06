@@ -94,3 +94,29 @@ test('screens that list the filters share one reading', async () => {
   expect(first.result.current.lists.shown).toHaveLength(2);
   expect(box.asked.filter((one) => one.path === 'filters')).toHaveLength(1);
 });
+
+test('place writes go one at a time and in order, and a reading in flight never brings old places back', async () => {
+  const box = fakeFeedBox();
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ApiContext value={box.api}>{children}</ApiContext>
+  );
+  const { result } = renderHook(() => useFilters(), { wrapper });
+  await waitFor(() => {
+    expect(result.current.loaded).toBe(true);
+  });
+  await act(async () => {
+    const reading = result.current.reload();
+    const first = result.current.place(placesWith(result.current, 'mine', { pinned: true }));
+    const second = result.current.place(placesWith(result.current, 'rule-door', { hidden: true }));
+    await Promise.all([reading, first, second]);
+  });
+  const puts = box.asked.filter((one) => one.method === 'PUT' && one.path === 'filters/places');
+  expect(puts).toHaveLength(2);
+  expect(result.current.lists.hidden.map((filter) => filter.id)).toEqual(['rule-door']);
+  // The last write is the order kept: the second was asked from the same list, so mine is unpinned again.
+  expect(
+    puts.map((one) =>
+      (one.body as { places: { hidden: boolean }[] }).places.some((place) => place.hidden),
+    ),
+  ).toEqual([false, true]);
+});

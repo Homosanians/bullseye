@@ -48,8 +48,13 @@ export function useFilterPreview(
         : value.status === 'loading' || value.status === 'busy'
           ? value.last
           : null;
+    // A draft no longer wanted is aborted: its statement stops and the box's preview slot is free.
+    const abort = new AbortController();
     const ask = () =>
-      (draft === null ? api.previewFilter(savedId ?? '') : api.previewFilterDraft(draft)).then(
+      (draft === null
+        ? api.previewFilter(savedId ?? '', abort.signal)
+        : api.previewFilterDraft(draft, abort.signal)
+      ).then(
         (preview) => {
           if (live) setState({ key, value: { status: 'ready', preview } });
         },
@@ -72,6 +77,7 @@ export function useFilterPreview(
     const timer = setTimeout(() => void ask(), draft === null ? 0 : PREVIEW_WAIT_MS);
     return () => {
       live = false;
+      abort.abort();
       clearTimeout(timer);
       if (retry !== undefined) clearTimeout(retry);
     };
