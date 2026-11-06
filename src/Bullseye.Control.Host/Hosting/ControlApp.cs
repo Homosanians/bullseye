@@ -449,6 +449,7 @@ public static class ControlApp
         // A project decision, filters rework F1: the filters, and the one-shot copy of today's rules and views into them, after day one.
         builder.Services.AddSingleton(services => new FilterStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new FilterQuery(services.GetRequiredService<LogDatabase>()));
+        builder.Services.AddSingleton<FilterPreviewGate>();
         builder.Services.AddSingleton(services => new FilterMigration(
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<LogDatabase>(),

@@ -17,6 +17,8 @@ public sealed class FiltersReviewTests
     private const string Filters = FiltersApiTests.Filters;
 
     private static readonly string[] Push = ["push"];
+    private static readonly string[] Yard = ["yard"];
+    private static readonly string[] GateAndYard = ["gate", "yard"];
 
     private static readonly ZonePoint[] Square = [new(0.2, 0.5), new(0.8, 0.5), new(0.8, 1), new(0.2, 1)];
 
@@ -30,7 +32,7 @@ public sealed class FiltersReviewTests
         await using ControlHostFixture host = await FiltersApiTests.HostAsync();
         Assert.True(host.Services.GetRequiredService<ZoneStore>().Replace("yard", [new Zone("z-yard", "Yard", ZoneKind.Alert, Square, ["person"], null, null, "zone-1")]));
         string yardOnly = await FiltersApiTests.MakeAsync(host.Client, "Yard only", "public", Conditions(
-            new { kind = "camera", include = new[] { "yard" }, leaveOut = Array.Empty<string>() },
+            new { kind = "camera", include = Yard, leaveOut = Array.Empty<string>() },
             new { kind = "zone", include = new[] { new { id = "z-yard" } }, leaveOut = Array.Empty<object>() }));
         HttpClient vic = host.NewBrowser(IPAddress.Parse("192.0.2.32"));
         await ScopedUser.ViewOnly("vic", "gate").SignInAsync(host, vic);
@@ -47,7 +49,7 @@ public sealed class FiltersReviewTests
         Assert.DoesNotContain("yard", seen.ToString(), StringComparison.OrdinalIgnoreCase);
 
         // Vic's own private filter is hers: never cut, even where it names a camera she no longer sees, and saving it keeps it.
-        object both = Conditions(new { kind = "camera", include = new[] { "gate", "yard" }, leaveOut = Array.Empty<string>() });
+        object both = Conditions(new { kind = "camera", include = GateAndYard, leaveOut = Array.Empty<string>() });
         string mine = await FiltersApiTests.MakeAsync(vic, "Mine", conditions: both);
         JsonElement own = await FiltersApiTests.JsonOf(await vic.GetAsync($"{Filters}/{mine}"));
         Assert.Equal(["gate", "yard"], own.GetProperty("conditions").GetProperty("all")[0].GetProperty("include").EnumerateArray().Select(value => value.GetString()));
@@ -87,7 +89,7 @@ public sealed class FiltersReviewTests
         await host.Client.PutAsJsonAsync($"{Filters}/{door}/rules/{rule}", new { on = false, @params = new { level = "normal" } });
 
         FilterRule stored = host.Services.GetRequiredService<FilterRuleStore>().Of(door).Single();
-        Assert.Equal((true, (FilterRuleParams)new PriorityParams(Control.Domain.Alerts.Priority.Urgent)), (stored.On, stored.Params!));
+        Assert.Equal((true, (FilterRuleParams)new PriorityParams(Bullseye.Control.Domain.Alerts.Priority.Urgent)), (stored.On, stored.Params!));
     }
 
     [Fact]
