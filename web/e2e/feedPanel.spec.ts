@@ -26,9 +26,9 @@ for (const { width, height } of [
 
       await time.getByRole('button', { name: 'Filter' }).click();
       const sheet = page.getByRole('dialog', { name: 'Filter' });
-      await expect(sheet.getByRole('region', { name: 'Labels' })).toBeVisible();
-      const labels = sheet.getByRole('region', { name: 'Labels' });
-      await labels.getByText('Leave out', { exact: true }).click();
+      await expect(sheet.getByRole('region', { name: 'Objects' })).toBeVisible();
+      const labels = sheet.getByRole('region', { name: 'Objects' });
+      await labels.getByText('All except', { exact: true }).click();
       await labels.getByText('Vehicle', { exact: true }).click();
       expect(await noSidewaysScroll(page)).toBe(true);
       await sheet.getByRole('button', { name: 'Done' }).click();
@@ -67,7 +67,7 @@ for (const { width, height } of [
       await time.getByRole('button', { name: 'Filter' }).click();
       const sheet = page.getByRole('dialog', { name: 'Filter' });
       await sheet
-        .getByRole('region', { name: 'Labels' })
+        .getByRole('region', { name: 'Objects' })
         .getByText('Vehicle', { exact: true })
         .click();
       await sheet.getByRole('button', { name: 'Done' }).click();

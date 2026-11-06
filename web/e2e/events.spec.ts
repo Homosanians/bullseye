@@ -164,7 +164,7 @@ for (const { width, layout } of LAYOUTS) {
       expect(await listNames(page, layout)).toContain('Входная дверь');
 
       // Ann subscribes with critical push, Ivan (Ben in the mock) with e-mail: set by the admin.
-      await goTo(page, '#/settings/notifications');
+      await goTo(page, '#/events/notifications');
       const others = page.getByRole('region', { name: 'Subscriptions of others' });
       await expect(others).toBeVisible();
       const subscribe = async (user: string, level: 'Critical' | null, email: boolean) => {
@@ -178,6 +178,7 @@ for (const { width, layout } of LAYOUTS) {
             .filter({ hasText: new RegExp(`^${level}$`) })
             .click();
         if (email) {
+          await others.getByRole('button', { name: 'More' }).click();
           await others.getByRole('checkbox', { name: 'E-mail' }).check();
           await others.getByRole('checkbox', { name: 'Push' }).uncheck();
         }
@@ -193,8 +194,8 @@ for (const { width, layout } of LAYOUTS) {
       );
 
       // The notices sent show the filter with its revision, its channel and its level.
-      await goTo(page, '#/settings/general');
-      await goTo(page, '#/settings/notifications');
+      await goTo(page, '#/events');
+      await goTo(page, '#/events/notifications');
       const log = page.getByRole('table');
       await expect(log.getByRole('row').filter({ hasText: 'Входная дверь' }).first()).toBeVisible();
       await expect(

@@ -215,7 +215,8 @@ export function EventsBrowser({
     // After every change, and after the shell put an old address's redirect in place; never once
     // the address has left the page (a render that lands after a link to Live must not undo it).
     if (window.location.hash === addressKey) return;
-    if (!/^#\/events(?:[/?]|$)/.test(window.location.hash)) return;
+    // The list and its search only: never the Notifications tab, nor another page.
+    if (!/^#\/events(?:\?|$|\/rules)/.test(window.location.hash)) return;
     replaceAddress(addressKey);
   });
 

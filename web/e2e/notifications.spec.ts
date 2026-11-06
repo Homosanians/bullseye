@@ -14,23 +14,26 @@ async function expectNoSidewaysScroll(page: Page) {
   );
 }
 
-test('notifications page at phone width: my subscriptions, the notices sent, no matrix', async ({
+test('at phone width, Settings says how notices reach me and Events what notifies me', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 812 });
+  // Settings › Notifications: only how notices reach me (and the admin's mail server).
   await page.goto('./#/settings/notifications');
-
-  await expect(page.getByRole('heading', { name: 'My subscriptions' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'This device' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Notices sent' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'My e-mail address' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Mail server' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'What to notify' })).toHaveCount(0);
-  // The system filters come first, each editable in place.
-  const system = page.getByRole('list', { name: 'System notices' });
-  await expect(system.getByRole('listitem').first()).toContainText('Camera offline');
+  await expect(page.getByRole('heading', { name: 'What notifies me' })).toHaveCount(0);
   await fontsReady(page);
   await expectNoSidewaysScroll(page);
 
+  // The Events page's Notifications tab: the system filters first, each editable in place.
+  await page.goto('./#/events/notifications');
+  await expect(page.getByRole('heading', { name: 'What notifies me' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Notices sent' })).toBeVisible();
+  const system = page.getByRole('list', { name: 'System notices' });
+  await expect(system.getByRole('listitem').first()).toContainText('Camera offline');
   await system.getByRole('listitem').first().getByRole('button', { name: 'Notify me' }).click();
   await system.getByRole('listitem').first().getByRole('button', { name: 'Notify me' }).click();
   await expect(system.getByRole('listitem').first()).toContainText('Push, normal');
