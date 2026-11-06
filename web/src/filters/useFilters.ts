@@ -105,6 +105,29 @@ export function readFilters(api: ApiClient): Promise<void> {
   return reading;
 }
 
+/**
+ * Writes my places: shown at once, a reading in flight dropped (its places are older), and one
+ * write at a time in the order asked, so two quick moves never land out of order.
+ */
+function writePlaces(
+  api: ApiClient,
+  store: Store,
+  places: readonly { filterId: string; pinned: boolean; hidden: boolean }[],
+): Promise<void> {
+  store.ticket++;
+  publish(store, {
+    ...store.snapshot,
+    places: places.map((one, position) => ({ ...one, position })),
+  });
+  const write = store.writing.then(async () => {
+    const ticket = ++store.ticket;
+    const kept = await api.putFilterPlaces({ places: places.map((one) => ({ ...one })) });
+    if (ticket === store.ticket) publish(store, { ...store.snapshot, places: kept });
+  });
+  store.writing = write.catch(() => undefined);
+  return write;
+}
+
 /** Forgets what was read (a test's fresh start, a user signing out). */
 export function forgetFilters(api: ApiClient): void {
   stores.delete(api);
@@ -211,19 +234,7 @@ export function useFilters(enabled = true): Filters {
   const place = useCallback<Filters['place']>(
     async (places) => {
       if (api === null) return;
-      // Shown at once, and a reading in flight is dropped (its places are older than these).
-      store.ticket++;
-      publish(store, {
-        ...store.snapshot,
-        places: places.map((one, position) => ({ ...one, position })),
-      });
-      // One write at a time, in the order asked: two quick moves never land out of order.
-      const write = store.writing.then(async () => {
-        const ticket = ++store.ticket;
-        const kept = await api.putFilterPlaces({ places: places.map((one) => ({ ...one })) });
-        if (ticket === store.ticket) publish(store, { ...store.snapshot, places: kept });
-      });
-      store.writing = write.catch(() => undefined);
+      const write = writePlaces(api, store, places);
       try {
         await write;
       } catch (failure) {

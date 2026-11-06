@@ -3,6 +3,7 @@ import type { FilterCondition } from '../api/types';
 import { combineWords } from '../feed/FilterSheet';
 import {
   SAME_OBJECT_HINT,
+  conditionWords,
   filterSummary,
   impliedCameraNotes,
   orWords,
@@ -41,4 +42,14 @@ test('zone and label on one filter are one object, and a camera a ticked zone im
   ]);
   const other = new Map([['z-walk', { name: 'Walkway', cameraId: 'gate' }]]);
   expect(impliedCameraNotes(FENCE, other, NAMES.camera)).toEqual([]);
+});
+
+test('a zone is said by its name and its camera, never its id', () => {
+  expect(
+    conditionWords(
+      { kind: 'zone', include: [{ id: 'z-walk' }], leaveOut: [] },
+      NAMES.camera,
+      () => 'Walkway on Fence',
+    ),
+  ).toBe('Zones: Walkway on Fence');
 });

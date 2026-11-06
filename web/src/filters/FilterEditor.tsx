@@ -141,6 +141,11 @@ export function FilterEditor({
   // "Only in zones" with none picked yet is not stored, and must not fold back (`places.ts`).
   const [placesHeld, setPlacesHeld] = useState<{ base: string; places: Places } | null>(null);
   const cameraNameOf = (id: string) => cameras.find((camera) => camera.id === id)?.name ?? id;
+  // A zone by its name and its camera's: never its id (E2 review).
+  const zoneNameOf = (id: string) => {
+    const zone = zonesById.get(id);
+    return zone === undefined ? 'a zone' : `${zone.name} on ${cameraNameOf(zone.cameraId)}`;
+  };
 
   const changed = !sameConditions(draft, saved);
   // Conditions of another version or kind (the server reads them as null): shown as such, never edited.
@@ -429,8 +434,8 @@ export function FilterEditor({
             {legacyZone >= 0 && (
               <div className={styles.filtersCard} role="group" aria-label="Zones, as a condition">
                 <p className={styles.filtersNote}>
-                  {conditionWords(all[legacyZone] as FilterCondition, cameraNameOf)}. Edited
-                  elsewhere, shown as a condition: kept as it is.
+                  {conditionWords(all[legacyZone] as FilterCondition, cameraNameOf, zoneNameOf)}.
+                  Edited elsewhere, shown as a condition: kept as it is.
                   {converted === null
                     ? ' Zones named across cameras, or left out, cannot be picked per camera here.'
                     : ''}
@@ -574,7 +579,7 @@ export function FilterEditor({
           <p className={styles.filtersSummary} aria-label="In short">
             {filterSummary(all, {
               camera: cameraNameOf,
-              zone: (id) => zonesById.get(id)?.name ?? id,
+              zone: (id) => zonesById.get(id)?.name ?? 'a zone',
             })}
           </p>
           {sameObjectHint(all) !== null && (

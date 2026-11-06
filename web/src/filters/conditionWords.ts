@@ -3,8 +3,15 @@ import { kindLabel } from '../events/eventWords';
 import { COUNTED_FROM_CREATION, KIND_WORDS, hiddenWords, isFact } from './filterDraft';
 import { isPlacesGroup, placesOf, placesSummary } from './places';
 
-const zoneWords = (zones: readonly FilterZonePick[]) =>
-  zones.length === 0 ? 'any zone' : zones.map((zone) => zone.name ?? zone.id ?? '').join(', ');
+/** Zones by name: a zone by id through `zoneName` ("Walkway on Fence"), never its id. */
+const zoneWordsOf =
+  (zoneName: (id: string) => string) =>
+  (zones: readonly FilterZonePick[]): string =>
+    zones.length === 0
+      ? 'any zone'
+      : zones
+          .map((zone) => (zone.id !== undefined ? zoneName(zone.id) : (zone.name ?? '')))
+          .join(', ');
 
 const listWords = (
   include: readonly string[],
@@ -25,7 +32,10 @@ const hoursCount = (days: readonly string[]) =>
 export function conditionWords(
   condition: FilterCondition,
   cameraName: (id: string) => string = (id) => id,
+  /** A zone's name with its camera's, by the zone's id; "a zone" where it is not known. */
+  zoneName: (id: string) => string = () => 'a zone',
 ): string {
+  const zoneWords = zoneWordsOf(zoneName);
   const head = KIND_WORDS[condition.kind];
   const hidden = hiddenWords(condition);
   const tail = `${hidden === null ? '' : ` (${hidden})`}${isFact(condition) ? ` ${COUNTED_FROM_CREATION}` : ''}`;
