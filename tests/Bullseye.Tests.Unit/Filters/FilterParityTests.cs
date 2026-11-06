@@ -384,10 +384,11 @@ public sealed class FilterParityTests(ITestOutputHelper output)
     }
 
     /// <summary>A zone visit as the AI host sends it: open while <paramref name="Out"/> is null.</summary>
-    private sealed record Visit(string Zone, DateTimeOffset In, DateTimeOffset? Out = null);
+    internal sealed record Visit(string Zone, DateTimeOffset In, DateTimeOffset? Out = null);
 
     /// <summary>The walk of <see cref="AlertWalk"/>, with every event change kept, and today's matches and the filters' read from them.</summary>
-    private sealed class Parity : IAsyncDisposable
+    /// <summary>The fixture stream's harness, shared with F4's <c>FilterRuleParityTests</c>.</summary>
+    internal sealed class Parity : IAsyncDisposable
     {
         private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
         private readonly List<EventChange> _changes = [];
@@ -418,7 +419,7 @@ public sealed class FilterParityTests(ITestOutputHelper output)
 
         public TimeZoneInfo BoxZone => Walk.Host.Services.GetRequiredService<SettingsStore>().ResolveGlobal().Settings.TimeZone;
 
-        public static async Task<Parity> StartAsync() => new(await AlertWalk.StartAsync());
+        public static async Task<Parity> StartAsync(RulePath rules = RulePath.AlertRules) => new(await AlertWalk.StartAsync(rules: rules));
 
         public IReadOnlyList<Rule> Rules() => Walk.Host.Services.GetRequiredService<AlertRuleStore>().List();
 
@@ -449,13 +450,14 @@ public sealed class FilterParityTests(ITestOutputHelper output)
         });
 
         /// <summary>A camera event that starts now, as the camera's event loop keeps it, checked against the filters as it starts.</summary>
-        public void Raise(string source, string kind)
+        public BoxEvent Raise(string source, string kind, string camera = "gate")
         {
             DateTimeOffset now = Walk.Host.Time.GetUtcNow();
-            var e = new BoxEvent(EventIds.New(now, Random), source, kind, "gate", EventSeverity.Info, now, null, "The camera says so.", new Dictionary<string, string>());
+            var e = new BoxEvent(EventIds.New(now, Random), source, kind, camera, EventSeverity.Info, now, null, "The camera says so.", new Dictionary<string, string>());
             Walk.Host.Events.Insert(e);
             _cameraEvents.Add(e.Id);
             Check([new EventChange(e, EventPhase.Started)]);
+            return e;
         }
 
         /// <summary>Waits until every change so far has reached this list, then checks each started or updated event against the filters.</summary>
@@ -589,7 +591,7 @@ public sealed class FilterParityTests(ITestOutputHelper output)
     }
 
     /// <summary>One tracked object of the walk whose changes carry its ground-point path, as <c>StaysFlowTests</c>' walker.</summary>
-    private sealed class Walker(Parity parity, int n, string label = "person")
+    internal sealed class Walker(Parity parity, int n, string label = "person")
     {
         private int _ms;
         private float _x = 0.5f, _y = 0.3f;

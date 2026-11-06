@@ -31,6 +31,7 @@ public enum RulePath
 /// "Urgent:", the starting level of subscriptions);</item>
 /// <item>decide the review item spread: today every object grouped into an alert review item keeps alert footage, also one no rule matched
 /// (<c>FilterRuleParityTests</c> lists it); on the filters' rules only the events a keep-footage rule's filter passed do.</item>
+/// <item>cache the rules and their filters by revision: the reader reads both for each change, as F3's subscription path does.</item>
 /// </list>
 /// </summary>
 public static class RulePaths
@@ -112,6 +113,9 @@ public sealed class EventRules : IHostedService, IDisposable
         RuleVerdict now = Read(e);
         return _verdicts.AddOrUpdate(e.Id, now, (_, before) => before.With(now));
     }
+
+    /// <summary>Whether the event was checked as it arrived (its verdict is kept).</summary>
+    public bool Seen(string eventId) => _verdicts.ContainsKey(eventId);
 
     /// <summary>The event's verdict: as kept since it arrived, or read as the log holds it now; none for an event the log no longer holds.</summary>
     public RuleVerdict Of(string eventId)
