@@ -285,6 +285,8 @@ export function EventsBrowser({
     source.kind === 'feed' ? feedResults : source.kind === 'search' ? searchResults : WAITING;
 
   const [sheet, setSheet] = useState(false);
+  // A wide screen edits the selected filter in the middle column, in place of the results.
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [sheetEditing, setSheetEditing] = useState<boolean | undefined>(undefined);
   const [choosingRange, setChoosingRange] = useState(false);
   const [open, setOpen] = useState(true);
@@ -428,8 +430,10 @@ export function EventsBrowser({
       onChoose={chooseList}
       editor={editor}
       cameraName={(id) => cameraName(id)}
+      {...(layout === 'wide' ? { editingElsewhere: { id: editingId, onEdit: setEditingId } } : {})}
     />
   );
+  const editingHere = layout === 'wide' && selected !== null && editingId === selected.id;
 
   const rangeLine = rangeWords !== null && (
     <p className={styles.eventsRangeWords}>
@@ -451,6 +455,42 @@ export function EventsBrowser({
       <ResultsColumns
         selectionKey={sourceKey}
         savedFilter={feedState.saved}
+        editorPane={
+          editingHere ? (
+            <div className={styles.eventsEditorPane}>
+              <Button
+                variant="link"
+                onClick={() => {
+                  setEditingId(null);
+                }}
+              >
+                Back to the results
+              </Button>
+              <FilterEditor
+                key={selected.id}
+                wide
+                filter={selected}
+                cameras={sheetCameras}
+                search={conditions}
+                onSavedAs={(made) => {
+                  void filters.reload().then(() => {
+                    chooseSaved(filterChoice(made.id));
+                    setEditingId(made.id);
+                  });
+                }}
+                onChanged={() => {
+                  void filters.reload();
+                }}
+                onDeleted={() => {
+                  setEditingId(null);
+                  void filters.reload().then(() => {
+                    chooseList('detections');
+                  });
+                }}
+              />
+            </div>
+          ) : null
+        }
         search={search}
         layout={layout}
         zone={zone}
@@ -581,6 +621,8 @@ export function EventsBrowser({
 
 interface ResultsColumnsProps {
   selectionKey: string;
+  /** The filter being edited, in place of the results (a wide screen). */
+  editorPane: ReactNode;
   /** The saved filter shown, for each result's "Why is this here?" and its pause. */
   savedFilter: SavedFilter | null;
   search: EventSearch;
@@ -605,6 +647,7 @@ interface ResultsColumnsProps {
  */
 function ResultsColumns({
   selectionKey,
+  editorPane,
   savedFilter,
   search,
   layout,
@@ -653,21 +696,25 @@ function ResultsColumns({
     <div className={styles.eventsColumns} data-layout={layout}>
       {left !== null && <div className={styles.eventsLeft}>{left}</div>}
       <div className={styles.eventsResults} ref={resultsRegion}>
-        {header}
-        {chips}
-        <EventResults
-          search={search}
-          noTypes={noTypes}
-          noCameras={noCameras}
-          view={shownView}
-          zone={zone}
-          now={now}
-          cameraName={cameraName}
-          onOpen={go}
-          tagOf={(hit) => kindTag(hit.event.source)}
-          show={show}
-          selectedId={paned ? selectedId : null}
-        />
+        {editorPane ?? (
+          <>
+            {header}
+            {chips}
+            <EventResults
+              search={search}
+              noTypes={noTypes}
+              noCameras={noCameras}
+              view={shownView}
+              zone={zone}
+              now={now}
+              cameraName={cameraName}
+              onOpen={go}
+              tagOf={(hit) => kindTag(hit.event.source)}
+              show={show}
+              selectedId={paned ? selectedId : null}
+            />
+          </>
+        )}
       </div>
       {paned && (
         <aside className={styles.eventsPane} aria-label="Player">

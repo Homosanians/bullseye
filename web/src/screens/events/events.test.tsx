@@ -123,12 +123,20 @@ test('a wide screen has three columns: the filters and the editor, the results, 
     'aria-current',
     'true',
   );
-  // The selected filter's editor sits under it, folded on a built-in until asked.
+  // On a wide screen the filter is edited in the middle column, in place of the results; the
+  // left column keeps the list, the edited row marked (E2 review).
   expect(screen.queryByRole('region', { name: 'Detections: conditions' })).toBeNull();
   await userEvent.click(
     within(filtersNav()).getByRole('button', { name: 'Conditions, Save as filter, Notify me' }),
   );
-  expect(screen.getByRole('region', { name: 'Detections: conditions' })).toBeInTheDocument();
+  const editor = screen.getByRole('region', { name: 'Detections: conditions' });
+  expect(within(filtersNav()).queryByRole('region', { name: 'Detections: conditions' })).toBeNull();
+  expect(editor.closest('.eventsResults')).not.toBeNull();
+  expect(editor).toHaveAttribute('data-wide');
+  expect(screen.queryByText(/^[\d,]+\+? results?$/)).toBeNull();
+  expect(within(filtersNav()).getByText('Editing')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Back to the results' }));
+  expect(await screen.findByText(/results?$/)).toBeInTheDocument();
   expect(screen.getByRole('region', { name: 'Event filters' })).toBeInTheDocument();
   expect(screen.getByRole('complementary', { name: 'Player' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();

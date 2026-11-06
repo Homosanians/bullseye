@@ -86,6 +86,8 @@ export interface FilterEditorProps {
   cameras: readonly SheetCamera[];
   /** The page's search over the filter: "Save as filter" keeps its cameras and kinds too. */
   search: Pick<EventSearchState, 'cameras' | 'sources' | 'types'>;
+  /** Drawn in the middle column of a wide screen (its parts in two columns where they fit). */
+  wide?: boolean;
   /** A filter was saved as new (Save as filter): the page shows it. */
   onSavedAs: (filter: SavedFilter) => void;
   /** The filter was saved or deleted: the list is read again. */
@@ -107,6 +109,7 @@ export function FilterEditor({
   onSavedAs,
   onChanged,
   onDeleted,
+  wide = false,
 }: FilterEditorProps) {
   const api = useApi();
   const { me, isAdmin } = usePermissions();
@@ -358,7 +361,12 @@ export function FilterEditor({
   };
 
   return (
-    <div className={styles.filtersEditor} aria-label={`${filter.name}: conditions`} role="region">
+    <div
+      className={styles.filtersEditor}
+      aria-label={`${filter.name}: conditions`}
+      role="region"
+      data-wide={wide || undefined}
+    >
       {/* F5b: how the filter came to be, when it says something ("Rule limit removed: …"). */}
       {filter.note !== undefined && filter.note !== null && filter.note !== '' && (
         <p className={styles.filtersNote}>{filter.note}</p>

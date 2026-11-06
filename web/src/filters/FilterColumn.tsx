@@ -27,6 +27,11 @@ export interface FilterColumnProps {
   editor: ReactNode;
   /** The cameras' names, for others' filters read here. */
   cameraName: (id: string) => string;
+  /**
+   * A wide screen edits in the middle column (E2 review): the fold here opens it there, the row
+   * marked "Editing". Absent: the editor sits under the row.
+   */
+  editingElsewhere?: { id: string | null; onEdit: (id: string | null) => void };
 }
 
 /**
@@ -36,7 +41,14 @@ export interface FilterColumnProps {
  * "⋯" on rows); the filters I hid apart, to be shown again; for an administrator, others' private
  * filters, listed apart and read-only. A press on a row opens it, its editor under it.
  */
-export function FilterColumn({ filters, choice, onChoose, editor, cameraName }: FilterColumnProps) {
+export function FilterColumn({
+  filters,
+  choice,
+  onChoose,
+  editor,
+  cameraName,
+  editingElsewhere,
+}: FilterColumnProps) {
   const { lists } = filters;
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const [othersOpen, setOthersOpen] = useState<string | null>(null);
@@ -137,17 +149,28 @@ export function FilterColumn({ filters, choice, onChoose, editor, cameraName }: 
             </span>
           )}
         </div>
-        {current && (
-          <EditorFold
-            filter={filter}
-            open={editing[filter.id]}
-            onOpen={(open) => {
-              setEditing((was) => ({ ...was, [filter.id]: open }));
-            }}
-          >
-            {editor}
-          </EditorFold>
-        )}
+        {current &&
+          (editingElsewhere !== undefined ? (
+            <EditorFold
+              filter={filter}
+              open={editingElsewhere.id === filter.id}
+              onOpen={(open) => {
+                editingElsewhere.onEdit(open ? filter.id : null);
+              }}
+            >
+              <span className={styles.filtersEditing}>Editing</span>
+            </EditorFold>
+          ) : (
+            <EditorFold
+              filter={filter}
+              open={editing[filter.id]}
+              onOpen={(open) => {
+                setEditing((was) => ({ ...was, [filter.id]: open }));
+              }}
+            >
+              {editor}
+            </EditorFold>
+          ))}
       </Tag>
     );
   };
