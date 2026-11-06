@@ -157,7 +157,8 @@ internal sealed class SwitchoverBox : IDisposable
 /// <summary>
 /// A project decision, F5b: the re-run of F3's and F4's copies before the switch. Whatever the old routes changed since those copies (users added,
 /// matrix rows, mutes, rules made or changed, the pending rules) ends where a copy made now would end; a mute is notifications only (owner,
-/// 2026-11-06), so every <c>off_until</c> a mute set is cleared, and an admin's own stays.
+/// 2026-11-06), and before the switch a rule on a rule's filter could not be written through the new routes (409), so every <c>off_until</c>
+/// on a migrated rule came from a mute and is cleared (review finding 4), whether or not the mute is still there.
 /// </summary>
 public sealed class SwitchoverTests
 {
@@ -173,7 +174,8 @@ public sealed class SwitchoverTests
         long mute = SwitchoverBox.Now.AddHours(2).ToUnixTimeMilliseconds();
         long adminOff = SwitchoverBox.Now.AddHours(3).ToUnixTimeMilliseconds();
 
-        // F4's first build turned the door's rules off for an admin's mute; an admin turned the quiet one's priority off for a while.
+        // F4's first build turned the door's rules off for an admin's mute, and the quiet one's priority for a mute since extended (its end no
+        // longer in rule_mutes).
         copiedEarly.Execute($"UPDATE filter_rules SET off_until_ms = {mute} WHERE filter_id = 'r-door';");
         copiedEarly.Execute($"UPDATE filter_rules SET off_until_ms = {adminOff} WHERE filter_id = 'r-quiet' AND kind = 'priority';");
         Change(copiedEarly, mute);
@@ -187,7 +189,7 @@ public sealed class SwitchoverTests
         copiedNow.Switchover().Run();
 
         Assert.NotNull(copy);
-        Assert.Equal(2, copy.MuteOffs);
+        Assert.Equal(3, copy.MuteOffs);
         Assert.Equal(copiedNow.Subscriptions(), copiedEarly.Subscriptions());
         Assert.Equal(copiedNow.FilterRules(), copiedEarly.FilterRules());
 
@@ -203,7 +205,7 @@ public sealed class SwitchoverTests
         string[] rules = copiedEarly.FilterRules();
         Assert.Contains(rules, line => line.Contains(" r-late priority ", StringComparison.Ordinal));
         Assert.All(rules.Where(line => line.Contains(" r-door ", StringComparison.Ordinal)), line => Assert.EndsWith("off-until ", line, StringComparison.Ordinal));
-        Assert.Contains(rules, line => line.Contains(" r-quiet priority ", StringComparison.Ordinal) && !line.EndsWith("off-until ", StringComparison.Ordinal));
+        Assert.All(rules, line => Assert.EndsWith("off-until ", line, StringComparison.Ordinal));
 
         // The pending list is gone: every rule has its filter.
         Assert.Null(copiedEarly.Meta(SubscriptionMigration.PendingKey));

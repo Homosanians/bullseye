@@ -194,8 +194,9 @@ public sealed class Switchover(ControlDatabase database, TimeProvider time, ILog
     }
 
     /// <summary>
-    /// The <c>off_until</c> F4's first build set from admins' mutes: on a migrated rule (its id made from the alert rule's), the end of a mute
-    /// of that rule. An admin's own "off until" through <c>filters/{id}/rules</c> stays.
+    /// The <c>off_until</c> F4's first build set from admins' mutes (review finding 4): before the switch a rule on a rule's filter could not be
+    /// written through the new routes (409 <c>filter-in-use</c>), so every <c>off_until</c> on a migrated rule (its id made from the alert
+    /// rule's) came from a mute, extended or ended since or not. All are cleared: a mute never turns rules off.
     /// </summary>
     private static int ClearMuteOffs(SqliteConnection connection, SqliteTransaction transaction)
     {
@@ -204,12 +205,8 @@ public sealed class Switchover(ControlDatabase database, TimeProvider time, ILog
         {
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = """
-                UPDATE filter_rules SET off_until_ms = NULL
-                WHERE id = $id AND off_until_ms IN (SELECT until_ms FROM rule_mutes WHERE rule_id = $rule);
-                """;
+            command.CommandText = "UPDATE filter_rules SET off_until_ms = NULL WHERE id = $id;";
             command.Parameters.AddWithValue("$id", rule.Id);
-            command.Parameters.AddWithValue("$rule", rule.FilterId);
             cleared += command.ExecuteNonQuery();
         }
 
