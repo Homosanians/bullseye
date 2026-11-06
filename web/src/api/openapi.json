@@ -19499,6 +19499,12 @@
               "string"
             ],
             "format": "int32"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

@@ -409,7 +409,11 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new RuleMuteStore(services.GetRequiredService<ControlDatabase>()));
 
         // 1d Task 15d: the Alerts feed, its reviewed marks, the wrong-detection dataset of "False alarm" (D29) and the users' own views.
-        builder.Services.AddSingleton(services => new FeedStore(services.GetRequiredService<LogDatabase>()));
+        builder.Services.AddSingleton(services => new FeedStore(services.GetRequiredService<LogDatabase>(), () =>
+        {
+            FilterPaths paths = services.GetRequiredService<FilterPaths>();
+            return paths.Rules == RulePath.FilterRules ? paths.SwitchedAt : null;
+        }));
         builder.Services.AddSingleton(services => new AlertMarkStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new FeedViewStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new WrongDetectionStore(
@@ -483,11 +487,27 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddHostedService(services => services.GetRequiredService<FilterRuleMigration>());
-        builder.Services.AddSingleton(services => new EventRules(
+
+        // F5b: the switch. The re-run of F3's and F4's copies, right after them, writes the keys that let the box take the new paths
+        // (NotificationPaths.Live, RulePaths.Live); a test's choice of path is taken as it is. The filters, subscriptions and rules are
+        // cached by their stamp; the rules' verdicts are kept in the log database.
+        builder.Services.AddSingleton(services => new Switchover(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddHostedService(services => services.GetRequiredService<Switchover>());
+        builder.Services.AddSingleton(services => new FilterPaths(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetService<NotificationPathChoice>()?.Path ?? NotificationPaths.Live,
+            services.GetService<NotificationPathChoice>() is not null,
             services.GetService<RulePathChoice>()?.Path ?? RulePaths.Live,
-            services.GetRequiredService<FilterRuleStore>(),
-            services.GetRequiredService<FilterStore>(),
-            services.GetRequiredService<EventStore>(),
+            services.GetService<RulePathChoice>() is not null));
+        builder.Services.AddSingleton(services => new FilterCache(services.GetRequiredService<ControlDatabase>()));
+        builder.Services.AddSingleton(services => new VerdictStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new EventRules(
+            services.GetRequiredService<FilterPaths>(),
+            services.GetRequiredService<FilterCache>(),
+            services.GetRequiredService<VerdictStore>(),
             services.GetService<ObjectStore>(),
             services.GetService<ZoneStore>(),
             services.GetRequiredService<SettingsStore>(),
@@ -687,7 +707,7 @@ public static class ControlApp
 
         // The notification core (Phase 1b, Task 15). The channels (e-mail, push) register themselves as INotificationChannel; the
         // dispatcher is started with the logs' services, after the audit writer and before the system event watch.
-        builder.Services.AddSingleton(services => new NotificationStore(services.GetRequiredService<ControlDatabase>()));
+        builder.Services.AddSingleton(services => new NotificationStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new LiveViewStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new PushSubscriptionStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new NotificationDispatcher(
@@ -711,7 +731,10 @@ public static class ControlApp
             services.GetRequiredService<NoticeLogStore>(),
             services.GetRequiredService<FilterStore>(),
             services.GetRequiredService<ZoneStore>(),
-            services.GetRequiredService<ObjectStore>()));
+            services.GetRequiredService<ObjectStore>(),
+            services.GetRequiredService<FilterPaths>(),
+            services.GetRequiredService<FilterCache>(),
+            services.GetRequiredService<EventRules>()));
         builder.Services.AddHostedService<LogServices>();
 
         // Task 22: the network page. One named client for the connectivity check: 15 s to connect, 60 s a request, no redirect, no cookie.

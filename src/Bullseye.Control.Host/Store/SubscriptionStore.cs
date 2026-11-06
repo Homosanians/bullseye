@@ -90,10 +90,16 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
         {
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = "DELETE FROM subscriptions WHERE id = $id AND user_id = $user AND (set_by = 'self' OR policy = 'may_leave');";
+            command.CommandText = "DELETE FROM subscriptions WHERE id = $id AND user_id = $user AND (set_by = 'self' OR policy = 'may_leave') RETURNING filter_id;";
             command.Parameters.AddWithValue("$id", subscriptionId);
             command.Parameters.AddWithValue("$user", userId);
-            return command.ExecuteNonQuery() > 0;
+            if (command.ExecuteScalar() is not string filter)
+            {
+                return false;
+            }
+
+            Notifications.SubscriptionSync.Matrix(connection, transaction, userId, filter);
+            return true;
         });
     }
 
@@ -152,6 +158,7 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
                 command.Parameters.AddWithValue("$paused", subscription.PausedUntil is { } until ? until.ToUnixTimeMilliseconds() : DBNull.Value);
                 command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
                 bool made = command.ExecuteNonQuery() == 0 && Insert(connection, transaction, subscription, now);
+                Notifications.SubscriptionSync.Matrix(connection, transaction, subscription.UserId, subscription.FilterId);
                 return (Of(connection, transaction, subscription.UserId, subscription.FilterId), made);
             });
         }
@@ -170,9 +177,24 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
         {
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = "DELETE FROM subscriptions WHERE id = $id;";
+            command.CommandText = "DELETE FROM subscriptions WHERE id = $id RETURNING user_id, filter_id;";
             command.Parameters.AddWithValue("$id", id);
-            return command.ExecuteNonQuery() > 0;
+            string? user = null, filter = null;
+            using (SqliteDataReader reader = command.ExecuteReader())
+            {
+                if (reader.Read())
+                {
+                    (user, filter) = (reader.GetString(0), reader.GetString(1));
+                }
+            }
+
+            if (user is null || filter is null)
+            {
+                return false;
+            }
+
+            Notifications.SubscriptionSync.Matrix(connection, transaction, user, filter);
+            return true;
         });
     }
 

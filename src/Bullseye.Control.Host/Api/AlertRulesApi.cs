@@ -303,7 +303,7 @@ public static class AlertRulesApi
         }, (connection, transaction, rule) =>
         {
             rules.Update(connection, transaction, rule);
-            FilterSync.Rule(connection, transaction, rule, context.SignedInUser()?.Id, time.GetUtcNow());
+            FilterSync.Rule(connection, transaction, rule, context.SignedInUser()?.Id, time.GetUtcNow(), before);
         });
         if (!found)
         {
@@ -793,7 +793,28 @@ public static class AlertRulesApi
         Principal principal = context.Principal()!;
         bool Sees(string camera) => AccessControl.Decide(principal, AccessAction.ViewLive, camera).Allowed;
         IReadOnlyDictionary<string, DateTimeOffset> muted = context.SignedInUser() is { } user ? mutes.Until(user.Id, time.GetUtcNow()) : new Dictionary<string, DateTimeOffset>();
-        return [.. rules.Select(rule => Model(rule, Sees, muted.TryGetValue(rule.Id, out DateTimeOffset until) ? until : null, zones))];
+        return [.. FromFilters(rules, context).Select(rule => Model(rule, Sees, muted.TryGetValue(rule.Id, out DateTimeOffset until) ? until : null, zones))];
+    }
+
+    /// <summary>
+    /// R9, F5b: once switched, the new tables are the truth, so a rule reads its filter's name and its filter's priority rule (written through
+    /// <c>filters/{id}</c> and <c>filters/{id}/rules</c>, or synced from this route). Before the switch, as stored.
+    /// </summary>
+    private static IEnumerable<Rule> FromFilters(IReadOnlyList<Rule> rules, HttpContext context)
+    {
+        if (context.RequestServices.GetService<FilterPaths>() is not { SwitchedAt: not null })
+        {
+            return rules;
+        }
+
+        Dictionary<string, Domain.Filters.Filter> filters = context.RequestServices.GetRequiredService<FilterStore>().All().ToDictionary(filter => filter.Id, StringComparer.Ordinal);
+        Dictionary<string, Priority> priorities = context.RequestServices.GetRequiredService<FilterRuleStore>().All()
+            .Where(rule => rule.Params is Domain.Filters.PriorityParams)
+            .GroupBy(rule => rule.FilterId, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => ((Domain.Filters.PriorityParams)group.First().Params!).Level, StringComparer.Ordinal);
+        return rules.Select(rule => filters.TryGetValue(rule.Id, out Domain.Filters.Filter? filter) && filter.BuiltIn is null
+            ? rule with { Name = filter.Name, Priority = priorities.TryGetValue(rule.Id, out Priority priority) ? priority : rule.Priority }
+            : rule);
     }
 
     private static AlertRuleModel Model(Rule rule, Func<string, bool> sees, DateTimeOffset? mutedUntil, ZoneStore zones)

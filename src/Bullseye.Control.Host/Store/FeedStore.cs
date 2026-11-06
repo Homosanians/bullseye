@@ -74,7 +74,13 @@ public sealed record FeedQuery(
 /// urgent first, then newest; the rest newest first. Every page is one bounded read in id order with a limit, paged by the last id. It opens
 /// its own read connections and never takes the writer lock.
 /// </summary>
-public sealed class FeedStore(LogDatabase database)
+/// <remarks>
+/// <paramref name="verdictsFrom"/> (F5b): once events' priority comes from the rules on filters, when the box switched (read at
+/// each query; null: today's path). An alert row's priority, its lane and its <c>priority</c> filter are then its event's kept verdict
+/// (<c>event_verdicts</c>) for the row's rule's filter; a row from before the switch with no verdict keeps the priority its match was given;
+/// one after it with no verdict is normal (no rule acted on its event).
+/// </remarks>
+public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdictsFrom = null)
 {
     /// <summary>
     /// A saved filter's clause for a row whose event id is <paramref name="eventId"/>: the event of that id passes the filter's query form
@@ -98,11 +104,22 @@ public sealed class FeedStore(LogDatabase database)
     /// <summary>The most alert rows the groups of a page count.</summary>
     public const int GroupCap = 10_000;
 
-    private const string AlertColumns = """
+    private string AlertColumns => $"""
         m.id, m.camera_id, m.start_ms, m.end_ms, m.event_id, m.object_id, m.review_item_id, COALESCE(o.source, e.source, ''), e.kind, o.label,
-        o.max_score, m.zones, m.rule_id, m.rule_name, m.priority, m.trigger, m.pushed,
+        o.max_score, m.zones, m.rule_id, m.rule_name, {PriorityOf("m")}, m.trigger, m.pushed,
         EXISTS (SELECT 1 FROM alert_marks k WHERE k.alert_id = m.id AND k.user_id = $user), o.best_frame_ref
         """;
+
+    /// <summary>
+    /// The priority of the alert row <paramref name="m"/>: its match's on today's path; once switched, its event's kept verdict for the row's
+    /// rule's filter (urgent when the event passed that filter while its urgent priority rule acted).
+    /// </summary>
+    private string PriorityOf(string m) => verdictsFrom?.Invoke() is { } from
+        ? string.Create(CultureInfo.InvariantCulture, $"""
+            COALESCE((SELECT CASE WHEN EXISTS (SELECT 1 FROM json_each(v.urgent) u WHERE u.value = {m}.rule_id) THEN 'urgent' ELSE 'normal' END
+                FROM event_verdicts v WHERE v.event_id = {m}.event_id), CASE WHEN {m}.start_ms < {from.ToUnixTimeMilliseconds()} THEN {m}.priority ELSE 'normal' END)
+            """)
+        : $"{m}.priority";
 
     /// <summary>A page of the feed, and the id to ask the next page below; null at the end.</summary>
     public (IReadOnlyList<FeedRow> Rows, string? Next) Page(FeedShow show, FeedQuery query)
@@ -197,6 +214,32 @@ public sealed class FeedStore(LogDatabase database)
         return (Math.Min(count, CountCap), count > CountCap);
     }
 
+    /// <summary>The query plan of one lane's page (a test's look at what it reads: an index, never every alert row).</summary>
+    internal string LanePlan(FeedQuery query, Priority lane)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = LaneCommand(connection, query, lane, query.Limit);
+        command.CommandText = "EXPLAIN QUERY PLAN " + command.CommandText;
+        var lines = new List<string>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            lines.Add(reader.GetString(3));
+        }
+
+        return string.Join('\n', lines);
+    }
+
+    private SqliteCommand LaneCommand(SqliteConnection connection, FeedQuery query, Priority lane, int take)
+    {
+        SqliteCommand command = connection.CreateCommand();
+        string where = AlertWhere(command, query, lane);
+        command.CommandText = $"SELECT {AlertColumns} FROM alert_matches m LEFT JOIN events e ON e.id = m.event_id LEFT JOIN objects o ON o.id = m.object_id WHERE {where} ORDER BY m.id DESC LIMIT $take;";
+        command.Parameters.AddWithValue("$user", query.UserId);
+        command.Parameters.AddWithValue("$take", take);
+        return command;
+    }
+
     private (IReadOnlyList<FeedRow>, string?) Alerts(FeedQuery query)
     {
         // Urgent first, then newest: the urgent rows below the cursor, then the normal ones from the top. A cursor on a normal row reads
@@ -218,11 +261,7 @@ public sealed class FeedStore(LogDatabase database)
             }
 
             using SqliteConnection connection = database.Connect();
-            using SqliteCommand command = connection.CreateCommand();
-            string where = AlertWhere(command, query with { Before = below }, priority);
-            command.CommandText = $"SELECT {AlertColumns} FROM alert_matches m LEFT JOIN events e ON e.id = m.event_id LEFT JOIN objects o ON o.id = m.object_id WHERE {where} ORDER BY m.id DESC LIMIT $take;";
-            command.Parameters.AddWithValue("$user", query.UserId);
-            command.Parameters.AddWithValue("$take", query.Limit - rows.Count);
+            using SqliteCommand command = LaneCommand(connection, query with { Before = below }, priority, query.Limit - rows.Count);
             rows.AddRange(ReadAlerts(command));
             if (rows.Count >= query.Limit)
             {
@@ -245,28 +284,45 @@ public sealed class FeedStore(LogDatabase database)
             + (Asked(filter.Kinds) || source ? "LEFT JOIN events e ON e.id = m.event_id " : string.Empty);
     }
 
+    /// <summary>
+    /// The lane's test: today's, the match's priority (<c>alert_matches_by_priority</c>). Once switched (review finding 5), urgent is a row
+    /// whose event has an urgent verdict naming the row's rule (found through the partial index <c>event_verdicts_urgent</c>, then
+    /// <c>alert_matches_by_event</c>), or, from before the switch with no verdict, a match given urgent (<c>alert_matches_by_priority</c>);
+    /// normal is every other row. Each side of the OR has its index, so a box with few urgent rows never walks every alert row for the lane.
+    /// </summary>
+    private string Lane(SqliteCommand command, Priority lane)
+    {
+        if (verdictsFrom?.Invoke() is not { } from)
+        {
+            command.Parameters.AddWithValue("$priority", FeedFilter.PriorityName(lane));
+            return "m.priority = $priority";
+        }
+
+        command.Parameters.AddWithValue("$switched", from.ToUnixTimeMilliseconds());
+        const string Urgent = """
+            ((m.event_id IN (SELECT event_id FROM event_verdicts WHERE urgent <> '[]')
+                AND EXISTS (SELECT 1 FROM event_verdicts v, json_each(v.urgent) u WHERE v.event_id = m.event_id AND u.value = m.rule_id))
+             OR (m.priority = 'urgent' AND m.start_ms < $switched AND NOT EXISTS (SELECT 1 FROM event_verdicts v WHERE v.event_id = m.event_id)))
+            """;
+        return lane == Priority.Urgent ? Urgent : $"NOT {Urgent}";
+    }
+
     private Priority? PriorityOfRow(string id)
     {
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "SELECT priority FROM alert_matches WHERE id = $id;";
+        command.CommandText = $"SELECT {PriorityOf("m")} FROM alert_matches m WHERE m.id = $id;";
         command.Parameters.AddWithValue("$id", id);
         return FeedFilter.PriorityOf(command.ExecuteScalar() as string);
     }
 
-    private static string AlertWhere(SqliteCommand command, FeedQuery query, Priority? priority)
+    private string AlertWhere(SqliteCommand command, FeedQuery query, Priority? priority)
     {
         var sql = new FilterSql(command, "$f");
         var where = new List<string>();
-        if (priority is { } p)
+        if ((priority ?? query.Priority) is { } lane)
         {
-            where.Add("m.priority = $priority");
-            command.Parameters.AddWithValue("$priority", FeedFilter.PriorityName(p));
-        }
-        else if (query.Priority is { } asked)
-        {
-            where.Add("m.priority = $priority");
-            command.Parameters.AddWithValue("$priority", FeedFilter.PriorityName(asked));
+            where.Add(Lane(command, lane));
         }
 
         Common(command, sql, where, query, "m.id", "m.start_ms", "m.camera_id");

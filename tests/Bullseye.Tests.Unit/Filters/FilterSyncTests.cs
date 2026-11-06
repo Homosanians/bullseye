@@ -63,28 +63,22 @@ public sealed class FilterSyncTests
         Assert.Equal(2, filters.Find(id)!.Revision);
         Assert.Equal(2, rules.Of(id).Count);
 
-        // Until F5b's flip the filter is the rule's: the filters routes do not write it, or its rules (409); the old route still syncs.
-        foreach (HttpResponseMessage refused in new[]
-        {
-            await host.Client.PutAsJsonAsync($"api/v1/filters/{id}", new { name = "Mine now", conditions = FiltersApiTests.Everything }),
-            await host.Client.PostAsJsonAsync($"api/v1/filters/{id}/rules", new { kind = "keep_footage" }),
-            await host.Client.PutAsJsonAsync($"api/v1/filters/{id}/rules/{rules.Of(id)[0].Id}", new { on = false }),
-            await host.Client.DeleteAsync($"api/v1/filters/{id}/rules/{rules.Of(id)[0].Id}"),
-        })
-        {
-            Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-            Assert.Equal("urn:bullseye:problem:filter-in-use", (await FiltersApiTests.JsonOf(refused)).GetProperty("type").GetString());
-        }
-
-        Assert.Equal("Gate people", filters.Find(id)!.Name);
+        // F5b: the box has switched, so the new tables are the truth: the filters routes write the rule's filter and its rules like any other
+        // (no 409 any more), and the old route reads them back; its own writes still sync.
+        (await host.Client.PutAsJsonAsync($"api/v1/filters/{id}", new { name = "Mine now", conditions = FiltersApiTests.Everything })).EnsureSuccessStatusCode();
+        string priority = rules.Of(id).Single(rule => rule.Kind == FilterRuleKinds.Priority).Id;
+        (await host.Client.PutAsJsonAsync($"api/v1/filters/{id}/rules/{priority}", new { @params = new { level = "urgent" }, on = true })).EnsureSuccessStatusCode();
+        JsonElement read = (await FiltersApiTests.JsonOf(await host.Client.GetAsync(Rules))).EnumerateArray().Single(rule => rule.GetProperty("id").GetString() == id);
+        Assert.Equal(("Mine now", "urgent"), (read.GetProperty("name").GetString(), read.GetProperty("priority").GetString()));
         (await host.Client.PutAsJsonAsync($"{Rules}/{id}", Rule("Gate people again", "normal", camera: "yard"))).EnsureSuccessStatusCode();
         Assert.Equal("Gate people again", filters.Find(id)!.Name);
 
-        // Never deleted through the filters route while it is a rule (409); deleted as a rule, its filter goes, with its rules.
-        Assert.Equal(HttpStatusCode.Conflict, (await host.Client.DeleteAsync($"api/v1/filters/{id}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"{Rules}/{id}")).StatusCode);
+        // Deleted through the filters route, its old row goes with it: the old route no longer shows it, and nothing brings it back.
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"api/v1/filters/{id}")).StatusCode);
         Assert.Null(filters.Find(id));
         Assert.Empty(rules.Of(id));
+        Assert.Null(alertRules.Find(id));
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.DeleteAsync($"{Rules}/{id}")).StatusCode);
     }
 
     [Fact]
@@ -104,18 +98,22 @@ public sealed class FilterSyncTests
         (await vic.PutAsJsonAsync($"api/v1/feed-views/{id}", new { name = "Gate cars", filter = new { cameras = new { include = GateAndYard } } })).EnsureSuccessStatusCode();
         Assert.Equal(2, filters.Find(id)!.Revision);
 
-        // A view with a rule list has no filter form: it stays pending, never a filter that shows something else.
+        // F5b, the owner's ruling: once switched, a view with a rule or priority list becomes a filter without those lists, with a note that
+        // says so (urgent events have their own lane); it is never pending again.
         string withRules = (await FiltersApiTests.JsonOf(await vic.PostAsJsonAsync("api/v1/feed-views", new { name = "Urgent", filter = new { priority = "urgent" } }))).GetProperty("id").GetString()!;
-        Assert.Null(filters.Find(withRules));
+        Assert.Equal("Urgent limit removed: urgent events have their own lane.", filters.Find(withRules)!.Note);
+        JsonElement listed = await FiltersApiTests.JsonOf(await vic.GetAsync($"api/v1/filters/{withRules}"));
+        Assert.Equal("Urgent limit removed: urgent events have their own lane.", listed.GetProperty("note").GetString());
         using (Microsoft.Data.Sqlite.SqliteConnection connection = host.Services.GetRequiredService<ControlDatabase>().Connect())
         {
-            Assert.Contains(withRules, FilterMigration.PendingViews(connection, null));
+            Assert.DoesNotContain(withRules, FilterMigration.PendingViews(connection, null));
         }
 
-        // For one release a view's filter goes with its view, never through the filters route.
-        Assert.Equal(HttpStatusCode.Conflict, (await vic.DeleteAsync($"api/v1/filters/{id}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await vic.DeleteAsync($"api/v1/feed-views/{id}")).StatusCode);
+        // F5b: once switched, a view's filter may be deleted through the filters route, and its view goes with it.
+        Assert.Equal(HttpStatusCode.NoContent, (await vic.DeleteAsync($"api/v1/filters/{id}")).StatusCode);
         Assert.Null(filters.Find(id));
+        Assert.Null(host.Services.GetRequiredService<FeedViewStore>().Find(vicId, id));
+        Assert.Equal(HttpStatusCode.NotFound, (await vic.DeleteAsync($"api/v1/feed-views/{id}")).StatusCode);
     }
 
     [Fact]

@@ -63,7 +63,8 @@ public sealed class NotificationDispatcherTests
         host.Services.GetRequiredService<TimeProvider>(),
         host.Services.GetRequiredService<ILoggerFactory>(),
         host.Services.GetRequiredService<Meter>(),
-        stills);
+        stills,
+        path: NotificationPath.Matrix);
 
     /// <summary>An event that started now, in the log (a retry reads it from there).</summary>
     private static BoxEvent Raise(ControlHostFixture host, string kind, string? camera, string message = "Something happened.")
