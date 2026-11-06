@@ -210,6 +210,24 @@ public sealed class SwitchoverTests
     }
 
     [Fact]
+    public void The_rerun_keeps_a_subscription_its_user_wrote_through_the_new_routes_after_the_copy()
+    {
+        // Review finding 3: a self-set subscription changed after F3's copy (filters/{id}/subscription) is the user's; the re-run leaves it.
+        using var box = new SwitchoverBox();
+        box.CopyAsF3AndF4();
+        box.Time.Advance(TimeSpan.FromMinutes(5));
+        var subscriptions = new SubscriptionStore(box.Database, box.Time);
+        Subscription annas = subscriptions.Of("anna", "r-door")!;
+        subscriptions.Put(annas with { Channels = ["email"], Level = NoticeLevel.Critical, Break = TimeSpan.FromMinutes(1) });
+
+        box.Switchover().Run();
+
+        Subscription kept = subscriptions.Of("anna", "r-door")!;
+        Assert.Equal(["email"], kept.Channels);
+        Assert.Equal((NoticeLevel.Critical, (TimeSpan?)TimeSpan.FromMinutes(1)), (kept.Level, kept.Break));
+    }
+
+    [Fact]
     public void A_rule_deleted_before_the_old_routes_synced_takes_its_filter_with_it_at_the_rerun()
     {
         using var box = new SwitchoverBox();

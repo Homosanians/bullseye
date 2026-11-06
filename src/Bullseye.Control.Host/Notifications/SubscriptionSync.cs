@@ -102,6 +102,8 @@ public static class SubscriptionSync
         Dictionary<string, Subscription> mine = SubscriptionStore.All(connection, transaction)
             .Where(subscription => subscription.UserId == userId).ToDictionary(subscription => subscription.FilterId, StringComparer.Ordinal);
         int changed = 0;
+        long? copiedAt = rerun && ReadMeta(connection, transaction, SubscriptionMigration.DoneKey) is { } done
+            && long.TryParse(done, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long ms) ? ms : null;
         foreach (RuleSetting row in NotificationStore.Rules(connection, transaction, userId, isAdmin))
         {
             if (onlyTriggers is not null && !onlyTriggers.Contains(row.Trigger))
@@ -141,6 +143,12 @@ public static class SubscriptionSync
 
             Subscription? had = mine.GetValueOrDefault(filterId);
             if (had is { SetBy: not SubscriptionSetBy.Self })
+            {
+                continue;
+            }
+
+            // The re-run (review finding 3): a subscription its user wrote after F3's copy, through the new routes, is theirs.
+            if (rerun && had is not null && copiedAt is { } copied && UpdatedMs(connection, transaction, had.Id) > copied)
             {
                 continue;
             }
@@ -234,6 +242,24 @@ public static class SubscriptionSync
         ArgumentNullException.ThrowIfNull(rules);
         Priority priority = rules.Where(rule => rule.FilterId == filterId).Select(rule => rule.Params).OfType<PriorityParams>().Select(p => (Priority?)p.Level).FirstOrDefault() ?? fallback;
         return NoticeLevels.ForPriority(priority);
+    }
+
+    private static long UpdatedMs(SqliteConnection connection, SqliteTransaction transaction, string id)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT updated_ms FROM subscriptions WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteScalar() is long ms ? ms : 0;
+    }
+
+    private static string? ReadMeta(SqliteConnection connection, SqliteTransaction transaction, string key)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT value FROM meta WHERE key = $key;";
+        command.Parameters.AddWithValue("$key", key);
+        return command.ExecuteScalar() as string;
     }
 
     private static DateTimeOffset? MutedUntil(SqliteConnection connection, SqliteTransaction transaction, string userId, string ruleId, DateTimeOffset now)
