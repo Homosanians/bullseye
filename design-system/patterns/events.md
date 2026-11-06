@@ -14,7 +14,7 @@ The events page plan, 2026-11-06 (E-R1 to E-R6), on a project decision (a filter
   - `#/search?…` is the same search: its list (`show`, All events when it named none) and its conditions, the last 24 hours when it named no range. The Footage tab was never built: `tab` and its own parts go.
   - `#/alerts` is the list chosen last, as the Alerts page opened; `#/alerts/rules…` and the older `#/rules…` (`RENAMED_AREAS`) are `#/events/rules…`, the old Rules tab's addresses: `rules/<id>` opens that rule's filter (same id), `rules` and `rules/new` the list chosen last. Alert rules and automations are never one page.
 - **The address** (`eventsAddress.ts`): `?show=detections|all` or `?filter=<id>` names the list; Search's conditions follow it (`range`, `camera`, `source`, `type`; a range not named is any time). `#/events` alone opens the list this user chose last on this browser. An older `?view=<id>` is that view's filter, `?show=alerts` is Detections.
-- **No tabs** (E2): the administrator's Rules are a section of a public filter's editor ([filters.md](filters.md)), so the page is the same for everyone.
+- **Two tabs:** Events, and Notifications (`#/events/notifications`: what notifies me, system filters first, and the notices sent; [filters.md](filters.md)). The administrator's Rules are a part of a public filter's editor.
 
 ## Three columns, two, one (E-R2)
 
@@ -31,7 +31,7 @@ At 1750 px the page fills the width: lists and conditions, results, and an event
 ## The left column: a list and an editor, not a select (E-R3)
 
 - **The filters** first (`FilterColumn`, `web/src/filters/`; [filters.md](filters.md)): All events, Detections, then "My filters", public and private, pinned first and in my order, each a button (`aria-current` on the one shown, `--color-surface-selected`, bold) with its "⋯" (pin, move, hide); "Hidden (N)" apart; for an administrator "Others' private filters", read-only. On a mid width and a phone they are the feed's picker in the header (a `Select` "Show"; chips on a phone), the same list.
-- **The selected filter's editor** sits under it (on a mid width and a phone, at the top of the Filters sheet): its conditions, the preview "Would have matched N times in the last 24 hours", Save, Save as filter, Delete, then Notify me and, for an administrator on a public filter, Rules ([filters.md](filters.md)).
+- **The selected filter's editor** sits under it (on a mid width and a phone, at the top of the Filters sheet; folded on a built-in until asked), in three parts: Conditions (with the preview over its newest matches, Save, Save as filter, Delete), Notify, and for an administrator on a public filter Rules ([filters.md](filters.md)).
 - **The search** under them: Time (`Select`: Any time, Search's ranges, Custom… with its words and Change), then Search's cameras and event types (`SearchFilters`, the tree under its group). "Clear filters" at its foot.
 - **Choosing a filter shows its rows**, as the feed lists them under it: any time, newest first, each row once by its id. **The filter is the base and the search an unsaved narrowing of it**: another filter keeps the search ("Person, Gate, Yesterday" stays from one to the next).
 - **All events never lists a camera's status reports** (its CPU usage, a restart, a clock sync): they are in Logs, never in the feed. The owner: "cpu usage is not selected for detect nor keep but its in the all events". The box's own events (a camera offline, storage) stay in All events.

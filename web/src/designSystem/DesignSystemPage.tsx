@@ -48,6 +48,10 @@ import { createApiClient } from '../api/client';
 import { createMockControlPlane } from '../api/mock';
 import { MeContext } from '../api/permissions';
 import { FilterEditor } from '../filters/FilterEditor';
+import { DoDont } from './DoDont';
+import { SortableList } from '../components/SortableList';
+import { DurationField } from '../components/DurationField';
+import { KindGlyphSlot } from '../events/EventGlyph';
 import { filterLists, type FilterLists } from '../filters/useFilters';
 import { SubscriptionForm } from '../filters/SubscriptionForm';
 import { ZoneClock } from '../screens/zoneClock';
@@ -653,6 +657,7 @@ export function DesignSystemPage() {
         <OptionsPattern />
         <FeedPattern />
         <FiltersPattern />
+        <FiltersDoDontPattern />
         <TalkPattern />
         <FeedbackPattern />
       </main>
@@ -1907,6 +1912,115 @@ function FeedbackPattern() {
           <p className={styles.empty}>No alerts today.</p>
         </div>
       </div>
+    </Block>
+  );
+}
+
+const DS_SPECIMEN_FILTERS = ['Front door', 'Dune cars', 'Back yard'];
+
+/** The owner's design review of the filter list and editor (2026-11-06), each rule as a Do and a Don't. */
+function FiltersDoDontPattern() {
+  const [order, setOrder] = useState(DS_SPECIMEN_FILTERS);
+  const [seconds, setSeconds] = useState<number | null>(30);
+  const bad = (rows: readonly ReactNode[]) => (
+    <div className={styles.doDontSpecimen}>
+      {rows.map((row, at) => (
+        <div key={at} className={styles.doDontSpecimenRow}>
+          {row}
+        </div>
+      ))}
+    </div>
+  );
+  return (
+    <Block
+      id="filters-do-dont"
+      title="Filters: Do and Don't"
+      rule="Each of the owner's points on the filter list and editor (2026-11-06: 'Design sucks'), the wrong specimen beside the right one (patterns/filters.md)."
+    >
+      <DoDont
+        title="A row's actions"
+        why="No '…' on rows: a row opens on a press; pin and hide are icons on it, delete is in the editor."
+        good={bad([<span key="a">Front door</span>, <span key="b">📌 👁</span>])}
+        bad={bad([<span key="a">Front door</span>, <span key="b">⋯</span>])}
+      />
+      <DoDont
+        title="What a row says"
+        why="No middle-dot meta lines: a quiet badge only when it differs from the default, the count on its own."
+        good={bad([<span key="a">Front door · Urgent</span>, <span key="b">46 today</span>])}
+        bad={bad([<span key="a">Front door</span>, <span key="b">Normal · Pushes · 0 today</span>])}
+      />
+      <DoDont
+        title="Order"
+        why="Reorder by dragging a handle, not Move up / Move down in a menu."
+        good={
+          <SortableList
+            label="Specimen filters"
+            items={order}
+            keyOf={(one) => one}
+            nameOf={(one) => one}
+            render={(one) => <span>{one}</span>}
+            onMove={setOrder}
+          />
+        }
+        bad={bad([<span key="a">Front door</span>, <span key="b">Move up · Move down</span>])}
+      />
+      <DoDont
+        title="A list of ticks"
+        why="Every list of checkboxes has All and None, and says Any or Any of these."
+        good={bad([<span key="a">Objects · Any of these</span>, <span key="b">All · None</span>])}
+        bad={bad([<span key="a">Objects</span>, <span key="b">☐ Person ☐ Vehicle ☐ Animal</span>])}
+      />
+      <DoDont
+        title="A duration"
+        why="A time is the duration field (sec, min, hours), never a bare seconds input."
+        good={
+          <DurationField
+            label="Stays at least"
+            min={1}
+            max={600}
+            seconds={seconds}
+            onChange={setSeconds}
+          />
+        }
+        bad={bad([<span key="a">For at least</span>, <span key="b">[ 30 ] s</span>])}
+      />
+      <DoDont
+        title="The preview"
+        why="Today's ugly typography with no pictures: a headline count over the newest matches as cards."
+        good={bad([
+          <strong key="a">Would have matched 46 times in the last 24 h</strong>,
+          <span key="b">▣ ▣ ▣</span>,
+        ])}
+        bad={bad([<span key="a">This rule would have matched 46 times in the last 24 h</span>])}
+      />
+      <DoDont
+        title="Words"
+        why="Plain words: Schedule, Objects, Event types, Only / All except, Show events that…"
+        good={bad([<span key="a">Schedule · Objects · Event types · Only / All except</span>])}
+        bad={bad([<span key="a">Hours · Labels · Kinds · Only these / Leave out · Matches</span>])}
+      />
+      <DoDont
+        title="Event types"
+        why="No grey bullet dots: every kind has a pictogram, a generic one where none fits."
+        good={bad([
+          <span key="a">
+            <KindGlyphSlot source="onvif_profile_t" kind="vendor.Something" /> A vendor kind
+          </span>,
+        ])}
+        bad={bad([<span key="a">• A vendor kind</span>])}
+      />
+      <DoDont
+        title="Where"
+        why="'Zones is not intuitive, it should be incorporated to cameras': each camera its whole picture or some zones."
+        good={bad([
+          <span key="a">☑ Fence — Whole picture</span>,
+          <span key="b">☑ Dune — Only in zones: ☑ Dune</span>,
+        ])}
+        bad={bad([
+          <span key="a">Cameras: ☑ Fence ☑ Dune</span>,
+          <span key="b">Zones: ☑ Dune</span>,
+        ])}
+      />
     </Block>
   );
 }

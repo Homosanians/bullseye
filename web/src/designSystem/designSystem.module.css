@@ -424,3 +424,61 @@
   border-radius: var(--radius-card);
   background: var(--color-surface-raised);
 }
+
+/* ---------- Do / Don't (a counter-example is a failing test) ---------- */
+.doDont {
+  margin: 0 0 var(--space-group);
+}
+
+.doDontTitle {
+  margin-bottom: var(--space-2);
+  font-weight: var(--font-weight-bold);
+}
+
+.doDontPair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(calc(8 * var(--size-control)), 1fr));
+  gap: var(--space-3);
+}
+
+.doDontDo,
+.doDontDont {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-top: 3px solid var(--color-status-success);
+  border-radius: var(--radius-control);
+}
+
+.doDontDont {
+  border-top-color: var(--color-status-danger);
+}
+
+.doDontWord {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+}
+
+.doDontWhy {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+/* A Don't drawn as it was: plain, never a working control. */
+.doDontSpecimen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--color-text-secondary);
+}
+
+.doDontSpecimenRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}

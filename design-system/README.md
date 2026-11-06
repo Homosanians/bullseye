@@ -19,7 +19,7 @@ Sleek, dense, quiet: a dark-first NVR interface in the manner of the reference, 
 | Devices, the camera panel, dense tables | [patterns/devices.md](patterns/devices.md) |
 | The System page, time charts, figures in tables | [patterns/system.md](patterns/system.md) |
 | The Events page (Search and the feed), its three columns, its player pane | [patterns/events.md](patterns/events.md) |
-| Filters, the filter editor, Notify me, Rules, My subscriptions, the notices sent | [patterns/filters.md](patterns/filters.md) |
+| Filters, the filter editor (Conditions, Notify, Rules), the Notifications tab, the notices sent, Do and Don't | [patterns/filters.md](patterns/filters.md) |
 | Words on screen: labels, buttons, messages | [writing.md](writing.md) |
 | Where a value was measured from | [history/reference-measurements.md](history/reference-measurements.md) (record only; not maintained) |
 
@@ -38,6 +38,7 @@ Sleek, dense, quiet: a dark-first NVR interface in the manner of the reference, 
 11. **Motion is short and optional.** Every animation has a reduced-motion form; hover feedback scales, never pulses.
 12. **Both themes, AA contrast.** Text 4.5:1, control edges and dots 3:1; check light and dark.
 14. **Content keeps its container's padding.** The first and last thing in a card, panel or dialog sit the container's padding from its edges; spacing comes from the container (`gap`, padding), never from a child's margin.
+16. **A counter-example is a failing test**: every UI fix puts the wrong version beside the right one as a Don't (`DoDont` on the page, a "Do and Don't" table in the pattern), with a one-line why.
 15. **Nothing is wider than its container.** Text wraps, a head's actions go under its title, a note wraps inside its panel; only strips and tables scroll sideways.
 16. **The same element looks and behaves the same everywhere.** One component, one look, one set of parts; a variant is a prop, never a screen's copy.
 17. **No words that repeat the control.** Drop captions, end labels and times the control, its value or a picture already shows; what is left lines up with what it labels.
