@@ -87,9 +87,9 @@ test.describe('on a wide screen', () => {
       'true',
     );
 
-    // The owner's walk, on the mock (it has no Dune footage: Gate stands in): Detections, Gate,
-    // Person, yesterday. The first result plays at once.
-    await lists.getByRole('button', { name: 'Detections' }).click();
+    // The owner's walk, on the mock (it has no Dune footage: Gate stands in): a search on All
+    // events for Gate, Person, yesterday.
+    await lists.getByRole('button', { name: 'All events' }).click();
     await page.getByRole('combobox', { name: 'Time' }).click();
     await page.getByRole('option', { name: 'Yesterday' }).click();
     const filters = region.getByRole('region', { name: 'Event filters' });
@@ -97,6 +97,16 @@ test.describe('on a wide screen', () => {
     await filters.getByRole('checkbox', { name: 'Gate', exact: true }).click();
     await filters.getByRole('checkbox', { name: 'Camera alarms', exact: true }).click();
     await filters.getByRole('checkbox', { name: 'Vehicle, Camera analytics' }).click();
+    await expect(page).toHaveURL(/#\/events\?show=all&range=yesterday&camera=gate&/);
+    // All events cannot hold a view yet: Save is there, off, and says why.
+    await region.getByRole('button', { name: 'View' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Save as view' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await page.keyboard.press('Escape');
+    // Detections keeps the search; its first result plays at once.
+    await lists.getByRole('button', { name: 'Detections' }).click();
     await expect(page).toHaveURL(/#\/events\?show=detections&range=yesterday&camera=gate&/);
     await expect(page).toHaveURL(/type=onvif_profile_m\.person/);
     const rows = region.locator('section[aria-label] > ul > li');
@@ -115,7 +125,8 @@ test.describe('on a wide screen', () => {
       'aria-current',
       'true',
     );
-    await expect(page).toHaveURL(/#\/events\?view=[^&]+$/);
+    // A view keeps no time: the time stays a condition over it.
+    await expect(page).toHaveURL(/#\/events\?view=[^&]+&range=yesterday$/);
 
     // It is a feed tab on Live too: the Feed picker beside the camera's timeline offers it.
     await page.goto('./#/live/gate');

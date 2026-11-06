@@ -9,7 +9,7 @@ The events page plan, 2026-11-06 (E-R1 to E-R6), on a project decision (a filter
 
 ## The page
 
-- **One page, "Events",** at `#/events`, second in the rail (Lucide `ListVideo`): Live, Events, Recordings, Devices, Cases (Plates and Automations join when built, [layout.md](../layout.md)); Settings, Logs and System at the bottom (`areas.ts`). On a phone the bottom bar is Live, Events, Recordings and More; nothing moved up from More into the place Search left.
+- **One page, "Events",** at `#/events`, second in the rail (Lucide `ListVideo`): Live, Events, Recordings, Devices, Cases (Plates and Automations join when built, [layout.md](../layout.md)); Settings, Logs and System at the bottom (`areas.ts`). On a phone the bottom bar is Live, Events, Recordings, Devices and More: Devices took the place Search left.
 - **Old addresses land on the same results** (E-R1; `legacyEventsHref`, `redirectOf` in `areas.ts`), put in place without a new history entry:
   - `#/search?…` is the same search: its list (`show`, All events when it named none) and its conditions, the last 24 hours when it named no range. The Footage tab was never built: `tab` and its own parts go.
   - `#/alerts` is the list chosen last, as the Alerts page opened; `#/alerts/rules…` is `#/events/rules…`, and so is the older `#/rules…` (`RENAMED_AREAS`). Alert rules and automations are never one page.
@@ -32,9 +32,9 @@ At 1750 px the page fills the width: lists and conditions, results, and an event
 
 - **The lists** first, as a list of buttons (`aria-current` on the one shown, `--color-surface-selected`, bold): Alerts, Detections, All events, then the user's views. On a mid width and a phone they are the feed's picker in the header (a `Select` "Show"; chips on a phone).
 - **The conditions** under them: Time (`Select`: Any time, Search's ranges, Custom… with its words and Change), then Search's cameras and event types (`SearchFilters`, the tree under its group). "Clear filters" at its foot.
-- **Choosing a list shows its rows**, as the feed lists them: any time, its own order (urgent alerts first), each row once by its id. Choosing a list clears the conditions.
+- **Choosing a list shows its rows**, as the feed lists them: any time, its own order (urgent alerts first), each row once by its id. **The list is the base and the conditions an unsaved search over it**: another list keeps them ("Person, Gate, Yesterday" stays from Alerts to Detections).
 - **Changing a condition makes it a search** over the events-search route (`useLiveSearch`); setting them back shows the list as it is. A list under a filter the search cannot say (a view's, or the Filter sheet's zones, labels, rules and priority) stays the feed's, with the conditions over its filter (`conditionsFilter`).
-- **The header** over the results: the list's name (wide) or the picker, then on a mid width and a phone Time and Filters (its count), then the list's own Filter (the feed's `FilterSheet`, "Filter, N set"), the view's "⋯" (`ViewMenu`: Save as view on Detections or a view, Save changes, Rename, Delete, and an administrator's "Make this an alert rule"), and the list | grid switch. "Save as view" keeps the filter the list and its conditions make; it becomes "Save as filter" in E2.
+- **The header** over the results: the list's name (wide) or the picker, then on a mid width and a phone Time and Filters (its count), then the list's own Filter (the feed's `FilterSheet`, "Filter, N set"), the view's "⋯" (`ViewMenu`: Save as view on Detections or a view, Save changes, Rename, Delete, and an administrator's "Make this an alert rule"), and the list | grid switch. "Save as view" keeps the filter the list and its conditions make, never the time; on Alerts and All events it is shown off, its reason under it ("Saving a search on this list comes with saved filters"). It becomes "Save as filter" on every list in E2.
 - **E2 plugs in here:** the list source (`useFeedResults`), the editor's conditions (`SearchFilters`), and Save (`ViewMenu`).
 
 ## The results (E-R4)

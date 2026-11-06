@@ -269,10 +269,16 @@ export function EventsBrowser({ path, devices }: { path: string; devices: readon
   const [open, setOpen] = useState(true);
   const [view_, setView] = useState<ResultsView>('grid');
 
+  // The list is the base and the conditions an unsaved search over it (E-R3): another list keeps
+  // them ("Person, Gate, Yesterday" stays from Alerts to Detections).
   const chooseList = (next: FeedChoice) => {
-    // A list is shown as it is: its rows, at any time (E-R3).
     feedState.choose(next);
-    setConditions(LIST_AS_IS);
+  };
+  // A view just saved (or one deleted) holds the cameras and kinds now; only the time stays, as a
+  // view stores none.
+  const chooseSaved = (next: FeedChoice) => {
+    feedState.choose(next);
+    setConditions({ ...LIST_AS_IS, range: conditions.range });
   };
 
   const chips = [
@@ -398,7 +404,7 @@ export function EventsBrowser({ path, devices }: { path: string; devices: readon
     changed: view !== null && (feedState.changed || !isListAsIs({ ...conditions, range: 'any' })),
     filter: listFilter,
     views: feedState.views,
-    choose: chooseList,
+    choose: chooseSaved,
   };
   const ownCount = conditionCount(ownFilter);
 
@@ -486,7 +492,10 @@ export function EventsBrowser({ path, devices }: { path: string; devices: readon
                 </span>
               )}
             </Button>
-            <ViewMenu state={viewMenuState} />
+            <ViewMenu
+              state={viewMenuState}
+              unsavedReason="Saving a search on this list comes with saved filters"
+            />
             {layout !== 'narrow' && (
               <SegmentedControl
                 label="Show results as"

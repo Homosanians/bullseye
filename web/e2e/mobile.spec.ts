@@ -47,7 +47,7 @@ test('every item of the bottom bar goes where it says, and More holds the rest',
   await page.goto('./#/live');
   await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
 
-  // Events is second (E-R1); Devices is in More.
+  // Events is second (E-R1); Devices took the place Search left.
   await bar(page).getByRole('link', { name: 'Events' }).click();
   // The list chosen last on this browser (the fixtures' All events).
   await expect(page).toHaveURL(/#\/events\?show=\w+$/);
@@ -72,6 +72,13 @@ test('every item of the bottom bar goes where it says, and More holds the rest',
     'page',
   );
 
+  await bar(page).getByRole('link', { name: 'Devices' }).click();
+  await expect(page).toHaveURL(/#\/devices$/);
+  await expect(bar(page).getByRole('link', { name: 'Devices' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+
   await bar(page).getByRole('link', { name: 'Live' }).click();
   await expect(page).toHaveURL(/#\/live$/);
   await expect(bar(page).getByRole('link', { name: 'Live' })).toHaveAttribute(
@@ -79,16 +86,10 @@ test('every item of the bottom bar goes where it says, and More holds the rest',
     'page',
   );
 
-  for (const area of ['Devices', 'Cases', 'Settings', 'Logs', 'System']) {
+  for (const area of ['Cases', 'Settings', 'Logs', 'System']) {
     await bar(page).getByRole('button', { name: 'More' }).tap();
     const sheet = page.getByRole('dialog', { name: 'More' });
-    await expect(sheet.getByRole('link')).toHaveText([
-      'Devices',
-      'Cases',
-      'Settings',
-      'Logs',
-      'System',
-    ]);
+    await expect(sheet.getByRole('link')).toHaveText(['Cases', 'Settings', 'Logs', 'System']);
     // The sheet covers the bar while it is open.
     const covered = await page.evaluate(() => {
       const nav = document.querySelector('nav')?.getBoundingClientRect();

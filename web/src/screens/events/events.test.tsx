@@ -124,7 +124,7 @@ test('a phone has the results alone, the lists as chips, and a result opens the 
   expect(await screen.findByRole('dialog')).toBeInTheDocument();
 });
 
-test('a list as it is reads the feed, and a condition makes it a search of the events', async () => {
+test('a list as it is reads the feed, a condition makes it a search, and another list keeps the conditions', async () => {
   const { box, searched, user } = renderEvents('?show=all', 1600);
   await screen.findByText(/results?$/);
   expect(box.feedAsks().at(-1)?.query.get('show')).toBe('all');
@@ -137,16 +137,46 @@ test('a list as it is reads the feed, and a condition makes it a search of the e
     new Date(FAKE_NOW - 7 * 86_400_000).toISOString(),
   );
   expect(window.location.hash).toBe('#/events?show=all&range=7d');
-  // Choosing a list shows it as it is again.
+  // All events cannot hold a view yet: Save as view is there, off, and says why.
+  await user.click(screen.getByRole('button', { name: 'View' }));
+  const menu = await screen.findByRole('menu', { name: 'View' });
+  expect(within(menu).getByRole('menuitem', { name: 'Save as view' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  expect(
+    within(menu).getByText('Saving a search on this list comes with saved filters'),
+  ).toBeInTheDocument();
+  await user.keyboard('{Escape}');
+
+  // Another list keeps the conditions: the list is the base, the search is over it (E-R3).
   await user.click(
     within(screen.getByRole('navigation', { name: 'Lists' })).getByRole('button', {
-      name: 'Alerts',
+      name: 'Detections',
     }),
   );
   await waitFor(() => {
-    expect(window.location.hash).toBe('#/events?show=alerts');
+    expect(window.location.hash).toBe('#/events?show=detections&range=7d');
   });
-  expect(box.feedAsks().at(-1)?.query.get('show')).toBe('alerts');
+  expect(box.feedAsks().at(-1)?.query.get('show')).toBe('detections');
+  expect(box.feedAsks().at(-1)?.query.get('from')).toBe(
+    new Date(FAKE_NOW - 7 * 86_400_000).toISOString(),
+  );
+  // On Detections it can be saved.
+  await user.click(screen.getByRole('button', { name: 'View' }));
+  expect(
+    within(await screen.findByRole('menu', { name: 'View' })).getByRole('menuitem', {
+      name: 'Save as view',
+    }),
+  ).not.toHaveAttribute('aria-disabled');
+  await user.keyboard('{Escape}');
+
+  // Any time again: the list as it is.
+  await chooseOption('Time', 'Any time', user);
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/events?show=detections');
+  });
+  expect(box.feedAsks().at(-1)?.query.get('from')).toBeNull();
 });
 
 test('alerts keep the urgent first, the first is selected and plays, and up and down move it', async () => {

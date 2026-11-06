@@ -58,7 +58,7 @@ test('events is second in the rail and on the phone bar', async () => {
     within(nav)
       .getAllByRole('link')
       .map((link) => link.getAttribute('aria-label')),
-  ).toEqual(['Live', 'Events', 'Recordings']);
+  ).toEqual(['Live', 'Events', 'Recordings', 'Devices']);
   expect(within(nav).getByRole('button', { name: 'More' })).toBeInTheDocument();
   expect(within(nav).getByRole('link', { name: 'Events' })).toHaveAttribute('aria-current', 'page');
   // The page names the list it opened on: the one chosen last, Alerts before any.

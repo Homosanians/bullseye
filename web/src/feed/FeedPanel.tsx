@@ -145,8 +145,14 @@ export function FeedPanel({
  */
 export function ViewMenu({
   state,
+  unsavedReason,
 }: {
   state: Pick<FeedState, 'choice' | 'view' | 'changed' | 'filter' | 'views' | 'choose'>;
+  /**
+   * Where a view cannot be saved (Alerts, All events): "Save as view" is shown off, with this
+   * reason under it, in place of no menu (the Events page; the feed beside the timeline hides it).
+   */
+  unsavedReason?: string;
 }) {
   const { isAdmin } = usePermissions();
   const [naming, setNaming] = useState<'new' | 'rename' | null>(null);
@@ -154,18 +160,23 @@ export function ViewMenu({
   const { view } = state;
   // A view lists detections: a view is saved from Detections, or from another view.
   const canSave = state.choice === 'detections' || view !== null;
-  if (!canSave) return null;
-  const options = [
-    ...(view !== null && state.changed ? [{ value: 'save', label: 'Save changes' }] : []),
-    { value: 'new', label: 'Save as view' },
-    ...(view !== null
-      ? [
-          { value: 'rename', label: 'Rename view' },
-          { value: 'delete', label: 'Delete view' },
-        ]
-      : []),
-    ...(isAdmin ? [{ value: 'rule', label: 'Make this an alert rule' }] : []),
-  ];
+  if (!canSave && unsavedReason === undefined) return null;
+  const options = !canSave
+    ? [
+        { value: 'new', label: 'Save as view', disabled: true },
+        { value: 'reason', label: unsavedReason ?? '', disabled: true },
+      ]
+    : [
+        ...(view !== null && state.changed ? [{ value: 'save', label: 'Save changes' }] : []),
+        { value: 'new', label: 'Save as view' },
+        ...(view !== null
+          ? [
+              { value: 'rename', label: 'Rename view' },
+              { value: 'delete', label: 'Delete view' },
+            ]
+          : []),
+        ...(isAdmin ? [{ value: 'rule', label: 'Make this an alert rule' }] : []),
+      ];
   return (
     <span className={styles.feedMore}>
       <MenuButton
