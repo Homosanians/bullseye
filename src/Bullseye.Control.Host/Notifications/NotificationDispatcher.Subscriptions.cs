@@ -288,6 +288,13 @@ public sealed partial class NotificationDispatcher
         {
             cancellation.ThrowIfCancellationRequested();
             DateTimeOffset now = _time.GetUtcNow();
+            if (_notices!.Find(due.EventId, due.Phase, due.UserId, due.Channel) is null && Enum.TryParse(due.Phase, ignoreCase: true, out EventPhase _))
+            {
+                // Taken by the matrix before the switch (no notice log row): finished on the matrix's terms, never dropped (review finding 6).
+                await RetryByMatrixAsync(due, cancellation).ConfigureAwait(false);
+                continue;
+            }
+
             if (!Enum.TryParse(due.Phase, ignoreCase: true, out EventPhase phase)
                 || _notices!.Find(due.EventId, due.Phase, due.UserId, due.Channel) is not { } row
                 || !subscriptions.TryGetValue(row.SubscriptionId, out Subscription? subscription)

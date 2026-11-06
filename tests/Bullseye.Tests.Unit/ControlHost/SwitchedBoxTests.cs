@@ -4,6 +4,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Alerts;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Host.Alerts;
@@ -209,7 +211,29 @@ public sealed class SwitchedBoxTests
     private static readonly string[] Gate = ["gate"];
     private static readonly string[] Person = ["person"];
 
-    private static NotificationDispatcher Dispatcher(ControlHostFixture host) => new(
+    [Fact]
+    public async Task A_retry_the_matrix_left_pending_at_the_upgrade_is_still_delivered_after_the_switch()
+    {
+        // Review finding 6: a notice the matrix path took and a channel asked to retry has no notice log row; after the restart into the
+        // subscriptions it is delivered on the old path's terms, never dropped.
+        await using AlertWalk walk = await AlertWalk.StartAsync();
+        walk.Save(walk.Layer with { CountedEvents = [new CountedEvent(EventSource.OnvifProfileT, CameraEventKinds.Tamper)] });
+        bool refusing = true;
+        walk.Push.Outcome = _ => refusing ? DeliveryOutcome.Retry : DeliveryOutcome.Sent;
+        DateTimeOffset now = walk.Host.Time.GetUtcNow();
+        await walk.HandleAsync(new EventChange(new BoxEvent(EventIds.New(now, System.Security.Cryptography.RandomNumberGenerator.Create()), CameraEventSources.ProfileT,
+            CameraEventKinds.Tamper, "gate", EventSeverity.Info, now, null, "The camera says so.", new Dictionary<string, string>()), EventPhase.Started));
+        int first = walk.Push.Calls.Count;
+        Assert.True(first > 0);
+
+        refusing = false;
+        walk.Host.Time.Advance(NotificationDispatcher.RetryDelays[0]);
+        await Dispatcher(walk.Host, withPaths: false).DeliverDueAsync(CancellationToken.None);
+
+        Assert.Equal(2 * first, walk.Push.Calls.Count);
+    }
+
+    private static NotificationDispatcher Dispatcher(ControlHostFixture host, bool withPaths = true) => new(
         host.Services.GetRequiredService<IEventBus>(),
         host.Services.GetRequiredService<NotificationStore>(),
         host.Services.GetRequiredService<AccountStore>(),
@@ -225,7 +249,7 @@ public sealed class SwitchedBoxTests
         subscriptions: host.Services.GetRequiredService<SubscriptionStore>(),
         notices: host.Services.GetRequiredService<NoticeLogStore>(),
         filters: host.Services.GetRequiredService<FilterStore>(),
-        paths: host.Services.GetRequiredService<FilterPaths>());
+        paths: withPaths ? host.Services.GetRequiredService<FilterPaths>() : null);
 
     private static string? Meta(ControlHostFixture host, string key)
     {

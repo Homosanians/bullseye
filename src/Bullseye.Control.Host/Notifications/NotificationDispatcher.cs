@@ -378,30 +378,39 @@ public sealed partial class NotificationDispatcher : BackgroundService
         foreach (PendingDelivery due in _store.Due(_time.GetUtcNow(), DueBatch))
         {
             cancellation.ThrowIfCancellationRequested();
-            if (!Enum.TryParse(due.Phase, ignoreCase: true, out EventPhase phase)
-                || _accounts.FindUser(due.UserId) is not { } user
-                || !_channels.TryGetValue(due.Channel, out INotificationChannel? channel)
-                || _events.Find(due.EventId) is not { } e
-                // A retry repeats the change its delivery row was taken for: what that change brought is in the event now.
-                || NotificationRules.TriggerOf(new EventChange(e, phase) { NewFacts = [.. e.Data.Keys] }) is not { } latest
-                || !MayAlert(e)
-                || RetriedTrigger(user, due.Channel, latest, e) is not { } trigger
-                || Silenced(user, trigger)
-                || !Wants(user, trigger, e.CameraId, out RuleSetting? rule)
-                || !IsOn(rule!, channel.Name)
-                || channel.UnavailableReason(user) is not null)
-            {
-                // The user, the channel, the event or the matrix has changed since: the news is not theirs any more.
-                _store.FinishDelivery(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Skipped, null);
-                continue;
-            }
-
-            // The words first, then the row is taken again: a restart in the middle of the send never repeats it, and a failure
-            // while building the words leaves the row pending.
-            Notice notice = await BuildNoticeAsync(trigger, e, phase, cancellation).ConfigureAwait(false);
-            _store.FinishDelivery(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Sending, null);
-            _ = await DeliverAsync(user, channel, notice, due.Attempts, cancellation).ConfigureAwait(false);
+            await RetryByMatrixAsync(due, cancellation).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// One retry on the matrix's terms: the change its delivery row was taken for, if the user's matrix still wants it. Also the subscription
+    /// path's retry of a row the matrix took before the switch (it has no notice log row; F5b review finding 6).
+    /// </summary>
+    private async Task RetryByMatrixAsync(PendingDelivery due, CancellationToken cancellation)
+    {
+        if (!Enum.TryParse(due.Phase, ignoreCase: true, out EventPhase phase)
+            || _accounts.FindUser(due.UserId) is not { } user
+            || !_channels.TryGetValue(due.Channel, out INotificationChannel? channel)
+            || _events.Find(due.EventId) is not { } e
+            // A retry repeats the change its delivery row was taken for: what that change brought is in the event now.
+            || NotificationRules.TriggerOf(new EventChange(e, phase) { NewFacts = [.. e.Data.Keys] }) is not { } latest
+            || !MayAlert(e)
+            || RetriedTrigger(user, due.Channel, latest, e) is not { } trigger
+            || Silenced(user, trigger)
+            || !Wants(user, trigger, e.CameraId, out RuleSetting? rule)
+            || !IsOn(rule!, channel.Name)
+            || channel.UnavailableReason(user) is not null)
+        {
+            // The user, the channel, the event or the matrix has changed since: the news is not theirs any more.
+            _store.FinishDelivery(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Skipped, null);
+            return;
+        }
+
+        // The words first, then the row is taken again: a restart in the middle of the send never repeats it, and a failure
+        // while building the words leaves the row pending.
+        Notice notice = await BuildNoticeAsync(trigger, e, phase, cancellation).ConfigureAwait(false);
+        _store.FinishDelivery(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Sending, null);
+        _ = await DeliverAsync(user, channel, notice, due.Attempts, cancellation).ConfigureAwait(false);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
