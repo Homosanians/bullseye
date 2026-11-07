@@ -272,9 +272,10 @@ test('a failed save turns the switch back and marks it, with no error line', asy
     expect(flip).toHaveAttribute('aria-checked', 'true');
   });
   await waitFor(() => {
-    expect(flip.className).toMatch(/invalid/);
+    expect(flip).toHaveAttribute('data-save-failed');
   });
-  expect(screen.queryByText(/could not save/)).toBeNull();
+  // Said only to a screen reader (useSaveFailures), never as a visible line.
+  expect(screen.getByText(/Critical by push was not changed/)).toHaveClass('sr-only');
 });
 
 test('quiet hours turn on as every night from 22:00 to 07:00 and show the week', async () => {

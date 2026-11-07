@@ -7,18 +7,26 @@ export interface AutoSave<T> {
   load: (saved: T) => void;
   /** Shows `next` at once and saves it; `control` names the control that changed. */
   change: (next: T, control: string) => void;
-  /** The control whose last save failed (it shows the value before it, marked); null when none. */
-  failed: string | null;
+}
+
+export interface AutoSaveEvents {
+  /** A control's save took: its failure mark goes (`useSaveFailures().succeed`). */
+  onSaved: (control: string) => void;
+  /** A control's save failed and its value went back: mark it (`useSaveFailures().fail`). */
+  onFailed: (control: string, error: unknown) => void;
 }
 
 /**
- * The owner's rule for a control that saves itself: it shows the change at once and saves it, one
- * save after another in the order made. A failed save puts back what the server last kept and
- * marks the control that changed, with no error line and no "Saved" text.
+ * The owner's rule for a control that saves itself (README rule 23): it shows the change at once
+ * and saves it, one save after another in the order made. A failed save puts back what the server
+ * last kept and tells `onFailed`, which marks the control (`useSaveFailures`), with no error line
+ * and no "Saved" text.
  */
-export function useAutoSave<T>(save: (next: T) => Promise<T>): AutoSave<T> {
+export function useAutoSave<T>(
+  save: (next: T) => Promise<T>,
+  { onSaved, onFailed }: AutoSaveEvents,
+): AutoSave<T> {
   const [value, setValue] = useState<T | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
   const kept = useRef<T | null>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const latest = useRef(0);
@@ -32,22 +40,20 @@ export function useAutoSave<T>(save: (next: T) => Promise<T>): AutoSave<T> {
     (next: T, control: string) => {
       const turn = ++latest.current;
       setValue(next);
-      setFailed(null);
       queue.current = queue.current.then(async () => {
         try {
           const stored = await save(next);
           kept.current = stored;
           if (turn === latest.current) setValue(stored);
-        } catch {
-          if (turn === latest.current) {
-            setValue(kept.current);
-            setFailed(control);
-          }
+          onSaved(control);
+        } catch (error) {
+          if (turn === latest.current) setValue(kept.current);
+          onFailed(control, error);
         }
       });
     },
-    [save],
+    [save, onSaved, onFailed],
   );
 
-  return { value, load, change, failed };
+  return { value, load, change };
 }

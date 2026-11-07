@@ -6,10 +6,12 @@ import type {
   NotificationChannel,
   WeekSchedule,
 } from '../../api/types';
+import { useSaveFailures, type SaveFailure } from '../../components/saveFailure';
 import { Select } from '../../components/Select';
 import { SettingGroup, SettingRow } from '../../components/SettingRow';
 import { Switch } from '../../components/Switch';
 import { WeekScheduleField } from '../../components/WeekScheduleField';
+import { describeError } from '../errors';
 import { formatDayTime, LEVEL_WORDS, NIGHTS, PAUSE_CHOICES } from './deliveryText';
 import styles from './notifications.module.css';
 import { useAutoSave } from './useAutoSave';
@@ -29,6 +31,23 @@ const requestOf = (settings: DeliverySettings): DeliverySettingsRequest => ({
   pausedUntil: settings.pausedUntil,
 });
 
+const LEVEL_NAMES: Readonly<Record<string, string>> = {
+  normal: 'Normal',
+  important: 'Important',
+  critical: 'Critical',
+};
+
+/** The name a control's failed save is announced by. */
+function controlName(control: string): string {
+  const [level, channel] = control.split('.');
+  if (level !== undefined && channel !== undefined && level in LEVEL_NAMES) {
+    return `${LEVEL_NAMES[level] ?? level} by ${channel === 'email' ? 'e-mail' : channel}`;
+  }
+  if (control === 'quietHours.zone') return 'Clock';
+  if (control === 'pause') return 'Pause until';
+  return 'Quiet hours';
+}
+
 /** This device's time zone, when the browser says. */
 const deviceZone = (): string | null => {
   try {
@@ -45,7 +64,15 @@ const deviceZone = (): string | null => {
 export function DeliveryCards({ now = () => new Date() }: { now?: () => Date }) {
   const api = useApi();
   const save = useCallback((next: DeliverySettings) => api.putDelivery(requestOf(next)), [api]);
-  const { value, load, change, failed } = useAutoSave(save);
+  const failures = useSaveFailures();
+  const { fail, succeed } = failures;
+  const onFailed = useCallback(
+    (control: string, error: unknown) => {
+      fail(control, controlName(control), describeError(error).title);
+    },
+    [fail],
+  );
+  const { value, load, change } = useAutoSave(save, { onSaved: succeed, onFailed });
 
   useEffect(() => {
     let current = true;
@@ -65,21 +92,23 @@ export function DeliveryCards({ now = () => new Date() }: { now?: () => Date }) 
 
   return (
     <>
-      <ChannelsCard value={value} failed={failed} onChange={change} />
-      <QuietHoursCard value={value} failed={failed} onChange={change} />
-      <PauseCard value={value} failed={failed} onChange={change} now={now} />
+      <ChannelsCard value={value} failureOf={failures.of} onChange={change} />
+      <QuietHoursCard value={value} failureOf={failures.of} onChange={change} />
+      <PauseCard value={value} failureOf={failures.of} onChange={change} now={now} />
+      {failures.announcer}
     </>
   );
 }
 
 interface CardProps {
   value: DeliverySettings;
-  failed: string | null;
+  /** The failed save of a control, by its key: it marks the control (README rule 23). */
+  failureOf: (control: string) => SaveFailure | null;
   onChange: (next: DeliverySettings, control: string) => void;
 }
 
 /** The level × channel grid: which channels each level uses. */
-function ChannelsCard({ value, failed, onChange }: CardProps) {
+function ChannelsCard({ value, failureOf, onChange }: CardProps) {
   const flip = (
     level: (typeof LEVEL_WORDS)[number]['level'],
     channel: NotificationChannel,
@@ -126,7 +155,7 @@ function ChannelsCard({ value, failed, onChange }: CardProps) {
                   label={`${label} by ${channelLabel.toLowerCase()}`}
                   hideLabel
                   checked={value.channels[level].includes(channel)}
-                  invalid={failed === `${level}.${channel}`}
+                  saveFailure={failureOf(`${level}.${channel}`)}
                   onChange={(on) => {
                     flip(level, channel, on);
                   }}
@@ -141,7 +170,7 @@ function ChannelsCard({ value, failed, onChange }: CardProps) {
 }
 
 /** Quiet hours: a week of hours on my clock. Normal is held, important goes silent, critical goes. */
-function QuietHoursCard({ value, failed, onChange }: CardProps) {
+function QuietHoursCard({ value, failureOf, onChange }: CardProps) {
   const [painting, setPainting] = useState<WeekSchedule | null>(null);
   const timer = useRef<number | null>(null);
   useEffect(
@@ -172,7 +201,7 @@ function QuietHoursCard({ value, failed, onChange }: CardProps) {
             label="Quiet hours"
             hideLabel
             checked={on}
-            invalid={failed === 'quietHours.on'}
+            saveFailure={failureOf('quietHours.on')}
             describedBy={ids.describedBy}
             onChange={(next) => {
               onChange({ ...value, quietHours: next ? NIGHTS : null }, 'quietHours.on');
@@ -185,7 +214,7 @@ function QuietHoursCard({ value, failed, onChange }: CardProps) {
           {(ids) => (
             <WeekScheduleField
               value={painting ?? value.quietHours ?? NIGHTS}
-              invalid={failed === 'quietHours.hours'}
+              invalid={failureOf('quietHours.hours') !== null}
               describedBy={ids.describedBy}
               onChange={paint}
             />
@@ -200,7 +229,7 @@ function QuietHoursCard({ value, failed, onChange }: CardProps) {
               label="Clock"
               hideLabel
               describedBy={ids.describedBy}
-              invalid={failed === 'quietHours.zone'}
+              saveFailure={failureOf('quietHours.zone')}
               value={value.timeZone === zone ? 'device' : 'server'}
               options={[
                 { value: 'server', label: `The server's (${value.boxTimeZone})` },
@@ -221,7 +250,7 @@ function QuietHoursCard({ value, failed, onChange }: CardProps) {
 }
 
 /** Pause all until a moment: nothing but critical reaches me. */
-function PauseCard({ value, failed, onChange, now }: CardProps & { now: () => Date }) {
+function PauseCard({ value, failureOf, onChange, now }: CardProps & { now: () => Date }) {
   const paused = value.pausedUntil;
   const options = [
     ...(paused === null
@@ -244,7 +273,7 @@ function PauseCard({ value, failed, onChange, now }: CardProps & { now: () => Da
             label="Pause until"
             hideLabel
             describedBy={ids.describedBy}
-            invalid={failed === 'pause'}
+            saveFailure={failureOf('pause')}
             value={paused === null ? 'off' : 'current'}
             options={options}
             onChange={(event) => {
