@@ -28,6 +28,7 @@ import { usePermissions } from '../../api/permissions';
 import { useEventLeadIn } from '../../events/playFrom';
 import type { Coverage, DeviceStream, EventHit, StreamRole } from '../../api/types';
 import { BottomSheet } from '../../components/BottomSheet';
+import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Modal } from '../../components/Modal';
 import { Status } from '../../components/Status';
@@ -40,6 +41,7 @@ import type { LoadedCoverage } from '../nextFootage';
 import { usePlayback, useTime } from '../playback';
 import { rememberRecordedChoice, wantedRecordedRole } from '../recordedQuality';
 import { footageOf, speedText, type PlaybackSpeed } from '../stepping';
+import { holdFrame } from '../StageControls';
 import { usePictureHold } from '../usePictureHold';
 import { StageMenuButton } from '../StageMenuButton';
 import { pictureLabel, useStageZoom } from '../useStageZoom';
@@ -59,13 +61,16 @@ import { ScrubBar } from './ScrubBar';
 import { accessOf, kindWords, whyNoPlay, type ResultAccess } from './searchWords';
 import styles from './search.module.css';
 
+/**
+ * What the player says of its state. Never a loading line: a wait keeps the last frame and turns the play button busy (README rule 24).
+ */
 const STATE_WORDS: Partial<Record<PlaybackState, string>> = {
-  idle: 'Loading…',
-  loading: 'Loading…',
   nothing: 'No footage at this time.',
   ended: 'End of recording.',
-  caughtUp: 'Waiting for footage…',
 };
+
+/** The states that wait on the box: the play button turns busy past --motion-busy-delay. */
+const WAITING_STATES: ReadonlySet<PlaybackState> = new Set(['idle', 'loading', 'caughtUp']);
 
 /** The quality chip's word, and its tooltip's. */
 const QUALITY_SHORT: Record<StreamRole, string> = { main: 'HQ', sub: 'LQ' };
@@ -147,6 +152,9 @@ export function ClipPlayer(props: ClipPlayerProps & { playerKey: string }) {
   const { playerKey, onClose, title, frame = 'dialog', details, ...rest } = props;
   // The zoom outlives the player of one item: the next item of the same camera opens as it was.
   const keptZoom = useRef<KeptZoom | null>(null);
+  // The last frame of the item before, held over the next item's picture until it has its own
+  // (the last frame stays on screen while another event loads).
+  const keptFrame = useRef<HTMLCanvasElement | null>(null);
   // The header's actions (the items either side, the download, the timeline) are the player's,
   // drawn into the frame's title bar: the frame stays while another item plays.
   const [header, setHeader] = useState<HTMLDivElement | null>(null);
@@ -160,7 +168,14 @@ export function ClipPlayer(props: ClipPlayerProps & { playerKey: string }) {
     />
   );
   const body = (
-    <PlayerBody key={playerKey} title={title} header={header} keptZoomRef={keptZoom} {...rest} />
+    <PlayerBody
+      key={playerKey}
+      title={title}
+      header={header}
+      keptZoomRef={keptZoom}
+      keptFrameRef={keptFrame}
+      {...rest}
+    />
   );
   if (frame === 'pane') {
     return (
@@ -191,6 +206,23 @@ export function ClipPlayer(props: ClipPlayerProps & { playerKey: string }) {
 interface KeptZoom {
   cameraId: string | null;
   view: View;
+}
+
+/** Copies a picture (a video's frame, or a held copy of one) onto a canvas; false when there is none. */
+function copyFrame(from: HTMLVideoElement | HTMLCanvasElement, to: HTMLCanvasElement): boolean {
+  if (from instanceof HTMLVideoElement) return holdFrame(from, to);
+  if (from.width === 0 || from.height === 0) return false;
+  let context: CanvasRenderingContext2D | null = null;
+  try {
+    context = to.getContext('2d');
+  } catch {
+    return false;
+  }
+  if (!context) return false;
+  to.width = from.width;
+  to.height = from.height;
+  context.drawImage(from, 0, 0);
+  return true;
 }
 
 /** No PTZ in a recording: a double-click toggles the zoom, never centres a camera. */
@@ -288,11 +320,14 @@ function PlayerBody({
   neighbours,
   header,
   keptZoomRef,
+  keptFrameRef,
 }: Omit<ClipPlayerProps, 'onClose' | 'frame' | 'details'> & {
   /** The frame's header, where the items either side, the download and the timeline go. */
   header: HTMLElement | null;
   /** The zoom the frame keeps across its items. */
   keptZoomRef: RefObject<KeptZoom | null>;
+  /** The last frame the frame keeps across its items: an off-screen copy, or null. */
+  keptFrameRef: RefObject<HTMLCanvasElement | null>;
 }) {
   // Now as this item was opened, and each second after while its window grows.
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -354,7 +389,7 @@ function PlayerBody({
   // The moment asked for: where the window says playback begins (an event's lead-in, else the
   // window's start), then wherever the player is sent. Home and the bar's start stay the window's.
   const [at, setAt] = useState<number | null>(clip.startMs ?? fromMs);
-  const { view, videoRef } = usePlayback({
+  const { view, videoRef, holdFirstPicture } = usePlayback({
     device,
     at: playable ? at : null,
     wanted,
@@ -365,6 +400,31 @@ function PlayerBody({
   // A change of source (a drag of the handle, a seek outside the buffer, a quality) keeps the
   // last frame on screen until the new source has one: never the video's empty background.
   const holdCanvas = useRef<HTMLCanvasElement>(null);
+  // The item before left its last frame: it stays over this one until this one has a picture
+  // (before the first player is made, which lets it go with its own first picture).
+  const carried = useRef(false);
+  useLayoutEffect(() => {
+    const canvas = holdCanvas.current;
+    const video = videoRef.current;
+    const kept = keptFrameRef.current;
+    if (canvas !== null && kept !== null && copyFrame(kept, canvas)) {
+      canvas.dataset.held = '';
+      carried.current = true;
+      holdFirstPicture();
+    }
+    // Leaving (another item, or the frame closed): the picture on screen is kept for the next.
+    return () => {
+      const shown =
+        canvas?.hasAttribute('data-held') === true
+          ? canvas
+          : video !== null && video.readyState >= 2
+            ? video
+            : null;
+      if (shown === null) return;
+      keptFrameRef.current ??= document.createElement('canvas');
+      if (!copyFrame(shown, keptFrameRef.current)) keptFrameRef.current.width = 0;
+    };
+  }, [holdFirstPicture, keptFrameRef, videoRef]);
   usePictureHold(holdCanvas, view.pictureHold, videoRef, playable);
   // The one-camera view's digital zoom (useStageZoom): the wheel or a pinch zooms at the pointer, a
   // drag pans the zoomed picture (and never seeks), a double-click or double-tap goes back to 1×,
@@ -431,6 +491,14 @@ function PlayerBody({
   // A recording this browser cannot play, or that failed, has nothing to pause or step through.
   const dead = state === 'unsupported' || state === 'failed';
   const controls = playable && !dead;
+  // The box is still to answer (another item, a moment outside the buffer, a quality): the last
+  // frame stays, and the play button turns busy past --motion-busy-delay. Never a loading line.
+  const waiting = controls && WAITING_STATES.has(state);
+  // The item before's frame goes when this one has nothing to show in its place.
+  useEffect(() => {
+    if (carried.current && (dead || state === 'nothing')) view.pictureHold.set(false, true);
+    if (state === 'playing' || state === 'paused') carried.current = false;
+  }, [dead, state, view.pictureHold]);
   const stateWords =
     state === 'unsupported'
       ? (view.detail ?? 'This browser cannot play this recording.')
@@ -615,8 +683,11 @@ function PlayerBody({
       {/* One row: playing on the left, sound and quality on the right (components.md › Player controls). */}
       <div className={styles.playerBar} role="toolbar" aria-label="Player">
         <div className={styles.playerGroup}>
-          <button
-            type="button"
+          {/* The shared Button: busy (its spinner, the width kept, aria-busy) while the box answers. */}
+          <Button
+            variant="primary"
+            icon
+            waiting={waiting}
             className={`${styles.playerButton} ${styles.playerPlay}`}
             disabled={!controls}
             aria-label={controls && !paused ? 'Pause' : 'Play'}
@@ -624,7 +695,7 @@ function PlayerBody({
             onClick={view.togglePause}
           >
             <Icon icon={controls && !paused ? Pause : Play} />
-          </button>
+          </Button>
           <button
             type="button"
             className={styles.playerButton}

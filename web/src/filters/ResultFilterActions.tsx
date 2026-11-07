@@ -1,9 +1,13 @@
+import { Bell, BellOff, Check, Clock, Save, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useApi } from '../api/context';
 import type { EventExplain, FilterSubscription, SavedFilter } from '../api/types';
 import { Button } from '../components/Button';
-import { explainLines } from './explainWords';
+import { Collapsible } from '../components/Collapsible';
+import { Icon } from '../components/Icon';
+import { explainPanel, type ExplainMark, type ExplainRow } from './explainWords';
 import { refusalWords } from './problems';
+import { FactRow, type FactTone } from './SettingRows';
 import styles from './filters.module.css';
 
 const HOUR_MS = 3_600_000;
@@ -13,54 +17,68 @@ const clockOf = (at: string) => {
   return `${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`;
 };
 
-/**
- * "Why is this here?" opened: the server works it out when asked (nothing more
- * kept per event), each condition with yes or no, the notices and the verdict, one line each.
- * Loading, then the lines; on an error, one quiet line.
- */
-function WhyHere({
-  eventId,
-  filterId,
-  cameraName,
+/** Each row's icon, its colour, and what a screen reader hears for it. */
+export const MARK_LOOK: Readonly<
+  Record<ExplainMark, { icon: LucideIcon; tone: FactTone; name: string }>
+> = {
+  matched: { icon: Check, tone: 'success', name: 'Matched' },
+  not_matched: { icon: X, tone: 'danger', name: 'Not matched' },
+  counted: { icon: Clock, tone: 'muted', name: 'Counted at the time' },
+  notified: { icon: Bell, tone: 'neutral', name: 'Notice' },
+  not_notified: { icon: BellOff, tone: 'muted', name: 'No notice' },
+  footage: { icon: Save, tone: 'neutral', name: 'Footage' },
+  urgent: { icon: TriangleAlert, tone: 'warning', name: 'Priority' },
+};
+
+/** One bordered group of rows under its title ("Conditions", "What happened"). */
+function FactGroup({
+  title,
+  rows,
+  note = null,
 }: {
-  eventId: string;
-  filterId: string;
-  cameraName: (id: string) => string;
+  title: string;
+  rows: readonly ExplainRow[];
+  note?: string | null;
 }) {
-  const api = useApi();
-  const [read, setRead] = useState<{ key: string; explain: EventExplain | null } | null>(null);
-  const key = `${eventId} ${filterId}`;
-  useEffect(() => {
-    const aborted = new AbortController();
-    api.explainEvent(eventId, filterId, aborted.signal).then(
-      (explain) => {
-        setRead({ key, explain });
-      },
-      () => {
-        if (!aborted.signal.aborted) setRead({ key, explain: null });
-      },
-    );
-    return () => {
-      aborted.abort();
-    };
-  }, [api, eventId, filterId, key]);
-  if (read?.key !== key) return <p className={styles.filtersNote}>Working it out…</p>;
-  if (read.explain === null)
-    return <p className={styles.filtersNote}>This could not be worked out just now.</p>;
-  const lines = explainLines(read.explain, { camera: cameraName, zone: () => 'its zone' });
   return (
-    <ul className={styles.filtersWhy} aria-label="Why is this here?">
-      {lines.map((line, at) => (
-        <li key={`${String(at)} ${line}`}>{line}</li>
-      ))}
-    </ul>
+    <section className={styles.filtersWhyPart}>
+      <h4 className={styles.filtersSectionTitle}>{title}</h4>
+      <ul className={`${styles.filtersGroup} ${styles.filtersFacts}`} aria-label={title}>
+        {note !== null ? (
+          <li className={styles.filtersGroupNote}>{note}</li>
+        ) : (
+          rows.map((row, at) => {
+            const look = MARK_LOOK[row.mark];
+            return (
+              <FactRow
+                key={`${String(at)} ${row.label}`}
+                icon={look.icon}
+                tone={look.tone}
+                mark={look.name}
+                label={row.label}
+                value={row.value}
+              />
+            );
+          })
+        )}
+      </ul>
+    </section>
   );
+}
+
+interface Read {
+  key: string;
+  explain: EventExplain | null;
+  subscription: FilterSubscription | null;
 }
 
 /**
  * Under a result of a saved filter (E2 review: what Alerts had, on filters): "Why is this here?",
- * which opens the filter's conditions checked against this event, and, when the filter notifies
- * me, "Pause notifications 1 h": that subscription's pause, mine only.
+ * a link that opens the filter's conditions checked against this event, worked out by the server
+ * when asked (nothing more kept per event), and what happened: each notice I
+ * may read and the footage. Its last line is "Pause notifications for 1 h" when the filter
+ * notifies me: that subscription's pause, mine only. While the answer is coming the link's
+ * chevron turns busy (README rule 24); an error is one quiet line.
  */
 export function ResultFilterActions({
   eventId,
@@ -71,79 +89,109 @@ export function ResultFilterActions({
   filter: SavedFilter;
   cameraName: (id: string) => string;
 }) {
-  const [whyOf, setWhyOf] = useState<string | null>(null);
-  const whyOpen = whyOf === `${eventId} ${filter.id}`;
   const api = useApi();
-  const [read, setRead] = useState<{ id: string; subscription: FilterSubscription | null } | null>(
-    null,
-  );
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const key = `${eventId} ${filter.id}`;
+  const [openOf, setOpenOf] = useState<string | null>(null);
+  const open = openOf === key;
+  const [read, setRead] = useState<Read | null>(null);
   useEffect(() => {
-    let live = true;
-    api.getMyFilterSubscription(filter.id).then(
-      (subscription) => {
-        if (live) setRead({ id: filter.id, subscription });
-      },
-      () => undefined,
-    );
+    if (!open) return;
+    const aborted = new AbortController();
+    void Promise.all([
+      api.explainEvent(eventId, filter.id, aborted.signal).catch(() => null),
+      api.getMyFilterSubscription(filter.id).catch(() => null),
+    ]).then(([explain, subscription]) => {
+      if (!aborted.signal.aborted) setRead({ key, explain, subscription });
+    });
     return () => {
-      live = false;
+      aborted.abort();
     };
-  }, [api, filter.id]);
+  }, [api, eventId, filter.id, key, open]);
+  const answered = read?.key === key ? read : null;
+  const [pausing, setPausing] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
   const [shownAt] = useState(() => Date.now());
-  const subscription = read?.id === filter.id ? read.subscription : null;
+  const subscription = answered?.subscription ?? null;
   const paused =
     subscription?.pausedUntil !== null &&
     subscription?.pausedUntil !== undefined &&
     Date.parse(subscription.pausedUntil) > shownAt;
+  const panel =
+    answered !== null && answered.explain !== null
+      ? explainPanel(answered.explain, { camera: cameraName, zone: () => 'its zone' })
+      : null;
+
+  const pause = (held: FilterSubscription) => {
+    setRefusal(null);
+    setPausing(true);
+    api
+      .putMyFilterSubscription(filter.id, {
+        channels: held.channels,
+        level: held.level,
+        breakSeconds: held.breakSeconds,
+        quietHours: held.quietHours,
+        pausedUntil: new Date(Date.now() + HOUR_MS).toISOString(),
+      })
+      .then(
+        (kept) => {
+          setRead({ key, explain: answered?.explain ?? null, subscription: kept });
+        },
+        (failure: unknown) => {
+          setRefusal(refusalWords(failure));
+        },
+      )
+      .finally(() => {
+        setPausing(false);
+      });
+  };
+
   return (
-    <div className={styles.filtersResultActions}>
-      <Button
-        variant="link"
-        aria-expanded={whyOpen}
-        onClick={() => {
-          setWhyOf(whyOpen ? null : `${eventId} ${filter.id}`);
-        }}
-      >
-        Why is this here?
-      </Button>
-      {whyOpen && <WhyHere eventId={eventId} filterId={filter.id} cameraName={cameraName} />}
-      {subscription !== null &&
-        (paused ? (
-          <p className={styles.filtersNote}>
-            Paused until {clockOf(subscription.pausedUntil ?? '')}
-          </p>
-        ) : (
-          <Button
-            variant="link"
-            onClick={() => {
-              setRefusal(null);
-              api
-                .putMyFilterSubscription(filter.id, {
-                  channels: subscription.channels,
-                  level: subscription.level,
-                  breakSeconds: subscription.breakSeconds,
-                  quietHours: subscription.quietHours,
-                  pausedUntil: new Date(Date.now() + HOUR_MS).toISOString(),
-                })
-                .then(
-                  (kept) => {
-                    setRead({ id: filter.id, subscription: kept });
-                  },
-                  (failure: unknown) => {
-                    setRefusal(refusalWords(failure));
-                  },
-                );
-            }}
-          >
-            Pause notifications 1 h
-          </Button>
-        ))}
-      {refusal !== null && (
-        <p role="alert" className={styles.filtersError}>
-          {refusal}
-        </p>
+    <Collapsible
+      variant="link"
+      title="Why is this here?"
+      className={styles.filtersWhy}
+      open={open}
+      onOpenChange={(opened) => {
+        setOpenOf(opened ? key : null);
+      }}
+      waiting={open && answered === null}
+    >
+      {answered !== null && (
+        <div className={styles.filtersWhyBody}>
+          {panel === null ? (
+            <p className={styles.filtersNote}>This could not be worked out just now.</p>
+          ) : (
+            <>
+              <p className={styles.filtersMuted}>{panel.headline}</p>
+              <FactGroup title="Conditions" rows={panel.conditions} note={panel.conditionsNote} />
+              <FactGroup title="What happened" rows={panel.happened} />
+            </>
+          )}
+          {subscription !== null &&
+            (paused ? (
+              <p className={styles.filtersNote}>
+                Notifications paused until {clockOf(subscription.pausedUntil ?? '')}
+              </p>
+            ) : (
+              <Button
+                variant="link"
+                className={styles.filtersWhyPause}
+                waiting={pausing}
+                onClick={() => {
+                  pause(subscription);
+                }}
+              >
+                <Icon icon={BellOff} size="sm" />
+                Pause notifications for 1 h
+              </Button>
+            ))}
+          {refusal !== null && (
+            <p role="alert" className={styles.filtersError}>
+              {refusal}
+            </p>
+          )}
+        </div>
       )}
-    </div>
+    </Collapsible>
   );
 }

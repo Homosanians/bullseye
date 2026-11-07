@@ -1,5 +1,6 @@
 import { Check } from 'lucide-react';
 import { useCallback, useEffect, useState, type ButtonHTMLAttributes, type Ref } from 'react';
+import { useBusyAfterDelay } from './busyDelay';
 import { cx } from './cx';
 import { Icon } from './Icon';
 import styles from './Button.module.css';
@@ -31,6 +32,11 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
    * width; `aria-busy`, and its clicks are ignored. Never a status line beside it.
    */
   busy?: boolean;
+  /**
+   * The answer to what it started is still to come (README rule 24): the button turns `busy` once
+   * the wait has run past --motion-busy-delay, never before, so a quick answer flickers nothing.
+   */
+  waiting?: boolean;
   ref?: Ref<HTMLButtonElement>;
 }
 
@@ -41,11 +47,14 @@ export function Button({
   type = 'button',
   className,
   confirmed = null,
-  busy = false,
+  busy: busyNow = false,
+  waiting = false,
   children,
   onClick,
   ...rest
 }: ButtonProps) {
+  const late = useBusyAfterDelay(waiting);
+  const busy = busyNow || late.busy;
   return (
     <button
       type={type}
@@ -56,9 +65,11 @@ export function Button({
         icon && styles.icon,
         confirmed !== null && styles.confirmed,
         busy && styles.busy,
+        late.timer.className,
         className,
       )}
       aria-busy={busy || undefined}
+      onAnimationEnd={late.timer.onAnimationEnd}
       onClick={(event) => {
         if (busy) {
           event.preventDefault();

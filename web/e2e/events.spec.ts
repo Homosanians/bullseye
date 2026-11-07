@@ -474,7 +474,7 @@ test.describe('Why is this here? at 1280 px, dark', () => {
     });
   });
 
-  test('a result of a saved filter opens its conditions checked against the event, one plain line each', async ({
+  test('a result of a saved filter opens its conditions and what happened, as rows with icons', async ({
     page,
   }) => {
     const region = await open(page, './#/events?filter=rule-gate');
@@ -485,13 +485,47 @@ test.describe('Why is this here? at 1280 px, dark', () => {
     const pane = page.getByRole('complementary', { name: 'Player' });
     const why = pane.getByRole('button', { name: 'Why is this here?' });
     await expect(why).toHaveAttribute('aria-expanded', 'false');
+    // Closed, the pane holds the link alone: the pause is the panel's.
+    await expect(pane.getByRole('button', { name: /^Pause notifications/ })).toHaveCount(0);
     await why.click();
     await expect(why).toHaveAttribute('aria-expanded', 'true');
-    const lines = pane.getByRole('list', { name: 'Why is this here?' }).getByRole('listitem');
-    await expect(lines.first()).toHaveText(/: (yes|no)[ .(]/);
-    for (const line of await lines.allTextContents()) expect(line).not.toMatch(/·|; /);
+    await expect(pane.getByText(/^Matches Gate/)).toBeVisible();
+    const conditions = pane.getByRole('list', { name: 'Conditions' }).getByRole('listitem');
+    await expect(conditions.first()).toBeVisible();
+    for (const row of await conditions.all()) {
+      await expect(row.getByRole('img')).toHaveAttribute(
+        'aria-label',
+        /^(Matched|Not matched|Counted at the time)$/,
+      );
+    }
+    const happened = pane.getByRole('list', { name: 'What happened' }).getByRole('listitem');
+    await expect(happened.first()).toBeVisible();
+    const words = [...(await conditions.allTextContents()), ...(await happened.allTextContents())];
+    for (const line of words) expect(line).not.toMatch(/·|; |\(skipped\)|Working it out/);
+    await expect(pane.getByText(/Loading|Working it out/)).toHaveCount(0);
     // SHOTS_DIR (a local run's choice) keeps a picture of the panel for a review.
     const shots = process.env.SHOTS_DIR;
-    if (shots) await page.screenshot({ path: `${shots}/why-is-this-here-1280-dark.png` });
+    if (shots) {
+      await pane.getByRole('list', { name: 'What happened' }).scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${shots}/why-panel-open-1280-dark.png` });
+    }
+  });
+
+  test('a slow answer turns the play button busy over the last frame, never a loading line', async ({
+    page,
+  }) => {
+    // The demo box lists footage slowly (?footageDelay): the next event waits on it.
+    await page.clock.setFixedTime(NOW);
+    await page.goto('./?footageDelay=4000#/events?filter=rule-gate');
+    const region = page.getByRole('region', { name: 'Events' });
+    await expect(region.getByText(/^[\d,]+\+? results?$/)).toBeVisible();
+    const pane = page.getByRole('complementary', { name: 'Player' });
+    const play = pane
+      .getByRole('toolbar', { name: 'Player' })
+      .getByRole('button', { name: /^(Play|Pause)$/ });
+    await expect(play).toHaveAttribute('aria-busy', 'true');
+    await expect(pane.getByText(/Loading|Waiting for footage/)).toHaveCount(0);
+    const shots = process.env.SHOTS_DIR;
+    if (shots) await pane.screenshot({ path: `${shots}/player-busy-1280-dark.png` });
   });
 });

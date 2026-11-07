@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Icon } from '../components/Icon';
 import { Switch } from '../components/Switch';
@@ -76,5 +76,37 @@ export function SwitchRow({
         <Switch label={label} hideLabel checked={checked} disabled={disabled} onChange={onChange} />
       </span>
     </div>
+  );
+}
+
+/** The colour a fact row's icon says it in. */
+export type FactTone = 'success' | 'danger' | 'warning' | 'muted' | 'neutral';
+
+/**
+ * A row that only says (the "Why is this here?" panel): an icon, the name at
+ * the left, the value at the right in secondary text; no chevron, nothing to press. A list item:
+ * its group is a `filtersGroup` list. The icon is named (`mark`) for a screen reader.
+ */
+export function FactRow({
+  icon,
+  tone,
+  mark,
+  label,
+  value,
+}: {
+  icon: LucideIcon;
+  tone: FactTone;
+  mark: string;
+  label: string;
+  value: string;
+}) {
+  return (
+    <li className={styles.filtersSettingRow} data-static="" data-fact="">
+      <span className={styles.filtersFactIcon} data-tone={tone} role="img" aria-label={mark}>
+        <Icon icon={icon} size="sm" />
+      </span>
+      <span className={styles.filtersFactLabel}>{label}</span>
+      {value !== '' && <span className={styles.filtersFactValue}>{value}</span>}
+    </li>
   );
 }

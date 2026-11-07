@@ -1,7 +1,10 @@
 import { Avatar } from '../components/Avatar';
 import {
   Bell,
+  BellOff,
   Camera,
+  Check,
+  Clock,
   CircleCheck,
   Cog,
   Folder,
@@ -9,6 +12,8 @@ import {
   Info,
   Mail,
   Pencil,
+  Play,
+  Save,
   Search,
   SlidersHorizontal,
   Video,
@@ -56,6 +61,8 @@ import { createApiClient } from '../api/client';
 import { createMockControlPlane } from '../api/mock';
 import { MeContext } from '../api/permissions';
 import { FilterEditor } from '../filters/FilterEditor';
+import filtersStyles from '../filters/filters.module.css';
+import { FactRow } from '../filters/SettingRows';
 import { DoDont } from './DoDont';
 import { SortableList } from '../components/SortableList';
 import { DurationField } from '../components/DurationField';
@@ -2255,13 +2262,62 @@ function FiltersDoDontPattern() {
       />
       <FilterDoDont
         title="Why is this here?"
-        why="One sentence of the filter, under every result alike: it cannot say which condition did not match, nor who was notified."
-        good={bad([
-          <span key="a">Camera Gate: yes. Person at 60% or more: yes (87%).</span>,
-          <span key="b">Stays 30 s or more: counted at the time, not checked again.</span>,
-          <span key="c">You were notified by Gate (revision 3), push.</span>,
+        why="Bare paragraphs, one under another ('Camera Dune: yes.'), a sentence of the filter that cannot say what did not match, and 'Working it out…' while it loads (the approved panel)."
+        good={
+          <div className={styles.doDontSpecimen}>
+            <ul
+              className={`${filtersStyles.filtersGroup} ${filtersStyles.filtersFacts}`}
+              aria-label="Conditions, a specimen"
+            >
+              <FactRow icon={Check} tone="success" mark="Matched" label="Camera" value="Dune" />
+              <FactRow
+                icon={Check}
+                tone="success"
+                mark="Matched"
+                label="Person, vehicle or animal"
+                value="89%"
+              />
+              <FactRow
+                icon={Clock}
+                tone="muted"
+                mark="Counted at the time"
+                label="Moving"
+                value="Counted at the time"
+              />
+              <FactRow
+                icon={BellOff}
+                tone="muted"
+                mark="No notice"
+                label="Push to you"
+                value="Not sent: paused"
+              />
+              <FactRow icon={Save} tone="neutral" mark="Footage" label="Footage" value="Kept" />
+            </ul>
+          </div>
+        }
+        bad={bad([
+          <span key="a">Camera Dune: yes.</span>,
+          <span key="b">Push to you by Dune (revision 3) was not sent (skipped).</span>,
+          <span key="c">Working it out…</span>,
         ])}
-        bad={bad([<span key="a">Matches Gate: camera Gate, person, in its zone.</span>])}
+      />
+      <FilterDoDont
+        title="Loading lives on the control"
+        why="'Loading…' under the player's picture each time the event, the quality or the position changed."
+        good={
+          <span className={styles.doDontSpecimen}>
+            <span className={styles.doDontSpecimenRow}>
+              <Button variant="primary" icon busy aria-label="Play" title="Play (Space)">
+                <Icon icon={Play} />
+              </Button>
+              <span>The last frame stays; the play button is busy.</span>
+            </span>
+            <Collapsible variant="link" title="Why is this here?" open waiting>
+              {null}
+            </Collapsible>
+          </span>
+        }
+        bad={bad([<span key="a">[ the picture ]</span>, <span key="b">Loading…</span>])}
       />
       <FilterDoDont
         title="Highlights apart"
