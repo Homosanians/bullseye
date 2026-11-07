@@ -1298,16 +1298,13 @@
   outline: none;
 }
 
-/* Why the picture is not on the stream asked for: the third line of the label. */
+/*
+ * Why a recording is not what was asked for: the third line of the label. A live stream that fell
+ * back is never said here: the quality switch or the tile's badge says it.
+ */
 .tileNote {
   max-width: 40ch;
   white-space: normal;
-}
-
-/* The way out of a switch that was given up: in the caption, under its note, above the picture. */
-.tileRetry {
-  pointer-events: auto;
-  align-self: flex-start;
 }
 
 /* ---------- Live dashboard and the one-camera view's frame (Task 44) ---------- */
@@ -2089,6 +2086,22 @@ a.cardStorage:hover {
   color: var(--color-text-on-inverse);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
+}
+
+/*
+ * A grid tile whose live stream fell back: the fill badge's look, the stream
+ * shown ("LQ"), at the top right (the name is at the top left), and the reason as its tooltip, so
+ * it takes the pointer to show it. A zoomed tile's badge stands in that corner and says it instead.
+ */
+.fillBadge.fallbackBadge {
+  right: var(--space-1);
+  left: auto;
+  pointer-events: auto;
+  cursor: default;
+}
+
+.tile:has(.zoomBadge) .fallbackBadge {
+  display: none;
 }
 
 /* "LQ" on a recording whose high quality has a hole that low quality fills (Task 86): top left, small. */

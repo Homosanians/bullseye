@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from 'react';
 import { cx } from './cx';
 import styles from './SegmentedControl.module.css';
+import { StatusDot } from './StatusDot';
 
 export interface SegmentedOption<Value extends string> {
   value: Value;
@@ -8,6 +9,12 @@ export interface SegmentedOption<Value extends string> {
   /** Names an option whose label is only an icon. */
   ariaLabel?: string;
   disabled?: boolean;
+  /** A small warning dot in the option's corner: the choice stands but is not met (a stream that fell back). */
+  mark?: boolean;
+  /** The option's tooltip. */
+  title?: string;
+  /** Said with the option by assistive technology: why it carries its mark. */
+  description?: string;
 }
 
 export interface SegmentedControlProps<Value extends string> {
@@ -16,6 +23,8 @@ export interface SegmentedControlProps<Value extends string> {
   options: readonly SegmentedOption<Value>[];
   value: Value;
   onChange: (value: Value) => void;
+  /** The selected option picked again (a click, or Space on it): a retry of the choice. */
+  onReselect?: (value: Value) => void;
   /** `outline`: bordered box with dividers. `track`: grey track with a white selected pill. */
   variant?: 'outline' | 'track';
   /** Options share the container's width equally. */
@@ -36,6 +45,7 @@ export function SegmentedControl<Value extends string>({
   options,
   value,
   onChange,
+  onReselect,
   variant = 'outline',
   fill = false,
   invalid = false,
@@ -43,6 +53,7 @@ export function SegmentedControl<Value extends string>({
   className,
 }: SegmentedControlProps<Value>) {
   const name = useId();
+  const whyOf = (option: SegmentedOption<Value>) => `${name}-${option.value}-why`;
 
   return (
     <div
@@ -60,6 +71,7 @@ export function SegmentedControl<Value extends string>({
             option.value === value && styles.selected,
             option.disabled && styles.disabled,
           )}
+          title={option.title}
         >
           <input
             type="radio"
@@ -67,15 +79,30 @@ export function SegmentedControl<Value extends string>({
             name={name}
             value={option.value}
             aria-label={option.ariaLabel}
+            aria-describedby={option.description ? whyOf(option) : undefined}
             disabled={option.disabled}
             checked={option.value === value}
             onChange={() => {
               onChange(option.value);
             }}
+            onClick={() => {
+              // A checked radio fires no change when picked again: its click is the retry.
+              if (option.value === value) onReselect?.(option.value);
+            }}
           />
           {option.label}
+          {option.mark && <StatusDot tone="warning" className={styles.mark} />}
         </label>
       ))}
+      {/* Outside the labels, so that the reason describes an option without joining its name. */}
+      {options.map(
+        (option) =>
+          option.description && (
+            <span key={option.value} id={whyOf(option)} className="sr-only">
+              {option.description}
+            </span>
+          ),
+      )}
     </div>
   );
 }

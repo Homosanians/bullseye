@@ -85,6 +85,7 @@ import notifyStyles from '../screens/settings/notifications.module.css';
 import type { StreamEstimate } from '../api/types';
 import styles from './designSystem.module.css';
 import { PlayerControlsSpecimen } from './PlayerControlsSpecimen';
+import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 
 /** A user's views in the Feed's picker, after All events. */
 const DS_VIEWS = [{ id: 'street', name: 'No street', filter: {}, position: 0 }];
@@ -323,6 +324,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['options', 'Options panel'],
       ['feed', 'Feed and filter sheet'],
       ['player-controls', 'Player controls'],
+      ['stream-fallback', 'Stream fallback'],
       ['alert-rules', 'Alert rules'],
       ['feedback', 'Feedback'],
     ],
@@ -640,6 +642,7 @@ export function DesignSystemPage() {
         <OptionsPattern />
         <FeedPattern />
         <PlayerControlsPattern />
+        <StreamFallbackPattern />
         <AlertRulesPattern />
         <TalkPattern />
         <FeedbackPattern />
@@ -1915,6 +1918,18 @@ function PlayerControlsPattern() {
       rule="The clip player (ClipPlayer, in a dialog, a sheet or a pane): borderless icon buttons, all one --size-control square (44 px on touch), play/pause the only filled one. One playback row: play/pause, frame back, frame forward and the speed (a 1× button with a small list) on the left; the sound and the quality (one HQ/LQ chip that toggles) on the right. Elapsed / length beside the bar, the clock on its hover and in the details. Previous, next, Download and Open in timeline in the frame's header. Every button has a tooltip with its key; Home goes to the start."
     >
       <PlayerControlsSpecimen />
+    </Block>
+  );
+}
+
+function StreamFallbackPattern() {
+  return (
+    <Block
+      id="stream-fallback"
+      title="Stream fallback"
+      rule="A stream fallback is shown on the quality switch, never as a caption sentence. The caption keeps the name and the status. In the one-camera view the chosen HQ or LQ stays selected with a warning dot; its tooltip and description give the reason in one plain sentence, and picked again it retries. A grid tile shows a small LQ badge at its top right with the same reason as its tooltip and name."
+    >
+      <StreamFallbackSpecimen />
     </Block>
   );
 }

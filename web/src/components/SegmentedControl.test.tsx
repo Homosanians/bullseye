@@ -76,3 +76,39 @@ test('renders the track variant and the full-width layout', () => {
 
   expect(screen.getByRole('radiogroup')).toHaveClass('track', 'fill');
 });
+
+test('an option can carry a mark and a reason, and the chosen one picked again is a retry', async () => {
+  const user = userEvent.setup();
+  const onPick = vi.fn();
+  const onReselect = vi.fn();
+  const reason = "Main stream couldn't start. Showing the sub stream.";
+  render(
+    <SegmentedControl
+      label="Picture quality"
+      variant="track"
+      options={[
+        { value: 'sub', label: 'LQ' },
+        { value: 'main', label: 'HQ', mark: true, title: reason, description: reason },
+      ]}
+      value="main"
+      onChange={onPick}
+      onReselect={onReselect}
+    />,
+  );
+  const hq = screen.getByRole('radio', { name: 'HQ' });
+  const lq = screen.getByRole('radio', { name: 'LQ' });
+  expect(hq).toHaveAccessibleDescription(reason);
+  expect(hq.parentElement).toHaveAttribute('title', reason);
+  expect(hq.parentElement?.querySelector('[data-tone="warning"]')).not.toBeNull();
+  expect(lq.parentElement?.querySelector('[data-tone]')).toBeNull();
+  expect(lq).not.toHaveAccessibleDescription();
+
+  await user.click(hq);
+  expect(onReselect).toHaveBeenCalledWith('main');
+  expect(onPick).not.toHaveBeenCalled();
+
+  // A pick of the other option is a change, never a retry.
+  await user.click(lq);
+  expect(onPick).toHaveBeenCalledWith('sub');
+  expect(onReselect).toHaveBeenCalledTimes(1);
+});

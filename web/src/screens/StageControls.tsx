@@ -24,7 +24,54 @@ export interface StageQuality {
   /** The stream shown large: `main` is HQ, `sub` LQ. */
   value: StreamRole;
   onChange: (role: StreamRole) => void;
+  /**
+   * The picture fell back to the other stream: the choice stays selected with a warning mark,
+   * the reason on its tooltip and description (never a sentence under the name).
+   */
+  fallback?: StageFallback;
 }
+
+export interface StageFallback {
+  /** Why, in plain words: "Main stream couldn't start. Showing the sub stream." */
+  reason: string;
+  /** Asks for the chosen stream again; the chosen option picked again calls it. None where a retry cannot help. */
+  retry?: () => void;
+}
+
+/** The LQ/HQ switch of the bar, the same in the live bar and its phone tray. */
+export function QualitySwitch({ quality }: { quality: StageQuality }) {
+  const { fallback } = quality;
+  const marked = (role: StreamRole) => fallback !== undefined && quality.value === role;
+  const tip = (role: StreamRole) =>
+    marked(role) && fallback
+      ? fallback.retry
+        ? `${fallback.reason} Pick ${STREAM_SHORT[role]} again to retry.`
+        : fallback.reason
+      : undefined;
+  return (
+    <SegmentedControl
+      label="Picture quality"
+      variant="track"
+      options={(['sub', 'main'] as const).map((role) => ({
+        value: role,
+        label: STREAM_SHORT[role],
+        ariaLabel: STREAM_WORDS[role],
+        mark: marked(role),
+        title: tip(role),
+        description: marked(role) ? fallback?.reason : undefined,
+      }))}
+      value={quality.value}
+      onChange={quality.onChange}
+      onReselect={() => fallback?.retry?.()}
+    />
+  );
+}
+
+const STREAM_SHORT: Record<StreamRole, string> = { sub: 'LQ', main: 'HQ' };
+const STREAM_WORDS: Record<StreamRole, string> = {
+  sub: 'Low quality (sub stream)',
+  main: 'High quality (main stream)',
+};
 
 /** The pause of the one-camera view, kept by the view so that the time scroller says it too. */
 export interface StagePause {
@@ -328,18 +375,7 @@ export function StageControls({
             {ptzBar}
             <StatsButton mode="live" />
             <ShortcutsHelp mode="live" />
-            {quality && (
-              <SegmentedControl
-                label="Picture quality"
-                variant="track"
-                options={[
-                  { value: 'sub', label: 'LQ', ariaLabel: 'Low quality (sub stream)' },
-                  { value: 'main', label: 'HQ', ariaLabel: 'High quality (main stream)' },
-                ]}
-                value={quality.value}
-                onChange={quality.onChange}
-              />
-            )}
+            {quality && <QualitySwitch quality={quality} />}
             {settings}
           </StageOverflow>
         </div>
@@ -380,18 +416,7 @@ export function StageControls({
           <ShortcutsHelp mode="live" />
           {ptzToggle}
           <ZoomControl name={name} store={zoom} announce={announce} digital={ptz?.lens === true} />
-          {quality && (
-            <SegmentedControl
-              label="Picture quality"
-              variant="track"
-              options={[
-                { value: 'sub', label: 'LQ', ariaLabel: 'Low quality (sub stream)' },
-                { value: 'main', label: 'HQ', ariaLabel: 'High quality (main stream)' },
-              ]}
-              value={quality.value}
-              onChange={quality.onChange}
-            />
-          )}
+          {quality && <QualitySwitch quality={quality} />}
           {fullscreen && (
             <button
               type="button"
