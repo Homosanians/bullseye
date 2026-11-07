@@ -15,7 +15,8 @@ public sealed record NoticeLogRow(
     string Trigger,
     string Channel,
     NoticeLevel Level,
-    string Result);
+    string Result,
+    NoticeDelivery Delivery = NoticeDelivery.Sent);
 
 /// <summary>
 /// The notice log in the log database (R6: "Keep a log for pushes to see the truth"), keyed as the delivery log is
@@ -24,7 +25,7 @@ public sealed record NoticeLogRow(
 /// </summary>
 public sealed class NoticeLogStore(LogDatabase database)
 {
-    private const string Columns = "at_ms, user_id, subscription_id, filter_id, filter_revision, event_id, phase, trigger, channel, level, result";
+    private const string Columns = "at_ms, user_id, subscription_id, filter_id, filter_revision, event_id, phase, trigger, channel, level, result, delivery";
 
     /// <summary>Writes the row of a notice about to go; false when that notice (event, phase, user, channel) has a row already.</summary>
     public bool Begin(NoticeLogRow row)
@@ -36,7 +37,7 @@ public sealed class NoticeLogStore(LogDatabase database)
             command.Transaction = transaction;
             command.CommandText = $"""
                 INSERT OR IGNORE INTO notice_log ({Columns}, updated_ms)
-                VALUES ($at, $user, $subscription, $filter, $revision, $event, $phase, $trigger, $channel, $level, $result, $at);
+                VALUES ($at, $user, $subscription, $filter, $revision, $event, $phase, $trigger, $channel, $level, $result, $delivery, $at);
                 """;
             command.Parameters.AddWithValue("$at", row.At.ToUnixTimeMilliseconds());
             command.Parameters.AddWithValue("$user", row.UserId);
@@ -49,12 +50,13 @@ public sealed class NoticeLogStore(LogDatabase database)
             command.Parameters.AddWithValue("$channel", row.Channel);
             command.Parameters.AddWithValue("$level", NoticeLevels.Name(row.Level));
             command.Parameters.AddWithValue("$result", row.Result);
+            command.Parameters.AddWithValue("$delivery", NoticeDeliveries.Name(row.Delivery));
             return command.ExecuteNonQuery() > 0;
         });
     }
 
-    /// <summary>The notice's result as its delivery goes on.</summary>
-    public void Finish(string eventId, string phase, string userId, string channel, string result, DateTimeOffset now)
+    /// <summary>The notice's result as its delivery goes on; with <paramref name="delivery"/>, what the user's delivery settings did with it too (a retry in quiet hours).</summary>
+    public void Finish(string eventId, string phase, string userId, string channel, string result, DateTimeOffset now, NoticeDelivery? delivery = null)
     {
         ArgumentNullException.ThrowIfNull(result);
         database.Write((connection, transaction) =>
@@ -62,10 +64,11 @@ public sealed class NoticeLogStore(LogDatabase database)
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                UPDATE notice_log SET result = $result, updated_ms = $now
+                UPDATE notice_log SET result = $result, delivery = COALESCE($delivery, delivery), updated_ms = $now
                 WHERE event_id = $event AND phase = $phase AND user_id = $user AND channel = $channel;
                 """;
             command.Parameters.AddWithValue("$result", result);
+            command.Parameters.AddWithValue("$delivery", delivery is { } kept ? NoticeDeliveries.Name(kept) : DBNull.Value);
             command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
             command.Parameters.AddWithValue("$event", eventId);
             command.Parameters.AddWithValue("$phase", phase);
@@ -138,7 +141,8 @@ public sealed class NoticeLogStore(LogDatabase database)
                 reader.GetString(8),
                 reader.GetString(9),
                 NoticeLevels.Parse(reader.GetString(10)) ?? NoticeLevel.Normal,
-                reader.GetString(11))));
+                reader.GetString(11),
+                NoticeDeliveries.Parse(reader.GetString(12)))));
         }
 
         return rows;
@@ -161,7 +165,8 @@ public sealed class NoticeLogStore(LogDatabase database)
                 reader.GetString(7),
                 reader.GetString(8),
                 NoticeLevels.Parse(reader.GetString(9)) ?? NoticeLevel.Normal,
-                reader.GetString(10)));
+                reader.GetString(10),
+                NoticeDeliveries.Parse(reader.GetString(11))));
         }
 
         return rows;

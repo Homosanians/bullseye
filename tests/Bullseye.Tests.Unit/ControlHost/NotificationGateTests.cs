@@ -110,14 +110,22 @@ public sealed class NotificationGateTests(ITestOutputHelper output)
         await RaiseAsync(walk, CameraEventSources.ProfileT, CameraEventKinds.Tamper, "gate");
         Assert.DoesNotContain(walk.Push.Calls, call => call.UserId == anna);
 
-        // Paused no more, but quiet at every hour: still nothing. Then neither: the notice goes.
+        // Paused no more, but quiet at every hour (her delivery settings' quiet hours; a subscription's own are read no more): still nothing.
+        // Then neither: the notice goes.
         walk.Host.Time.Advance(TimeSpan.FromMinutes(11));
-        string always = System.Text.Json.JsonSerializer.Serialize(Enumerable.Repeat(new string('1', 24), 7));
-        Execute(walk, $"UPDATE subscriptions SET quiet_hours = '{always}' WHERE id = '{tamper.Id}';");
+        Assert.True(WeekSchedule.TryParse([.. Enumerable.Repeat(new string('1', 24), 7)], out WeekSchedule? always));
+        string stored = System.Text.Json.JsonSerializer.Serialize(always.Days);
+        Execute(walk, $"UPDATE subscriptions SET quiet_hours = '{stored}' WHERE id = '{tamper.Id}';");
         await RaiseAsync(walk, CameraEventSources.ProfileT, CameraEventKinds.Tamper, "gate");
-        Assert.DoesNotContain(walk.Push.Calls, call => call.UserId == anna);
+        Assert.Contains(walk.Push.Calls, call => call.UserId == anna);
+        int before = walk.Push.Calls.Count(call => call.UserId == anna);
 
-        Execute(walk, $"UPDATE subscriptions SET quiet_hours = NULL WHERE id = '{tamper.Id}';");
+        DeliverySettingsStore delivery = walk.Host.Services.GetRequiredService<DeliverySettingsStore>();
+        delivery.Save(anna, DeliverySettings.Default with { QuietHours = always });
+        await RaiseAsync(walk, CameraEventSources.ProfileT, CameraEventKinds.Tamper, "gate");
+        Assert.Equal(before, walk.Push.Calls.Count(call => call.UserId == anna));
+
+        delivery.Save(anna, DeliverySettings.Default);
         await RaiseAsync(walk, CameraEventSources.ProfileT, CameraEventKinds.Tamper, "gate");
         Assert.Contains(walk.Push.Calls, call => call.UserId == anna && call.Notice.Trigger == "onvif_profile_t.tamper");
     }

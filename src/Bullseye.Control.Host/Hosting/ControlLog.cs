@@ -893,6 +893,21 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: making the subscriptions from the matrix failed ({ErrorType}); nothing was changed, and the next start tries again")]
     public static partial void SubscriptionsFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Notifications: the quiet hours of {Users} users' subscriptions moved to their delivery settings")]
+    public static partial void QuietHoursMoved(ILogger logger, int users);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Notifications: user {UserId} had {Count} different quiet hours on their subscriptions; their delivery settings keep the strictest, every hour any of them was quiet")]
+    public static partial void QuietHoursMerged(ILogger logger, string userId, int count);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: moving the subscriptions' quiet hours failed ({ErrorType}); nothing was changed, and the next start tries again")]
+    public static partial void QuietHoursFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Notifications: user {UserId} changed their delivery settings ({Fields})")]
+    public static partial void DeliverySettingsChanged(ILogger logger, string userId, string fields);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Notifications: user {UserId} named push device {DeviceId}")]
+    public static partial void PushDeviceRenamed(ILogger logger, string userId, string deviceId);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Notifications: the subscriptions were made, but the audit of the rules that pushed only while armed failed ({ErrorType})")]
     public static partial void SubscriptionsAuditFailed(ILogger logger, string errorType);
 

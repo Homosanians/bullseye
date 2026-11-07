@@ -285,7 +285,13 @@ public sealed class FiltersApiTests
         Assert.Equal(["channels[0]"], await RefusedAsync(new { channels = Pigeon, level = "normal" }));
         Assert.Equal(["level"], await RefusedAsync(new { channels = Push, level = "loud" }));
         Assert.Equal(["breakSeconds"], await RefusedAsync(new { channels = Push, level = "normal", breakSeconds = 3601 }));
-        Assert.Equal(["quietHours"], await RefusedAsync(new { channels = Push, level = "normal", quietHours = OneHour }));
+
+        // A subscription's quiet hours are deprecated (the delivery settings hold them): an older app's are taken and ignored, never a 422.
+        using (HttpResponseMessage old = await vic.PutAsJsonAsync(sub, new { channels = Push, level = "normal", quietHours = OneHour }))
+        {
+            Assert.Equal(HttpStatusCode.OK, old.StatusCode);
+            Assert.Equal(JsonValueKind.Null, (await JsonOf(old)).GetProperty("quietHours").ValueKind);
+        }
 
         Assert.Equal(HttpStatusCode.NoContent, (await vic.DeleteAsync(sub)).StatusCode);
         Assert.Equal(JsonValueKind.Null, (await JsonOf(await vic.GetAsync(sub))).GetProperty("subscription").ValueKind);

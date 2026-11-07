@@ -1,5 +1,6 @@
 using System.Buffers.Text;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
@@ -12,6 +13,9 @@ public sealed record PushKeysRequest(string? P256dh, string? Auth);
 
 /// <summary>The body of <c>POST notifications/push/subscriptions</c>: what <c>PushSubscription.toJSON()</c> gives, and a label.</summary>
 public sealed record PushSubscriptionRequest(string? Endpoint, PushKeysRequest? Keys, string? Label);
+
+/// <summary>The body of <c>PATCH notifications/push/subscriptions/{id}</c>: the device's new name, kept when the browser subscribes again.</summary>
+public sealed record PushDeviceRenameRequest(string? Label);
 
 /// <summary>One device as the API shows it. Never the address or the keys: they let anyone send to the device.</summary>
 public sealed record PushDeviceModel(string Id, string Label, DateTimeOffset CreatedAt, DateTimeOffset? LastDeliveredAt, bool Failing)
@@ -60,6 +64,17 @@ public static class PushApi
             .TakesJson<PushSubscriptionRequest>()
             .Produces<PushDeviceModel>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPatch("notifications/push/subscriptions/{subscriptionId}", RenameAsync)
+            .RequireAccess(AccessAction.UseApp)
+            .WithName("RenamePushSubscription")
+            .TakesJson<PushDeviceRenameRequest>()
+            .Produces<PushDeviceModel>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
@@ -132,6 +147,37 @@ public static class PushApi
         string service = PushEndpoints.ForLog(device.Endpoint);
         ControlLog.PushDeviceAdded(logger, user.Id, device.Id, service);
         return Results.Created($"/api/v1/notifications/push/subscriptions/{device.Id}", PushDeviceModel.Of(device));
+    }
+
+    private static async Task<IResult> RenameAsync(HttpContext context, string subscriptionId, PushSubscriptionStore store, ILoggerFactory loggers)
+    {
+        JsonBody.Read<PushDeviceRenameRequest> body = await JsonBody.ReadAsync<PushDeviceRenameRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is not null)
+        {
+            return body.Problem;
+        }
+
+        string label = body.Value!.Label?.Trim() ?? string.Empty;
+        if (label.Length is < 1 or > MaxLabelLength)
+        {
+            return Problems.Invalid(new FieldError("label", $"Name the device in 1 to {MaxLabelLength} characters."));
+        }
+
+        UserRecord user = context.SignedInUser()!;
+        PushSubscriptionRecord? before = store.Find(subscriptionId);
+        if (before?.UserId != user.Id || store.Rename(user.Id, subscriptionId, label) is not { } device)
+        {
+            return Problems.Missing("The device");
+        }
+
+        if (!string.Equals(before.Label, device.Label, StringComparison.Ordinal))
+        {
+            ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
+            ControlLog.PushDeviceRenamed(logger, user.Id, device.Id);
+            context.Record(context.Audit(AuditActions.DeliveryChanged, $"{user.Name} renamed a push device.", target: user.Name));
+        }
+
+        return Results.Ok(PushDeviceModel.Of(device));
     }
 
     private static IResult Remove(HttpContext context, string subscriptionId, PushSubscriptionStore store, ILoggerFactory loggers)

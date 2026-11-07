@@ -107,9 +107,11 @@ public sealed partial class NotificationDispatcher : BackgroundService
         ObjectStore? objects = null,
         Alerts.FilterPaths? paths = null,
         FilterCache? cache = null,
-        Alerts.EventRules? eventRules = null)
+        Alerts.EventRules? eventRules = null,
+        DeliverySettingsStore? delivery = null)
     {
         _path = path;
+        _delivery = delivery;
         _paths = paths;
         _cache = cache;
         _eventRules = eventRules;

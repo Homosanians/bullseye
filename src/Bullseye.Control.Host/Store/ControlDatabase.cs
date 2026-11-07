@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 22;
+    public const int SchemaVersion = 23;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -656,6 +656,23 @@ public sealed class ControlDatabase : IDisposable
             left_ms INTEGER NOT NULL,
             PRIMARY KEY (filter_id, user_id)
         );
+        """,
+
+        // 23: Delivery settings: HOW notices reach a user, one row per user, none until they change anything (the defaults
+        // are today's behaviour). The channels each level must not use (a JSON object of level to channel names: kept as the ones turned off, so
+        // a channel added later starts on), quiet hours (seven days of 24 hours, as a schedule) on the wall clock of the user's time zone (null:
+        // the box's), and a pause of all but critical notices. A push device's label the user named themselves is kept when the browser
+        // subscribes again; a device that moves to another user is named by the browser again.
+        """
+        CREATE TABLE delivery_settings (
+            user_id TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+            channels_off TEXT NOT NULL DEFAULT '{}',
+            quiet_hours TEXT,
+            time_zone TEXT,
+            paused_until_ms INTEGER,
+            updated_ms INTEGER NOT NULL
+        ) WITHOUT ROWID;
+        ALTER TABLE push_subscriptions ADD COLUMN named INTEGER NOT NULL DEFAULT 0 CHECK (named IN (0, 1));
         """,
     ];
 

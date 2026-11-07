@@ -54,7 +54,7 @@ public sealed class PushChannel(PushSubscriptionStore subscriptions, IPushSender
         }
 
         byte[] payload = PayloadFor(notice);
-        string urgency = UrgencyOf(notice.Trigger);
+        string urgency = notice.Silent ? "normal" : UrgencyOf(notice.Trigger);
 
         // Up to four devices at once: each send has a limit of its own, so the whole takes a few of the slowest and not their sum.
         using var slots = new SemaphoreSlim(MaxParallelSends);
@@ -165,6 +165,12 @@ public sealed class PushChannel(PushSubscriptionStore subscriptions, IPushSender
         if (notice.Image is { } image)
         {
             payload["image"] = image;
+        }
+
+        if (notice.Silent)
+        {
+            // An important notice in the user's quiet hours: the service worker shows it without a sound.
+            payload["silent"] = true;
         }
 
         if (notice.Alert is { } alert)

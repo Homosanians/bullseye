@@ -1649,6 +1649,7 @@ export const AUDIT_ACTIONS = [
   'filter_changed',
   'subscription_changed',
   'filter_rule_changed',
+  'delivery_changed',
 ] as const;
 /** `description` is one plain sentence naming who and what; `count` is above 1 for refusals folded within a minute. */
 export interface AuditEntryModel {

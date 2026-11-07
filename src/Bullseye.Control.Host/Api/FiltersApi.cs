@@ -87,8 +87,9 @@ public sealed record FilterPreviewModel(int Count, bool Capped, IReadOnlyList<Fi
 
 /// <summary>
 /// A subscription (R4). <paramref name="Channels"/>: <c>push</c>, <c>email</c>. <paramref name="Level"/>: <c>normal</c>,
-/// <c>important</c>, <c>critical</c>. <paramref name="BreakSeconds"/> null is the camera's break. <paramref name="QuietHours"/> is seven strings
-/// of 24 <c>0</c>/<c>1</c>, Monday first, on the box's clock (an hour <c>1</c> is quiet); null for none. <paramref name="SetBy"/>: <c>self</c> or
+/// <c>important</c>, <c>critical</c>. <paramref name="BreakSeconds"/> null is the camera's break. <paramref name="QuietHours"/> is deprecated,
+/// kept readable for one release: the quiet hours stored before the delivery settings (<c>notifications/delivery</c>) took them over, read by
+/// nothing that sends; a write takes it and ignores it. <paramref name="SetBy"/>: <c>self</c> or
 /// <c>admin</c>. <paramref name="Policy"/>: <c>may_leave</c> or <c>mandatory</c> (no route sets it). <paramref name="MayLeave"/>: its user may delete it.
 /// </summary>
 public sealed record SubscriptionModel(
@@ -719,7 +720,7 @@ public static class FiltersApi
         }
 
         SubscriptionRequest sent = body.Value!;
-        (Subscription? draft, List<FieldError> errors) = SubscriptionOf(sent.Channels, sent.Level, sent.BreakSeconds, sent.QuietHours, null);
+        (Subscription? draft, List<FieldError> errors) = SubscriptionOf(sent.Channels, sent.Level, sent.BreakSeconds, null);
         if (errors.Count > 0)
         {
             return Problems.Invalid([.. errors]);
@@ -832,7 +833,7 @@ public static class FiltersApi
         }
 
         AdminSubscriptionRequest sent = body.Value!;
-        (Subscription? draft, List<FieldError> errors) = SubscriptionOf(sent.Channels, sent.Level, sent.BreakSeconds, sent.QuietHours, null);
+        (Subscription? draft, List<FieldError> errors) = SubscriptionOf(sent.Channels, sent.Level, sent.BreakSeconds, null);
         if (sent.Policy is not (null or "may_leave"))
         {
             errors.Add(new FieldError("policy", "Must be may_leave; no route sets a mandatory subscription."));
@@ -942,7 +943,7 @@ public static class FiltersApi
             return Problems.Invalid(new FieldError("audience", "Must be everyone or chosen."));
         }
 
-        (Subscription? draft, List<FieldError> errors) = SubscriptionOf(sent.Channels, sent.Level, null, null, null);
+        (Subscription? draft, List<FieldError> errors) = SubscriptionOf(sent.Channels, sent.Level, null, null);
         if (errors.Count > 0)
         {
             return Problems.Invalid([.. errors]);
@@ -1243,7 +1244,7 @@ public static class FiltersApi
             .ToDictionary(group => group.Key, group => group.Select(threshold => threshold.Ms).Distinct().Order().ToArray(), StringComparer.Ordinal);
 
     private static (Subscription? Draft, List<FieldError> Errors) SubscriptionOf(
-        IReadOnlyList<string?>? channels, string? level, int? breakSeconds, IReadOnlyList<string?>? quietHours, DateTimeOffset? pausedUntil)
+        IReadOnlyList<string?>? channels, string? level, int? breakSeconds, DateTimeOffset? pausedUntil)
     {
         var errors = new List<FieldError>();
         var kept = new List<string>();
@@ -1280,15 +1281,11 @@ public static class FiltersApi
             errors.Add(new FieldError("breakSeconds", $"Must be 0 to {MaxBreakSeconds.ToString(CultureInfo.InvariantCulture)} seconds, or null for the camera's break."));
         }
 
-        WeekSchedule? quiet = null;
-        if (quietHours is not null && !WeekSchedule.TryParse(quietHours, out quiet))
-        {
-            errors.Add(new FieldError("quietHours", "Must be seven days of 24 hours, each 0 or 1, Monday first."));
-        }
-
+        // A subscription's quiet hours are deprecated (the user's delivery settings hold them): an older app may still send them, and they are
+        // taken without a word and kept by nothing, so its save still works.
         return errors.Count > 0
             ? (null, errors)
-            : (new Subscription(string.Empty, string.Empty, string.Empty, kept, parsed!.Value, breakSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null, quiet,
+            : (new Subscription(string.Empty, string.Empty, string.Empty, kept, parsed!.Value, breakSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null, null,
                 SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, pausedUntil), errors);
     }
 

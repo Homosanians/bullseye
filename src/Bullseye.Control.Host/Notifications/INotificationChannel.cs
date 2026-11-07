@@ -18,6 +18,12 @@ public sealed record Notice(string EventId, string Phase, string Trigger, string
 
     /// <summary>For an alert of our detector, what it is about besides its words (D28); null for every other notice.</summary>
     public AlertFacts? Alert { get; init; }
+
+    /// <summary>
+    /// True for a notice the user's quiet hours let through without a sound (an important one, <see cref="Domain.Notifications.NoticeDelivery.Silent"/>):
+    /// a push shows it silently and asks the push service for no hurry. E-mail makes no sound of its own and sends it as it is.
+    /// </summary>
+    public bool Silent { get; init; }
 }
 
 /// <summary>What an alert of our detector names: the camera's display name, the label, and the alert zone's name (empty for the whole frame).</summary>
