@@ -22,14 +22,12 @@ const DONTS: Readonly<Record<string, readonly string[]>> = {
     'Person · Bullseye detections',
     'Why is this here? Gate: Gate · person · its zone',
     '◉ Priority · On. · Normal | Urgent · Remove the rule',
+    'Added 31/10/2026, 00:21 · Last sent 07/11/2026, 17:54 · Not getting through',
   ],
 };
 
-/**
- * Not scanned yet. NotificationsSection.tsx: its push device list is rewritten by the delivery
- * settings PR (Settings › Notifications), which removes this exemption along with its own dots.
- */
-const EXEMPT = ['screens/settings/NotificationsSection.tsx'];
+/** Files not scanned: none since the delivery settings rewrote Settings › Notifications' device rows. */
+const EXEMPT: readonly string[] = [];
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

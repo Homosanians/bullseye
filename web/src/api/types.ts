@@ -1730,6 +1730,31 @@ export interface PushDevice {
   lastDeliveredAt: string | null;
   failing: boolean;
 }
+/** The channels each level uses (how notices reach a person). */
+export type DeliveryChannels = Record<NoticeLevel, NotificationChannel[]>;
+/**
+ * A user's delivery settings. `quietHours`: an hour '1' is quiet, on `timeZone`'s clock (null: the
+ * box's, `boxTimeZone`). In quiet hours normal is held, important goes silent, critical goes. While
+ * `pausedUntil` is ahead only critical goes.
+ */
+export interface DeliverySettings {
+  channels: DeliveryChannels;
+  quietHours: WeekSchedule | null;
+  timeZone: string | null;
+  boxTimeZone: string;
+  pausedUntil: string | null;
+}
+export interface DeliverySettingsRequest {
+  channels?: Partial<DeliveryChannels>;
+  quietHours?: WeekSchedule | null;
+  timeZone?: string | null;
+  pausedUntil?: string | null;
+}
+export interface UserDelivery {
+  delivery: DeliverySettings;
+  devices: PushDevice[];
+  email: string | null;
+}
 export interface PushSubscriptionRequest {
   endpoint: string;
   keys: { p256dh: string; auth: string };
@@ -2356,6 +2381,15 @@ export interface ApiRoutes {
   'POST notifications/push/subscriptions': Route<PushSubscriptionRequest, PushDevice>;
   /** 204; another user's is 404. */
   'DELETE notifications/push/subscriptions/{subscriptionId}': Route<undefined, undefined>;
+  /** The device's new name, kept when the browser subscribes again; another user's is 404. */
+  'PATCH notifications/push/subscriptions/{subscriptionId}': Route<{ label: string }, PushDevice>;
+  'GET notifications/delivery': Route<undefined, DeliverySettings>;
+  /** The whole settings; 422 by field (`channels.normal`, `quietHours`, `timeZone`). */
+  'PUT notifications/delivery': Route<DeliverySettingsRequest, DeliverySettings>;
+  /** The signed-in user's own address; null removes it. 422 `email` as in Users. */
+  'PUT notifications/email': Route<{ email: string | null }, { email: string | null }>;
+  /** An admin's read of another user's delivery. */
+  'GET users/{userId}/delivery': Route<undefined, UserDelivery>;
   'GET notifications/mail': Route<undefined, MailServer>;
   'PUT notifications/mail': Route<MailServerRequest, MailServer>;
   'DELETE notifications/mail': Route<undefined, undefined>;
@@ -3053,6 +3087,11 @@ export const PHASE_1B_ROUTES = [
   'GET notifications/push/subscriptions',
   'POST notifications/push/subscriptions',
   'DELETE notifications/push/subscriptions/{subscriptionId}',
+  'PATCH notifications/push/subscriptions/{subscriptionId}',
+  'GET notifications/delivery',
+  'PUT notifications/delivery',
+  'PUT notifications/email',
+  'GET users/{userId}/delivery',
   'GET notifications/mail',
   'PUT notifications/mail',
   'DELETE notifications/mail',
@@ -3338,7 +3377,10 @@ export const SUBSCRIPTION_SET_BY = ['self', 'admin'] as const;
 export const SUBSCRIPTION_POLICIES = ['may_leave', 'mandatory'] as const;
 /** A break at most, in seconds (`notifications.break_time`'s range). */
 export const SUBSCRIPTION_BREAK_MAX_S = 3600;
-/** One user's "notify me about this filter". `breakSeconds` null: the camera's break. `quietHours`: an hour '1' is quiet. */
+/**
+ * One user's "notify me about this filter". `breakSeconds` null: the camera's break. `quietHours` is
+ * deprecated (the user's `DeliverySettings` hold them): kept readable for one release, never sent.
+ */
 export interface FilterSubscription {
   id: string;
   userId: string;

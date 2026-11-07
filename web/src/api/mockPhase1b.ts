@@ -50,6 +50,8 @@ import {
   type Permission,
   type ProblemDetails,
   type PushDevice,
+  type DeliverySettings,
+  NOTICE_LEVELS,
   type RecordedSegment,
   type ShareLinkModel,
   type UserSummary,
@@ -792,6 +794,14 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     null,
     'Admin added the priority rule to the filter Front door.',
   );
+  addAudit(
+    119,
+    'delivery_changed',
+    'user',
+    'Ann',
+    null,
+    'Ann changed how notices reach them: quiet hours.',
+  );
   addAudit(120, 'share_revoked', 'user', 'Admin', null, 'Admin revoked a share link of Parcel.');
   addAudit(180, 'settings_changed', 'user', 'Admin', null, 'Admin changed the retention settings.');
   addAudit(240, 'mail_settings_changed', 'user', 'Admin', null, 'Admin changed the mail server.');
@@ -853,6 +863,27 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     fromAddress: mail.fromAddress,
   });
   const myDevices = () => pushDevices.get(currentId) ?? [];
+  /** Each user's delivery settings; none: every channel for every level. */
+  const deliveries = new Map<string, DeliverySettings>();
+  const deliveryOf = (userId: string): DeliverySettings => {
+    const stored = deliveries.get(userId);
+    const paused = stored?.pausedUntil ?? null;
+    const base: DeliverySettings = stored ?? {
+      channels: {
+        normal: ['push', 'email'],
+        important: ['push', 'email'],
+        critical: ['push', 'email'],
+      },
+      quietHours: null,
+      timeZone: null,
+      boxTimeZone: 'Europe/Berlin',
+      pausedUntil: null,
+    };
+    return {
+      ...base,
+      pausedUntil: paused !== null && Date.parse(paused) > env.now ? paused : null,
+    };
+  };
 
   /**
    * Whether a camera-event row can notify, over the cameras the user may see (the server's
@@ -1452,6 +1483,94 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       );
       return noContent;
     },
+
+    'PATCH notifications/push/subscriptions/{subscriptionId}': (request, id) => {
+      const device = myDevices().find((one) => one.id === id);
+      if (!device) return notFound('The device was not found');
+      const label = request.label.trim();
+      if (label.length < 1 || label.length > 100) {
+        return invalid('The device cannot be named like this', [
+          { path: 'label', message: 'Name the device in 1 to 100 characters.' },
+        ]);
+      }
+      const named = { ...device, label };
+      pushDevices.set(
+        currentId,
+        myDevices().map((one) => (one.id === id ? named : one)),
+      );
+      return ok(200, named);
+    },
+
+    'GET notifications/delivery': () => ok(200, deliveryOf(currentId)),
+
+    'PUT notifications/delivery': (request) => {
+      const errors: FieldError[] = [];
+      const before = deliveryOf(currentId);
+      const channels = { ...before.channels, ...request.channels };
+      for (const level of NOTICE_LEVELS) {
+        if (
+          !(channels[level] as string[]).every(
+            (channel) => channel === 'push' || channel === 'email',
+          )
+        ) {
+          errors.push({
+            path: `channels.${level}`,
+            message: 'Each channel must be push or email.',
+          });
+        }
+      }
+      const quietHours = request.quietHours ?? null;
+      if (
+        quietHours !== null &&
+        (quietHours.length !== 7 || quietHours.some((day) => !/^[01]{24}$/.test(day)))
+      ) {
+        errors.push({
+          path: 'quietHours',
+          message: 'Must be seven days of 24 hours, each 0 or 1, Monday first.',
+        });
+      }
+      if (errors.length > 0) return invalid('The settings cannot be saved like this', errors);
+      deliveries.set(currentId, {
+        channels,
+        quietHours,
+        timeZone: request.timeZone ?? null,
+        boxTimeZone: before.boxTimeZone,
+        pausedUntil: request.pausedUntil ?? null,
+      });
+      return ok(200, deliveryOf(currentId));
+    },
+
+    'PUT notifications/email': (request) => {
+      const email = request.email?.trim() || null;
+      if (email !== null && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+        return invalid('The address cannot be saved', [
+          { path: 'email', message: 'Enter an e-mail address.' },
+        ]);
+      }
+      if (
+        email !== null &&
+        users.some(
+          (user) => user.id !== currentId && user.email?.toLowerCase() === email.toLowerCase(),
+        )
+      ) {
+        return invalid('The address cannot be saved', [
+          { path: 'email', message: 'This e-mail address is used by another user.' },
+        ]);
+      }
+      current().email = email;
+      return ok(200, { email });
+    },
+
+    'GET users/{userId}/delivery': (_request, id) =>
+      adminOnly(() => {
+        const user = users.find((one) => one.id === id);
+        if (!user) return notFound('The user was not found');
+        return ok(200, {
+          delivery: deliveryOf(id),
+          devices: pushDevices.get(id) ?? [],
+          email: user.email,
+        });
+      }),
 
     'GET notifications/mail': () => adminOnly(() => ok(200, mailView())),
 

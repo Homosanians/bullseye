@@ -175,3 +175,77 @@
 .danger {
   color: var(--color-text-danger);
 }
+
+/* ---------- Why push cannot work here: a short line, then the info callout ---------- */
+
+.reasonLine {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-bold);
+}
+
+/* A device's name with its warning badge beside it; the facts line under it; its links at the end. */
+.deviceNameLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+.deviceActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 var(--space-4);
+}
+
+/* ---------- Channels for each level: a level by channel grid of switches ---------- */
+
+.levelGrid {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.levelRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(2, calc(2 * var(--size-control)));
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--size-rail-item);
+  padding: var(--space-2) 0;
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.levelRow:first-child {
+  min-height: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.levelHead {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+}
+
+.levelHead:not(:first-child),
+.levelCell {
+  display: flex;
+  justify-content: center;
+}
+
+.levelName {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-bold);
+}
+
+.levelInfo {
+  color: var(--color-text-tertiary-small);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+}

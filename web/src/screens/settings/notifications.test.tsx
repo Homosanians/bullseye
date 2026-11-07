@@ -195,9 +195,9 @@ test('the mail card saves without the password when it is not changed', async ()
 });
 
 test.each([
-  ['insecure', /does not trust the server's address/],
-  ['iosNeedsInstall', /add Bullseye to the Home Screen/],
-  ['blocked', /blocked for this site/],
+  ['insecure', /^Push isn't available in this browser$/],
+  ['iosNeedsInstall', /^Push needs Bullseye on the Home Screen$/],
+  ['blocked', /^Notifications are blocked for this site$/],
 ] as const)(
   'this device explains the state %s in words, with nothing to turn on',
   async (state, words) => {
@@ -246,8 +246,9 @@ test('removing a device the box already removed takes it off the list without an
 
   await user.click(remove);
 
-  expect(await screen.findByText('Chrome on Android was removed.')).toBeVisible();
-  expect(screen.getByText('No device gets push yet.')).toBeVisible();
+  await waitFor(() => {
+    expect(screen.getByText('No device gets push yet.')).toBeVisible();
+  });
   expect(screen.getByRole('alert')).toBeEmptyDOMElement();
 });
 
@@ -286,7 +287,7 @@ test('the Notifications page is in the settings, with the offline time for an ad
     await screen.findByRole('spinbutton', { name: 'Camera counts as offline after' }),
   ).toBeVisible();
   expect(screen.getByRole('heading', { name: 'Mail server' })).toBeVisible();
-  expect(screen.getByRole('heading', { name: 'My e-mail address' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Your e-mail address' })).toBeVisible();
 });
 
 test('a user who is not an admin opens the Notifications page: their own subscriptions, no server settings', async () => {
@@ -303,7 +304,7 @@ test('a user who is not an admin opens the Notifications page: their own subscri
       : harness.box.fetch(input, init);
   show(<Routed />, { ...harness, api: createApiClient({ fetch: forbidden }) });
 
-  expect(await screen.findByRole('heading', { name: 'My e-mail address' })).toBeVisible();
+  expect(await screen.findByRole('heading', { name: 'Your e-mail address' })).toBeVisible();
   expect(screen.queryByText('Loading settings…')).toBeNull();
   expect(screen.queryByRole('heading', { name: 'Mail server' })).toBeNull();
   expect(screen.queryByRole('spinbutton', { name: 'Camera counts as offline after' })).toBeNull();
@@ -352,7 +353,7 @@ test('the break between pushes starts at a minute, saves seconds through the sav
 test('the break between pushes is for admins only', async () => {
   show(<Routed />, setup({ as: 'live', me: LIVE_ONLY }));
 
-  expect(await screen.findByRole('heading', { name: 'My e-mail address' })).toBeVisible();
+  expect(await screen.findByRole('heading', { name: 'Your e-mail address' })).toBeVisible();
   expect(screen.queryByRole('spinbutton', { name: 'Break between pushes' })).toBeNull();
 });
 

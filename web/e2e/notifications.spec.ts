@@ -21,7 +21,10 @@ test('at phone width, Settings says how notices reach me and Events what notifie
   // Settings › Notifications: only how notices reach me (and the admin's mail server).
   await page.goto('./#/settings/notifications');
   await expect(page.getByRole('heading', { name: 'This device' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'My e-mail address' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your e-mail address' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Channels for each level' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Quiet hours' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Pause all' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Mail server' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'What to notify' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'What notifies me' })).toHaveCount(0);

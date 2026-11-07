@@ -27,6 +27,8 @@ export interface WeekScheduleFieldProps {
   value: WeekSchedule;
   onChange: (value: WeekSchedule) => void;
   describedBy?: string;
+  /** Marks the grid as refused: a save that failed and put the hours back. */
+  invalid?: boolean;
 }
 
 /**
@@ -36,7 +38,12 @@ export interface WeekScheduleFieldProps {
  * Enter turns the hour on or off. An hour that is on is filled and one that is off is an outline,
  * so the two differ by more than colour.
  */
-export function WeekScheduleField({ value, onChange, describedBy }: WeekScheduleFieldProps) {
+export function WeekScheduleField({
+  value,
+  onChange,
+  describedBy,
+  invalid = false,
+}: WeekScheduleFieldProps) {
   const grid = useRef<HTMLDivElement>(null);
   const painting = useRef<{ pointerId: number; on: boolean; value: WeekSchedule } | null>(null);
   const [focus, setFocus] = useState({ day: 0, hour: 0 });
@@ -113,7 +120,8 @@ export function WeekScheduleField({ value, onChange, describedBy }: WeekSchedule
       aria-describedby={describedBy}
       // One stop for the keyboard is the focused hour's own; the grid takes a focus only by script.
       tabIndex={-1}
-      className={styles.weekGrid}
+      data-invalid={invalid ? true : undefined}
+      className={cx(styles.weekGrid, invalid && styles.invalid)}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={end}

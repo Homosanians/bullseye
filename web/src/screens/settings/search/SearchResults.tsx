@@ -15,7 +15,13 @@ import { isAdminOnlyHref } from '../sectionList';
 import { MailServerCard } from '../MailServerCard';
 import { ModulesCard } from '../ModulesCard';
 import { modulesOn, useModules } from '../../../modules/useModules';
-import { BreakTimeCard, OfflineAfterCard, PushDevicesCard } from '../NotificationsSection';
+import { DeliveryCards } from '../DeliveryCards';
+import {
+  BreakTimeCard,
+  MyEmailCard,
+  OfflineAfterCard,
+  PushDevicesCard,
+} from '../NotificationsSection';
 import {
   CertificatesCard,
   PtzCard,
@@ -200,6 +206,10 @@ export function CardView({
       return <ModulesCard scope={scope} />;
     case 'notifications.device':
       return <PushDevicesCard />;
+    case 'notifications.email':
+      return <MyEmailCard />;
+    case 'notifications.delivery':
+      return <DeliveryCards />;
     case 'notifications.offline':
       return <OfflineAfterCard scope={scope} />;
     case 'notifications.mail':

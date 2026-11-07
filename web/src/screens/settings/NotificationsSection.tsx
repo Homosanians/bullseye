@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import type { PushDevice } from '../../api/types';
+import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
 import { Callout } from '../../components/Callout';
 import { Status } from '../../components/Status';
+import { TextInput } from '../../components/TextInput';
 import {
   deviceLabel,
   pushState,
@@ -15,24 +17,14 @@ import {
   turnOnPush,
   type PushState,
 } from '../../push/pushSetup';
-import { formatDateTime } from '../../time/boxTime';
 import { describeError, type ErrorMessage } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
+import { DeliveryCards } from './DeliveryCards';
+import { deviceFacts, PUSH_DOCS_URL, PUSH_REASONS } from './deliveryText';
 import { DurationSetting, type Layer } from './fields';
 import { MailServerCard } from './MailServerCard';
 import styles from './notifications.module.css';
 import type { SettingsScope } from './useSettingsScope';
-
-/** The words a state of push gets on the page (Q2): plain, and what to do about it. */
-export const PUSH_STATE_WORDS: Readonly<Partial<Record<PushState, string>>> = {
-  insecure:
-    "This browser does not trust the server's address, so it cannot receive push. Open Bullseye by an address with a trusted certificate: on a phone, install the server's certificate from Settings › Network first (see the docs: Push notifications). A private or incognito window cannot receive push either.",
-  iosNeedsInstall:
-    'On iPhone and iPad, add Bullseye to the Home Screen (Share, then Add to Home Screen) and open it from there.',
-  blocked: "Notifications are blocked for this site in the browser's settings.",
-  failed: 'Bullseye could not set up push in this browser just now. Try again in a moment.',
-  unsupported: 'This browser cannot receive push. E-mail still works.',
-};
 
 const messageOf = (error: unknown): string => {
   const { title, detail }: ErrorMessage = describeError(error);
@@ -40,8 +32,152 @@ const messageOf = (error: unknown): string => {
 };
 
 /**
- * "This device" and "Your devices": whether this browser gets push, the way to turn it on or off
- * and test it, and every device the person has made.
+ * Why push cannot work here: the short line, then its details in the info
+ * callout, with the docs or a Try again. Nothing for a state push works in.
+ */
+export function PushUnavailable({ state, onRetry }: { state: PushState; onRetry: () => void }) {
+  const reason = PUSH_REASONS[state];
+  if (reason === undefined) return null;
+  return (
+    <>
+      <p className={styles.reasonLine}>{reason.line}</p>
+      <Callout
+        tone="info"
+        action={
+          state === 'failed' ? (
+            <Button variant="link" className={styles.action} onClick={onRetry}>
+              Try again
+            </Button>
+          ) : reason.docs ? (
+            <a href={PUSH_DOCS_URL} target="_blank" rel="noreferrer">
+              Read the docs: Push notifications
+            </a>
+          ) : undefined
+        }
+      >
+        {reason.details.join(' ')}
+      </Callout>
+    </>
+  );
+}
+
+/**
+ * One of my devices: its name (renamed in place), a warning badge while pushes do not get
+ * through, and a muted line with when it was added and last sent to.
+ */
+function DeviceRow({
+  device,
+  busy,
+  onRemove,
+  onRenamed,
+}: {
+  device: PushDevice;
+  busy: boolean;
+  onRemove: () => void;
+  onRenamed: (device: PushDevice) => void;
+}) {
+  const api = useApi();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [refused, setRefused] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const editing = draft !== null;
+  const mine = device.id === thisDeviceId();
+  useEffect(() => {
+    if (editing) input.current?.focus();
+  }, [editing]);
+
+  const commit = async () => {
+    if (draft === null) return;
+    const label = draft.trim();
+    if (label === '' || label === device.label) {
+      setDraft(null);
+      setRefused(false);
+      return;
+    }
+    try {
+      onRenamed(await api.renamePushDevice(device.id, label));
+      setDraft(null);
+      setRefused(false);
+    } catch {
+      // The owner's rule for a control that saves itself: back to what was kept, marked.
+      setDraft(device.label);
+      setRefused(true);
+    }
+  };
+
+  return (
+    <li className={styles.device}>
+      <div className={styles.deviceText}>
+        {editing ? (
+          <TextInput
+            ref={input}
+            label={`Name of ${device.label}`}
+            hideLabel
+            compact
+            value={draft}
+            maxLength={100}
+            invalid={refused}
+            onChange={(event) => {
+              setDraft(event.target.value);
+            }}
+            onBlur={() => {
+              void commit();
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') void commit();
+              if (event.key === 'Escape') {
+                setDraft(null);
+                setRefused(false);
+              }
+            }}
+          />
+        ) : (
+          <span className={styles.deviceNameLine}>
+            <span className={styles.deviceName}>
+              {device.label}
+              {mine ? ' (this device)' : ''}
+            </span>
+            {device.failing && (
+              <Badge variant="subtle" tone="warning">
+                Not getting through
+              </Badge>
+            )}
+          </span>
+        )}
+        <span className={styles.deviceFacts}>{deviceFacts(device)}</span>
+      </div>
+      <div className={styles.deviceActions}>
+        {!editing && (
+          <Button
+            variant="link"
+            className={styles.action}
+            disabled={busy}
+            aria-label={`Rename ${device.label}`}
+            onClick={() => {
+              setDraft(device.label);
+            }}
+          >
+            Rename
+          </Button>
+        )}
+        <Button
+          variant="linkDanger"
+          className={styles.action}
+          disabled={busy}
+          aria-label={`Remove ${device.label}`}
+          onClick={onRemove}
+        >
+          Remove
+        </Button>
+      </div>
+    </li>
+  );
+}
+
+/**
+ * "This device" and "Your devices": whether this browser gets push (and, when it cannot, why, in
+ * a short line and a callout), the way to turn it on or off and test it, and every device the
+ * person has, each named by them.
  */
 export function PushDevicesCard() {
   const api = useApi();
@@ -102,7 +238,6 @@ export function PushDevicesCard() {
       const device = await turnOnPush(api, deviceLabel(navigator.userAgent));
       setDevices((list) => [...(list ?? []).filter((one) => one.id !== device.id), device]);
       setState('on');
-      setResult('Push is on for this device.');
     });
 
   const turnOff = (device: PushDevice) =>
@@ -114,7 +249,6 @@ export function PushDevicesCard() {
         await removeDevice(api, device.id);
       }
       setDevices((list) => (list ?? []).filter((one) => one.id !== device.id));
-      setResult(`${device.label} was removed.`);
     });
 
   const sendTest = () =>
@@ -133,7 +267,6 @@ export function PushDevicesCard() {
       }
     });
 
-  const words = state === null ? undefined : PUSH_STATE_WORDS[state];
   return (
     <>
       <SettingGroup title="This device">
@@ -145,20 +278,14 @@ export function PushDevicesCard() {
         <SettingRow label="Push on this device" labelFor="group">
           <div className={styles.body} style={{ padding: 0 }}>
             {state === null && <p className={styles.words}>Checking this browser…</p>}
-            {words !== undefined && <p className={styles.words}>{words}</p>}
-            {state === 'failed' && (
-              <div className={styles.actions}>
-                <Button
-                  variant="link"
-                  className={styles.action}
-                  onClick={() => {
-                    setState(null);
-                    void pushState().then(setState);
-                  }}
-                >
-                  Try again
-                </Button>
-              </div>
+            {state !== null && (
+              <PushUnavailable
+                state={state}
+                onRetry={() => {
+                  setState(null);
+                  void pushState().then(setState);
+                }}
+              />
             )}
             {(state === 'off' || state === 'on') && (
               <div className={styles.actions}>
@@ -211,33 +338,19 @@ export function PushDevicesCard() {
         {devices !== null && devices.length > 0 && (
           <ul className={styles.devices}>
             {devices.map((device) => (
-              <li key={device.id} className={styles.device}>
-                <div className={styles.deviceText}>
-                  <span className={styles.deviceName}>
-                    {device.label}
-                    {device.id === thisDeviceId() ? ' (this device)' : ''}
-                  </span>
-                  <span className={styles.deviceFacts}>
-                    Added {formatDateTime(device.createdAt)}
-                    {' · '}
-                    {device.lastDeliveredAt === null
-                      ? 'Nothing sent yet'
-                      : `Last sent ${formatDateTime(device.lastDeliveredAt)}`}
-                    {device.failing ? ' · Not getting through' : ''}
-                  </span>
-                </div>
-                <Button
-                  variant="linkDanger"
-                  className={styles.action}
-                  disabled={busy}
-                  aria-label={`Remove ${device.label}`}
-                  onClick={() => {
-                    void turnOff(device);
-                  }}
-                >
-                  Remove
-                </Button>
-              </li>
+              <DeviceRow
+                key={device.id}
+                device={device}
+                busy={busy}
+                onRemove={() => {
+                  void turnOff(device);
+                }}
+                onRenamed={(named) => {
+                  setDevices((list) =>
+                    (list ?? []).map((one) => (one.id === named.id ? named : one)),
+                  );
+                }}
+              />
             ))}
           </ul>
         )}
@@ -295,24 +408,68 @@ export function BreakTimeCard({ scope }: { scope: SettingsScope }) {
 }
 
 /**
- * My e-mail address, where e-mail notices go: the user's own, set with their account (no route
- * lets a user change it yet; an administrator does, in Users).
+ * Your e-mail address, where e-mail notices go: your own, set here (an administrator can also set
+ * it in Users). It saves itself when you leave the field or press Enter; a refused address goes
+ * back to the one kept, marked.
  */
 export function MyEmailCard() {
+  const api = useApi();
   const { me } = usePermissions();
+  const [kept, setKept] = useState<string | null>(me?.email ?? null);
+  const [draft, setDraft] = useState(me?.email ?? '');
+  const [refused, setRefused] = useState(false);
+
+  const commit = async () => {
+    const next = draft.trim() === '' ? null : draft.trim();
+    if (next === kept) {
+      setDraft(kept ?? '');
+      return;
+    }
+    try {
+      const stored = await api.putMyEmail(next);
+      setKept(stored);
+      setDraft(stored ?? '');
+      setRefused(false);
+    } catch {
+      setDraft(kept ?? '');
+      setRefused(true);
+    }
+  };
+
   return (
-    <SettingGroup title="My e-mail address">
-      <p className={styles.subscriptionNote}>
-        {me?.email ??
-          'None yet: e-mail notices cannot reach you. An administrator sets it in Users.'}
-      </p>
+    <SettingGroup title="Your e-mail address">
+      <SettingRow label="E-mail notices go to" labelFor="group">
+        {(ids) => (
+          <TextInput
+            label="E-mail notices go to"
+            hideLabel
+            type="email"
+            autoComplete="email"
+            placeholder="name@example.com"
+            value={draft}
+            invalid={refused}
+            aria-describedby={ids.describedBy}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              setRefused(false);
+            }}
+            onBlur={() => {
+              void commit();
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') void commit();
+            }}
+          />
+        )}
+      </SettingRow>
     </SettingGroup>
   );
 }
 
 /**
  * Settings › Notifications: only how notices reach me (my devices,
- * my e-mail address) and, for an administrator, the box's pushes and mail server. What notifies me
+ * my e-mail address, the channels each level uses, quiet hours, pause all) and, for an
+ * administrator, the box's pushes and mail server. What notifies me
  * is on the Events page: a filter's Notify, and its Notifications tab.
  */
 export function NotificationsSection({ scope }: { scope: SettingsScope }) {
@@ -321,6 +478,7 @@ export function NotificationsSection({ scope }: { scope: SettingsScope }) {
     <div className={styles.stack}>
       <PushDevicesCard />
       <MyEmailCard />
+      <DeliveryCards />
       <SettingNote>
         What notifies you is chosen on the Events page: a filter&apos;s Notify, and{' '}
         <a href="#/events/notifications">its Notifications tab</a>.

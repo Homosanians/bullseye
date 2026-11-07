@@ -53,7 +53,7 @@ Under the selected filter (a built-in's folds until "Conditions, Save as copy, N
 
 ## Settings › Notifications: how notices reach me
 
-This device and my devices (remove; test push), my e-mail address, and for an administrator the box's pushes, offline time and mail server. Nothing that decides what notifies stays in Settings. Channels per level, quiet hours and "Pause all until" wait for their server store.
+This device and my devices (remove; test push), my e-mail address, and for an administrator the box's pushes, offline time and mail server. Nothing that decides what notifies stays in Settings. Channels for each level, quiet hours and "Pause until" are there too, once for me, never on a subscription ([settings.md](settings.md), Settings › Notifications).
 
 ## Armed
 

@@ -65,6 +65,9 @@ import {
   type NotificationRules,
   type NotificationTestResult,
   type PushDevice,
+  type DeliverySettings,
+  type NotificationChannel,
+  type UserDelivery,
   type ShareCreated,
   type ShareLinkModel,
   type SharedCase,
@@ -1237,6 +1240,37 @@ export function isPushDevice(value: unknown): value is PushDevice {
     isIso(value.createdAt) &&
     isNullableIso(value.lastDeliveredAt) &&
     isBoolean(value.failing)
+  );
+}
+
+const isChannelList = (value: unknown): value is NotificationChannel[] =>
+  Array.isArray(value) && value.every((channel) => channel === 'push' || channel === 'email');
+
+export function isDeliverySettings(value: unknown): value is DeliverySettings {
+  return (
+    isRecord(value) &&
+    isRecord(value.channels) &&
+    isChannelList(value.channels.normal) &&
+    isChannelList(value.channels.important) &&
+    isChannelList(value.channels.critical) &&
+    (value.quietHours === null || isStringArray(value.quietHours)) &&
+    (value.timeZone === null || isString(value.timeZone)) &&
+    isString(value.boxTimeZone) &&
+    isNullableIso(value.pausedUntil)
+  );
+}
+
+export function isMyEmail(value: unknown): value is { email: string | null } {
+  return isRecord(value) && (value.email === null || isString(value.email));
+}
+
+export function isUserDelivery(value: unknown): value is UserDelivery {
+  return (
+    isRecord(value) &&
+    isDeliverySettings(value.delivery) &&
+    Array.isArray(value.devices) &&
+    value.devices.every(isPushDevice) &&
+    (value.email === null || isString(value.email))
   );
 }
 
