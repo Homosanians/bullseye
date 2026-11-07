@@ -22,7 +22,7 @@ async function showButtons(page: Page) {
   });
   await buttons.click({ force: true });
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Settings saved')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
   await page.goto('./#/live/yard');
   await pressPtz(page.getByRole('toolbar', { name: 'Controls of Yard' }));
   await expect(page.getByRole('group', { name: 'PTZ buttons' })).toBeVisible();

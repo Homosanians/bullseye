@@ -924,7 +924,7 @@ export function IntelligenceSection({
   names: ReadonlyMap<string, string>;
   /** How many changes the camera table holds: the settings area asks before they are lost. */
   onDirty?: (count: number) => void;
-  /** After a camera's layer is saved: the area's "Settings saved" toast. */
+  /** After a camera's layer is saved: the area reads "Settings saved" out. */
   onSaved?: () => void;
   /** A settings search shows over the page, which stays (hidden) with its edits. */
   searching?: boolean;

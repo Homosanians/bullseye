@@ -30,7 +30,7 @@ test('the total age is changed and saved from the save bar', async ({ page }) =>
   );
   await page.getByRole('button', { name: 'Save' }).click();
 
-  await expect(page.getByText('Settings saved')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
   await expect(form.locator(DAYS_ROW).getByRole('button', { name: RESET_DAYS })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
   await page.reload();
@@ -51,7 +51,7 @@ test('the system page keeps the event log for a set number of days, saved from t
 
   await events.fill('30');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Settings saved')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
   await expect(
     form
       .locator('[data-setting-path="logs.event_days"]')
@@ -69,7 +69,7 @@ test('the longest event is set in minutes on Recording and a camera follows it u
 
   await longest.fill('30');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Settings saved')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
   await expect(
     form
       .locator('[data-setting-path="events.max_duration"]')
@@ -147,7 +147,7 @@ test('the page is used by keyboard alone, and a reset returns the default', asyn
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type('7');
   await page.keyboard.press('Enter');
-  await expect(page.getByText('Settings saved')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
 
   const reset = form.locator(DAYS_ROW).getByRole('button', { name: RESET_DAYS });
   await reset.focus();
@@ -354,7 +354,7 @@ test('at phone width the network page shows the facts, saves the public address 
 
   await form.getByRole('textbox', { name: 'Public address' }).fill('https://nvr.example.com');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Settings saved')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
 
   const check = page.getByRole('button', { name: 'Check connections' });
   const box = await check.boundingBox();

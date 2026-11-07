@@ -66,6 +66,13 @@
   justify-content: flex-end;
 }
 
+/* Where a row's label goes over its control (SettingRow, 1023 px), Save starts with the cards. */
+@media (max-width: 1023px) {
+  .saveBar:not(.saveBarPanel) {
+    padding-left: var(--space-5);
+  }
+}
+
 @media (max-width: 599px) {
   .saveBar:not(.saveBarPanel) {
     padding-left: var(--space-4);
@@ -217,13 +224,6 @@
   flex-direction: column;
   gap: var(--space-4);
   min-width: 0;
-}
-
-.toast {
-  position: fixed;
-  right: var(--space-4);
-  bottom: calc(var(--space-4) + var(--shell-bottom));
-  z-index: var(--z-toast);
 }
 
 .select {

@@ -352,6 +352,8 @@ export function SaveBar({
       ref={bar}
       className={cx(styles.saveBar, variant === 'panel' && styles.saveBarPanel)}
       data-idle={idle ? '' : undefined}
+      // Sticky over the rows that scroll under it, now that Save is there at rest (rule 23).
+      data-overlay=""
     >
       <div ref={alert} role="alert" className={styles.notice}>
         <NoticeText

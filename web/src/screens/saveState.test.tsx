@@ -131,6 +131,11 @@ test('a settings page: Save off at rest, on after an edit, busy until the box an
   expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull();
   expect(events).toHaveValue(30);
   expectNoVisibleSaveText();
+  // No toast that only says it was saved; a screen reader still hears it.
+  for (const toasts of document.querySelectorAll('[data-toasts]')) {
+    expect(toasts).toBeEmptyDOMElement();
+  }
+  expect(await screen.findByText('Settings saved')).toHaveClass('sr-only');
 });
 
 test('a settings page: a refusal keeps the edit at its field and Save on', async () => {

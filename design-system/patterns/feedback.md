@@ -6,7 +6,7 @@ How the app answers an action. Quiet, where the eye already is, and gone when it
 
 | Where the action is | Confirmation | Never |
 |---|---|---|
-| A settings layer (pages, a camera panel) | The sticky save bar ("N unsaved changes", Discard, Save; patterns/settings.md "Save model"). On success the bar goes and one toast says "Settings saved" (in Devices, with the camera's name as its row) | A line under the form |
+| A settings layer (pages, a camera panel) | The sticky save bar (Save, off at rest and busy while saving, Discard after an edit; patterns/settings.md "Save model", README rule 23). On success Save goes off again and a hidden `Status` says "Settings saved" | A line under the form; a toast that only says it was saved |
 | A card with its own Save (mail server, notification rules) | The button: `Button confirmed` with `useConfirmation().confirm('Saved')` shows a check and "Saved" for `CONFIRMATION_MS`, then its label again | A "Saved." paragraph |
 | A one-shot action button (Sync now, Send test) | The same `confirmed` word on its button ("Synced"); a result that carries information ("A test e-mail was sent to your address.") stays as one quiet line beside the actions | |
 | A copy of shown text (a link, a fingerprint, a name) | `CopyButton` / `NameChip`: the control itself shows a check and "Copied" for `CONFIRMATION_MS` at the same width, then its content again; without a clipboard, "Select and copy" there and the text selected | A "Copied." line under the actions |
@@ -19,7 +19,7 @@ How the app answers an action. Quiet, where the eye already is, and gone when it
 
 ## Toasts
 
-`ToastRegion` (always mounted) at the bottom right, over panels (`--z-toast`), above the bottom bar on a phone. A title in bold and rows; dismissed after 4 s for a plain confirmation, 8 s when it holds something to read or act on (a name, a link), held while pointed at or focused. For a result that happened away from where the person looks: a save bar's save, a camera added, a clip made. Never for an error that needs an action, never more than one at a time per screen.
+`ToastRegion` (always mounted) at the bottom right, over panels (`--z-toast`), above the bottom bar on a phone. A title in bold and rows; dismissed after 4 s for a plain confirmation, 8 s when it holds something to read or act on (a name, a link), held while pointed at or focused. For a result that happened away from where the person looks and tells something new: a camera added, a clip added to a case (with the way to it), a clip made. Never for a save that only took: Save's own state says that (README rule 23). Never for an error that needs an action, never more than one at a time per screen.
 
 ## Loading
 

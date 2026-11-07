@@ -1601,24 +1601,27 @@ test('closing the panel with unsaved edits asks first', async () => {
 
 // ---------- Announcements, on fake timers ----------
 
-test('the saved toast is announced in the status region and goes after four seconds', async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  try {
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
-    renderSettings();
-    const form = await retention();
-    await type(user, form, DAYS, '14');
-    await save(user);
+test('a save is only read out, in a hidden status region, each time; no toast shows it', async () => {
+  const user = userEvent.setup();
+  renderSettings();
+  const form = await retention();
+  await type(user, form, DAYS, '14');
+  await save(user);
 
-    const region = (await screen.findByText('Settings saved')).closest('[role="status"]');
-    expect(region).toHaveAttribute('data-toasts');
-    act(() => {
-      vi.advanceTimersByTime(4100);
-    });
-    expect(screen.queryByText('Settings saved')).not.toBeInTheDocument();
-  } finally {
-    vi.useRealTimers();
-  }
+  const said = await screen.findByText('Settings saved');
+  expect(said).toHaveAttribute('role', 'status');
+  expect(said).toHaveClass('sr-only');
+  expect(document.querySelector('[data-toasts]')).toBeNull();
+
+  // A second save is said in the same region (emptied first, so that it is read out again).
+  await type(user, form, DAYS, '15');
+  await save(user);
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+  await waitFor(() => {
+    expect(said).toHaveTextContent('Settings saved');
+  });
 });
 
 // ---------- Fix round 2 ----------

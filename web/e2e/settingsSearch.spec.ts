@@ -42,7 +42,7 @@ test('Ctrl+K from another area opens the settings search; a control in a result 
     '1 unsaved change',
   );
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Settings saved')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
   await expect(first.getByRole('radio', { name: 'Equal' })).toBeChecked();
 });
 

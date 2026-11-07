@@ -26,7 +26,7 @@ test('the date format is set on the Time page, and a camera shows its offset and
 
   await form.getByText('Year, month, day', { exact: true }).click();
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Settings saved')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
 
   await page.evaluate(() => {
     window.location.hash = '#/devices';
