@@ -992,6 +992,7 @@ public static class ControlApp
         SystemMetricsApi.Map(api);
         StreamStatsApi.Map(api);
         EventsApi.Map(api);
+        ExplainEventApi.Map(api);
         CameraEventsApi.Map(api);
         CameraNotifyApi.Map(api);
         LogsApi.Map(api);

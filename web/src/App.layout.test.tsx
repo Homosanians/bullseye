@@ -159,7 +159,7 @@ test('the one-camera view in Playback makes Recordings the current item, and Liv
     'page',
   );
   // The page is titled as the place it is: Recordings.
-  expect(document.title).toBe('Recordings · Bullseye');
+  expect(document.title).toBe('Recordings – Bullseye');
   expect(within(rail).getByRole('link', { name: 'Live' })).not.toHaveAttribute('aria-current');
 
   act(() => {
@@ -171,7 +171,7 @@ test('the one-camera view in Playback makes Recordings the current item, and Liv
       'page',
     );
   });
-  expect(document.title).toBe('Live · Bullseye');
+  expect(document.title).toBe('Live – Bullseye');
   expect(within(rail).getByRole('link', { name: 'Recordings' })).not.toHaveAttribute(
     'aria-current',
   );

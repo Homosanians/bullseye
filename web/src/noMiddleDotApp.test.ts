@@ -5,27 +5,31 @@ import { expect, test } from 'vitest';
 /*
  * Never "·" as a separator in UI text ("let's never use them"). The whole app says
  * nothing with a middle dot: a comma, a muted second span, or a label and its value instead.
- * Comments may still use one (a product in a formula, an old string named as a Don't).
- *
- * The filters, the Events screen and the files the Events work changes have their own scan
- * (filters/noMiddleDot.test.ts); they are left out here until that work lands.
+ * Comments may still use one (a product in a formula, an old string named as a Don't). Tests and
+ * generated files are not scanned.
  */
 
 const ROOT = __dirname;
 
-const ELSEWHERE = [
-  'filters/',
-  'screens/events/',
-  'screens/search/QuickPlayer.tsx',
-  'screens/search/ResultRow.tsx',
-  'screens/search/EventResults.tsx',
-  'App.tsx',
-  'designSystem/DesignSystemPage.tsx',
-  'feed/FeedList.tsx',
-  'screens/TimeScroller.tsx',
-  'screens/alerts/RulesList.tsx',
-  'screens/settings/NotificationsSection.tsx',
-];
+/**
+ * The design system page's Don'ts: the wrong version drawn on purpose beside the right one
+ * (README rule 19). Only these exact strings, on that page, may hold a middle dot.
+ */
+const DONTS: Readonly<Record<string, readonly string[]>> = {
+  'designSystem/DesignSystemPage.tsx': [
+    'Normal · Pushes · 0 today',
+    'Move up · Move down',
+    'Person · Bullseye detections',
+    'Why is this here? Gate: Gate · person · its zone',
+    '◉ Priority · On. · Normal | Urgent · Remove the rule',
+  ],
+};
+
+/**
+ * Not scanned yet. NotificationsSection.tsx: its push device list is rewritten by the delivery
+ * settings PR (Settings › Notifications), which removes this exemption along with its own dots.
+ */
+const EXEMPT = ['screens/settings/NotificationsSection.tsx'];
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -34,14 +38,21 @@ function sources(dir: string): string[] {
   });
 }
 
+function pathOf(file: string): string {
+  return relative(ROOT, file).split(sep).join('/');
+}
+
 function scanned(file: string): boolean {
-  const path = relative(ROOT, file).split(sep).join('/');
+  const path = pathOf(file);
   if (!/\.(ts|tsx)$/.test(path)) return false;
   if (/\.test\.tsx?$/.test(path) || path.endsWith('.d.ts')) return false;
   if (path.startsWith('test/') || path.includes('/generated/')) return false;
-  return !ELSEWHERE.some((other) =>
-    other.endsWith('/') ? path.startsWith(other) : path === other,
-  );
+  return !EXEMPT.includes(path);
+}
+
+/** The line without the page's own Don'ts, which keep their dots on purpose. */
+function withoutDonts(path: string, line: string): string {
+  return (DONTS[path] ?? []).reduce((rest, dont) => rest.split(dont).join(''), line);
 }
 
 function code(text: string): string {
@@ -55,8 +66,15 @@ test('no screen draws a middle-dot separator', () => {
     .flatMap((file) =>
       code(readFileSync(file, 'utf8'))
         .split('\n')
-        .filter((line) => /·|\\u00b7|&middot;/i.test(line))
-        .map((line) => `${relative(ROOT, file)}: ${line.trim()}`),
+        .filter((line) => /·|\\u00b7|&middot;/i.test(withoutDonts(pathOf(file), line)))
+        .map((line) => `${pathOf(file)}: ${line.trim()}`),
     );
   expect(found).toEqual([]);
+});
+
+test('each Don’t the scan lets through is still on the page, so the list cannot go stale', () => {
+  for (const [path, donts] of Object.entries(DONTS)) {
+    const text = readFileSync(join(ROOT, path), 'utf8');
+    for (const dont of donts) expect(text).toContain(dont);
+  }
 });

@@ -128,7 +128,7 @@ export function filterSummary(all: readonly FilterCondition[], names: SummaryNam
         return [
           condition.minConfidence === undefined
             ? labels
-            : `${labels} at ${String(Math.round(condition.minConfidence * 100))} % or more`,
+            : `${labels} at ${String(Math.round(condition.minConfidence * 100))}% or more`,
         ];
       }
       case 'source':

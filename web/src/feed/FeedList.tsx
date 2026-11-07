@@ -313,9 +313,9 @@ function Row({
           {alert ? (
             <span className={cx(styles.feedMeta, styles.feedRule)} data-testid="feed-rule">
               {urgent && <span className={styles.feedUrgent}>Urgent</span>}
-              {urgent && ' · '}
+              {urgent && ', '}
               {row.ruleName}
-              {ruleSaysCamera && lasted !== null && ` · ${lasted}`}
+              {ruleSaysCamera && lasted !== null && `, ${lasted}`}
             </span>
           ) : (
             <span className={styles.feedMeta}>{look.sourceLabel}</span>
@@ -323,7 +323,7 @@ function Row({
           {!ruleSaysCamera && (each || lasted !== null) && (
             <span className={styles.feedMeta}>
               {each && <span data-testid="feed-camera">{camera}</span>}
-              {each && lasted !== null && ' · '}
+              {each && lasted !== null && ', '}
               {lasted}
             </span>
           )}

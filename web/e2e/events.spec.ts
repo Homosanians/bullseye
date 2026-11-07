@@ -465,3 +465,33 @@ for (const { width, layout } of [...LAYOUTS, { width: 1750, layout: 'wide' as co
     }
   });
 }
+
+test.describe('Why is this here? at 1280 px, dark', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem('bullseye.theme', 'dark');
+    });
+  });
+
+  test('a result of a saved filter opens its conditions checked against the event, one plain line each', async ({
+    page,
+  }) => {
+    const region = await open(page, './#/events?filter=rule-gate');
+    await expect(region.locator('section[aria-label] > ul > li').first()).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    const pane = page.getByRole('complementary', { name: 'Player' });
+    const why = pane.getByRole('button', { name: 'Why is this here?' });
+    await expect(why).toHaveAttribute('aria-expanded', 'false');
+    await why.click();
+    await expect(why).toHaveAttribute('aria-expanded', 'true');
+    const lines = pane.getByRole('list', { name: 'Why is this here?' }).getByRole('listitem');
+    await expect(lines.first()).toHaveText(/: (yes|no)[ .(]/);
+    for (const line of await lines.allTextContents()) expect(line).not.toMatch(/·|; /);
+    // SHOTS_DIR (a local run's choice) keeps a picture of the panel for a review.
+    const shots = process.env.SHOTS_DIR;
+    if (shots) await page.screenshot({ path: `${shots}/why-is-this-here-1280-dark.png` });
+  });
+});

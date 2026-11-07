@@ -1,0 +1,139 @@
+using System.Text.Json.Serialization;
+using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Alerts;
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Notifications;
+using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Notifications;
+using Bullseye.Control.Host.Store;
+
+namespace Bullseye.Control.Host.Api;
+
+/// <summary>
+/// One condition of the filter as re-checked against the event: its place in <c>filter.conditions.all</c>, its kind, and <c>matched</c>,
+/// <c>not_matched</c> or <c>counted_at_the_time</c> (a stateful condition: not re-checked). A label's line has the object's score; a zone's,
+/// the names of the zones the object entered.
+/// </summary>
+public sealed record ExplainConditionModel(
+    int Index,
+    string Kind,
+    string State,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? Score,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? ZonesEntered);
+
+/// <summary>
+/// One notice of the event from the notice log: when, whose (<c>mine</c>; the user's name), by which filter at which revision (its name now;
+/// null when it is gone), the channel, the level and how it went.
+/// </summary>
+public sealed record ExplainNoticeModel(
+    DateTimeOffset At,
+    bool Mine,
+    string UserName,
+    string FilterId,
+    string? FilterName,
+    int FilterRevision,
+    string Channel,
+    string Level,
+    string Result);
+
+/// <summary>
+/// "Why is this here?" for one event in one filter, worked out when asked: the filter as the caller may read it, its
+/// conditions re-checked against the stored event, whether the filter changed after the event (<c>asItIsNow</c>: checked against the filter as
+/// it is now, at <c>revision</c>), the event's notices the caller may read, and whether the event was urgent in this filter and keeps footage.
+/// </summary>
+public sealed record ExplainEventModel(
+    string EventId,
+    FilterModel Filter,
+    int Revision,
+    bool AsItIsNow,
+    IReadOnlyList<ExplainConditionModel> Conditions,
+    IReadOnlyList<ExplainNoticeModel> Notices,
+    bool Urgent,
+    bool KeepsFootage);
+
+/// <summary>
+/// <c>GET events/{id}/explain?filter=</c>: one event, one filter, nothing new kept per event. The caller must be able to read both the event
+/// (its camera) and the filter, or the answer is a 404 alike for each; cameras the caller may not see are never named.
+/// </summary>
+public static class ExplainEventApi
+{
+    /// <summary>The most notices one answer lists: an event's notices are one per user, change and channel.</summary>
+    public const int MaxNotices = 100;
+
+    public static void Map(RouteGroupBuilder api)
+    {
+        ArgumentNullException.ThrowIfNull(api);
+        api.MapGet("events/{id}/explain", Explain)
+            .WithName("ExplainEvent").WithTags("Events")
+            .WithDescription("Why is this event in this filter: each condition re-checked against the stored event (a stateful one counted at the time), the event's notices the caller may read, and its verdict.")
+            .RequireAccess(AccessAction.UseApp)
+            .Produces<ExplainEventModel>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+    }
+
+    private static IResult Explain(
+        string id, string? filter, HttpContext context, EventStore events, FilterStore filters, CameraStore cameras, ZoneStore zones, ObjectStore objects,
+        SettingsStore settings, NoticeLogStore notices, VerdictStore verdicts, AccountStore accounts)
+    {
+        if (string.IsNullOrEmpty(filter))
+        {
+            return Problems.Invalid(new FieldError("filter", "Name the filter."));
+        }
+
+        Principal viewer = context.Principal()!;
+        bool admin = viewer.User.Role == Role.Admin;
+        if (id.Length > 64 || events.Find(id) is not { } e || !EventsApi.MaySee(viewer, e))
+        {
+            return Problems.Missing("The event");
+        }
+
+        if (filter.Length > 64 || filters.Find(filter) is not { } stored || !(FiltersApi.Usable(stored, viewer.User.Id) || admin))
+        {
+            return Problems.Missing("The filter");
+        }
+
+        (FilterEvent read, FilterContext box) = FilterEvents.Read(e, objects, zones, settings);
+        IReadOnlyList<ConditionExplained> lines = stored.Conditions is { } conditions ? FilterExplain.Check(conditions, read, box) : [];
+        Dictionary<string, string> zoneNames = box.Zones.ToDictionary(zone => zone.ZoneId, zone => zone.Name, StringComparer.Ordinal);
+
+        Dictionary<string, string?> users = [];
+        string? NameOf(string userId)
+        {
+            if (!users.TryGetValue(userId, out string? name))
+            {
+                name = accounts.FindUser(userId)?.Name;
+                users[userId] = name;
+            }
+
+            return name;
+        }
+
+        ExplainNoticeModel[] noticed =
+        [
+            .. notices.ForEvent(e.Id, admin ? null : viewer.User.Id, MaxNotices).Select(row => new ExplainNoticeModel(
+                row.At, row.UserId == viewer.User.Id, NameOf(row.UserId) ?? "A removed user", row.FilterId, filters.Find(row.FilterId)?.Name, row.FilterRevision,
+                row.Channel, NoticeLevels.Name(row.Level), row.Result)),
+        ];
+
+        StoredVerdict verdict = verdicts.Find(e.Id) ?? StoredVerdict.None;
+        return Results.Ok(new ExplainEventModel(
+            e.Id,
+            FiltersApi.Model(stored, FiltersApi.ViewingOf(viewer, cameras, zones)),
+            stored.Revision,
+            stored.Updated > e.StartUtc || noticed.Any(row => row.FilterId == stored.Id && row.FilterRevision != stored.Revision),
+            [.. lines.Select(line => new ExplainConditionModel(line.Index, line.Kind, StateName(line.State), line.Score,
+                line.ZonesEntered is { } entered ? [.. entered.Select(zone => zoneNames.GetValueOrDefault(zone, "A removed zone"))] : null))],
+            noticed,
+            verdict.Urgent.Contains(stored.Id, StringComparer.Ordinal),
+            verdict.Verdict.KeepsFootage));
+    }
+
+    private static string StateName(ConditionCheck state) => state switch
+    {
+        ConditionCheck.Matched => "matched",
+        ConditionCheck.NotMatched => "not_matched",
+        _ => "counted_at_the_time",
+    };
+}

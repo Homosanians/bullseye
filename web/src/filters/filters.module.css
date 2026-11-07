@@ -383,6 +383,18 @@
   gap: var(--space-1);
 }
 
+/* "Why is this here?": one plain sentence a line, quiet like a note. */
+.filtersWhy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
 /* ---------- Notify me, Rules ---------- */
 .filtersSection {
   display: flex;

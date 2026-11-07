@@ -3292,6 +3292,44 @@ export interface FilterPreview {
   capped: boolean;
   rows: FilterPreviewRow[];
 }
+/** What re-checking one condition against a stored event says: a stateful one is counted at the time, never re-checked. */
+export const EXPLAIN_STATES = ['matched', 'not_matched', 'counted_at_the_time'] as const;
+export type ExplainState = (typeof EXPLAIN_STATES)[number];
+/** One condition of `filter.conditions.all` (at `index`) re-checked; a label's has the object's score, a zone's the zones it entered. */
+export interface ExplainCondition {
+  index: number;
+  kind: string;
+  state: ExplainState;
+  score?: number;
+  zonesEntered?: string[];
+}
+/** A notice of the event from the notice log: mine, or (an admin) someone else's; `filterName` null when the filter is gone. */
+export interface ExplainNotice {
+  at: string;
+  mine: boolean;
+  userName: string;
+  filterId: string;
+  filterName: string | null;
+  filterRevision: number;
+  channel: string;
+  level: NoticeLevel;
+  result: string;
+}
+/**
+ * "Why is this here?" worked out when asked: the filter as I may read it, its
+ * conditions re-checked against the stored event (`asItIsNow` when it changed after the event),
+ * the event's notices I may read, and whether it was urgent in this filter and keeps footage.
+ */
+export interface EventExplain {
+  eventId: string;
+  filter: SavedFilter;
+  revision: number;
+  asItIsNow: boolean;
+  conditions: ExplainCondition[];
+  notices: ExplainNotice[];
+  urgent: boolean;
+  keepsFootage: boolean;
+}
 export const NOTICE_LEVELS = ['normal', 'important', 'critical'] as const;
 export type NoticeLevel = (typeof NOTICE_LEVELS)[number];
 export const SUBSCRIPTION_CHANNELS = ['push', 'email'] as const;
@@ -3462,6 +3500,8 @@ export interface ApiRoutes {
   'DELETE filters/{id}/rules/{ruleId}': Route<undefined, undefined>;
   /** Mine; an admin's: everyone's, or `user`'s. Query `user`, `before`, `limit`. 403; 422. */
   'GET notice-log': Route<undefined, NoticeLogPage>;
+  /** Why the event is in the filter (query `filter`): both must be mine to read, 404 alike; 422 without `filter`. */
+  'GET events/{id}/explain': Route<undefined, EventExplain>;
 }
 
 /** The filters routes (F5a). */
@@ -3490,6 +3530,7 @@ export const FILTERS_ROUTES = [
   'PUT filters/{id}/rules/{ruleId}',
   'DELETE filters/{id}/rules/{ruleId}',
   'GET notice-log',
+  'GET events/{id}/explain',
 ] as const satisfies readonly RouteKey[];
 
 export const ROUTES = [
