@@ -39,7 +39,7 @@ public sealed class CameraAlarmsTests
     private static CameraAlarmsMigration Conversion(SwitchoverBox box) => new(box.Database, box.Time, NullLogger.Instance);
 
     private static Filter[] Alarms(SwitchoverBox box) =>
-        [.. new FilterStore(box.Database, box.Time).All().Where(filter => filter.Name.StartsWith(CameraAlarmsPlan.AlarmsName, StringComparison.Ordinal)).OrderBy(filter => filter.Name, StringComparer.Ordinal)];
+        [.. new FilterStore(box.Database, box.Time).All().Where(filter => filter.Visibility == FilterVisibility.Public && filter.Name.StartsWith(CameraAlarmsPlan.AlarmsName, StringComparison.Ordinal)).OrderBy(filter => filter.Name, StringComparer.Ordinal)];
 
     private static string Conditions(Filter filter) => filter.Conditions!.ToJson();
 
@@ -124,7 +124,8 @@ public sealed class CameraAlarmsTests
 
         Conversion(box).Run();
 
-        // Anna had tamper and the analytics by push (her role's defaults): one subscription to Camera alarms, as her rows were.
+        // Anna had tamper and the analytics by push (her role's defaults): one subscription to Camera alarms, as her rows were (her motion
+        // row is not a kind of Camera alarms here).
         Subscription anna = subscriptions.Of("anna", Builtin)!;
         Assert.Equal(annaTamper.Channels, anna.Channels);
         Assert.Equal(annaTamper.Level, anna.Level);
@@ -148,20 +149,41 @@ public sealed class CameraAlarmsTests
     }
 
     [Fact]
-    public void Users_who_chose_differently_for_two_kinds_keep_one_filter_and_every_channel_any_row_had()
+    public void A_users_channels_that_differed_by_kind_become_their_own_private_filters_named_by_kind()
     {
         using SwitchoverBox box = Box();
-        // Anna e-mails tamper and turned line crossing off; her other rows push. One filter, every channel she had: nothing she got is lost,
-        // and e-mail now comes for every kind too (the delivery settings own the channels, PR 158; the gate lists such extras).
-        box.Execute($"DELETE FROM subscriptions WHERE user_id = 'anna' AND filter_id = '{SystemFilters.IdOf("onvif_profile_m.line_cross")}';");
-        box.Execute($"UPDATE subscriptions SET channels = '[\"email\",\"push\"]', level = 'important' WHERE user_id = 'anna' AND filter_id = '{SystemFilters.IdOf("onvif_profile_t.tamper")}';");
+        // Ivan e-mails tamper too; his other rows push. Camera alarms carries what every kind had for him (push); tamper's e-mail is his own
+        // private filter, "Camera alarms, tamper", seen by no one else. Anna, all push, has Camera alarms alone.
+        box.Execute($"UPDATE subscriptions SET channels = '[\"email\",\"push\"]' WHERE user_id = 'ivan' AND filter_id = '{SystemFilters.IdOf("onvif_profile_t.tamper")}';");
 
         Conversion(box).Run();
 
-        Filter alarms = Assert.Single(Alarms(box));
-        Subscription anna = new SubscriptionStore(box.Database, box.Time).Of("anna", alarms.Id)!;
-        Assert.Equal(["email", "push"], anna.Channels);
-        Assert.Equal(NoticeLevel.Important, anna.Level);
+        var filters = new FilterStore(box.Database, box.Time);
+        var subscriptions = new SubscriptionStore(box.Database, box.Time);
+        Filter alarms = Assert.Single(Alarms(box), filter => filter.Visibility == FilterVisibility.Public);
+        Assert.Equal(["push"], subscriptions.Of("ivan", alarms.Id)!.Channels);
+        Filter tamper = Assert.Single(filters.All(), filter => filter.OwnerUserId == "ivan");
+        Assert.Equal("Camera alarms, tamper", tamper.Name);
+        Assert.Equal(FilterVisibility.Private, tamper.Visibility);
+        Assert.Equal(new FilterConditions([new SourceCondition(Pick.Only("onvif_profile_t")), new KindCondition(Pick.Only("tamper"))]).ToJson(), Conditions(tamper));
+        Assert.Equal(["email", "push"], subscriptions.Of("ivan", tamper.Id)!.Channels);
+        Assert.Equal(["push"], subscriptions.Of("anna", alarms.Id)!.Channels);
+        Assert.DoesNotContain(filters.All(), filter => filter.OwnerUserId == "anna");
+    }
+
+    [Fact]
+    public void A_user_who_had_a_kinds_row_off_has_no_Camera_alarms_subscription_and_a_private_filter_of_the_rest()
+    {
+        using SwitchoverBox box = Box();
+        box.Execute($"DELETE FROM subscriptions WHERE user_id = 'anna' AND filter_id = '{SystemFilters.IdOf("onvif_profile_m.line_cross")}';");
+
+        Conversion(box).Run();
+
+        var subscriptions = new SubscriptionStore(box.Database, box.Time);
+        Assert.Null(subscriptions.Of("anna", Builtin));
+        Filter rest = Assert.Single(new FilterStore(box.Database, box.Time).All(), filter => filter.OwnerUserId == "anna");
+        Assert.Equal("Camera alarms, except line crossing", rest.Name);
+        Assert.Equal(["push"], subscriptions.Of("anna", rest.Id)!.Channels);
     }
 
     [Fact]

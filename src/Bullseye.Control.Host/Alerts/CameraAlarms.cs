@@ -235,6 +235,34 @@ public sealed partial class CameraAlarmsMigration(ControlDatabase database, Time
             bool builtinTaken = false;
             string? footageId = null;
             List<(string Id, bool Admin)> users = Users(connection, transaction);
+            IReadOnlyList<string> alarmTriggers = CameraAlarmsPlan.Triggers(lists, cameras);
+            var privates = new Dictionary<string, (Subscription? Common, List<(FilterConditions Conditions, string Kinds, Subscription Subscription)> Own)>(StringComparer.Ordinal);
+            bool privatesMade = false;
+
+            // A user's channels per kind of Camera alarms: the common part on Camera alarms, each other set on a private filter of its kinds.
+            (Subscription? Common, List<(FilterConditions Conditions, string Kinds, Subscription Subscription)> Own) SplitFor(string user, Subscription? own)
+            {
+                var per = alarmTriggers.ToDictionary(trigger => trigger, trigger =>
+                    Merge([.. byTrigger[trigger].Where(subscription => subscription.UserId == user), .. own is null ? Array.Empty<Subscription>() : [own]]),
+                    StringComparer.Ordinal);
+                string[] common = per.Count == 0 ? []
+                    : [.. per.Values.Select(one => (IEnumerable<string>)(one?.Channels ?? [])).Aggregate((a, b) => a.Intersect(b, StringComparer.Ordinal)).Order(StringComparer.Ordinal)];
+                Subscription[] all = [.. per.Values.OfType<Subscription>()];
+                Subscription? shared = common.Length > 0 && Merge(all) is { } merged ? merged with { Channels = common } : null;
+                var own2 = new List<(FilterConditions, string, Subscription)>();
+                foreach (IGrouping<string, KeyValuePair<string, Subscription?>> group in per
+                    .Where(pair => pair.Value is { } one && !one.Channels.Order(StringComparer.Ordinal).SequenceEqual(common, StringComparer.Ordinal))
+                    .GroupBy(pair => Shape(pair.Value!), StringComparer.Ordinal))
+                {
+                    HashSet<string> kinds = [.. group.Select(pair => pair.Key)];
+                    foreach (FilterConditions conditions in CameraAlarmsPlan.Covering(lists, cameras, kinds.Contains))
+                    {
+                        own2.Add((conditions, KindsName(kinds, alarmTriggers), group.First().Value!));
+                    }
+                }
+
+                return (shared, own2);
+            }
             foreach (PlannedFilter planned in plan)
             {
                 bool keepsBuiltin = planned.Alarms && builtinFilter is not null && !builtinTaken;
@@ -274,21 +302,36 @@ public sealed partial class CameraAlarmsMigration(ControlDatabase database, Time
                     FilterRuleStore.Insert(connection, transaction, priority with { Id = NewId(now), FilterId = id, Created = now, Updated = now });
                 }
 
-                // The subscriptions: each user's by every camera row and their own to the built-in, as one. Nothing they got is lost; a channel
-                // one row had and another had not now sends for both (the controller's ruling: the delivery settings own the channels).
+                // The subscriptions (channels stay on each subscription). A user's subscription to Camera alarms carries the
+                // channels every one of its kinds had for them (their row's, with their own subscription to the built-in); a kind that had more
+                // is their own private filter, named by its kinds, with those channels, made first so that it is asked first. Every notice of
+                // before, on every channel, and no other.
+                bool first = privates.Count == 0 && !privatesMade;
+                privatesMade = true;
                 foreach ((string user, _) in users)
                 {
-                    Subscription[] rows = [.. byTrigger.SelectMany(group => group).Where(subscription => subscription.UserId == user)];
                     Subscription? own = onBuiltin.GetValueOrDefault(user);
+                    Subscription[] rows = [.. byTrigger.SelectMany(group => group).Where(subscription => subscription.UserId == user)];
                     if (!on)
                     {
-                        dropped += rows.Length + (own is not null && keepsBuiltin ? 1 : 0);
+                        dropped += first ? rows.Length + (own is not null ? 1 : 0) : 0;
                         continue;
                     }
 
-                    if (Merge(own is null ? rows : [.. rows, own]) is not { } merged)
+                    if (first)
                     {
-                        continue;
+                        privates[user] = SplitFor(user, own);
+                        foreach ((FilterConditions conditions, string covered, Subscription subscription) in privates[user].Own)
+                        {
+                            string privateId = NewId(now);
+                            FilterStore.Insert(connection, transaction, new Filter(privateId, FreeOwnName(connection, transaction, $"{CameraAlarmsPlan.AlarmsName}, {covered}", user),
+                                user, FilterVisibility.Private, null, conditions, 1, user, now, now)
+                            { Note = "Made from your notification rows of the Alert column's kinds." });
+                            FilterStore.Place(connection, transaction, user, privateId);
+                            SubscriptionStore.Insert(connection, transaction, Channels(subscription) with { Id = NewId(now), UserId = user, FilterId = privateId }, now);
+                            made.Add(privateId);
+                            written++;
+                        }
                     }
 
                     if (keepsBuiltin && own is not null)
@@ -296,16 +339,21 @@ public sealed partial class CameraAlarmsMigration(ControlDatabase database, Time
                         Execute(connection, transaction, "DELETE FROM subscriptions WHERE id = $id;", own.Id);
                     }
 
-                    SubscriptionStore.Insert(connection, transaction, merged with { Id = NewId(now), UserId = user, FilterId = id }, now);
-                    written++;
+                    if (privates[user].Common is { } common)
+                    {
+                        SubscriptionStore.Insert(connection, transaction, Channels(common) with { Id = NewId(now), UserId = user, FilterId = id }, now);
+                        written++;
+                    }
                 }
 
-                // A user made later: what their rows would have given them, every row's channels as one.
-                string[] channels =
+                // A user made later: the channels every kind of Camera alarms had for them by their role's rows.
+                string[][] fresh =
                 [
-                    .. defaults.Where(row => IsCameraOwn(row.Trigger))
-                        .SelectMany(row => new[] { row.Push ? "push" : null, row.Email ? "email" : null }).OfType<string>().Distinct().Order(StringComparer.Ordinal),
+                    .. alarmTriggers.Select(trigger => defaults.FirstOrDefault(row => row.Trigger == trigger) is { } row
+                        ? new[] { row.Push ? "push" : null, row.Email ? "email" : null }.OfType<string>().ToArray()
+                        : []),
                 ];
+                string[] channels = fresh.Length == 0 ? [] : [.. fresh.Aggregate((a, b) => [.. a.Intersect(b, StringComparer.Ordinal)]).Order(StringComparer.Ordinal)];
                 if (on && channels.Length > 0)
                 {
                     Audience(connection, transaction, id, channels, now);
@@ -422,6 +470,43 @@ public sealed partial class CameraAlarmsMigration(ControlDatabase database, Time
             Break = all.Any(one => one.Break is null) ? null : all.Min(one => one.Break),
             PausedUntil = all.Any(one => one.PausedUntil is null) ? null : all.Min(one => one.PausedUntil),
         };
+    }
+
+    /// <summary>
+    /// The one place the conversion sets a subscription's channels. Today a subscription carries its channels; once PR 158's urgency → channels
+    /// table and its per-subscription override land, this keeps them as an override only where they differ from the user's table.
+    /// </summary>
+    private static Subscription Channels(Subscription subscription) => subscription;
+
+    private static string Shape(Subscription s) => string.Create(CultureInfo.InvariantCulture,
+        $"{string.Join(",", s.Channels.Order(StringComparer.Ordinal))} {s.Level} {s.Break} {s.PausedUntil?.ToUnixTimeMilliseconds()}");
+
+    /// <summary>A private filter's kinds in words: the kinds it covers, or, when that is shorter, "except" the ones it leaves to Camera alarms.</summary>
+    private static string KindsName(HashSet<string> kinds, IReadOnlyList<string> all)
+    {
+        static string Words(IEnumerable<string> triggers) => string.Join(", ", triggers.Select(trigger => CameraEventKinds.PlainWords(trigger[(trigger.IndexOf('.', StringComparison.Ordinal) + 1)..])).Distinct());
+        string[] rest = [.. all.Where(trigger => !kinds.Contains(trigger))];
+        string named = kinds.Count <= rest.Length || rest.Length == 0 ? Words(all.Where(kinds.Contains)) : "except " + Words(rest);
+        int room = FilterLimits.MaxNameLength - CameraAlarmsPlan.AlarmsName.Length - 2;
+        return named.Length <= room ? named : named[..(room - 1)].TrimEnd(' ', ',') + "…";
+    }
+
+    private static string FreeOwnName(SqliteConnection connection, SqliteTransaction transaction, string name, string ownerId)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT 1 FROM filters WHERE owner_user_id = $owner AND lower(name) = lower($name);";
+        command.Parameters.AddWithValue("$owner", ownerId);
+        SqliteParameter asked = command.Parameters.Add("$name", SqliteType.Text);
+        for (int n = 1; ; n++)
+        {
+            string candidate = n == 1 ? name : string.Create(CultureInfo.InvariantCulture, $"{name[..Math.Min(name.Length, FilterLimits.MaxNameLength - 5)]} ({n})");
+            asked.Value = candidate;
+            if (command.ExecuteScalar() is null)
+            {
+                return candidate;
+            }
+        }
     }
 
     private static bool Holds(FilterConditions conditions) =>

@@ -19,13 +19,11 @@ namespace Bullseye.Tests.Unit.ControlHost;
 /// <summary>
 /// The owner's gate for F8 item 7: "everyone who got a notice still gets the same notice, and the same footage is kept". One fixture stream goes
 /// through a box that still answers as <c>events.counted</c> did (the built-in rule, the counted gate, footage by the list) and, on another set up
-/// alike, through the box after the camera alarms conversion (one "Camera alarms" filter, its subscriptions and keep-footage rule). Every notice
-/// of before comes again, to the same user, on the same channel, in the same order, and the same event footage is protected on each camera.
-/// The listed differences, which never take a notice or footage away:
+/// alike, through the box after the camera alarms conversion (one "Camera alarms" filter, its subscriptions and keep-footage rule, and the users'
+/// own filters where their channels differed by kind). The notices are the same, to the same users, on the same channels, in one order, and the
+/// same event footage is protected on each camera. The listed differences, which never take a notice or footage away:
 /// <list type="bullet">
 /// <item>a subscription to a filter other than Camera alarms (here All events) that passes a camera kind which was not ticked Alert notifies of it now;</item>
-/// <item>a user's channels are one set for every camera kind (the controller's ruling: the delivery settings own channels, PR 158): a channel a
-/// user had for one kind now sends for the others too;</item>
 /// <item>a camera's event kept by Camera alarms' keep-footage rule is alert footage too (retention reads both alike since a project decision): the
 /// alert part only grows.</item>
 /// </list>
@@ -65,21 +63,15 @@ public sealed class CameraAlarmsGateTests(ITestOutputHelper output)
         output.WriteLine("Before:" + Environment.NewLine + string.Join(Environment.NewLine, old));
         output.WriteLine("After:" + Environment.NewLine + string.Join(Environment.NewLine, now));
 
-        // Nothing lost: every notice of before, in its order, among those of after.
-        string[] extra = [.. now.Where(line => !old.Contains(line))];
-        Assert.Equal(old, [.. now.Where(line => !extra.Contains(line))]);
-        output.WriteLine("Extra:" + Environment.NewLine + string.Join(Environment.NewLine, extra));
-
-        // The listed differences, and nothing else. Boris's All events now tells him of the yard's person and loud sound, which the yard did
-        // not tick Alert (the gate's motion stays out: our detector is on there). A user's rows are one subscription now: Anna's e-mail, which
-        // she had for tamper, comes for every camera alarm, and the admin, who had motion's row off, is told of the yard's motion by push, as of
-        // the rest of Camera alarms.
-        string[] wider = [.. extra.Where(line => line.StartsWith("boris push ", StringComparison.Ordinal))];
+        // The one listed difference: Boris's All events now tells him of the yard's person and loud sound, which the yard did not tick Alert
+        // (the gate's motion stays out: our detector is on there). Every other notice is as it was, in its order: the channels each user had
+        // for each kind are theirs still (Anna's e-mail of tamper, the admin's motion row off), on their own filters where they differed.
+        string[] wider = [.. now.Where(line => !old.Contains(line))];
+        output.WriteLine("Wider:" + Environment.NewLine + string.Join(Environment.NewLine, wider));
         Assert.Equal(
             ["boris push onvif_profile_m.person yard", "boris push onvif_profile_t.audio_alarm yard"],
             wider.Select(line => line[..line.IndexOf(" started", StringComparison.Ordinal)]));
-        string[] rows = [.. extra.Except(wider).Select(line => line[..line.IndexOf(" started", StringComparison.Ordinal)])];
-        Assert.Equal(["admin push onvif_profile_t.motion yard", "anna email onvif_profile_t.motion yard", "anna email onvif_profile_m.line_cross gate"], rows);
+        Assert.Equal(old, [.. now.Where(line => !wider.Contains(line))]);
 
         // The stream reaches every kind of notice: none agrees by sending nothing.
         Assert.Contains(old, line => line.StartsWith("anna email onvif_profile_t.tamper", StringComparison.Ordinal));

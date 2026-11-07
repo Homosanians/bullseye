@@ -41,7 +41,10 @@ public static class CameraAlarmsPlan
     };
 
     /// <summary>The filters: "Camera alarms" first (when any camera kind was ticked), then our detector's footage filter.</summary>
-    public static IReadOnlyList<PlannedFilter> Make(CountedLists lists, IReadOnlyCollection<string> storedCameras, Func<string, string> cameraName)
+    public static IReadOnlyList<PlannedFilter> Make(CountedLists lists, IReadOnlyCollection<string> storedCameras, Func<string, string> cameraName) =>
+        Make(lists, storedCameras, cameraName, null);
+
+    private static List<PlannedFilter> Make(CountedLists lists, IReadOnlyCollection<string> storedCameras, Func<string, string> cameraName, Func<Unit, bool>? keep)
     {
         ArgumentNullException.ThrowIfNull(lists);
         ArgumentNullException.ThrowIfNull(storedCameras);
@@ -60,10 +63,36 @@ public static class CameraAlarmsPlan
         parts.AddRange(own.Select(group => (Pick.Only(group.Cameras), group.Cameras.Select(cameraName).ToArray(), group.List, false)));
 
         var planned = new List<PlannedFilter>();
-        planned.AddRange(Join(AlarmsName, true, [.. parts.Select(part => (part, Units(part.List, camera: true)))]));
+        planned.AddRange(Join(AlarmsName, true, [.. parts.Select(part => (part, Units(part.List, camera: true).Where(unit => keep?.Invoke(unit) != false).ToList()))]));
         planned.AddRange(Join(FootageName, false, [.. parts.Select(part => (part, Units(part.List, camera: false)))]));
         return planned;
     }
+
+    /// <summary>
+    /// The cameras' kinds of Camera alarms whose notification rows <paramref name="keep"/> keeps, per camera as the lists had them: the
+    /// conditions of a user's own filter that carries the channels they chose for those kinds. Kinds that never notify (a vendor topic) are
+    /// Camera alarms' alone. One set of conditions, or one per list past the limits; none when nothing is kept.
+    /// </summary>
+    public static IReadOnlyList<FilterConditions> Covering(CountedLists lists, IReadOnlyCollection<string> storedCameras, Func<string, bool> keep)
+    {
+        ArgumentNullException.ThrowIfNull(keep);
+        return
+        [
+            .. Make(lists, storedCameras, id => id, unit => Trigger(unit) is { } trigger && keep(trigger))
+                .Where(filter => filter.Alarms).Select(filter => filter.Conditions),
+        ];
+    }
+
+    /// <summary>The notification rows of the cameras' kinds Camera alarms holds on any camera.</summary>
+    public static IReadOnlyList<string> Triggers(CountedLists lists, IReadOnlyCollection<string> storedCameras)
+    {
+        ArgumentNullException.ThrowIfNull(lists);
+        ArgumentNullException.ThrowIfNull(storedCameras);
+        IEnumerable<IReadOnlyList<CountedEvent>> all = [lists.GlobalList, .. lists.Cameras.Where(pair => storedCameras.Contains(pair.Key)).Select(pair => pair.Value)];
+        return [.. all.SelectMany(list => Units(list, camera: true)).Select(Trigger).OfType<string>().Distinct().Order(StringComparer.Ordinal)];
+    }
+
+    private static string? Trigger(Unit unit) => NotificationTriggers.ForCameraEvent(unit.Source, unit.Kind);
 
     private static IEnumerable<PlannedFilter> Join(string name, bool alarms,
         List<((Pick<string> Cameras, string[] Names, IReadOnlyList<CountedEvent> List, bool Global) Part, List<Unit> Units)> parts)
