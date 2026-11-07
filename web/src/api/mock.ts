@@ -748,6 +748,21 @@ export function createMockControlPlane(
     alertRules: () => phase1d.alertRules(),
     feedViews: () => phase1d.feedViews(),
     cameraEvents: () => phase1c.events(),
+    eventFacts: (eventId) => {
+      const row = phase1d.feedEvent(eventId);
+      return row === undefined
+        ? phase1c.eventFacts(eventId)
+        : {
+            cameraId: row.cameraId,
+            source: row.source,
+            kind: row.kind ?? row.label ?? '',
+            label: row.label,
+            score: row.score,
+            start: row.start,
+            zones: row.zones,
+          };
+    },
+    userName: () => phase1b.me().name,
     userIds: () => phase1b.userIds(),
   });
 

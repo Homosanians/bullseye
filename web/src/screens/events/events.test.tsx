@@ -453,13 +453,16 @@ test('+ New filter opens an editor for a draft; back to the results leaves nothi
 });
 
 test('on a filter that notifies me, a result offers Pause notifications 1 h and says why it is here', async () => {
-  const { box, user } = renderEvents('?filter=rule-door', 1600);
+  const { box, user, asked } = renderEvents('?filter=rule-door', 1600);
   await screen.findByText(/results?$/);
   const pane = screen.getByRole('complementary', { name: 'Player' });
-  // Why: the filter in one line (the rules it passed come when the server keeps them).
+  // Why: asked of the server only when opened (this fake box has no answer: one quiet line).
+  expect(asked.some((one) => one.endsWith('/explain'))).toBe(false);
+  await user.click(await within(pane).findByRole('button', { name: 'Why is this here?' }));
   expect(
-    await within(pane).findByText(/^Matches Front door people: .*person.*\.$/),
+    await within(pane).findByText('This could not be worked out just now.'),
   ).toBeInTheDocument();
+  expect(asked.some((one) => /\/events\/[^/]+\/explain$/.test(one))).toBe(true);
   await user.click(await within(pane).findByRole('button', { name: 'Pause notifications 1 h' }));
   await waitFor(() => {
     const put = box.asked.find(

@@ -2241,7 +2241,7 @@ function FiltersDoDontPattern() {
         title="Plain sentences"
         why="Semicolon chains and system words nobody says: 'Gate: Gate; person; its zone', 'Edited elsewhere, shown as a condition'."
         good={bad([
-          <span key="a">Matches Gate: camera Gate, person, in its zone.</span>,
+          <span key="a">You were notified by Gate (revision 3), push.</span>,
           <span key="b">
             This filter also has a zone condition from before: Gate, zone Gate. It&apos;s kept.
           </span>,
@@ -2252,6 +2252,16 @@ function FiltersDoDontPattern() {
             Zones: Gate on Gate. Edited elsewhere, shown as a condition: kept as it is.
           </span>,
         ])}
+      />
+      <FilterDoDont
+        title="Why is this here?"
+        why="One sentence of the filter, under every result alike: it cannot say which condition did not match, nor who was notified."
+        good={bad([
+          <span key="a">Camera Gate: yes. Person at 60 % or more: yes (87%).</span>,
+          <span key="b">Stays 30 s or more: counted at the time, not checked again.</span>,
+          <span key="c">You were notified by Gate (revision 3), push.</span>,
+        ])}
+        bad={bad([<span key="a">Matches Gate: camera Gate, person, in its zone.</span>])}
       />
       <FilterDoDont
         title="Highlights apart"

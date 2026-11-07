@@ -195,6 +195,10 @@ import {
   type FilterSubscription,
   type MyFilterSubscription,
   type NoticeLogPage,
+  type EventExplain,
+  type ExplainCondition,
+  type ExplainNotice,
+  EXPLAIN_STATES,
   type NoticeLogRow,
   type SavedFilter,
   type SavedFilterList,
@@ -2259,3 +2263,36 @@ export const isNoticeLogPage = (value: unknown): value is NoticeLogPage =>
   Array.isArray(value.items) &&
   value.items.every(isNoticeLogRow) &&
   (value.next === undefined || isString(value.next));
+
+const isExplainCondition = (value: unknown): value is ExplainCondition =>
+  isRecord(value) &&
+  isNumber(value.index) &&
+  isString(value.kind) &&
+  isOneOf(EXPLAIN_STATES, value.state) &&
+  (value.score === undefined || isNumber(value.score)) &&
+  (value.zonesEntered === undefined || isStringArray(value.zonesEntered));
+
+const isExplainNotice = (value: unknown): value is ExplainNotice =>
+  isRecord(value) &&
+  isIso(value.at) &&
+  typeof value.mine === 'boolean' &&
+  isString(value.userName) &&
+  isString(value.filterId) &&
+  isNullable(isString)(value.filterName) &&
+  isNumber(value.filterRevision) &&
+  isString(value.channel) &&
+  isOneOf(NOTICE_LEVELS, value.level) &&
+  isString(value.result);
+
+export const isEventExplain = (value: unknown): value is EventExplain =>
+  isRecord(value) &&
+  isString(value.eventId) &&
+  isSavedFilter(value.filter) &&
+  isNumber(value.revision) &&
+  typeof value.asItIsNow === 'boolean' &&
+  Array.isArray(value.conditions) &&
+  value.conditions.every(isExplainCondition) &&
+  Array.isArray(value.notices) &&
+  value.notices.every(isExplainNotice) &&
+  typeof value.urgent === 'boolean' &&
+  typeof value.keepsFootage === 'boolean';

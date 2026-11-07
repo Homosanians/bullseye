@@ -70,11 +70,18 @@ export interface FiltersEnv {
   feedViews(): ReadonlyMap<string, readonly FeedView[]>;
   /** The demo's camera events, for the preview. */
   cameraEvents?: () => readonly BoxEventModel[];
+  /** One event as a filter reads it, for "Why is this here?"; null when there is none. */
+  eventFacts?: (eventId: string) => MockEventFacts | null;
+  /** The signed-in user's name, for the notices of "Why is this here?". */
+  userName?: () => string;
   /** Every user's id: who a filter's audience "everyone" reaches. */
   userIds?: () => readonly string[];
 }
 
 const DAY_MS = 86_400_000;
+/** The stateful kinds: the server counts them at the time and never re-checks them. */
+const isFactKind = (kind: FilterCondition['kind']) =>
+  ['dwell', 'moving', 'first_step', 'count', 'line'].includes(kind);
 const CREATED = '2026-10-01T08:00:00.000Z';
 
 /** What the mock knows of an event to test a filter on it. */
@@ -941,6 +948,60 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         })
         .sort((a, b) => b.at.localeCompare(a.at));
       return ok(200, { items });
+    },
+
+    // The server's re-check, as far as the mock can tell: each condition by the mock's own
+    // matcher, a stateful one counted at the time; my subscription's notice when it passes.
+    'GET events/{id}/explain': (_request, id, query) => {
+      const filterId = query.get('filter');
+      if (filterId === null || filterId === '')
+        return invalid('The event was not explained', [
+          { path: 'filter', message: 'Name the filter.' },
+        ]);
+      const facts = env.eventFacts?.(id) ?? null;
+      if (facts === null || (facts.cameraId !== null && !env.maySeeCamera(facts.cameraId)))
+        return notFound('The event was not found');
+      const filter = find(filterId);
+      if (!filter || !(usable(filter) || env.isAdmin()))
+        return notFound('The filter was not found');
+      const all = filter.conditions?.all ?? [];
+      const passes = mockPasses(filter.conditions, facts);
+      const mine = [...subscriptions.values()].find(
+        (one) => one.filterId === filter.id && one.userId === env.userId(),
+      );
+      return ok(200, {
+        eventId: id,
+        filter: seen(filter),
+        revision: filter.revision,
+        asItIsNow: Date.parse(filter.updated) > Date.parse(facts.start),
+        conditions: all.map((condition, index) => ({
+          index,
+          kind: condition.kind,
+          state: isFactKind(condition.kind)
+            ? ('counted_at_the_time' as const)
+            : mockPasses({ version: 1, all: [condition] }, facts)
+              ? ('matched' as const)
+              : ('not_matched' as const),
+          ...(condition.kind === 'label' && facts.score !== null ? { score: facts.score } : {}),
+          ...(condition.kind === 'zone' ? { zonesEntered: [] } : {}),
+        })),
+        notices:
+          passes && mine !== undefined
+            ? mine.channels.map((channel) => ({
+                at: facts.start,
+                mine: true,
+                userName: env.userName?.() ?? 'me',
+                filterId: filter.id,
+                filterName: filter.name,
+                filterRevision: filter.revision,
+                channel,
+                level: mine.level,
+                result: 'sent',
+              }))
+            : [],
+        urgent: passes && urgent(filter.id),
+        keepsFootage: false,
+      });
     },
   };
   const usableId = (id: string) => {
