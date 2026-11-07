@@ -412,6 +412,8 @@ export function createMockPhase1d(env: Phase1dEnv): {
   feedViews: () => ReadonlyMap<string, readonly FeedView[]>;
   /** The feed's row of an event (its object's event), for "Why is this here?". */
   feedEvent: (eventId: string) => FeedRow | undefined;
+  /** A zone's name by its id, on any camera; the id when there is none. */
+  zoneName: (zoneId: string) => string;
 } {
   const rules = makeRules();
   const mutes = new Map<string, Map<string, number>>();
@@ -1219,5 +1221,5 @@ export function createMockPhase1d(env: Phase1dEnv): {
   };
 
   const feedEvent = (eventId: string) => feedRows.find((row) => row.eventId === eventId);
-  return { handlers, alertRules: () => rules, feedViews: () => views, feedEvent };
+  return { handlers, alertRules: () => rules, feedViews: () => views, feedEvent, zoneName };
 }

@@ -78,3 +78,6 @@ export function SwitchRow({
     </div>
   );
 }
+
+/** The read-only row of the same panels: the shared `FactRow` (components/FactRow). */
+export { FactList, FactRow, type FactTone } from '../components/FactRow';

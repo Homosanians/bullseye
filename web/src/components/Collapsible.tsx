@@ -1,5 +1,6 @@
 import { ChevronDown } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
+import { useBusyAfterDelay } from './busyDelay';
 import { cx } from './cx';
 import { Icon } from './Icon';
 import styles from './Collapsible.module.css';
@@ -20,8 +21,16 @@ export interface CollapsibleProps {
    */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  /** `section` (default): a heading row with a chevron. `card`: the same in a rounded card. */
-  variant?: 'section' | 'card';
+  /**
+   * `section` (default): a heading row with a chevron. `card`: the same in a rounded card.
+   * `link`: a quiet link with its chevron after the words ("Why is this here?"), no rule above.
+   */
+  variant?: 'section' | 'card' | 'link';
+  /**
+   * What opening it asked for is still to come (README rule 24): past --motion-busy-delay the
+   * chevron's place shows the busy spinner and the toggle is `aria-busy`. Never a status line.
+   */
+  waiting?: boolean;
   children: ReactNode;
   className?: string;
   /** The id of its outer box, for a link that goes to it. */
@@ -43,7 +52,9 @@ export function Collapsible({
   children,
   className,
   id,
+  waiting = false,
 }: CollapsibleProps) {
+  const late = useBusyAfterDelay(waiting);
   const [opened, setOpen] = useState(defaultOpen || forceOpen);
   // Opened for a reason, it stays open after the reason goes: closing it is the person's choice.
   if (forceOpen && !opened) setOpen(true);
@@ -51,20 +62,40 @@ export function Collapsible({
   const contentId = useId();
 
   return (
-    <div id={id} className={cx(styles.collapsible, variant === 'card' && styles.card, className)}>
+    <div
+      id={id}
+      className={cx(
+        styles.collapsible,
+        variant === 'card' && styles.card,
+        variant === 'link' && styles.link,
+        className,
+      )}
+    >
       <h3 className={styles.heading}>
         <button
           type="button"
           aria-expanded={open}
           aria-controls={contentId}
-          className={styles.toggle}
+          aria-busy={late.busy || undefined}
+          className={cx(styles.toggle, late.timer.className)}
+          onAnimationEnd={late.timer.onAnimationEnd}
           onClick={() => {
             setOpen(!open);
             onOpenChange?.(!open);
           }}
         >
           <span className={styles.title}>{title}</span>
-          <Icon icon={ChevronDown} size="sm" className={cx(styles.chevron, open && styles.open)} />
+          {late.busy ? (
+            <span className={styles.spinnerSlot} data-spinner="" aria-hidden="true">
+              <span className={styles.spinner} />
+            </span>
+          ) : (
+            <Icon
+              icon={ChevronDown}
+              size="sm"
+              className={cx(styles.chevron, open && styles.open)}
+            />
+          )}
         </button>
       </h3>
       {description && <div className={styles.description}>{description}</div>}

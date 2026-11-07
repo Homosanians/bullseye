@@ -94,17 +94,22 @@ async function start() {
     // ?coverageDelay=<ms> makes the demo box slow to say what is recorded, to see the time
     // scroller's skeleton.
     // ?writeDelay=<ms> makes it slow to answer a change, to see a busy Save (README rule 23).
+    // ?footageDelay=<ms> makes it slow to list a recording's footage, to see the player's busy
+    // play button over the last frame (README rule 24).
     const query = new URLSearchParams(window.location.search);
     const delay = Number(query.get('coverageDelay') ?? 0);
     const writeDelay = Number(query.get('writeDelay') ?? 0);
+    const footageDelay = Number(query.get('footageDelay') ?? 0);
     mockFetch =
-      delay > 0 || writeDelay > 0
+      delay > 0 || writeDelay > 0 || footageDelay > 0
         ? async (input, init) => {
             const wait = input.includes('/coverage')
               ? delay
-              : (init?.method ?? 'GET') !== 'GET'
-                ? writeDelay
-                : 0;
+              : input.includes('/segments')
+                ? footageDelay
+                : (init?.method ?? 'GET') !== 'GET'
+                  ? writeDelay
+                  : 0;
             if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
             return box.fetch(input, init);
           }
