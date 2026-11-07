@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { usePermissions } from '../api/permissions';
 import type { FeedRow, FeedShow } from '../api/types';
 import { Button } from '../components/Button';
 import { cx } from '../components/cx';
-import { MenuButton } from '../components/MenuButton';
 import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import { KindGlyphSlot } from '../events/EventGlyph';
 import { kindLook } from '../events/eventKinds';
@@ -12,8 +10,6 @@ import { StillImage } from '../search/StillImage';
 import { growHandlers, hoverGrowth } from '../search/hoverGrowth';
 import { useHoverPreview } from '../search/useHoverPreview';
 import { useEventStill } from '../search/useStill';
-import { navigate } from '../navigation';
-import { filterHref } from '../screens/events/eventsAddress';
 import { dayHeading } from '../screens/search/EventResults';
 import { type CameraNaming, nameOf, namesEach } from '../screens/timeline/cameraNaming';
 import type { ZoneClock } from '../screens/zoneClock';
@@ -55,10 +51,6 @@ export interface FeedListProps {
   now: number;
   /** The day picked in the calendar, which the list scrolls to; null for none. */
   day: ListDay | null;
-  /** "Why is this here?" of an alert row. */
-  onWhy: (row: FeedRow) => void;
-  /** "Mute this rule for 1 h" of an alert row. */
-  onMute: (row: FeedRow) => void;
 }
 
 type Group =
@@ -85,8 +77,6 @@ export function FeedList({
   onMore,
   now,
   day,
-  onWhy,
-  onMute,
 }: FeedListProps) {
   const list = useRef<HTMLDivElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
@@ -206,8 +196,6 @@ export function FeedList({
                 onPlay={(row) => {
                   onPlay(playFromMs(Date.parse(row.start), leadInMs), row);
                 }}
-                onWhy={onWhy}
-                onMute={onMute}
               />
             ),
           )}
@@ -244,15 +232,11 @@ function GroupRows({
   cameraName,
   clock,
   onPlay,
-  onWhy,
-  onMute,
 }: {
   group: { key: string; label: string; rows: FeedRow[] };
   cameraName: CameraNaming;
   clock: ZoneClock;
   onPlay: (row: FeedRow) => void;
-  onWhy: (row: FeedRow) => void;
-  onMute: (row: FeedRow) => void;
 }) {
   return (
     <>
@@ -260,15 +244,7 @@ function GroupRows({
         <h3 className={styles.feedDayLabel}>{group.label}</h3>
       </li>
       {group.rows.map((row) => (
-        <Row
-          key={row.id}
-          row={row}
-          cameraName={cameraName}
-          clock={clock}
-          onPlay={onPlay}
-          onWhy={onWhy}
-          onMute={onMute}
-        />
+        <Row key={row.id} row={row} cameraName={cameraName} clock={clock} onPlay={onPlay} />
       ))}
     </>
   );
@@ -279,15 +255,11 @@ function Row({
   cameraName,
   clock,
   onPlay,
-  onWhy,
-  onMute,
 }: {
   row: FeedRow;
   cameraName: CameraNaming;
   clock: ZoneClock;
   onPlay: (row: FeedRow) => void;
-  onWhy: (row: FeedRow) => void;
-  onMute: (row: FeedRow) => void;
 }) {
   const event = useMemo(() => rowEvent(row), [row]);
   const still = useEventStill(event);
@@ -357,41 +329,6 @@ function Row({
           )}
         </span>
       </button>
-      {alert && <RowMenu row={row} onWhy={onWhy} onMute={onMute} />}
     </li>
-  );
-}
-
-const ROW_MENU = [
-  { value: 'why', label: 'Why is this here?' },
-  { value: 'mute', label: 'Mute this rule for 1 h' },
-];
-/** An administrator's: the rule opened in the editor. */
-const EDIT_RULE = { value: 'edit', label: 'Edit its filter' };
-
-/** An alert row's "⋯": why it is here, the rule muted for an hour, and for an admin "Edit rule" (the feed's rows and the Events page's player pane). */
-export function RowMenu({
-  row,
-  onWhy,
-  onMute,
-}: {
-  row: FeedRow;
-  onWhy: (row: FeedRow) => void;
-  onMute: (row: FeedRow) => void;
-}) {
-  const { isAdmin } = usePermissions();
-  const options = isAdmin && row.ruleId !== undefined ? [...ROW_MENU, EDIT_RULE] : ROW_MENU;
-  return (
-    <MenuButton
-      rowAction
-      label="More"
-      menuLabel="Alert"
-      options={options}
-      onChoose={(value) => {
-        if (value === 'why') onWhy(row);
-        else if (value === 'edit' && row.ruleId !== undefined) navigate(filterHref(row.ruleId));
-        else onMute(row);
-      }}
-    />
   );
 }

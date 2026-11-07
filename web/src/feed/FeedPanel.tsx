@@ -9,12 +9,9 @@ import { conditionCount, rowEvent } from './feedRows';
 import { FeedList, type ListDay } from './FeedList';
 import { FeedPicker } from './FeedPicker';
 import { FilterSheet, type SheetCamera } from './FilterSheet';
-import { useAlertActions } from './useAlertActions';
 import { useFeed } from './useFeed';
 import type { FeedState } from './useFeedState';
 import styles from './feed.module.css';
-
-export { MUTE_MINUTES, pushWords } from './useAlertActions';
 
 export interface FeedPanelProps {
   state: FeedState;
@@ -61,7 +58,6 @@ export function FeedPanel({
   );
   const [sheet, setSheet] = useState(false);
   const count = conditionCount(state.filter, state.time);
-  const { onWhy, onMute, layer } = useAlertActions(clock);
 
   return (
     <div className={styles.feedPanel} data-testid="feed-panel">
@@ -105,8 +101,6 @@ export function FeedPanel({
         onMore={feed.more}
         now={now}
         day={day}
-        onWhy={onWhy}
-        onMute={onMute}
       />
       {sheet && (
         <FilterSheet
@@ -121,7 +115,6 @@ export function FeedPanel({
           }}
         />
       )}
-      {layer}
     </div>
   );
 }

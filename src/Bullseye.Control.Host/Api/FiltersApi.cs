@@ -112,7 +112,6 @@ public sealed record FilterRuleBadge(string Kind, bool On, DateTimeOffset? OffUn
 /// <summary>My subscription as sent: channels (at least one), level (left out: normal), the break (null: the camera's), quiet hours, a pause.</summary>
 public sealed record SubscriptionRequest(IReadOnlyList<string?>? Channels, string? Level, int? BreakSeconds, IReadOnlyList<string?>? QuietHours, DateTimeOffset? PausedUntil);
 
-/// <summary>An admin's subscription for a user (<c>POST subscriptions</c>): who, which filter, and as <see cref="SubscriptionRequest"/>; <paramref name="Policy"/> only <c>may_leave</c>.</summary>
 /// <summary>
 /// A public filter's audience: <c>everyone</c>, users made later included, given the admin's subscription at
 /// <paramref name="Channels"/> and <paramref name="Level"/>; or <c>chosen</c>, the subscriptions as they stand (both left out).
@@ -122,6 +121,7 @@ public sealed record FilterAudienceModel(string Audience, IReadOnlyList<string>?
 /// <summary>An audience as sent: <c>everyone</c> with its channels (at least one) and level (left out: normal), or <c>chosen</c>.</summary>
 public sealed record FilterAudienceRequest(string? Audience, IReadOnlyList<string?>? Channels, string? Level);
 
+/// <summary>An admin's subscription for a user (<c>POST subscriptions</c>): who, which filter, and as <see cref="SubscriptionRequest"/>; <paramref name="Policy"/> only <c>may_leave</c>.</summary>
 public sealed record AdminSubscriptionRequest(
     string? UserId, string? FilterId, IReadOnlyList<string?>? Channels, string? Level, int? BreakSeconds, IReadOnlyList<string?>? QuietHours, string? Policy);
 

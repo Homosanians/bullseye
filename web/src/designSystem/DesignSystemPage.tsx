@@ -1778,8 +1778,6 @@ function FeedPattern() {
                 onMore={() => undefined}
                 now={FAKE_NOW}
                 day={null}
-                onWhy={() => undefined}
-                onMute={() => undefined}
               />
             </div>
             <p className={styles.caption}>
@@ -1801,8 +1799,6 @@ function FeedPattern() {
                 onMore={() => undefined}
                 now={FAKE_NOW}
                 day={null}
-                onWhy={() => undefined}
-                onMute={() => undefined}
               />
             </div>
           </div>

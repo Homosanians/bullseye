@@ -643,6 +643,13 @@ public sealed class ControlDatabase : IDisposable
             set_by_user_id TEXT,
             updated_ms INTEGER NOT NULL
         );
+        -- An audience is a public filter's (E2 review): whatever path makes one private (the routes refuse it today), it goes, and
+        -- coming back public joins no one by itself.
+        CREATE TRIGGER filters_audience_private AFTER UPDATE OF visibility ON filters
+        WHEN NEW.visibility = 'private'
+        BEGIN
+            DELETE FROM filter_audiences WHERE filter_id = NEW.id;
+        END;
         CREATE TABLE filter_audience_leaves (
             filter_id TEXT NOT NULL REFERENCES filters (id) ON DELETE CASCADE,
             user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,

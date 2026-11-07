@@ -93,19 +93,36 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
         {
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = "DELETE FROM subscriptions WHERE id = $id AND user_id = $user AND (set_by = 'self' OR policy = 'may_leave') RETURNING filter_id;";
+            command.CommandText = "DELETE FROM subscriptions WHERE id = $id AND user_id = $user AND (set_by = 'self' OR policy = 'may_leave') RETURNING filter_id, set_by;";
             command.Parameters.AddWithValue("$id", subscriptionId);
             command.Parameters.AddWithValue("$user", userId);
-            if (command.ExecuteScalar() is not string filter)
+            string filter;
+            bool adminSet;
+            using (SqliteDataReader gone = command.ExecuteReader())
             {
-                return false;
+                if (!gone.Read())
+                {
+                    return false;
+                }
+
+                filter = gone.GetString(0);
+                adminSet = gone.GetString(1) == SubscriptionSetBy.Admin;
             }
 
             Notifications.SubscriptionSync.Matrix(connection, transaction, userId, filter);
-            // A user who leaves stays out of the filter's "everyone" (now or later): never given it again.
+            if (!adminSet)
+            {
+                return true;
+            }
+
+            // A user who leaves the admin's subscription of a filter that notifies everyone stays out: never given it again (E2 review).
+            // Leaving one of their own remembers nothing.
             using SqliteCommand left = connection.CreateCommand();
             left.Transaction = transaction;
-            left.CommandText = "INSERT OR IGNORE INTO filter_audience_leaves (filter_id, user_id, left_ms) VALUES ($filter, $user, $now);";
+            left.CommandText = """
+                INSERT OR IGNORE INTO filter_audience_leaves (filter_id, user_id, left_ms)
+                SELECT $filter, $user, $now WHERE EXISTS (SELECT 1 FROM filter_audiences WHERE filter_id = $filter AND audience = 'everyone');
+                """;
             left.Parameters.AddWithValue("$filter", filter);
             left.Parameters.AddWithValue("$user", userId);
             left.Parameters.AddWithValue("$now", time.GetUtcNow().ToUnixTimeMilliseconds());
@@ -119,7 +136,10 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
     {
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "SELECT filter_id FROM filter_audiences WHERE audience = 'everyone';";
+        command.CommandText = """
+            SELECT a.filter_id FROM filter_audiences a JOIN filters f ON f.id = a.filter_id
+            WHERE a.audience = 'everyone' AND f.visibility = 'public';
+            """;
         using SqliteDataReader reader = command.ExecuteReader();
         var ids = new HashSet<string>(StringComparer.Ordinal);
         while (reader.Read())

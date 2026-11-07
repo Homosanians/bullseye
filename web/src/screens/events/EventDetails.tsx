@@ -1,7 +1,5 @@
 import type { EventHit } from '../../api/types';
 import { KeyValueList } from '../../components/SidePanel';
-import { RowMenu } from '../../feed/FeedList';
-import { useAlertActions } from '../../feed/useAlertActions';
 import { formatClock, formatDateWords } from '../../time/boxTime';
 import type { ZoneClock } from '../zoneClock';
 import { durationWords, kindTag, kindWords } from '../search/searchWords';
@@ -16,14 +14,12 @@ import styles from './events.module.css';
  */
 export function EventDetails({
   hit,
-  clock,
   full,
 }: {
   hit: EventHit;
   clock: ZoneClock;
   full: boolean;
 }) {
-  const { onWhy, onMute, layer } = useAlertActions(clock);
   const { event, details } = hit;
   const row = hit.feedRow;
   const alert = row?.show === 'alert' ? row : null;
@@ -67,17 +63,10 @@ export function EventDetails({
           },
         ]),
   ];
-  if (!full && alert === null) return null;
+  if (!full) return null;
   return (
     <div className={styles.eventsDetails}>
-      {full && <KeyValueList items={items} />}
-      {alert !== null && (
-        <div className={styles.eventsDetailsActions}>
-          <span>Alert</span>
-          <RowMenu row={alert} onWhy={onWhy} onMute={onMute} />
-        </div>
-      )}
-      {layer}
+      <KeyValueList items={items} />
     </div>
   );
 }

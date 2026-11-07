@@ -93,4 +93,70 @@ public sealed class FilterAudienceTests
         Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PutAsJsonAsync(Audience(mine), new { audience = "everyone", channels = Push })).StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PutAsJsonAsync(Audience(door), new { audience = "all" })).StatusCode);
     }
+
+    [Fact]
+    public async Task A_filter_that_leaves_public_loses_its_audience_and_back_public_joins_no_one_by_itself()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string door = await MakeAsync(host.Client, "Door", "public");
+        (await host.Client.PutAsJsonAsync(Audience(door), new { audience = "everyone", channels = Push, level = "normal" })).EnsureSuccessStatusCode();
+        SubscriptionStore subscriptions = host.Services.GetRequiredService<SubscriptionStore>();
+        void Visibility(string to) => host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = to == "private"
+                ? $"UPDATE filters SET visibility = 'private', owner_user_id = (SELECT id FROM users LIMIT 1) WHERE id = '{door}';"
+                : $"UPDATE filters SET visibility = 'public', owner_user_id = NULL WHERE id = '{door}';";
+            return command.ExecuteNonQuery();
+        });
+
+        // The routes keep a public filter public; whatever path makes it private takes its audience away.
+        Visibility("private");
+        Assert.DoesNotContain(door, subscriptions.EveryoneFilterIds());
+        Assert.Null(subscriptions.AudienceOf(door));
+        Visibility("public");
+        string nia = NewUser(host, "nia");
+
+        Assert.Null(subscriptions.Of(nia, door));
+        Assert.DoesNotContain(door, subscriptions.EveryoneFilterIds());
+    }
+
+    [Fact]
+    public async Task A_role_change_never_gives_back_a_subscription_an_admin_took_away()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string door = await MakeAsync(host.Client, "Door", "public");
+        string nia = NewUser(host, "nia");
+        (await host.Client.PutAsJsonAsync(Audience(door), new { audience = "everyone", channels = Push, level = "normal" })).EnsureSuccessStatusCode();
+        SubscriptionStore subscriptions = host.Services.GetRequiredService<SubscriptionStore>();
+        string given = subscriptions.Of(nia, door)!.Id;
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"api/v1/subscriptions/{given}")).StatusCode);
+
+        host.Services.GetRequiredService<AccountStore>().UpdateUser(nia, new UserChange(Role: Role.Editor));
+
+        Assert.Null(subscriptions.Of(nia, door));
+    }
+
+    [Fact]
+    public async Task Only_leaving_an_everyone_subscription_is_remembered_never_leaving_ones_own()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        string door = await MakeAsync(host.Client, "Door", "public");
+        string yard = await MakeAsync(host.Client, "Yard", "public");
+        HttpClient vic = host.NewBrowser(IPAddress.Parse("192.0.2.32"));
+        string vicId = await ScopedUser.ViewOnly("vic", "gate").SignInAsync(host, vic);
+        // Her own subscription to Yard, left; then Yard notifies everyone: she is given it.
+        (await vic.PutAsJsonAsync($"{FiltersApiTests.Filters}/{yard}/subscription", new { channels = Push, level = "normal" })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NoContent, (await vic.DeleteAsync($"{FiltersApiTests.Filters}/{yard}/subscription")).StatusCode);
+        (await host.Client.PutAsJsonAsync(Audience(yard), new { audience = "everyone", channels = Push, level = "normal" })).EnsureSuccessStatusCode();
+        SubscriptionStore subscriptions = host.Services.GetRequiredService<SubscriptionStore>();
+        Assert.NotNull(subscriptions.Of(vicId, yard));
+
+        // Door's everyone subscription, left: remembered, never given again.
+        (await host.Client.PutAsJsonAsync(Audience(door), new { audience = "everyone", channels = Push, level = "normal" })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NoContent, (await vic.DeleteAsync($"{FiltersApiTests.Filters}/{door}/subscription")).StatusCode);
+        (await host.Client.PutAsJsonAsync(Audience(door), new { audience = "everyone", channels = Push, level = "normal" })).EnsureSuccessStatusCode();
+        Assert.Null(subscriptions.Of(vicId, door));
+    }
 }

@@ -834,11 +834,6 @@ function ResultsColumns({
           onClose={() => {
             setOpened(null);
           }}
-          details={
-            selected.feedRow?.show === 'alert' ? (
-              <EventDetails hit={selected} clock={clock} full={false} />
-            ) : undefined
-          }
         />
       )}
     </div>
