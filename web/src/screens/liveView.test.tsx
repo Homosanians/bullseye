@@ -23,6 +23,8 @@ const LIVE = 'ws://localhost:3000/api/v1/devices';
 /** A socket's address without its query: a stream switched to asks for a keyframe (`?keyframe=1`). */
 const bare = (url: string) => url.split('?')[0] ?? url;
 const INIT = { type: 'init', codec: 'avc1.64001E', width: 640, height: 360, startMs: 1_000_000 };
+/** What a tile says when the camera refuses main (4004) and the sub picture stays. */
+const FALLBACK = "The camera isn't sending the main stream now. Showing the sub stream.";
 
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
@@ -135,7 +137,7 @@ test('a tile switched to main keeps its picture: the sub socket stays open while
   expect(gate).toHaveAttribute('data-state', 'playing');
 });
 
-test('main that the camera does not send leaves the sub picture up, and the tile says why beside the name', async () => {
+test('main that the camera does not send leaves the sub picture up, and a small badge of the tile says why', async () => {
   const user = userEvent.setup();
   const { socketOf, gatePlays } = renderRoute();
   const sub = await gatePlays();
@@ -148,11 +150,13 @@ test('main that the camera does not send leaves the sub picture up, and the tile
     main.serverCloses(4004);
   });
 
-  expect(
-    await within(gate).findByText(
-      'Main stream: the camera does not send it now. Showing the sub stream.',
-    ),
-  ).toBeInTheDocument();
+  const badge = await within(gate).findByTestId('fallback-badge');
+  expect(badge).toHaveAccessibleName(FALLBACK);
+  expect(badge).toHaveAttribute('title', FALLBACK);
+  expect(badge).toHaveTextContent('LQ');
+  // No sentence and no button under the name.
+  expect(within(gate).queryByText(/Showing the sub stream/)).toBeNull();
+  expect(within(gate).queryByRole('button', { name: 'Try again' })).toBeNull();
   expect(gate).toHaveAttribute('data-state', 'playing');
   expect(within(gate).getByText('Live')).toBeInTheDocument();
   expect(sub.closed).toBe(false);
@@ -160,7 +164,7 @@ test('main that the camera does not send leaves the sub picture up, and the tile
 
   // Back to sub: nothing to switch, and nothing more to explain.
   await user.click(within(gate).getByRole('radio', { name: 'Sub' }));
-  expect(within(gate).queryByText(/Showing the sub stream/)).not.toBeInTheDocument();
+  expect(within(gate).queryByTestId('fallback-badge')).toBeNull();
 });
 
 test('pressing a tile opens its main stream out of sight; one that is not opened lets it go again', async () => {
@@ -262,19 +266,59 @@ test('what the tile has to say in the first second of the view does not cut off 
   await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
   await screen.findByRole('heading', { level: 2, name: 'Gate' });
 
-  // Main is refused at once: the tile now says so beside the name, and not over the region.
+  // Main is refused at once: the quality switch says so, and not over the region.
   const main = await socketOf('gate', 'main');
   act(() => {
     main.open();
     main.serverCloses(4004);
   });
 
-  expect(
-    await screen.findByText(
-      'Main stream: the camera does not send it now. Showing the sub stream.',
-    ),
-  ).toBeInTheDocument();
+  const large = screen.getByRole('figure', { name: 'Gate' });
+  await waitFor(() => {
+    expect(
+      within(large).getByRole('radio', { name: 'High quality (main stream)' }),
+    ).toHaveAccessibleDescription(`${FALLBACK} Pick HQ again to retry.`);
+  });
   expect(screen.getByRole('status')).toHaveTextContent('Gate, shown large on the main stream.');
+});
+
+test('a fallback of the one-camera view is said on its quality switch, never under the name, and the switch picked again retries', async () => {
+  const user = userEvent.setup();
+  const { sockets, socketOf, gatePlays } = renderRoute();
+  await gatePlays();
+  await user.click(screen.getByRole('button', { name: 'Show Gate large' }));
+  await screen.findByRole('heading', { level: 2, name: 'Gate' });
+  const main = await socketOf('gate', 'main');
+  act(() => {
+    main.open();
+    main.serverCloses(4004);
+  });
+
+  const large = screen.getByRole('figure', { name: 'Gate' });
+  const hq = within(large).getByRole('radio', { name: 'High quality (main stream)' });
+  await waitFor(() => {
+    expect(hq).toHaveAccessibleDescription(`${FALLBACK} Pick HQ again to retry.`);
+  });
+  // The choice stays, with a mark and the reason on its tooltip.
+  expect(hq).toBeChecked();
+  expect(hq.parentElement?.querySelector('[data-tone="warning"]')).not.toBeNull();
+  expect(hq.parentElement?.getAttribute('title')).toContain(FALLBACK);
+  // The caption keeps the name and the status only: no sentence, no button.
+  const caption = large.querySelector('figcaption');
+  expect(caption).not.toBeNull();
+  expect(within(caption as HTMLElement).queryByText(/Showing the sub stream/)).toBeNull();
+  expect(within(caption as HTMLElement).queryByRole('button')).toBeNull();
+  expect(within(large).queryByRole('button', { name: 'Try again' })).toBeNull();
+
+  // HQ again: main is asked for once more.
+  const mains = () =>
+    sockets.opened.filter((socket) => bare(socket.url) === `${LIVE}/gate/live/main`).length;
+  const before = mains();
+  await user.click(hq);
+  await waitFor(() => {
+    expect(mains()).toBe(before + 1);
+  });
+  expect(hq).not.toHaveAccessibleDescription();
 });
 
 test('the focus given back on the way out opens no main stream again', async () => {

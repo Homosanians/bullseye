@@ -211,21 +211,33 @@ export function ZoomBadge({
   store,
   name,
   lowQuality,
+  fallback,
 }: {
   store: ZoomStore;
   name: string;
   /** The tile stays on the sub stream although it is zoomed (no place was free for main). */
   lowQuality: boolean;
+  /**
+   * The live stream fell back: the stream on screen ("LQ") and why. Said here while the badge
+   * stands, in place of the tile's own fallback badge in the same corner.
+   */
+  fallback?: { text: string; reason: string };
 }) {
   const scale = useSyncExternalStore(store.subscribe, () => store.get().scale);
   if (scale <= MIN_SCALE) return null;
   return (
     <div className={styles.zoomBadge} data-testid="zoom-badge">
       <span>{levelText(scale)}</span>
-      {lowQuality && (
+      {lowQuality ? (
         <span title="No place was free for the main stream: this tile stays on the sub stream">
           LQ
         </span>
+      ) : (
+        fallback && (
+          <span role="img" title={fallback.reason} aria-label={fallback.reason}>
+            {fallback.text}
+          </span>
+        )
       )}
       <button
         type="button"
