@@ -29,6 +29,14 @@ import { Collapsible } from '../components/Collapsible';
 import { CameraFilterGroup } from '../components/FilterColumn';
 import type { CameraFilter } from '../components/cameraTree';
 import { Group, Groups, Section } from '../components/Grouping';
+import {
+  Setting,
+  SettingsGroup,
+  SettingsPanel,
+  SettingsStack,
+  SettingSummaryRow,
+} from '../components/SettingsStack';
+import { camerasSummary } from '../screens/live/camerasSummary';
 import { FlowPath, type FlowStage } from '../components/FlowPath';
 import { Icon } from '../components/Icon';
 import { InfoTip } from '../components/InfoTip';
@@ -1610,100 +1618,175 @@ function ModulesPattern() {
   );
 }
 
+const DS_OPTIONS_CAMERAS = [
+  { id: 'gate', name: 'Gate' },
+  { id: 'yard', name: 'Yard' },
+  { id: 'gantry', name: 'Gantry' },
+];
+
 function OptionsPattern() {
   const [columns, setColumns] = useState('auto');
   const [labels, setLabels] = useState('hover');
   const [seamless, setSeamless] = useState(true);
   const [dim, setDim] = useState(false);
   const [events, setEvents] = useState('alerts');
+  const [picking, setPicking] = useState(false);
   const [cameraFilter, setCameraFilter] = useState<CameraFilter>({ chosen: [], none: false });
+  const columnsControl = (
+    <SegmentedControl
+      label="Columns"
+      variant="track"
+      fill
+      options={[
+        { value: 'auto', label: 'Auto (3)' },
+        { value: '1', label: '1' },
+        { value: '2', label: '2' },
+        { value: '3', label: '3' },
+      ]}
+      value={columns}
+      onChange={setColumns}
+    />
+  );
+  const eventsControl = (
+    <Select
+      label="Timeline events"
+      hideLabel
+      options={[
+        { value: 'off', label: 'Off' },
+        { value: 'alerts', label: 'Alerts' },
+        { value: 'detections', label: 'Detections' },
+        { value: 'all', label: 'All events' },
+      ]}
+      value={events}
+      onChange={(event) => {
+        setEvents(event.target.value);
+      }}
+    />
+  );
+  const labelsControl = (
+    <SegmentedControl
+      label="Labels"
+      variant="track"
+      fill
+      options={[
+        { value: 'always', label: 'Always' },
+        { value: 'hover', label: 'On hover' },
+        { value: 'off', label: 'Off' },
+      ]}
+      value={labels}
+      onChange={setLabels}
+    />
+  );
+  const shown = cameraFilter.none
+    ? []
+    : cameraFilter.chosen.length === 0
+      ? DS_OPTIONS_CAMERAS.map((camera) => camera.id)
+      : cameraFilter.chosen;
+  const hidden = DS_OPTIONS_CAMERAS.map((camera) => camera.id).filter((id) => !shown.includes(id));
+  const picker = (
+    <CameraFilterGroup
+      plain
+      cameras={DS_OPTIONS_CAMERAS}
+      chosen={cameraFilter.chosen}
+      none={cameraFilter.none}
+      onChange={setCameraFilter}
+    />
+  );
   return (
     <Block
       id="options"
       title="Options panel"
-      rule="A popover of choices (View options): sections with a quiet heading and a divider between them; labels 14 px; choices first, switches last as one group; words left, switch right. A list that a choice opens is a group inside its group, 12 px under the choice."
+      rule="A popover of choices (View options) is a settings stack: each setting its label 4 px over its control, every setting 16 px from the next (a switch line too), a hairline with 20 px each side between the groups, each group under a bold section-title heading. A long list is one summary row that opens its picker in the panel's place, with Back and Done."
     >
-      <div className={styles.optionsPanel}>
-        <h3 className={styles.optionsTitle}>View options</h3>
-        <Groups>
-          <Section title="This browser">
-            <Group label="Columns">
-              <SegmentedControl
-                label="Columns"
-                variant="track"
-                fill
-                options={[
-                  { value: 'auto', label: 'Auto (3)' },
-                  { value: '1', label: '1' },
-                  { value: '2', label: '2' },
-                  { value: '3', label: '3' },
-                ]}
-                value={columns}
-                onChange={setColumns}
-              />
-            </Group>
-            <Group label="Timeline events">
-              <Select
-                label="Timeline events"
-                hideLabel
-                options={[
-                  { value: 'off', label: 'Off' },
-                  { value: 'alerts', label: 'Alerts' },
-                  { value: 'detections', label: 'Detections' },
-                  { value: 'all', label: 'All events' },
-                ]}
-                value={events}
-                onChange={(event) => {
-                  setEvents(event.target.value);
-                }}
-              />
-              {events !== 'off' && (
-                <CameraFilterGroup
-                  plain
-                  cameras={[
-                    { id: 'gate', name: 'Gate' },
-                    { id: 'yard', name: 'Yard' },
-                    { id: 'gantry', name: 'Gantry' },
-                  ]}
-                  chosen={cameraFilter.chosen}
-                  none={cameraFilter.none}
-                  onChange={setCameraFilter}
-                />
+      <DoDont
+        good={{
+          example: (
+            <div className={styles.optionsPanel}>
+              <h3 className={styles.optionsTitle}>View options</h3>
+              {picking ? (
+                <SettingsPanel
+                  title="Cameras"
+                  onClose={() => {
+                    setPicking(false);
+                  }}
+                >
+                  {picker}
+                </SettingsPanel>
+              ) : (
+                <SettingsStack>
+                  <SettingsGroup title="This browser">
+                    <Setting label="Columns">{columnsControl}</Setting>
+                    <Setting label="Timeline events">{eventsControl}</Setting>
+                    {events !== 'off' && (
+                      <SettingSummaryRow
+                        label="Cameras"
+                        value={camerasSummary(DS_OPTIONS_CAMERAS, hidden)}
+                        onOpen={() => {
+                          setPicking(true);
+                        }}
+                      />
+                    )}
+                  </SettingsGroup>
+                  <SettingsGroup title="For everyone">
+                    <Setting label="Labels">{labelsControl}</Setting>
+                    <Setting>
+                      <Switch
+                        labelPlacement="start"
+                        label="Seamless tiles"
+                        checked={seamless}
+                        onChange={setSeamless}
+                      />
+                    </Setting>
+                    <Setting>
+                      <Switch
+                        labelPlacement="start"
+                        label="Dim the picture while catching up"
+                        checked={dim}
+                        onChange={setDim}
+                      />
+                    </Setting>
+                  </SettingsGroup>
+                </SettingsStack>
               )}
-            </Group>
-          </Section>
-          <Section title="For everyone">
-            <Group label="Labels">
-              <SegmentedControl
-                label="Labels"
-                variant="track"
-                fill
-                options={[
-                  { value: 'always', label: 'Always' },
-                  { value: 'hover', label: 'On hover' },
-                  { value: 'off', label: 'Off' },
-                ]}
-                value={labels}
-                onChange={setLabels}
-              />
-            </Group>
-            <Group>
-              <Switch
-                labelPlacement="start"
-                label="Seamless tiles"
-                checked={seamless}
-                onChange={setSeamless}
-              />
-              <Switch
-                labelPlacement="start"
-                label="Dim the picture while catching up"
-                checked={dim}
-                onChange={setDim}
-              />
-            </Group>
-          </Section>
-        </Groups>
-      </div>
+            </div>
+          ),
+          why: 'One rhythm: 4 px label to control, 16 px between settings, a hairline and 20 px each side between the groups; the cameras as one row.',
+        }}
+        bad={{
+          example: (
+            <div className={styles.optionsPanel}>
+              <h3 className={styles.optionsTitle}>View options</h3>
+              <Groups>
+                <Section title="This browser">
+                  <Group label="Columns">{columnsControl}</Group>
+                  <Group label="Timeline events">
+                    {eventsControl}
+                    {events !== 'off' && picker}
+                  </Group>
+                </Section>
+                <Section title="For everyone">
+                  <Group label="Labels">{labelsControl}</Group>
+                  <Group>
+                    <Switch
+                      labelPlacement="start"
+                      label="Seamless tiles"
+                      checked={seamless}
+                      onChange={setSeamless}
+                    />
+                    <Switch
+                      labelPlacement="start"
+                      label="Dim the picture while catching up"
+                      checked={dim}
+                      onChange={setDim}
+                    />
+                  </Group>
+                </Section>
+              </Groups>
+            </div>
+          ),
+          why: '"Spacings inconsistent": a camera list that seems to belong to the choice above, switches packed tight, headings like labels.',
+        }}
+      />
     </Block>
   );
 }
