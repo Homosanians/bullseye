@@ -237,8 +237,12 @@ test('a gap of overlapping causes shows one label, and its details on hover', as
   const words = page.getByRole('button', { name: 'Camera disconnected. What happened' });
   await words.hover();
   const tip = page.getByRole('tooltip');
-  await expect(tip).toContainText('Camera disconnected');
-  await expect(tip).toContainText(/Server restarted .* Server restarted/);
+  // One paragraph per detail: the camera's gap, then each restart inside it.
+  const details = tip.getByRole('paragraph');
+  await expect(details).toHaveCount(3);
+  await expect(details.nth(0)).toContainText('Camera disconnected');
+  await expect(details.nth(1)).toContainText('Server restarted');
+  await expect(details.nth(2)).toContainText('Server restarted');
 });
 
 /*
