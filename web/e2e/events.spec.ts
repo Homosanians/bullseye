@@ -395,7 +395,9 @@ for (const { width, layout } of [...LAYOUTS, { width: 1750, layout: 'wide' as co
                 b.top < a.bottom
               );
             });
+            const name = element.querySelector('[class*="filtersListName"]');
             return {
+              name: name ? box(name).width : Infinity,
               spills: button ? button.scrollWidth - button.clientWidth : 0,
               covered: covered.map((word) => word.textContent),
             };
@@ -403,6 +405,8 @@ for (const { width, layout } of [...LAYOUTS, { width: 1750, layout: 'wide' as co
           // Nothing runs past the row's own edge, the selected row included.
           expect(found.spills, `row ${String(at)} runs past its edge`).toBeLessThanOrEqual(1);
           expect(found.covered, `row ${String(at)}: icons over a badge or the count`).toEqual([]);
+          // The name keeps room for a word or two, never cut to a few letters ("Obj ec…").
+          expect(found.name, `row ${String(at)}: the name squeezed`).toBeGreaterThanOrEqual(60);
         }
         // Nor past the column's.
         const spills = await column.evaluate(

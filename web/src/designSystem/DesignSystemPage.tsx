@@ -2099,6 +2099,15 @@ function FiltersDoDontPattern() {
         bad={bad([<span key="a">Gate 👥 Keeps f✎ 📌 ⊘</span>])}
       />
       <FilterDoDont
+        title="A squeezed name"
+        why="The name cut to a few letters so its badges and count keep one line: 'Obj ec…'."
+        good={bad([
+          <span key="a">Objects anywhere</span>,
+          <span key="b">👥 Keeps footage 51</span>,
+        ])}
+        bad={bad([<span key="a">Obj ec… 👥 Keeps footage 51</span>])}
+      />
+      <FilterDoDont
         title="The column while editing"
         why="The rows ran to the column's edge, the selected one bleeding into the middle column, once the editor opened."
         good={bad([<span key="a">The same column, width and inset, editing or not</span>])}

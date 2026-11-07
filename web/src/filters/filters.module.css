@@ -41,15 +41,15 @@
 }
 
 /* A row's pencil, pin and hide (no "⋯" on rows): laid over the row's right
-   end on hover or focus (they stay in the tab order), always on touch. While they show, the
+   end on hover or focus (they stay in the tab order), on its last line, where the marks, badges
+   and count are when they went under the name; always on touch. While they show, the
    row's marks, badges and count step aside as a whole — never half covered (
    "Keeps f…" under the icons). Faded, not hidden, so the words stay read out. */
 .filtersRowActions {
   position: absolute;
-  top: 50%;
   right: 0;
+  bottom: var(--space-2);
   display: inline-flex;
-  transform: translateY(-50%);
   border-radius: var(--radius-control);
   background: var(--color-surface-raised);
   opacity: 0;
@@ -85,7 +85,6 @@
   .filtersRowActions {
     position: static;
     margin-left: auto;
-    transform: none;
     opacity: 1;
   }
 
@@ -130,11 +129,12 @@
 .filtersListButton {
   display: flex;
   flex: 1;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
   min-height: var(--size-menu-item);
-  padding: 0 var(--space-3);
+  padding: var(--space-1) var(--space-3);
   border: 0;
   border-radius: var(--radius-control);
   background: none;
@@ -161,9 +161,11 @@
   font-weight: var(--font-weight-bold);
 }
 
+/* The name keeps room for a word or two (6em); short of that, the marks, badges and count go
+   together under it, at the right, rather than the name cut to a few letters ("Obj ec…"). */
 .filtersListName {
   display: -webkit-box;
-  flex: 1 1 auto;
+  flex: 1 1 6em;
   min-width: 0;
   overflow: hidden;
   -webkit-box-orient: vertical;
