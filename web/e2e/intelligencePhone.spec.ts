@@ -34,6 +34,8 @@ test('a changed setting in a camera card keeps its control in place', async ({ p
   await expect(rate).toBeVisible();
   const before = (await rate.boundingBox())?.x;
   await rate.fill('3');
-  await expect(page.getByText('1 unsaved change')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(
+    '1 unsaved change',
+  );
   expect((await rate.boundingBox())?.x).toBe(before);
 });

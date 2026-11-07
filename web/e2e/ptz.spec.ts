@@ -119,7 +119,7 @@ test('the self-test from Settings, then save, rename and delete a preset, with t
   // The camera's own return-home time, so that its home is something that is used.
   await camera.getByRole('spinbutton', { name: 'Return home after idle' }).fill('60');
   await camera.getByRole('button', { name: 'Save' }).click();
-  await expect(camera.getByText(/Saved for this camera/)).toBeVisible();
+  await expect(camera.getByRole('button', { name: 'Save' })).toBeDisabled();
 
   // Now saving is offered.
   await page.goto('./#/live/yard');

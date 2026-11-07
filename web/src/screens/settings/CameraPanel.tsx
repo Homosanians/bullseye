@@ -257,6 +257,7 @@ export function CameraPanel({
             variant="panel"
             status={savedText}
             edits={editsZones ? [zoneEdit] : []}
+            rows={tab !== 'overview'}
           />
         ) : undefined
       }

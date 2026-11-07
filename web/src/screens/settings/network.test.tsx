@@ -107,7 +107,7 @@ test('the public address is saved through the settings api and refused with the 
   await user.type(field, 'https://nvr.example.com/box');
   await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => {
-    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
   const patches = calls.filter((call) => call.startsWith('PATCH'));
   expect(patches.at(-1)).toContain('"network.public_url":"https://nvr.example.com/box"');

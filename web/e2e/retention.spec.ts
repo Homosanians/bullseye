@@ -122,7 +122,9 @@ test('the handle is moved by keyboard in steps of five, Home and End, and the es
   await expect(handle).toHaveAttribute('aria-valuenow', '10');
   await page.keyboard.press('End');
   await expect(handle).toHaveAttribute('aria-valuenow', '90');
-  await expect(page.getByText('1 unsaved change')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(
+    '1 unsaved change',
+  );
 });
 
 for (const width of [1280, 768, 375]) {
@@ -177,7 +179,7 @@ for (const width of [1280, 768, 375]) {
     await expect(handle).toHaveAttribute('aria-valuenow', '60');
 
     await page.getByRole('button', { name: 'Save' }).click();
-    await expect(page.getByText('Settings saved')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
     await expect(handle).toHaveAttribute('aria-valuenow', '60');
   });
 }
@@ -237,7 +239,7 @@ test('choosing Fixed days takes the split away and brings the days, and Save kee
   await expect(form.getByRole('slider')).toHaveCount(0);
   await expect(form.getByRole('spinbutton', { name: 'Total days' })).toBeEnabled();
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Settings saved')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
 });
 
 for (const width of [375, 1280]) {
@@ -271,7 +273,7 @@ for (const width of [375, 1280]) {
       .getByText('Fixed days', { exact: true })
       .click();
     await page.getByRole('button', { name: 'Save' }).click();
-    await expect(page.getByText('Settings saved')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
 
     const bar = form.getByRole('button', { name: /^Recordings volume:/ });
     await expect(bar).toHaveAccessibleName(/High quality events .*Low quality events /);

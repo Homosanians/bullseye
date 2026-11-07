@@ -117,7 +117,15 @@ test('the page says where detection runs, the model and whether it is loaded', a
   expect(within(status).getByText('Model unloaded (loads on the next motion)')).toBeInTheDocument();
 });
 
-const saveBar = () => screen.findByRole('button', { name: 'Save' });
+/** The Save that is on: with a camera's panel open, the page's own Save is there too, off. */
+const saveBar = () =>
+  waitFor(() => {
+    const on = screen
+      .getAllByRole<HTMLButtonElement>('button', { name: 'Save' })
+      .filter((button) => !button.disabled);
+    expect(on).toHaveLength(1);
+    return on[0] as HTMLButtonElement;
+  });
 
 const patches = (writes: string[], target: string) =>
   writes.filter((write) => write.startsWith(target));

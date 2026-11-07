@@ -168,7 +168,7 @@ function SetPasswordDialog({ user, onClose }: { user: UserSummary; onClose: () =
             <Button block onClick={onClose} disabled={pending}>
               Cancel
             </Button>
-            <Button variant="primary" type="submit" block disabled={pending}>
+            <Button variant="primary" type="submit" block busy={pending}>
               Set password
             </Button>
           </ModalActions>
@@ -242,6 +242,8 @@ export function UserPanel({
   }
 
   function save() {
+    // Save is busy, not disabled, while it runs (README rule 23); Enter in a field comes here too.
+    if (pending) return;
     if (name.trim() === '') {
       setFailures({ name: 'Enter a name.' });
       return;
@@ -311,7 +313,7 @@ export function UserPanel({
             >
               Cancel
             </Button>
-            <Button variant="primary" onClick={save} disabled={pending || (!isNew && !touched)}>
+            <Button variant="primary" onClick={save} disabled={!isNew && !touched} busy={pending}>
               {isNew ? (how === 'invite' ? 'Add and invite' : 'Add user') : 'Save'}
             </Button>
           </div>

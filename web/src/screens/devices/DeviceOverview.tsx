@@ -521,8 +521,15 @@ function RenameDialog({
           <Button block onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" block type="submit" disabled={!complete || pending}>
-            {pending ? 'Saving…' : 'Save'}
+          {/* Off with the name as it is, busy while saving (README rule 23). */}
+          <Button
+            variant="primary"
+            block
+            type="submit"
+            disabled={!complete || trimmed === device.name}
+            busy={pending}
+          >
+            Save
           </Button>
         </ModalActions>
       </form>
@@ -668,8 +675,8 @@ function ReplaceLoginDialog({
           <Button block onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" block type="submit" disabled={!complete || pending}>
-            {pending ? 'Saving…' : 'Save login'}
+          <Button variant="primary" block type="submit" disabled={!complete} busy={pending}>
+            Save login
           </Button>
         </ModalActions>
       </form>

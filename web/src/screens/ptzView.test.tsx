@@ -782,8 +782,11 @@ test('a camera that keeps presets in its slots asks the slot first, filled with 
   await user.click(within(form).getByRole('button', { name: 'Save' }));
   await within(panel).findByRole('button', { name: /^Preset 1/ });
   expect(save).toHaveBeenCalledWith('orchard', 'Preset 1', '3');
-  // The message names the slot the camera really used, read back by the server.
-  expect(within(panel).getByRole('status')).toHaveTextContent(/^Saved “Preset 1” in slot 3\./);
+  // The save itself shows in the list (README rule 23); the camera's own note stays in sight.
+  expect(within(panel).getByRole('status')).toHaveTextContent(
+    "The camera calls it 'Preset003'; Bullseye shows 'Preset 1'.",
+  );
+  expect(within(panel).getByRole('button', { name: /^Preset 1/ })).toHaveTextContent('3');
 });
 
 test('the message names the slot the server used, not the one typed', async () => {
@@ -818,9 +821,7 @@ test('the message names the slot the server used, not the one typed', async () =
   await user.type(within(form).getByLabelText('Name'), 'Porch');
   await user.click(within(form).getByRole('button', { name: 'Save' }));
   await waitFor(() => {
-    expect(within(panel).getByRole('status')).toHaveTextContent(
-      'Saved “Porch” in slot 7. The camera used slot 7, not 5.',
-    );
+    expect(within(panel).getByRole('status')).toHaveTextContent('The camera used slot 7, not 5.');
   });
 });
 
@@ -906,9 +907,10 @@ test('Rewrite asks first, saves the current view over the preset, and says so', 
   await waitFor(() => {
     expect(rewrite).toHaveBeenCalledWith('orchard', 'slot:1', false);
   });
+  // The save itself is not said in sight (README rule 23); the camera's own note is.
   await waitFor(() => {
     expect(within(panel).getByRole('status')).toHaveTextContent(
-      /^Saved this view over “Preset001”\./,
+      "The camera does not report where it points, so the new view can't be checked.",
     );
   });
   expect(screen.queryByRole('dialog')).toBeNull();

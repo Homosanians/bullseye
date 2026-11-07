@@ -1,5 +1,6 @@
 import { useId, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { cx } from './cx';
+import { SAVE_FAILED_CLASS, saveFailureProps, type SaveFailure } from './saveFailure';
 import styles from './Switch.module.css';
 
 export interface SwitchProps extends Omit<
@@ -26,6 +27,11 @@ export interface SwitchProps extends Omit<
   invalid?: boolean;
   /** Ids of the texts that describe the switch: a row's note and error. */
   describedBy?: string;
+  /**
+   * Its own save failed (README rule 23): the error ring for --motion-save-failed, the reason as
+   * its tooltip and description (`useSaveFailures`).
+   */
+  saveFailure?: SaveFailure | null;
 }
 
 /**
@@ -44,8 +50,10 @@ export function Switch({
   disabled,
   invalid = false,
   describedBy,
+  saveFailure = null,
   ...rest
 }: SwitchProps) {
+  const marked = invalid || saveFailure !== null;
   const generated = useId();
   const switchId = id ?? generated;
   const labelId = `${switchId}-label`;
@@ -58,10 +66,16 @@ export function Switch({
       id={switchId}
       aria-checked={checked}
       aria-labelledby={labelId}
-      aria-invalid={invalid ? true : undefined}
+      aria-invalid={marked ? true : undefined}
       aria-describedby={describedBy}
       disabled={disabled}
-      className={cx(styles.switch, checked && styles.on, invalid && styles.invalid)}
+      {...saveFailureProps(saveFailure)}
+      className={cx(
+        styles.switch,
+        checked && styles.on,
+        marked && styles.invalid,
+        saveFailure && SAVE_FAILED_CLASS,
+      )}
       onClick={() => {
         onChange(!checked);
       }}

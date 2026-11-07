@@ -133,6 +133,7 @@
   --motion-slow: 240ms;                   /* something travelling: a panel or a sheet sliding in */
   --motion-spin: 800ms;                   /* one turn of a busy spinner; 3 turns as long under reduced motion */
   --motion-attention: 3000ms;             /* a highlight that fades out after a new row arrived (Logs), so the eye finds it */
+  --motion-save-failed: 6000ms;           /* how long a control whose own save failed keeps its error ring (README rule 23) */
   --ease-standard: cubic-bezier(0.25, 0.1, 0.25, 1); /* the CSS "ease": most transitions */
   --ease-out: cubic-bezier(0.2, 0, 0, 1);  /* something arriving: fast start, soft landing */
   --motion-switch-fade: 150ms;            /* crossfade between two pictures of one camera (HQ and LQ, live or recorded); none under reduced motion */

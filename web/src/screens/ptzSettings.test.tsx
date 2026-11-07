@@ -260,7 +260,7 @@ test('a PTZ setting a camera has set can go back to the global value, with the r
     within(section).queryByRole('button', { name: /Use the global value for PTZ control/ }),
   ).toBeNull();
   // Nothing is left to save: the camera follows the global value again, as it did when the panel opened.
-  expect(within(panel).queryByRole('button', { name: 'Save' })).toBeNull();
+  expect(within(panel).getByRole('button', { name: 'Save' })).toBeDisabled();
 });
 
 test('the global PTZ card holds the same rows, with a button speed between 0.1 and 1 that is refused outside it', async () => {

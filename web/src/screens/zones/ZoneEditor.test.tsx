@@ -217,7 +217,7 @@ test('one save writes the zones and the camera values together', async () => {
   expect(settingWrites[0]).toMatchObject({ values: { 'detection.min_box_height': 6 } });
   // Saved: nothing is left to save.
   await waitFor(() => {
-    expect(within(panel).queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(within(panel).getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 });
 
@@ -286,7 +286,7 @@ test('discard restores the saved zones', async () => {
   expect(within(picture).getByText('Gate')).toBeInTheDocument();
   expect(within(picture).queryByText('Porch')).toBeNull();
   expect(within(picture).queryByText('Zone 3')).toBeNull();
-  expect(within(panel).queryByRole('button', { name: 'Save' })).toBeNull();
+  expect(within(panel).getByRole('button', { name: 'Save' })).toBeDisabled();
   // Discard went with the edits: the focus is not left on the page's body.
   await waitFor(() => {
     expect(document.body).not.toHaveFocus();

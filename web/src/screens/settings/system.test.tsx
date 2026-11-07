@@ -87,7 +87,7 @@ test('a changed log retention is saved, refused below the server’s minimum, an
   await user.type(events, '30');
   await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => {
-    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
   expect(patches.at(-1)).toContain('"logs.event_days":30');
   expect(events).toHaveValue(30);
@@ -96,7 +96,7 @@ test('a changed log retention is saved, refused below the server’s minimum, an
   expect(events).toHaveValue(90);
   await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => {
-    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
   expect(
     within(form).queryByRole('button', { name: /^Reset Keep events for to default/ }),

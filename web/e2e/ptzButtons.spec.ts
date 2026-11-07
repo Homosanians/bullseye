@@ -15,9 +15,14 @@ const sent = (page: Page) =>
 async function showButtons(page: Page) {
   await page.goto('./#/settings/cameras');
   const card = page.getByRole('region', { name: 'PTZ' });
-  await card.getByRole('radio', { name: 'Buttons' }).click({ force: true });
+  const buttons = card.getByRole('radio', { name: 'Buttons' });
+  // Clear of the sticky save bar, which is there at rest now (README rule 23).
+  await buttons.evaluate((radio) => {
+    radio.scrollIntoView({ block: 'center' });
+  });
+  await buttons.click({ force: true });
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Settings saved')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
   await page.goto('./#/live/yard');
   await pressPtz(page.getByRole('toolbar', { name: 'Controls of Yard' }));
   await expect(page.getByRole('group', { name: 'PTZ buttons' })).toBeVisible();
@@ -160,7 +165,8 @@ test('"Controls go the wrong way?" has the three switches and a live test that n
 
   await panel.getByRole('switch', { name: 'Swap up/down with left/right' }).click();
   await expect(panel.getByRole('switch', { name: 'Swap up/down with left/right' })).toBeChecked();
-  await expect(panel.getByText(/Saved for this camera/)).toBeVisible();
+  // Saved at once: the switches are on again when it is done, and say nothing (README rule 23).
+  await expect(panel.getByRole('switch', { name: 'Invert up and down' })).toBeEnabled();
   await panel.getByRole('switch', { name: 'Invert up and down' }).click();
   await expect(panel.getByRole('switch', { name: 'Invert up and down' })).toBeChecked();
   await expect(panel.getByRole('switch', { name: 'Invert left and right' })).not.toBeChecked();

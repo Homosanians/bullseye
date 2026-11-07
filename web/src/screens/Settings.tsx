@@ -10,7 +10,7 @@ import type { Device, Health } from '../api/types';
 import { SearchField } from '../components/SearchField';
 import { SettingsLayout, SettingsMenu } from '../components/SettingsLayout';
 import { Tabs } from '../components/Tabs';
-import { Toast, ToastRegion, ToastRow } from '../components/Toast';
+import { Status } from '../components/Status';
 import { areaHref, type ScreenProps } from './areas';
 import { CamerasSection, cameraHref } from './settings/CamerasSection';
 import { NotificationsSection } from './settings/NotificationsSection';
@@ -138,7 +138,8 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
 
   const [health, setHealth] = useState<Health | null>(null);
   const [devices, setDevices] = useState<Device[] | null>(null);
-  const [toastCount, setToastCount] = useState(0);
+  /** A save that took, only read out: Save's own state shows it (README rule 23). */
+  const [said, setSaid] = useState<string | null>(null);
   const [cameraDirty, setCameraDirty] = useState(0);
   const [usersDirty, setUsersDirty] = useState(false);
   const [tableDirty, setTableDirty] = useState(0);
@@ -164,7 +165,11 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
     );
   }
   const onSaved = () => {
-    setToastCount((count) => count + 1);
+    // Emptied first, so that a second save is read out again.
+    setSaid(null);
+    window.setTimeout(() => {
+      if (mounted.current) setSaid('Settings saved');
+    }, 0);
     loadHealth();
   };
 
@@ -505,6 +510,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
               names={names}
               places={SETTING_PLACES}
               isHere={(path) => ownsPath(shownPaths, path)}
+              rows={shownPaths.length > 0}
             />
           )}
         </div>
@@ -537,20 +543,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
                 : lostText(globalDirty, 'on the settings pages')}
         </ConfirmDialog>
       )}
-      <ToastRegion className={styles.toast}>
-        {toastCount > 0 && (
-          <Toast
-            key={toastCount}
-            title="Settings saved"
-            dismissAfterMs={4000}
-            onDismiss={() => {
-              setToastCount(0);
-            }}
-          >
-            <ToastRow done>The recorder uses them from now on.</ToastRow>
-          </Toast>
-        )}
-      </ToastRegion>
+      <Status className="sr-only">{said}</Status>
     </>
   );
 }

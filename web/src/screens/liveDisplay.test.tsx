@@ -1,5 +1,5 @@
 import { WithTopBar } from '../test/withTopBar';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -467,6 +467,53 @@ test('a viewer who may not change global settings sees them read-only, and nothi
   ).toBeDisabled();
   expect(within(dialog).getByRole('switch', { name: 'Seamless tiles' })).toBeDisabled();
   expect(captionOf(await tile('Gate'))).toHaveAttribute('data-labels', 'hover');
+});
+
+test('a change the box could not save goes back, marks its control with why, says it once, and shows no line', async () => {
+  const user = userEvent.setup();
+  const fail = (plane: Fetch): Fetch => {
+    return (input, init) => {
+      if (init?.method === 'PATCH' && /\/settings$/.test(input)) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ type: 'about:blank', title: 'The box is busy', status: 503 }),
+            { status: 503, headers: { 'Content-Type': 'application/problem+json' } },
+          ),
+        );
+      }
+      return plane(input, init);
+    };
+  };
+  await renderWith(undefined, fail);
+  const { dialog } = await openOptions(user);
+  const tiles = within(dialog).getByRole('switch', { name: 'Seamless tiles' });
+  const was = tiles.getAttribute('aria-checked');
+  const textBefore = dialog.textContent;
+
+  await user.click(tiles);
+
+  // Back to its old value, with the error ring and why on its tooltip and in its description.
+  await waitFor(() => {
+    expect(tiles).toHaveAttribute('aria-invalid', 'true');
+  });
+  expect(tiles).toHaveAttribute('aria-checked', was);
+  expect(tiles).toHaveAttribute('title', expect.stringContaining('The box is busy'));
+  expect(tiles).toHaveAccessibleDescription(expect.stringContaining('The box is busy'));
+  // Said once, out of sight; no line in the popover.
+  const said = screen
+    .getAllByRole('status')
+    .filter((region) => region.textContent.includes('Seamless tiles was not changed'));
+  expect(said).toHaveLength(1);
+  expect(said[0]).toHaveClass('sr-only');
+  expect(dialog.textContent).toBe(textBefore);
+
+  // The mark's time (--motion-save-failed) runs out: it goes.
+  // jsdom has no AnimationEvent, so React listens for the prefixed name there.
+  fireEvent(tiles, new Event('webkitAnimationEnd', { bubbles: true }));
+  await waitFor(() => {
+    expect(tiles).not.toHaveAttribute('aria-invalid');
+  });
+  expect(tiles).not.toHaveAttribute('title');
 });
 
 test('on a phone the options open as a sheet', async () => {

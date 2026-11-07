@@ -1,0 +1,15 @@
+/*
+ * A control whose change saved on its own and failed (README rule 23): its error ring (the
+ * control's own `invalid` style) holds for --motion-save-failed; the end of this animation clears
+ * the mark. Nothing moves: the keyframes only time it.
+ */
+.saveFailed {
+  animation: saveFailedMark var(--motion-save-failed) linear forwards;
+}
+
+@keyframes saveFailedMark {
+  from,
+  to {
+    visibility: visible;
+  }
+}
