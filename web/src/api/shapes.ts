@@ -1898,7 +1898,9 @@ function isFeedRow(value: unknown): value is FeedRow {
     isOptionalString(value.trigger) &&
     (value.pushed === undefined || isBoolean(value.pushed)) &&
     (value.reviewed === undefined || isBoolean(value.reviewed)) &&
-    isOptionalString(value.bestFrame)
+    isOptionalString(value.bestFrame) &&
+    (value.preRollMs === undefined || isNumber(value.preRollMs)) &&
+    (value.postRollMs === undefined || isNumber(value.postRollMs))
   );
 }
 

@@ -2622,6 +2622,10 @@ export interface FeedRow {
   pushed?: boolean;
   reviewed?: boolean;
   bestFrame?: string; // the address of the object's best frame
+  // The camera's effective pre-roll and post-roll, the clip window round the row; left out for a
+  // row of no camera, and by an older box.
+  preRollMs?: number;
+  postRollMs?: number;
 }
 export interface FeedGroup {
   ruleId: string;
