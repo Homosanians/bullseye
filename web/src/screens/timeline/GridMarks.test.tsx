@@ -201,7 +201,7 @@ test('an alert said on the socket is marked when it began in the block before th
   // just before it and is said just after it is in the block before the block of now, which is
   // read again too, not only when it has aged.
   const alerts = [row('a1', 'gate', 30)];
-  const { sockets } = grid({ alerts });
+  const { sockets } = grid({ alerts }, { show: 'alerts' });
   await waitFor(() => {
     expect(screen.getAllByTestId('event-mark')).toHaveLength(1);
   });
