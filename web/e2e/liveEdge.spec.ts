@@ -3,8 +3,9 @@ import { expect, test } from './fixtures';
 
 /*
  * The newest minute of the timeline in live. The mocked box answers its coverage up to the moment it
- * is asked, and is asked again only as the window turns to the next minute; the clock here runs
- * on inside that minute, so only the live picture can tell the footage goes on to now.
+ * is asked (`?growing=1`, as a recording camera's box does), and the block of now is asked again
+ * every 30 s (`LIVE_BLOCK_REFRESH_MS`); between two answers only the live picture can tell the
+ * footage goes on to now.
  */
 
 const START = new Date('2026-10-13T12:00:05Z');
@@ -34,8 +35,8 @@ async function newestBarGap(page: Page): Promise<number> {
 }
 
 for (const [name, route] of [
-  ['the one-camera view', './#/live/gate'],
-  ['the grid', './#/live'],
+  ['the one-camera view', './?growing=1#/live/gate'],
+  ['the grid', './?growing=1#/live'],
 ] as const) {
   test(`in ${name} the recorded bar keeps up with now while live`, async ({ page }) => {
     await page.clock.install({ time: START });
@@ -43,7 +44,7 @@ for (const [name, route] of [
     await expect(page.getByTestId('track').first()).toBeVisible();
     await finest(page);
     const atStart = await newestBarGap(page);
-    // 40 s on, inside the same minute: the box is not asked again.
+    // 40 s on: the box answers again at 30 s, and the live picture draws on past that answer.
     await page.clock.runFor(40_000);
     await expect.poll(() => newestBarGap(page)).toBeLessThanOrEqual(atStart + 4);
   });
