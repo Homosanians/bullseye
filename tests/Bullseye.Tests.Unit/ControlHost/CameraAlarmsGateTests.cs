@@ -65,7 +65,7 @@ public sealed class CameraAlarmsGateTests(ITestOutputHelper output)
         Assert.Equal(
             ["boris push onvif_profile_m.person yard", "boris push onvif_profile_t.audio_alarm yard"],
             wider.Select(line => line[..line.IndexOf(" started", StringComparison.Ordinal)]));
-        Assert.Equal(old, [.. now.Except(wider)]);
+        Assert.Equal(old, [.. now.Where(line => !wider.Contains(line))]);
 
         // The stream reaches every kind of notice: none agrees by sending nothing.
         Assert.Contains(old, line => line.StartsWith("anna email onvif_profile_t.tamper", StringComparison.Ordinal));

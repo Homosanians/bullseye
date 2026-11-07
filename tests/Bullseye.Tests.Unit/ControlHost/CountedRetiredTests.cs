@@ -71,6 +71,18 @@ public sealed class CountedRetiredTests
         Assert.Null(host.Services.GetRequiredService<FilterStore>().Find(alarms.Id));
     }
 
+    [Fact]
+    public async Task A_user_made_after_the_conversion_is_given_Camera_alarms_by_push_as_their_rows_would_have()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        Filter alarms = host.Services.GetRequiredService<FilterStore>().All().Single(filter => filter.Name == CameraAlarmsPlan.AlarmsName);
+
+        UserRecord vic = host.Services.GetRequiredService<AccountStore>().CreateUser(
+            new NewUser("vic", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
+
+        Assert.Equal(["push"], host.Services.GetRequiredService<SubscriptionStore>().Of(vic.Id, alarms.Id)!.Channels);
+    }
+
     private static void Run(ControlHostFixture host, string sql)
     {
         using SqliteConnection connection = host.Services.GetRequiredService<ControlDatabase>().Connect();

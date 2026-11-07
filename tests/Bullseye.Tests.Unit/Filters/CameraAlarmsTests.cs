@@ -220,6 +220,18 @@ public sealed class CameraAlarmsTests
     }
 
     [Fact]
+    public void A_pause_on_a_row_carries_over_to_Camera_alarms()
+    {
+        using SwitchoverBox box = Box();
+        long until = SwitchoverBox.Now.AddHours(2).ToUnixTimeMilliseconds();
+        box.Execute($"UPDATE subscriptions SET paused_until_ms = {until} WHERE user_id = 'anna' AND filter_id IN ({string.Join(", ", NotificationTriggers.All.Where(CameraAlarmsMigration.IsCameraOwn).Select(trigger => $"'{SystemFilters.IdOf(trigger)}'"))});");
+
+        Conversion(box).Run();
+
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(until), new SubscriptionStore(box.Database, box.Time).Of("anna", Builtin)!.PausedUntil);
+    }
+
+    [Fact]
     public void A_built_in_rule_that_was_off_carries_no_subscription_as_it_sent_nothing()
     {
         using SwitchoverBox box = Box();
