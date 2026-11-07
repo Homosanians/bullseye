@@ -10549,6 +10549,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -19703,6 +19713,36 @@
           }
         }
       },
+      "FilterRuleBadge": {
+        "required": [
+          "kind",
+          "on",
+          "offUntil",
+          "level"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "offUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "level": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "FilterRuleModel": {
         "required": [
           "id",
@@ -19792,7 +19832,7 @@
           "rules": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/FilterRuleModel"
+              "$ref": "#/components/schemas/FilterRuleBadge"
             }
           }
         }

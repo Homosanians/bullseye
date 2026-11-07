@@ -454,14 +454,22 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
             return (rows, rows.Count >= query.Limit ? rows[^1].Id : null);
         }
 
-        Priority? cursor = query.Before is { } before ? (IsUrgentEvent(before, query.SavedId) ? Priority.Urgent : Priority.Normal) : null;
+        // The cursor carries its lane ("u:" or "n:" before the id), so a verdict arriving between pages neither skips nor repeats a row; a bare
+        // id (an older page) is placed by its row as it stands now.
+        (Priority? cursor, string? at) = query.Before switch
+        {
+            null => ((Priority?)null, (string?)null),
+            { } marked when marked.StartsWith(UrgentCursor, StringComparison.Ordinal) => (Priority.Urgent, marked[UrgentCursor.Length..]),
+            { } marked when marked.StartsWith(NormalCursor, StringComparison.Ordinal) => (Priority.Normal, marked[NormalCursor.Length..]),
+            { } bare => (IsUrgentEvent(bare, query.SavedId) ? Priority.Urgent : Priority.Normal, bare),
+        };
         var lanes = new List<(Priority Priority, string? Below)>();
         if (cursor != Priority.Normal)
         {
-            lanes.Add((Priority.Urgent, query.Before));
+            lanes.Add((Priority.Urgent, at));
         }
 
-        lanes.Add((Priority.Normal, cursor == Priority.Normal ? query.Before : null));
+        lanes.Add((Priority.Normal, cursor == Priority.Normal ? at : null));
         var found = new List<FeedRow>();
         foreach ((Priority lane, string? below) in lanes)
         {
@@ -474,8 +482,17 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
             }
         }
 
-        return (found, found.Count >= query.Limit ? found[^1].Id : null);
+        if (found.Count < query.Limit)
+        {
+            return (found, null);
+        }
+
+        FeedRow last = found[^1];
+        return (found, (last.Priority == FeedFilter.PriorityName(Priority.Urgent) ? UrgentCursor : NormalCursor) + last.Id);
     }
+
+    private const string UrgentCursor = "u:";
+    private const string NormalCursor = "n:";
 
     private SqliteCommand EventsCommand(SqliteConnection connection, FeedQuery query, Priority? lane, int take)
     {

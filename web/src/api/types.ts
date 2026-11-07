@@ -3372,7 +3372,15 @@ export interface FilterSummary {
   /** Past `FILTER_SUMMARY_COUNT_CAP`: "999+". */
   capped: boolean;
   notifiesMe: boolean;
-  rules: FilterRule[];
+  rules: FilterRuleBadge[];
+}
+/** What the list's badges need of one rule, for any reader: never its params, maker or times (rules are read whole by admins only). */
+export interface FilterRuleBadge {
+  kind: string;
+  on: boolean;
+  offUntil: string | null;
+  /** A priority's level; null for other kinds. */
+  level: string | null;
 }
 export const FILTER_SUMMARY_MAX = 40;
 export const FILTER_SUMMARY_COUNT_CAP = 999;

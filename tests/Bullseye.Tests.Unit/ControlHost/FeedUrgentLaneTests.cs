@@ -69,6 +69,29 @@ public sealed class FeedUrgentLaneTests : IDisposable
     }
 
     [Fact]
+    public void A_verdict_arriving_between_pages_neither_skips_nor_repeats_a_row()
+    {
+        Seed();
+        var feed = new FeedStore(_harness.Database, () => DateTimeOffset.FromUnixTimeMilliseconds(Switched));
+        var query = new FeedQuery("ann", null, FeedFilter.Any.Resolve([]), FeedFilter.Any.Rules, null, false, null, null, null, 3) { SavedId = "door" };
+        (IReadOnlyList<FeedRow> first, string? next) = feed.Page(FeedShow.All, query);
+        Assert.Equal(Id(Switched + 20000, 3), first[^1].Id);
+
+        // The page's last row, a normal one, turns urgent before the next page is asked.
+        _harness.Database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"INSERT INTO event_verdicts (event_id, priority, keeps, filters, urgent, updated_ms) VALUES ('{Id(Switched + 20000, 3)}', 'urgent', 0, '[\"door\"]', '[\"door\"]', 2);";
+            command.ExecuteNonQuery();
+            return 0;
+        });
+        (IReadOnlyList<FeedRow> rest, _) = feed.Page(FeedShow.All, query with { Before = next });
+
+        Assert.Equal([Id(Switched - 10000, 1)], rest.Select(row => row.Id));
+    }
+
+    [Fact]
     public void Without_a_saved_filter_all_events_have_no_lane()
     {
         Seed();

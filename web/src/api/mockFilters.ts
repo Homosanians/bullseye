@@ -711,9 +711,17 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
               (subscription) =>
                 subscription.filterId === filter.id && subscription.userId === env.userId(),
             ),
-            rules: structuredClone(
-              [...rules.values()].filter((rule) => rule.filterId === filter.id),
-            ),
+            rules: [...rules.values()]
+              .filter((rule) => rule.filterId === filter.id)
+              .map((rule) => ({
+                kind: rule.kind,
+                on: rule.on,
+                offUntil: rule.offUntil,
+                level:
+                  rule.kind === 'priority' && typeof rule.params?.level === 'string'
+                    ? rule.params.level
+                    : null,
+              })),
           };
         }),
       );

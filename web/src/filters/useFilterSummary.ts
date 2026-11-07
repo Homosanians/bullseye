@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
+import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
 import type { FilterSummary } from '../api/types';
 import type { Filters } from './useFilters';
+
+/** A busy box's wait when it names none. */
+const BUSY_WAIT_S = 5;
 
 /**
  * The list's summary (E2 review; `GET filters/summary`): each listed filter's rules, whether it
@@ -17,14 +21,24 @@ export function useFilterSummary(filters: Filters): ReadonlyMap<string, FilterSu
   useEffect(() => {
     if (!filters.loaded || filters.failed) return;
     let live = true;
-    api.getFilterSummary().then(
-      (rows) => {
-        if (live) setSummary(new Map(rows.map((row) => [row.filterId, row])));
-      },
-      () => undefined,
-    );
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    // A busy box (429: the summary shares the previews' slots) is asked again after its
+    // Retry-After, as the preview is (useFilterPreview).
+    const ask = () => {
+      api.getFilterSummary().then(
+        (rows) => {
+          if (live) setSummary(new Map(rows.map((row) => [row.filterId, row])));
+        },
+        (failure: unknown) => {
+          if (!live || !(failure instanceof ApiError) || failure.status !== 429) return;
+          retry = setTimeout(ask, (failure.retryAfterSeconds ?? BUSY_WAIT_S) * 1000);
+        },
+      );
+    };
+    ask();
     return () => {
       live = false;
+      if (retry !== undefined) clearTimeout(retry);
     };
   }, [api, filters.loaded, filters.failed, key]);
   return summary;
@@ -44,7 +58,7 @@ export function badgesOf(summary: FilterSummary | undefined, now = Date.now()): 
       continue;
     }
     if (!rule.on) continue;
-    if (rule.kind === 'priority' && rule.params?.level === 'urgent') badges.push('Urgent');
+    if (rule.kind === 'priority' && rule.level === 'urgent') badges.push('Urgent');
     if (rule.kind === 'keep_footage') badges.push('Keeps footage');
   }
   return [...new Set(badges)];

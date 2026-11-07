@@ -97,7 +97,13 @@ public sealed record MySubscriptionModel(SubscriptionModel? Subscription);
 /// One listed filter in <c>GET filters/summary</c> (E2 review, add-only): its rules (the list's badges), whether it notifies me (the bell), and
 /// how many events passed it in the last 24 h, <paramref name="Capped"/> past <c>SummaryCountCap</c>.
 /// </summary>
-public sealed record FilterSummaryModel(string FilterId, int Count, bool Capped, bool NotifiesMe, IReadOnlyList<FilterRuleModel> Rules);
+public sealed record FilterSummaryModel(string FilterId, int Count, bool Capped, bool NotifiesMe, IReadOnlyList<FilterRuleBadge> Rules);
+
+/// <summary>
+/// What the list's badges need of one rule, for any reader: its kind, on or off and until when, and a priority's level (null for other kinds).
+/// Never its params as stored, who made it or when: <c>GET filters/{id}/rules</c> is for administrators.
+/// </summary>
+public sealed record FilterRuleBadge(string Kind, bool On, DateTimeOffset? OffUntil, string? Level);
 
 /// <summary>My subscription as sent: channels (at least one), level (left out: normal), the break (null: the camera's), quiet hours, a pause.</summary>
 public sealed record SubscriptionRequest(IReadOnlyList<string?>? Channels, string? Level, int? BreakSeconds, IReadOnlyList<string?>? QuietHours, DateTimeOffset? PausedUntil);
@@ -184,7 +190,8 @@ public static class FiltersApi
             .WithName("FilterSummary").WithTags("Filters")
             .WithDescription($"My listed filters (at most {SummaryMaxFilters}, placed and shown first, built-ins included, system ones never): each one's rules, whether it notifies me, and its count in the last 24 h (capped). One read for the list.")
             .RequireAccess(AccessAction.UseApp)
-            .Produces<IReadOnlyList<FilterSummaryModel>>();
+            .Produces<IReadOnlyList<FilterSummaryModel>>()
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         api.MapGet("filters/places", Places)
             .WithName("ListFilterPlaces").WithTags("Filters")
@@ -741,7 +748,7 @@ public static class FiltersApi
             foreach (Filter filter in listed)
             {
                 (int count, bool capped, _) = query.Preview(filter, reader, box, since, SummaryCountCap, 0, aborted);
-                rows.Add(new FilterSummaryModel(filter.Id, count, capped, mine.Contains(filter.Id), [.. rules.Of(filter.Id).Select(Model)]));
+                rows.Add(new FilterSummaryModel(filter.Id, count, capped, mine.Contains(filter.Id), [.. rules.Of(filter.Id).Select(Badge)]));
             }
 
             return Results.Ok(rows);
@@ -1385,6 +1392,10 @@ public static class FiltersApi
         rule.MadeByUserId,
         rule.Created,
         rule.Updated);
+
+    private static FilterRuleBadge Badge(FilterRule rule) =>
+        new(rule.Kind, rule.On, rule.OffUntil,
+            rule.Params is { } @params && ParamsJson(@params).TryGetProperty("level", out JsonElement level) && level.ValueKind == JsonValueKind.String ? level.GetString() : null);
 
     /// <summary>The params without their version, as the routes take them.</summary>
     private static JsonElement ParamsJson(FilterRuleParams @params)
