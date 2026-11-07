@@ -12,14 +12,7 @@ import styles from './events.module.css';
  * download are the player's own buttons. `full` false: the alert's actions alone (the phone's sheet,
  * whose title and first line already say the rest).
  */
-export function EventDetails({
-  hit,
-  full,
-}: {
-  hit: EventHit;
-  clock: ZoneClock;
-  full: boolean;
-}) {
+export function EventDetails({ hit, full }: { hit: EventHit; clock: ZoneClock; full: boolean }) {
   const { event, details } = hit;
   const row = hit.feedRow;
   const alert = row?.show === 'alert' ? row : null;

@@ -929,7 +929,8 @@ export function FilterEditor({
           className={styles.filtersFooter}
           role="group"
           aria-label="Save"
-          data-dirty={dirty || undefined}
+          // Save beside Discard: a phone has no room for Save as copy too until the edit is settled.
+          data-saving={(writable && dirty) || undefined}
         >
           {writable && !isNew && filter.builtIn === null && (
             <Button

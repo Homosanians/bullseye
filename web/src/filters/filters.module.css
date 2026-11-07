@@ -459,18 +459,19 @@
 }
 
 /* The footer's quiet links: secondary text with an icon, never red (the confirmation is). */
-.filtersQuietLink {
+.filtersFooter .filtersQuietLink {
   gap: var(--space-1);
   color: var(--color-text-secondary);
 }
 
-.filtersQuietLink:hover {
+.filtersFooter .filtersQuietLink:hover {
   color: var(--color-text-primary);
 }
 
-/* A phone keeps Discard and Save while dirty; Save as copy waits until the edit is saved or put back. */
+/* A phone keeps Discard and Save while a writable filter is edited; Save as copy waits until the edit
+   is saved or put back. A built-in has no Save: its Save as copy stays. */
 @media (max-width: 599px) {
-  .filtersFooter[data-dirty] .filtersCopyLink {
+  .filtersFooter[data-saving] .filtersCopyLink {
     display: none;
   }
 }
