@@ -122,7 +122,8 @@ export function ResultFilterActions({
     setPausing(true);
     api
       .putMyFilterSubscription(filter.id, {
-        channels: held.channels,
+        // A pause keeps how it goes: following its level, or its own channels.
+        channels: held.followsLevel ? null : held.channels,
         level: held.level,
         breakSeconds: held.breakSeconds,
         quietHours: held.quietHours,
