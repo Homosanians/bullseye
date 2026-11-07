@@ -2365,13 +2365,15 @@ function FiltersDoDontPattern() {
           <span key="a">
             Camera alarms: Sources Camera alarms, Camera analytics; Event types Tamper, Person…
           </span>,
-          <span key="b">🗑 Delete filter (an administrator's) · Save as copy · Save</span>,
+          <span key="b">🗑 Delete filter (an administrator's), Save as copy, Save</span>,
         ])}
         bad={bad([
           <span key="a">
             Camera events ticked Alert: Kept as it is: Counted by the camera events rule
           </span>,
-          <span key="b">A built-in filter cannot be changed or deleted · 🗑 Delete filter</span>,
+          <span key="b">
+            A built-in filter cannot be changed or deleted (in red), 🗑 Delete filter
+          </span>,
         ])}
       />
     </Block>
