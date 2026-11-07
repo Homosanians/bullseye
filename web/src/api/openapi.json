@@ -16495,12 +16495,6 @@
           "content": {
             "application/json": {
               "schema": {
-                "required": [
-                  "channels",
-                  "quietHours",
-                  "timeZone",
-                  "pausedUntil"
-                ],
                 "type": "object",
                 "properties": {
                   "channels": {
@@ -16540,9 +16534,28 @@
                       }
                     }
                   },
-                  "quietHours": {},
-                  "timeZone": {},
-                  "pausedUntil": {}
+                  "quietHours": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "timeZone": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "pausedUntil": {
+                    "type": [
+                      "null",
+                      "string"
+                    ],
+                    "format": "date-time"
+                  }
                 }
               }
             }
