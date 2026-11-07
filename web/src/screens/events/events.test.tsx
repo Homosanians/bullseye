@@ -250,7 +250,7 @@ test('the newest is selected and plays, and up and down move it', async () => {
 
 test("the pane plays a newer event in its camera's whole window, from the lead-in before it", async () => {
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek').mockResolvedValue(undefined);
-  vi.spyOn(RecordedPlayer.prototype, 'stop').mockImplementation(() => undefined);
+  const stop = vi.spyOn(RecordedPlayer.prototype, 'stop').mockImplementation(() => undefined);
   // The page is opened before the newest detection (d-person, 3 min ago) began.
   vi.setSystemTime(FAKE_NOW - 7 * 60_000);
   const { user, coverage } = renderEvents('?show=detections', {
@@ -286,6 +286,8 @@ test("the pane plays a newer event in its camera's whole window, from the lead-i
   await waitFor(() => {
     expect(seek).toHaveBeenCalledWith(start - 3000);
   });
+  seek.mockRestore();
+  stop.mockRestore();
 });
 
 test('a saved filter reads the feed under it, and its search passes it too', async () => {

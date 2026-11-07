@@ -80,9 +80,10 @@ The clip player's controls (`ClipPlayer`). The page's Patterns › Player contro
 - **The time beside the bar**, as elapsed / length ("0:07 / 0:20"). The clock ("21:11:18") is the bar's tip on a hover or a drag, and the details' When.
 - **The way on is the header's**: previous and next (`[` `]`), Download and Open in timeline sit beside the title (a dialog's or a sheet's title bar, `headerActions`), never in the playback row.
 - **No start button**: a drag of the bar or Home goes to the start of the clip. Every button has a tooltip with its key: Space plays and pauses (on the bar or the picture; a focused button takes its own Space), `,` `.` a frame, `[` `]` the items either side; the bar keeps its arrows, Page Up and Down, Home and End.
+- **The window and where it plays from**: an event's window is its start less the camera's pre-roll to its end plus the camera's post-roll (`clipWindowOf`, the rolls the row carries), the event its span in the accent; playback begins at the event's start less the lead-in (`playback.event_lead_in`), never before the window (`playStartOf`). Home and the bar's start are the window's start. Each item reads now as it opens, so a pane kept while another event is chosen never cuts the new one short. A case's clip has no event: it plays from its start.
 - Playback's control bar (`PlaybackControls`, `.stageButton`) is its own: bare icon buttons over the picture, one size, 44 px on touch. It is not this component and keeps its layout.
 
-**Do:** one look and one size, one playback row, the time beside the bar, the way on in the header. **Don't:** filled, boxed, bare, a dropdown and a segmented track in one row; the clock on its own line; previous, next and download mixed into the playing controls.
+**Do:** one look and one size, one playback row, the time beside the bar, the way on in the header. **Don't:** filled, boxed, bare, a dropdown and a segmented track in one row; the clock on its own line; previous, next and download mixed into the playing controls; the lead-in as the window's start (a pre-roll of 3 s where the camera keeps 5 s), or a window cut at the moment the pane was opened (an event's few seconds of pre-roll and no span).
 
 ## Adding a component
 
