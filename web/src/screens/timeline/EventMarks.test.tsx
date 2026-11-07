@@ -810,7 +810,7 @@ test('The_gap_chip_is_compact_keeps_clear_of_the_marks_column_and_names_the_gap'
 
   const chip = screen.getByTestId('gap-chip');
   expect(chip).toHaveTextContent(/^next \d{1,2}:\d{2} [AP]M$/);
-  expect(chip).toHaveAttribute('aria-label', expect.stringMatching(/^No footage [^a-z0-9]+ next /));
+  expect(chip).toHaveAttribute('aria-label', expect.stringMatching(/^No footage, next \d{1,2}:\d{2} [AP]M$/));
   // The marks' column is the scale's edge: the chip says so, and the stylesheet keeps it clear.
   expect(chip).toHaveAttribute('data-marks');
 });
