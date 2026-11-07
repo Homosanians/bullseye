@@ -62,6 +62,8 @@ import { FilterSheet } from '../feed/FilterSheet';
 import { createApiClient } from '../api/client';
 import { createMockControlPlane } from '../api/mock';
 import { MeContext } from '../api/permissions';
+import { CameraPlaces } from '../filters/CameraPlaces';
+import type { Places } from '../filters/places';
 import { FilterEditor } from '../filters/FilterEditor';
 import { DoDont } from './DoDont';
 import { SortableList } from '../components/SortableList';
@@ -96,7 +98,7 @@ import { DRAWN_SOURCES, kindLook, knownKinds } from '../events/eventKinds';
 import { sourceDrawn } from '../events/eventWords';
 import { CameraHoverTable } from '../screens/settings/StorageOverview';
 import { cameraFootage } from '../screens/settings/storageSegments';
-import type { SavedFilter, StreamEstimate } from '../api/types';
+import type { SavedFilter, StreamEstimate, Zone } from '../api/types';
 import styles from './designSystem.module.css';
 import { PlayerControlsSpecimen } from './PlayerControlsSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
@@ -666,6 +668,7 @@ export function DesignSystemPage() {
         <SettingsPattern />
         <SettingsTablePattern />
         <EventTypesPattern />
+        <CheckboxListsPattern />
         <ModulesPattern />
         <OptionsPattern />
         <FeedPattern />
@@ -1450,6 +1453,87 @@ function EventTypesPattern() {
           Alerts and kept footage: <a href="#filters-do-dont">the filters on the Events page</a>
         </p>
       </SettingGroup>
+    </Block>
+  );
+}
+
+const DS_STATUS = [
+  { value: 'online', label: 'Online', count: 8 },
+  { value: 'unreachable', label: 'Unreachable', count: 1 },
+  { value: 'connecting', label: 'Connecting', count: 0 },
+];
+
+const DS_PLACES_CAMERAS = [
+  { id: 'gate', name: 'Gate' },
+  { id: 'yard', name: 'Yard' },
+  { id: 'barn', name: 'Barn' },
+];
+const dsZone = (id: string, name: string): Zone => ({
+  id,
+  name,
+  kind: 'alert',
+  points: [],
+  labels: [],
+  schedule: null,
+  minBoxHeight: null,
+  color: 'zone-1',
+});
+const DS_PLACES_ZONES = new Map([['gate', [dsZone('drive', 'Dune'), dsZone('path', 'Path')]]]);
+
+/** One look for every list of ticks: the shared tree, never a hand-made list. */
+function CheckboxListsPattern() {
+  const [status, setStatus] = useState<ReadonlySet<string>>(new Set(['online']));
+  const [places, setPlaces] = useState<Places>({
+    whole: ['yard'],
+    zoned: { gate: ['drive', 'path'] },
+  });
+  return (
+    <Block
+      id="checkbox-lists"
+      title="Lists of ticks"
+      rule="Every list of checkboxes is one CheckboxTree, compact rows (the dense list-row token): the Events search column (groups that fold, a mixed parent), a filter column's sections (a count at the right, no parent where a section has no all), the filter editor's cameras (a ticked camera's small choice at its row's end, opening the zone choice under it). A screen never draws a list of Checkbox in a map: a guard test fails on one."
+    >
+      <DoDont
+        good={{
+          example: (
+            <div className={styles.feedDemo}>
+              <CheckboxTree
+                label="Status"
+                items={DS_STATUS.map((one) => ({
+                  id: one.value,
+                  label: one.label,
+                  count: one.count,
+                }))}
+                checked={status}
+                onChange={setStatus}
+              />
+              <CameraPlaces
+                cameras={DS_PLACES_CAMERAS}
+                zones={DS_PLACES_ZONES}
+                value={places}
+                onChange={setPlaces}
+                admin
+              />
+            </div>
+          ),
+          why: 'one CheckboxTree: counts in their own column at the right, a row’s own choice at its end.',
+        }}
+        bad={{
+          example: (
+            <div className={styles.feedDemo}>
+              {DS_STATUS.map((one) => (
+                <Checkbox
+                  key={one.value}
+                  label={`${one.label} (${String(one.count)})`}
+                  checked={status.has(one.value)}
+                  onChange={() => undefined}
+                />
+              ))}
+            </div>
+          ),
+          why: 'a screen’s own list of Checkbox in a map (the old Devices filter): another look, its own spacing and counts. "make it all one look".',
+        }}
+      />
     </Block>
   );
 }

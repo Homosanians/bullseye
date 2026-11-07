@@ -4978,23 +4978,6 @@ a.cardStorage:hover {
   font-size: var(--font-size-table);
 }
 
-/* A tree label: the words end in an ellipsis, the count after them always shows. */
-.logOption {
-  display: flex;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.logOption > :first-child {
-  flex: 0 1 auto;
-}
-
-/* Small text takes the darker tertiary, as the filter groups' counts do. */
-.logCount {
-  flex: none;
-  color: var(--color-text-tertiary-small);
-}
-
 .logTime {
   display: flex;
   flex-direction: column;
