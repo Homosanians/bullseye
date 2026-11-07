@@ -1,0 +1,119 @@
+using Bullseye.Control.Domain.Settings;
+
+namespace Bullseye.Control.Domain.Modules;
+
+/// <summary>
+/// What a module adds to Bullseye's extension points (manifest schema 2). Every point here is <em>additive</em> (a project decision's
+/// amendment): several modules contribute side by side, in a fixed order (<see cref="AdditivePoint"/>), and none
+/// overwrites another. An <em>exclusive</em> point (one provider per camera, such as PTZ with ONVIF as the built-in) is a different
+/// kind and will sit beside these, not inside them.
+/// </summary>
+public sealed record ModuleContributions(IReadOnlyList<ModuleSettingsContribution> Settings)
+{
+    /// <summary>A module that contributes nothing: every schema 1 manifest.</summary>
+    public static ModuleContributions None { get; } = new([]);
+
+    public bool IsEmpty => Settings.Count == 0;
+}
+
+/// <summary>
+/// Some of a module's own settings, put at one <see cref="SettingsTarget"/>: <paramref name="Title"/> is the card's heading on a
+/// page, or the subheading over the rows in a card, a camera-panel group or the module's own panel. Moving them is a change of
+/// <paramref name="Target"/> alone.
+/// </summary>
+public sealed record ModuleSettingsContribution(string Target, string Title, int Order, IReadOnlyList<string> Rows);
+
+/// <summary>What a settings target is: a page (the module adds a card), a card or a camera-panel group (it adds rows), or the module's own panel on Settings › Modules.</summary>
+public enum SettingsTargetKind
+{
+    Page,
+    Card,
+    CameraGroup,
+    ModulePanel,
+}
+
+/// <summary>One place in the settings UI a module may contribute settings to, from <c>src/Bullseye.Contracts/settings-targets.json</c>.</summary>
+public sealed record SettingsTarget(string Id, SettingsTargetKind Kind)
+{
+    /// <summary>The layer the rows are set at there: a camera-panel group's are the camera's, every other target's the global layer's.</summary>
+    public SettingLayer Layer => Kind == SettingsTargetKind.CameraGroup ? SettingLayer.Camera : SettingLayer.Global;
+}
+
+/// <summary>
+/// An additive extension point's one ordering rule: by the contribution's own order, then by module id. Deterministic, so two modules
+/// that contribute to one place always sit in the same order, each beside the other.
+/// </summary>
+public static class AdditivePoint
+{
+    /// <summary>The items in the point's order: lowest <c>order</c> first, ties by module id (ordinal).</summary>
+    public static IReadOnlyList<(string ModuleId, T Item)> Order<T>(IEnumerable<(string ModuleId, int Order, T Item)> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        return [.. items.OrderBy(item => item.Order).ThenBy(item => item.ModuleId, StringComparer.Ordinal).Select(item => (item.ModuleId, item.Item))];
+    }
+
+    /// <summary>The settings contributions to one target of these modules, in the point's order.</summary>
+    public static IReadOnlyList<(string ModuleId, ModuleSettingsContribution Item)> SettingsAt(IEnumerable<ModuleManifest> modules, string target)
+    {
+        ArgumentNullException.ThrowIfNull(modules);
+        return Order(modules.SelectMany(module => module.Contributes.Settings
+            .Where(contribution => string.Equals(contribution.Target, target, StringComparison.Ordinal))
+            .Select(contribution => (module.Id, contribution.Order, contribution))));
+    }
+}
+
+/// <summary>
+/// The rules of a manifest's settings contributions that a schema cannot state, one manifest at a time: a module contributes only its
+/// own settings, at a known target, at a layer the catalogue allows there, and never its global switch (that is Settings › Modules').
+/// </summary>
+public static class ModuleContributionRules
+{
+    /// <summary>The schema contributions come with.</summary>
+    public const int Schema = 2;
+
+    public static IEnumerable<string> Problems(ModuleManifest manifest, IReadOnlyDictionary<string, SettingInfo> catalogue, IReadOnlyDictionary<string, SettingsTarget> targets)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        ArgumentNullException.ThrowIfNull(catalogue);
+        ArgumentNullException.ThrowIfNull(targets);
+        string who = $"The module {manifest.Id}";
+        if (!manifest.Contributes.IsEmpty && manifest.Schema < Schema)
+        {
+            yield return $"{who} contributes settings, which come with manifest schema {Schema}.";
+        }
+
+        foreach (ModuleSettingsContribution contribution in manifest.Contributes.Settings)
+        {
+            if (!targets.TryGetValue(contribution.Target, out SettingsTarget? target))
+            {
+                yield return $"{who} contributes settings to {contribution.Target}, which is not a settings target.";
+                continue;
+            }
+
+            foreach (string row in contribution.Rows)
+            {
+                if (!manifest.Settings.Contains(row, StringComparer.Ordinal))
+                {
+                    yield return $"{who} contributes the setting {row} to {target.Id}, which is not one of its own settings.";
+                    continue;
+                }
+
+                if (string.Equals(row, manifest.Switch.Setting, StringComparison.Ordinal) && target.Layer != SettingLayer.Camera)
+                {
+                    yield return $"{who} contributes its switch {row} to {target.Id}; the switch is on Settings › Modules, and only a camera's own value is drawn elsewhere.";
+                    continue;
+                }
+
+                if (catalogue.TryGetValue(row, out SettingInfo? info) && !info.AllowedAt(target.Layer))
+                {
+                    yield return $"{who} contributes the setting {row} to {target.Id}, but it may not be set at the {target.Layer.ToString().ToLowerInvariant()} layer.";
+                }
+            }
+        }
+
+        foreach (IGrouping<string, ModuleSettingsContribution> twice in manifest.Contributes.Settings.GroupBy(contribution => contribution.Target, StringComparer.Ordinal).Where(group => group.Count() > 1))
+        {
+            yield return $"{who} contributes to {twice.Key} twice.";
+        }
+    }
+}

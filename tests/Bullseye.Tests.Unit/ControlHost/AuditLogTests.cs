@@ -280,11 +280,11 @@ public sealed class AuditLogTests
     [Fact]
     public void The_names_of_what_is_audited_are_the_contracts_and_each_is_a_lower_case_word_with_underscores()
     {
-        Assert.Equal(31, AuditActions.All.Count);
+        Assert.Equal(32, AuditActions.All.Count);
         Assert.Equal(AuditActions.All.Count, AuditActions.All.Distinct().Count());
         Assert.All(AuditActions.All, name => Assert.Matches("^[a-z]+(_[a-z]+)*$", name));
-        Assert.Equal(["sign_in", "filter_rule_changed"], [AuditActions.All[0], AuditActions.All[^1]]);
-        Assert.Equal(["armed_changed", "filter_changed", "subscription_changed", "filter_rule_changed"], AuditActions.All.TakeLast(4));
+        Assert.Equal(["sign_in", "module_data_deleted"], [AuditActions.All[0], AuditActions.All[^1]]);
+        Assert.Equal(["filter_changed", "subscription_changed", "filter_rule_changed", "module_data_deleted"], AuditActions.All.TakeLast(4));
     }
 
     [Fact]

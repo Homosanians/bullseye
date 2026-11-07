@@ -242,6 +242,12 @@ public static class Problems
     /// </summary>
     public const string ModuleOff = "urn:bullseye:problem:module-off";
 
+    /// <summary>
+    /// 409: deleting a module's data while the module is on for any camera. Its data is deleted only while
+    /// nothing writes it. The <c>module</c> extension names the module.
+    /// </summary>
+    public const string ModuleOn = "urn:bullseye:problem:module-on";
+
     /// <summary>5xx: something failed on the server. Nothing about it is in the answer; the log has the type and the stack.</summary>
     public const string Internal = "urn:bullseye:problem:internal-error";
 

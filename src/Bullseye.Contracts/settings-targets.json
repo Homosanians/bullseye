@@ -1,0 +1,13 @@
+{
+  "description": "The places in the settings UI a module may contribute settings to (manifest schema 2, contributes.settings[].target). One list for the control host, which checks every manifest against it at start, and the web app, which draws a ModuleSettings slot at each of them; web/src/modules/settings-targets.json is a copy that a test keeps equal. page: the module adds a card at the end of the page. card: rows at the end of that card (its id is the settings search's card id). camera: rows in that group of a camera's panel, at the camera layer. modules: the module's own panel on Settings › Modules.",
+  "targets": [
+    { "id": "general", "kind": "page" },
+    { "id": "general.privacy", "kind": "card" },
+    { "id": "intelligence", "kind": "page" },
+    { "id": "intelligence.detection", "kind": "card" },
+    { "id": "events", "kind": "page" },
+    { "id": "camera.detection", "kind": "camera" },
+    { "id": "camera.events", "kind": "camera" },
+    { "id": "modules", "kind": "modules" }
+  ]
+}

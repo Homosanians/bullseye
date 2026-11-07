@@ -14,8 +14,11 @@ public sealed record ModuleManifest(int Schema, string Id, string Version, strin
     IReadOnlyList<ModuleTable> Tables, IReadOnlyList<string> Models, ModuleBudget Budget,
     ModulePlacementNeeds Placement, IReadOnlyList<ModulePermission> Permissions)
 {
-    /// <summary>The schema version this release reads.</summary>
-    public const int CurrentSchema = 1;
+    /// <summary>The newest schema version this release reads; it reads every one from 1.</summary>
+    public const int CurrentSchema = 2;
+
+    /// <summary>What the module adds to the additive extension points (schema 2): today its settings contributions. Empty for schema 1.</summary>
+    public ModuleContributions Contributes { get; init; } = ModuleContributions.None;
 }
 
 /// <summary>The licence flag a module needs (D3) and what kind of licence it is: <c>free</c>, <c>paid</c> or <c>trial</c>.</summary>
@@ -47,72 +50,103 @@ public sealed record ModulePlacementNeeds(IReadOnlyList<string> Requires, IReadO
 public sealed record ModulePermission(string Name, string Level);
 
 /// <summary>
-/// The rules between manifests and the settings catalogue that a schema cannot state. A pure function: the registry runs it at start
-/// and refuses the start on any problem.
+/// The rules between manifests and the settings catalogue that a schema cannot state. Pure functions, in two parts: a manifest's own
+/// problems (<see cref="Own"/>), and its conflicts with the modules already accepted (<see cref="Conflicts"/>). The registry runs both
+/// at start and turns off only the module they name: a broken manifest never stops the host or another module.
 /// </summary>
 public static class ModuleManifestRules
 {
     /// <summary>Every problem of the manifests, together: each against the catalogue, and the manifests against each other.</summary>
-    public static IReadOnlyList<string> Problems(IReadOnlyList<ModuleManifest> manifests, IReadOnlyList<SettingInfo> catalogue)
+    public static IReadOnlyList<string> Problems(IReadOnlyList<ModuleManifest> manifests, IReadOnlyList<SettingInfo> catalogue, IReadOnlyList<SettingsTarget> targets)
     {
         ArgumentNullException.ThrowIfNull(manifests);
         ArgumentNullException.ThrowIfNull(catalogue);
-        var problems = new List<string>();
+        ArgumentNullException.ThrowIfNull(targets);
         Dictionary<string, SettingInfo> known = catalogue.ToDictionary(info => info.Path, StringComparer.Ordinal);
-
-        foreach (ModuleManifest manifest in manifests)
-        {
-            string who = $"The module {manifest.Id}";
-            if (manifest.Schema != ModuleManifest.CurrentSchema)
-            {
-                problems.Add($"{who} has manifest schema {manifest.Schema}; this release reads schema {ModuleManifest.CurrentSchema}.");
-            }
-
-            if (!manifest.Settings.Contains(manifest.Switch.Setting, StringComparer.Ordinal))
-            {
-                problems.Add($"{who}: its switch {manifest.Switch.Setting} is not among the settings it owns.");
-            }
-
-            foreach (string path in manifest.Settings.Where(path => !known.ContainsKey(path)))
-            {
-                problems.Add($"{who} names the setting {path}, which is not in the settings catalogue.");
-            }
-
-            if (known.TryGetValue(manifest.Switch.Setting, out SettingInfo? info))
-            {
-                if (!string.Equals(info.Unit, "on/off", StringComparison.Ordinal))
-                {
-                    problems.Add($"{who}: its switch {manifest.Switch.Setting} is not an on/off setting.");
-                }
-
-                if (!info.AllowedAt(SettingLayer.Global) || manifest.Switch.PerCamera != info.AllowedAt(SettingLayer.Camera))
-                {
-                    problems.Add($"{who}: the scopes of its switch are not the layers {manifest.Switch.Setting} may be set at.");
-                }
-            }
-            else if (!manifest.Settings.Contains(manifest.Switch.Setting, StringComparer.Ordinal))
-            {
-                problems.Add($"{who}: its switch {manifest.Switch.Setting} is not in the settings catalogue.");
-            }
-        }
-
-        problems.AddRange(manifests.GroupBy(manifest => manifest.Id, StringComparer.Ordinal).Where(group => group.Count() > 1)
-            .Select(group => $"Two manifests have the id {group.Key}."));
-
-        problems.AddRange(manifests
-            .SelectMany(manifest => manifest.Settings.Distinct(StringComparer.Ordinal).Select(path => (path, manifest.Id)))
-            .GroupBy(claim => claim.path, StringComparer.Ordinal)
-            .Where(group => group.Count() > 1)
-            .Select(group => $"The setting {group.Key} is claimed by more than one module: {string.Join(", ", group.Select(claim => claim.Id))}."));
-
+        Dictionary<string, SettingsTarget> places = targets.ToDictionary(target => target.Id, StringComparer.Ordinal);
+        var problems = new List<string>();
         for (int i = 0; i < manifests.Count; i++)
         {
-            for (int j = i + 1; j < manifests.Count; j++)
+            problems.AddRange(Own(manifests[i], known, places));
+            problems.AddRange(Conflicts(manifests[i], [.. manifests.Take(i)]));
+        }
+
+        return problems;
+    }
+
+    /// <summary>The problems of one manifest alone: its schema, its switch, its settings against the catalogue, and its contributions.</summary>
+    public static IReadOnlyList<string> Own(ModuleManifest manifest, IReadOnlyDictionary<string, SettingInfo> known, IReadOnlyDictionary<string, SettingsTarget> targets)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        ArgumentNullException.ThrowIfNull(known);
+        ArgumentNullException.ThrowIfNull(targets);
+        var problems = new List<string>();
+        string who = $"The module {manifest.Id}";
+        if (manifest.Schema is < 1 or > ModuleManifest.CurrentSchema)
+        {
+            problems.Add($"{who} has manifest schema {manifest.Schema}; this release reads schema 1 to {ModuleManifest.CurrentSchema}.");
+        }
+
+        if (!manifest.Settings.Contains(manifest.Switch.Setting, StringComparer.Ordinal))
+        {
+            problems.Add($"{who}: its switch {manifest.Switch.Setting} is not among the settings it owns.");
+        }
+
+        foreach (string path in manifest.Settings.Where(path => !known.ContainsKey(path)))
+        {
+            problems.Add($"{who} names the setting {path}, which is not in the settings catalogue.");
+        }
+
+        // A module's settings are its own namespace (the switch aside, which may sit with its kind: analysis.plates), so no
+        // module can own a core setting or another module's.
+        foreach (string path in manifest.Settings.Where(path => path != manifest.Switch.Setting && !path.StartsWith(manifest.Id + ".", StringComparison.Ordinal)))
+        {
+            problems.Add($"{who} owns the setting {path}, which is outside its namespace {manifest.Id}.*.");
+        }
+
+        if (known.TryGetValue(manifest.Switch.Setting, out SettingInfo? info))
+        {
+            if (!string.Equals(info.Unit, "on/off", StringComparison.Ordinal))
             {
-                if (Overlap(manifests[i].ApiPrefix, manifests[j].ApiPrefix))
-                {
-                    problems.Add($"The modules {manifests[i].Id} and {manifests[j].Id} claim the same API section: {manifests[i].ApiPrefix} and {manifests[j].ApiPrefix}.");
-                }
+                problems.Add($"{who}: its switch {manifest.Switch.Setting} is not an on/off setting.");
+            }
+
+            if (!info.AllowedAt(SettingLayer.Global) || manifest.Switch.PerCamera != info.AllowedAt(SettingLayer.Camera))
+            {
+                problems.Add($"{who}: the scopes of its switch are not the layers {manifest.Switch.Setting} may be set at.");
+            }
+        }
+        else if (!manifest.Settings.Contains(manifest.Switch.Setting, StringComparer.Ordinal))
+        {
+            problems.Add($"{who}: its switch {manifest.Switch.Setting} is not in the settings catalogue.");
+        }
+
+        problems.AddRange(ModuleContributionRules.Problems(manifest, known, targets));
+        return problems;
+    }
+
+    /// <summary>What a manifest claims that a module accepted before it already has: its id, a setting, or its API section.</summary>
+    public static IReadOnlyList<string> Conflicts(ModuleManifest manifest, IReadOnlyList<ModuleManifest> accepted)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        ArgumentNullException.ThrowIfNull(accepted);
+        var problems = new List<string>();
+        foreach (ModuleManifest other in accepted)
+        {
+            if (string.Equals(other.Id, manifest.Id, StringComparison.Ordinal))
+            {
+                problems.Add($"Two manifests have the id {manifest.Id}.");
+                continue;
+            }
+
+            foreach (string path in manifest.Settings.Where(path => other.Settings.Contains(path, StringComparer.Ordinal)))
+            {
+                problems.Add($"The setting {path} is claimed by more than one module: {other.Id}, {manifest.Id}.");
+            }
+
+            if (Overlap(other.ApiPrefix, manifest.ApiPrefix))
+            {
+                problems.Add($"The modules {other.Id} and {manifest.Id} claim the same API section: {other.ApiPrefix} and {manifest.ApiPrefix}.");
             }
         }
 

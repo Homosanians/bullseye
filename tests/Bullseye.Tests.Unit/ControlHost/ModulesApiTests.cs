@@ -142,6 +142,73 @@ public class ModulesApiTests
         Assert.Equal(["gate"], asViewer.GetProperty("onCameras").EnumerateArray().Select(id => id.GetString()!));
     }
 
+    [Fact]
+    public async Task The_modules_list_says_where_each_modules_settings_are_drawn_and_what_the_modules_page_shows()
+    {
+        await using ControlHostFixture host = await Start();
+        await host.SignInAsync();
+
+        JsonElement plates = Plates(await host.Client.GetFromJsonAsync<JsonElement>("api/v1/modules"));
+
+        Assert.Equal(["intelligence", "camera.detection"], plates.GetProperty("contributes").GetProperty("settings").EnumerateArray().Select(entry => entry.GetProperty("target").GetString()!));
+        Assert.Equal(["global", "camera"], plates.GetProperty("switchScopes").EnumerateArray().Select(scope => scope.GetString()!));
+        Assert.Equal("free", plates.GetProperty("licenceKind").GetString());
+        Assert.Equal("sensitive", plates.GetProperty("permissions")[0].GetProperty("level").GetString());
+        Assert.Equal(5, plates.GetProperty("tables").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task An_admin_deletes_a_modules_data_only_while_it_is_off_and_only_its_own_rows()
+    {
+        await using ControlHostFixture host = await Start();
+        MediaLinkTests.AddCamera(host, "gate");
+        await host.SignInAsync();
+        ControlDatabase control = host.Services.GetRequiredService<ControlDatabase>();
+        control.Write((connection, transaction) =>
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "CREATE TABLE lists (id TEXT, module TEXT); INSERT INTO lists VALUES ('a', 'plates'), ('b', 'faces');";
+            return command.ExecuteNonQuery();
+        });
+
+        using HttpResponseMessage unconfirmed = await host.Client.DeleteAsync("api/v1/modules/plates/data");
+        using HttpResponseMessage unknown = await host.Client.DeleteAsync("api/v1/modules/nothing/data?confirm=nothing");
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = true });
+        using HttpResponseMessage whileOn = await host.Client.DeleteAsync("api/v1/modules/plates/data?confirm=plates");
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = false });
+        using HttpResponseMessage whileOff = await host.Client.DeleteAsync("api/v1/modules/plates/data?confirm=plates");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, unconfirmed.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, whileOn.StatusCode);
+        Assert.Equal(Problems.ModuleOn, (await whileOn.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("type").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, whileOff.StatusCode);
+        string left = control.Write((connection, transaction) =>
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "SELECT group_concat(id) FROM lists";
+            return (string)command.ExecuteScalar()!;
+        });
+        Assert.Equal("b", left);
+        Assert.True(host.Services.GetRequiredService<SettingsStore>().Snapshot().Cameras.ContainsKey("gate"));
+    }
+
+    [Fact]
+    public async Task A_viewer_cannot_delete_a_modules_data()
+    {
+        await using ControlHostFixture host = await Start();
+        MediaLinkTests.AddCamera(host, "gate");
+        await host.SignInAsync();
+        HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.66"));
+        await ScopedUser.ViewOnly("vera", "gate").SignInAsync(host, viewer);
+
+        using HttpResponseMessage refused = await viewer.DeleteAsync("api/v1/modules/plates/data?confirm=plates");
+
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+    }
+
     private static JsonElement Plates(JsonElement modules) =>
         modules.EnumerateArray().Single(module => module.GetProperty("id").GetString() == "plates");
 }

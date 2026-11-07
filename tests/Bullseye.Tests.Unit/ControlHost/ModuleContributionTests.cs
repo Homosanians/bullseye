@@ -1,0 +1,230 @@
+using System.Text.Json.Nodes;
+using Bullseye.Control.Domain.Modules;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Modules;
+using Bullseye.Control.Host.Store;
+using Bullseye.Tests.Unit.Control;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>
+/// Modules extend Bullseye through the settings contribution point without breaking it or each other: a fake second module, demo,
+/// lives in these tests only, beside plates.
+/// </summary>
+public class ModuleContributionTests
+{
+    private const string DemoSwitch = "analysis.demo";
+    private const string DemoLevel = "demo.level";
+    private const string DemoWorker = "demo.worker";
+
+    /// <summary>The catalogue with demo's three settings added; nothing of demo is in the real one.</summary>
+    private static readonly IReadOnlyList<SettingInfo> Catalogue =
+    [
+        .. SettingCatalog.All,
+        new SettingInfo(DemoSwitch, SettingLevels.Global | SettingLevels.Camera, "on/off", "Demo's switch."),
+        new SettingInfo(DemoLevel, SettingLevels.Global | SettingLevels.Camera, "percent", "Demo's level."),
+        new SettingInfo(DemoWorker, SettingLevels.Global, "text", "Demo's worker, global only."),
+    ];
+
+    private static JsonObject Demo(int order = 100)
+    {
+        JsonObject manifest = ModuleManifestTests.Plates();
+        manifest["id"] = "demo";
+        manifest["name"] = "Demo";
+        manifest["switch"]!["setting"] = DemoSwitch;
+        manifest["settings"] = new JsonArray(DemoSwitch, DemoLevel, DemoWorker);
+        manifest["api"]!["prefix"] = "/api/v1/demo";
+        manifest["tables"] = new JsonArray();
+        manifest["contributes"] = new JsonObject
+        {
+            ["settings"] = new JsonArray(
+                Contribution("intelligence", "Demo", order, DemoLevel),
+                Contribution("modules", "Worker", 100, DemoWorker)),
+        };
+        return manifest;
+    }
+
+    private static JsonObject Contribution(string target, string title, int order, params string[] rows) => new()
+    {
+        ["target"] = target,
+        ["title"] = title,
+        ["order"] = order,
+        ["rows"] = new JsonArray([.. rows.Select(row => (JsonNode)row)]),
+    };
+
+    private static ModuleRegistry Load(params (string Name, JsonObject Manifest)[] manifests) =>
+        new([.. manifests.Select(entry => (entry.Name, entry.Manifest.ToJsonString()))], ManifestSchema.Builtin(), Catalogue,
+            SettingsTargets.Builtin, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+
+    private static IReadOnlyList<string> ProblemsOf(JsonObject manifest)
+    {
+        ModuleRegistry registry = Load(("m.json", manifest));
+        FailedModule failed = Assert.Single(registry.Failed);
+        return failed.Problems;
+    }
+
+    [Fact]
+    public void Plates_contributes_its_tuning_to_intelligence_and_a_cameras_own_values_to_the_detection_group()
+    {
+        ModuleManifest plates = ModuleRegistry.Builtin().Find("plates")!;
+
+        Assert.Equal(2, plates.Schema);
+        Assert.Equal(["intelligence", "camera.detection"], plates.Contributes.Settings.Select(contribution => contribution.Target));
+        Assert.Equal([SettingPaths.PlateMinConfidence, SettingPaths.PlateMinHeight], plates.Contributes.Settings[0].Rows);
+        Assert.Equal([SettingPaths.Plates, SettingPaths.PlateMinConfidence, SettingPaths.PlateMinHeight], plates.Contributes.Settings[1].Rows);
+        Assert.Empty(ModuleRegistry.Builtin().Failed);
+    }
+
+    [Fact]
+    public void A_contribution_to_a_target_that_is_not_in_the_shared_list_turns_the_module_off()
+    {
+        JsonObject manifest = Demo();
+        manifest["contributes"]!["settings"]!.AsArray().Add(Contribution("intelligence.nowhere", "Demo", 1, DemoLevel));
+
+        Assert.Contains(ProblemsOf(manifest), problem => problem.Contains("intelligence.nowhere, which is not a settings target", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_module_cannot_contribute_another_modules_rows_or_a_core_setting()
+    {
+        JsonObject others = Demo();
+        others["contributes"]!["settings"] = new JsonArray(Contribution("intelligence", "Demo", 1, SettingPaths.PlateMinHeight));
+        JsonObject core = Demo();
+        core["contributes"]!["settings"] = new JsonArray(Contribution("general", "Demo", 1, SettingPaths.DetectionModel));
+
+        Assert.Contains(ProblemsOf(others), problem => problem.Contains($"{SettingPaths.PlateMinHeight} to intelligence, which is not one of its own settings", StringComparison.Ordinal));
+        Assert.Contains(ProblemsOf(core), problem => problem.Contains($"{SettingPaths.DetectionModel} to general, which is not one of its own settings", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_modules_settings_are_its_own_namespace_so_it_cannot_own_a_core_setting()
+    {
+        JsonObject manifest = Demo();
+        manifest["settings"]!.AsArray().Add(SettingPaths.DetectionModel);
+
+        Assert.Contains(ProblemsOf(manifest), problem => problem.Contains($"{SettingPaths.DetectionModel}, which is outside its namespace demo.*", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_global_switch_is_never_a_contributed_row_but_a_cameras_own_value_may_be()
+    {
+        JsonObject page = Demo();
+        page["contributes"]!["settings"] = new JsonArray(Contribution("intelligence", "Demo", 1, DemoSwitch));
+        JsonObject camera = Demo();
+        camera["contributes"]!["settings"] = new JsonArray(Contribution("camera.detection", "Demo", 1, DemoSwitch, DemoLevel));
+
+        Assert.Contains(ProblemsOf(page), problem => problem.Contains($"its switch {DemoSwitch} to intelligence", StringComparison.Ordinal));
+        Assert.Empty(Load(("m.json", camera)).Failed);
+    }
+
+    [Fact]
+    public void A_row_goes_only_where_the_catalogue_allows_its_layer()
+    {
+        JsonObject manifest = Demo();
+        manifest["contributes"]!["settings"] = new JsonArray(Contribution("camera.detection", "Demo", 1, DemoWorker));
+
+        Assert.Contains(ProblemsOf(manifest), problem => problem.Contains($"{DemoWorker} to camera.detection, but it may not be set at the camera layer", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Contributions_come_with_schema_2()
+    {
+        JsonObject manifest = Demo();
+        manifest["schema"] = 1;
+
+        Assert.Contains(ProblemsOf(manifest), problem => problem.Contains("contributes settings, which come with manifest schema 2", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_broken_manifest_turns_off_only_its_own_module_and_is_listed_as_failed()
+    {
+        JsonObject broken = Demo();
+        broken["contributes"]!["settings"] = new JsonArray(Contribution("nowhere", "Demo", 1, DemoLevel));
+
+        ModuleRegistry registry = Load(("a-demo.json", broken), ("b-garbled.json", new JsonObject { ["id"] = "garbled" }), ("plates.json", ModuleManifestTests.Plates()));
+
+        Assert.Equal(["plates"], registry.All.Select(module => module.Id));
+        Assert.Equal(["demo", "garbled"], registry.Failed.Select(module => module.Id));
+        Assert.True(registry.IsFailed(registry.OwnerOf("/api/v1/demo/anything")!));
+        Assert.Null(registry.OwnerOf("/api/v1/garbled"));
+
+        IReadOnlyList<ModuleModel> listed = ModulesApi.Build(registry, DefaultSettingsView(), ["gate"], _ => true);
+        Assert.Equal(["plates", "demo", "garbled"], listed.Select(module => module.Id));
+        Assert.Equal(["off", "failed", "failed"], listed.Select(module => module.State));
+        Assert.All(listed.Skip(1), module => Assert.False(module.On));
+    }
+
+    [Fact]
+    public void A_manifest_that_is_not_even_json_is_listed_by_its_file_name()
+    {
+        ModuleRegistry registry = new([("broken.json", "{ not json"), ("plates.json", ModuleManifestTests.Plates().ToJsonString())], ManifestSchema.Builtin());
+
+        Assert.Equal(["plates"], registry.All.Select(module => module.Id));
+        FailedModule failed = Assert.Single(registry.Failed);
+        Assert.Equal("broken", failed.Id);
+        Assert.Null(failed.Manifest);
+    }
+
+    [Fact]
+    public void Of_two_modules_claiming_one_thing_the_later_one_is_turned_off_and_the_first_keeps_running()
+    {
+        JsonObject copy = Demo();
+        copy["id"] = "copy";
+        copy["api"]!["prefix"] = "/api/v1/copy";
+
+        ModuleRegistry registry = Load(("a.json", Demo()), ("b.json", copy));
+
+        Assert.Equal(["demo"], registry.All.Select(module => module.Id));
+        Assert.Contains(Assert.Single(registry.Failed).Problems, problem => problem.Contains($"The setting {DemoSwitch} is claimed by more than one module: demo, copy", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Demo_coexists_with_plates_and_two_contributions_to_one_target_sit_side_by_side_by_order_then_id()
+    {
+        ModuleRegistry registry = Load(("demo.json", Demo(order: 100)), ("plates.json", ModuleManifestTests.Plates()));
+
+        Assert.Empty(registry.Failed);
+        Assert.Equal(["demo", "plates"], AdditivePoint.SettingsAt(registry.All, "intelligence").Select(entry => entry.ModuleId));
+        Assert.Equal(["demo"], AdditivePoint.SettingsAt(registry.All, "modules").Select(entry => entry.ModuleId));
+        Assert.Equal(["plates"], AdditivePoint.SettingsAt(registry.All, "camera.detection").Select(entry => entry.ModuleId));
+
+        // A lower order goes first whatever the id; neither overwrites the other.
+        ModuleRegistry later = Load(("demo.json", Demo(order: 200)), ("plates.json", ModuleManifestTests.Plates()));
+        Assert.Equal(["plates", "demo"], AdditivePoint.SettingsAt(later.All, "intelligence").Select(entry => entry.ModuleId));
+        Assert.Equal(2, AdditivePoint.SettingsAt(later.All, "intelligence").Select(entry => entry.Item.Title).Distinct().Count());
+    }
+
+    [Fact]
+    public void Removing_demo_leaves_no_trace()
+    {
+        ModuleRegistry with = Load(("demo.json", Demo()), ("plates.json", ModuleManifestTests.Plates()));
+        ModuleRegistry without = Load(("plates.json", ModuleManifestTests.Plates()));
+
+        IReadOnlyList<ModuleModel> listed = ModulesApi.Build(without, DefaultSettingsView(), ["gate"], _ => true);
+        Assert.Equal(2, with.All.Count);
+        Assert.Equal(["plates"], listed.Select(module => module.Id));
+        Assert.DoesNotContain(listed.SelectMany(module => module.Contributes.Settings).SelectMany(contribution => contribution.Rows), row => row.StartsWith("demo.", StringComparison.Ordinal));
+        foreach (SettingsTarget target in SettingsTargets.Builtin)
+        {
+            Assert.DoesNotContain(AdditivePoint.SettingsAt(without.All, target.Id), entry => entry.ModuleId == "demo");
+        }
+    }
+
+    [Fact]
+    public void The_web_apps_copy_of_the_settings_targets_is_the_contracts_own()
+    {
+        string root = RepositoryRoot();
+        string contract = File.ReadAllText(Path.Combine(root, "src", "Bullseye.Contracts", "settings-targets.json")).ReplaceLineEndings("\n");
+        string web = File.ReadAllText(Path.Combine(root, "web", "src", "modules", "settings-targets.json")).ReplaceLineEndings("\n");
+
+        Assert.Equal(contract, web);
+        Assert.Contains(SettingsTargets.Builtin, target => target is { Id: "modules", Kind: SettingsTargetKind.ModulePanel });
+        Assert.All(SettingsTargets.Builtin.Where(target => target.Kind == SettingsTargetKind.CameraGroup), target => Assert.Equal(SettingLayer.Camera, target.Layer));
+    }
+
+    private static string RepositoryRoot() => Contracts.SolutionFiles.Root;
+
+    /// <summary>Every setting at its default: every module off.</summary>
+    private static StoredSettingsView DefaultSettingsView() =>
+        new(new StoredSettings(SettingsLayer.Empty, new Dictionary<string, SettingsLayer>(), [], new Dictionary<string, long>()));
+}
