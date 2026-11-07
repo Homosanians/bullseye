@@ -649,6 +649,9 @@ test('a camera setting saved from Devices is the camera override Settings shows'
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
 
   expect(await within(panel).findByText(/Saved for this camera at/)).toBeInTheDocument();
+  // Save's own state says it: no toast that only says it was saved.
+  expect(within(panel).getByRole('button', { name: 'Save' })).toBeDisabled();
+  expect(screen.queryByText('Settings saved')).toBeNull();
   const client = createApiClient({ fetch: box.fetch });
   const gate = await client.getCameraSettings('gate');
   expect(gate.values.find((value) => value.path === 'retention.total_days')).toMatchObject({

@@ -157,7 +157,7 @@ test('seamless tiles turned off from Settings put the gaps back in the live grid
   await page.goto('./#/settings/general');
   await page.getByRole('switch', { name: 'Seamless tiles' }).click();
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
 
   await page.evaluate(() => {
     window.location.hash = '#/live';

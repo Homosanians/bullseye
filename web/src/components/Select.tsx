@@ -10,6 +10,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { cx } from './cx';
+import { SAVE_FAILED_CLASS, saveFailureProps, type SaveFailure } from './saveFailure';
 import { Icon } from './Icon';
 import styles from './Select.module.css';
 import fieldStyles from './TextInput.module.css';
@@ -39,6 +40,11 @@ export interface SelectProps {
   invalid?: boolean;
   /** Ids of the texts that describe the select: a row's note and error. */
   describedBy?: string;
+  /**
+   * Its own save failed (README rule 23): the error ring for --motion-save-failed, the reason as
+   * its tooltip and description (`useSaveFailures`).
+   */
+  saveFailure?: SaveFailure | null;
   value?: string;
   defaultValue?: string;
   onChange?: (event: SelectChangeEvent) => void;
@@ -90,6 +96,7 @@ export function Select({
   leadingIcon,
   invalid = false,
   describedBy,
+  saveFailure = null,
   value,
   defaultValue,
   onChange,
@@ -341,7 +348,7 @@ export function Select({
           styles.select,
           variant === 'filled' && styles.filled,
           leadingIcon && styles.withLeading,
-          invalid && fieldStyles.invalid,
+          (invalid || saveFailure !== null) && fieldStyles.invalid,
         )}
       >
         {leadingIcon && <Icon icon={leadingIcon} size="sm" className={styles.leading} />}
@@ -351,14 +358,15 @@ export function Select({
           type="button"
           value={current}
           role="combobox"
-          className={styles.trigger}
+          className={cx(styles.trigger, saveFailure && SAVE_FAILED_CLASS)}
           aria-labelledby={labelId}
           aria-haspopup="listbox"
           aria-expanded={open}
           aria-controls={listId}
           aria-activedescendant={open && active >= 0 ? optionId(active) : undefined}
-          aria-invalid={invalid ? true : undefined}
+          aria-invalid={invalid || saveFailure !== null ? true : undefined}
           aria-describedby={describedBy}
+          {...saveFailureProps(saveFailure)}
           disabled={disabled}
           onClick={() => {
             if (open) close();

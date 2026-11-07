@@ -32,6 +32,7 @@ import {
   SettingsStack,
   SettingSummaryRow,
 } from '../components/SettingsStack';
+import { useSaveFailures, type SaveFailure } from '../components/saveFailure';
 import { Switch } from '../components/Switch';
 import { useFocusTrap } from '../components/useFocusTrap';
 import { useMediaQuery } from '../components/useMediaQuery';
@@ -66,7 +67,16 @@ const QUALITY_CHOICES = [
 
 /** What the popover says when the session may not change the settings (the server's 403). */
 export const READ_ONLY_NOTE = 'Ask an admin to change these.';
-export const SAVE_FAILED_NOTE = 'The change could not be saved.';
+
+/** The rows' names, for what a failed save says aloud. */
+const LIVE_LABELS: Record<GlobalLivePath, string> = {
+  'liveview.quality': 'Live quality',
+  'liveview.labels': 'Labels',
+  'liveview.fit': 'Picture',
+  'liveview.seamless_tiles': 'Seamless tiles',
+  'liveview.dim_when_catching_up': 'Dim the picture while catching up',
+  'liveview.thumbnails_follow_playback': 'Thumbnails follow the playback time',
+};
 
 const plural = (count: number) =>
   count === 1 ? '1 camera has its own' : `${count} cameras have their own`;
@@ -425,7 +435,8 @@ interface BodyProps {
   settings: LiveSettings;
   readOnly: boolean;
   onChange: (path: GlobalLivePath, value: boolean | string) => void;
-  failed: boolean;
+  /** A setting whose own save failed: its control is marked (README rule 23). */
+  failureOf: (path: GlobalLivePath) => SaveFailure | null;
   bodyRef: Ref<HTMLDivElement>;
   /** Columns' form and numbers: a list in the sheet and on touch; off above the most on a phone. */
   columns: { list: boolean; phone: boolean; auto: number; most: number };
@@ -447,7 +458,7 @@ function Body({
   settings,
   readOnly,
   onChange,
-  failed,
+  failureOf,
   bodyRef,
   columns,
   thumbs,
@@ -495,7 +506,7 @@ function Body({
               settings={settings}
               readOnly={readOnly}
               onChange={onChange}
-              failed={failed}
+              failureOf={failureOf}
             />
           </SettingsGroup>
           {onMakeView && (
@@ -517,8 +528,8 @@ function ForEveryone({
   settings,
   readOnly,
   onChange,
-  failed,
-}: Pick<BodyProps, 'settings' | 'readOnly' | 'onChange' | 'failed'>) {
+  failureOf,
+}: Pick<BodyProps, 'settings' | 'readOnly' | 'onChange' | 'failureOf'>) {
   return (
     <>
       <Row label="Live quality">
@@ -528,6 +539,7 @@ function ForEveryone({
           fill
           options={QUALITY_CHOICES.map((choice) => ({ ...choice, disabled: readOnly }))}
           value={settings.quality}
+          saveFailure={failureOf('liveview.quality')}
           onChange={(next) => {
             onChange('liveview.quality', next);
           }}
@@ -541,6 +553,7 @@ function ForEveryone({
           fill
           options={LABEL_CHOICES.map((choice) => ({ ...choice, disabled: readOnly }))}
           value={settings.labels}
+          saveFailure={failureOf('liveview.labels')}
           onChange={(next) => {
             onChange('liveview.labels', next);
           }}
@@ -553,6 +566,7 @@ function ForEveryone({
           fill
           options={FIT_CHOICES.map((choice) => ({ ...choice, disabled: readOnly }))}
           value={settings.fit}
+          saveFailure={failureOf('liveview.fit')}
           onChange={(next) => {
             onChange('liveview.fit', next);
           }}
@@ -564,6 +578,7 @@ function ForEveryone({
         label="Seamless tiles"
         checked={settings.seamless}
         disabled={readOnly}
+        saveFailure={failureOf('liveview.seamless_tiles')}
         onChange={(next) => {
           onChange('liveview.seamless_tiles', next);
         }}
@@ -572,6 +587,7 @@ function ForEveryone({
         label="Dim the picture while catching up"
         checked={settings.dim}
         disabled={readOnly}
+        saveFailure={failureOf('liveview.dim_when_catching_up')}
         onChange={(next) => {
           onChange('liveview.dim_when_catching_up', next);
         }}
@@ -581,6 +597,7 @@ function ForEveryone({
         label="Thumbnails follow the playback time"
         checked={settings.follow}
         disabled={readOnly}
+        saveFailure={failureOf('liveview.thumbnails_follow_playback')}
         onChange={(next) => {
           onChange('liveview.thumbnails_follow_playback', next);
         }}
@@ -589,11 +606,6 @@ function ForEveryone({
       {readOnly && (
         <p className={styles.optionsNote} role="status">
           {READ_ONLY_NOTE}
-        </p>
-      )}
-      {failed && !readOnly && (
-        <p className={styles.optionsNote} role="alert">
-          {SAVE_FAILED_NOTE}
         </p>
       )}
     </>
@@ -714,7 +726,7 @@ export function ViewOptions({
   /** Where the button was when it was pressed: the popover opens under it. */
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const [readOnly, setReadOnly] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const failures = useSaveFailures();
   const trigger = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const panelId = useId();
@@ -733,10 +745,11 @@ export function ViewOptions({
   const now = useColumnsNow(autoColumns, mostColumns);
 
   const onChange = (path: GlobalLivePath, value: boolean | string) => {
-    setFailed(false);
     void settings.change(path, value).then((result: ChangeResult) => {
-      if (result === 'forbidden') setReadOnly(true);
-      else if (result === 'failed') setFailed(true);
+      if (result === 'saved') failures.succeed(path);
+      else if (result === 'forbidden') setReadOnly(true);
+      // The old value is back; the control says why (README rule 23), never a line.
+      else failures.fail(path, LIVE_LABELS[path], result.failed);
     });
   };
   const close = () => {
@@ -748,7 +761,7 @@ export function ViewOptions({
       settings={settings}
       readOnly={readOnly}
       onChange={onChange}
-      failed={failed}
+      failureOf={failures.of}
       bodyRef={bodyRef}
       columns={{ list: sheet || coarse, phone, auto: now.auto, most: now.most }}
       thumbs={!sheet && !sideways && !thumbsBottom}
@@ -790,6 +803,7 @@ export function ViewOptions({
         <Icon icon={SlidersHorizontal} size="sm" />
         <span className={styles.optionsButtonText}>View options</span>
       </button>
+      {failures.announcer}
       {open && (
         <div id={panelId}>
           {sheet ? (

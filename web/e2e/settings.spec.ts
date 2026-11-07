@@ -22,15 +22,17 @@ async function expectNoSidewaysScroll(page: Page) {
 test('the total age is changed and saved from the save bar', async ({ page }) => {
   await page.goto('./?retention=days#/settings/storage/retention');
   const form = page.getByRole('form', { name: 'Retention' });
-  await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
 
   await form.getByRole('spinbutton', { name: DAYS }).fill('14');
-  await expect(page.getByText('1 unsaved change')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(
+    '1 unsaved change',
+  );
   await page.getByRole('button', { name: 'Save' }).click();
 
-  await expect(page.getByText('Settings saved')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
   await expect(form.locator(DAYS_ROW).getByRole('button', { name: RESET_DAYS })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
   await page.reload();
   // The mock keeps its state for one page load only; after a reload the default is back.
   await expect(
@@ -49,7 +51,7 @@ test('the system page keeps the event log for a set number of days, saved from t
 
   await events.fill('30');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Settings saved')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
   await expect(
     form
       .locator('[data-setting-path="logs.event_days"]')
@@ -67,7 +69,7 @@ test('the longest event is set in minutes on Recording and a camera follows it u
 
   await longest.fill('30');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Settings saved')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
   await expect(
     form
       .locator('[data-setting-path="events.max_duration"]')
@@ -145,7 +147,7 @@ test('the page is used by keyboard alone, and a reset returns the default', asyn
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type('7');
   await page.keyboard.press('Enter');
-  await expect(page.getByText('Settings saved')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
 
   const reset = form.locator(DAYS_ROW).getByRole('button', { name: RESET_DAYS });
   await reset.focus();
@@ -260,6 +262,7 @@ test('a camera gets its own total age in the docked panel, beside the table, and
   );
   await form.getByRole('spinbutton', { name: DAYS }).fill('9');
   await panel.getByRole('button', { name: 'Save' }).click();
+  await expect(panel.getByRole('button', { name: 'Save' })).toBeDisabled();
   await expect(form.getByText(/Set for this camera/)).toBeVisible();
   const status = panel.getByRole('status');
   await expect(status).toHaveText(/^Saved for this camera at /);
@@ -351,7 +354,7 @@ test('at phone width the network page shows the facts, saves the public address 
 
   await form.getByRole('textbox', { name: 'Public address' }).fill('https://nvr.example.com');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Settings saved')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
 
   const check = page.getByRole('button', { name: 'Check connections' });
   const box = await check.boundingBox();

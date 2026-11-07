@@ -23,7 +23,8 @@
 /*
  * The save bar: sticky at the bottom of the content column, on the raised surface with a top
  * border; its row starts where the controls start (card padding, label column and gap).
- * Idle (nothing unsaved, nothing to say): no box at all, but its live regions stay in the page.
+ * It stays in place with a disabled Save while nothing is unsaved (README rule 23). Idle (a page
+ * with no rows it saves, nothing to say): no box at all, but its live regions stay in the page.
  */
 .saveBar {
   position: sticky;
@@ -65,12 +66,11 @@
   justify-content: flex-end;
 }
 
-.count {
-  color: var(--color-text-secondary);
-}
-
-.saveBarPanel .count {
-  margin-right: auto;
+/* Where a row's label goes over its control (SettingRow, 1023 px), Save starts with the cards. */
+@media (max-width: 1023px) {
+  .saveBar:not(.saveBarPanel) {
+    padding-left: var(--space-5);
+  }
 }
 
 @media (max-width: 599px) {
@@ -224,13 +224,6 @@
   flex-direction: column;
   gap: var(--space-4);
   min-width: 0;
-}
-
-.toast {
-  position: fixed;
-  right: var(--space-4);
-  bottom: calc(var(--space-4) + var(--shell-bottom));
-  z-index: var(--z-toast);
 }
 
 .select {

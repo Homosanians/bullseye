@@ -47,7 +47,9 @@ test('a corner can be dragged with the mouse, and discard puts it back', async (
   // The zones have no save of their own: the panel's one save bar holds the change.
   const zones = panel.getByRole('region', { name: 'Zones' });
   await expect(zones.getByRole('button', { name: 'Save' })).toHaveCount(0);
-  await expect(panel.getByText('1 unsaved change')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(
+    '1 unsaved change',
+  );
   await panel.getByRole('button', { name: 'Discard' }).click();
   await expect.poll(async () => (await corner.boundingBox())?.x).toBeCloseTo(before.x, 0);
 });

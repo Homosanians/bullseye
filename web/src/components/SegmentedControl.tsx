@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from 'react';
 import { cx } from './cx';
 import styles from './SegmentedControl.module.css';
+import { SAVE_FAILED_CLASS, saveFailureProps, type SaveFailure } from './saveFailure';
 import { StatusDot } from './StatusDot';
 
 export interface SegmentedOption<Value extends string> {
@@ -33,6 +34,11 @@ export interface SegmentedControlProps<Value extends string> {
   invalid?: boolean;
   /** Ids of the texts that describe the group: a row's note and error. */
   describedBy?: string;
+  /**
+   * Its own save failed (README rule 23): the error ring for --motion-save-failed, the reason as
+   * its tooltip and description (`useSaveFailures`).
+   */
+  saveFailure?: SaveFailure | null;
   className?: string;
 }
 
@@ -50,8 +56,10 @@ export function SegmentedControl<Value extends string>({
   fill = false,
   invalid = false,
   describedBy,
+  saveFailure = null,
   className,
 }: SegmentedControlProps<Value>) {
+  const marked = invalid || saveFailure !== null;
   const name = useId();
   const whyOf = (option: SegmentedOption<Value>) => `${name}-${option.value}-why`;
 
@@ -59,9 +67,16 @@ export function SegmentedControl<Value extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      aria-invalid={invalid ? true : undefined}
+      aria-invalid={marked ? true : undefined}
       aria-describedby={describedBy}
-      className={cx(styles[variant], fill && styles.fill, invalid && styles.invalid, className)}
+      {...saveFailureProps(saveFailure)}
+      className={cx(
+        styles[variant],
+        fill && styles.fill,
+        marked && styles.invalid,
+        saveFailure && SAVE_FAILED_CLASS,
+        className,
+      )}
     >
       {options.map((option) => (
         <label

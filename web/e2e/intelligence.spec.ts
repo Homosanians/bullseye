@@ -76,7 +76,9 @@ test('a changed cell keeps its control on the line of its column', async ({ page
   await rate.fill('3');
   await source.click();
   await page.getByRole('option', { name: 'Camera events', exact: true }).click();
-  await expect(page.getByText('3 unsaved changes')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(
+    '3 unsaved changes',
+  );
   expect(await lefts('Yard')).toEqual(before);
   // Still on the line of the same column in another camera's row.
   expect(await lefts('Gate')).toEqual(before);

@@ -96,8 +96,6 @@ type Shown = Omit<DevicesAddress, 'openId'>;
 
 /** How long the "Camera added" toast stays unless the pointer or the focus holds it. */
 const TOAST_MS = 8000;
-/** A plain confirmation (the camera panel saved) goes sooner, as in Settings. */
-const SAVED_TOAST_MS = 4000;
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -247,7 +245,6 @@ export function Devices({
   const [adopting, setAdopting] = useState(false);
   const [added, setAdded] = useState<Device | null>(null);
   // The camera panel's save: one toast, as in Settings (design-system/patterns/feedback.md).
-  const [savedName, setSavedName] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState<string | null>(null);
   const [panelDirty, setPanelDirty] = useState(0);
   const [leaving, setLeaving] = useState<string | null>(null);
@@ -823,10 +820,8 @@ export function Devices({
           names={names}
           global={global}
           modal={!dockable}
-          onSaved={() => {
-            setSavedName(open.name);
-            refresh();
-          }}
+          // The panel's Save shows it and its status says it (README rule 23): no toast.
+          onSaved={refresh}
           onDirty={setPanelDirty}
           onClose={() => {
             // The panel asked already when it held unsaved changes.
@@ -995,17 +990,6 @@ export function Devices({
             <ToastRow icon={DEVICE_KIND[added.kind].icon} done>
               {added.name}
             </ToastRow>
-          </Toast>
-        )}
-        {savedName !== null && (
-          <Toast
-            title="Settings saved"
-            dismissAfterMs={SAVED_TOAST_MS}
-            onDismiss={() => {
-              setSavedName(null);
-            }}
-          >
-            <ToastRow done>{savedName}</ToastRow>
           </Toast>
         )}
       </ToastRegion>

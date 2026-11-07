@@ -2012,10 +2012,10 @@ function FeedbackPattern() {
     <Block
       id="feedback"
       title="Feedback"
-      rule="Quiet, where the eye already is, gone when seen. A save confirms on its button; a result away from the eye is a toast; the first load is a skeleton (on a timeline, a block over 3 min old too: under 1 min it is drawn, then drawn and asked again); empty is one line."
+      rule="Quiet, where the eye already is, gone when seen. A save shows on its Save button and is only read out, never a toast; a result away from the eye that tells something new is a toast; the first load is a skeleton (on a timeline, a block over 3 min old too: under 1 min it is drawn, then drawn and asked again); empty is one line."
     >
       <div className={styles.stack}>
-        <Toast title="Settings saved">
+        <Toast title="Camera added">
           <ToastRow done icon={CircleCheck}>
             Dune
           </ToastRow>
@@ -2460,6 +2460,42 @@ function FiltersDoDontPattern() {
         bad={bad([
           <span key="a">Not saved: the results show the filter as saved.</span>,
           <span key="b">[Save]</span>,
+        ])}
+      />
+      <FilterDoDont
+        title="A settings page's Save is always there"
+        why="The bar came with the first edit and said '1 unsaved change'."
+        good={bad([
+          <span key="a">At rest: [Save] (off)</span>,
+          <span key="b">After an edit: [Save] Discard</span>,
+        ])}
+        bad={bad([<span key="a">1 unsaved change Discard [Save]</span>])}
+      />
+      <FilterDoDont
+        title="A control that saves on its own and fails"
+        why="'The change could not be saved.' as a line in View options."
+        good={
+          <span className={styles.doDontSpecimen}>
+            <Switch
+              label="Seamless tiles"
+              checked={false}
+              onChange={() => undefined}
+              saveFailure={{ reason: 'The box is busy.', onEnd: () => undefined }}
+            />
+          </span>
+        }
+        bad={bad([
+          <span key="a">Seamless tiles ◯</span>,
+          <span key="b">The change could not be saved.</span>,
+        ])}
+      />
+      <FilterDoDont
+        title="No toast for a save that took"
+        why="'Settings saved / The recorder uses them from now on.' after every save: Save's state already says it."
+        good={bad([<span key="a">[Save] (off again) Discard gone</span>])}
+        bad={bad([
+          <span key="a">✓ Settings saved</span>,
+          <span key="b">The recorder uses them from now on.</span>,
         ])}
       />
       <FilterDoDont

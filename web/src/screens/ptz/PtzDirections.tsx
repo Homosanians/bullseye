@@ -4,6 +4,7 @@ import type { Settings, SettingSource } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Collapsible } from '../../components/Collapsible';
 import { Group, Groups } from '../../components/Grouping';
+import { useSaveFailures } from '../../components/saveFailure';
 import { Status } from '../../components/Status';
 import { Switch } from '../../components/Switch';
 import { describeError } from '../errors';
@@ -77,6 +78,7 @@ export function PtzDirections({ control }: { control: PtzControl }) {
   const [axes, setAxes] = useState<Axes | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const failures = useSaveFailures();
 
   const load = useCallback(() => {
     api.getCameraSettings(deviceId).then(
@@ -101,12 +103,17 @@ export function PtzDirections({ control }: { control: PtzControl }) {
       (settings) => {
         setPending(false);
         setAxes(read(settings));
-        setMessage('Saved for this camera. Press a test button to see the way it goes now.');
+        failures.succeed(path);
       },
       (error: unknown) => {
+        // The switch keeps its old value and says why (README rule 23), never a line.
         setPending(false);
         const text = describeError(error);
-        setMessage(`Not saved. ${text.title}${text.detail ? `. ${text.detail}` : ''}`);
+        failures.fail(
+          path,
+          AXIS_SETTINGS.find((setting) => setting.path === path)?.label ?? path,
+          text.detail ? `${text.title}. ${text.detail}` : text.title,
+        );
       },
     );
   };
@@ -157,6 +164,7 @@ export function PtzDirections({ control }: { control: PtzControl }) {
                   label={setting.label}
                   checked={axis.value}
                   disabled={pending}
+                  saveFailure={failures.of(setting.path)}
                   onChange={(next) => {
                     change(setting.path, next);
                   }}
@@ -179,6 +187,7 @@ export function PtzDirections({ control }: { control: PtzControl }) {
           })}
         </ul>
         <Status className={styles.ptzResult}>{message}</Status>
+        {failures.announcer}
       </Groups>
     </Collapsible>
   );

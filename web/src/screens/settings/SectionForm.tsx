@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode, type SubmitEvent } from 'react';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { cx } from '../../components/cx';
@@ -183,6 +183,12 @@ export interface SaveBarProps {
    * control takes the focus (one Save bar per screen).
    */
   edits?: readonly StagedEdit[];
+  /**
+   * Whether the page shows rows this bar saves. Then its Save is there at rest, disabled until an
+   * edit (README rule 23: save state lives on the button); a page with none shows the bar only
+   * while something is unsaved.
+   */
+  rows?: boolean;
 }
 
 /** An edit the bar saves with its layers that is not a setting: see `SaveBarProps.edits`. */
@@ -200,10 +206,11 @@ export interface StagedEdit {
 const changesText = (count: number) => `${count} unsaved ${count === 1 ? 'change' : 'changes'}`;
 
 /**
- * The bar of a settings layer: shown only while something is unsaved, "N unsaved changes",
- * Discard and Save (every edited setting of the layer, with the revision). Its alert region
- * and status line are always in the page, so what they say is announced; refusals of rows on
- * another page are listed as links that go there and focus the field.
+ * The bar of a settings layer (README rule 23): Save, disabled while nothing is unsaved, busy while
+ * a save runs, and Discard beside it after an edit (every edited setting of the layer, with the
+ * revision). The count of unsaved changes is only read out, with Save. Its alert region and status
+ * line are always in the page, so what they say is announced; refusals of rows on another page are
+ * listed as links that go there and focus the field.
  */
 export function SaveBar({
   scope,
@@ -214,7 +221,9 @@ export function SaveBar({
   status,
   alsoSaves = [],
   edits = [],
+  rows = true,
 }: SaveBarProps) {
+  const countId = useId();
   const bar = useRef<HTMLDivElement>(null);
   const alert = useRef<HTMLDivElement>(null);
   // Save and Discard go away with the edits; the focus then goes to the first field they were
@@ -239,8 +248,10 @@ export function SaveBar({
   const refusedElsewhere = loaded.some(
     (layer) => layer.scope.notice !== null || Object.keys(layer.scope.errors).length > 0,
   );
+  // At rest the row is there, Save disabled, wherever the page shows rows the bar saves.
+  const shown = dirty || (rows && scope.settings !== null);
   const idle =
-    !dirty &&
+    !shown &&
     scope.notice === null &&
     Object.keys(scope.errors).length === 0 &&
     !refusedElsewhere &&
@@ -265,7 +276,9 @@ export function SaveBar({
   useEffect(() => {
     if (refocus.current === null || scope.pending) return;
     const active = document.activeElement;
-    if (active && active !== document.body && document.contains(active)) return;
+    // Save goes off once nothing is unsaved: the focus it held falls, as to the body.
+    const fell = active instanceof HTMLButtonElement && active.disabled;
+    if (active && active !== document.body && document.contains(active) && !fell) return;
     const path = refocus.current;
     refocus.current = null;
     const layer = root();
@@ -318,11 +331,29 @@ export function SaveBar({
     if (scope.settings !== null && scope.takeFocusAfterLoad()) focusFirstField();
   });
 
+  // aria-disabled, not disabled, while a save runs: a disabled button drops the focus.
+  const discard = dirty && (
+    <Button
+      variant="link"
+      aria-disabled={pending || undefined}
+      onClick={() => {
+        if (pending) return;
+        refocus.current = firstChanged();
+        for (const layer of layers) layer.discard();
+        for (const edit of edits) edit.discard();
+      }}
+    >
+      Discard
+    </Button>
+  );
+
   return (
     <div
       ref={bar}
       className={cx(styles.saveBar, variant === 'panel' && styles.saveBarPanel)}
       data-idle={idle ? '' : undefined}
+      // Sticky over the rows that scroll under it, now that Save is there at rest (rule 23).
+      data-overlay=""
     >
       <div ref={alert} role="alert" className={styles.notice}>
         <NoticeText
@@ -345,29 +376,23 @@ export function SaveBar({
         ))}
       </div>
       {status !== undefined && <Status className="sr-only">{status}</Status>}
-      {dirty && (
+      {shown && (
         <div className={styles.saveRow}>
-          <span className={styles.count}>{changesText(count)}</span>
-          {/* aria-disabled, not disabled, while a save runs: a disabled button drops the focus. */}
-          <Button
-            variant="link"
-            aria-disabled={pending || undefined}
-            onClick={() => {
-              if (pending) return;
-              refocus.current = firstChanged();
-              for (const layer of layers) layer.discard();
-              for (const edit of edits) edit.discard();
-            }}
-          >
-            Discard
-          </Button>
+          {dirty && (
+            <span id={countId} className="sr-only">
+              {changesText(count)}
+            </span>
+          )}
+          {/* Save keeps its place when Discard comes: Discard after it in a page's left-aligned
+              row, before it in a panel's right-aligned foot. */}
+          {variant === 'panel' && discard}
           <Button
             variant="primary"
-            disabled={!pending && !complete}
-            aria-disabled={pending || undefined}
+            disabled={!pending && (!dirty || !complete)}
+            busy={pending}
+            aria-describedby={dirty ? countId : undefined}
             data-save-bar=""
             onClick={() => {
-              if (pending) return;
               refocus.current = firstChanged();
               const saveLayers = () => {
                 for (const layer of latestLayers.current) {
@@ -391,6 +416,7 @@ export function SaveBar({
           >
             Save
           </Button>
+          {variant === 'page' && discard}
         </div>
       )}
     </div>

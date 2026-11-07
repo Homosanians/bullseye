@@ -230,7 +230,7 @@ test('ticking a box and back is no change, and a kind no camera sent saves only 
   await user.click(box(card, 'Alert Person'));
   await user.click(box(card, 'Detect Audio alarm'));
   await user.click(box(card, 'Detect Audio alarm'));
-  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 
   await user.click(box(card, 'Detect Audio alarm'));
   await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -259,7 +259,7 @@ test('input signal starts with Detect off by default, and ticking it saves on', 
   // Ticking and back is no change.
   await user.click(box(card, 'Detect Input signal'));
   await user.click(box(card, 'Detect Input signal'));
-  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 
   await user.click(box(card, 'Detect Input signal'));
   await user.click(screen.getByRole('button', { name: 'Save' }));
