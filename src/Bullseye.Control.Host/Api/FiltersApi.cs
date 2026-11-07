@@ -1312,7 +1312,8 @@ public static class FiltersApi
         return errors.Count > 0
             ? (null, errors)
             : (new Subscription(string.Empty, string.Empty, string.Empty, kept, parsed!.Value, breakSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null, null,
-                SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, pausedUntil) { FollowsLevel = channels is null }, errors);
+                SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, pausedUntil)
+            { FollowsLevel = channels is null }, errors);
     }
 
     private static FilterRuleParams? ParamsOf(string kind, JsonElement? sent)
