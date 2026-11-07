@@ -7,7 +7,7 @@ test('opens on the live grid inside the shell', async ({ page }) => {
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(8);
   await expect(page.getByRole('link', { name: 'Live' })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
-  await expect(page).toHaveTitle('Live · Bullseye');
+  await expect(page).toHaveTitle('Live – Bullseye');
 });
 
 test('the rail navigates between the areas', async ({ page }) => {
@@ -23,7 +23,7 @@ test('the rail navigates between the areas', async ({ page }) => {
     await expect(rail.locator('[aria-current="page"]')).toHaveCount(1);
     await expect(page.getByText('not built yet')).toHaveCount(0);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(area);
-    await expect(page).toHaveTitle(`${area} · Bullseye`);
+    await expect(page).toHaveTitle(`${area} – Bullseye`);
   }
 
   // Recordings opens the grid in Playback (no camera was watched), and is the place the rail shows there; Back
@@ -50,11 +50,11 @@ test('the rail navigates between the areas', async ({ page }) => {
     'page',
   );
   // The one-camera view in Playback is the Recordings place, and the title says so (93d62d0e).
-  await expect(page).toHaveTitle('Recordings · Bullseye');
+  await expect(page).toHaveTitle('Recordings – Bullseye');
 
   await rail.getByRole('link', { name: 'Devices' }).click();
   await expect(page.getByRole('table', { name: 'Devices' })).toBeVisible();
-  await expect(page).toHaveTitle('Devices · Bullseye');
+  await expect(page).toHaveTitle('Devices – Bullseye');
 
   await rail.getByRole('link', { name: 'Live' }).click();
   await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
@@ -131,7 +131,7 @@ test('a live-only user has a rail without Recordings, Cases and Logs, and a type
   await page.goto('./?as=live#/timeline');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Not found');
   await expect(page.getByText('Page not found')).toBeVisible();
-  await expect(page).toHaveTitle('Not found · Bullseye');
+  await expect(page).toHaveTitle('Not found – Bullseye');
 });
 
 test('a user who must change their password sees only that screen, whatever they open', async ({

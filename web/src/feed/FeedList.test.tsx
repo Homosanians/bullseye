@@ -71,7 +71,7 @@ test('a day is listed once even when its rows are not side by side', () => {
 
 test('a rule named as its camera is said once, with how long it lasted', () => {
   // The grid names each row's camera; a rule named "Dune" on the camera Dune would read
-  // "Dune / Dune · 12 s".
+  // "Dune / Dune, 12 s".
   const alert: FeedRow = {
     ...row('a-same', 1),
     show: 'alert',
@@ -106,7 +106,7 @@ test('a rule named as its camera is said once, with how long it lasted', () => {
   const words = (item: HTMLElement) =>
     (item.querySelector('button > span:last-child')?.textContent ?? '').match(/Dune/g) ?? [];
   expect(words(same)).toHaveLength(1);
-  expect(within(same).getByTestId('feed-rule').textContent).toBe('Dune · 12 s');
+  expect(within(same).getByTestId('feed-rule').textContent).toBe('Dune, 12 s');
   expect(within(same).queryByTestId('feed-camera')).toBeNull();
   const play = within(same).getByRole('button', { name: /Play$/ });
   expect(play.getAttribute('aria-label')?.match(/Dune/g)).toHaveLength(1);
