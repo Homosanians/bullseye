@@ -366,6 +366,8 @@
 .optionsTitle {
   margin: 0 0 var(--space-4);
   color: var(--color-text-primary);
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-lg);
   font-weight: var(--font-weight-bold);
 }
 

@@ -221,7 +221,9 @@ test('the grid timeline marks detections by default, or all events, a filter or 
   const browser = within(dialog).getByRole('group', { name: 'This browser' });
   const show = within(browser).getByRole('combobox', { name: 'Timeline events' });
   expect(show).toHaveTextContent('Detections');
-  expect(within(browser).getByRole('checkbox', { name: 'All cameras' })).toBeChecked();
+  // The cameras fold into one row under the choice.
+  expect(within(browser).getByRole('button', { name: 'Cameras: All 3' })).toBeInTheDocument();
+  expect(within(browser).queryByRole('checkbox', { name: 'All cameras' })).not.toBeInTheDocument();
 
   // The Events page's list: All events, Detections, then my filters (none here).
   await user.click(show);
@@ -239,23 +241,68 @@ test('the grid timeline marks detections by default, or all events, a filter or 
   expect(getLivePrefs().events).toBe('off');
   expect(window.localStorage.getItem('bullseye.liveTimelineEvents')).toBe('off');
   // Off marks nothing: there are no cameras to pick.
-  expect(within(browser).queryByRole('checkbox', { name: 'All cameras' })).not.toBeInTheDocument();
+  expect(within(browser).queryByRole('button', { name: /^Cameras:/ })).not.toBeInTheDocument();
+});
+
+test('the cameras row opens its picker in the panel, and Back and Done return to the options', async () => {
+  const { user, dialog } = await open({ timelineCameras: GRID });
+  const row = within(dialog).getByRole('button', { name: 'Cameras: All 3' });
+
+  await user.click(row);
+  // The picker stands in the options' place: the dialog holds it alone.
+  const picker = dialog;
+  // The picker stands in the options' place, with its search; Back takes the focus.
+  expect(within(dialog).queryByRole('group', { name: 'This browser' })).not.toBeInTheDocument();
+  expect(within(picker).getByRole('searchbox', { name: 'Search cameras' })).toBeInTheDocument();
+  expect(within(picker).getByRole('button', { name: 'Back' })).toHaveFocus();
+
+  await user.click(within(picker).getByRole('button', { name: 'Back' }));
+  expect(within(dialog).getByRole('group', { name: 'This browser' })).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Cameras: All 3' })).toHaveFocus();
+
+  await user.click(within(dialog).getByRole('button', { name: 'Cameras: All 3' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+  expect(within(dialog).getByRole('button', { name: 'Cameras: All 3' })).toHaveFocus();
+  // Opening and closing the picker changes nothing.
+  expect(getLivePrefs().eventsHidden).toEqual([]);
 });
 
 test('the grid timeline marks the ticked cameras only, and remembers the ones left out', async () => {
   const { user, dialog } = await open({ timelineCameras: GRID });
-  const browser = within(dialog).getByRole('group', { name: 'This browser' });
+  await user.click(within(dialog).getByRole('button', { name: 'Cameras: All 3' }));
+  // The picker stands in the options' place: the dialog holds it alone.
+  const picker = dialog;
 
-  await user.click(within(browser).getByRole('checkbox', { name: 'Yard' }));
+  await user.click(within(picker).getByRole('checkbox', { name: 'Yard' }));
   expect(getLivePrefs().eventsHidden).toEqual(['yard']);
   expect(window.localStorage.getItem('bullseye.liveTimelineEventsHidden')).toBe('["yard"]');
-  expect(within(browser).getByRole('checkbox', { name: 'Gate' })).toBeChecked();
-  expect(within(browser).getByRole('checkbox', { name: 'Yard' })).not.toBeChecked();
+  expect(within(picker).getByRole('checkbox', { name: 'Gate' })).toBeChecked();
+  expect(within(picker).getByRole('checkbox', { name: 'Yard' })).not.toBeChecked();
 
-  await user.click(within(browser).getByRole('checkbox', { name: 'All cameras' }));
+  await user.click(within(picker).getByRole('checkbox', { name: 'All cameras' }));
   expect(getLivePrefs().eventsHidden).toEqual([]);
-  await user.click(within(browser).getByRole('checkbox', { name: 'All cameras' }));
+  await user.click(within(picker).getByRole('checkbox', { name: 'All cameras' }));
   expect(getLivePrefs().eventsHidden).toEqual(['gate', 'yard', 'drive']);
+
+  // Done: the row says what is kept.
+  await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+  expect(within(dialog).getByRole('button', { name: 'Cameras: None' })).toBeInTheDocument();
+});
+
+test('the cameras row names the cameras the timeline marks, from what the browser keeps', async () => {
+  setLivePrefs({ eventsHidden: ['yard'] });
+  const { dialog } = await open({ timelineCameras: GRID });
+  expect(
+    within(dialog).getByRole('button', { name: 'Cameras: Gate and Drive' }),
+  ).toBeInTheDocument();
+});
+
+test('the two groups are named by headings, apart from the labels', async () => {
+  const { dialog } = await open();
+  for (const name of ['This browser', 'For everyone']) {
+    const heading = within(dialog).getByRole('heading', { level: 3, name });
+    expect(within(dialog).getByRole('group', { name })).toContainElement(heading);
+  }
 });
 
 test('view options without the grid timeline have no timeline events group', async () => {
