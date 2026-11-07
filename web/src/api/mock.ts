@@ -706,6 +706,8 @@ export function createMockControlPlane(
     maySeeEvent: (event) => phase1b.maySeeEvent(event),
     mayPlayBack: (cameraId) => phase1b.mayPlayBack(cameraId),
     ...(options.events !== undefined ? { eventCount: options.events } : {}),
+    // Made below: asked only when a search names a filter.
+    savedFilter: (filterId, event) => filters.passes(filterId, event),
   });
 
   /** The Phase 1d routes: zones, the review feed and intelligence. Their visibility is the 1b mock's own. */
@@ -720,6 +722,8 @@ export function createMockControlPlane(
     userId: () => phase1b.userId(),
     hasCamera: (cameraId) => findDevice(cameraId) !== undefined,
     cameraEvents: () => phase1c.events(),
+    savedFilter: (filterId, event) => filters.passes(filterId, event),
+    savedUrgent: (filterId) => filters.urgent(filterId),
     countsEvent: (cameraId, source, kind) => {
       const list = settingsStore.cameraValue(cameraId, 'events.counted');
       return (
@@ -744,6 +748,7 @@ export function createMockControlPlane(
     alertRules: () => phase1d.alertRules(),
     feedViews: () => phase1d.feedViews(),
     cameraEvents: () => phase1c.events(),
+    userIds: () => phase1b.userIds(),
   });
 
   /** The System page's route: administrators only (the 1b mock gives them every right). */

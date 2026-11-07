@@ -178,35 +178,6 @@ test('the Events tab filters by group and kind, in the address', async ({ page }
   await expect(table.locator('tbody tr')).toHaveCount(all);
 });
 
-test('plain motion is off in the matrix until it is turned on, under Camera alarms', async ({
-  page,
-}) => {
-  await page.goto('./#/settings/notifications');
-  await expect(page.getByRole('heading', { name: 'Camera alarms', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Server', exact: true })).toBeVisible();
-  // Motion is not an alert by default, and its row says so; its buttons carry that note.
-  const motion = page.getByRole('button', { name: 'E-mail for Motion' });
-  await expect(motion).toHaveAccessibleDescription(/^Not an alert/);
-  await expect(motion).toHaveAttribute('aria-pressed', 'false');
-  // No mail server yet: the envelope is greyed, so one is set up, and the matrix is opened again.
-  await expect(motion).toBeDisabled();
-  await page.getByRole('textbox', { name: 'Mail host' }).fill('mail.example.net');
-  await page.getByRole('textbox', { name: 'User name' }).fill('box');
-  await page.getByLabel('Password', { exact: true }).fill('made-up-password-1');
-  await page.getByRole('textbox', { name: 'Mail from address' }).fill('box@example.net');
-  await page.getByRole('button', { name: 'Save' }).last().click();
-  await expect(page.getByText('Password is set')).toBeVisible();
-
-  await page.goto('./#/settings/time');
-  await page.goto('./#/settings/notifications');
-  const again = page.getByRole('button', { name: 'E-mail for Motion' });
-  await expect(again).toBeEnabled();
-  await again.click();
-  await expect(again).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'Save' }).first().click();
-  await expect(page.getByRole('button', { name: 'Saved' })).toBeVisible();
-});
-
 test('the camera panel says how events reach the box', async ({ page }) => {
   await page.goto('./#/devices/gate');
   await expect(

@@ -94,6 +94,8 @@ import {
   isFilterPreview,
   isFilterRule,
   isFilterRuleList,
+  isFilterAudience,
+  isFilterSummaryList,
   isFilterSubscription,
   isFilterSubscriptionList,
   isMyFilterSubscription,
@@ -236,11 +238,14 @@ import type {
   FilterPlace,
   FilterPlacesDraft,
   FilterPreview,
+  FilterAudience,
+  FilterAudienceDraft,
   FilterRule,
   FilterRuleChange,
   FilterRuleDraft,
   FilterSubscription,
   FilterSubscriptionDraft,
+  FilterSummary,
   NoticeLogPage,
   SavedFilter,
   SavedFilterDraft,
@@ -654,9 +659,13 @@ export interface ApiClient {
   getFilter(filterId: string): Promise<SavedFilter>;
   updateFilter(filterId: string, draft: SavedFilterDraft): Promise<SavedFilter>;
   deleteFilter(filterId: string): Promise<void>;
-  previewFilter(filterId: string): Promise<FilterPreview>;
+  previewFilter(filterId: string, signal?: AbortSignal): Promise<FilterPreview>;
   /** The editor's draft, before a save. */
-  previewFilterDraft(conditions: FilterConditions): Promise<FilterPreview>;
+  previewFilterDraft(conditions: FilterConditions, signal?: AbortSignal): Promise<FilterPreview>;
+  /** Every subscription of mine (E2 review). */
+  listMySubscriptions(): Promise<FilterSubscription[]>;
+  /** The list's rules, bells and 24 h counts in one read (E2 review). */
+  getFilterSummary(): Promise<FilterSummary[]>;
   getFilterPlaces(): Promise<FilterPlace[]>;
   putFilterPlaces(places: FilterPlacesDraft): Promise<FilterPlace[]>;
   /** Null when I have none. */
@@ -671,6 +680,9 @@ export interface ApiClient {
   /** Admins: for a user. */
   putSubscription(draft: AdminSubscriptionDraft): Promise<FilterSubscription>;
   deleteSubscription(subscriptionId: string): Promise<void>;
+  /** Admins: a public filter's audience, everyone (people added later included) or chosen. */
+  getFilterAudience(filterId: string): Promise<FilterAudience>;
+  setFilterAudience(filterId: string, draft: FilterAudienceDraft): Promise<FilterAudience>;
   listFilterRules(filterId: string): Promise<FilterRule[]>;
   addFilterRule(filterId: string, draft: FilterRuleDraft): Promise<FilterRule>;
   changeFilterRule(filterId: string, ruleId: string, change: FilterRuleChange): Promise<FilterRule>;
@@ -877,8 +889,12 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'PUT filters/{id}/subscription': isFilterSubscription,
   'DELETE filters/{id}/subscription': null,
   'GET subscriptions': isFilterSubscriptionList,
+  'GET subscriptions/mine': isFilterSubscriptionList,
+  'GET filters/summary': isFilterSummaryList,
   'POST subscriptions': isFilterSubscription,
   'DELETE subscriptions/{id}': null,
+  'GET filters/{id}/audience': isFilterAudience,
+  'PUT filters/{id}/audience': isFilterAudience,
   'GET filters/{id}/rules': isFilterRuleList,
   'POST filters/{id}/rules': isFilterRule,
   'PUT filters/{id}/rules/{ruleId}': isFilterRule,
@@ -957,6 +973,7 @@ export function feedFilterQuery(filter: FeedFilter): URLSearchParams {
   for (const pick of filter.zones?.include ?? []) query.append('zone', zone(pick));
   for (const pick of filter.zones?.leaveOut ?? []) query.append('notZone', zone(pick));
   if (filter.priority) query.set('priority', filter.priority);
+  if (filter.saved !== undefined) query.set('filter', filter.saved);
   return query;
 }
 
@@ -1759,11 +1776,17 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     deleteFilter(filterId) {
       return call('DELETE filters/{id}', filterId, undefined);
     },
-    previewFilterDraft(conditions) {
-      return call('POST filters/preview', null, { conditions });
+    previewFilterDraft(conditions, signal) {
+      return call('POST filters/preview', null, { conditions }, undefined, undefined, signal);
     },
-    previewFilter(filterId) {
-      return call('GET filters/{id}/preview', filterId, undefined);
+    previewFilter(filterId, signal) {
+      return call('GET filters/{id}/preview', filterId, undefined, undefined, undefined, signal);
+    },
+    listMySubscriptions() {
+      return call('GET subscriptions/mine', null, undefined);
+    },
+    getFilterSummary() {
+      return call('GET filters/summary', null, undefined);
     },
     getFilterPlaces() {
       return call('GET filters/places', null, undefined);
@@ -1788,6 +1811,12 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     deleteSubscription(subscriptionId) {
       return call('DELETE subscriptions/{id}', subscriptionId, undefined);
+    },
+    getFilterAudience(filterId) {
+      return call('GET filters/{id}/audience', filterId, undefined);
+    },
+    setFilterAudience(filterId, draft) {
+      return call('PUT filters/{id}/audience', filterId, draft);
     },
     listFilterRules(filterId) {
       return call('GET filters/{id}/rules', filterId, undefined);

@@ -221,6 +221,10 @@ export interface SearchFiltersProps {
   onOpenChange: (open: boolean) => void;
   activeCount: number;
   onClear: () => void;
+  /** The cameras and event types; off while the Events page edits a filter. */
+  conditions?: boolean;
+  /** Beside the column's fold toggle: the Events list's "Edit list". */
+  headActions?: ReactNode;
 }
 
 /** The filter column of the Search screen: the cameras, and the event types by group (Camera alarms, Camera analytics, Bullseye detections). */
@@ -236,6 +240,8 @@ export function SearchFilters({
   activeCount,
   onClear,
   top,
+  conditions = true,
+  headActions,
 }: SearchFiltersProps) {
   const groups = useMemo(() => groupsOf(kinds, state, classes), [kinds, state, classes]);
   const checked = useMemo(() => checkedOf(groups, state), [groups, state]);
@@ -274,38 +280,43 @@ export function SearchFilters({
       sheet={sheet}
       activeCount={activeCount}
       top={top}
+      headActions={headActions}
       footer={
-        activeCount > 0 ? (
+        conditions && activeCount > 0 ? (
           <Button variant="link" className={styles.touch} onClick={onClear}>
             Clear filters
           </Button>
         ) : undefined
       }
     >
-      <CameraFilterGroup
-        cameras={listed}
-        chosen={state.cameras}
-        none={state.noCameras === true}
-        onChange={({ chosen, none }) => {
-          onChange({ ...state, cameras: [...chosen], noCameras: none });
-        }}
-      />
-      <Collapsible title="Event type" defaultOpen className={styles.filterGroup}>
-        {items.length === 0 ? (
-          <p className={styles.filterEmpty}>No events recorded yet</p>
-        ) : (
-          <CheckboxTree
-            label="Event type"
-            items={items}
-            checked={checked}
-            tickParents
-            mixedTicksAll
-            onChange={(next) => {
-              onChange(treeChange(groups, state, checked, next));
+      {conditions && (
+        <>
+          <CameraFilterGroup
+            cameras={listed}
+            chosen={state.cameras}
+            none={state.noCameras === true}
+            onChange={({ chosen, none }) => {
+              onChange({ ...state, cameras: [...chosen], noCameras: none });
             }}
           />
-        )}
-      </Collapsible>
+          <Collapsible title="Event type" defaultOpen className={styles.filterGroup}>
+            {items.length === 0 ? (
+              <p className={styles.filterEmpty}>No events recorded yet</p>
+            ) : (
+              <CheckboxTree
+                label="Event type"
+                items={items}
+                checked={checked}
+                tickParents
+                mixedTicksAll
+                onChange={(next) => {
+                  onChange(treeChange(groups, state, checked, next));
+                }}
+              />
+            )}
+          </Collapsible>
+        </>
+      )}
     </FilterColumn>
   );
 }

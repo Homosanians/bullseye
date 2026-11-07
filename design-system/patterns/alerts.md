@@ -1,3 +1,3 @@
 # The Alerts page (retired)
 
-The Alerts page became the Events page on 2026-11-06 (the events page plan, E-R1): its feed is a list there, its Rules tab is the Events page's, and `#/alerts…` redirects. The rules list, the editor, Armed and the zones' rules: [events.md](events.md).
+The Alerts page became the Events page on 2026-11-06 (the events page plan, E-R1), and its fixed Alerts list went with the filters (E2): today's alert rules are public filters, placed for everyone. `#/alerts…` redirects. The page: [events.md](events.md); the filters, their editor, Notify me, Rules and My subscriptions: [filters.md](filters.md).

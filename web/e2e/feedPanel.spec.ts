@@ -26,9 +26,9 @@ for (const { width, height } of [
 
       await time.getByRole('button', { name: 'Filter' }).click();
       const sheet = page.getByRole('dialog', { name: 'Filter' });
-      await expect(sheet.getByRole('region', { name: 'Labels' })).toBeVisible();
-      const labels = sheet.getByRole('region', { name: 'Labels' });
-      await labels.getByText('Leave out', { exact: true }).click();
+      await expect(sheet.getByRole('region', { name: 'Objects' })).toBeVisible();
+      const labels = sheet.getByRole('region', { name: 'Objects' });
+      await labels.getByText('All except', { exact: true }).click();
       await labels.getByText('Vehicle', { exact: true }).click();
       expect(await noSidewaysScroll(page)).toBe(true);
       await sheet.getByRole('button', { name: 'Done' }).click();
@@ -62,11 +62,12 @@ for (const { width, height } of [
       const time = page.getByRole('region', { name: 'Time' });
       await time.getByRole('tab', { name: 'Feed' }).click();
       const list = time.getByTestId('feed-list');
-      await expect(list.getByTestId('feed-rule').first()).toBeVisible();
+      // The Feed opens on Detections.
+      await expect(list.getByTestId('feed-row').first()).toBeVisible();
       await time.getByRole('button', { name: 'Filter' }).click();
       const sheet = page.getByRole('dialog', { name: 'Filter' });
       await sheet
-        .getByRole('region', { name: 'Labels' })
+        .getByRole('region', { name: 'Objects' })
         .getByText('Vehicle', { exact: true })
         .click();
       await sheet.getByRole('button', { name: 'Done' }).click();
@@ -96,9 +97,8 @@ for (const { width, height } of [
       expect(Math.abs(day - date)).toBeLessThanOrEqual(1);
       expect(Math.abs((picture?.x ?? 0) - date)).toBeLessThanOrEqual(1);
 
-      // The "⋯" is a quiet row action, not a control's column; the scrollbar has its own gutter.
-      const more = await list.getByRole('button', { name: 'More' }).first().boundingBox();
-      expect(more?.width ?? 99).toBeLessThanOrEqual(24);
+      // The scrollbar has its own gutter. (An alert row's quiet "⋯" came with the Alerts list,
+      // which a project decision retired: FeedList's unit tests keep it.)
       expect(await list.evaluate((element) => getComputedStyle(element).scrollbarGutter)).toBe(
         'stable',
       );

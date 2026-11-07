@@ -3,48 +3,65 @@ import { usePermissions } from '../api/permissions';
 import type { FeedShow } from '../api/types';
 
 /**
- * What the feed shows: Alerts (the default), Detections, All events, or one of the
- * user's views (`view:<id>`).
+ * What the feed shows (one Filter everywhere): All events, Detections, or one of the
+ * saved filters (`filter:<id>`), public or private. Alerts is no fixed list any more: today's alert
+ * rules are public filters. `alerts` and `view:<id>` are read from older addresses and storage only.
  */
-export type FeedChoice = FeedShow | `view:${string}`;
+export type FeedChoice = FeedShow | `view:${string}` | `filter:${string}`;
 
-export const FEED_CHOICES: readonly { value: FeedShow; label: string }[] = [
-  { value: 'alerts', label: 'Alerts' },
-  { value: 'detections', label: 'Detections' },
+/** The built-in lists, as the left column and the pickers name them before any filter is read. */
+export const FEED_CHOICES: readonly { value: 'all' | 'detections'; label: string }[] = [
   { value: 'all', label: 'All events' },
+  { value: 'detections', label: 'Detections' },
 ];
 
-export const viewChoice = (viewId: string): FeedChoice => `view:${viewId}`;
+/** The list a choice starts as when none was made (Live with many cameras: Detections). */
+export const DEFAULT_CHOICE: FeedChoice = 'detections';
 
-/** The view a choice names, or null for Alerts, Detections and All events. */
-export function viewIdOf(choice: FeedChoice): string | null {
-  return choice.startsWith('view:') ? choice.slice('view:'.length) : null;
+export const filterChoice = (filterId: string): FeedChoice => `filter:${filterId}`;
+
+/** The saved filter a choice names, or null for All events and Detections. */
+export function filterIdOf(choice: FeedChoice): string | null {
+  return choice.startsWith('filter:') ? choice.slice('filter:'.length) : null;
 }
 
 /**
- * What the server is asked for: a view lists detections under its filter. A view is the owner's
- * "a list of detections except a few zones", so it never shows motion or system events.
+ * A choice of an older release in today's words: a view is its owner's private filter now, with
+ * the same id (F5's sync), and Alerts, no fixed list any more, is Detections.
+ */
+export function currentChoice(choice: FeedChoice): FeedChoice {
+  if (choice.startsWith('view:')) return filterChoice(choice.slice('view:'.length));
+  if (choice === 'alerts') return 'detections';
+  return choice;
+}
+
+/**
+ * What the server is asked for: a saved filter is every event under it (`feed?show=all&filter=`);
+ * Detections and All events are the feed's own lists.
  */
 export function showOf(choice: FeedChoice): FeedShow {
-  return viewIdOf(choice) === null ? (choice as FeedShow) : 'detections';
+  const current = currentChoice(choice);
+  return filterIdOf(current) === null ? (current as FeedShow) : 'all';
 }
 
 const KEY = 'bullseye.feedChoice';
 
 function parse(value: string | null): FeedChoice {
-  if (value === 'alerts' || value === 'detections' || value === 'all') return value;
-  if (value !== null && value.startsWith('view:') && value.length > 'view:'.length) {
-    return value as FeedChoice;
+  if (value === 'alerts' || value === 'detections' || value === 'all') return currentChoice(value);
+  for (const prefix of ['view:', 'filter:']) {
+    if (value?.startsWith(prefix) === true && value.length > prefix.length) {
+      return currentChoice(value as FeedChoice);
+    }
   }
-  return 'alerts';
+  return DEFAULT_CHOICE;
 }
 
-/** The choice this user made last on this browser; Alerts before any, or when storage refuses. */
+/** The choice this user made last on this browser; Detections before any, or when storage refuses. */
 export function readFeedChoice(userId: string | null): FeedChoice {
   try {
     return parse(window.localStorage.getItem(`${KEY}.${userId ?? ''}`));
   } catch {
-    return 'alerts';
+    return DEFAULT_CHOICE;
   }
 }
 

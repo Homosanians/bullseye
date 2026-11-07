@@ -1,4 +1,5 @@
 import {
+  Activity,
   ArrowRightFromLine,
   AudioLines,
   CarFront,
@@ -16,7 +17,7 @@ import styles from './EventGlyph.module.css';
 /*
  * Our own pictograms where Lucide has none, on its 24 px grid with its stroke and round caps, so
  * they sit with the others: a walking person, motion (a shape with speed lines trailing behind it),
- * a number plate, and the neutral dot of a kind this app has no picture for.
+ * a number plate, and a generic event pictogram for a kind this app has no picture for.
  */
 
 /**
@@ -56,15 +57,14 @@ const Plate = createLucideIcon({
   ],
 });
 
-const Dot = createLucideIcon({
-  name: 'kind-dot',
-  size: 24,
-  node: [['circle', { cx: '12', cy: '12', r: '3', fill: 'currentColor', key: 'dot' }]],
-});
+/**
+ * A kind this app has no picture for: a generic event pictogram, so every kind in a list has one and the column stays aligned.
+ */
+const Generic = Activity;
 
 /** One pictogram per kind, wherever the kind is drawn (conventional pictures). */
 export const KIND_ICONS: Readonly<Record<KindIcon, LucideIcon>> = {
-  dot: Dot,
+  dot: Generic,
   person: Walking,
   vehicle: CarFront,
   animal: PawPrint,

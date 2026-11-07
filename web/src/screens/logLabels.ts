@@ -37,6 +37,9 @@ export const AUDIT_ACTION_LABEL: Record<(typeof AUDIT_ACTIONS)[number], string> 
   talk_refused: 'Talk refused',
   alert_rule_changed: 'Changed an alert rule',
   armed_changed: 'Armed or disarmed',
+  filter_changed: 'Changed a filter',
+  subscription_changed: "Changed someone's subscription",
+  filter_rule_changed: "Changed a filter's rule",
 };
 
 export const SEVERITY_LABEL: Record<EventSeverity, string> = {

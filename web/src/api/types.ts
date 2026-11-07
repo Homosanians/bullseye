@@ -1646,6 +1646,9 @@ export const AUDIT_ACTIONS = [
   'talk_refused',
   'alert_rule_changed',
   'armed_changed',
+  'filter_changed',
+  'subscription_changed',
+  'filter_rule_changed',
 ] as const;
 /** `description` is one plain sentence naming who and what; `count` is above 1 for refusals folded within a minute. */
 export interface AuditEntryModel {
@@ -2570,6 +2573,8 @@ export interface FeedFilter {
   kinds?: RulePick;
   rules?: RulePick;
   priority?: RulePriority | null;
+  /** A saved filter's id, sent as `filter`: the rows must pass it too. */
+  saved?: string;
 }
 export const FEED_FILTER_QUERY = [
   'camera',
@@ -3262,7 +3267,7 @@ export interface SavedFilterList {
   filters: SavedFilter[];
   others?: SavedFilter[];
 }
-/** `visibility` left out: private on create, unchanged on update. `conditions` left out: every event. */
+/** `visibility` left out: private on create, unchanged on update. `conditions` left out: every event on create, the stored ones on update (E2 review). */
 export interface SavedFilterDraft {
   name: string;
   visibility?: FilterVisibility;
@@ -3336,6 +3341,18 @@ export interface AdminSubscriptionDraft {
   quietHours?: WeekSchedule | null;
   policy?: 'may_leave';
 }
+/**
+ * A public filter's audience: `everyone`, people added later included, given the
+ * admin's subscription at these channels and level; or `chosen`, the subscriptions as they stand.
+ */
+export interface FilterAudience {
+  audience: 'everyone' | 'chosen';
+  channels: SubscriptionChannel[] | null;
+  level: NoticeLevel | null;
+}
+export type FilterAudienceDraft =
+  | { audience: 'everyone'; channels: SubscriptionChannel[]; level?: NoticeLevel }
+  | { audience: 'chosen' };
 export const FILTER_RULE_KINDS = ['priority', 'keep_footage'] as const;
 export type FilterRuleKind = (typeof FILTER_RULE_KINDS)[number];
 /** An admin's rule on a filter. `params` null: a kind or version this release keeps and does not act on. */
@@ -3360,6 +3377,27 @@ export interface FilterRuleChange {
   on?: boolean;
   offUntil?: string | null;
 }
+/** One listed filter in `GET filters/summary` (E2 review): its rules (the list's badges), the bell, and its count in the last 24 h. */
+export interface FilterSummary {
+  filterId: string;
+  count: number;
+  /** Past `FILTER_SUMMARY_COUNT_CAP`: "999+". */
+  capped: boolean;
+  notifiesMe: boolean;
+  /** Its audience is everyone, people added later included (the list's people mark). */
+  notifiesEveryone: boolean;
+  rules: FilterRuleBadge[];
+}
+/** What the list's badges need of one rule, for any reader: never its params, maker or times (rules are read whole by admins only). */
+export interface FilterRuleBadge {
+  kind: string;
+  on: boolean;
+  offUntil: string | null;
+  /** A priority's level; null for other kinds. */
+  level: string | null;
+}
+export const FILTER_SUMMARY_MAX = 40;
+export const FILTER_SUMMARY_COUNT_CAP = 999;
 export interface NoticeLogRow {
   id: string;
   at: string;
@@ -3408,10 +3446,18 @@ export interface ApiRoutes {
   'DELETE filters/{id}/subscription': Route<undefined, undefined>;
   /** Admins. Query `user`, `filter`. */
   'GET subscriptions': Route<undefined, FilterSubscription[]>;
+  /** Every subscription of mine, on filters I may use (E2 review). */
+  'GET subscriptions/mine': Route<undefined, FilterSubscription[]>;
+  /** My listed filters (at most `FILTER_SUMMARY_MAX`): rules, the bell, the 24 h count. 429 when previews are busy. */
+  'GET filters/summary': Route<undefined, FilterSummary[]>;
   /** Admins: made or changed for a user (audited). 404; 422 (`policy` mandatory). */
   'POST subscriptions': Route<AdminSubscriptionDraft, FilterSubscription>;
   /** Admins. 204; 404. */
   'DELETE subscriptions/{id}': Route<undefined, undefined>;
+  /** Admins: a public filter's audience. 404. */
+  'GET filters/{id}/audience': Route<undefined, FilterAudience>;
+  /** Admins: everyone (people added later included) or the chosen users (audited). 404; 409 not public; 422. */
+  'PUT filters/{id}/audience': Route<FilterAudienceDraft, FilterAudience>;
   /** Admins. 404. */
   'GET filters/{id}/rules': Route<undefined, FilterRule[]>;
   /** Admins. 201; 404; 409 `PROBLEM_RULE_EXISTS`; 422. */
@@ -3439,8 +3485,12 @@ export const FILTERS_ROUTES = [
   'PUT filters/{id}/subscription',
   'DELETE filters/{id}/subscription',
   'GET subscriptions',
+  'GET subscriptions/mine',
+  'GET filters/summary',
   'POST subscriptions',
   'DELETE subscriptions/{id}',
+  'GET filters/{id}/audience',
+  'PUT filters/{id}/audience',
   'GET filters/{id}/rules',
   'POST filters/{id}/rules',
   'PUT filters/{id}/rules/{ruleId}',

@@ -42,7 +42,7 @@ beforeEach(() => {
     columns: 'auto',
     list: false,
     thumbs: 'left',
-    events: 'alerts',
+    events: 'detections',
     eventsHidden: [],
   });
 });
@@ -216,23 +216,23 @@ const GRID = [
   { id: 'drive', name: 'Drive' },
 ];
 
-test('the grid timeline marks alerts by default, or detections, all events or nothing, for this browser', async () => {
+test('the grid timeline marks detections by default, or all events, a filter or nothing, for this browser', async () => {
   const { user, dialog } = await open({ timelineCameras: GRID });
   const browser = within(dialog).getByRole('group', { name: 'This browser' });
   const show = within(browser).getByRole('combobox', { name: 'Timeline events' });
-  expect(show).toHaveTextContent('Alerts');
+  expect(show).toHaveTextContent('Detections');
   expect(within(browser).getByRole('checkbox', { name: 'All cameras' })).toBeChecked();
 
+  // The Events page's list: All events, Detections, then my filters (none here).
   await user.click(show);
   expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
     'Off',
-    'Alerts',
-    'Detections',
     'All events',
+    'Detections',
   ]);
-  await user.click(screen.getByRole('option', { name: 'Detections' }));
-  expect(getLivePrefs().events).toBe('detections');
-  expect(window.localStorage.getItem('bullseye.liveTimelineEvents')).toBe('detections');
+  await user.click(screen.getByRole('option', { name: 'All events' }));
+  expect(getLivePrefs().events).toBe('all');
+  expect(window.localStorage.getItem('bullseye.liveTimelineEvents')).toBe('all');
 
   await user.click(show);
   await user.click(screen.getByRole('option', { name: 'Off' }));

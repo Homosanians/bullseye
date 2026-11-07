@@ -70,12 +70,13 @@ function scroller(props: Partial<TimeScrollerProps> = {}) {
   return { feed, onOpen };
 }
 
-test("the grid's Feed tab lists the grid's cameras' alerts in one ask, each row naming its camera", async () => {
+test("the grid's Feed tab lists the grid's cameras' detections in one ask, each row naming its camera", async () => {
   const { feed } = scroller();
   await userEvent.click(await screen.findByRole('tab', { name: 'Feed' }));
-  const list = await screen.findByRole('list', { name: 'Alerts' });
+  // Detections, the default (Alerts is no fixed list any more).
+  const list = await screen.findByRole('list', { name: 'Detections' });
   const ask = feed.feedAsks().find((one) => one.query.get('limit') === '50');
-  expect(ask?.query.get('show')).toBe('alerts');
+  expect(ask?.query.get('show')).toBe('detections');
   expect(ask?.query.getAll('camera')).toEqual(['gate', 'yard']);
   const rows = within(list).getAllByTestId('feed-row');
   expect(rows[0]).toHaveTextContent('Gate');
@@ -84,10 +85,10 @@ test("the grid's Feed tab lists the grid's cameras' alerts in one ask, each row 
 test("a row of the grid's feed opens its camera at the row, less the lead-in", async () => {
   const { onOpen } = scroller();
   await userEvent.click(await screen.findByRole('tab', { name: 'Feed' }));
-  const list = await screen.findByRole('list', { name: 'Alerts' });
+  const list = await screen.findByRole('list', { name: 'Detections' });
   const [first] = within(list).getAllByTestId('feed-row');
   await userEvent.click(within(first as HTMLElement).getByRole('button', { name: /Play$/ }));
-  expect(onOpen).toHaveBeenCalledWith('gate', FAKE_NOW - 30 * 60_000 - EVENT_LEAD_IN_MS);
+  expect(onOpen).toHaveBeenCalledWith('gate', FAKE_NOW - 3 * 60_000 - EVENT_LEAD_IN_MS);
 });
 
 test("the grid's tabs are the wide screen's only: a phone and no list keep their heads", () => {
@@ -118,17 +119,18 @@ test('the timeline marks follow the picker', async () => {
       </LiveSocketContext>
     </ApiContext>,
   );
-  // The picker starts on Alerts: the scale's marks are read from the Alerts feed over the time shown.
-  await waitFor(() => {
-    const marks = feed.feedAsks().filter((one) => one.query.get('from') !== null);
-    expect(marks.at(-1)?.query.get('show')).toBe('alerts');
-  });
-  await userEvent.click(screen.getByRole('tab', { name: 'Feed' }));
-  await userEvent.click(await screen.findByRole('combobox', { name: 'Show' }));
-  await userEvent.click(await screen.findByRole('option', { name: 'Detections' }));
+  // The picker starts on Detections: the scale's marks are read from that feed over the time shown.
   await waitFor(() => {
     const marks = feed.feedAsks().filter((one) => one.query.get('from') !== null);
     expect(marks.at(-1)?.query.get('show')).toBe('detections');
+  });
+  // A saved filter: the marks pass it too.
+  await userEvent.click(screen.getByRole('tab', { name: 'Feed' }));
+  await userEvent.click(await screen.findByRole('combobox', { name: 'Show' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Gate' }));
+  await waitFor(() => {
+    const marks = feed.feedAsks().filter((one) => one.query.get('from') !== null);
+    expect(marks.at(-1)?.query.get('filter')).toBe('rule-gate');
   });
   const last = feed
     .feedAsks()
@@ -179,7 +181,7 @@ test("the feed's list keeps to the kinds the timeline's event filter shows", asy
 test("the wheel over the grid's Feed tab scrolls the list; over the scroller's head it stays the scroller's", async () => {
   scroller();
   await userEvent.click(await screen.findByRole('tab', { name: 'Feed' }));
-  const list = await screen.findByRole('list', { name: 'Alerts' });
+  const list = await screen.findByRole('list', { name: 'Detections' });
   const [row] = within(list).getAllByTestId('feed-row');
   const overRow = new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true });
   (row as HTMLElement).dispatchEvent(overRow);

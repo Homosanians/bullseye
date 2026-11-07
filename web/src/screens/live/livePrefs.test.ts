@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 /** A fresh browser's other choices: Alerts of every camera, and on a phone neither the docked grid timeline nor the strip. */
 const ALERTS = {
-  events: 'alerts',
+  events: 'detections',
   eventsHidden: [],
   gridTimeline: false,
   otherStrip: false,
@@ -134,9 +134,9 @@ test('a change in another tab of the browser is picked up', async () => {
   expect(result.current[0].columns).toBe(6);
 });
 
-test('the grid timeline marks alerts of every camera until the browser keeps another choice', async () => {
+test('the grid timeline marks detections of every camera until the browser keeps another choice', async () => {
   const before = await load();
-  expect(before.getLivePrefs()).toMatchObject({ events: 'alerts', eventsHidden: [] });
+  expect(before.getLivePrefs()).toMatchObject({ events: 'detections', eventsHidden: [] });
   before.setLivePrefs({ events: 'off', eventsHidden: ['yard'] });
   expect(window.localStorage.getItem('bullseye.liveTimelineEvents')).toBe('off');
   expect(window.localStorage.getItem('bullseye.liveTimelineEventsHidden')).toBe('["yard"]');

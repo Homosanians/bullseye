@@ -29,6 +29,8 @@ export interface FilterColumnProps {
   onOpenChange: (open: boolean) => void;
   /** Above the groups: the search and the view switch. */
   top?: ReactNode;
+  /** Beside the fold toggle while open: the head's own actions (the Events list's "Edit list"). */
+  headActions?: ReactNode;
   /** How many filters are set, shown on the folded toggle. */
   activeCount?: number;
   /** Under the groups: "Clear filters". */
@@ -54,6 +56,7 @@ export function FilterColumn({
   open,
   onOpenChange,
   top,
+  headActions,
   activeCount = 0,
   footer,
   children,
@@ -74,6 +77,7 @@ export function FilterColumn({
       {!sheet && (
         <div className={styles.head}>
           {open && <h2 className={styles.heading}>Filters</h2>}
+          {open && headActions}
           <button
             type="button"
             className={styles.fold}

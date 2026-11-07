@@ -36,6 +36,8 @@ export interface EventSearchState {
   noCameras?: boolean;
   /** Alerts, Detections or All events; absent is All events. */
   show?: FeedShow;
+  /** A saved filter's id: the events must pass it too. Not written in the address's conditions. */
+  filter?: string;
 }
 
 /** Nothing can match: every event type or every camera was cleared. */

@@ -47,7 +47,13 @@ import { FilterSheet } from '../feed/FilterSheet';
 import { createApiClient } from '../api/client';
 import { createMockControlPlane } from '../api/mock';
 import { MeContext } from '../api/permissions';
-import { RulesList } from '../screens/alerts/RulesList';
+import { FilterEditor } from '../filters/FilterEditor';
+import { DoDont } from './DoDont';
+import { SortableList } from '../components/SortableList';
+import { DurationField } from '../components/DurationField';
+import { KindGlyphSlot } from '../events/EventGlyph';
+import { filterLists, type FilterLists } from '../filters/useFilters';
+import { SubscriptionForm } from '../filters/SubscriptionForm';
 import { ZoneClock } from '../screens/zoneClock';
 import type { FeedChoice } from '../feed/feedChoice';
 import { Select } from '../components/Select';
@@ -81,14 +87,28 @@ import { DRAWN_SOURCES, kindLook, knownKinds } from '../events/eventKinds';
 import { sourceDrawn } from '../events/eventWords';
 import { CameraHoverTable } from '../screens/settings/StorageOverview';
 import { cameraFootage } from '../screens/settings/storageSegments';
-import notifyStyles from '../screens/settings/notifications.module.css';
-import type { StreamEstimate } from '../api/types';
+import type { SavedFilter, StreamEstimate } from '../api/types';
 import styles from './designSystem.module.css';
 import { PlayerControlsSpecimen } from './PlayerControlsSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 
-/** A user's views in the Feed's picker, after All events. */
-const DS_VIEWS = [{ id: 'street', name: 'No street', filter: {}, position: 0 }];
+/** The Feed's picker lists the filters the Events page does: All events, Detections, then mine. */
+const DS_FILTER: SavedFilter = {
+  id: 'street',
+  name: 'No street',
+  visibility: 'private',
+  builtIn: null,
+  ownerUserId: 'ds',
+  createdBy: 'ds',
+  conditions: { version: 1, all: [] },
+  revision: 1,
+  created: '',
+  updated: '',
+  hiddenCameras: 0,
+};
+const DS_LISTS: FilterLists = {
+  ...filterLists({ loaded: true, failed: false, filters: [DS_FILTER], others: [], places: [] }),
+};
 
 function sampleStream(
   cameraId: string,
@@ -637,13 +657,13 @@ export function DesignSystemPage() {
         <SettingsPattern />
         <SettingsTablePattern />
         <EventTypesPattern />
-        <NotificationMatrixPattern />
         <ModulesPattern />
         <OptionsPattern />
         <FeedPattern />
+        <FiltersPattern />
+        <FiltersDoDontPattern />
         <PlayerControlsPattern />
         <StreamFallbackPattern />
-        <AlertRulesPattern />
         <TalkPattern />
         <FeedbackPattern />
       </main>
@@ -891,9 +911,9 @@ function Molecules() {
               chips={false}
               choice={feedChoice}
               onChoose={setFeedChoice}
-              views={DS_VIEWS}
+              lists={DS_LISTS}
             />
-            <FeedPicker chips choice={feedChoice} onChoose={setFeedChoice} views={DS_VIEWS} />
+            <FeedPicker chips choice={feedChoice} onChoose={setFeedChoice} lists={DS_LISTS} />
             <ActionLinks>
               <Button variant="link">Create new</Button>
               <Button variant="link">Manage</Button>
@@ -1438,81 +1458,6 @@ function EventTypesPattern() {
   );
 }
 
-/** The notification matrix's rows: alert rules by name first, then the built-in rule's camera kinds. */
-function NotificationMatrixPattern() {
-  const [on, setOn] = useState<ReadonlySet<string>>(
-    new Set(['Gate', 'Objects anywhere', 'Tamper']),
-  );
-  const sections = [
-    { title: 'Alert rules', note: null, rows: ['Gate', 'Objects anywhere'] },
-    { title: 'Camera alarms', note: 'Camera events ticked Alert', rows: ['Motion', 'Tamper'] },
-  ] as const;
-  return (
-    <Block
-      id="notification-matrix"
-      title="Notification matrix"
-      rule="Alert rules first, a row per rule by its name in the rules' order; then the camera's own rows by kind, each section with the built-in rule's name under its title. Bullseye's detector rows are not shown. A bell for push, an envelope for e-mail."
-    >
-      <SettingGroup title="What to notify">
-        {sections.map((section) => (
-          <section
-            key={section.title}
-            aria-label={section.title}
-            className={notifyStyles.matrixGroup}
-          >
-            <div className={notifyStyles.matrixHead}>
-              <div className={notifyStyles.matrixHeading}>
-                <h4 className={notifyStyles.matrixTitle}>{section.title}</h4>
-                {section.note !== null && (
-                  <span className={notifyStyles.matrixNote}>{section.note}</span>
-                )}
-              </div>
-              <div className={notifyStyles.channels} aria-hidden="true">
-                <span>Push</span>
-                <span>E-mail</span>
-              </div>
-            </div>
-            <ul className={notifyStyles.rows}>
-              {section.rows.map((row) => (
-                <li key={row} className={notifyStyles.rule}>
-                  <span className={notifyStyles.ruleText}>
-                    <span className={notifyStyles.ruleLabel}>{row}</span>
-                  </span>
-                  <span className={notifyStyles.toggles}>
-                    <button
-                      type="button"
-                      className={notifyStyles.toggle}
-                      aria-pressed={on.has(row)}
-                      aria-label={`Push for ${row}`}
-                      onClick={() => {
-                        setOn((now) => {
-                          const next = new Set(now);
-                          if (!next.delete(row)) next.add(row);
-                          return next;
-                        });
-                      }}
-                    >
-                      <Icon icon={Bell} />
-                    </button>
-                    <button
-                      type="button"
-                      className={notifyStyles.toggle}
-                      aria-pressed={false}
-                      aria-label={`E-mail for ${row}`}
-                    >
-                      <Icon icon={Mail} />
-                    </button>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
-      </SettingGroup>
-    </Block>
-  );
-}
-
 function SettingsPattern() {
   const [labels, setLabels] = useState<readonly string[]>(['person', 'vehicle']);
   const [wake, setWake] = useState<readonly string[]>(['motion']);
@@ -1833,8 +1778,6 @@ function FeedPattern() {
                 onMore={() => undefined}
                 now={FAKE_NOW}
                 day={null}
-                onWhy={() => undefined}
-                onMute={() => undefined}
               />
             </div>
             <p className={styles.caption}>
@@ -1856,8 +1799,6 @@ function FeedPattern() {
                 onMore={() => undefined}
                 now={FAKE_NOW}
                 day={null}
-                onWhy={() => undefined}
-                onMute={() => undefined}
               />
             </div>
           </div>
@@ -1892,17 +1833,49 @@ const DS_ADMIN: Me = {
   mustChangePassword: false,
 };
 
-function AlertRulesPattern() {
+/** A public filter as an administrator edits it: the editor, Notify me and its Rules. */
+const DS_PUBLIC_FILTER: SavedFilter = {
+  ...DS_FILTER,
+  id: 'ds-door',
+  name: 'Входная дверь',
+  visibility: 'public',
+  ownerUserId: null,
+  conditions: {
+    version: 1,
+    all: [
+      { kind: 'label', include: ['person'], leaveOut: [], minConfidence: 0.6 },
+      { kind: 'dwell', zones: [{ name: 'Porch' }], seconds: 10 },
+    ],
+  },
+};
+
+function FiltersPattern() {
   return (
     <ApiContext value={DS_RULES_API}>
       <MeContext value={DS_ADMIN}>
         <Block
-          id="alert-rules"
-          title="Alert rules"
-          rule="The Rules tab of the Alerts page (an administrator's): Armed and its hours, then each rule a row: its on/off Switch, its name (a link to the editor), the summary in words, and Priority · Pushes · matches today; the ⋯ edits, moves up or down and deletes. The built-in rule links to Event types and has no Delete."
+          id="filters"
+          title="Filters"
+          rule="The Events page's left column: All events, Detections, then my filters, the selected one's editor under it: the conditions (each kind its own fields; a stateful one says it counts from when it was made; hidden cameras said and kept), When (one row a condition, its panel a press away) and Then (Notify me, Notify others, Priority, Keep footage), the preview's quiet line under the name, and Delete, Save as copy and Save (patterns/filters.md)."
         >
           <div className={styles.feedDemo}>
-            <RulesList />
+            <FilterEditor
+              filter={DS_PUBLIC_FILTER}
+              cameras={[]}
+              search={{ cameras: [], sources: [], types: [] }}
+              onSavedAs={() => undefined}
+              onChanged={() => undefined}
+              onDeleted={() => undefined}
+            />
+          </div>
+        </Block>
+        <Block
+          id="subscription"
+          title="Subscription"
+          rule="Notify me and My subscriptions: channels (push, e-mail), the level (critical says it arrives as important in the browser), the break, quiet hours and the pause; Leave only where the policy allows it."
+        >
+          <div className={styles.feedDemo}>
+            <SubscriptionForm value={null} onSave={() => Promise.resolve()} />
           </div>
         </Block>
       </MeContext>
@@ -1965,6 +1938,333 @@ function FeedbackPattern() {
           <p className={styles.empty}>No alerts today.</p>
         </div>
       </div>
+    </Block>
+  );
+}
+
+const DS_SPECIMEN_FILTERS = ['Front door', 'Dune cars', 'Back yard'];
+
+/** One of the filter rules on the shared `DoDont`: its title over the pair, the Don't's why in the owner's words. */
+function FilterDoDont({
+  title,
+  why,
+  good,
+  bad,
+}: {
+  title: string;
+  why: string;
+  good: ReactNode;
+  bad: ReactNode;
+}) {
+  return (
+    <>
+      <h3 className={styles.sub}>{title}</h3>
+      <DoDont
+        good={{ example: good, why: 'As the filter list and editor draw it.' }}
+        bad={{ example: bad, why }}
+      />
+    </>
+  );
+}
+
+/** The owner's design review of the filter list and editor (2026-11-06), each rule as a Do and a Don't. */
+function FiltersDoDontPattern() {
+  const [order, setOrder] = useState(DS_SPECIMEN_FILTERS);
+  const [seconds, setSeconds] = useState<number | null>(30);
+  const bad = (rows: readonly ReactNode[]) => (
+    <div className={styles.doDontSpecimen}>
+      {rows.map((row, at) => (
+        <div key={at} className={styles.doDontSpecimenRow}>
+          {row}
+        </div>
+      ))}
+    </div>
+  );
+  return (
+    <Block
+      id="filters-do-dont"
+      title="Filters: Do and Don't"
+      rule="Each of the owner's points on the filter list and editor (2026-11-06: 'Design sucks'), the wrong specimen beside the right one (patterns/filters.md)."
+    >
+      <FilterDoDont
+        title="A row's actions"
+        why="No '…' on rows: a row opens on a press; pin and hide are in Edit list, delete is in the editor."
+        good={bad([
+          <span key="a">Front door 46</span>,
+          <span key="b">Edit list: ⠿ Front door 📌 👁</span>,
+        ])}
+        bad={bad([<span key="a">Front door</span>, <span key="b">⋯</span>])}
+      />
+      <FilterDoDont
+        title="What a row says"
+        why="No middle-dot meta lines: a quiet badge only when it differs from the default, the count on its own."
+        good={bad([<span key="a">🔔 Front door 46</span>])}
+        bad={bad([<span key="a">Front door</span>, <span key="b">Normal · Pushes · 0 today</span>])}
+      />
+      <FilterDoDont
+        title="Order"
+        why="Reorder by dragging a handle, not Move up / Move down in a menu."
+        good={
+          <SortableList
+            label="Specimen filters"
+            items={order}
+            keyOf={(one) => one}
+            nameOf={(one) => one}
+            render={(one) => <span>{one}</span>}
+            onMove={setOrder}
+          />
+        }
+        bad={bad([<span key="a">Front door</span>, <span key="b">Move up · Move down</span>])}
+      />
+      <FilterDoDont
+        title="A list of ticks"
+        why="Every list of checkboxes has All and None, and says Any or Any of these."
+        good={bad([<span key="a">Objects · Any of these</span>, <span key="b">All · None</span>])}
+        bad={bad([<span key="a">Objects</span>, <span key="b">☐ Person ☐ Vehicle ☐ Animal</span>])}
+      />
+      <FilterDoDont
+        title="A duration"
+        why="A time is the duration field (sec, min, hours), never a bare seconds input."
+        good={
+          <DurationField
+            label="Stays at least"
+            min={1}
+            max={600}
+            seconds={seconds}
+            onChange={setSeconds}
+          />
+        }
+        bad={bad([<span key="a">For at least</span>, <span key="b">[ 30 ] s</span>])}
+      />
+      <FilterDoDont
+        title="The preview"
+        why="A long sentence with no pictures; the count as the editor's headline over everything."
+        good={bad([
+          <span key="a">Would have matched 46 times in the last 24 h. See the matches</span>,
+          <span key="b">(its panel: ▣ ▣ ▣)</span>,
+        ])}
+        bad={bad([<span key="a">This rule would have matched 46 times in the last 24 h</span>])}
+      />
+      <FilterDoDont
+        title="Words"
+        why="Plain words: Schedule, Objects, Event types, Only / All except, Show events that…"
+        good={bad([<span key="a">Schedule, Objects, Event types, Only / All except</span>])}
+        bad={bad([<span key="a">Hours, Labels, Kinds, Only these / Leave out, Matches</span>])}
+      />
+      <FilterDoDont
+        title="Event types"
+        why="No grey bullet dots: every kind has a pictogram, a generic one where none fits."
+        good={bad([
+          <span key="a">
+            <KindGlyphSlot source="onvif_profile_t" kind="vendor.Something" /> A vendor kind
+          </span>,
+        ])}
+        bad={bad([<span key="a">• A vendor kind</span>])}
+      />
+      <FilterDoDont
+        title="Room to edit"
+        why="Squeezed into the narrow left column: the switch cut off, every line wrapped."
+        good={bad([
+          <span key="a">Middle column: the editor, its parts in two columns</span>,
+          <span key="b">Left: the list, the row marked Editing</span>,
+        ])}
+        bad={bad([<span key="a">Left column: Whole picture | Only i…</span>])}
+      />
+      <FilterDoDont
+        title="Zones by name"
+        why="A zone's id on screen ('Zones: zone-gate') says nothing."
+        good={bad([<span key="a">Zones: Dune on Dune</span>])}
+        bad={bad([<span key="a">Zones: zone-gate</span>])}
+      />
+      <FilterDoDont
+        title="A picture's own words"
+        why="Words drawn in the picture's corner under the card's kind chip read as stray text ('Person 14Z')."
+        good={bad([<span key="a">[Gate 12:04:05Z] … picture … [Person]</span>])}
+        bad={bad([<span key="a">[Person]14Z</span>])}
+      />
+      <FilterDoDont
+        title="A drop the list refuses"
+        why="A row that snaps back unexplained looks broken."
+        good={bad([<span key="a">Dashed in the danger colour: 'Pinned filters stay first'</span>])}
+        bad={bad([<span key="a">The row jumps back after the drop</span>])}
+      />
+      <FilterDoDont
+        title="A row on one line"
+        why="The count dropped to its own line, a badge and '0' on a second, 'Hide the conditions' and 'Editing' under the row."
+        good={bad([
+          <span key="a">🔔 Front door 46</span>,
+          <span key="b">👥 Gate ✎ (hovered or selected)</span>,
+        ])}
+        bad={bad([
+          <span key="a">Objects any…</span>,
+          <span key="b">Keeps footage 0 / Hide the conditions / Editing</span>,
+        ])}
+      />
+      <FilterDoDont
+        title="Search while editing"
+        why="Two camera lists on screen at once is confusing."
+        good={bad([<span key="a">The list, then + New filter; the search put away</span>])}
+        bad={bad([<span key="a">The editor's Cameras and the search's Cameras side by side</span>])}
+      />
+      <FilterDoDont
+        title="Icons over a row's end"
+        why="The pencil, pin and hide laid over half a badge: 'Keeps f…'."
+        good={bad([
+          <span key="a">👥 Gate 51</span>,
+          <span key="b">👥 Gate ✎ (the pencil in the count's place)</span>,
+        ])}
+        bad={bad([<span key="a">Gate 👥 Keeps f✎ 📌 ⊘</span>])}
+      />
+      <FilterDoDont
+        title="No middle-dot separators"
+        why="A middle dot between facts says nothing about how they relate ('let's never use them')."
+        good={bad([
+          <span key="a">Person, Bullseye detections</span>,
+          <span key="b">Cameras: Gate, whole picture</span>,
+        ])}
+        bad={bad([
+          <span key="a">Person · Bullseye detections</span>,
+          <span key="b">Why is this here? Gate: Gate · person · its zone</span>,
+        ])}
+      />
+      <FilterDoDont
+        title="A squeezed name"
+        why="The name cut to a few letters so its badges and count keep one line: 'Obj ec…'."
+        good={bad([
+          <span key="a">👥 Objects anywhere 51</span>,
+          <span key="b">Camera events ticke… 51</span>,
+        ])}
+        bad={bad([<span key="a">Obj ec… 👥 Keeps footage 51</span>])}
+      />
+      <FilterDoDont
+        title="When… Then…"
+        why="Every condition's fields at once; or rows split by heavy AND dividers, loose notes under + Add condition."
+        good={bad([
+          <span key="a">
+            When (All of these must match): [ Cameras Gate, whole picture › | Objects Person › ]
+          </span>,
+          <span key="b">
+            Then: [ Notify me Push, important ◉ | Priority Normal › | Keep footage ◉ ]
+          </span>,
+        ])}
+        bad={bad([
+          <span key="a">Cameras … ─ AND ─ Objects … + Add condition</span>,
+          <span key="b">
+            camera Gate, person, in the Gate zone / The same object must be in the zone…
+          </span>,
+        ])}
+      />
+      <FilterDoDont
+        title="Plain sentences"
+        why="Semicolon chains and system words nobody says: 'Gate: Gate; person; its zone', 'Edited elsewhere, shown as a condition'."
+        good={bad([
+          <span key="a">Matches Gate: camera Gate, person, in its zone.</span>,
+          <span key="b">
+            This filter also has a zone condition from before: Gate, zone Gate. It&apos;s kept.
+          </span>,
+        ])}
+        bad={bad([
+          <span key="a">Why is this here? Gate: Gate; person; its zone</span>,
+          <span key="b">
+            Zones: Gate on Gate. Edited elsewhere, shown as a condition: kept as it is.
+          </span>,
+        ])}
+      />
+      <FilterDoDont
+        title="Highlights apart"
+        why="The selected row and a hovered neighbour merged into one block."
+        good={bad([
+          <span key="a">[ Gate ] (selected)</span>,
+          <span key="b">[ Objects anywhere ] (hovered, 2 px apart)</span>,
+        ])}
+        bad={bad([
+          <span key="a">[ Gate</span>,
+          <span key="b">Objects anywhere ] (one block)</span>,
+        ])}
+      />
+      <FilterDoDont
+        title="Edit list"
+        why="Grips, pin and hide on every row at rest crowd the list."
+        good={bad([
+          <span key="a">Filters ⇅</span>,
+          <span key="b">Edit list: ⠿ Gate 📌 👁, Done</span>,
+        ])}
+        bad={bad([
+          <span key="a">⠿ Gate 📌 👁 ✎ 51</span>,
+          <span key="b">⠿ Objects anywhere 📌 👁 ✎ 51</span>,
+        ])}
+      />
+      <FilterDoDont
+        title="The column while editing"
+        why="The rows ran to the column's edge, the selected one bleeding into the middle column, once the editor opened."
+        good={bad([<span key="a">The same column, width and inset, editing or not</span>])}
+        bad={bad([<span key="a">A selected row past the column's edge</span>])}
+      />
+      <FilterDoDont
+        title="AND"
+        why="AND trailed some lists and led others."
+        good={bad([<span key="a">──── AND ────</span>])}
+        bad={bad([<span key="a">Animal</span>, <span key="b">AND (under the list)</span>])}
+      />
+      <FilterDoDont
+        title="Rules"
+        why="A switch, 'On.', a segmented control and 'Remove the rule' for one choice."
+        good={bad([
+          <span key="a">Priority: Normal | Urgent · Keep footage ◉ · Turn off for everyone…</span>,
+        ])}
+        bad={bad([<span key="a">◉ Priority · On. · Normal | Urgent · Remove the rule</span>])}
+      />
+      <FilterDoDont
+        title="Least confidence"
+        why="'Detected objects only / The camera's | Own' did not say what it is."
+        good={bad([<span key="a">Least confidence: Camera's default | Custom [60] %</span>])}
+        bad={bad([<span key="a">The camera's | Own</span>])}
+      />
+      <FilterDoDont
+        title="Actions and preview"
+        why="A line over the foot, 'No changes', and a red Delete at rest."
+        good={bad([
+          <span key="a">At rest: 🗑 Delete filter … ⧉ Save as copy [Save] (off)</span>,
+          <span key="b">After an edit: 🗑 Delete filter … ⧉ Save as copy [Discard] [Save]</span>,
+        ])}
+        bad={bad([<span key="a">──── Delete (red) … No changes [Save as copy] [Save]</span>])}
+      />
+      <FilterDoDont
+        title="Save states on the button"
+        why="A status line that shifts the layout: 'Not saved: the results show the filter as saved.'."
+        good={
+          <span className={styles.doDontSpecimen}>
+            <Button variant="primary" disabled>
+              Save
+            </Button>{' '}
+            <Button variant="primary" busy>
+              Save
+            </Button>
+          </span>
+        }
+        bad={bad([
+          <span key="a">Not saved: the results show the filter as saved.</span>,
+          <span key="b">[Save]</span>,
+        ])}
+      />
+      <FilterDoDont
+        title="Counts say their window"
+        why="'Today' when the server counts the last 24 h."
+        good={bad([<span key="a">46 in the last 24 h</span>])}
+        bad={bad([<span key="a">46 today</span>])}
+      />
+      <FilterDoDont
+        title="Where"
+        why="'Zones is not intuitive, it should be incorporated to cameras': each camera its whole picture or some zones."
+        good={bad([
+          <span key="a">☑ Fence — Whole picture</span>,
+          <span key="b">☑ Dune — In zones: ☑ Dune</span>,
+        ])}
+        bad={bad([
+          <span key="a">Cameras: ☑ Fence ☑ Dune</span>,
+          <span key="b">Zones: ☑ Dune</span>,
+        ])}
+      />
     </Block>
   );
 }

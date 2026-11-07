@@ -1,7 +1,5 @@
 import type { EventHit } from '../../api/types';
 import { KeyValueList } from '../../components/SidePanel';
-import { RowMenu } from '../../feed/FeedList';
-import { useAlertActions } from '../../feed/useAlertActions';
 import { formatClock, formatDateWords } from '../../time/boxTime';
 import type { ZoneClock } from '../zoneClock';
 import { durationWords, kindTag, kindWords } from '../search/searchWords';
@@ -14,16 +12,7 @@ import styles from './events.module.css';
  * download are the player's own buttons. `full` false: the alert's actions alone (the phone's sheet,
  * whose title and first line already say the rest).
  */
-export function EventDetails({
-  hit,
-  clock,
-  full,
-}: {
-  hit: EventHit;
-  clock: ZoneClock;
-  full: boolean;
-}) {
-  const { onWhy, onMute, layer } = useAlertActions(clock);
+export function EventDetails({ hit, full }: { hit: EventHit; clock: ZoneClock; full: boolean }) {
   const { event, details } = hit;
   const row = hit.feedRow;
   const alert = row?.show === 'alert' ? row : null;
@@ -43,7 +32,7 @@ export function EventDetails({
     {
       key: 'what',
       label: 'What',
-      value: tag === null ? kindWords(event.kind) : `${kindWords(event.kind)} · ${tag}`,
+      value: tag === null ? kindWords(event.kind) : `${kindWords(event.kind)}, ${tag}`,
     },
     ...(alert === null
       ? []
@@ -51,7 +40,7 @@ export function EventDetails({
           {
             key: 'rule',
             label: 'Rule',
-            value: `${alert.priority === 'urgent' ? 'Urgent · ' : ''}${alert.ruleName ?? ''}`,
+            value: `${alert.priority === 'urgent' ? 'Urgent, ' : ''}${alert.ruleName ?? ''}`,
           },
         ]),
     ...(details.objectClass === null
@@ -67,17 +56,10 @@ export function EventDetails({
           },
         ]),
   ];
-  if (!full && alert === null) return null;
+  if (!full) return null;
   return (
     <div className={styles.eventsDetails}>
-      {full && <KeyValueList items={items} />}
-      {alert !== null && (
-        <div className={styles.eventsDetailsActions}>
-          <span>Alert</span>
-          <RowMenu row={alert} onWhy={onWhy} onMute={onMute} />
-        </div>
-      )}
-      {layer}
+      <KeyValueList items={items} />
     </div>
   );
 }

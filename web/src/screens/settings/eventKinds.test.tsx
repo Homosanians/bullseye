@@ -458,7 +458,7 @@ test("Bullseye's rows keep footage rather than alert, and unticking and retickin
   const card = await eventsCard();
   const ours = within(card).getByRole('group', { name: 'Event types' });
 
-  // Their Keep footage is a box; their Alert is no box but "By rule", a link to the alert rules.
+  // Their Keep footage is a box; their Alert is no box but "By rule", a link to the Events page, where the filters and their rules are.
   expect(box(ours, 'Keep footage Person, Bullseye detections')).toBeChecked();
   expect(box(ours, 'Keep footage Person, Bullseye detections')).toBeEnabled();
   expect(within(ours).queryByRole('checkbox', { name: /^Alert .*Bullseye/ })).toBeNull();
@@ -470,7 +470,7 @@ test("Bullseye's rows keep footage rather than alert, and unticking and retickin
     'By rule, Bullseye motion',
     'By rule, Motion, Bullseye motion',
   ]);
-  for (const link of byRule) expect(link).toHaveAttribute('href', '#/events/rules');
+  for (const link of byRule) expect(link).toHaveAttribute('href', '#/events');
 
   await user.click(box(ours, 'Detect Vehicle, Bullseye detections'));
   expect(box(ours, 'Keep footage Vehicle, Bullseye detections')).not.toBeChecked();
@@ -550,7 +550,7 @@ test("in a camera's panel the (i) also says whether this camera offers the profi
 
   // Bullseye's alerts come from the alert rules: "By rule" opens the Rules tab.
   for (const link of within(table).getAllByRole('link', { name: /^By rule/ })) {
-    expect(link).toHaveAttribute('href', '#/events/rules');
+    expect(link).toHaveAttribute('href', '#/events');
   }
   expect(panel).toBeVisible();
 });

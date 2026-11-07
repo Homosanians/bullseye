@@ -77,8 +77,9 @@ test('turning Motion off for Gate stops its new motion marks and leaves its othe
   // A new motion makes no event, so no mark; a person still does.
   await go(page, '#/live/gate');
   await expect(motionMarks.first()).toBeVisible();
-  const after = await markedEvents(page);
-  expect(after).toBe(before + 1);
+  // The marks are read again after the page opens: polled, not read once.
+  await expect.poll(() => markedEvents(page)).toBe(before + 1);
+  const after = before + 1;
   expect(await gateSays(page, 'e2e-motion-2', 'onvif_profile_t', 'motion', 3)).toBe(false);
   expect(await gateSays(page, 'e2e-person-1', 'onvif_profile_m', 'person', 2)).toBe(true);
   // Only the person is new: the motion said in between made nothing.

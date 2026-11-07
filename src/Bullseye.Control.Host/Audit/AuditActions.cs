@@ -43,12 +43,21 @@ public static class AuditActions
     /// <summary>The box armed or disarmed by hand, or its arming schedule changed.</summary>
     public const string ArmedChanged = "armed_changed";
 
+    /// <summary>A filter created, changed or deleted through the filters routes.</summary>
+    public const string FilterChanged = "filter_changed";
+
+    /// <summary>A subscription an admin set or removed for someone else.</summary>
+    public const string SubscriptionChanged = "subscription_changed";
+
+    /// <summary>A rule on a filter added, changed (its level, on or off, its end time) or removed.</summary>
+    public const string FilterRuleChanged = "filter_rule_changed";
+
     /// <summary>Every name above, in the contract's order.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
         SignIn, SignInRefused, SignOut, PasswordChanged, LiveViewed, PlaybackViewed, CaseDownloaded, ClipDownloaded, ShareCreated,
         ShareRevoked, ShareOpened, ShareRefused, UserCreated, UserChanged, UserDeleted, InviteAccepted, InviteSent, SettingsChanged,
         DeviceAdded, DeviceChanged, DeviceDeleted, MediaReplaced, MailSettingsChanged, AccessRefused, TalkSession, TalkRefused,
-        AlertRuleChanged, ArmedChanged,
+        AlertRuleChanged, ArmedChanged, FilterChanged, SubscriptionChanged, FilterRuleChanged,
     ];
 }

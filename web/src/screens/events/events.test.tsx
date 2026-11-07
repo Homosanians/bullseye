@@ -1,4 +1,4 @@
-import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Fetch } from '../../api/client';
@@ -101,24 +101,51 @@ function renderEvents(path: string, widthOrOptions?: number | RenderOptions) {
 }
 
 const columns = () => document.querySelector<HTMLElement>('[data-layout]');
+const filtersNav = () => screen.getByRole('navigation', { name: 'Filters' });
+/** The left column's filters by their names (not their place menus, nor the editor's buttons). */
+const filterNames = () =>
+  [...filtersNav().querySelectorAll('button.filtersListButton .filtersListName')].map(
+    (button) => button.textContent,
+  );
 const current = () => document.querySelector<HTMLElement>('li[aria-current="true"]');
 const rowButton = (id: string) =>
   document.querySelector<HTMLElement>(`li[data-event-id="${id}"] button`);
 
-test('a wide screen has three columns: the lists and conditions, the results, the player', async () => {
+test('a wide screen has three columns: the filters and the editor, the results, the player', async () => {
   renderEvents('?show=detections', 1600);
   await screen.findByText(/results?$/);
   expect(columns()).toHaveAttribute('data-layout', 'wide');
-  const lists = screen.getByRole('navigation', { name: 'Lists' });
-  expect(
-    within(lists)
-      .getAllByRole('button')
-      .map((button) => button.textContent),
-  ).toEqual(['Alerts', 'Detections', 'All events']);
-  expect(within(lists).getByRole('button', { name: 'Detections' })).toHaveAttribute(
+  // The All events, Detections, then my filters (public and private); no Alerts.
+  await waitFor(() => {
+    expect(filterNames()).toEqual(['All events', 'Detections', 'Front door people', 'My cars']);
+  });
+  expect(within(filtersNav()).getByRole('button', { name: 'Detections' })).toHaveAttribute(
     'aria-current',
     'true',
   );
+  // On a wide screen the filter is edited in the middle column, in place of the results; the
+  // left column keeps the list, the edited row marked (E2 review).
+  expect(screen.queryByRole('region', { name: 'Detections: conditions' })).toBeNull();
+  // One line a row: no text lines under it; a pencil edits, and marks the row being edited.
+  expect(within(filtersNav()).queryByText('Hide the conditions')).toBeNull();
+  await userEvent.click(within(filtersNav()).getByRole('button', { name: 'Edit Detections' }));
+  const editor = screen.getByRole('region', { name: 'Detections: conditions' });
+  expect(within(filtersNav()).queryByRole('region', { name: 'Detections: conditions' })).toBeNull();
+  expect(editor.closest('.eventsResults')).not.toBeNull();
+  expect(editor).toHaveAttribute('data-wide');
+  expect(screen.queryByText(/^[\d,]+\+? results?$/)).toBeNull();
+  expect(within(filtersNav()).getByRole('button', { name: 'Edit Detections' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(within(filtersNav()).queryByText('Editing')).toBeNull();
+  // While editing, the search's own conditions are put away (one camera list on screen); the list
+  // ends with + New filter.
+  expect(screen.queryByRole('combobox', { name: 'Time' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Search' })).toBeNull();
+  expect(within(filtersNav()).getByRole('button', { name: 'New filter' })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Back to the results' }));
+  expect(await screen.findByText(/results?$/)).toBeInTheDocument();
   expect(screen.getByRole('region', { name: 'Event filters' })).toBeInTheDocument();
   expect(screen.getByRole('complementary', { name: 'Player' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
@@ -128,7 +155,7 @@ test('a mid width has the results and the player, the lists and conditions behin
   renderEvents('?show=detections', 768);
   await screen.findByText(/results?$/);
   expect(columns()).toHaveAttribute('data-layout', 'mid');
-  expect(screen.queryByRole('navigation', { name: 'Lists' })).toBeNull();
+  expect(screen.queryByRole('navigation', { name: 'Filters' })).toBeNull();
   expect(screen.getByRole('combobox', { name: 'Show' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /^Filters/ })).toBeInTheDocument();
   expect(screen.getByRole('complementary', { name: 'Player' })).toBeInTheDocument();
@@ -162,24 +189,11 @@ test('a list as it is reads the feed, a condition makes it a search, and another
     new Date(FAKE_NOW - 7 * 86_400_000).toISOString(),
   );
   expect(window.location.hash).toBe('#/events?show=all&range=7d');
-  // All events cannot hold a view yet: Save as view is there, off, and says why.
-  await user.click(screen.getByRole('button', { name: 'View' }));
-  const menu = await screen.findByRole('menu', { name: 'View' });
-  expect(within(menu).getByRole('menuitem', { name: 'Save as view' })).toHaveAttribute(
-    'aria-disabled',
-    'true',
-  );
-  expect(
-    within(menu).getByText('Saving a search on this list comes with saved filters'),
-  ).toBeInTheDocument();
-  await user.keyboard('{Escape}');
+  // Save as view is retired: a search is saved as a filter (the editor's Save as filter).
+  expect(screen.queryByRole('button', { name: 'View' })).toBeNull();
 
   // Another list keeps the conditions: the list is the base, the search is over it (E-R3).
-  await user.click(
-    within(screen.getByRole('navigation', { name: 'Lists' })).getByRole('button', {
-      name: 'Detections',
-    }),
-  );
+  await user.click(within(filtersNav()).getByRole('button', { name: 'Detections' }));
   await waitFor(() => {
     expect(window.location.hash).toBe('#/events?show=detections&range=7d');
   });
@@ -187,14 +201,6 @@ test('a list as it is reads the feed, a condition makes it a search, and another
   expect(box.feedAsks().at(-1)?.query.get('from')).toBe(
     new Date(FAKE_NOW - 7 * 86_400_000).toISOString(),
   );
-  // On Detections it can be saved.
-  await user.click(screen.getByRole('button', { name: 'View' }));
-  expect(
-    within(await screen.findByRole('menu', { name: 'View' })).getByRole('menuitem', {
-      name: 'Save as view',
-    }),
-  ).not.toHaveAttribute('aria-disabled');
-  await user.keyboard('{Escape}');
 
   // Any time again: the list as it is.
   await chooseOption('Time', 'Any time', user);
@@ -204,35 +210,67 @@ test('a list as it is reads the feed, a condition makes it a search, and another
   expect(box.feedAsks().at(-1)?.query.get('from')).toBeNull();
 });
 
-test('alerts keep the urgent first, the first is selected and plays, and up and down move it', async () => {
-  const { user } = renderEvents('?show=alerts', 1600);
+test('the newest is selected and plays, and up and down move it', async () => {
+  const { user } = renderEvents('?show=detections', 1600);
   await screen.findByText(/results?$/);
-  // The urgent alert heads the list though it is older, and is selected on open.
   await waitFor(() => {
-    expect(current()).toHaveAttribute('data-event-id', 'a-urgent');
+    expect(current()).toHaveAttribute('data-event-id', 'd-person');
   });
   const pane = screen.getByRole('complementary', { name: 'Player' });
   expect(within(pane).getByRole('region', { name: 'Gate' })).toBeInTheDocument();
-  expect(within(pane).getByText('Urgent · Front door people')).toBeInTheDocument();
   // Focus elsewhere: the arrows are the page's (they scroll it), not the list's.
   await user.keyboard('{ArrowDown}');
-  expect(current()).toHaveAttribute('data-event-id', 'a-urgent');
+  expect(current()).toHaveAttribute('data-event-id', 'd-person');
   // In the results the arrows move the selection, and the focus goes with it.
-  rowButton('a-urgent')?.focus();
+  rowButton('d-person')?.focus();
   await user.keyboard('{ArrowDown}');
-  expect(rowButton('a-normal')).toHaveFocus();
-  expect(current()).toHaveAttribute('data-event-id', 'a-normal');
-  expect(within(pane).getByText('Gate vehicles')).toBeInTheDocument();
+  expect(rowButton('d-car')).toHaveFocus();
+  expect(current()).toHaveAttribute('data-event-id', 'd-car');
   await user.keyboard('{ArrowDown}');
-  expect(current()).toHaveAttribute('data-event-id', 'a-normal');
+  expect(current()).toHaveAttribute('data-event-id', 'd-car');
   await user.keyboard('{ArrowUp}');
-  expect(current()).toHaveAttribute('data-event-id', 'a-urgent');
+  expect(current()).toHaveAttribute('data-event-id', 'd-person');
   // A click selects too, and the address does not change.
-  const normal = document.querySelector<HTMLElement>('li[data-event-id="a-normal"] button');
-  if (normal === null) throw new Error('no row');
-  await user.click(normal);
-  expect(current()).toHaveAttribute('data-event-id', 'a-normal');
-  expect(window.location.hash).toBe('#/events?show=alerts');
+  const car = document.querySelector<HTMLElement>('li[data-event-id="d-car"] button');
+  if (car === null) throw new Error('no row');
+  await user.click(car);
+  expect(current()).toHaveAttribute('data-event-id', 'd-car');
+  expect(window.location.hash).toBe('#/events?show=detections');
+});
+
+test('a saved filter reads the feed under it, and its search passes it too', async () => {
+  const { box, searched, user } = renderEvents('?filter=rule-door', 1600);
+  await screen.findByText(/results?$/);
+  await waitFor(() => {
+    expect(box.feedAsks().at(-1)?.query.get('filter')).toBe('rule-door');
+  });
+  expect(box.feedAsks().at(-1)?.query.get('show')).toBe('all');
+  expect(screen.getByRole('heading', { name: 'Front door people' })).toBeInTheDocument();
+  await chooseOption('Time', 'Last 7 days', user);
+  await waitFor(() => {
+    expect(searched.at(-1)?.searchParams.get('filter')).toBe('rule-door');
+  });
+  expect(window.location.hash).toBe('#/events?filter=rule-door&range=7d');
+});
+
+test('an old view or rule address opens its filter; Alerts is Detections', async () => {
+  renderEvents('?view=mine', 1600);
+  await screen.findByText(/results?$/);
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/events?filter=mine');
+  });
+  cleanup();
+  renderEvents('rules/rule-door', 1600);
+  await screen.findByText(/results?$/);
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/events?filter=rule-door');
+  });
+  cleanup();
+  renderEvents('?show=alerts', 1600);
+  await screen.findByText(/results?$/);
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/events?show=detections');
+  });
 });
 
 test('the selection stays on its result when new ones come in, and goes to the first when it goes', () => {
@@ -279,7 +317,7 @@ test('up and down belong to the results region alone, and not to a field in it',
 });
 
 test('a live-only user gets no player: the details and the way to live, and no recording asked', async () => {
-  const { asked } = renderEvents('?show=alerts', { width: 1600, me: LIVE_ONLY });
+  const { asked } = renderEvents('?show=detections', { width: 1600, me: LIVE_ONLY });
   await screen.findByText(/results?$/);
   const pane = screen.getByRole('complementary', { name: 'Player' });
   expect(await within(pane).findByText('Live view only for this camera.')).toBeInTheDocument();
@@ -296,25 +334,17 @@ test('opening an address does not change the list remembered; a list picked does
   const { user } = renderEvents('?show=detections', 1600);
   await screen.findByText(/results?$/);
   expect(window.localStorage.getItem('bullseye.feedChoice.u1')).toBeNull();
-  await user.click(
-    within(screen.getByRole('navigation', { name: 'Lists' })).getByRole('button', {
-      name: 'All events',
-    }),
-  );
+  await user.click(within(filtersNav()).getByRole('button', { name: 'All events' }));
   expect(window.localStorage.getItem('bullseye.feedChoice.u1')).toBe('all');
 });
 
-test('alerts and detections keep to the user cameras, and all events takes in the server', async () => {
-  const { box, user } = renderEvents('?show=alerts', 1600);
+test('detections keep to the user cameras, and all events takes in the server', async () => {
+  const { box, user } = renderEvents('?show=detections', 1600);
   await screen.findByText(/results?$/);
   await waitFor(() => {
     expect(box.feedAsks().at(-1)?.query.getAll('camera')).toContain('gate');
   });
-  await user.click(
-    within(screen.getByRole('navigation', { name: 'Lists' })).getByRole('button', {
-      name: 'All events',
-    }),
-  );
+  await user.click(within(filtersNav()).getByRole('button', { name: 'All events' }));
   await waitFor(() => {
     expect(box.feedAsks().at(-1)?.query.get('show')).toBe('all');
   });
@@ -363,4 +393,111 @@ test('a search after the feed starts fresh, and nothing is selected while result
   await waitFor(() => {
     expect(document.querySelector('li[data-event-id^="3-"]')).not.toBeNull();
   });
+});
+
+test('a row is one line: a bell when it notifies me, the name, its count; no badges, pin or hide at rest', async () => {
+  // ("cluttered, needs elegance"): the icon, the name, the count; nothing else.
+  renderEvents('?show=detections', 1600);
+  await screen.findByText(/results?$/);
+  const door = await waitFor(() => {
+    const row = within(filtersNav())
+      .getByRole('button', { name: /^Front door people/ })
+      .closest('li');
+    if (!row) throw new Error('no row');
+    expect(row).toHaveTextContent('46');
+    return row;
+  });
+  expect(within(door).getByTitle('Notifies you')).toBeInTheDocument();
+  expect(within(door).queryByText('Urgent')).toBeNull();
+  expect(within(door).getByTitle('Front door people')).toBeInTheDocument();
+  const mine = within(filtersNav())
+    .getByRole('button', { name: /^My cars/ })
+    .closest('li');
+  expect(mine?.querySelector('[title="Notifies you"]')).toBeNull();
+  // No pin, hide or grip until Edit list; a separator after All events and Detections.
+  expect(
+    within(filtersNav()).queryByRole('button', { name: /^(Pin|Unpin|Hide|Move) / }),
+  ).toBeNull();
+  expect(within(filtersNav()).getByRole('separator')).toBeInTheDocument();
+});
+
+test('Edit list: grips, pin and hide on every row, hidden ones greyed, All events and Detections stay put, Done closes it', async () => {
+  const { user } = renderEvents('?show=detections', 1600);
+  await screen.findByText(/results?$/);
+  await user.click(await screen.findByRole('button', { name: 'Edit list' }));
+  const nav = filtersNav();
+  expect(within(nav).getByRole('button', { name: 'Move My cars' })).toBeInTheDocument();
+  expect(within(nav).getByRole('button', { name: 'Pin My cars to the top' })).toBeInTheDocument();
+  expect(within(nav).queryByRole('button', { name: 'Move All events' })).toBeNull();
+  expect(within(nav).queryByRole('button', { name: 'Move Detections' })).toBeNull();
+  await user.click(within(nav).getByRole('button', { name: 'Hide My cars from my lists' }));
+  // Hidden, it stays in the list while editing it: greyed, with its eye to show it again.
+  const shown = await within(nav).findByRole('button', { name: 'Show My cars in my lists' });
+  expect(shown.closest('[data-hidden]')).not.toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Done' }));
+  expect(within(filtersNav()).queryByRole('button', { name: /^Move / })).toBeNull();
+  await waitFor(() => {
+    expect(filterNames()).not.toContain('My cars');
+  });
+});
+
+test('+ New filter opens an editor for a draft; back to the results leaves nothing saved', async () => {
+  const { user, box } = renderEvents('?show=detections', 1600);
+  await screen.findByText(/results?$/);
+  await user.click(await within(filtersNav()).findByRole('button', { name: 'New filter' }));
+  expect(await screen.findByRole('region', { name: 'New filter: conditions' })).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Back to the results' }));
+  expect(await screen.findByText(/results?$/)).toBeInTheDocument();
+  expect(box.asked.some((one) => one.method === 'POST' && one.path === 'filters')).toBe(false);
+  expect(filterNames()).not.toContain('New filter');
+});
+
+test('on a filter that notifies me, a result offers Pause notifications 1 h and says why it is here', async () => {
+  const { box, user } = renderEvents('?filter=rule-door', 1600);
+  await screen.findByText(/results?$/);
+  const pane = screen.getByRole('complementary', { name: 'Player' });
+  // Why: the filter in one line (the rules it passed come when the server keeps them).
+  expect(
+    await within(pane).findByText(/^Matches Front door people: .*person.*\.$/),
+  ).toBeInTheDocument();
+  await user.click(await within(pane).findByRole('button', { name: 'Pause notifications 1 h' }));
+  await waitFor(() => {
+    const put = box.asked.find(
+      (one) => one.method === 'PUT' && one.path === 'filters/rule-door/subscription',
+    );
+    expect(Date.parse((put?.body as { pausedUntil: string }).pausedUntil)).toBeGreaterThan(
+      Date.now(),
+    );
+  });
+  expect(await within(pane).findByText(/^Paused until \d\d:\d\d$/)).toBeInTheDocument();
+});
+
+test("a saved filter's urgent events come first under Urgent, as Alerts had them", async () => {
+  renderEvents('?filter=rule-door', 1600);
+  await screen.findByText(/results?$/);
+  await waitFor(() => {
+    expect(current()).toHaveAttribute('data-event-id', 'e-urgent');
+  });
+  expect(screen.getByRole('heading', { name: 'Urgent' })).toBeInTheDocument();
+});
+
+test('on a phone the editor is its own full-screen sheet, named for the filter, not inside the Filters sheet', async () => {
+  const { user } = renderEvents('?filter=rule-door', 375);
+  await screen.findByText(/results?$/);
+  await user.click(screen.getByRole('button', { name: /^Filters/ }));
+  const filters = await screen.findByRole('dialog', { name: 'Filters' });
+  expect(
+    within(filters).queryByRole('region', { name: 'Front door people: conditions' }),
+  ).toBeNull();
+  expect(within(filters).queryByText('Hide the conditions')).toBeNull();
+  await user.click(within(filters).getByRole('button', { name: 'Edit Front door people' }));
+  const sheet = await screen.findByRole('dialog', { name: 'Front door people' });
+  expect(
+    within(sheet).getByRole('region', { name: 'Front door people: conditions' }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: 'Filters' })).toBeNull();
+  // A row's panel opens inside the sheet, not as a second one.
+  await user.click(within(sheet).getByRole('button', { name: /^Cameras:/ }));
+  expect(within(sheet).getByRole('button', { name: 'Back' })).toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: 'Cameras' })).toBeNull();
 });

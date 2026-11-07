@@ -1,4 +1,4 @@
-import { LayoutGrid, List, ListFilter, SlidersHorizontal } from 'lucide-react';
+import { LayoutGrid, List, ListFilter } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
@@ -11,8 +11,10 @@ import {
   type EventKind,
   type FeedFilter,
   type FeedShow,
+  type SavedFilter,
 } from '../../api/types';
 import { BottomSheet } from '../../components/BottomSheet';
+import { Modal } from '../../components/Modal';
 import { Button } from '../../components/Button';
 import { Chip } from '../../components/Chip';
 import { Icon } from '../../components/Icon';
@@ -22,12 +24,12 @@ import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { DESKTOP_QUERY, TABLET_QUERY } from '../../breakpoints';
 import { classesOf, isCameraStatus } from '../../events/eventWords';
 import { useEventKinds } from '../../events/useKindClasses';
-import { FEED_CHOICES, showOf, viewIdOf, type FeedChoice } from '../../feed/feedChoice';
-import { FeedPicker } from '../../feed/FeedPicker';
-import { ViewMenu } from '../../feed/FeedPanel';
-import { FilterSheet } from '../../feed/FilterSheet';
-import { conditionCount } from '../../feed/feedRows';
+import { filterChoice, filterIdOf, showOf, type FeedChoice } from '../../feed/feedChoice';
+import { FeedPicker, choiceOf } from '../../feed/FeedPicker';
 import { useFeedState, type FeedState } from '../../feed/useFeedState';
+import { EditListToggle, EditorFold, FilterColumn } from '../../filters/FilterColumn';
+import { FilterEditor, newFilterDraft } from '../../filters/FilterEditor';
+import { ResultFilterActions } from '../../filters/ResultFilterActions';
 import { replaceAddress } from '../../navigation';
 import { formatClock, formatDateWords } from '../../time/boxTime';
 import { useNow } from '../useNow';
@@ -47,7 +49,7 @@ import {
   withoutDiagnostics,
 } from '../search/searchWords';
 import { searchZone } from '../search/searchZone';
-import { conditionsFilter, type EventSearch } from '../search/useEventSearch';
+import type { EventSearch } from '../search/useEventSearch';
 import { EventDetails } from './EventDetails';
 import { LIST_AS_IS, eventsHref, isListAsIs, parseEvents } from './eventsAddress';
 import { useFeedResults, useLiveSearch } from './useEventsResults';
@@ -94,7 +96,7 @@ const NO_DEVICES: readonly Device[] = [];
 const NOTHING: EventSearchState = { ...LIST_AS_IS, none: true };
 
 /**
- * The chips of the chosen kinds, by their words: "Person · Camera analytics". Kinds one checkbox
+ * The chips of the chosen kinds, by their words: "Person, Camera analytics". Kinds one checkbox
  * stands for are one chip; two sources with the same words stay two chips.
  */
 function typeChips(
@@ -108,7 +110,7 @@ function typeChips(
     const kind = type.slice(dot + 1);
     const label = isCameraStatus(classes, source, kind)
       ? kindWords(kind)
-      : `${kindWords(kind)} · ${kindGroupWords(source)}`;
+      : `${kindWords(kind)}, ${kindGroupWords(source)}`;
     const key = `${label}\n${source}`;
     const chip = chips.get(key) ?? { label, types: [] };
     chip.types.push(type);
@@ -117,11 +119,11 @@ function typeChips(
   return [...chips.values()].map((chip) => [chip.label, chip.types]);
 }
 
-/** The words of a list: Alerts, Detections, All events or the view's name. */
+/** The words of a list: All events, Detections or the filter's name. */
 function listWords(choice: FeedChoice, state: FeedState): string {
-  const view = viewIdOf(choice);
-  if (view === null) return FEED_CHOICES.find((one) => one.value === choice)?.label ?? choice;
-  return state.views.views.find((one) => one.id === view)?.name ?? 'View';
+  if (state.saved !== null) return state.saved.name;
+  if (filterIdOf(choice) !== null) return 'Filter';
+  return state.filters.lists.builtIns.find((filter) => choiceOf(filter) === choice)?.name ?? choice;
 }
 
 /** Where the results come from (the seam E2's filters plug into). */
@@ -148,10 +150,11 @@ const WAITING: EventSearch = {
 };
 
 /**
- * The Events tab: the lists (Alerts, Detections, All events and the user's views) and Search's
- * conditions (time, cameras, source and kind), the results, and the player (E-R2 to E-R5). A list
- * as it is reads the feed; a condition set makes it a search over the events-search route. The
- * list and the conditions live in the address.
+ * The Events page: the filters (All events, Detections and my saved filters) with the
+ * selected one's editor, Search's conditions over it (time, cameras, source and kind), the
+ * results, and the player (E-R2 to E-R5). A list as it is reads the feed under the filter; a
+ * condition set makes it a search over the events-search route, the filter passed too. The list
+ * and the conditions live in the address.
  */
 export function EventsBrowser({
   path,
@@ -162,7 +165,8 @@ export function EventsBrowser({
   devices: readonly Device[] | null;
 }) {
   const devices = read ?? NO_DEVICES;
-  const mayPlay = usePermissions().has('playback');
+  const permissions = usePermissions();
+  const mayPlay = permissions.has('playback');
   const api = useApi();
   const zone = searchZone();
   const clock = useZoneClock();
@@ -185,8 +189,8 @@ export function EventsBrowser({
   const feedState = useFeedState(true, addressList);
   const list: FeedChoice = feedState.choice;
   const show = showOf(list);
-  const viewId = viewIdOf(list);
-  const view = feedState.view;
+  const savedId = filterIdOf(list);
+  const filters = feedState.filters;
 
   // The kinds and their classes, shared with Logs and the timeline.
   const listed = useEventKinds();
@@ -212,8 +216,11 @@ export function EventsBrowser({
   // The address says the list and its conditions; it is put in place, not added to the history.
   const addressKey = eventsHref(list, conditions);
   useEffect(() => {
-    // After every change, and after the shell put an old address's redirect in place.
+    // After every change, and after the shell put an old address's redirect in place; never once
+    // the address has left the page (a render that lands after a link to Live must not undo it).
     if (window.location.hash === addressKey) return;
+    // The list and its search only: never the Notifications tab, nor another page.
+    if (!/^#\/events(?:\?|$|\/rules)/.test(window.location.hash)) return;
     replaceAddress(addressKey);
   });
 
@@ -236,25 +243,21 @@ export function EventsBrowser({
     [read, sheetCameras],
   );
 
-  // The list's own filter (a view's, or the filter sheet's: zones, labels, rules, priority) with
-  // the conditions over it: what is listed, and what "Save as view" keeps.
-  const ownFilter = feedState.filter;
-  const filtered = viewId !== null || conditionCount(ownFilter) > 0;
-  const listFilterJson = JSON.stringify(conditionsFilter(ownFilter, conditions));
-  const listFilter = useMemo(() => JSON.parse(listFilterJson) as FeedFilter, [listFilterJson]);
+  // The saved filter's id, passed with every reading: the feed's (`filter=`) and the search's.
+  const listFilter = feedState.filter;
+  const listFilterJson = JSON.stringify(listFilter);
+  const withFilter = savedId === null ? {} : { filter: savedId };
 
-  // Where the results come from (the seam E2's filters plug into): the feed for a list as it is
-  // and for a list under a filter the search cannot say; the events search for the conditions.
+  // Where the results come from: the feed under the filter for a list as it is; the
+  // events search under the filter for the conditions. A filter waits for the list to be read.
   const source: Source =
-    (viewId !== null && view === null) || (cameraIds === null && show !== 'all')
+    (savedId !== null && !filters.loaded) || (cameraIds === null && show !== 'all')
       ? { kind: 'wait' }
       : searchesNothing(conditions)
-        ? { kind: 'search', state: { ...conditions, show } }
-        : filtered
-          ? { kind: 'feed', show, filter: listFilter, time: conditions.range }
-          : asIs
-            ? { kind: 'feed', show, filter: NO_FILTER, time: 'any' }
-            : { kind: 'search', state: { ...conditions, show } };
+        ? { kind: 'search', state: { ...conditions, show, ...withFilter } }
+        : asIs
+          ? { kind: 'feed', show, filter: listFilter, time: 'any' }
+          : { kind: 'search', state: { ...conditions, show, ...withFilter } };
   const sourceKey = `${source.kind}|${list}|${JSON.stringify(conditions)}|${listFilterJson}`;
   const feedResults = useFeedResults(
     source.kind === 'feed' ? source.show : show,
@@ -284,7 +287,14 @@ export function EventsBrowser({
     source.kind === 'feed' ? feedResults : source.kind === 'search' ? searchResults : WAITING;
 
   const [sheet, setSheet] = useState(false);
-  const [filterSheet, setFilterSheet] = useState(false);
+  // A wide screen edits the selected filter in the middle column, in place of the results.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  // Edit list, and "+ New filter"'s draft, on the box only once saved.
+  const [arranging, setArranging] = useState(false);
+  const [drafting, setDrafting] = useState<SavedFilter | null>(null);
+  const [sheetEditing, setSheetEditing] = useState<boolean | undefined>(undefined);
+  // A phone edits in a full-screen sheet of its own, not inside Filters.
+  const [phoneEditing, setPhoneEditing] = useState(false);
   const [choosingRange, setChoosingRange] = useState(false);
   const [open, setOpen] = useState(true);
   const [view_, setView] = useState<ResultsView>('grid');
@@ -295,8 +305,8 @@ export function EventsBrowser({
     setAddressList(null);
     feedState.choose(next);
   };
-  // A view just saved (or one deleted) holds the cameras and kinds now; only the time stays, as a
-  // view stores none.
+  // A filter just saved from the search holds its cameras and kinds now; only the time stays, as a
+  // filter keeps what, and Time picks when.
   const chooseSaved = (next: FeedChoice) => {
     setAddressList(null);
     feedState.choose(next);
@@ -374,7 +384,7 @@ export function EventsBrowser({
     />
   );
 
-  const filters = (inSheet: boolean, top?: ReactNode) => (
+  const conditionsColumn = (inSheet: boolean, top?: ReactNode, conditionsShown = true) => (
     <SearchFilters
       cameras={devices}
       kinds={kinds}
@@ -387,48 +397,71 @@ export function EventsBrowser({
       activeCount={activeCount}
       onClear={clearFilters}
       top={top}
+      conditions={conditionsShown}
+      headActions={
+        layout === 'wide' ? <EditListToggle arranging={arranging} onArrange={setArranging} /> : null
+      }
     />
   );
 
-  // The lists, as a list (E-R3: "a list and an editor, not a select").
-  const lists = (
-    <nav aria-label="Lists" className={styles.eventsLists}>
-      <ul>
-        {[
-          ...FEED_CHOICES,
-          ...feedState.views.views.map((one) => ({
-            value: `view:${one.id}` as FeedChoice,
-            label: one.name,
-          })),
-        ].map((option) => (
-          <li key={option.value}>
-            <button
-              type="button"
-              className={styles.eventsList}
-              aria-current={option.value === list ? 'true' : undefined}
-              onClick={() => {
-                chooseList(option.value);
-              }}
-            >
-              {option.label}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </nav>
+  // The selected filter (a built-in or one of mine) and its editor (E-R3: "a list and an editor,
+  // not a select"); null while a filter is still being read.
+  const selected =
+    feedState.saved ??
+    (savedId === null
+      ? (filters.lists.builtIns.find((filter) => choiceOf(filter) === list) ?? null)
+      : null);
+  const editor = selected !== null && (
+    <FilterEditor
+      key={selected.id}
+      filter={selected}
+      cameras={sheetCameras}
+      search={conditions}
+      onSavedAs={(made) => {
+        void filters.reload().then(() => {
+          chooseSaved(filterChoice(made.id));
+        });
+      }}
+      onChanged={() => {
+        void filters.reload();
+      }}
+      onDeleted={() => {
+        void filters.reload().then(() => {
+          chooseList('detections');
+        });
+      }}
+    />
   );
 
-  // The view's "⋯" (Save as view, Save changes, Rename, Delete, Make this an alert rule), over
-  // the filter the list and its conditions make; "Save as view" saves where today's sheet does.
-  const viewMenuState = {
-    choice: list,
-    view,
-    changed: view !== null && (feedState.changed || !isListAsIs({ ...conditions, range: 'any' })),
-    filter: listFilter,
-    views: feedState.views,
-    choose: chooseSaved,
-  };
-  const ownCount = conditionCount(ownFilter);
+  // The filters, as a list with the selected one's editor under it.
+  const lists = (
+    <FilterColumn
+      filters={filters}
+      choice={list}
+      onChoose={chooseList}
+      editor={editor}
+      cameraName={(id) => cameraName(id)}
+      arranging={arranging}
+      {...(layout === 'wide'
+        ? {
+            editingElsewhere: {
+              id: drafting === null ? editingId : null,
+              onEdit: (id: string | null) => {
+                setDrafting(null);
+                setEditingId(id);
+              },
+            },
+            onNew: () => {
+              setArranging(false);
+              setDrafting(newFilterDraft(permissions.me));
+            },
+          }
+        : {})}
+    />
+  );
+  const edited =
+    layout !== 'wide' ? null : (drafting ?? (selected?.id === editingId ? selected : null));
+  const editingHere = edited !== null;
 
   const rangeLine = rangeWords !== null && (
     <p className={styles.eventsRangeWords}>
@@ -449,6 +482,45 @@ export function EventsBrowser({
     <>
       <ResultsColumns
         selectionKey={sourceKey}
+        savedFilter={feedState.saved}
+        editorPane={
+          edited !== null ? (
+            <div className={styles.eventsEditorPane}>
+              <Button
+                variant="link"
+                onClick={() => {
+                  setDrafting(null);
+                  setEditingId(null);
+                }}
+              >
+                Back to the results
+              </Button>
+              <FilterEditor
+                key={drafting === null ? edited.id : 'new'}
+                wide
+                filter={edited}
+                cameras={sheetCameras}
+                search={conditions}
+                onSavedAs={(made) => {
+                  setDrafting(null);
+                  void filters.reload().then(() => {
+                    chooseSaved(filterChoice(made.id));
+                    setEditingId(made.id);
+                  });
+                }}
+                onChanged={() => {
+                  void filters.reload();
+                }}
+                onDeleted={() => {
+                  setEditingId(null);
+                  void filters.reload().then(() => {
+                    chooseList('detections');
+                  });
+                }}
+              />
+            </div>
+          ) : null
+        }
         search={search}
         layout={layout}
         zone={zone}
@@ -461,16 +533,20 @@ export function EventsBrowser({
         noCameras={conditions.noCameras === true}
         view={view_}
         left={
-          layout === 'wide'
-            ? filters(
-                false,
-                <div className={styles.eventsColumnTop}>
-                  {lists}
-                  {timeSelect}
-                  {rangeLine}
-                </div>,
-              )
-            : null
+          layout === 'wide' && editingHere
+            ? // While a filter is edited, the search's own conditions are put away: one camera list
+              // on screen at a time (E2 review). The same column, so the same width and inset.
+              conditionsColumn(false, <div className={styles.eventsColumnTop}>{lists}</div>, false)
+            : layout === 'wide'
+              ? conditionsColumn(
+                  false,
+                  <div className={styles.eventsColumnTop}>
+                    {lists}
+                    {timeSelect}
+                    {rangeLine}
+                  </div>,
+                )
+              : null
         }
         header={
           <div className={styles.eventsHeader}>
@@ -481,7 +557,7 @@ export function EventsBrowser({
                 <FeedPicker
                   choice={list}
                   onChoose={chooseList}
-                  views={feedState.views.views}
+                  lists={filters.lists}
                   chips={phone}
                 />
               </div>
@@ -499,25 +575,6 @@ export function EventsBrowser({
                 {activeCount > 0 && <span className={styles.eventsFilterCount}>{activeCount}</span>}
               </Button>
             )}
-            <Button
-              icon
-              aria-label={ownCount === 0 ? 'Filter' : `Filter, ${String(ownCount)} set`}
-              title="Filter: zones, labels and the rest of the list's own conditions"
-              onClick={() => {
-                setFilterSheet(true);
-              }}
-            >
-              <Icon icon={SlidersHorizontal} />
-              {ownCount > 0 && (
-                <span className={styles.eventsFilterCount} aria-hidden="true">
-                  {ownCount}
-                </span>
-              )}
-            </Button>
-            <ViewMenu
-              state={viewMenuState}
-              unsavedReason="Saving a search on this list comes with saved filters"
-            />
             {layout !== 'narrow' && (
               <SegmentedControl
                 label="Show results as"
@@ -554,7 +611,28 @@ export function EventsBrowser({
             setSheet(false);
           }}
         >
-          <div className={styles.eventsSheetBody}>{filters(true)}</div>
+          <div className={styles.eventsSheetBody}>
+            {conditionsColumn(
+              true,
+              selected !== null &&
+                (phone ? (
+                  <Button
+                    variant="secondary"
+                    className={styles.eventsTouch}
+                    onClick={() => {
+                      setSheet(false);
+                      setPhoneEditing(true);
+                    }}
+                  >
+                    Edit {selected.name}
+                  </Button>
+                ) : (
+                  <EditorFold filter={selected} open={sheetEditing} onOpen={setSheetEditing}>
+                    {editor}
+                  </EditorFold>
+                )),
+            )}
+          </div>
           <Button
             variant="primary"
             block
@@ -569,20 +647,36 @@ export function EventsBrowser({
           </Button>
         </BottomSheet>
       )}
-      {filterSheet && (
-        <FilterSheet
-          show={show}
-          filter={feedState.filter}
-          onChange={feedState.setFilter}
-          time={typeof conditions.range === 'string' ? conditions.range : 'any'}
-          onTimeChange={(time) => {
-            setConditions({ ...conditions, range: time });
-          }}
-          cameras={sheetCameras}
+      {phone && phoneEditing && selected !== null && (
+        <Modal
+          title={selected.name}
+          initialFocus="title"
           onClose={() => {
-            setFilterSheet(false);
+            setPhoneEditing(false);
           }}
-        />
+        >
+          <FilterEditor
+            key={selected.id}
+            inSheet
+            filter={selected}
+            cameras={sheetCameras}
+            search={conditions}
+            onSavedAs={(made) => {
+              void filters.reload().then(() => {
+                chooseSaved(filterChoice(made.id));
+              });
+            }}
+            onChanged={() => {
+              void filters.reload();
+            }}
+            onDeleted={() => {
+              setPhoneEditing(false);
+              void filters.reload().then(() => {
+                chooseList('detections');
+              });
+            }}
+          />
+        </Modal>
       )}
       {choosingRange && (
         <CustomRange
@@ -604,6 +698,10 @@ export function EventsBrowser({
 
 interface ResultsColumnsProps {
   selectionKey: string;
+  /** The filter being edited, in place of the results (a wide screen). */
+  editorPane: ReactNode;
+  /** The saved filter shown, for each result's "Why is this here?" and its pause. */
+  savedFilter: SavedFilter | null;
   search: EventSearch;
   layout: EventsLayout;
   zone: string;
@@ -626,6 +724,8 @@ interface ResultsColumnsProps {
  */
 function ResultsColumns({
   selectionKey,
+  editorPane,
+  savedFilter,
   search,
   layout,
   zone,
@@ -673,21 +773,25 @@ function ResultsColumns({
     <div className={styles.eventsColumns} data-layout={layout}>
       {left !== null && <div className={styles.eventsLeft}>{left}</div>}
       <div className={styles.eventsResults} ref={resultsRegion}>
-        {header}
-        {chips}
-        <EventResults
-          search={search}
-          noTypes={noTypes}
-          noCameras={noCameras}
-          view={shownView}
-          zone={zone}
-          now={now}
-          cameraName={cameraName}
-          onOpen={go}
-          tagOf={(hit) => kindTag(hit.event.source)}
-          show={show}
-          selectedId={paned ? selectedId : null}
-        />
+        {editorPane ?? (
+          <>
+            {header}
+            {chips}
+            <EventResults
+              search={search}
+              noTypes={noTypes}
+              noCameras={noCameras}
+              view={shownView}
+              zone={zone}
+              now={now}
+              cameraName={cameraName}
+              onOpen={go}
+              tagOf={(hit) => kindTag(hit.event.source)}
+              show={show}
+              selectedId={paned ? selectedId : null}
+            />
+          </>
+        )}
       </div>
       {paned && (
         <aside className={styles.eventsPane} aria-label="Player">
@@ -706,7 +810,14 @@ function ResultsColumns({
               next={neighbours?.later ?? null}
               onGo={go}
               onClose={() => undefined}
-              details={<EventDetails hit={selected} clock={clock} full />}
+              details={
+                <>
+                  <EventDetails hit={selected} clock={clock} full />
+                  {savedFilter !== null && (
+                    <ResultFilterActions filter={savedFilter} cameraName={(id) => cameraName(id)} />
+                  )}
+                </>
+              }
             />
           )}
         </aside>
@@ -723,11 +834,6 @@ function ResultsColumns({
           onClose={() => {
             setOpened(null);
           }}
-          details={
-            selected.feedRow?.show === 'alert' ? (
-              <EventDetails hit={selected} clock={clock} full={false} />
-            ) : undefined
-          }
         />
       )}
     </div>

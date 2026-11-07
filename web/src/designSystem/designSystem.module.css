@@ -457,3 +457,18 @@
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
 }
+
+/* A Don't drawn as it was: plain, never a working control. */
+.doDontSpecimen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--color-text-secondary);
+}
+
+.doDontSpecimenRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}

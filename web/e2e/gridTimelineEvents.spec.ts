@@ -49,13 +49,13 @@ test('view options turn the grid timeline’s marks off, and leave a camera out,
   await page.getByRole('button', { name: 'View options' }).click();
   const options = page.getByRole('dialog', { name: 'View options' });
   const show = options.getByRole('combobox', { name: 'Timeline events' });
-  await expect(show).toHaveText(/Alerts/);
+  await expect(show).toHaveText(/Detections/);
   await show.click();
   await page.getByRole('option', { name: 'Off' }).click();
   await expect(marks(page)).toHaveCount(0);
 
   await show.click();
-  await page.getByRole('option', { name: 'Alerts' }).click();
+  await page.getByRole('option', { name: 'Detections' }).click();
   await expect(marks(page)).toHaveCount(before);
   // Every camera cleared: no marks, and it is kept over a reload.
   await options.getByRole('checkbox', { name: 'All cameras' }).click();

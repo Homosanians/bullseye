@@ -1,5 +1,4 @@
 import { render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiContext } from '../api/context';
 import { ADMIN_ME, AsAdmin } from '../test/asAdmin';
@@ -59,8 +58,6 @@ test('a day is listed once even when its rows are not side by side', () => {
           onMore={vi.fn()}
           now={FAKE_NOW}
           day={null}
-          onWhy={vi.fn()}
-          onMute={vi.fn()}
         />
       </LiveSocketContext>
     </ApiContext>,
@@ -101,8 +98,6 @@ test('a rule named as its camera is said once, with how long it lasted', () => {
           onMore={vi.fn()}
           now={FAKE_NOW}
           day={null}
-          onWhy={vi.fn()}
-          onMute={vi.fn()}
         />
       </LiveSocketContext>
     </ApiContext>,
@@ -119,12 +114,10 @@ test('a rule named as its camera is said once, with how long it lasted', () => {
   expect(within(differs).getByTestId('feed-camera').textContent).toBe('Gate');
 });
 
-test('an alert row offers edit rule to an administrator only', async () => {
-  vi.useRealTimers();
-  const user = userEvent.setup();
-  const list = (isAdmin: boolean) => (
+test('an alert row has no menu: the Alerts rows are retired, no route lists them (E2 review)', () => {
+  render(
     <ApiContext value={fakeFeedBox().api}>
-      <AsAdmin me={{ ...ADMIN_ME, isAdmin }}>
+      <AsAdmin me={{ ...ADMIN_ME, isAdmin: true }}>
         <LiveSocketContext value={fakeSockets().create}>
           <FeedList
             show="alerts"
@@ -139,31 +132,10 @@ test('an alert row offers edit rule to an administrator only', async () => {
             onMore={vi.fn()}
             now={FAKE_NOW}
             day={null}
-            onWhy={vi.fn()}
-            onMute={vi.fn()}
           />
         </LiveSocketContext>
       </AsAdmin>
-    </ApiContext>
+    </ApiContext>,
   );
-  const view = render(list(true));
-  await user.click(screen.getAllByRole('button', { name: 'More' })[0] as HTMLElement);
-  const menu = await screen.findByRole('menu', { name: 'Alert' });
-  expect(
-    within(menu)
-      .getAllByRole('menuitem')
-      .map((item) => item.textContent),
-  ).toEqual(['Why is this here?', 'Mute this rule for 1 h', 'Edit rule']);
-  await user.click(within(menu).getByRole('menuitem', { name: 'Edit rule' }));
-  expect(window.location.hash).toBe('#/events/rules/rule-door');
-  view.unmount();
-
-  render(list(false));
-  await user.click(screen.getAllByRole('button', { name: 'More' })[0] as HTMLElement);
-  expect(
-    within(await screen.findByRole('menu', { name: 'Alert' })).queryByRole('menuitem', {
-      name: 'Edit rule',
-    }),
-  ).toBeNull();
-  window.location.hash = '';
+  expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
 });

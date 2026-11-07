@@ -39,6 +39,10 @@ for (const [name, route] of [
     page,
   }) => {
     await page.clock.install({ time: START });
+    // The grid marks Detections by default (E2); the tamper below is a camera event: All marks it.
+    await page.addInitScript(() => {
+      window.localStorage.setItem('bullseye.liveTimelineEvents', 'all');
+    });
     await page.goto(route);
     const mark = page.getByTestId('event-mark').first();
     await expect(mark).toBeVisible();

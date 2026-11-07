@@ -320,7 +320,7 @@ public sealed class FiltersApiTests
         // May leave: the user leaves it.
         Assert.Equal(HttpStatusCode.NoContent, (await vic.DeleteAsync($"{Filters}/{door}/subscription")).StatusCode);
         IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
-        Assert.Contains(rows, row => row.Action == AuditActions.AlertRuleChanged && row.Description == "admin subscribed vic to the filter Door." && row.Target == door);
+        Assert.Contains(rows, row => row.Action == AuditActions.SubscriptionChanged && row.Description == "admin subscribed vic to the filter Door." && row.Target == door);
     }
 
     [Fact]
@@ -352,14 +352,17 @@ public sealed class FiltersApiTests
 
         IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
         Assert.Equal(
+            ["admin created the filter Door."],
+            audit.Where(row => row.Action == AuditActions.FilterChanged).Select(row => row.Description));
+        Assert.Equal(
             [
-                "admin created the filter Door.",
                 "admin added the priority rule to the filter Door.",
                 "admin added the keep_footage rule to the filter Door.",
                 "admin changed the priority rule of the filter Door.",
                 "admin removed the priority rule of the filter Door.",
             ],
-            audit.Where(row => row.Action == AuditActions.AlertRuleChanged).Select(row => row.Description));
+            audit.Where(row => row.Action == AuditActions.FilterRuleChanged).Select(row => row.Description));
+        Assert.DoesNotContain(audit, row => row.Action == AuditActions.AlertRuleChanged);
     }
 
     [Fact]
@@ -377,8 +380,8 @@ public sealed class FiltersApiTests
 
         Assert.Equal(
             ["vic created the filter Mine.", "vic changed the filter Still mine.", "vic deleted the filter Still mine."],
-            rows.Where(row => row.Action == AuditActions.AlertRuleChanged).Select(row => row.Description));
-        Assert.All(rows.Where(row => row.Action == AuditActions.AlertRuleChanged), row => Assert.Equal(own, row.Target));
+            rows.Where(row => row.Action == AuditActions.FilterChanged).Select(row => row.Description));
+        Assert.All(rows.Where(row => row.Action == AuditActions.FilterChanged), row => Assert.Equal(own, row.Target));
     }
 
     [Fact]

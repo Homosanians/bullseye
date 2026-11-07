@@ -18,7 +18,8 @@ Sleek, dense, quiet: a dark-first NVR interface in the manner of the reference, 
 | Live, Playback, the timeline, the stage bar, PTZ, phone Live | [patterns/live-timeline.md](patterns/live-timeline.md) (long: search it for the rule you need) |
 | Devices, the camera panel, dense tables | [patterns/devices.md](patterns/devices.md) |
 | The System page, time charts, figures in tables | [patterns/system.md](patterns/system.md) |
-| The Events page (Search and the feed), its player pane, the alert rules and their editor, Armed | [patterns/events.md](patterns/events.md) |
+| The Events page (Search and the feed), its three columns, its player pane | [patterns/events.md](patterns/events.md) |
+| Filters, the filter editor (Conditions, Notify, Rules), the Notifications tab, the notices sent, Do and Don't | [patterns/filters.md](patterns/filters.md) |
 | Words on screen: labels, buttons, messages | [writing.md](writing.md) |
 | Where a value was measured from | [history/reference-measurements.md](history/reference-measurements.md) (record only; not maintained) |
 
@@ -41,9 +42,12 @@ Sleek, dense, quiet: a dark-first NVR interface in the manner of the reference, 
 16. **The same element looks and behaves the same everywhere.** One component, one look, one set of parts; a variant is a prop, never a screen's copy.
 17. **No words that repeat the control.** Drop captions, end labels and times the control, its value or a picture already shows; what is left lines up with what it labels.
 18. **Whole or not at all.** A tile, picture or row on screen is whole at rest, or not drawn; no fraction of one.
+19. **A counter-example is a failing test**: every UI fix puts the wrong version beside the right one as a Don't (`DoDont` on the page, `{ example, why }` for each side; a "**Do:** … **Don't:** …" line under the rule in the markdown; one format everywhere).
 19. **Colours follow the theme.** Only the video area and what lies over it keep the dark colours.
 20. **A state always ends.** Every loading, waiting or pending state ends in a result or says why it cannot.
 21. **Owner rulings win.** A dated "(owner, …)" rule in a pattern file overrides anything general here.
+22. **No middle-dot separators**. Two facts are a comma ("Cameras: Gate, whole picture"), a muted second span, or a label and its value; never "·" between them. **Do:** "Person, Bullseye detections". **Don't:** "Person · Bullseye detections". The filters and Events screens have a test (`noMiddleDot.test.ts`); the rest of the app follows in its own sweep.
+23. **Save states live on the button**: Save is off with nothing to save, on after an edit, busy (`Button` `busy`) while saving until the box confirms, then off again; a dialog closes on success. Never a status line ("Saving…", "Saved", "Not saved: …"). **Do:** a disabled Save at rest, a busy Save while saving. **Don't:** "Not saved: the results show the filter as saved." over the footer. The filters editor follows it; the rest of the app follows in its own PR.
 
 ## Checks before a UI change is done
 

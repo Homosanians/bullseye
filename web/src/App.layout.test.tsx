@@ -61,8 +61,8 @@ test('events is second in the rail and on the phone bar', async () => {
   ).toEqual(['Live', 'Events', 'Recordings', 'Devices']);
   expect(within(nav).getByRole('button', { name: 'More' })).toBeInTheDocument();
   expect(within(nav).getByRole('link', { name: 'Events' })).toHaveAttribute('aria-current', 'page');
-  // The page names the list it opened on: the one chosen last, Alerts before any.
-  expect(window.location.hash).toBe('#/events?show=alerts');
+  // The page names the list it opened on: the one chosen last, Detections before any.
+  expect(window.location.hash).toBe('#/events?show=detections');
   // One navigation only, and the top bar keeps to the title and the health indicator.
   expect(screen.getAllByRole('navigation')).toHaveLength(1);
   expect(within(screen.getByRole('banner')).getByText('Events')).toBeInTheDocument();
@@ -86,9 +86,9 @@ test('on a phone More lists Cases, Settings, Logs and System, the account and Si
       .map((link) => link.textContent),
   ).toEqual(['Cases', 'Settings', 'Logs', 'System']);
   expect(within(sheet).getByText('Signed in as Admin')).toBeInTheDocument();
-  // Armed is in More on a phone, as in the top bar on a wider screen.
-  expect(await within(sheet).findByRole('switch', { name: 'Armed' })).toBeChecked();
   expect(within(sheet).getByRole('button', { name: 'Dark theme' })).toBeInTheDocument();
+  // Armed is hidden everywhere until the owner decides it (2026-11-05); its data is kept.
+  expect(within(sheet).queryByRole('switch', { name: 'Armed' })).toBeNull();
   await user.click(within(sheet).getByRole('button', { name: 'Sign out' }));
   expect(signedOut).toHaveBeenCalledOnce();
 });
@@ -133,9 +133,10 @@ test('at 1024 px and up the navigation is the icon rail, with the theme and acco
   expect(screen.getByRole('button', { name: 'Dark theme' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Signed in as Admin' })).toBeInTheDocument();
   expect(within(screen.getByRole('banner')).getByText('Home')).toBeInTheDocument();
-  expect(
-    await within(screen.getByRole('banner')).findByRole('switch', { name: 'Armed' }),
-  ).toBeInTheDocument();
+  // Armed is hidden everywhere until the owner decides it (2026-11-05).
+  await Promise.resolve();
+  expect(within(screen.getByRole('banner')).queryByRole('switch', { name: 'Armed' })).toBeNull();
+  expect(within(screen.getByRole('banner')).queryByText(/armed/i)).toBeNull();
 });
 
 test('on a tablet the navigation is still the rail, its names tooltips', () => {
@@ -252,7 +253,8 @@ test('the old rules link opens the Events page', () => {
   renderApp();
 
   expect(screen.getByRole('link', { name: 'Events' })).toHaveAttribute('aria-current', 'page');
-  expect(window.location.hash).toBe('#/events/rules');
+  // The Rules tab is gone: its address opens the list chosen last; a rule, its filter.
+  expect(window.location.hash).toBe('#/events?show=detections');
   expect(screen.queryByRole('link', { name: 'Rules' })).not.toBeInTheDocument();
 });
 

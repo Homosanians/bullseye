@@ -86,10 +86,8 @@ for (const { width, height } of [
       await page.goto('./?events=3000#/live/gate');
       const time = panel(page);
       await time.getByRole('tab', { name: 'Feed' }).click();
-      // The Feed opens on Alerts; Detections is one pick away.
-      await expect(time.getByRole('list', { name: 'Alerts' })).toBeVisible();
-      await time.getByRole('combobox', { name: 'Show' }).click();
-      await page.getByRole('option', { name: 'Detections' }).click();
+      // The Feed opens on Detections (Alerts is no fixed list any more).
+      await expect(time.getByRole('list', { name: 'Detections' })).toBeVisible();
       // The pointer leaves the list the menu was over: no row is grown at rest.
       await page.mouse.move(0, 0);
       const list = time.getByTestId('feed-list');

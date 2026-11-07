@@ -745,6 +745,8 @@ public sealed class AccountStore
         if (Notifications.SubscriptionSync.Switched(connection, transaction))
         {
             Notifications.SubscriptionSync.User(connection, transaction, userId, DateTimeOffset.FromUnixTimeMilliseconds(Now()));
+            // The filters an admin set to notify everyone include the users made later.
+            SubscriptionStore.JoinEveryone(connection, transaction, userId, DateTimeOffset.FromUnixTimeMilliseconds(Now()));
         }
     }
 

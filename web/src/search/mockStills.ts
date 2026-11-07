@@ -40,7 +40,7 @@ export const mockStillFetch: StillFetch = (url, signal) => {
   const keyframe = at - (at % KEYFRAME_MS);
   const hue = hueOf(camera);
   const time = new Date(keyframe).toISOString().slice(11, 19);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(${String(hue)},45%,62%)"/><stop offset="1" stop-color="hsl(${String((hue + 40) % 360)},35%,28%)"/></linearGradient></defs><rect width="320" height="180" fill="url(#g)"/><rect x="0" y="120" width="320" height="60" fill="hsl(${String(hue)},20%,22%)"/><circle cx="${String(60 + ((keyframe / KEYFRAME_MS) % 200))}" cy="110" r="18" fill="hsl(${String((hue + 180) % 360)},60%,55%)"/><text x="10" y="168" font-family="sans-serif" font-size="14" fill="#fff">${escape(camera)} ${time}Z</text></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(${String(hue)},45%,62%)"/><stop offset="1" stop-color="hsl(${String((hue + 40) % 360)},35%,28%)"/></linearGradient></defs><rect width="320" height="180" fill="url(#g)"/><rect x="0" y="120" width="320" height="60" fill="hsl(${String(hue)},20%,22%)"/><circle cx="${String(60 + ((keyframe / KEYFRAME_MS) % 200))}" cy="110" r="18" fill="hsl(${String((hue + 180) % 360)},60%,55%)"/><text x="10" y="22" font-family="sans-serif" font-size="14" fill="#fff">${escape(camera)} ${time}Z</text></svg>`;
   return Promise.resolve(
     new Response(svg, {
       status: 200,

@@ -3,10 +3,10 @@ import { redirectOf } from '../areas';
 import {
   LIST_AS_IS,
   eventsHref,
+  filterHref,
   isListAsIs,
   legacyEventsHref,
   parseEvents,
-  ruleHref,
 } from './eventsAddress';
 
 test('an old search address opens the same search on the events page, its query kept', () => {
@@ -16,13 +16,14 @@ test('an old search address opens the same search on the events page, its query 
   // Search's own defaults are written out: All events over the last 24 hours, not a list.
   expect(legacyEventsHref('search', '')).toBe('#/events?show=all&range=24h');
   expect(legacyEventsHref('search', '?tab=events')).toBe('#/events?show=all&range=24h');
+  // Alerts is no fixed list any more: its search is Detections'.
   expect(
     legacyEventsHref(
       'search',
       '?tab=events&range=custom&from=1700000000000&to=1700003600000&show=alerts&type=onvif_profile_t.motion&camera=',
     ),
   ).toBe(
-    '#/events?show=alerts&range=custom&from=1700000000000&to=1700003600000&camera=&type=onvif_profile_t.motion',
+    '#/events?show=detections&range=custom&from=1700000000000&to=1700003600000&camera=&type=onvif_profile_t.motion',
   );
   // The footage tab was never built: its parts go, the cameras stay.
   expect(legacyEventsHref('search', '?tab=footage&mode=days&camera=gate')).toBe(
@@ -30,10 +31,9 @@ test('an old search address opens the same search on the events page, its query 
   );
 });
 
-test('an old alerts address opens the list chosen last, and its rules their tab', () => {
+test('an old alerts address opens the list chosen last, and a rule its filter', () => {
   expect(legacyEventsHref('alerts', '')).toBe('#/events');
   expect(legacyEventsHref('alerts', 'rules')).toBe('#/events/rules');
-  expect(legacyEventsHref('alerts', 'rules/rule-gate')).toBe('#/events/rules/rule-gate');
   expect(legacyEventsHref('alerts', '?show=detections')).toBe('#/events?show=detections');
   expect(legacyEventsHref('live', '')).toBeNull();
 });
@@ -45,29 +45,33 @@ test('the shell redirects both old areas and the renamed rules, and leaves the r
   expect(redirectOf('events', '?show=alerts')).toBeNull();
 });
 
+test('the old Rules tab goes: a rule opens its filter (same id), the tab the list chosen last', () => {
+  // F5's sync makes each rule its public filter with the same id.
+  expect(parseEvents('rules/rule%20gate').list).toBe('filter:rule gate');
+  expect(parseEvents('rules').list).toBeNull();
+  expect(parseEvents('rules/new').list).toBeNull();
+  expect(filterHref('rule gate')).toBe('#/events?filter=rule+gate');
+});
+
 test('a list as it is has no conditions in its address, and a search keeps them', () => {
-  expect(eventsHref('alerts')).toBe('#/events?show=alerts');
-  expect(eventsHref('view:v1')).toBe('#/events?view=v1');
+  expect(eventsHref('detections')).toBe('#/events?show=detections');
+  expect(eventsHref('filter:f1')).toBe('#/events?filter=f1');
+  // An older view or Alerts in today's words.
+  expect(eventsHref('view:v1')).toBe('#/events?filter=v1');
+  expect(eventsHref('alerts')).toBe('#/events?show=detections');
+  expect(parseEvents('?view=v1').list).toBe('filter:v1');
+  expect(parseEvents('?show=alerts').list).toBe('detections');
   const parsed = parseEvents('?show=detections');
-  expect(parsed).toEqual({
-    tab: 'events',
-    editing: null,
-    list: 'detections',
-    conditions: LIST_AS_IS,
-  });
+  expect(parsed).toEqual({ list: 'detections', conditions: LIST_AS_IS });
   expect(isListAsIs(parsed.conditions)).toBe(true);
-  const search = parseEvents('?view=v1&range=7d&camera=gate');
-  expect(search.list).toBe('view:v1');
+  const search = parseEvents('?filter=f1&range=7d&camera=gate');
+  expect(search.list).toBe('filter:f1');
   expect(isListAsIs(search.conditions)).toBe(false);
-  expect(eventsHref('view:v1', search.conditions)).toBe('#/events?view=v1&range=7d&camera=gate');
+  expect(eventsHref('filter:f1', search.conditions)).toBe(
+    '#/events?filter=f1&range=7d&camera=gate',
+  );
   // No list named: the one chosen last.
   expect(parseEvents('').list).toBeNull();
   // Every camera cleared is a condition too.
   expect(isListAsIs(parseEvents('?show=all&camera=').conditions)).toBe(false);
-});
-
-test('the rules tab and its editor have their own addresses', () => {
-  expect(parseEvents('rules')).toMatchObject({ tab: 'rules', editing: null });
-  expect(parseEvents('rules/rule%20gate')).toMatchObject({ tab: 'rules', editing: 'rule gate' });
-  expect(ruleHref('rule gate')).toBe('#/events/rules/rule%20gate');
 });

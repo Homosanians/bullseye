@@ -1,0 +1,8 @@
+/* A duration out of a settings row: the number, then its unit (the settings' `.duration`). */
+.durationField {
+  --number-field-width: calc(3 * var(--size-control));
+
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-row);
+}

@@ -1,4 +1,4 @@
-/* The Notifications page: this device, your devices, the matrix and the mail server. */
+/* The Notifications page: this device, your devices, my subscriptions, the notices sent and the mail server. */
 
 .stack {
   display: flex;
@@ -80,153 +80,78 @@
   color: var(--color-text-tertiary-small);
 }
 
-/* ---------- The matrix ---------- */
+/* ---------- My subscriptions, theirs, and the notices sent ---------- */
 
-.matrixGroup {
-  padding: 0 0 var(--space-2);
-}
-
-.matrixHead {
+.subscriptionList {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3) 0 var(--space-1);
-}
-
-.matrixTitle {
-  margin: 0;
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-bold);
-  color: var(--color-text-primary);
-}
-
-.channels {
-  display: flex;
-  gap: var(--space-1);
-  color: var(--color-text-tertiary-small);
-  font-size: var(--font-size-sm);
-}
-
-.channels span {
-  display: block;
-  width: var(--size-rail-item);
-  text-align: center;
-}
-
-.rows {
+  flex-direction: column;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.rule {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-height: var(--size-rail-item);
-  padding: 0;
-}
-
-.matrixHeading {
+.subscriptionRow {
   display: flex;
   flex-direction: column;
-  min-width: 0;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+  border-top: var(--border-width) solid var(--color-border);
 }
 
-.matrixNote {
+.subscriptionRow:first-child {
+  border-top: 0;
+}
+
+.subscriptionHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.subscriptionName {
+  flex: 1 1 12em;
+  min-width: 0;
+  font-weight: var(--font-weight-bold);
+}
+
+.subscriptionWords {
+  color: var(--color-text-secondary);
+}
+
+.subscriptionGroup {
+  margin: var(--space-3) 0 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.subscriptionNote {
   margin: 0;
-  color: var(--color-text-tertiary-small);
+  color: var(--color-text-secondary);
+}
+
+.noticeTableWrap {
+  overflow-x: auto;
+}
+
+.noticeTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.noticeTable th,
+.noticeTable td {
+  padding: var(--space-2) var(--space-3) var(--space-2) 0;
+  border-bottom: var(--border-width) solid var(--color-border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.noticeTable th {
+  color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
-  line-height: var(--line-height-sm);
-}
-
-.ruleText {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding: var(--space-1) 0;
-}
-
-.ruleNote {
-  color: var(--color-text-tertiary-small);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-sm);
-}
-
-.ruleLink {
-  color: var(--color-text-accent);
-  text-decoration: none;
-}
-
-.ruleLink:hover {
-  text-decoration: underline;
-}
-
-.ruleLabel {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-  color: var(--color-text-primary);
-}
-
-.toggles {
-  display: flex;
-  flex: none;
-  gap: var(--space-1);
-}
-
-.toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--size-rail-item);
-  height: var(--size-rail-item);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--color-text-tertiary);
-  cursor: pointer;
-}
-
-.toggle:hover:not(:disabled) {
-  background: var(--color-surface-hover);
-}
-
-.toggle[aria-pressed='true'] {
-  color: var(--color-accent);
-}
-
-/* A filled glyph is a channel that is on. */
-.toggle[aria-pressed='true'] svg {
-  fill: currentcolor;
-  fill-opacity: 0.2;
-}
-
-/* A row that cannot notify yet: the choice is kept and can change, but reads as inactive. */
-.toggleSilent {
-  color: var(--color-text-placeholder);
-}
-
-.toggleSilent[aria-pressed='true'] {
-  color: var(--color-text-tertiary);
-}
-
-.toggle:disabled {
-  color: var(--color-text-placeholder);
-  cursor: not-allowed;
-}
-
-.toggle:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: -2px;
-}
-
-.cameras {
-  padding: var(--space-3) 0 0;
+  font-weight: var(--font-weight-bold);
 }
 
 /* ---------- The mail server ---------- */

@@ -21,16 +21,30 @@ const OTHER_STRIP_KEY = 'bullseye.liveOtherStrip';
 export type ThumbsPlace = 'left' | 'bottom';
 
 /**
- * What the grid's timeline marks: nothing, or the Alerts of its cameras, their
- * Detections or All events.
+ * What the grid's timeline marks: nothing, or its cameras' events under one of the filters the
+ * Events page lists: All events, Detections or a saved filter (`filter:<id>`).
  */
-export type TimelineEvents = 'off' | 'alerts' | 'detections' | 'all';
+export type TimelineEvents = 'off' | 'detections' | 'all' | `filter:${string}`;
 
-const TIMELINE_EVENTS: readonly TimelineEvents[] = ['off', 'alerts', 'detections', 'all'];
-
-/** A stored choice; Alerts for none, or for one this build does not know. */
+/** A stored choice; Detections for none, for the Alerts of an older release, or for one this build does not know. */
 export function parseTimelineEvents(value: string | null): TimelineEvents {
-  return TIMELINE_EVENTS.find((one) => one === value) ?? 'alerts';
+  if (value === 'off' || value === 'detections' || value === 'all') return value;
+  if (value?.startsWith('filter:') === true && value.length > 'filter:'.length)
+    return value as TimelineEvents;
+  return 'detections';
+}
+
+/**
+ * The timeline's choice as it can be drawn: a filter that is gone (deleted, or no longer mine to
+ * use) marks Detections, once the filters are read; until then the choice stands.
+ */
+export function timelineChoice(
+  events: TimelineEvents,
+  filters: { has: (id: string) => boolean },
+  read: boolean,
+): TimelineEvents {
+  if (!events.startsWith('filter:') || !read) return events;
+  return filters.has(events.slice('filter:'.length)) ? events : 'detections';
 }
 
 export interface LivePrefs {
@@ -83,7 +97,7 @@ const DEFAULTS: LivePrefs = Object.freeze({
   columns: 'auto',
   list: false,
   thumbs: 'left',
-  events: 'alerts',
+  events: 'detections',
   eventsHidden: Object.freeze([]),
   gridTimeline: false,
   otherStrip: false,

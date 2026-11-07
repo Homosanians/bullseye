@@ -1,0 +1,372 @@
+import {
+  ArrowUpDown,
+  Bell,
+  Eye,
+  EyeOff,
+  Lock,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  Users,
+} from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import type { FilterSummary, SavedFilter } from '../api/types';
+import { Button } from '../components/Button';
+import { Icon } from '../components/Icon';
+import { SortableList } from '../components/SortableList';
+import { type FeedChoice } from '../feed/feedChoice';
+import { choiceOf } from '../feed/FeedPicker';
+import { conditionWords } from './conditionWords';
+import { placesInOrder, placesWith, type Filters } from './useFilters';
+import { useFilterSummary } from './useFilterSummary';
+import styles from './filters.module.css';
+
+/** "46", "999+": a row's count in the last 24 h, at its right. */
+const countWords = (summary: FilterSummary | undefined) =>
+  summary === undefined
+    ? ''
+    : `${summary.count.toLocaleString('en-US')}${summary.capped ? '+' : ''}`;
+
+export interface FilterColumnProps {
+  filters: Filters;
+  choice: FeedChoice;
+  onChoose: (choice: FeedChoice) => void;
+  /** The editor, shown under the selected filter. */
+  editor: ReactNode;
+  /** The cameras' names, for others' filters read here. */
+  cameraName: (id: string) => string;
+  /**
+   * A wide screen edits in the middle column (E2 review): the row's pencil opens it there.
+   * Absent: the editor sits under the row.
+   */
+  editingElsewhere?: { id: string | null; onEdit: (id: string | null) => void };
+  /** Edit list: grips, pin and hide on the rows, the hidden ones greyed. */
+  arranging?: boolean;
+  /** "+ New filter" at the end of the list: an editor for a draft, saved only on Save. */
+  onNew?: () => void;
+}
+
+/**
+ * The Events page's left column:
+ * All events and Detections, a separator, then my filters, public and private, in my order. Each
+ * row is one line: a bell when it notifies me (or people when it notifies everyone), the name, and
+ * its count, where the pencil shows on hover, focus and the selected row. Pin, hide and the grips
+ * are only in Edit list, where the hidden filters show greyed; All events and Detections stay
+ * first. For an administrator, others' private filters, apart and read-only.
+ */
+export function FilterColumn({
+  filters,
+  choice,
+  onChoose,
+  editor,
+  cameraName,
+  editingElsewhere,
+  arranging = false,
+  onNew,
+}: FilterColumnProps) {
+  const { lists } = filters;
+  const [othersOpen, setOthersOpen] = useState<string | null>(null);
+  // The editor under the selected filter (no middle column): open on my own filters and the
+  // public ones, folded on All events and Detections until asked; each filter keeps its choice.
+  const [editing, setEditing] = useState<Readonly<Record<string, boolean>>>({});
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const summary = useFilterSummary(filters);
+  const pinnedIds = new Set(filters.places.filter((one) => one.pinned).map((one) => one.filterId));
+  const builtIns = lists.shown.filter((filter) => filter.builtIn !== null);
+  const mine = lists.shown.filter((filter) => filter.builtIn === null);
+
+  const failed = () => {
+    setRefusal('Your order could not be saved.');
+  };
+  const place = (filterId: string, change: Parameters<typeof placesWith>[2]) => {
+    setRefusal(null);
+    filters.place(placesWith(filters, filterId, change)).catch(failed);
+  };
+
+  /** Pin (my own filters only) and hide or show, in Edit list. */
+  const arrangeActions = (filter: SavedFilter, hidden: boolean) => {
+    const pinned = pinnedIds.has(filter.id);
+    return (
+      <span className={styles.filtersArrangeActions}>
+        {!hidden && filter.builtIn === null && (
+          <button
+            type="button"
+            className={styles.filtersRowAction}
+            aria-label={pinned ? `Unpin ${filter.name}` : `Pin ${filter.name} to the top`}
+            title={pinned ? 'Unpin' : 'Pin to the top'}
+            onClick={() => {
+              place(filter.id, { pinned: !pinned });
+            }}
+          >
+            <Icon icon={pinned ? PinOff : Pin} size="sm" />
+          </button>
+        )}
+        <button
+          type="button"
+          className={styles.filtersRowAction}
+          aria-label={
+            hidden ? `Show ${filter.name} in my lists` : `Hide ${filter.name} from my lists`
+          }
+          title={hidden ? 'Show in my lists' : 'Hide from my lists'}
+          onClick={() => {
+            place(filter.id, { hidden: !hidden });
+          }}
+        >
+          <Icon icon={hidden ? EyeOff : Eye} size="sm" />
+        </button>
+      </span>
+    );
+  };
+
+  const item = (filter: SavedFilter, hidden = false, Tag: 'li' | 'div' = 'li') => {
+    const value = choiceOf(filter);
+    const current = value === choice;
+    const told = summary.get(filter.id);
+    const beingEdited = editingElsewhere?.id === filter.id;
+    return (
+      <Tag key={filter.id} className={styles.filtersItem}>
+        <div className={styles.filtersItemRow} data-hidden={hidden || undefined}>
+          <button
+            type="button"
+            className={styles.filtersListButton}
+            aria-current={current ? 'true' : undefined}
+            disabled={hidden}
+            title={filter.name}
+            onClick={() => {
+              onChoose(value);
+            }}
+          >
+            <span className={styles.filtersRowIcon}>
+              {told?.notifiesMe === true ? (
+                <span className={styles.filtersMark} title="Notifies you">
+                  <Icon icon={Bell} size="sm" className={styles.filtersBellOn} />
+                </span>
+              ) : told?.notifiesEveryone === true ? (
+                <span className={styles.filtersMark} title="Notifies everyone">
+                  <Icon icon={Users} size="sm" />
+                </span>
+              ) : null}
+            </span>
+            <span className={styles.filtersListName}>{filter.name}</span>
+            {told?.notifiesMe === true ? (
+              <span className={styles.filtersHiddenWords}>, notifies you</span>
+            ) : told?.notifiesEveryone === true ? (
+              <span className={styles.filtersHiddenWords}>, notifies everyone</span>
+            ) : null}
+            {hidden && (
+              <span className={styles.filtersMark} title="Hidden">
+                <Icon icon={EyeOff} size="sm" />
+                <span className={styles.filtersHiddenWords}>, hidden</span>
+              </span>
+            )}
+            {!arranging && told !== undefined && (
+              <span className={styles.filtersCount} title="In the last 24 h">
+                {countWords(told)}
+                <span className={styles.filtersHiddenWords}> in the last 24 h</span>
+              </span>
+            )}
+          </button>
+          {arranging
+            ? arrangeActions(filter, hidden)
+            : editingElsewhere !== undefined && (
+                // In the count's place: shown on hover, focus and the selected row.
+                <button
+                  type="button"
+                  className={styles.filtersEditButton}
+                  data-editing={beingEdited || undefined}
+                  data-current={current || undefined}
+                  aria-pressed={beingEdited}
+                  aria-label={`Edit ${filter.name}`}
+                  title={beingEdited ? 'Being edited' : 'Edit'}
+                  onClick={() => {
+                    if (beingEdited) {
+                      editingElsewhere.onEdit(null);
+                      return;
+                    }
+                    if (!current) onChoose(value);
+                    editingElsewhere.onEdit(filter.id);
+                  }}
+                >
+                  <Icon icon={Pencil} size="sm" />
+                </button>
+              )}
+        </div>
+        {current && !arranging && editingElsewhere === undefined && (
+          <EditorFold
+            filter={filter}
+            open={editing[filter.id]}
+            onOpen={(open) => {
+              setEditing((was) => ({ ...was, [filter.id]: open }));
+            }}
+          >
+            {editor}
+          </EditorFold>
+        )}
+      </Tag>
+    );
+  };
+
+  const hiddenBuiltIns = lists.hidden.filter((filter) => filter.builtIn !== null);
+  const hiddenMine = lists.hidden.filter((filter) => filter.builtIn === null);
+  return (
+    <nav
+      aria-label="Filters"
+      className={styles.filtersColumn}
+      data-arranging={arranging || undefined}
+    >
+      <ul className={styles.filtersList}>
+        {builtIns.map((filter) => item(filter))}
+        {arranging && hiddenBuiltIns.map((filter) => item(filter, true))}
+      </ul>
+      <hr className={styles.filtersSeparator} />
+      {arranging ? (
+        mine.length > 0 && (
+          <SortableList
+            label="My filters"
+            items={mine}
+            keyOf={(filter) => filter.id}
+            nameOf={(filter) => filter.name}
+            render={(filter) => item(filter, false, 'div')}
+            // Pinned first: a filter that is not pinned never goes above a pinned one.
+            canDrop={(_key, order) =>
+              order.every(
+                (id, at) => at === 0 || !(pinnedIds.has(id) && !pinnedIds.has(order[at - 1] ?? '')),
+              )
+            }
+            refusal="Pinned filters stay first: pin it to put it there"
+            onMove={(keys) => {
+              setRefusal(null);
+              // All events and Detections stay first, as they are.
+              filters
+                .place(placesInOrder(filters, [...builtIns.map((filter) => filter.id), ...keys]))
+                .catch(failed);
+            }}
+          />
+        )
+      ) : (
+        <ul className={styles.filtersList}>{mine.map((filter) => item(filter))}</ul>
+      )}
+      {arranging && hiddenMine.length > 0 && (
+        <ul className={styles.filtersList} aria-label="Hidden filters">
+          {hiddenMine.map((filter) => item(filter, true))}
+        </ul>
+      )}
+      {onNew !== undefined && !arranging && (
+        <Button variant="link" className={styles.filtersNew} onClick={onNew}>
+          <Icon icon={Plus} size="sm" />
+          New filter
+        </Button>
+      )}
+      {lists.others.length > 0 && (
+        <>
+          <h3 className={styles.filtersGroupTitle}>Others&apos; private filters</h3>
+          <p className={styles.filtersNote}>Read only: their results are their owners&apos;.</p>
+          <ul className={styles.filtersList}>
+            {lists.others.map((filter) => (
+              <li key={filter.id} className={styles.filtersItem}>
+                <button
+                  type="button"
+                  className={styles.filtersListButton}
+                  aria-expanded={othersOpen === filter.id}
+                  onClick={() => {
+                    setOthersOpen((was) => (was === filter.id ? null : filter.id));
+                  }}
+                >
+                  <span className={styles.filtersRowIcon}>
+                    <span className={styles.filtersMark} title="Private">
+                      <Icon icon={Lock} size="sm" />
+                    </span>
+                  </span>
+                  <span className={styles.filtersListName}>{filter.name}</span>
+                </button>
+                {othersOpen === filter.id && (
+                  <ul className={styles.filtersKept} aria-label={`${filter.name}: conditions`}>
+                    {(filter.conditions?.all ?? []).length === 0 ? (
+                      <li>Every event</li>
+                    ) : (
+                      (filter.conditions?.all ?? []).map((condition, index) => (
+                        <li key={index}>{conditionWords(condition, cameraName)}</li>
+                      ))
+                    )}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {refusal !== null && (
+        <p role="alert" className={styles.filtersError}>
+          {refusal}
+        </p>
+      )}
+    </nav>
+  );
+}
+
+/** The list header's "Edit list" (a sort icon beside the fold toggle), and Done while it is on. */
+export function EditListToggle({
+  arranging,
+  onArrange,
+}: {
+  arranging: boolean;
+  onArrange: (arranging: boolean) => void;
+}) {
+  return arranging ? (
+    <Button
+      variant="secondary"
+      onClick={() => {
+        onArrange(false);
+      }}
+    >
+      Done
+    </Button>
+  ) : (
+    <button
+      type="button"
+      className={styles.filtersRowAction}
+      aria-label="Edit list"
+      title="Edit list: order, pin and hide"
+      onClick={() => {
+        onArrange(true);
+      }}
+    >
+      <Icon icon={ArrowUpDown} size="sm" />
+    </button>
+  );
+}
+
+/**
+ * The editor under the selected filter, folded or open: open on my own filters and the public
+ * ones, folded on All events and Detections (so the list under them stays in view) until asked.
+ */
+export function EditorFold({
+  filter,
+  open,
+  onOpen,
+  children,
+}: {
+  filter: Pick<SavedFilter, 'builtIn'>;
+  /** The choice made, or undefined for the default. */
+  open?: boolean;
+  onOpen: (open: boolean) => void;
+  children: ReactNode;
+}) {
+  const shown = open ?? filter.builtIn === null;
+  return (
+    <div className={styles.filtersFold}>
+      <Button
+        variant="link"
+        className={styles.filtersEditToggle}
+        aria-expanded={shown}
+        onClick={() => {
+          onOpen(!shown);
+        }}
+      >
+        {shown ? 'Hide the conditions' : 'Conditions, Save as copy, Notify me'}
+      </Button>
+      {shown && children}
+    </div>
+  );
+}

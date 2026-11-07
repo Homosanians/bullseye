@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, Children, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApi } from '../api/context';
 import {
   DETECTOR_LABELS,
@@ -41,11 +41,20 @@ const sourceName = (source: string) =>
 
 type Mode = 'include' | 'leaveOut';
 const MODES: readonly { value: Mode; label: string }[] = [
-  { value: 'include', label: 'Only these' },
-  { value: 'leaveOut', label: 'Leave out' },
+  { value: 'include', label: 'Only' },
+  { value: 'leaveOut', label: 'All except' },
 ];
 
 const NO_PICK: RulePick = { include: [], leaveOut: [] };
+
+/**
+ * How a section combines: nothing ticked limits nothing
+ * ("Any"); ticks under Only these are any of them; under Leave out, none of them.
+ */
+export function combineWords(pick: RulePick<unknown>, mode: Mode): string {
+  if (pick.include.length === 0 && pick.leaveOut.length === 0) return 'Any';
+  return mode === 'include' ? 'Any of these' : 'None of these';
+}
 const NO_ZONES: RulePick<RuleZonePick> = { include: [], leaveOut: [] };
 
 const modeOf = <T,>(pick: RulePick<T> | undefined): Mode =>
@@ -101,6 +110,10 @@ export interface FilterFieldsProps {
   onChange: (filter: FeedFilter) => void;
   /** The cameras the filter may choose among; one camera (its panel) has no camera section. */
   cameras: readonly SheetCamera[];
+  /** The Cameras and Zones sections; off where the filter editor's own Cameras holds both. */
+  places?: boolean;
+  /** Drawn between two sections (the filter editor's AND divider); none in the feed's sheet. */
+  between?: ReactNode;
 }
 
 export interface FilterSheetProps {
@@ -176,7 +189,14 @@ export function FilterSheet({
  * zones, labels, sources, kinds and, on Alerts, the rules and the priority. A rule's conditions
  * are the same lists, without the rules and the priority.
  */
-export function FilterFields({ for: show, filter, onChange, cameras }: FilterFieldsProps) {
+export function FilterFields({
+  for: show,
+  filter,
+  onChange,
+  cameras,
+  places = true,
+  between,
+}: FilterFieldsProps) {
   const api = useApi();
   const { kinds: boxKinds, classes } = useEventKinds();
   const [zones, setZones] = useState<ReadonlyMap<string, readonly Zone[]>>(new Map());
@@ -255,9 +275,9 @@ export function FilterFields({ for: show, filter, onChange, cameras }: FilterFie
     [...pick.include, ...pick.leaveOut].some((one) => sameZone(one, value));
   const withZones = cameras.filter((camera) => (zones.get(camera.id)?.length ?? 0) > 0);
 
-  return (
+  const sections = (
     <>
-      {cameras.length > 1 && (
+      {places && cameras.length > 1 && (
         <PickSection
           title="Cameras"
           pick={camerasPick}
@@ -267,10 +287,13 @@ export function FilterFields({ for: show, filter, onChange, cameras }: FilterFie
           }}
         />
       )}
-      {(withZones.length > 0 || names.length > 0) && (
+      {places && (withZones.length > 0 || names.length > 0) && (
         <section className={styles.feedSheetSection} aria-label="Zones">
           <div className={styles.feedSheetHead}>
-            <h3 className={styles.feedSheetTitle}>Zones</h3>
+            <h3 className={styles.feedSheetTitle}>
+              Zones
+              <span className={styles.feedSheetCombine}>{combineWords(zonesPick, zoneMode)}</span>
+            </h3>
             <SegmentedControl
               label="Zones"
               variant="track"
@@ -327,7 +350,7 @@ export function FilterFields({ for: show, filter, onChange, cameras }: FilterFie
         </section>
       )}
       <PickSection
-        title="Labels"
+        title="Objects"
         pick={labelsPick}
         options={DETECTOR_LABELS.map((label) => ({ value: label, label: kindLabel(label) }))}
         onChange={(pick) => {
@@ -347,7 +370,7 @@ export function FilterFields({ for: show, filter, onChange, cameras }: FilterFie
       />
       {kindOptions.length > 0 && (
         <PickSection
-          title="Kinds"
+          title="Event types"
           pick={kindsPick}
           options={kindOptions.map((entry) => ({
             value: entry.kind,
@@ -397,6 +420,20 @@ export function FilterFields({ for: show, filter, onChange, cameras }: FilterFie
       )}
     </>
   );
+  // Between two parts, the editor's own divider (`between`): every part must pass.
+  if (between === undefined) return sections;
+  return (
+    <>
+      {Children.toArray((sections as { props: { children: ReactNode } }).props.children).map(
+        (part, at) => (
+          <Fragment key={at}>
+            {at > 0 && between}
+            {part}
+          </Fragment>
+        ),
+      )}
+    </>
+  );
 }
 
 /** A list of ticks under a title, its "Only these" or "Leave out" beside the title. */
@@ -416,7 +453,10 @@ function PickSection({
   return (
     <section className={styles.feedSheetSection} aria-label={title}>
       <div className={styles.feedSheetHead}>
-        <h3 className={styles.feedSheetTitle}>{title}</h3>
+        <h3 className={styles.feedSheetTitle}>
+          {title}
+          <span className={styles.feedSheetCombine}>{combineWords(pick, mode)}</span>
+        </h3>
         <SegmentedControl
           label={title}
           variant="track"
@@ -427,6 +467,28 @@ function PickSection({
             onChange(moved(pick, next));
           }}
         />
+      </div>
+      <div className={styles.feedSheetAllNone}>
+        <Button
+          variant="link"
+          onClick={() => {
+            onChange(
+              mode === 'include'
+                ? { include: options.map((option) => option.value), leaveOut: [] }
+                : { include: [], leaveOut: options.map((option) => option.value) },
+            );
+          }}
+        >
+          All
+        </Button>
+        <Button
+          variant="link"
+          onClick={() => {
+            onChange({ include: [], leaveOut: [] });
+          }}
+        >
+          None
+        </Button>
       </div>
       <div className={styles.feedSheetGroup}>
         {options.map((option) => (

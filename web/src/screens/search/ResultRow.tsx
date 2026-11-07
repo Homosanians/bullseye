@@ -102,14 +102,14 @@ function Facts({
           <span className={styles.glyphRoom} aria-hidden="true" />
         )}
         <span className={styles.kind}>{kindWords(event.kind)}</span>{' '}
-        {tag !== null && <span className={styles.source}>· {tag}</span>}
+        {tag !== null && <span className={styles.source}>{tag}</span>}
       </span>
       <span className={styles.rowDuration}>
         {durationWords(start, event.end === null ? null : Date.parse(event.end))}
         {endedWords(event) !== null && (
-          <span className={styles.rowNote}> · {endedWords(event)}</span>
+          <span className={styles.rowNote}>, {endedWords(event)}</span>
         )}
-        {note !== null && <span className={styles.rowNote}> · {note}</span>}
+        {note !== null && <span className={styles.rowNote}>, {note}</span>}
       </span>
     </span>
   );

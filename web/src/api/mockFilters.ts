@@ -2,13 +2,20 @@
  * The filters routes of a project decision (F5a) in the mock: its own in-memory filters. The built-ins, the mock's
  * alert rules as public filters and each user's feed views as their private filters are read as the old
  * routes leave them (the server's sync); filters made here are kept here. Subscriptions, rules and places
- * are the mock's own; the notice log is empty.
+ * are the mock's own. The notice log lists, for each subscription, the newest matches of its filter as if
+ * they had been sent (the mock sends nothing).
+ *
+ * The mock applies the conditions it can (`mockPasses`): camera, source, kind, object with its least
+ * score, zone and time of day and week, and OR groups of them. The stateful ones (dwell, moving, first step,
+ * count, line) and `counted` read facts the mock does not keep: they pass.
  */
 import {
   FILTER_ALL_EVENTS_ID,
   FILTER_CONDITIONS_MAX,
   FILTER_DETECTIONS_ID,
   FILTER_NAME_MAX,
+  FILTER_SUMMARY_COUNT_CAP,
+  FILTER_SUMMARY_MAX,
   FILTER_SYSTEM_PREFIX,
   FILTERS_PRIVATE_MAX,
   FILTERS_ROUTES,
@@ -28,6 +35,7 @@ import {
   type FilterConditions,
   type FilterPlace,
   type FilterRule,
+  type FilterAudience,
   type FilterSubscription,
   type FilterZonePick,
   type RulePick,
@@ -35,6 +43,8 @@ import {
   type SavedFilter,
 } from './types';
 import { forbidden, invalid, noContent, notFound, ok, problem, type Answer } from './mockPhase1b';
+
+const CHOSEN: FilterAudience = { audience: 'chosen', channels: null, level: null };
 
 export type FiltersHandlers = {
   [Key in (typeof FILTERS_ROUTES)[number]]: (
@@ -59,10 +69,85 @@ export interface FiltersEnv {
   feedViews(): ReadonlyMap<string, readonly FeedView[]>;
   /** The demo's camera events, for the preview. */
   cameraEvents?: () => readonly BoxEventModel[];
+  /** Every user's id: who a filter's audience "everyone" reaches. */
+  userIds?: () => readonly string[];
 }
 
 const DAY_MS = 86_400_000;
 const CREATED = '2026-10-01T08:00:00.000Z';
+
+/** What the mock knows of an event to test a filter on it. */
+export interface MockEventFacts {
+  cameraId: string | null;
+  source: string;
+  kind: string;
+  /** The object's label (a detection's), or null. */
+  label: string | null;
+  /** The object's score, 0 to 1, or null. */
+  score: number | null;
+  start: string;
+  /** The zones it was in, by id or name. */
+  zones?: readonly string[];
+}
+
+const pickPasses = (
+  include: readonly string[],
+  leaveOut: readonly string[],
+  value: string | null,
+) =>
+  (include.length === 0 || (value !== null && include.includes(value))) &&
+  (value === null || !leaveOut.includes(value));
+
+/** Whether an event passes the conditions, as far as the mock can tell (see the file's note). */
+export function mockPasses(conditions: FilterConditions | null, event: MockEventFacts): boolean {
+  if (conditions === null) return false;
+  const one = (condition: FilterCondition): boolean => {
+    switch (condition.kind) {
+      case 'camera':
+        return pickPasses(condition.include, condition.leaveOut, event.cameraId);
+      case 'source':
+        return pickPasses(condition.include, condition.leaveOut, event.source);
+      case 'kind':
+        return (
+          pickPasses(condition.include, condition.leaveOut, event.kind) ||
+          (event.label !== null && pickPasses(condition.include, condition.leaveOut, event.label))
+        );
+      case 'label':
+        // With no label named, any detected object: what Detections is.
+        return (
+          (event.label !== null || isDetectorKind(event)) &&
+          pickPasses(condition.include, condition.leaveOut, event.label ?? event.kind) &&
+          (condition.minConfidence === undefined ||
+            event.score === null ||
+            event.score >= condition.minConfidence)
+        );
+      case 'zone': {
+        const zones = event.zones ?? [];
+        const named = (pick: FilterZonePick) => zones.includes(pick.id ?? pick.name ?? '');
+        return (
+          (condition.include.length === 0 || condition.include.some(named)) &&
+          !condition.leaveOut.some(named)
+        );
+      }
+      case 'time': {
+        const at = new Date(event.start);
+        const day = (at.getUTCDay() + 6) % 7;
+        return condition.days[day]?.[at.getUTCHours()] === '1';
+      }
+      case 'any_of':
+        return condition.groups.some((group) => group.every(one));
+      default:
+        return true;
+    }
+  };
+  return conditions.all.every(one);
+}
+
+/** A camera event of a detector's label (the demo's analytics): an object, with its kind as the label. */
+const isDetectorKind = (event: MockEventFacts) =>
+  ['person', 'car', 'animal', 'bicycle', 'motorcycle', 'truck', 'face', 'license_plate'].includes(
+    event.kind,
+  );
 
 const zonePicks = (picks: readonly RuleZonePick[]): FilterZonePick[] =>
   picks.map((pick) => (pick.id !== null ? { id: pick.id } : { name: pick.name ?? '' }));
@@ -91,7 +176,20 @@ function countConditions(all: readonly FilterCondition[]): number {
   );
 }
 
-export function createMockFilters(env: FiltersEnv): { handlers: FiltersHandlers } {
+export interface MockFilters {
+  handlers: FiltersHandlers;
+  /**
+   * Whether an event passes a saved filter I may use (its stored conditions, never the reader's
+   * cut: a camera list emptied by hiding is not "any"); null when there is no such filter for me.
+   */
+  passes: (filterId: string, event: MockEventFacts) => boolean | null;
+  /** Whether a saved filter is one I may use (`feed?filter=` answers 404 otherwise). */
+  usable: (filterId: string) => boolean;
+  /** Whether a filter's priority rule is on at urgent: its events are urgent (the server's verdicts, simply). */
+  urgent: (filterId: string) => boolean;
+}
+
+export function createMockFilters(env: FiltersEnv): MockFilters {
   const builtIn = (id: string, name: string, key: string, all: FilterCondition[]): SavedFilter => ({
     id,
     name,
@@ -110,6 +208,26 @@ export function createMockFilters(env: FiltersEnv): { handlers: FiltersHandlers 
     builtIn(FILTER_DETECTIONS_ID, 'Detections', 'detections', [
       { kind: 'label', include: [], leaveOut: [] },
     ]),
+    // The system filters (R8): a notice's own, listed last, never placed.
+    ...(
+      [
+        ['camera_offline', 'Camera offline'],
+        ['camera_online', 'Camera back online'],
+        ['recorder_unreachable', 'Recorder unreachable'],
+        ['storage_problem', 'Storage problem'],
+        ['bullseye_offline', 'Bullseye offline'],
+      ] as const
+    ).map(([trigger, name], at) =>
+      builtIn(
+        `0000000000000000000000000000001${String(at)}`,
+        name,
+        `${FILTER_SYSTEM_PREFIX}${trigger}`,
+        [
+          { kind: 'source', include: ['system'], leaveOut: [] },
+          { kind: 'kind', include: [trigger], leaveOut: [] },
+        ],
+      ),
+    ),
   ];
   /** Filters made or changed through these routes, by id; a rule's or view's is kept here once changed. */
   const own = new Map<string, SavedFilter>();
@@ -117,6 +235,9 @@ export function createMockFilters(env: FiltersEnv): { handlers: FiltersHandlers 
   const places = new Map<string, FilterPlace[]>();
   const subscriptions = new Map<string, FilterSubscription>();
   const rules = new Map<string, FilterRule>();
+  /** Filters whose audience is everyone, and who left one ("filter user"): never given it again. */
+  const audiences = new Map<string, FilterAudience>();
+  const left = new Set<string>();
   let next = 1;
   const newId = (prefix: string) => `${prefix}-${String(next++)}`;
   const at = () => new Date(env.now).toISOString();
@@ -320,17 +441,21 @@ export function createMockFilters(env: FiltersEnv): { handlers: FiltersHandlers 
     return errors;
   };
 
-  /** The demo's events of the last 24 h on cameras I see, by the conditions' cameras only (E2 extends it to the rest). */
+  /** The demo's events of the last 24 h on cameras I see that pass the conditions (`mockPasses`). */
   const preview = (conditions: FilterConditions | null) => {
-    const cameras = (conditions?.all ?? []).flatMap((condition) =>
-      condition.kind === 'camera' ? condition.include : [],
-    );
     const rows = (env.cameraEvents?.() ?? [])
       .filter(
         (event) =>
           Date.parse(event.start) >= env.now - DAY_MS &&
           (event.cameraId === null || env.maySeeCamera(event.cameraId)) &&
-          (cameras.length === 0 || (event.cameraId !== null && cameras.includes(event.cameraId))),
+          mockPasses(conditions, {
+            cameraId: event.cameraId,
+            source: event.source,
+            kind: event.kind,
+            label: null,
+            score: null,
+            start: event.start,
+          }),
       )
       .sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
     return {
@@ -471,7 +596,9 @@ export function createMockFilters(env: FiltersEnv): { handlers: FiltersHandlers 
         return invalid('The filter was not saved', [
           { path: 'name', message: 'Another filter has this name.' },
         ]);
-      const conditions = structuredClone(request.conditions ?? { version: 1, all: [] });
+      // Left out: the stored ones, whatever they are (E2 review).
+      const conditions =
+        request.conditions === undefined ? stored.conditions : structuredClone(request.conditions);
       const changed = JSON.stringify(conditions) !== JSON.stringify(stored.conditions);
       const updated: SavedFilter = {
         ...stored,
@@ -558,7 +685,56 @@ export function createMockFilters(env: FiltersEnv): { handlers: FiltersHandlers 
       if (!mine) return notFound('The subscription was not found');
       if (!mine.mayLeave) return forbidden();
       subscriptions.delete(mine.id);
+      left.add(`${id} ${env.userId()}`);
       return noContent;
+    },
+
+    'GET subscriptions/mine': () =>
+      ok(
+        200,
+        structuredClone(
+          [...subscriptions.values()].filter(
+            (subscription) =>
+              subscription.userId === env.userId() &&
+              (find(subscription.filterId) ?? null) !== null,
+          ),
+        ),
+      ),
+
+    'GET filters/summary': () => {
+      const placed = new Map(placesOf().map((place) => [place.filterId, place]));
+      const listed = all()
+        .filter(
+          (filter) => usable(filter) && !isSystem(filter) && placed.get(filter.id)?.hidden !== true,
+        )
+        .slice(0, FILTER_SUMMARY_MAX);
+      return ok(
+        200,
+        listed.map((filter) => {
+          const counted = preview(filter.conditions).count;
+          return {
+            filterId: filter.id,
+            count: Math.min(counted, FILTER_SUMMARY_COUNT_CAP),
+            capped: counted > FILTER_SUMMARY_COUNT_CAP,
+            notifiesMe: [...subscriptions.values()].some(
+              (subscription) =>
+                subscription.filterId === filter.id && subscription.userId === env.userId(),
+            ),
+            notifiesEveryone: audiences.get(filter.id)?.audience === 'everyone',
+            rules: [...rules.values()]
+              .filter((rule) => rule.filterId === filter.id)
+              .map((rule) => ({
+                kind: rule.kind,
+                on: rule.on,
+                offUntil: rule.offUntil,
+                level:
+                  rule.kind === 'priority' && typeof rule.params?.level === 'string'
+                    ? rule.params.level
+                    : null,
+              })),
+          };
+        }),
+      );
     },
 
     'GET subscriptions': (_request, _id, query) => {
@@ -575,6 +751,55 @@ export function createMockFilters(env: FiltersEnv): { handlers: FiltersHandlers 
           ),
         ),
       );
+    },
+
+    'GET filters/{id}/audience': (_request, id) => {
+      if (!env.isAdmin()) return forbidden();
+      const filter = find(id);
+      if (!filter || filter.visibility !== 'public') return notFound('The filter was not found');
+      return ok(200, structuredClone(audiences.get(id) ?? CHOSEN));
+    },
+
+    'PUT filters/{id}/audience': (request, id) => {
+      if (!env.isAdmin()) return forbidden();
+      const filter = find(id);
+      if (!filter) return notFound('The filter was not found');
+      if (filter.visibility !== 'public')
+        return problem(409, 'Only a public filter notifies others', {
+          type: 'urn:bullseye:problem:audience-public-only',
+        });
+      if (request.audience === 'chosen') {
+        audiences.delete(id);
+        return ok(200, CHOSEN);
+      }
+      const everyone: FilterAudience = {
+        audience: 'everyone',
+        channels: [...new Set(request.channels)],
+        level: request.level ?? 'normal',
+      };
+      audiences.set(id, everyone);
+      for (const userId of env.userIds?.() ?? []) {
+        const has = [...subscriptions.values()].some(
+          (one) => one.filterId === id && one.userId === userId,
+        );
+        if (userId === env.userId() || has || left.has(`${id} ${userId}`)) continue;
+        const made: FilterSubscription = {
+          id: newId('subscription'),
+          userId,
+          filterId: id,
+          channels: [...(everyone.channels ?? ['push'])],
+          level: everyone.level ?? 'normal',
+          breakSeconds: null,
+          quietHours: null,
+          setBy: 'admin',
+          setByUserId: env.userId(),
+          policy: 'may_leave',
+          pausedUntil: null,
+          mayLeave: true,
+        };
+        subscriptions.set(made.id, made);
+      }
+      return ok(200, structuredClone(everyone));
     },
 
     'POST subscriptions': (request) => {
@@ -601,11 +826,12 @@ export function createMockFilters(env: FiltersEnv): { handlers: FiltersHandlers 
         level: request.level ?? 'normal',
         breakSeconds: request.breakSeconds ?? null,
         quietHours: request.quietHours ?? null,
-        setBy: forOther ? 'admin' : 'self',
-        setByUserId: forOther ? env.userId() : null,
-        policy: 'may_leave',
+        // A change keeps who set it and its policy (E2 review); only a new one is the admin's.
+        setBy: before?.setBy ?? (forOther ? 'admin' : 'self'),
+        setByUserId: before ? before.setByUserId : forOther ? env.userId() : null,
+        policy: before?.policy ?? 'may_leave',
         pausedUntil: before?.pausedUntil ?? null,
-        mayLeave: true,
+        mayLeave: before?.mayLeave ?? true,
       };
       subscriptions.set(written.id, written);
       return ok(200, structuredClone(written));
@@ -687,8 +913,51 @@ export function createMockFilters(env: FiltersEnv): { handlers: FiltersHandlers 
     'GET notice-log': (_request, _id, query) => {
       const user = query.get('user');
       if (!env.isAdmin() && user !== null && user !== env.userId()) return forbidden();
-      return ok(200, { items: [] });
+      const whose = env.isAdmin() ? user : env.userId();
+      const items = [...subscriptions.values()]
+        .filter((subscription) => whose === null || subscription.userId === whose)
+        .flatMap((subscription) => {
+          const filter = find(subscription.filterId);
+          if (!filter) return [];
+          return preview(filter.conditions)
+            .rows.slice(0, 3)
+            .flatMap((row) =>
+              subscription.channels.map((channel) => ({
+                id: `notice-${subscription.id}-${row.eventId}-${channel}`,
+                at: row.at,
+                userId: subscription.userId,
+                subscriptionId: subscription.id,
+                filterId: filter.id,
+                filterRevision: filter.revision,
+                eventId: row.eventId,
+                phase: 'start',
+                trigger: 'enters',
+                channel,
+                level: subscription.level,
+                result: 'sent',
+              })),
+            );
+        })
+        .sort((a, b) => b.at.localeCompare(a.at));
+      return ok(200, { items });
     },
   };
-  return { handlers };
+  const usableId = (id: string) => {
+    const filter = find(id);
+    return filter !== undefined && usable(filter);
+  };
+  const passes = (id: string, event: MockEventFacts) => {
+    const filter = find(id);
+    if (!filter || !usable(filter)) return null;
+    return mockPasses(filter.conditions, event);
+  };
+  const urgent = (id: string) =>
+    [...rules.values()].some(
+      (rule) =>
+        rule.filterId === id &&
+        rule.kind === 'priority' &&
+        rule.on &&
+        rule.params?.level === 'urgent',
+    );
+  return { handlers, passes, usable: usableId, urgent };
 }

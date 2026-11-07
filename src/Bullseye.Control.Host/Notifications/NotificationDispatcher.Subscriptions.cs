@@ -114,7 +114,7 @@ public sealed partial class NotificationDispatcher
 
         DateTimeOffset now = _time.GetUtcNow();
         var notice = new Notice("armed-only", "armed-only", "armed-only", null, "Armed no longer holds notifications", SubscriptionMigration.ArmedOnlyNotice(count),
-            "#/settings/notifications", now);
+            "#/events/notifications", now);
         foreach (UserRecord admin in _accounts.ListUsers().Where(user => user.Role == Role.Admin && user.Status == UserStatus.Active))
         {
             // Told per admin, marked before the send (review finding 7): a stop leaves the others for the next start, and no one is told twice.

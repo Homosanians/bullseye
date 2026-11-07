@@ -10,6 +10,8 @@ export interface ConfirmDialogProps {
   confirmLabel: string;
   /** Red confirm button, for an action that cannot be undone. */
   destructive?: boolean;
+  /** The confirmed action is running: its button busy until it is done (the caller closes the dialog). */
+  busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -23,6 +25,7 @@ export function ConfirmDialog({
   children,
   confirmLabel,
   destructive = false,
+  busy = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -33,7 +36,12 @@ export function ConfirmDialog({
         <Button block onClick={onCancel}>
           Cancel
         </Button>
-        <Button variant={destructive ? 'destructive' : 'primary'} block onClick={onConfirm}>
+        <Button
+          variant={destructive ? 'destructive' : 'primary'}
+          block
+          busy={busy}
+          onClick={onConfirm}
+        >
           {confirmLabel}
         </Button>
       </ModalActions>

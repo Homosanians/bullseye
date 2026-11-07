@@ -109,6 +109,9 @@ public static class Problems
     /// <summary>409 (PR 137's review): a rule acts box-wide, so it goes on a public filter only.</summary>
     public const string RulesPublicOnly = "urn:bullseye:problem:rules-public-only";
 
+    /// <summary>409 (E2): an audience notifies others, so only a public filter has one.</summary>
+    public const string AudiencePublicOnly = "urn:bullseye:problem:audience-public-only";
+
     /// <summary>429: as many filter previews as the box runs at once are running; with <c>Retry-After</c>.</summary>
     public const string TooManyPreviews = "urn:bullseye:problem:too-many-previews";
 

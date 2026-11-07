@@ -1,0 +1,287 @@
+import {
+  FILTER_CONDITIONS_VERSION,
+  type FeedFilter,
+  type FieldError,
+  type FilterCondition,
+  type FilterConditions,
+  type FilterZonePick,
+  type RulePick,
+  type RuleZonePick,
+  type WeekSchedule,
+} from '../api/types';
+import type { EventSearchState } from '../screens/search/searchAddress';
+import { isPlacesGroup } from './places';
+
+/*
+ * A filter's conditions as the editor edits them (R2). The editor works on the stored
+ * list itself: each change replaces one condition, spread from what was read, so that what the
+ * editor does not show (an `any_of` group, the built-in rule's `counted`, `hidden`, a fact's own
+ * zones left out) goes back as it came.
+ */
+
+export type PickKind = 'camera' | 'zone' | 'label' | 'source' | 'kind';
+export type FactKind = 'dwell' | 'moving' | 'first_step' | 'count' | 'line';
+export type FactCondition = Extract<FilterCondition, { kind: FactKind }>;
+
+/** The stateful kinds the editor adds, in the order "Add condition" offers them. */
+export const FACT_KINDS: readonly FactKind[] = ['dwell', 'moving', 'first_step', 'count', 'line'];
+
+export const NO_CONDITIONS: FilterConditions = { version: FILTER_CONDITIONS_VERSION, all: [] };
+
+/** A stateful condition reads facts written as tracks go: it knows them only from when it was made. */
+export const isFact = (condition: FilterCondition): condition is FactCondition =>
+  (FACT_KINDS as readonly string[]).includes(condition.kind);
+
+/** The words each condition kind is shown with. */
+export const KIND_WORDS: Record<FilterCondition['kind'], string> = {
+  camera: 'Cameras',
+  zone: 'Zones',
+  label: 'Objects',
+  source: 'Sources',
+  kind: 'Event types',
+  time: 'Schedule',
+  dwell: 'Stays in a zone',
+  moving: 'Moving in a zone',
+  first_step: 'First confirmed step',
+  count: 'Count in a zone',
+  line: 'Crosses a line',
+  counted: 'Counted by the camera events rule',
+  any_of: 'Any of these groups',
+};
+
+export const COUNTED_FROM_CREATION = 'Counted from when it was created.';
+
+const pickFromZones = (picks: readonly FilterZonePick[]): RuleZonePick[] =>
+  picks.map((pick) => ({
+    id: pick.id ?? null,
+    name: pick.id === undefined ? (pick.name ?? '') : null,
+  }));
+const zonesFromPick = (picks: readonly RuleZonePick[]): FilterZonePick[] =>
+  picks.map((pick) => (pick.id !== null ? { id: pick.id } : { name: pick.name ?? '' }));
+
+const indexOf = (all: readonly FilterCondition[], kind: FilterCondition['kind']) =>
+  all.findIndex((condition) => condition.kind === kind);
+
+const FEED_KEYS = {
+  camera: 'cameras',
+  zone: 'zones',
+  label: 'labels',
+  source: 'sources',
+  kind: 'kinds',
+} as const satisfies Record<PickKind, keyof FeedFilter>;
+
+/** The lists of the first camera, zone, object, source and kind conditions, as the filter fields edit them. */
+export function picksOf(all: readonly FilterCondition[]): FeedFilter {
+  const filter: FeedFilter = {};
+  for (const condition of all) {
+    if (condition.kind === 'zone') {
+      filter.zones ??= {
+        include: pickFromZones(condition.include),
+        leaveOut: pickFromZones(condition.leaveOut),
+      };
+    } else if (
+      condition.kind === 'camera' ||
+      condition.kind === 'label' ||
+      condition.kind === 'source' ||
+      condition.kind === 'kind'
+    ) {
+      filter[FEED_KEYS[condition.kind]] ??= {
+        include: [...condition.include],
+        leaveOut: [...condition.leaveOut],
+      };
+    }
+  }
+  return filter;
+}
+
+const emptyPick = (pick: RulePick<unknown> | undefined) =>
+  pick === undefined || (pick.include.length === 0 && pick.leaveOut.length === 0);
+
+/**
+ * The conditions with the filter fields' lists put back: each list replaces the first condition of
+ * its kind (kept as it was otherwise), a new list is added at the end, and a list emptied takes its
+ * condition away. An object condition stays while `objectsOnly`: with no label named it is "any
+ * detected object", what Detections is.
+ */
+export function withPicks(
+  all: readonly FilterCondition[],
+  picks: FeedFilter,
+  objectsOnly: boolean,
+  /** The kinds the fields edit; the editor's cameras and zones are `places.ts`'. */
+  kinds: readonly PickKind[] = ['camera', 'zone', 'label', 'source', 'kind'],
+): FilterCondition[] {
+  let next = [...all];
+  for (const kind of kinds) {
+    const pick = picks[FEED_KEYS[kind]] as RulePick<unknown> | undefined;
+    const at = indexOf(next, kind);
+    const keep = !emptyPick(pick) || (kind === 'label' && objectsOnly);
+    if (!keep) {
+      if (at >= 0) next = next.filter((_, index) => index !== at);
+      continue;
+    }
+    const include = pick?.include ?? [];
+    const leaveOut = pick?.leaveOut ?? [];
+    const lists =
+      kind === 'zone'
+        ? {
+            include: zonesFromPick(include as RuleZonePick[]),
+            leaveOut: zonesFromPick(leaveOut as RuleZonePick[]),
+          }
+        : { include: [...(include as string[])], leaveOut: [...(leaveOut as string[])] };
+    if (at >= 0) {
+      const was = next[at] as FilterCondition;
+      // The same lists stay the same object: an unchanged condition goes back exactly as read.
+      if (
+        JSON.stringify({
+          include: (was as { include: unknown }).include,
+          leaveOut: (was as { leaveOut: unknown }).leaveOut,
+        }) === JSON.stringify(lists)
+      )
+        continue;
+      next[at] = { ...was, ...lists } as FilterCondition;
+    } else {
+      next.push({ kind, ...lists } as FilterCondition);
+    }
+  }
+  return next;
+}
+
+/** The object condition's least score in percent, or null to inherit the camera's. */
+export function leastScoreOf(all: readonly FilterCondition[]): number | null {
+  const label = all.find((condition) => condition.kind === 'label');
+  return label?.kind === 'label' && label.minConfidence !== undefined
+    ? Math.round(label.minConfidence * 100)
+    : null;
+}
+
+/** The conditions with the object condition's least score set (percent), or inherited (null). */
+export function withLeastScore(
+  all: readonly FilterCondition[],
+  percent: number | null,
+): FilterCondition[] {
+  const at = indexOf(all, 'label');
+  const base: FilterCondition =
+    at >= 0 ? (all[at] as FilterCondition) : { kind: 'label', include: [], leaveOut: [] };
+  if (base.kind !== 'label') return [...all];
+  const next = { ...base };
+  if (percent === null) delete next.minConfidence;
+  else next.minConfidence = percent / 100;
+  return at >= 0 ? all.map((one, index) => (index === at ? next : one)) : [...all, next];
+}
+
+/** The first time condition's week, or null for every hour. */
+export function timeOf(all: readonly FilterCondition[]): WeekSchedule | null {
+  const time = all.find((condition) => condition.kind === 'time');
+  return time?.kind === 'time' ? time.days : null;
+}
+
+export function withTime(
+  all: readonly FilterCondition[],
+  days: WeekSchedule | null,
+): FilterCondition[] {
+  const at = indexOf(all, 'time');
+  if (days === null) return all.filter((_, index) => index !== at);
+  if (at < 0) return [...all, { kind: 'time', days }];
+  return all.map((one, index) => (index === at ? { ...one, days } : one));
+}
+
+/** A stateful condition as "Add condition" starts it. */
+export function newFact(kind: FactKind): FactCondition {
+  switch (kind) {
+    case 'dwell':
+      return { kind, zones: [], seconds: 30 };
+    case 'moving':
+      return { kind, zones: [] };
+    case 'first_step':
+      return { kind };
+    case 'count':
+      return { kind, zones: [], atLeast: 2 };
+    case 'line':
+      return { kind, include: [], leaveOut: [] };
+  }
+}
+
+/** The conditions the editor shows only as kept: an OR group, the built-in rule's `counted`, and a second condition of a kind the fields show once. */
+export function keptAsIs(all: readonly FilterCondition[]): number[] {
+  const seen = new Set<string>();
+  const kept: number[] = [];
+  all.forEach((condition, index) => {
+    // The cameras' own OR group is the Cameras section's; any other is kept as it is.
+    if (isPlacesGroup(condition)) return;
+    // A separate zone condition (an older filter's) is shown apart, with its way to convert.
+    if (condition.kind === 'zone') return;
+    if (condition.kind === 'any_of' || condition.kind === 'counted') {
+      kept.push(index);
+      return;
+    }
+    if (isFact(condition)) return;
+    if (seen.has(condition.kind)) kept.push(index);
+    seen.add(condition.kind);
+  });
+  return kept;
+}
+
+/** The cameras and zones a condition holds that I may not see: "+ N cameras you can't see". */
+export function hiddenWords(condition: FilterCondition): string | null {
+  const hidden = condition.hidden ?? 0;
+  if (hidden <= 0) return null;
+  const what = condition.kind === 'camera' ? 'camera' : 'zone';
+  return `+ ${String(hidden)} ${what}${hidden === 1 ? '' : 's'} you can't see`;
+}
+
+/** Two condition lists say the same (the draft is the saved filter's). */
+export const sameConditions = (a: FilterConditions | null, b: FilterConditions | null) =>
+  JSON.stringify(a ?? NO_CONDITIONS) === JSON.stringify(b ?? NO_CONDITIONS);
+
+/**
+ * "Save as copy" of a search: the filter's conditions with the search's cameras, sources and
+ * kinds added (the E1 follow-up: any list). The search's time is no condition: a filter keeps
+ * what, and Time picks when.
+ */
+export function withSearch(
+  conditions: FilterConditions,
+  search: Pick<EventSearchState, 'cameras' | 'sources' | 'types'>,
+): FilterConditions {
+  let all = [...conditions.all];
+  const add = (kind: 'camera' | 'source' | 'kind', values: readonly string[]) => {
+    if (values.length === 0) return;
+    const at = indexOf(all, kind);
+    if (at < 0) {
+      all.push({ kind, include: [...new Set(values)], leaveOut: [] });
+      return;
+    }
+    const was = all[at] as Extract<FilterCondition, { kind: typeof kind }>;
+    // Both must pass: what the search names inside what the filter names (or all it names, when none).
+    const include =
+      was.include.length === 0
+        ? [...new Set(values)]
+        : was.include.filter((one) => values.includes(one));
+    all = all.map((one, index) => (index === at ? { ...was, include } : one));
+  };
+  add('camera', search.cameras);
+  const typeSources = search.types.map((type) => type.slice(0, type.indexOf('.')));
+  add('source', [...search.sources, ...typeSources]);
+  add(
+    'kind',
+    search.types.map((type) => type.slice(type.indexOf('.') + 1)),
+  );
+  return { ...conditions, all };
+}
+
+/** Where a 422's field error is shown: the name, the visibility, a condition (its index) or the conditions as a whole. */
+export type ErrorPlace = 'name' | 'visibility' | 'conditions' | number;
+
+/** The 422's errors by where they are shown; a condition's own (`conditions.all[3].seconds`) at that condition. */
+export function errorsByPlace(errors: readonly FieldError[]): Map<ErrorPlace, string> {
+  const placed = new Map<ErrorPlace, string>();
+  for (const error of errors) {
+    const at = /^conditions\.all\[(\d+)\]/.exec(error.path);
+    const place: ErrorPlace = at
+      ? Number(at[1])
+      : error.path === 'name' || error.path === 'visibility'
+        ? error.path
+        : 'conditions';
+    if (!placed.has(place)) placed.set(place, error.message);
+  }
+  return placed;
+}

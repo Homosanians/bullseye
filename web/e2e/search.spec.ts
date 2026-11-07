@@ -61,7 +61,7 @@ test.describe('on a desktop', () => {
     );
     await expect(region.getByRole('list', { name: 'Active filters' })).toContainText('Gate');
     await expect(region.getByRole('list', { name: 'Active filters' })).toContainText(
-      'Person · Camera analytics',
+      'Person, Camera analytics',
     );
     await expect.poll(() => results(region).count()).toBeGreaterThan(0);
     for (const text of await results(region).allTextContents()) {

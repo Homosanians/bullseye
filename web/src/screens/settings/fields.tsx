@@ -9,6 +9,12 @@ import { RankedList } from '../../components/RankedList';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
 import {
+  DURATION_UNITS,
+  durationUnitOf,
+  formatDuration,
+  type DurationUnit,
+} from '../../components/DurationField';
+import {
   SettingMark,
   SettingResetButton,
   SettingRow,
@@ -643,29 +649,13 @@ export function RevealedNumber({
   );
 }
 
-/** The units a duration can be typed in. */
-export const DURATION_UNITS = [
-  { value: 's', label: 'sec', seconds: 1 },
-  { value: 'min', label: 'min', seconds: 60 },
-  { value: 'h', label: 'hours', seconds: 3600 },
-] as const;
-
-export type DurationUnit = (typeof DURATION_UNITS)[number];
-
-/** The largest unit that shows a number of seconds whole: 600 is 10 min, 90 stays 90 sec. */
-export function durationUnitOf(seconds: number): DurationUnit {
-  for (let index = DURATION_UNITS.length - 1; index > 0; index--) {
-    const unit = DURATION_UNITS[index];
-    if (unit && seconds >= unit.seconds && seconds % unit.seconds === 0) return unit;
-  }
-  return DURATION_UNITS[0];
-}
-
-/** Seconds in words, in their largest whole unit: "10 min", "90 sec", "2 hours". */
-export function formatDuration(seconds: number): string {
-  const unit = durationUnitOf(seconds);
-  return `${String(seconds / unit.seconds)} ${unit.label}`;
-}
+// One duration's units and words, shared with the controlled `DurationField` (components).
+export {
+  DURATION_UNITS,
+  durationUnitOf,
+  formatDuration,
+  type DurationUnit,
+} from '../../components/DurationField';
 
 /**
  * A duration kept in seconds, typed as a number and a unit (sec, min, hours). The

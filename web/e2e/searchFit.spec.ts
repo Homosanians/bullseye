@@ -38,6 +38,17 @@ async function expectControlsInside(scope: Locator, where: string) {
       if (box.width === 0 || box.height === 0) continue;
       const style = getComputedStyle(control);
       if (style.visibility === 'hidden' || control.closest('.sr-only, [hidden]')) continue;
+      // A row that scrolls sideways on purpose (a phone's chips) holds controls past
+      // its edge: they are scrolled to, not cut off.
+      let scrolled = false;
+      for (let up = control.parentElement; up && up !== root.parentElement; up = up.parentElement) {
+        const overflow = getComputedStyle(up).overflowX;
+        if ((overflow === 'auto' || overflow === 'scroll') && up.scrollWidth > up.clientWidth + 1) {
+          scrolled = true;
+          break;
+        }
+      }
+      if (scrolled) continue;
       // An input drawn as a custom box (a checkbox, a radio) is measured by its label.
       const measured =
         control instanceof HTMLInputElement && style.appearance === 'none'

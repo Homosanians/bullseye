@@ -190,6 +190,9 @@ import {
   type FilterPreview,
   type FilterPreviewRow,
   type FilterRule,
+  type FilterAudience,
+  type FilterRuleBadge,
+  type FilterSummary,
   type FilterSubscription,
   type MyFilterSubscription,
   type NoticeLogPage,
@@ -2197,6 +2200,13 @@ export const isFilterSubscription = (value: unknown): value is FilterSubscriptio
   isNullable(isIso)(value.pausedUntil) &&
   typeof value.mayLeave === 'boolean';
 
+export const isFilterAudience = (value: unknown): value is FilterAudience =>
+  isRecord(value) &&
+  (value.audience === 'everyone' || value.audience === 'chosen') &&
+  (value.channels === null ||
+    (Array.isArray(value.channels) && value.channels.every((one) => typeof one === 'string'))) &&
+  isNullable(isString)(value.level);
+
 export const isFilterSubscriptionList = (value: unknown): value is FilterSubscription[] =>
   Array.isArray(value) && value.every(isFilterSubscription);
 
@@ -2217,6 +2227,26 @@ export const isFilterRule = (value: unknown): value is FilterRule =>
 
 export const isFilterRuleList = (value: unknown): value is FilterRule[] =>
   Array.isArray(value) && value.every(isFilterRule);
+
+const isFilterRuleBadge = (value: unknown): value is FilterRuleBadge =>
+  isRecord(value) &&
+  typeof value.kind === 'string' &&
+  typeof value.on === 'boolean' &&
+  (value.offUntil === null || isIso(value.offUntil)) &&
+  isNullable(isString)(value.level);
+
+const isFilterSummary = (value: unknown): value is FilterSummary =>
+  isRecord(value) &&
+  typeof value.filterId === 'string' &&
+  typeof value.count === 'number' &&
+  typeof value.capped === 'boolean' &&
+  typeof value.notifiesMe === 'boolean' &&
+  typeof value.notifiesEveryone === 'boolean' &&
+  Array.isArray(value.rules) &&
+  value.rules.every(isFilterRuleBadge);
+
+export const isFilterSummaryList = (value: unknown): value is FilterSummary[] =>
+  Array.isArray(value) && value.every(isFilterSummary);
 
 const isNoticeLogRow = (value: unknown): value is NoticeLogRow =>
   isRecord(value) &&
