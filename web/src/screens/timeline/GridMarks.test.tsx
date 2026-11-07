@@ -1,10 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
-import type { FeedRow, FeedShow } from '../../api/types';
+import type { BoxEventModel, FeedRow, FeedShow } from '../../api/types';
 import { EVENT_LEAD_IN_MS, playFromMs } from '../../events/playFrom';
 import { LiveSocketContext } from '../../video/context';
 import { fakeSockets } from '../../video/fakes';
@@ -92,15 +92,24 @@ function grid(
       asked.push(url.searchParams);
       const kind = (url.searchParams.get('show') ?? 'alerts') as FeedShow;
       const cameras = url.searchParams.getAll('camera');
-      const items = (rows[kind] ?? []).filter((one) => cameras.includes(one.cameraId ?? ''));
+      // As the box answers: the rows that start in [from, to).
+      const from = Date.parse(url.searchParams.get('from') ?? '');
+      const to = Date.parse(url.searchParams.get('to') ?? '');
+      const items = (rows[kind] ?? []).filter(
+        (one) =>
+          cameras.includes(one.cameraId ?? '') &&
+          !(Date.parse(one.start) < from) &&
+          !(Date.parse(one.start) >= to),
+      );
       return Promise.resolve(Response.json({ items }));
     }
     return box.fetch(input, init);
   };
   const onOpen = vi.fn();
+  const sockets = fakeSockets();
   render(
     <ApiContext value={createApiClient({ fetch })}>
-      <LiveSocketContext value={fakeSockets().create}>
+      <LiveSocketContext value={sockets.create}>
         <TimeScroller
           deviceId="all-cameras"
           cameras={cameraIds.map((id) => ({ id, streams: ['main', 'sub'] as const }))}
@@ -117,7 +126,7 @@ function grid(
       </LiveSocketContext>
     </ApiContext>,
   );
-  return { asked, onOpen, counted: () => counted };
+  return { asked, onOpen, sockets, counted: () => counted };
 }
 
 test('the grid marks from the feed, not from counted types; detections by default', async () => {
@@ -185,4 +194,37 @@ test('the grid with its marks off asks for no feed', async () => {
   await new Promise((resolve) => setTimeout(resolve, 500));
   expect(asked.filter((one) => one.get('from') !== null)).toHaveLength(0);
   expect(screen.queryAllByTestId('event-mark')).toHaveLength(0);
+});
+
+test('an alert said on the socket is marked when it began in the block before the block of now', async () => {
+  // The feed is read in whole blocks of time and 12:00 is a block's edge: an alert that began
+  // just before it and is said just after it is in the block before the block of now, which is
+  // read again too, not only when it has aged.
+  const alerts = [row('a1', 'gate', 30)];
+  const { sockets } = grid({ alerts });
+  await waitFor(() => {
+    expect(screen.getAllByTestId('event-mark')).toHaveLength(1);
+  });
+  vi.setSystemTime(NOW + 6_000);
+  const late = row('a2', 'yard', 14 / 60);
+  alerts.push(late);
+  const event: BoxEventModel = {
+    id: late.eventId ?? 'event-a2',
+    source: 'server_analytics',
+    kind: 'person',
+    cameraId: 'yard',
+    severity: 'info',
+    start: late.start,
+    end: null,
+    message: 'Yard: person',
+  };
+  act(() => {
+    for (const socket of sockets.opened) socket.text({ type: 'event', event });
+  });
+  await waitFor(
+    () => {
+      expect(screen.getAllByTestId('event-mark')).toHaveLength(2);
+    },
+    { timeout: 5_000 },
+  );
 });

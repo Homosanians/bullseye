@@ -41,8 +41,11 @@ export function useFeedMarks(
   // No camera is no mark (an empty list would ask for every camera).
   const on = enabled && cameras.length > 0;
   const key = `${show}|${JSON.stringify(asked)}`;
-  /** When an event of these cameras last came over the socket, or the socket came back. */
-  const [said, setSaid] = useState(0);
+  /**
+   * When an event of these cameras last came over the socket, or the socket came back; and where
+   * the oldest of those events begins, whose block is read again with the block of now.
+   */
+  const [said, setSaid] = useState({ atMs: 0, fromMs: Number.POSITIVE_INFINITY });
 
   const fetchBlock = useCallback(
     async (from: number, to: number): Promise<FeedBlock> => {
@@ -68,24 +71,31 @@ export function useFeedMarks(
     },
     [api, show, asked],
   );
-  const blocks = useTimeBlocks(`feed|${key}`, on, fromMs, toMs, fetchBlock, said);
+  const blocks = useTimeBlocks(`feed|${key}`, on, fromMs, toMs, fetchBlock, said.atMs, said.fromMs);
 
   const refresh = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Where the oldest event heard since the last reading begins. */
+  const heardFrom = useRef(Number.POSITIVE_INFINITY);
   const inScope = useMemo(() => new Set(cameras), [cameras]);
   const onEvent = useCallback(
-    (event: { cameraId: string | null }) => {
+    (event: { cameraId: string | null; start: string }) => {
       if (event.cameraId === null || !inScope.has(event.cameraId)) return;
+      const startMs = Date.parse(event.start);
+      if (startMs < heardFrom.current) heardFrom.current = startMs;
       if (refresh.current !== null) return;
-      // A new event reads the block of now again, once the feed has had time to take it.
+      // A new event reads the block of now again, and the block it began in, once the feed has had
+      // time to take it.
       refresh.current = setTimeout(() => {
         refresh.current = null;
-        setSaid(Date.now());
+        const fromMs = heardFrom.current;
+        heardFrom.current = Number.POSITIVE_INFINITY;
+        setSaid({ atMs: Date.now(), fromMs });
       }, FEED_REFRESH_MS);
     },
     [inScope],
   );
   const onResync = useCallback(() => {
-    setSaid(Date.now());
+    setSaid({ atMs: Date.now(), fromMs: Number.POSITIVE_INFINITY });
   }, []);
   useEventStream(on, api.eventsSocketUrl(), onEvent, onResync);
   useEffect(
