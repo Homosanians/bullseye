@@ -76,7 +76,7 @@ const names = {
 test('each condition says yes or no, a stateful one counted at the time, then the notices and the verdict', () => {
   expect(explainLines(explain, names)).toEqual([
     'Camera Front gate: yes.',
-    'Person at 60 % or more: yes (87%).',
+    'Person at 60% or more: yes (87%).',
     '18:00–07:00: yes.',
     'Car: no.',
     'Stays 30 s or more: counted at the time, not checked again.',

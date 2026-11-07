@@ -2257,7 +2257,7 @@ function FiltersDoDontPattern() {
         title="Why is this here?"
         why="One sentence of the filter, under every result alike: it cannot say which condition did not match, nor who was notified."
         good={bad([
-          <span key="a">Camera Gate: yes. Person at 60 % or more: yes (87%).</span>,
+          <span key="a">Camera Gate: yes. Person at 60% or more: yes (87%).</span>,
           <span key="b">Stays 30 s or more: counted at the time, not checked again.</span>,
           <span key="c">You were notified by Gate (revision 3), push.</span>,
         ])}
