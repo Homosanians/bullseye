@@ -27,7 +27,7 @@ test('in Playback the thumbnails show recorded, not live; seeking asks each came
     count + 1,
   );
   for (let at = 0; at < count; at += 1) {
-    await expect(others.nth(at)).toContainText(/Playback · \d{1,2}:\d{2}:\d{2} [AP]M/);
+    await expect(others.nth(at)).toContainText(/Playback, \d{1,2}:\d{2}:\d{2} [AP]M/);
     await expect(others.nth(at)).not.toContainText('Live');
   }
 

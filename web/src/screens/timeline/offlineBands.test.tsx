@@ -434,6 +434,6 @@ test("a gap of overlapping causes shows one label, which opens what happened in 
   expect(words).toHaveTextContent('Camera disconnected');
   await userEvent.click(words);
   expect(words).toHaveAccessibleDescription(
-    '12:50–13:10 Camera disconnected · 12:55–12:56 Server restarted · 13:00–13:01 Server restarted',
+    '12:50–13:10 Camera disconnected 12:55–12:56 Server restarted 13:00–13:01 Server restarted',
   );
 });

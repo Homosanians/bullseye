@@ -223,7 +223,7 @@ const oneDecimal = (days: number) => days.toFixed(1);
 
 /**
  * The line under the mode, one short line. Off: "Event footage ages with the rest: high quality 9.0 days, low quality 30.0 days".
- * On: "Regular footage: high quality 8.7 days (9.0 with the mode off), low quality 30.0 days · Event footage: high quality 30.0 days,
+ * On: "Regular footage: high quality 8.7 days (9.0 with the mode off), low quality 30.0 days. Event footage: high quality 30.0 days,
  * low quality 30.0 days".
  */
 export function eventCostText(cost: EventCost): string {
@@ -242,5 +242,5 @@ export function eventCostText(cost: EventCost): string {
   const events = named
     .map(([name, stream]) => `${name} ${oneDecimal(stream.events)} days`)
     .join(', ');
-  return `Regular footage: ${regular} · Event footage: ${events}`;
+  return `Regular footage: ${regular}. Event footage: ${events}`;
 }

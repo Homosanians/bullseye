@@ -173,7 +173,7 @@ function BalanceSetting({
           {!global && preview !== null && (
             <p className={styles.estimateLine}>
               {preview.high !== null && preview.low !== null
-                ? `High quality ≈ ${formatHistory(preview.high)} · Low quality ≈ ${formatHistory(preview.low)}`
+                ? `High quality ≈ ${formatHistory(preview.high)}, low quality ≈ ${formatHistory(preview.low)}`
                 : 'Estimating…'}
             </p>
           )}

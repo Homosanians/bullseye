@@ -124,7 +124,7 @@ test('a handle held at the end of the track scrolls the window on, previewing th
   await page.mouse.move(box.x + 40, box.y + box.height - 8, { steps: 6 });
 
   // The picture is a preview while it is dragged, and the label says so.
-  await expect(tile.getByText(/^Preview · /)).toBeVisible();
+  await expect(tile.getByText(/^Preview, /)).toBeVisible();
   // The window goes on into the past by itself, the pointer still: half a second of frames at a
   // time, until it has gone ten minutes on.
   await expect
@@ -152,8 +152,8 @@ test('a handle held at the end of the track scrolls the window on, previewing th
   await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
   const at = Number(new URL(page.url()).hash.split('at=')[1]);
   expect(at).toBeLessThan(picked.now - 10 * 60_000);
-  await expect(tile.getByText(/^Playback · /)).toBeVisible();
-  await expect(tile.getByText(/^Preview · /)).toHaveCount(0);
+  await expect(tile.getByText(/^Playback, /)).toBeVisible();
+  await expect(tile.getByText(/^Preview, /)).toHaveCount(0);
   // The exact picture is the wanted quality (high, the default), not the preview's.
   await expect
     .poll(() =>

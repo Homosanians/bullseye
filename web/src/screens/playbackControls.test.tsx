@@ -80,7 +80,7 @@ async function openBar(at = AT) {
   renderAt(at);
   const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
   // The player has been asked for the moment: its seek is the first.
-  await within(screen.getByRole('figure', { name: 'Gate' })).findByText(/^Playback · /);
+  await within(screen.getByRole('figure', { name: 'Gate' })).findByText(/^Playback, /);
   return bar;
 }
 

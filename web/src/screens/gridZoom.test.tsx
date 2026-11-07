@@ -537,14 +537,14 @@ test('a tile of the grid in Playback zooms too, and the time stays', async () =>
     expect(gate).toHaveAttribute('data-mode', 'playback');
   });
   region('Gate');
-  const label = within(gate).getByText(/^Playback · /).textContent;
+  const label = within(gate).getByText(/^Playback, /).textContent;
 
   ctrlWheel('Gate', -60);
   expect(scaleOf('Gate')).toBeGreaterThan(1.5);
   expect(transform('Yard')).toBe('');
   expect(within(gate).getByTestId('zoom-badge')).toBeVisible();
   expect(within(gate).queryByText('LQ')).not.toBeInTheDocument();
-  expect(within(gate).getByText(/^Playback · /).textContent).toBe(label);
+  expect(within(gate).getByText(/^Playback, /).textContent).toBe(label);
   expect(window.location.hash).toBe(`#/live?at=${at}`);
 });
 

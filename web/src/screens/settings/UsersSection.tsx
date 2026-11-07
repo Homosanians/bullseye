@@ -291,9 +291,9 @@ export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }
                         <StatusText tone={STATUS_WORD[user.status].tone}>
                           {STATUS_WORD[user.status].label}
                         </StatusText>
-                        {' · '}
+                        {', '}
                         {LEVEL_LABEL[user.level]}
-                        {' · '}
+                        {', '}
                         {user.level === 'full' ? 'All cameras' : scopeWords(user.viewScope)}
                       </span>
                       {user.email && <span className={styles.cardMeta}>{user.email}</span>}

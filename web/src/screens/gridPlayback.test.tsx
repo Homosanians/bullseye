@@ -108,7 +108,7 @@ test('an address with a moment opens the grid in Playback: every tile says Playb
 
   for (const name of ['Gate', 'Yard']) {
     expect(
-      await within(await screen.findByRole('figure', { name })).findByText('Playback · 9:00:00 AM'),
+      await within(await screen.findByRole('figure', { name })).findByText('Playback, 9:00:00 AM'),
     ).toBeInTheDocument();
     expect(tile(name)).toHaveAttribute('data-mode', 'playback');
     expect(within(tile(name)).queryByText('Live')).not.toBeInTheDocument();
@@ -133,13 +133,13 @@ test('a reload restores the mode: the same address, the same view', async () => 
   await screen
     .findByText('Controls of all cameras', { selector: '[role="toolbar"]' }, { timeout: 2_000 })
     .catch(() => undefined);
-  await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback · /);
+  await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback, /);
   first.unmount();
 
   renderGrid();
   expect(
     await within(await screen.findByRole('figure', { name: 'Yard' })).findByText(
-      'Playback · 9:00:00 AM',
+      'Playback, 9:00:00 AM',
     ),
   ).toBeInTheDocument();
   expect(window.location.hash).toBe(`#/live?at=${AT}`);
@@ -167,7 +167,7 @@ test('picking the past on the grid’s scroller plays every tile from there, and
   // One label step back from now: five minutes at an hour on the scale.
   expect(atInHash()).toBe(NOW - 5 * MINUTE);
   for (const name of ['Gate', 'Yard']) {
-    expect(await within(tile(name)).findByText('Playback · 11:55:00 AM')).toBeInTheDocument();
+    expect(await within(tile(name)).findByText('Playback, 11:55:00 AM')).toBeInTheDocument();
     expect(tile(name)).toHaveAttribute('data-mode', 'playback');
   }
   await waitFor(() => {
@@ -208,7 +208,7 @@ test('pause, the speed and the steps act on all the tiles', async () => {
   const rate = vi.spyOn(RecordedPlayer.prototype, 'setRate');
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
   renderGrid();
-  await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback · /);
+  await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback, /);
   await waitFor(() => {
     expect(seek).toHaveBeenCalledTimes(2);
   });
@@ -250,7 +250,7 @@ test('opening a tile on the grid in Playback keeps the time, in Playback; Escape
   const user = userEvent.setup();
   window.location.hash = `#/live?at=${AT}`;
   renderGrid();
-  await within(await screen.findByRole('figure', { name: 'Yard' })).findByText(/^Playback · /);
+  await within(await screen.findByRole('figure', { name: 'Yard' })).findByText(/^Playback, /);
 
   await user.click(within(tile('Yard')).getByRole('button', { name: 'Show Yard large' }));
 
@@ -259,14 +259,14 @@ test('opening a tile on the grid in Playback keeps the time, in Playback; Escape
   });
   await screen.findByRole('heading', { level: 2, name: 'Yard' });
   expect(tile('Yard')).toHaveAttribute('data-mode', 'playback');
-  expect(within(tile('Yard')).getByText('Playback · 9:00:00 AM')).toBeInTheDocument();
+  expect(within(tile('Yard')).getByText('Playback, 9:00:00 AM')).toBeInTheDocument();
 
   await user.keyboard('{Escape}');
   await waitFor(() => {
     expect(window.location.hash).toBe(`#/live?at=${AT}`);
   });
   await waitFor(() => {
-    expect(within(tile('Gate')).getByText('Playback · 9:00:00 AM')).toBeInTheDocument();
+    expect(within(tile('Gate')).getByText('Playback, 9:00:00 AM')).toBeInTheDocument();
   });
 });
 
@@ -296,7 +296,7 @@ test('a tile with no footage at the time says No recording; a time where it has 
   expect(tile('Yard')).toHaveAttribute('data-state', 'noRecording');
   // Quiet: no explanation, and the name stays.
   expect(within(tile('Yard')).getByText('Yard')).toBeInTheDocument();
-  expect(within(tile('Gate')).getByText(/^Playback · /)).toBeInTheDocument();
+  expect(within(tile('Gate')).getByText(/^Playback, /)).toBeInTheDocument();
   // (Before the coverage is read the tile starts like the others; it stops when it says so.)
   const joinAt = from + 40 * MINUTE;
 
@@ -314,7 +314,7 @@ test('a tile with no footage at the time says No recording; a time where it has 
 test('the track shows the footage of all the cameras as one', async () => {
   window.location.hash = `#/live?at=${AT}`;
   renderGrid();
-  await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback · /);
+  await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback, /);
 
   await waitFor(() => {
     expect(screen.getAllByTestId('track').length).toBeGreaterThan(0);
@@ -468,7 +468,7 @@ test('a clock that runs into now takes the grid back to live', async () => {
   const user = userEvent.setup();
   window.location.hash = `#/live?at=${NOW - 100}`;
   renderGrid();
-  await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback · /);
+  await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback, /);
 
   // No picture comes (the box has no files): after the grace the clock runs from the moment picked.
   vi.setSystemTime(NOW + 4000);

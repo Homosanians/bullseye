@@ -181,8 +181,8 @@ function CaseList() {
                 <a className={styles.card} href={`#/cases/${encodeURIComponent(row.id)}`}>
                   <span className={styles.cardTitle}>{row.title}</span>
                   <span className={styles.cardFacts}>
-                    {statusWord(row)} · {row.clipCount.toString()}{' '}
-                    {row.clipCount === 1 ? 'clip' : 'clips'} · {formatLastEvent(row.updatedAt, now)}
+                    {statusWord(row)}, {row.clipCount.toString()}{' '}
+                    {row.clipCount === 1 ? 'clip' : 'clips'}, {formatLastEvent(row.updatedAt, now)}
                   </span>
                 </a>
               </li>

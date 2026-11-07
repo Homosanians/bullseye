@@ -92,7 +92,7 @@ test('fixed days reveal each quality its days and the quality, preview the cost 
   expect(within(qualityOf(form)).getByRole('radio', { name: 'Both' })).toBeChecked();
   expect(
     within(form).getByText(
-      /^Regular footage: high quality .* · Event footage: high quality \d+\.\d days, low quality \d+\.\d days$/,
+      /^Regular footage: high quality .*\. Event footage: high quality \d+\.\d days, low quality \d+\.\d days$/,
     ),
   ).toBeVisible();
 
@@ -164,7 +164,7 @@ test('a camera keeps its own event footage from its panel, with the cost of its 
       },
     ),
   );
-  expect(await within(form).findByText(/^Regular footage: .* · Event footage: /)).toBeVisible();
+  expect(await within(form).findByText(/^Regular footage: .*\. Event footage: /)).toBeVisible();
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
 
   expect(calls).toContain(
@@ -242,7 +242,7 @@ test('under automatic retention days cost the regular footage of their own strea
   // The low quality's thirty days of events are within its history: they cost nothing.
   expect(days?.sub).toEqual({ regular: 30, regularOff: 30, events: 30 });
   expect(eventCostText(must(days))).toBe(
-    'Regular footage: high quality 6.7 days (9.0 with the mode off), low quality 30.0 days · Event footage: high quality 30.0 days, low quality 30.0 days',
+    'Regular footage: high quality 6.7 days (9.0 with the mode off), low quality 30.0 days. Event footage: high quality 30.0 days, low quality 30.0 days',
   );
 
   // Days within the history cost nothing; only the high quality kept leaves the low quality as it was.

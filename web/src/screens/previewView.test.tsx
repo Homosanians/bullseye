@@ -118,7 +118,7 @@ test('dragging the handle previews the low quality picture near the moment, paus
   expect(streamOf(previewSeek.mock.contexts[0])).toBe('sub');
   expect(previewSeek.mock.calls[0]?.[0]).toBeGreaterThan(NOW - 30 * MINUTE);
   // The label says Preview while it is dragged, and the picture is not played by the drag.
-  expect(within(gate()).getByText(/^Preview · /)).toBeInTheDocument();
+  expect(within(gate()).getByText(/^Preview, /)).toBeInTheDocument();
   expect(seek).toHaveBeenCalledTimes(played);
   // Nothing was written to the address.
   expect(atIn(window.location.hash)).toBe(NOW - 30 * MINUTE);
@@ -147,9 +147,9 @@ test('the release plays the exact moment in the quality wanted, and the label is
   // High quality is the wanted quality, which the preview (low) was not.
   expect(streamOf(seek.mock.contexts.at(-1))).toBe('main');
   await waitFor(() => {
-    expect(within(gate()).getByText(/^Playback · /)).toBeInTheDocument();
+    expect(within(gate()).getByText(/^Playback, /)).toBeInTheDocument();
   });
-  expect(within(gate()).queryByText(/^Preview · /)).not.toBeInTheDocument();
+  expect(within(gate()).queryByText(/^Preview, /)).not.toBeInTheDocument();
 });
 
 test('the previews are throttled: one seek at a time, one in 120 ms, the newest moment wins', async () => {
@@ -275,7 +275,7 @@ test('a drag that is cancelled puts the picture back where it was, and writes no
   expect(seek).toHaveBeenLastCalledWith(at);
   expect(atIn(window.location.hash)).toBe(at);
   await waitFor(() => {
-    expect(within(gate()).getByText(/^Playback · /)).toBeInTheDocument();
+    expect(within(gate()).getByText(/^Playback, /)).toBeInTheDocument();
   });
 });
 
@@ -294,7 +294,7 @@ test('dragging the handle from live puts the view in Playback with one step in t
     expect(window.location.hash).toMatch(/#\/live\/gate\?at=\d+$/);
   });
   expect(window.history.length).toBe(steps + 1);
-  expect(within(gate()).getByText(/^Playback · /)).toBeInTheDocument();
+  expect(within(gate()).getByText(/^Playback, /)).toBeInTheDocument();
   expect(previewSeek).not.toHaveBeenCalled();
 
   // The steps after it are previews, and write nothing to the address.
@@ -304,7 +304,7 @@ test('dragging the handle from live puts the view in Playback with one step in t
     expect(previewSeek).toHaveBeenCalled();
   });
   expect(window.location.hash).toBe(first);
-  expect(within(gate()).getByText(/^Preview · /)).toBeInTheDocument();
+  expect(within(gate()).getByText(/^Preview, /)).toBeInTheDocument();
 
   // The release seeks exactly: the address is replaced, not added to.
   const dragged = Number(slider().getAttribute('aria-valuenow'));

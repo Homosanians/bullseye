@@ -131,7 +131,7 @@ function renderAt(stills: StillLoader, at = AT, change?: (path: string, body: un
 async function openBar(stills: StillLoader, change?: (path: string, body: unknown) => unknown) {
   renderAt(stills, AT, change);
   const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
-  await within(screen.getByRole('figure', { name: 'Gate' })).findByText(/^Playback · /);
+  await within(screen.getByRole('figure', { name: 'Gate' })).findByText(/^Playback, /);
   return bar;
 }
 

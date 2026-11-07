@@ -116,7 +116,7 @@ test('an address with a moment opens Playback: the label, the pill and the contr
   });
 
   await screen.findByRole('heading', { level: 2, name: 'Gate' });
-  expect(within(gate()).getByText('Playback · 9:00:00 AM')).toBeInTheDocument();
+  expect(within(gate()).getByText('Playback, 9:00:00 AM')).toBeInTheDocument();
   // Never both: the word Live is nowhere on the tile.
   expect(within(gate()).queryByText('Live')).not.toBeInTheDocument();
   expect(gate()).toHaveAttribute('data-mode', 'playback');
@@ -204,14 +204,14 @@ test('the timeline asks for its footage again once the index is whole, and the n
 test('a reload restores the mode: the same address, the same view', async () => {
   window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
   const first = renderRoute();
-  await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback · /);
+  await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback, /);
   first.unmount();
 
   renderRoute();
   const text = await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(
-    /^Playback · /,
+    /^Playback, /,
   );
-  expect(text).toHaveTextContent('Playback · 9:00:00 AM');
+  expect(text).toHaveTextContent('Playback, 9:00:00 AM');
   expect(window.location.hash).toBe(`#/live/gate?at=${NOW - 3 * HOUR}`);
 });
 
@@ -240,7 +240,7 @@ test('picking the past from live plays the recording and puts the moment in the 
   });
   // One label step back from now: five minutes at an hour on the scale.
   expect(atIn(window.location.hash)).toBe(NOW - 5 * MINUTE);
-  expect(await within(gate()).findByText('Playback · 11:55:00 AM')).toBeInTheDocument();
+  expect(await within(gate()).findByText('Playback, 11:55:00 AM')).toBeInTheDocument();
   expect(within(gate()).queryByText('Live')).not.toBeInTheDocument();
   expect(gate()).toHaveAttribute('data-mode', 'playback');
   await waitFor(() => {
@@ -296,7 +296,7 @@ test('the marker and the label follow the picture’s own time, not the time pic
 
   expect(slider()).toHaveAttribute('aria-valuenow', String(NOW - 3 * HOUR + 7250));
   expect(screen.getByTestId('playhead')).toHaveTextContent('9:00:07 AM');
-  expect(within(gate()).getByText('Playback · 9:00:07 AM')).toBeInTheDocument();
+  expect(within(gate()).getByText('Playback, 9:00:07 AM')).toBeInTheDocument();
   expect(screen.getByRole('toolbar', { name: 'Controls of Gate' })).toHaveTextContent('9:00:07 AM');
   // The address is where it was asked to start, and is not rewritten as the picture goes.
   expect(window.location.hash).toBe(`#/live/gate?at=${NOW - 3 * HOUR}`);
@@ -645,7 +645,7 @@ test('a hidden tab lets go of the recording after a moment, and leaving the view
   const stop = vi.spyOn(RecordedPlayer.prototype, 'stop');
   window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
   const view = renderRoute(() => Promise.resolve(recordedFile([0, 2])));
-  await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback · /);
+  await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback, /);
 
   // From here the timers are the test's: the release waits HIDDEN_RELEASE_MS exactly.
   vi.useFakeTimers({ now: NOW });
@@ -678,7 +678,7 @@ test('another camera picked from the thumbnails in Playback opens at the same mo
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
   window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
   renderRoute(() => new Promise<ArrayBuffer>(() => undefined));
-  await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback · /);
+  await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback, /);
 
   await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
 
@@ -686,7 +686,7 @@ test('another camera picked from the thumbnails in Playback opens at the same mo
   expect(window.location.hash).toBe(`#/live/yard?at=${NOW - 3 * HOUR}`);
   const yard = screen.getByRole('figure', { name: 'Yard' });
   expect(yard).toHaveAttribute('data-mode', 'playback');
-  await within(yard).findByText(/^Playback · /);
+  await within(yard).findByText(/^Playback, /);
   expect(screen.queryByRole('button', { name: 'LIVE' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Back to live' })).toBeInTheDocument();
   await waitFor(() => {
@@ -836,7 +836,7 @@ test('the pause goes to the next camera only, not to a player made later', async
     slider().focus();
   });
   await user.keyboard('{ArrowDown}');
-  await within(screen.getByRole('figure', { name: 'Yard' })).findByText(/^Playback · /);
+  await within(screen.getByRole('figure', { name: 'Yard' })).findByText(/^Playback, /);
   expect(pause).toHaveBeenCalledTimes(2);
 });
 
@@ -976,7 +976,7 @@ test('a camera with no footage at that moment shows the gap and stays in Playbac
   };
   window.location.hash = `#/live/gate?at=${NOW - 3 * HOUR}`;
   renderRoute(() => new Promise<ArrayBuffer>(() => undefined), nothingForYard);
-  await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback · /);
+  await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback, /);
 
   await user.click(screen.getByRole('button', { name: 'Show Yard large' }));
   await screen.findByRole('toolbar', { name: 'Controls of Yard' });
@@ -1012,7 +1012,7 @@ test('opened from the grid, then into the past, Escape goes back to the grid and
     slider().focus();
   });
   await user.keyboard('{ArrowDown}');
-  await within(gate()).findByText(/^Playback · /);
+  await within(gate()).findByText(/^Playback, /);
   expect(window.location.hash).toMatch(/^#\/live\/gate\?at=\d+$/);
 
   await user.keyboard('{Escape}');
@@ -1037,7 +1037,7 @@ test('a thumbnail picked in Playback, then Escape, still comes to the grid and t
     slider().focus();
   });
   await user.keyboard('{ArrowDown}');
-  await within(gate()).findByText(/^Playback · /);
+  await within(gate()).findByText(/^Playback, /);
 
   // Yard is picked from the thumbnails: it opens at the same moment, and the Playback entry of
   // Gate is left below it in the history.
@@ -1075,7 +1075,7 @@ test('choosing a day plays from the start of that day', async () => {
   await waitFor(() => {
     expect(window.location.hash).toBe(`#/live/gate?at=${Date.parse('2026-10-11T00:00:00Z')}`);
   });
-  expect(await within(gate()).findByText('Playback · 12:00:00 AM')).toBeInTheDocument();
+  expect(await within(gate()).findByText('Playback, 12:00:00 AM')).toBeInTheDocument();
 });
 
 test('an address with something that is not a moment is live', async () => {

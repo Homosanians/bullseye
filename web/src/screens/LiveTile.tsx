@@ -267,7 +267,7 @@ function describePlayback(
 ): Words {
   // While the handle is dragged the picture is a preview of the moment, not the recording playing.
   const word = previewing === null ? 'Playback' : 'Preview';
-  const label = timeLabel === null ? word : `${word} · ${timeLabel}`;
+  const label = timeLabel === null ? word : `${word}, ${timeLabel}`;
   switch (state) {
     case 'nothing':
       return { label, explanation: 'There is no footage after that moment.', tone: 'warning' };
@@ -310,7 +310,7 @@ function describeGridPlayback(
       };
     case 'paused':
       return {
-        label: timeLabel === null ? 'Playback' : `Playback · ${timeLabel}`,
+        label: timeLabel === null ? 'Playback' : `Playback, ${timeLabel}`,
         tone: 'neutral',
       };
     default:

@@ -111,7 +111,7 @@ test('with the setting on, the thumbnails play their recordings at the large vie
 
   expect(
     await within(await screen.findByRole('figure', { name: 'Yard' })).findByText(
-      'Playback · 9:00:00 AM',
+      'Playback, 9:00:00 AM',
     ),
   ).toBeInTheDocument();
   expect(tile('Yard')).toHaveAttribute('data-mode', 'playback');
@@ -127,7 +127,7 @@ test('a seek of the large view seeks every thumbnail, once each', async () => {
   window.location.hash = `#/live/gate?at=${AT}`;
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
   renderView();
-  await within(await screen.findByRole('figure', { name: 'Yard' })).findByText(/^Playback · /);
+  await within(await screen.findByRole('figure', { name: 'Yard' })).findByText(/^Playback, /);
   await waitFor(() => {
     expect(callsAt(seek, AT)).toBe(2);
   });
@@ -143,7 +143,7 @@ test('a seek of the large view seeks every thumbnail, once each', async () => {
   await waitFor(() => {
     expect(callsAt(seek, AT + 10_000)).toBe(2);
   });
-  expect(within(tile('Yard')).getByText('Playback · 9:00:10 AM')).toBeInTheDocument();
+  expect(within(tile('Yard')).getByText('Playback, 9:00:10 AM')).toBeInTheDocument();
 });
 
 test('pause and play of the large view pause and play the thumbnails', async () => {
@@ -152,7 +152,7 @@ test('pause and play of the large view pause and play the thumbnails', async () 
   const pause = vi.spyOn(RecordedPlayer.prototype, 'pause');
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
   renderView();
-  await within(await screen.findByRole('figure', { name: 'Yard' })).findByText(/^Playback · /);
+  await within(await screen.findByRole('figure', { name: 'Yard' })).findByText(/^Playback, /);
   await waitFor(() => {
     expect(callsAt(seek, AT)).toBe(2);
   });
@@ -170,7 +170,7 @@ test('the speed of the large view is the thumbnails’ speed', async () => {
   window.location.hash = `#/live/gate?at=${AT}`;
   const rate = vi.spyOn(RecordedPlayer.prototype, 'setRate');
   renderView();
-  await within(await screen.findByRole('figure', { name: 'Yard' })).findByText(/^Playback · /);
+  await within(await screen.findByRole('figure', { name: 'Yard' })).findByText(/^Playback, /);
 
   await user.hover(screen.getByRole('button', { name: /^Playback speed/ }));
   await user.click(await screen.findByRole('menuitemradio', { name: '4×' }));
@@ -208,7 +208,7 @@ test('Back to live returns every thumbnail to live', async () => {
   const user = userEvent.setup();
   window.location.hash = `#/live/gate?at=${AT}`;
   const { opened } = renderView();
-  await within(await screen.findByRole('figure', { name: 'Yard' })).findByText(/^Playback · /);
+  await within(await screen.findByRole('figure', { name: 'Yard' })).findByText(/^Playback, /);
   expect(opened('yard')).toHaveLength(0);
 
   await user.click(screen.getByRole('button', { name: 'Back to live' }));
@@ -227,7 +227,7 @@ test('with the setting off, the thumbnails stay live in Playback', async () => {
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
   const { opened } = renderView({ follow: false });
 
-  await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback · /);
+  await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback, /);
   await waitFor(() => {
     expect(opened('yard').length).toBeGreaterThan(0);
   });
@@ -240,7 +240,7 @@ test('turning the setting off in View options puts the thumbnails back to live',
   const user = userEvent.setup();
   window.location.hash = `#/live/gate?at=${AT}`;
   const { opened } = renderView();
-  await within(await screen.findByRole('figure', { name: 'Yard' })).findByText(/^Playback · /);
+  await within(await screen.findByRole('figure', { name: 'Yard' })).findByText(/^Playback, /);
 
   await user.click(screen.getByRole('button', { name: /View options/ }));
   await user.click(
@@ -258,7 +258,7 @@ test('picking a thumbnail while they follow shows it large at the same moment, a
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek');
   const { opened } = renderView();
   const yard = await screen.findByRole('figure', { name: 'Yard' });
-  await within(yard).findByText(/^Playback · /);
+  await within(yard).findByText(/^Playback, /);
 
   fireEvent.click(within(yard).getByRole('button', { name: /Yard/ }));
 
@@ -272,7 +272,7 @@ test('picking a thumbnail while they follow shows it large at the same moment, a
     expect(seek.mock.calls.filter(([at]) => at === moment).length).toBeGreaterThanOrEqual(2);
   });
   expect(
-    await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback · /),
+    await within(await screen.findByRole('figure', { name: 'Gate' })).findByText(/^Playback, /),
   ).toBeInTheDocument();
   expect(opened('gate')).toHaveLength(0);
   expect(opened('yard')).toHaveLength(0);
@@ -295,7 +295,7 @@ test('right after a seek, a picture still showing the old time does not pull the
   });
   const retime = vi.spyOn(SharedClock.prototype, 'retime');
   renderView();
-  await within(await screen.findByRole('figure', { name: 'Yard' })).findByText(/^Playback · /);
+  await within(await screen.findByRole('figure', { name: 'Yard' })).findByText(/^Playback, /);
 
   await user.click(
     screen.getByRole('button', { name: 'Forward 10 seconds (hold or press Up for steps)' }),
@@ -306,5 +306,5 @@ test('right after a seek, a picture still showing the old time does not pull the
   await new Promise((resolve) => setTimeout(resolve, 800));
 
   expect(retime.mock.calls.filter(([ms]) => ms === AT)).toHaveLength(0);
-  expect(within(tile('Yard')).getByText('Playback · 9:00:10 AM')).toBeInTheDocument();
+  expect(within(tile('Yard')).getByText('Playback, 9:00:10 AM')).toBeInTheDocument();
 });

@@ -15,7 +15,7 @@ const tiles = (page: Page) => page.locator('ul[aria-label="Cameras"] figure[data
 /** What each tile says of its state, in the order of the grid. */
 async function labels(page: Page): Promise<string[]> {
   return tiles(page).evaluateAll((figures) =>
-    figures.map((figure) => /Playback · [\d:]+ [AP]M/.exec(figure.textContent)?.[0] ?? ''),
+    figures.map((figure) => /Playback, [\d:]+ [AP]M/.exec(figure.textContent)?.[0] ?? ''),
   );
 }
 
@@ -38,7 +38,7 @@ test('a past time on the grid’s scroller puts every tile in Playback at the sa
   );
   // Every tile says Playback and the same second.
   await expect.poll(async () => new Set(await labels(page)).size).toBe(1);
-  expect((await labels(page))[0]).toMatch(/^Playback · \d{1,2}:\d{2}:\d{2} [AP]M$/);
+  expect((await labels(page))[0]).toMatch(/^Playback, \d{1,2}:\d{2}:\d{2} [AP]M$/);
   await expect(slider(page)).toHaveAttribute('aria-valuetext', /^Playback, /);
   await expect(page.getByRole('toolbar', { name: 'Controls of all cameras' })).toBeVisible();
   // The rail follows the mode.
@@ -140,7 +140,7 @@ test('a camera with no footage at the time says No recording, and the one that h
   await expect(quiet).toContainText('Gate');
   const kept = page.locator('figure[data-device="orchard"]');
   await expect(kept).not.toHaveAttribute('data-state', 'noRecording');
-  await expect(kept).toContainText(/^.*Playback · /);
+  await expect(kept).toContainText(/^.*Playback, /);
 });
 
 test('the Recordings item opens the camera last watched, and the grid after none was', async ({
