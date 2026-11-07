@@ -332,6 +332,8 @@ test('the 422s are shown at their fields: the name, a condition, the conditions'
   await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Gate');
   await user.click(screen.getByRole('button', { name: 'Save' }));
   expect(await screen.findByText('Another filter has this name.')).toBeInTheDocument();
+  // A 4xx: Save is on again, the errors at their fields.
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   // The panel that holds the condition opens by itself, its error at its field.
   const dwell = await screen.findByRole('group', { name: 'Stays in a zone' });
   expect(within(dwell).getByRole('alert')).toHaveTextContent('Porch has 8 dwell thresholds in use');
@@ -685,15 +687,18 @@ test("Save as of a filter holding cameras I can't see is refused, with the reaso
   ).toBeInTheDocument();
 });
 
-test('the footer at rest: Delete filter and Save as copy, quiet links; after an edit, Discard and Save', async () => {
-  // ("could be more polished"): no "No changes", no disabled Save, no red link.
-  const { user } = edit(DOOR, stubBox());
+test('the footer: Save off at rest, on after an edit with Discard; busy while saving, then off again', async () => {
+  // Save states live on the button, never a status line.
+  const box = stubBox();
+  const { user } = edit(DOOR, box);
   const footer = screen.getByRole('group', { name: 'Save' });
   const names = () =>
     within(footer)
       .getAllByRole('button')
       .map((button) => button.textContent);
-  expect(names()).toEqual(['Delete filter', 'Save as copy']);
+  const save = () => within(footer).getByRole('button', { name: 'Save' });
+  expect(names()).toEqual(['Delete filter', 'Save as copy', 'Save']);
+  expect(save()).toBeDisabled();
   expect(within(footer).queryByText('No changes')).toBeNull();
   expect(within(footer).getByRole('button', { name: 'Delete filter' }).className).not.toMatch(
     /danger/i,
@@ -701,13 +706,28 @@ test('the footer at rest: Delete filter and Save as copy, quiet links; after an 
   await openPanel(user, 'Objects');
   await user.click(screen.getByRole('checkbox', { name: 'Only events with a detected object' }));
   expect(names()).toEqual(['Delete filter', 'Save as copy', 'Discard', 'Save']);
-  expect(within(footer).getByRole('button', { name: 'Save' })).toBeEnabled();
+  expect(save()).toBeEnabled();
   // Discard puts the stored filter back: the footer is at rest again.
   await user.click(within(footer).getByRole('button', { name: 'Discard' }));
-  expect(names()).toEqual(['Delete filter', 'Save as copy']);
-  expect(
-    screen.getByRole('checkbox', { name: 'Only events with a detected object' }),
-  ).toBeChecked();
+  expect(names()).toEqual(['Delete filter', 'Save as copy', 'Save']);
+  expect(save()).toBeDisabled();
+  // Saving: the button is busy until the box confirms; then the saved state, Save off again.
+  await user.click(screen.getByRole('checkbox', { name: 'Only events with a detected object' }));
+  let confirm: (filter: SavedFilter) => void = () => undefined;
+  vi.spyOn(box.api, 'updateFilter').mockReturnValue(
+    new Promise<SavedFilter>((resolve) => {
+      confirm = resolve;
+    }),
+  );
+  await user.click(save());
+  expect(save()).toHaveAttribute('aria-busy', 'true');
+  expect(screen.queryByText(/Saving|Saved|Not saved/)).toBeNull();
+  confirm(DOOR);
+  await waitFor(() => {
+    expect(save()).not.toHaveAttribute('aria-busy');
+  });
+  expect(save()).toBeDisabled();
+  expect(within(footer).queryByRole('button', { name: 'Discard' })).toBeNull();
 });
 
 test("the object condition says what it is: least confidence, the camera's default or a custom value", async () => {

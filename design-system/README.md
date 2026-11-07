@@ -47,6 +47,7 @@ Sleek, dense, quiet: a dark-first NVR interface in the manner of the reference, 
 20. **A state always ends.** Every loading, waiting or pending state ends in a result or says why it cannot.
 21. **Owner rulings win.** A dated "(owner, …)" rule in a pattern file overrides anything general here.
 22. **No middle-dot separators**. Two facts are a comma ("Cameras: Gate, whole picture"), a muted second span, or a label and its value; never "·" between them. **Do:** "Person, Bullseye detections". **Don't:** "Person · Bullseye detections". The filters and Events screens have a test (`noMiddleDot.test.ts`); the rest of the app follows in its own sweep.
+23. **Save states live on the button**: Save is off with nothing to save, on after an edit, busy (`Button` `busy`) while saving until the box confirms, then off again; a dialog closes on success. Never a status line ("Saving…", "Saved", "Not saved: …"). **Do:** a disabled Save at rest, a busy Save while saving. **Don't:** "Not saved: the results show the filter as saved." over the footer. The filters editor follows it; the rest of the app follows in its own PR.
 
 ## Checks before a UI change is done
 

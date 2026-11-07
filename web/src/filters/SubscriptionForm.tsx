@@ -231,7 +231,7 @@ export function SubscriptionForm({
         </p>
       )}
       <div className={styles.filtersActions}>
-        <Button variant="primary" disabled={busy || channels.length === 0} onClick={save}>
+        <Button variant="primary" disabled={channels.length === 0} busy={busy} onClick={save}>
           {value === null ? newLabel : 'Save'}
         </Button>
         {onCancel !== undefined && <Button onClick={onCancel}>Cancel</Button>}

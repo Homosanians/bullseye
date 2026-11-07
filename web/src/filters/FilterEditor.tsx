@@ -163,6 +163,17 @@ export function FilterEditor({
   });
   if (held.key !== savedKey)
     setHeld({ key: savedKey, conditions: saved, name: filter.name, visibility: filter.visibility });
+  // What the box confirmed last (a save), until the filter read back takes its place.
+  const [stored, setStored] = useState<{
+    key: string;
+    conditions: FilterConditions;
+    name: string;
+    visibility: FilterVisibility;
+  } | null>(null);
+  const base =
+    stored?.key === savedKey
+      ? stored
+      : { conditions: saved, name: filter.name, visibility: filter.visibility };
   const current = held.key === savedKey ? held : null;
   const draft = current?.conditions ?? saved;
   const name = current?.name ?? filter.name;
@@ -191,13 +202,13 @@ export function FilterEditor({
     return zone === undefined ? 'a zone' : `${zone.name} on ${cameraNameOf(zone.cameraId)}`;
   };
 
-  const changed = !sameConditions(draft, saved);
+  const changed = !sameConditions(draft, base.conditions);
   // Conditions of another version or kind (the server reads them as null): shown as such, never edited.
   const unreadable = filter.conditions === null;
   // A filter cut to the cameras I may see: a copy would lose the rest and widen to "any camera".
   const cut =
     filter.hiddenCameras > 0 || (filter.conditions?.all ?? []).some((one) => (one.hidden ?? 0) > 0);
-  const renamed = name !== filter.name || visibility !== filter.visibility;
+  const renamed = name !== base.name || visibility !== base.visibility;
   const dirty = isNew || changed || renamed;
   const preview = useFilterPreview(filter.id, changed || isNew ? draft : null, true);
   const all = draft.all;
@@ -252,7 +263,7 @@ export function FilterEditor({
     api
       .updateFilter(filter.id, {
         name,
-        ...(visibility !== filter.visibility ? { visibility } : {}),
+        ...(visibility !== base.visibility ? { visibility } : {}),
         // Left out unless changed: the server keeps the stored ones (E2 review), so a rename never
         // rewrites conditions this release cannot read, nor ones cut to what I may see.
         ...(changed && !unreadable ? { conditions: draft } : {}),
@@ -260,6 +271,8 @@ export function FilterEditor({
       .then(
         () => {
           setBusy(false);
+          // Confirmed: the editor is on what was saved (Save off, no Discard) until it is read back.
+          setStored({ key: savedKey, conditions: draft, name, visibility });
           onChanged();
         },
         (failure: unknown) => {
@@ -270,15 +283,17 @@ export function FilterEditor({
   };
 
   const remove = () => {
-    setDeleting(false);
+    // The confirmation's button is busy until the box confirms; the dialog closes on success.
     setBusy(true);
     api.deleteFilter(filter.id).then(
       () => {
         setBusy(false);
+        setDeleting(false);
         onDeleted();
       },
       (failure: unknown) => {
         setBusy(false);
+        setDeleting(false);
         failed(failure);
       },
     );
@@ -958,20 +973,23 @@ export function FilterEditor({
           )}
           {dirty && !isNew && (
             <Button
+              disabled={busy}
               onClick={() => {
                 setHeld({
                   key: savedKey,
-                  conditions: saved,
-                  name: filter.name,
-                  visibility: filter.visibility,
+                  conditions: base.conditions,
+                  name: base.name,
+                  visibility: base.visibility,
                 });
               }}
             >
               Discard
             </Button>
           )}
-          {writable && dirty && (
-            <Button variant="primary" disabled={busy} onClick={save}>
+          {/* Save states live on the button: off with nothing to save, busy
+              while saving, never a status line. */}
+          {writable && (
+            <Button variant="primary" disabled={!dirty} busy={busy} onClick={save}>
               Save
             </Button>
           )}
@@ -999,6 +1017,7 @@ export function FilterEditor({
           onCancel={() => {
             setDeleting(false);
           }}
+          busy={busy}
           onConfirm={remove}
         >
           The filter goes, with its subscriptions and rules. The events stay.
@@ -1186,7 +1205,7 @@ function SaveAsDialog({
           <Button block type="button" onClick={onCancel}>
             Cancel
           </Button>
-          <Button block variant="primary" type="submit" disabled={saving}>
+          <Button block variant="primary" type="submit" busy={saving}>
             Save
           </Button>
         </ModalActions>

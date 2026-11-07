@@ -280,7 +280,7 @@ function NotifyOthers({ filter }: { filter: SavedFilter }) {
         <h4 className={styles.filtersCardTitle}>Notify others</h4>
         <Button
           variant="link"
-          disabled={busy}
+          busy={busy}
           onClick={() => {
             void notifyEveryone();
           }}
@@ -305,7 +305,7 @@ function NotifyOthers({ filter }: { filter: SavedFilter }) {
       ))}
       {chosen !== null && (
         <Button
-          disabled={busy}
+          busy={busy}
           onClick={() => {
             void save(chosen);
           }}

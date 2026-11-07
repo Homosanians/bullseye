@@ -52,3 +52,26 @@ test('does nothing and takes no focus when disabled', async () => {
   expect(button).not.toHaveFocus();
   expect(onClick).not.toHaveBeenCalled();
 });
+
+test('busy: a spinner in place of the label, the same width, aria-busy, and its clicks ignored', async () => {
+  const onClick = vi.fn();
+  const { rerender } = render(
+    <Button variant="primary" onClick={onClick}>
+      Save
+    </Button>,
+  );
+  const button = screen.getByRole('button', { name: 'Save' });
+  expect(button).not.toHaveAttribute('aria-busy');
+  rerender(
+    <Button variant="primary" busy onClick={onClick}>
+      Save
+    </Button>,
+  );
+  // Still named Save: the label is kept (hidden) so the button keeps its width.
+  expect(button).toHaveAccessibleName('Save');
+  expect(button).toHaveAttribute('aria-busy', 'true');
+  expect(button.querySelector('[data-busy-label]')).toHaveTextContent('Save');
+  expect(button.querySelector('[data-spinner]')).not.toBeNull();
+  await userEvent.click(button);
+  expect(onClick).not.toHaveBeenCalled();
+});

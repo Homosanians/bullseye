@@ -2222,13 +2222,29 @@ function FiltersDoDontPattern() {
       />
       <FilterDoDont
         title="Actions and preview"
-        why="A line over the foot, 'No changes', a disabled Save and a red Delete at rest."
+        why="A line over the foot, 'No changes', and a red Delete at rest."
         good={bad([
-          <span key="a">At rest: 🗑 Delete filter … ⧉ Save as copy</span>,
+          <span key="a">At rest: 🗑 Delete filter … ⧉ Save as copy [Save] (off)</span>,
           <span key="b">After an edit: 🗑 Delete filter … ⧉ Save as copy [Discard] [Save]</span>,
         ])}
+        bad={bad([<span key="a">──── Delete (red) … No changes [Save as copy] [Save]</span>])}
+      />
+      <FilterDoDont
+        title="Save states on the button"
+        why="A status line that shifts the layout: 'Not saved: the results show the filter as saved.'."
+        good={
+          <span className={styles.doDontSpecimen}>
+            <Button variant="primary" disabled>
+              Save
+            </Button>{' '}
+            <Button variant="primary" busy>
+              Save
+            </Button>
+          </span>
+        }
         bad={bad([
-          <span key="a">──── Delete (red) … No changes [Save as copy] [Save] (disabled)</span>,
+          <span key="a">Not saved: the results show the filter as saved.</span>,
+          <span key="b">[Save]</span>,
         ])}
       />
       <FilterDoDont

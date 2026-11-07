@@ -196,7 +196,7 @@ export function FilterRules({
           <div className={styles.filtersRow}>
             <span className={styles.filtersNote}>{off}</span>
             <Button
-              disabled={busy}
+              busy={busy}
               onClick={() => {
                 void turn(true, null);
               }}

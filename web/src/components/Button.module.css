@@ -147,8 +147,45 @@
   color: var(--color-text-primary);
 }
 
+/* Busy (`busy`): the label kept, faded out, so the button keeps its width; a small spinner over it. */
+.busy {
+  position: relative;
+  cursor: progress;
+}
+
+.busyLabel {
+  display: inherit;
+  align-items: inherit;
+  gap: inherit;
+  /* Faded, not hidden: the button's name is still its label. */
+  opacity: 0;
+}
+
+.spinner {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--size-check);
+  height: var(--size-check);
+  margin: calc(var(--size-check) / -2) 0 0 calc(var(--size-check) / -2);
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: busy-spin 0.8s linear infinite;
+}
+
+@keyframes busy-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .confirmed {
     animation: none;
+  }
+
+  .spinner {
+    animation-duration: 2.4s;
   }
 }

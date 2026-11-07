@@ -26,6 +26,11 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
    * visible confirmation (design-system/patterns/feedback.md); say it aloud with a `Status`.
    */
   confirmed?: string | null;
+  /**
+   * The action is running: a small spinner over the label, which stays (hidden) so the button keeps its
+   * width; `aria-busy`, and its clicks are ignored. Never a status line beside it.
+   */
+  busy?: boolean;
   ref?: Ref<HTMLButtonElement>;
 }
 
@@ -36,7 +41,9 @@ export function Button({
   type = 'button',
   className,
   confirmed = null,
+  busy = false,
   children,
+  onClick,
   ...rest
 }: ButtonProps) {
   return (
@@ -48,11 +55,27 @@ export function Button({
         block && styles.block,
         icon && styles.icon,
         confirmed !== null && styles.confirmed,
+        busy && styles.busy,
         className,
       )}
+      aria-busy={busy || undefined}
+      onClick={(event) => {
+        if (busy) {
+          event.preventDefault();
+          return;
+        }
+        onClick?.(event);
+      }}
       {...rest}
     >
-      {confirmed === null ? (
+      {busy ? (
+        <>
+          <span className={styles.busyLabel} data-busy-label="">
+            {children}
+          </span>
+          <span className={styles.spinner} data-spinner="" aria-hidden="true" />
+        </>
+      ) : confirmed === null ? (
         children
       ) : (
         <>
