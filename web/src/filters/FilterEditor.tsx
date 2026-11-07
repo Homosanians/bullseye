@@ -1,5 +1,5 @@
 import { ArrowLeft, Plus } from 'lucide-react';
-import { Fragment, useEffect, useMemo, useState, type ReactNode, type SubmitEvent } from 'react';
+import { useEffect, useMemo, useState, type ReactNode, type SubmitEvent } from 'react';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
 import {
@@ -50,13 +50,7 @@ import {
   type FactKind,
 } from './filterDraft';
 import { CameraPlaces } from './CameraPlaces';
-import {
-  conditionWords,
-  filterSummary,
-  impliedCameraNotes,
-  orWords,
-  sameObjectHint,
-} from './conditionWords';
+import { conditionWords, impliedCameraNotes, orWords, sameObjectHint } from './conditionWords';
 import {
   convertZones,
   isPlacesGroup,
@@ -75,6 +69,7 @@ import {
   refusalWords,
 } from './problems';
 import { PreviewStrip } from './PreviewStrip';
+import { PanelRow } from './SettingRows';
 import { useFilterPreview } from './useFilterPreview';
 import styles from './filters.module.css';
 
@@ -127,6 +122,8 @@ export interface FilterEditorProps {
   search: Pick<EventSearchState, 'cameras' | 'sources' | 'types'>;
   /** Drawn in the middle column of a wide screen (its parts in two columns where they fit). */
   wide?: boolean;
+  /** Already a full-screen sheet (a phone's editor): a row's panel opens inside it, not as a second sheet. */
+  inSheet?: boolean;
   /** A filter was saved as new (Save as copy): the page shows it. */
   onSavedAs: (filter: SavedFilter) => void;
   /** The filter was saved or deleted: the list is read again. */
@@ -149,6 +146,7 @@ export function FilterEditor({
   onChanged,
   onDeleted,
   wide = false,
+  inSheet = false,
 }: FilterEditorProps) {
   const api = useApi();
   const { me, isAdmin } = usePermissions();
@@ -181,7 +179,7 @@ export function FilterEditor({
   // A row's panel, in place of When and Then (a sheet on a phone).
   const [panel, setPanel] = useState<Panel | null>(null);
   const [adding, setAdding] = useState(false);
-  const phone = useMediaQuery(PHONE_QUERY);
+  const phone = useMediaQuery(PHONE_QUERY) && !inSheet;
   const { names: zoneNames, byId: zonesById, byCamera: zonesByCamera } = useZones(cameras);
   // The Cameras section's own state while it is what wrote the conditions: a camera switched to
   // "Only in zones" with none picked yet is not stored, and must not fold back (`places.ts`).
@@ -437,8 +435,7 @@ export function FilterEditor({
     .filter((part) => part !== null)
     .join(', ');
   const camerasValue =
-    (placesSummary(places, { camera: cameraNameOf, zone: nameOfZone }) || 'Any camera') +
-    (legacyZone >= 0 ? ', and a zone condition from before' : '');
+    placesSummary(places, { camera: cameraNameOf, zone: nameOfZone }) || 'Any camera';
   const scheduleValue =
     time === null
       ? 'Any time'
@@ -454,21 +451,28 @@ export function FilterEditor({
 
   /** One line of When or Then: its label and its value; a press opens its panel. */
   const row = (label: string, value: string, open: Panel) => (
-    <button
-      type="button"
-      className={styles.filtersSettingRow}
-      aria-label={`${label}: ${value}`}
-      onClick={() => {
+    <PanelRow
+      key={open}
+      label={label}
+      value={value}
+      onOpen={() => {
         setPanel(open);
       }}
-    >
-      <span className={styles.filtersSettingLabel}>{label}</span>
-      <span className={styles.filtersSettingValue}>{value}</span>
-    </button>
+    />
   );
 
   const whenRows: ReactNode[] = [
     row('Cameras', camerasValue, 'cameras'),
+    // A zone condition from before is its own row, its explanation in its panel.
+    ...(legacyZone >= 0
+      ? [
+          row(
+            'Zone',
+            legacyZoneWords(all[legacyZone] as FilterCondition, zonesById, cameraNameOf),
+            'zone',
+          ),
+        ]
+      : []),
     row('Objects', objectsValue, 'objects'),
     ...(time === null ? [] : [row('Schedule', scheduleValue, 'schedule')]),
     ...all.flatMap((condition, index) =>
@@ -486,6 +490,7 @@ export function FilterEditor({
 
   const panelTitle = (open: Panel): string => {
     if (open === 'cameras') return 'Cameras';
+    if (open === 'zone') return 'Zone';
     if (open === 'objects') return 'Objects';
     if (open === 'schedule') return 'Schedule';
     if (open === 'preview') return 'Matches in the last 24 h';
@@ -495,6 +500,18 @@ export function FilterEditor({
     const fact = all[Number(open.slice('fact:'.length))];
     return fact === undefined ? 'Condition' : KIND_WORDS[fact.kind];
   };
+
+  // What the conditions mean together: said in the panels they concern, never loose in the overview.
+  const hints = (
+    <>
+      {sameObjectHint(all) !== null && <p className={styles.filtersNote}>{sameObjectHint(all)}</p>}
+      {impliedCameraNotes(all, zonesById, cameraNameOf).map((note) => (
+        <p key={note} className={styles.filtersNote}>
+          {note}
+        </p>
+      ))}
+    </>
+  );
 
   const panelBody = (open: Panel): ReactNode => {
     if (open === 'cameras')
@@ -511,6 +528,16 @@ export function FilterEditor({
               set(written);
             }}
           />
+          {hints}
+          {conditionErrors(
+            (condition) =>
+              condition.kind === 'camera' || condition.kind === 'zone' || isPlacesGroup(condition),
+          )}
+        </div>
+      );
+    if (open === 'zone')
+      return (
+        <div className={styles.filtersFields}>
           {legacyZone >= 0 && (
             <div
               className={styles.filtersCard}
@@ -537,10 +564,8 @@ export function FilterEditor({
               )}
             </div>
           )}
-          {conditionErrors(
-            (condition) =>
-              condition.kind === 'camera' || condition.kind === 'zone' || isPlacesGroup(condition),
-          )}
+          {hints}
+          {conditionErrors((condition) => condition.kind === 'zone')}
         </div>
       );
     if (open === 'objects')
@@ -746,7 +771,7 @@ export function FilterEditor({
 
   const overview = (
     <div className={styles.filtersEditorBody}>
-      <section className={styles.filtersWhen} aria-label="When">
+      <section className={styles.filtersWhen}>
         <h3 className={styles.filtersSectionTitle}>When</h3>
         {unreadable ? (
           <p className={styles.filtersNote}>
@@ -754,101 +779,86 @@ export function FilterEditor({
           </p>
         ) : (
           <>
-            {whenRows.map((one, at) => (
-              <Fragment key={at}>
-                {at > 0 && <AndDivider />}
-                {one}
-              </Fragment>
-            ))}
-            {all.map((condition, index) => {
-              const words = hiddenWords(condition);
-              return words === null ? null : (
-                <p key={`hidden-${String(index)}`} className={styles.filtersNote}>
-                  {KIND_WORDS[condition.kind]}: {words}. They are kept.
-                </p>
-              );
-            })}
-            {kept.length > 0 && (
-              <div className={styles.filtersCard} role="group" aria-label="Kept as it is">
-                <div className={styles.filtersSectionHead}>
-                  <h4 className={styles.filtersCardTitle}>Kept as it is</h4>
+            <p className={styles.filtersMuted}>All of these must match</p>
+            <div className={styles.filtersGroup} role="group" aria-label="When">
+              {whenRows}
+              {all.map((condition, index) => {
+                const words = hiddenWords(condition);
+                return words === null ? null : (
+                  <p key={`hidden-${String(index)}`} className={styles.filtersGroupNote}>
+                    {KIND_WORDS[condition.kind]}: {words}. They are kept.
+                  </p>
+                );
+              })}
+              {kept.length > 0 && (
+                <div className={styles.filtersGroupNote} role="group" aria-label="Kept as it is">
+                  Kept as it is:{' '}
+                  {kept.map((index) => KIND_WORDS[(all[index] as FilterCondition).kind]).join(', ')}
                   <InfoTip about="Kept as it is">
                     Shown here only; saved with the filter unchanged.
                   </InfoTip>
                 </div>
-                <ul className={styles.filtersKept}>
-                  {kept.map((index) => (
-                    <li key={index}>{KIND_WORDS[(all[index] as FilterCondition).kind]}</li>
+              )}
+            </div>
+            <div className={styles.filtersAddRow}>
+              {writable && toAdd.length > 0 && (
+                <Button
+                  variant="link"
+                  className={styles.filtersAdd}
+                  aria-expanded={adding}
+                  onClick={() => {
+                    setAdding((was) => !was);
+                  }}
+                >
+                  <Icon icon={Plus} size="sm" />
+                  Add condition
+                </Button>
+              )}
+              {adding && (
+                <div className={styles.filtersAddList} role="group" aria-label="Conditions to add">
+                  {toAdd.map((one) => (
+                    <Button
+                      key={one.key}
+                      variant="secondary"
+                      onClick={() => {
+                        setAdding(false);
+                        if (one.key === 'time') {
+                          set(withTime(all, [...ALL_WEEK]));
+                          setPanel('schedule');
+                          return;
+                        }
+                        set([...all, newFact(one.key as FactKind)]);
+                        setPanel(`fact:${String(all.length)}`);
+                      }}
+                    >
+                      {one.label}
+                    </Button>
                   ))}
-                </ul>
-              </div>
-            )}
-            {writable && toAdd.length > 0 && (
-              <Button
-                variant="link"
-                className={styles.filtersAdd}
-                aria-expanded={adding}
-                onClick={() => {
-                  setAdding((was) => !was);
-                }}
-              >
-                <Icon icon={Plus} size="sm" />
-                Add condition
-              </Button>
-            )}
-            {adding && (
-              <div className={styles.filtersAddList} role="group" aria-label="Conditions to add">
-                {toAdd.map((one) => (
-                  <Button
-                    key={one.key}
-                    variant="secondary"
-                    onClick={() => {
-                      setAdding(false);
-                      if (one.key === 'time') {
-                        set(withTime(all, [...ALL_WEEK]));
-                        setPanel('schedule');
-                        return;
-                      }
-                      set([...all, newFact(one.key as FactKind)]);
-                      setPanel(`fact:${String(all.length)}`);
-                    }}
-                  >
-                    {one.label}
-                  </Button>
-                ))}
-              </div>
-            )}
+                </div>
+              )}
+            </div>
             {errors.get('conditions') !== undefined && (
               <p role="alert" className={styles.filtersError}>
                 {errors.get('conditions')}
               </p>
             )}
-            <p className={styles.filtersSummary} aria-label="In short">
-              {filterSummary(all, { camera: cameraNameOf, zone: nameOfZone })}
-            </p>
-            {sameObjectHint(all) !== null && (
-              <p className={styles.filtersNote}>{sameObjectHint(all)}</p>
-            )}
-            {impliedCameraNotes(all, zonesById, cameraNameOf).map((note) => (
-              <p key={note} className={styles.filtersNote}>
-                {note}
-              </p>
-            ))}
           </>
         )}
       </section>
       {!isNew && (
-        <section className={styles.filtersWhen} aria-label="Then">
+        <section className={styles.filtersWhen}>
           <h3 className={styles.filtersSectionTitle}>Then</h3>
-          <NotifyMe filter={filter} onOpen={setPanel} />
-          {isAdmin && filter.visibility === 'public' && filter.builtIn === null && (
-            <FilterRules
-              filter={filter}
-              onOpen={() => {
-                setPanel('priority');
-              }}
-            />
-          )}
+          <div className={styles.filtersGroup} role="group" aria-label="Then">
+            <NotifyMe filter={filter} onOpen={setPanel} />
+            {isAdmin && filter.visibility === 'public' && filter.builtIn === null && (
+              <FilterRules
+                filter={filter}
+                onOpen={() => {
+                  setPanel('priority');
+                }}
+              />
+            )}
+          </div>
         </section>
       )}
     </div>
@@ -992,6 +1002,7 @@ export function FilterEditor({
 /** Which panel holds a condition: its 422 opens it. */
 type Panel =
   | 'cameras'
+  | 'zone'
   | 'objects'
   | 'schedule'
   | 'preview'
@@ -1003,15 +1014,15 @@ type Panel =
 function panelOf(all: readonly FilterCondition[], index: number): Panel | null {
   const condition = all[index];
   if (condition === undefined) return null;
-  if (condition.kind === 'camera' || condition.kind === 'zone' || isPlacesGroup(condition))
-    return 'cameras';
+  if (condition.kind === 'zone') return 'zone';
+  if (condition.kind === 'camera' || isPlacesGroup(condition)) return 'cameras';
   if (condition.kind === 'label' || condition.kind === 'source' || condition.kind === 'kind')
     return 'objects';
   if (condition.kind === 'time') return 'schedule';
   return isFact(condition) ? `fact:${String(index)}` : null;
 }
 
-/** "Gate, zone Gate or Yard, zone Porch": a zone condition from before, by camera and zone. */
+/** "Gate on camera Gate or Porch on camera Yard": a zone condition from before, by zone and camera. */
 function legacyZoneWords(
   condition: FilterCondition,
   zones: ReadonlyMap<string, { name: string; cameraId: string }>,
@@ -1022,7 +1033,7 @@ function legacyZoneWords(
     const zone = pick.id === undefined ? undefined : zones.get(pick.id);
     return zone === undefined
       ? `zone ${pick.name ?? 'not found'}`
-      : `${cameraName(zone.cameraId)}, zone ${zone.name}`;
+      : `${zone.name} on camera ${cameraName(zone.cameraId)}`;
   };
   const inside = condition.include.map(one);
   const outside = condition.leaveOut.map(one);

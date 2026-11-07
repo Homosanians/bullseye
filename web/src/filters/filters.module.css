@@ -521,7 +521,7 @@
   gap: var(--space-3);
   min-width: 0;
   min-height: var(--size-menu-item);
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-3);
   border: 0;
   border-radius: var(--radius-control);
   background: none;
@@ -547,6 +547,60 @@ button.filtersSettingRow:focus-visible,
 
 .filtersSettingLabel {
   flex: none;
+  color: var(--color-text-secondary);
+}
+
+/* When and Then: each one bordered group, hairlines between its rows (the approved mockup). The
+   group clips the first row's hairline, so only the lines between rows show. */
+.filtersGroup {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+}
+
+.filtersGroup > :first-child {
+  margin-top: calc(-1 * var(--border-width));
+}
+
+.filtersGroup .filtersSettingRow,
+.filtersGroupNote {
+  border-top: var(--border-width) solid var(--color-border);
+  border-radius: 0;
+}
+
+.filtersGroupNote {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.filtersMuted {
+  margin: 0 0 var(--space-1);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-sm);
+}
+
+.filtersChevron {
+  display: inline-flex;
+  flex: none;
+  color: var(--color-text-tertiary);
+}
+
+.filtersSwitchEnd {
+  display: inline-flex;
+  flex: none;
+}
+
+.filtersAddRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
 }
 
 .filtersSettingValue,
@@ -554,7 +608,7 @@ button.filtersSettingRow:focus-visible,
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  color: var(--color-text-secondary);
+  color: var(--color-text-primary);
   text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -30,11 +30,21 @@ type Layout = (typeof LAYOUTS)[number]['layout'];
 
 /** The selected filter's editor: in the left column on a wide screen, at the top of the Filters sheet otherwise. */
 async function editorOf(page: Page, layout: Layout, name: string): Promise<Locator> {
+  const editor = page.getByRole('region', { name: `${name}: conditions` });
+  if (layout === 'narrow') {
+    // A phone edits in a full-screen sheet of its own, from the Filters sheet's "Edit".
+    if (!(await editor.isVisible())) {
+      const sheet = page.getByRole('dialog', { name: 'Filters' });
+      if (!(await sheet.isVisible())) await page.getByRole('button', { name: /^Filters/ }).click();
+      await sheet.getByRole('button', { name: `Edit ${name}` }).click();
+    }
+    await expect(editor).toBeVisible();
+    return editor;
+  }
   if (layout !== 'wide') {
     const sheet = page.getByRole('dialog', { name: 'Filters' });
     if (!(await sheet.isVisible())) await page.getByRole('button', { name: /^Filters/ }).click();
   }
-  const editor = page.getByRole('region', { name: `${name}: conditions` });
   if (layout === 'wide') {
     // A wide screen edits in the middle column: the row's pencil opens it.
     if (!(await editor.isVisible())) {
@@ -57,6 +67,15 @@ async function editorOf(page: Page, layout: Layout, name: string): Promise<Locat
 /** Closes the Filters sheet where there is one. */
 async function closeSheet(page: Page, layout: Layout) {
   if (layout === 'wide') return;
+  if (layout === 'narrow') {
+    // The editor's own sheet, where it is open; then nothing else is over the page.
+    const editing = page
+      .getByRole('dialog')
+      .filter({ has: page.getByRole('region', { name: /: conditions$/ }) });
+    if ((await editing.count()) > 0)
+      await editing.getByRole('button', { name: 'Close' }).first().click();
+    if (!(await page.getByRole('dialog', { name: 'Filters' }).isVisible())) return;
+  }
   await page.getByRole('button', { name: /^Show / }).click();
   await expect(page.getByRole('dialog', { name: 'Filters' })).toHaveCount(0);
 }

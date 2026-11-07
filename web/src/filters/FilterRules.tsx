@@ -5,8 +5,8 @@ import { Button } from '../components/Button';
 import { InfoTip } from '../components/InfoTip';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
-import { Switch } from '../components/Switch';
 import { SWITCH_OVER_DETAIL, isFilterInUse, refusalWords } from './problems';
+import { PanelRow, SwitchRow } from './SettingRows';
 import styles from './filters.module.css';
 
 export const RULE_WORDS: Record<FilterRuleKind, string> = {
@@ -146,27 +146,17 @@ export function FilterRules({
     const value = `${urgent ? 'Urgent' : 'Normal'}${off === null ? '' : `, ${off.toLowerCase()}`}`;
     return (
       <section className={styles.filtersThen} aria-label="Rules">
-        <button
-          type="button"
-          className={styles.filtersSettingRow}
-          aria-label={`Priority: ${value}`}
-          onClick={onOpen}
-        >
-          <span className={styles.filtersSettingLabel}>Priority</span>
-          <span className={styles.filtersSettingValue}>{value}</span>
-        </button>
-        <div className={styles.filtersSettingRow} data-static="">
-          <Switch
-            label="Keep footage"
-            checked={keep !== undefined}
-            disabled={busy}
-            after={<InfoTip about="Keep footage">{KEEP_INFO}</InfoTip>}
-            onChange={(on) => {
-              if (on) void add('keep_footage');
-              else if (keep) void remove(keep);
-            }}
-          />
-        </div>
+        <PanelRow label="Priority" value={value} onOpen={onOpen} />
+        <SwitchRow
+          label="Keep footage"
+          title={KEEP_INFO}
+          checked={keep !== undefined}
+          disabled={busy}
+          onChange={(on) => {
+            if (on) void add('keep_footage');
+            else if (keep) void remove(keep);
+          }}
+        />
         {notes}
       </section>
     );

@@ -14,6 +14,7 @@ import {
   type SavedFilter,
 } from '../../api/types';
 import { BottomSheet } from '../../components/BottomSheet';
+import { Modal } from '../../components/Modal';
 import { Button } from '../../components/Button';
 import { Chip } from '../../components/Chip';
 import { Icon } from '../../components/Icon';
@@ -292,6 +293,8 @@ export function EventsBrowser({
   const [arranging, setArranging] = useState(false);
   const [drafting, setDrafting] = useState<SavedFilter | null>(null);
   const [sheetEditing, setSheetEditing] = useState<boolean | undefined>(undefined);
+  // A phone edits in a full-screen sheet of its own, not inside Filters.
+  const [phoneEditing, setPhoneEditing] = useState(false);
   const [choosingRange, setChoosingRange] = useState(false);
   const [open, setOpen] = useState(true);
   const [view_, setView] = useState<ResultsView>('grid');
@@ -611,11 +614,23 @@ export function EventsBrowser({
           <div className={styles.eventsSheetBody}>
             {conditionsColumn(
               true,
-              selected !== null && (
-                <EditorFold filter={selected} open={sheetEditing} onOpen={setSheetEditing}>
-                  {editor}
-                </EditorFold>
-              ),
+              selected !== null &&
+                (phone ? (
+                  <Button
+                    variant="secondary"
+                    className={styles.eventsTouch}
+                    onClick={() => {
+                      setSheet(false);
+                      setPhoneEditing(true);
+                    }}
+                  >
+                    Edit {selected.name}
+                  </Button>
+                ) : (
+                  <EditorFold filter={selected} open={sheetEditing} onOpen={setSheetEditing}>
+                    {editor}
+                  </EditorFold>
+                )),
             )}
           </div>
           <Button
@@ -631,6 +646,37 @@ export function EventsBrowser({
               : `Show ${search.total.count.toLocaleString('en-US')}${search.total.more ? '+' : ''} ${search.total.count === 1 && !search.total.more ? 'result' : 'results'}`}
           </Button>
         </BottomSheet>
+      )}
+      {phone && phoneEditing && selected !== null && (
+        <Modal
+          title={selected.name}
+          initialFocus="title"
+          onClose={() => {
+            setPhoneEditing(false);
+          }}
+        >
+          <FilterEditor
+            key={selected.id}
+            inSheet
+            filter={selected}
+            cameras={sheetCameras}
+            search={conditions}
+            onSavedAs={(made) => {
+              void filters.reload().then(() => {
+                chooseSaved(filterChoice(made.id));
+              });
+            }}
+            onChanged={() => {
+              void filters.reload();
+            }}
+            onDeleted={() => {
+              setPhoneEditing(false);
+              void filters.reload().then(() => {
+                chooseList('detections');
+              });
+            }}
+          />
+        </Modal>
       )}
       {choosingRange && (
         <CustomRange

@@ -749,9 +749,28 @@ test('on a phone a panel is a full-screen sheet, Done closes it', async () => {
   }
 });
 
-test('parts are joined by one kind of divider, AND between two parts, never trailing a list', () => {
-  edit(DOOR, stubBox());
+test('When and Then are bordered groups of rows: hairlines between rows, a chevron where a row opens, one line saying all must match', async () => {
+  const { user } = edit(DOOR, stubBox());
   const editor = screen.getByRole('region', { name: 'Входная дверь: conditions' });
+  const when = within(editor).getByRole('group', { name: 'When' });
+  expect(within(editor).getByText('All of these must match')).toBeInTheDocument();
+  // No heavy AND between the rows: hairlines only.
+  expect(when.querySelectorAll('[role="separator"]')).toHaveLength(0);
+  for (const row of within(when).getAllByRole('button', { name: /^[^:]+: / })) {
+    expect(row.querySelector('[data-chevron]')).not.toBeNull();
+  }
+  // Switch rows: the label, a short value, the switch at the right end; no info icon on the row.
+  const then = within(editor).getByRole('group', { name: 'Then' });
+  const keep = await within(then).findByRole('switch', { name: 'Keep footage' });
+  const keepRow = keep.closest('[data-switch-row]');
+  expect(keepRow).not.toBeNull();
+  expect(keepRow?.lastElementChild?.contains(keep)).toBe(true);
+  expect(within(keepRow as HTMLElement).queryByRole('button', { name: /Keep footage/ })).toBeNull();
+  // "+ Add condition" right under the When group, nothing loose after it.
+  const add = within(editor).getByRole('button', { name: 'Add condition' });
+  expect(when.nextElementSibling?.contains(add)).toBe(true);
+  // The AND dividers stay inside a panel's lists.
+  await openPanel(user, 'Objects');
   const dividers = [...editor.querySelectorAll('[role="separator"]')];
   expect(dividers.length).toBeGreaterThan(1);
   for (const divider of dividers) {
@@ -762,7 +781,7 @@ test('parts are joined by one kind of divider, AND between two parts, never trai
   }
 });
 
-test('a zone condition from before says so plainly in the Cameras panel, and is kept', async () => {
+test('a zone condition from before is its own When row, said plainly in its panel, and kept', async () => {
   const { user } = edit(
     {
       ...DOOR,
@@ -773,7 +792,9 @@ test('a zone condition from before says so plainly in the Cameras panel, and is 
     },
     stubBox(),
   );
-  await openPanel(user, 'Cameras');
+  // Its own row: "Zone: Gate on camera Gate"; the Cameras row says the cameras only.
+  expect(screen.getByRole('button', { name: /^Cameras: Any camera$/ })).toBeInTheDocument();
+  await openPanel(user, 'Zone');
   const note = screen.getByRole('group', { name: 'Zone condition from before' });
   expect(note).toHaveTextContent(
     /^This filter also has a zone condition from before: .+\. It's kept\./,

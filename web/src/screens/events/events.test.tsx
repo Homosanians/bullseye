@@ -480,3 +480,24 @@ test("a saved filter's urgent events come first under Urgent, as Alerts had them
   });
   expect(screen.getByRole('heading', { name: 'Urgent' })).toBeInTheDocument();
 });
+
+test('on a phone the editor is its own full-screen sheet, named for the filter, not inside the Filters sheet', async () => {
+  const { user } = renderEvents('?filter=rule-door', 375);
+  await screen.findByText(/results?$/);
+  await user.click(screen.getByRole('button', { name: /^Filters/ }));
+  const filters = await screen.findByRole('dialog', { name: 'Filters' });
+  expect(
+    within(filters).queryByRole('region', { name: 'Front door people: conditions' }),
+  ).toBeNull();
+  expect(within(filters).queryByText('Hide the conditions')).toBeNull();
+  await user.click(within(filters).getByRole('button', { name: 'Edit Front door people' }));
+  const sheet = await screen.findByRole('dialog', { name: 'Front door people' });
+  expect(
+    within(sheet).getByRole('region', { name: 'Front door people: conditions' }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: 'Filters' })).toBeNull();
+  // A row's panel opens inside the sheet, not as a second one.
+  await user.click(within(sheet).getByRole('button', { name: /^Cameras:/ }));
+  expect(within(sheet).getByRole('button', { name: 'Back' })).toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: 'Cameras' })).toBeNull();
+});

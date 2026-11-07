@@ -2142,15 +2142,20 @@ function FiltersDoDontPattern() {
       />
       <FilterDoDont
         title="When… Then…"
-        why="Every condition's fields at once, a long form."
+        why="Every condition's fields at once; or rows split by heavy AND dividers, loose notes under + Add condition."
         good={bad([
           <span key="a">
-            When: Cameras: Gate, whole picture / Objects: Person, 60% or more / + Add condition
+            When (All of these must match): [ Cameras Gate, whole picture › | Objects Person › ]
           </span>,
-          <span key="b">Then: Notify me (Push, normal) / Priority: Normal / Keep footage</span>,
+          <span key="b">
+            Then: [ Notify me Push, important ◉ | Priority Normal › | Keep footage ◉ ]
+          </span>,
         ])}
         bad={bad([
-          <span key="a">Cameras ☑☑☑☑ AND Objects ☑☑☑ AND Schedule ▦ AND Stays… Save</span>,
+          <span key="a">Cameras … ─ AND ─ Objects … + Add condition</span>,
+          <span key="b">
+            camera Gate, person, in the Gate zone / The same object must be in the zone…
+          </span>,
         ])}
       />
       <FilterDoDont

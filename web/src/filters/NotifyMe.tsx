@@ -4,8 +4,8 @@ import { usePermissions } from '../api/permissions';
 import type { FilterSubscription, SavedFilter, UserSummary } from '../api/types';
 import { Button } from '../components/Button';
 import { Checkbox } from '../components/Checkbox';
-import { Switch } from '../components/Switch';
 import { refusalWords } from './problems';
+import { PanelRow, SwitchRow } from './SettingRows';
 import { MAY_NOT_LEAVE, SubscriptionForm, subscriptionWords } from './SubscriptionForm';
 import styles from './filters.module.css';
 
@@ -99,29 +99,19 @@ export function NotifyMe({
     return (
       <section className={styles.filtersThen} aria-label="Notify">
         {loaded && (
-          <div className={styles.filtersSettingRow} data-static="">
-            <Switch
-              label="Notify me"
-              checked={subscription !== null}
-              disabled={busy || (subscription !== null && !mayLeave)}
-              onChange={turn}
-            />
-            {subscription !== null && (
-              <button
-                type="button"
-                className={styles.filtersSettingValueButton}
-                aria-label={`Notify me: ${words}`}
-                onClick={() => {
-                  onOpen?.('notify');
-                }}
-              >
-                {words}
-              </button>
-            )}
-          </div>
+          <SwitchRow
+            label="Notify me"
+            value={words}
+            onOpen={() => {
+              onOpen?.('notify');
+            }}
+            checked={subscription !== null}
+            disabled={busy || (subscription !== null && !mayLeave)}
+            onChange={turn}
+          />
         )}
         {subscription !== null && !mayLeave && (
-          <p className={styles.filtersNote}>{MAY_NOT_LEAVE}</p>
+          <p className={styles.filtersGroupNote}>{MAY_NOT_LEAVE}</p>
         )}
         {failure}
         {isAdmin && filter.visibility === 'public' && (
@@ -201,17 +191,7 @@ function NotifyOthersRow({ filter, onOpen }: { filter: SavedFilter; onOpen: () =
     };
   }, [api, filter.id, me?.id]);
   if (value === null) return null;
-  return (
-    <button
-      type="button"
-      className={styles.filtersSettingRow}
-      aria-label={`Notify others: ${value}`}
-      onClick={onOpen}
-    >
-      <span className={styles.filtersSettingLabel}>Notify others</span>
-      <span className={styles.filtersSettingValue}>{value}</span>
-    </button>
-  );
+  return <PanelRow label="Notify others" value={value} onOpen={onOpen} />;
 }
 
 /**
