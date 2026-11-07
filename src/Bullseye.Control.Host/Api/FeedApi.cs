@@ -14,7 +14,9 @@ namespace Bullseye.Control.Host.Api;
 /// <summary>
 /// One row of the feed. <paramref name="Show"/> is <c>alert</c>, <c>detection</c> or <c>event</c>. An alert names its rule, priority, trigger
 /// and whether it pushed and the user reviewed it; a detection and an alert name their object, label, score and the zones it entered.
-/// <paramref name="BestFrame"/> is the address of the object's best frame, when it has one.
+/// <paramref name="BestFrame"/> is the address of the object's best frame, when it has one. <paramref name="PreRollMs"/> and
+/// <paramref name="PostRollMs"/>: the camera's effective pre-roll and post-roll, the clip window the event player shows round the row, as a
+/// search result has them; absent for a row of no camera.
 /// </summary>
 public sealed record FeedRowModel(
     string Id,
@@ -36,7 +38,9 @@ public sealed record FeedRowModel(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Trigger,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Pushed,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Reviewed,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BestFrame);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BestFrame,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PreRollMs = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PostRollMs = null);
 
 /// <summary>A rule's rows as filtered, and how many of them the user has not reviewed.</summary>
 public sealed record FeedGroupModel(string RuleId, string Name, int Count, int Unreviewed);
@@ -322,14 +326,20 @@ public static class FeedApi
             SavedId = saved is null ? null : filter,
         };
         (IReadOnlyList<FeedRow> rows, string? next) = feed.Page(asked!.Value, query);
+        // Each row's clip window is its camera's pre-roll and post-roll, read once for the page (as the search's results have them).
+        var rolls = new CameraRolls(settings.Snapshot());
+        FeedRowModel[] items =
+        [
+            .. rows.Select(row => rolls.Of(row.CameraId) is { } own ? Model(row) with { PreRollMs = own.Pre, PostRollMs = own.Post } : Model(row)),
+        ];
         if (asked != FeedShow.Alerts || query.Before is not null)
         {
-            return Results.Ok(new FeedPageModel([.. rows.Select(Model)], next, null));
+            return Results.Ok(new FeedPageModel(items, next, null));
         }
 
         (IReadOnlyList<FeedGroup> counted, bool capped) = feed.Groups(query);
         return Results.Ok(new FeedPageModel(
-            [.. rows.Select(Model)],
+            items,
             next,
             [.. counted.Select(group => new FeedGroupModel(group.RuleId, rules.Find(group.RuleId)?.Name ?? group.Name, group.Count, group.Unreviewed))],
             capped ? true : null));

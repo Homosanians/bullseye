@@ -7,11 +7,12 @@ import { createMockControlPlane } from '../../api/mock';
 import { ApiContext } from '../../api/context';
 import { MeContext } from '../../api/permissions';
 import type { Me } from '../../api/types';
-import { FAKE_ALL, FAKE_NOW, fakeFeedBox } from '../../feed/feedFakeBox';
+import { FAKE_ALL, FAKE_DETECTIONS, FAKE_NOW, fakeFeedBox } from '../../feed/feedFakeBox';
 import { hitOfRow } from '../search/useEventSearch';
 import { chooseOption } from '../../test/chooseOption';
 import { stubViewportWidth } from '../../test/viewport';
 import { LiveSocketContext } from '../../video/context';
+import { RecordedPlayer } from '../../video/recordedPlayer';
 import { fakeSockets } from '../../video/fakes';
 import { AREAS, type Area } from '../areas';
 import { Events } from './Events';
@@ -58,6 +59,8 @@ interface RenderOptions {
   me?: Me;
   /** Holds the answer of the events search number `n` (counted from 1) until it settles. */
   holdSearch?: (n: number) => Promise<void> | null;
+  /** The camera's pre-roll and post-roll the feed's rows carry, as a box that sends them. */
+  rolls?: { preRollMs: number; postRollMs: number };
 }
 
 /** The feed's fake box, with the events search answering every event as results (ids `<n>-<row>`). */
@@ -68,9 +71,16 @@ function renderEvents(path: string, widthOrOptions?: number | RenderOptions) {
   const box = fakeFeedBox();
   const searched: URL[] = [];
   const asked: string[] = [];
+  const coverage: URL[] = [];
   const fetch: Fetch = async (input, init) => {
     const url = new URL(input, 'https://box.example');
     asked.push(url.pathname);
+    if (url.pathname.endsWith('/coverage')) coverage.push(url);
+    const rolls = options.rolls;
+    if (rolls !== undefined && url.pathname.endsWith('/feed')) {
+      const page = (await (await box.fetch(input, init)).json()) as { items: object[] };
+      return Response.json({ ...page, items: page.items.map((row) => ({ ...row, ...rolls })) });
+    }
     if (url.pathname.endsWith('/search/events')) {
       searched.push(url);
       const n = searched.length;
@@ -97,7 +107,7 @@ function renderEvents(path: string, widthOrOptions?: number | RenderOptions) {
       </MeContext>
     </ApiContext>,
   );
-  return { ...view, box, searched, asked, user: userEvent.setup() };
+  return { ...view, box, searched, asked, coverage, user: userEvent.setup() };
 }
 
 const columns = () => document.querySelector<HTMLElement>('[data-layout]');
@@ -236,6 +246,48 @@ test('the newest is selected and plays, and up and down move it', async () => {
   await user.click(car);
   expect(current()).toHaveAttribute('data-event-id', 'd-car');
   expect(window.location.hash).toBe('#/events?show=detections');
+});
+
+test("the pane plays a newer event in its camera's whole window, from the lead-in before it", async () => {
+  const seek = vi.spyOn(RecordedPlayer.prototype, 'seek').mockResolvedValue(undefined);
+  const stop = vi.spyOn(RecordedPlayer.prototype, 'stop').mockImplementation(() => undefined);
+  // The page is opened before the newest detection (d-person, 3 min ago) began.
+  vi.setSystemTime(FAKE_NOW - 7 * 60_000);
+  const { user, coverage } = renderEvents('?show=detections', {
+    width: 1600,
+    rolls: { preRollMs: 8000, postRollMs: 20_000 },
+  });
+  await screen.findByText(/results?$/);
+  const go = async (id: string) => {
+    const row = rowButton(id);
+    if (row === null) throw new Error('no row');
+    await user.click(row);
+    expect(current()).toHaveAttribute('data-event-id', id);
+  };
+  await go('d-car');
+  // Later, with the same pane, the newer one is chosen.
+  vi.setSystemTime(FAKE_NOW);
+  seek.mockClear();
+  const asked = coverage.length;
+  await go('d-person');
+  const person = FAKE_DETECTIONS[0];
+  if (person?.end == null) throw new Error('no detection');
+  const start = Date.parse(person.start);
+  const end = Date.parse(person.end);
+  await waitFor(() => {
+    expect(coverage.length).toBeGreaterThan(asked);
+  });
+  const window = coverage.at(-1);
+  expect([window?.searchParams.get('from'), window?.searchParams.get('to')]).toEqual([
+    new Date(start - 8000).toISOString(),
+    new Date(end + 20_000).toISOString(),
+  ]);
+  // Playback begins the lead-in (3 s, the built-in) before the event, not at the window's start.
+  await waitFor(() => {
+    expect(seek).toHaveBeenCalledWith(start - 3000);
+  });
+  seek.mockRestore();
+  stop.mockRestore();
 });
 
 test('a saved filter reads the feed under it, and its search passes it too', async () => {
@@ -453,13 +505,16 @@ test('+ New filter opens an editor for a draft; back to the results leaves nothi
 });
 
 test('on a filter that notifies me, a result offers Pause notifications 1 h and says why it is here', async () => {
-  const { box, user } = renderEvents('?filter=rule-door', 1600);
+  const { box, user, asked } = renderEvents('?filter=rule-door', 1600);
   await screen.findByText(/results?$/);
   const pane = screen.getByRole('complementary', { name: 'Player' });
-  // Why: the filter in one line (the rules it passed come when the server keeps them).
+  // Why: asked of the server only when opened (this fake box has no answer: one quiet line).
+  expect(asked.some((one) => one.endsWith('/explain'))).toBe(false);
+  await user.click(await within(pane).findByRole('button', { name: 'Why is this here?' }));
   expect(
-    await within(pane).findByText(/^Matches Front door people: .*person.*\.$/),
+    await within(pane).findByText('This could not be worked out just now.'),
   ).toBeInTheDocument();
+  expect(asked.some((one) => /\/events\/[^/]+\/explain$/.test(one))).toBe(true);
   await user.click(await within(pane).findByRole('button', { name: 'Pause notifications 1 h' }));
   await waitFor(() => {
     const put = box.asked.find(

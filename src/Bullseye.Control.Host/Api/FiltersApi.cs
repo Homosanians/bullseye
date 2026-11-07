@@ -61,8 +61,23 @@ public sealed record FilterPlaceRequest(string? FilterId, bool? Pinned, bool? Hi
 /// <summary>The user's places, in the order wanted; a usable filter left out loses its place.</summary>
 public sealed record FilterPlacesRequest(IReadOnlyList<FilterPlaceRequest?>? Places);
 
-/// <summary>One event the preview found: the event, its camera (null for the box's own), when, its source and kind, its object's label and zones.</summary>
-public sealed record FilterPreviewRowModel(string EventId, string? CameraId, DateTimeOffset At, string Source, string Kind, string? ObjectId, string? Label, IReadOnlyList<string> Zones);
+/// <summary>
+/// One event the preview found: the event, its camera (null for the box's own), when, its source and kind, its object's label and zones.
+/// <paramref name="End"/> is when it ended, left out while it goes on; <paramref name="PreRollMs"/> and <paramref name="PostRollMs"/> are the
+/// camera's effective pre-roll and post-roll, the clip window the event player shows round it, left out for an event of no camera.
+/// </summary>
+public sealed record FilterPreviewRowModel(
+    string EventId,
+    string? CameraId,
+    DateTimeOffset At,
+    string Source,
+    string Kind,
+    string? ObjectId,
+    string? Label,
+    IReadOnlyList<string> Zones,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? End = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PreRollMs = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PostRollMs = null);
 
 /// <summary>A draft's preview (<c>POST filters/preview</c>): the conditions as the editor holds them, before a save (left out: every event).</summary>
 public sealed record FilterPreviewRequest(JsonElement? Conditions);
@@ -412,7 +427,7 @@ public static class FiltersApi
         return (FilterClause.Of(filter, ReaderOf(viewer, cameras), FilterEvents.Box(cameras, zones, settings), "sf", "$sf"), null);
     }
 
-    private static bool Usable(Filter filter, string userId) => filter.OwnerUserId is null || filter.OwnerUserId == userId;
+    internal static bool Usable(Filter filter, string userId) => filter.OwnerUserId is null || filter.OwnerUserId == userId;
 
     private static bool IsSystem(Filter filter) => filter.BuiltIn?.StartsWith(BuiltInFilters.SystemPrefix, StringComparison.Ordinal) == true;
 
@@ -642,8 +657,11 @@ public static class FiltersApi
         long elapsedMs = watch.ElapsedMilliseconds;
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         ControlLog.FilterPreviewed(logger, elapsedMs, count, capped);
+        // Each row's clip window: its end and its camera's pre-roll and post-roll, read once for the page (as the feed's rows have them).
+        var rolls = new CameraRolls(settings.Snapshot());
         return Results.Ok(new FilterPreviewModel(count, capped,
-            [.. rows.Select(row => new FilterPreviewRowModel(row.EventId, row.CameraId, row.At, row.Source, row.Kind, row.ObjectId, row.Label, row.Zones))]));
+            [.. rows.Select(row => new FilterPreviewRowModel(row.EventId, row.CameraId, row.At, row.Source, row.Kind, row.ObjectId, row.Label, row.Zones, row.End,
+                rolls.Of(row.CameraId)?.Pre, rolls.Of(row.CameraId)?.Post))]));
     }
 
     private static IResult Places(HttpContext context, FilterStore filters) =>
@@ -1345,9 +1363,9 @@ public static class FiltersApi
     };
 
     /// <summary>Whose eyes a filter is answered through: the reader's scope, who they are, and which camera each zone is on.</summary>
-    private sealed record Viewing(FilterReader Reader, string UserId, IReadOnlyDictionary<string, string> ZoneCameras);
+    internal sealed record Viewing(FilterReader Reader, string UserId, IReadOnlyDictionary<string, string> ZoneCameras);
 
-    private static Viewing ViewingOf(Principal viewer, CameraStore cameras, ZoneStore zones) =>
+    internal static Viewing ViewingOf(Principal viewer, CameraStore cameras, ZoneStore zones) =>
         new(ReaderOf(viewer, cameras), viewer.User.Id, FeedApi.ZonesOf(cameras, zones).GroupBy(zone => zone.ZoneId, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First().CameraId, StringComparer.Ordinal));
 
@@ -1361,7 +1379,7 @@ public static class FiltersApi
     /// (<c>hidden</c>), so an include of only hidden cameras never reads as "any camera", and the filter counts the cameras
     /// (<c>hiddenCameras</c>). Line conditions name lines, not cameras, and are left as they are.
     /// </summary>
-    private static FilterModel Model(Filter filter, Viewing viewing)
+    internal static FilterModel Model(Filter filter, Viewing viewing)
     {
         FilterReader reader = viewing.Reader;
         bool cut = reader.Cameras is not null && !(filter.OwnerUserId is { } owner && owner == viewing.UserId);

@@ -487,13 +487,13 @@ export function DesignSystemPage() {
         >
           {(
             [
-              ['Readout · readout / bold', 'readout', 'bold', 'primary', '12 cameras'],
-              ['Panel title · lg / bold', 'lg', 'bold', 'primary', 'Recording'],
-              ['Title · md / bold', 'md', 'bold', 'primary', 'What to notify'],
-              ['Body · md / regular', 'md', 'regular', 'secondary', 'Footage is kept for 30 days.'],
-              ['Label · md / regular', 'md', 'regular', 'secondary', 'Live quality'],
-              ['Section heading · sm / bold', 'sm', 'bold', 'tertiary-small', 'For everyone'],
-              ['Small · sm / regular', 'sm', 'regular', 'tertiary-small', 'Read at 12:03'],
+              ['Readout: readout / bold', 'readout', 'bold', 'primary', '12 cameras'],
+              ['Panel title: lg / bold', 'lg', 'bold', 'primary', 'Recording'],
+              ['Title: md / bold', 'md', 'bold', 'primary', 'What to notify'],
+              ['Body: md / regular', 'md', 'regular', 'secondary', 'Footage is kept for 30 days.'],
+              ['Label: md / regular', 'md', 'regular', 'secondary', 'Live quality'],
+              ['Section heading: sm / bold', 'sm', 'bold', 'tertiary-small', 'For everyone'],
+              ['Small: sm / regular', 'sm', 'regular', 'tertiary-small', 'Read at 12:03'],
             ] as const
           ).map(([role, size, weight, colour, sample]) => (
             <div key={role} className={styles.typeRow}>
@@ -520,7 +520,7 @@ export function DesignSystemPage() {
           {SPACES.map((name) => (
             <div key={name} className={styles.scaleRow}>
               <span className={styles.mono}>
-                {name} · {value(name)}
+                {name}: {value(name)}
               </span>
               <span className={styles.bar} style={{ width: `var(${name})` }} />
             </div>
@@ -539,7 +539,7 @@ export function DesignSystemPage() {
                 className={styles.box}
                 style={{ height: `var(${name})`, padding: '0 var(--space-3)' }}
               >
-                {name.replace('--size-', '')} · {value(name)}
+                {name.replace('--size-', '')}: {value(name)}
               </div>
             ))}
           </div>
@@ -569,7 +569,7 @@ export function DesignSystemPage() {
           <Sub>Chrome over a picture</Sub>
           <div className={styles.picture}>
             <span className={styles.overlayChrome}>
-              <StatusDot tone="success" /> Gate · Live
+              <StatusDot tone="success" /> Gate, live
             </span>
             <span className={styles.overlayChrome}>thumb-overlay + blur-chrome</span>
           </div>
@@ -695,7 +695,7 @@ function MotionDemo({ values }: { values: Record<string, string> }) {
       {MOTIONS.map((name) => (
         <div key={name} className={styles.scaleRow}>
           <span className={styles.mono}>
-            {name} · {values[name] ?? ''}
+            {name}: {values[name] ?? ''}
           </span>
           <div className={styles.motionTrack} data-on={on ? '' : undefined}>
             <span className={styles.motionDot} style={{ transitionDuration: `var(${name})` }} />
@@ -1971,7 +1971,7 @@ function PlayerControlsPattern() {
     <Block
       id="player-controls"
       title="Player controls"
-      rule="The clip player (ClipPlayer, in a dialog, a sheet or a pane): borderless icon buttons, all one --size-control square (44 px on touch), play/pause the only filled one. One playback row: play/pause, frame back, frame forward and the speed (a 1× button with a small list) on the left; the sound and the quality (one HQ/LQ chip that toggles) on the right. Elapsed / length beside the bar, the clock on its hover and in the details. Previous, next, Download and Open in timeline in the frame's header. Every button has a tooltip with its key; Home goes to the start."
+      rule="The clip player (ClipPlayer, in a dialog, a sheet or a pane): borderless icon buttons, all one --size-control square (44 px on touch), play/pause the only filled one. One playback row: play/pause, frame back, frame forward and the speed (a 1× button with a small list) on the left; the sound and the quality (one HQ/LQ chip that toggles) on the right. Elapsed / length beside the bar, the clock on its hover and in the details. Previous, next, Download and Open in timeline in the frame's header. Every button has a tooltip with its key. An event's window is its start less the camera's pre-roll to its end plus the post-roll, the event in the accent; it plays from the lead-in before the event (Start events earlier by), never before the window, and Home goes to the window's start."
     >
       <PlayerControlsSpecimen />
     </Block>
@@ -2102,7 +2102,7 @@ function FiltersDoDontPattern() {
       <FilterDoDont
         title="A list of ticks"
         why="Every list of checkboxes has All and None, and says Any or Any of these."
-        good={bad([<span key="a">Objects · Any of these</span>, <span key="b">All · None</span>])}
+        good={bad([<span key="a">Objects: Any of these</span>, <span key="b">All, None</span>])}
         bad={bad([<span key="a">Objects</span>, <span key="b">☐ Person ☐ Vehicle ☐ Animal</span>])}
       />
       <FilterDoDont
@@ -2241,7 +2241,7 @@ function FiltersDoDontPattern() {
         title="Plain sentences"
         why="Semicolon chains and system words nobody says: 'Gate: Gate; person; its zone', 'Edited elsewhere, shown as a condition'."
         good={bad([
-          <span key="a">Matches Gate: camera Gate, person, in its zone.</span>,
+          <span key="a">You were notified by Gate (revision 3), push.</span>,
           <span key="b">
             This filter also has a zone condition from before: Gate, zone Gate. It&apos;s kept.
           </span>,
@@ -2252,6 +2252,16 @@ function FiltersDoDontPattern() {
             Zones: Gate on Gate. Edited elsewhere, shown as a condition: kept as it is.
           </span>,
         ])}
+      />
+      <FilterDoDont
+        title="Why is this here?"
+        why="One sentence of the filter, under every result alike: it cannot say which condition did not match, nor who was notified."
+        good={bad([
+          <span key="a">Camera Gate: yes. Person at 60% or more: yes (87%).</span>,
+          <span key="b">Stays 30 s or more: counted at the time, not checked again.</span>,
+          <span key="c">You were notified by Gate (revision 3), push.</span>,
+        ])}
+        bad={bad([<span key="a">Matches Gate: camera Gate, person, in its zone.</span>])}
       />
       <FilterDoDont
         title="Highlights apart"
@@ -2293,7 +2303,7 @@ function FiltersDoDontPattern() {
         title="Rules"
         why="A switch, 'On.', a segmented control and 'Remove the rule' for one choice."
         good={bad([
-          <span key="a">Priority: Normal | Urgent · Keep footage ◉ · Turn off for everyone…</span>,
+          <span key="a">Priority: Normal | Urgent, Keep footage ◉, Turn off for everyone…</span>,
         ])}
         bad={bad([<span key="a">◉ Priority · On. · Normal | Urgent · Remove the rule</span>])}
       />

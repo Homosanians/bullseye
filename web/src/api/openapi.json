@@ -14570,6 +14570,84 @@
         }
       }
     },
+    "/api/v1/events/{id}/explain": {
+      "get": {
+        "tags": [
+          "Events"
+        ],
+        "description": "Why is this event in this filter: each condition re-checked against the stored event (a stateful one counted at the time), the event\u0027s notices the caller may read, and its verdict.",
+        "operationId": "ExplainEvent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplainEventModel"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/devices/{id}/events": {
       "get": {
         "tags": [
@@ -19165,6 +19243,152 @@
           "error"
         ]
       },
+      "ExplainConditionModel": {
+        "required": [
+          "index",
+          "kind",
+          "state",
+          "score",
+          "zonesEntered"
+        ],
+        "type": "object",
+        "properties": {
+          "index": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "score": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "zonesEntered": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ExplainEventModel": {
+        "required": [
+          "eventId",
+          "filter",
+          "revision",
+          "asItIsNow",
+          "conditions",
+          "notices",
+          "urgent",
+          "keepsFootage"
+        ],
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/FilterModel"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "asItIsNow": {
+            "type": "boolean"
+          },
+          "conditions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExplainConditionModel"
+            }
+          },
+          "notices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExplainNoticeModel"
+            }
+          },
+          "urgent": {
+            "type": "boolean"
+          },
+          "keepsFootage": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ExplainNoticeModel": {
+        "required": [
+          "at",
+          "mine",
+          "userName",
+          "filterId",
+          "filterName",
+          "filterRevision",
+          "channel",
+          "level",
+          "result"
+        ],
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "userName": {
+            "type": "string"
+          },
+          "filterId": {
+            "type": "string"
+          },
+          "filterName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "filterRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          }
+        }
+      },
       "FalseAlarmModel": {
         "required": [
           "reviewed",
@@ -19467,6 +19691,24 @@
               "null",
               "string"
             ]
+          },
+          "preRollMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "postRollMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -19739,6 +19981,31 @@
             "items": {
               "type": "string"
             }
+          },
+          "end": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "preRollMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "postRollMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
           }
         }
       },

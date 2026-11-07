@@ -82,6 +82,16 @@ public sealed class FilterRouteParityTests
         Assert.True(lastDay.Length > 0 && lastDay.Length < admin.Length);
         Assert.Equal(lastDay.Length, preview.GetProperty("count").GetInt32());
         Assert.Equal(lastDay, preview.GetProperty("rows").EnumerateArray().Select(row => row.GetProperty("eventId").GetString()));
+        // Each row is its event's whole clip window: its end, and its camera's effective pre-roll and post-roll (the event player's window).
+        SettingsStore settings = host.Services.GetRequiredService<SettingsStore>();
+        Assert.All(preview.GetProperty("rows").EnumerateArray(), row =>
+        {
+            BoxEvent e = events.Find(row.GetProperty("eventId").GetString()!)!;
+            var own = settings.Resolve(e.CameraId!).Settings;
+            Assert.Equal(e.EndUtc, row.GetProperty("end").GetDateTimeOffset());
+            Assert.Equal(((long)own.PreRoll.TotalMilliseconds, (long)own.PostRoll.TotalMilliseconds),
+                (row.GetProperty("preRollMs").GetInt64(), row.GetProperty("postRollMs").GetInt64()));
+        });
         Assert.Equal(
             gateOnly.Count(id => events.Find(id)!.StartUtc >= since),
             (await FiltersApiTests.JsonOf(await vic.GetAsync($"api/v1/filters/{filter}/preview"))).GetProperty("count").GetInt32());

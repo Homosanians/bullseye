@@ -175,7 +175,7 @@ export function App({
   const main = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    document.title = `${title} · Bullseye`;
+    document.title = `${title} – Bullseye`;
   }, [title]);
 
   // Ctrl+K (Cmd+K) anywhere: the settings search, ready to type in. Not over a dialog.

@@ -410,6 +410,8 @@ export function createMockPhase1d(env: Phase1dEnv): {
   /** The rules and every user's views as the old routes leave them, for the filters mock (F5a). */
   alertRules: () => readonly AlertRule[];
   feedViews: () => ReadonlyMap<string, readonly FeedView[]>;
+  /** The feed's row of an event (its object's event), for "Why is this here?". */
+  feedEvent: (eventId: string) => FeedRow | undefined;
 } {
   const rules = makeRules();
   const mutes = new Map<string, Map<string, number>>();
@@ -1034,7 +1036,13 @@ export function createMockPhase1d(env: Phase1dEnv): {
       const rest = (at < 0 ? ordered : ordered.slice(at + 1)).filter(
         (row) => passes(row, query) && (reviewedState === 'all' || row.reviewed !== true),
       );
-      const items = rest.slice(0, limit);
+      // The camera's rolls, as the search gives them: the box's defaults (`events.pre_roll` 5 s,
+      // `events.post_roll` 10 s), the mock keeping no override of them.
+      const items = rest
+        .slice(0, limit)
+        .map((row) =>
+          row.cameraId === null ? row : { ...row, preRollMs: 5_000, postRollMs: 10_000 },
+        );
       const groups =
         show === 'alerts' && before === null
           ? [...new Set(kept.map((row) => row.ruleId ?? ''))].map((ruleId) => {
@@ -1210,5 +1218,6 @@ export function createMockPhase1d(env: Phase1dEnv): {
     },
   };
 
-  return { handlers, alertRules: () => rules, feedViews: () => views };
+  const feedEvent = (eventId: string) => feedRows.find((row) => row.eventId === eventId);
+  return { handlers, alertRules: () => rules, feedViews: () => views, feedEvent };
 }

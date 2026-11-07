@@ -369,11 +369,11 @@ function gapChipWords(
 ): { words: string; name: string; to: number } | null {
   if (neighbours.next != null) {
     const words = `next ${clock.minute(neighbours.next)}`;
-    return { words, name: `No footage · ${words}`, to: neighbours.next };
+    return { words, name: `No footage, ${words}`, to: neighbours.next };
   }
   if (neighbours.previous != null && neighbours.previousEnd != null) {
     const words = `previous ${clock.minute(neighbours.previousEnd)}`;
-    return { words, name: `No footage · ${words}`, to: neighbours.previous };
+    return { words, name: `No footage, ${words}`, to: neighbours.previous };
   }
   return null;
 }

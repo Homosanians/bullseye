@@ -4,6 +4,8 @@ import {
   fractionOf,
   holesIn,
   neighboursOf,
+  playStartOf,
+  playWindowOf,
   readClipSpeed,
   sliderTarget,
   timeAtFraction,
@@ -60,6 +62,35 @@ test('the post roll stops at now for an event that just ended', () => {
   const clip = clipWindowOf({ event: event(START + 10_000), postRollMs: 10_000 }, START + 12_000);
 
   expect(clip.toMs).toBe(START + 12_000);
+});
+
+test('an event that ended after the player was opened keeps its whole span, never cut at a stale now', () => {
+  // The player was opened before the event began (the pane stays while another event is chosen).
+  const clip = clipWindowOf(
+    { event: event(START + 20_000), preRollMs: 3000, postRollMs: 7000 },
+    START - 60_000,
+  );
+
+  expect([clip.eventStartMs, clip.eventEndMs]).toEqual([START, START + 20_000]);
+  expect(clip.toMs).toBeGreaterThanOrEqual(START + 20_000);
+});
+
+test('playback starts the lead-in before the event, never before the window', () => {
+  const clip = clipWindowOf(
+    { event: event(START + 20_000), preRollMs: 5000, postRollMs: 10_000 },
+    START + 3_600_000,
+  );
+
+  expect(playStartOf(clip, 3000)).toBe(START - 3000);
+  expect(playStartOf(clip, 8000)).toBe(START - 5000);
+  expect(playStartOf(clip, 0)).toBe(START);
+  // The window is the camera's rolls; the lead-in moves only the start.
+  expect(playWindowOf(clip, 3000)).toEqual({
+    fromMs: START - 5000,
+    toMs: START + 30_000,
+    startMs: START - 3000,
+    span: { startMs: START, endMs: START + 20_000 },
+  });
 });
 
 test('a moment and its place on the bar convert both ways and clamp to the window', () => {

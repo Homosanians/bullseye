@@ -203,7 +203,7 @@ export function ZoomMinimap({
 }
 
 /**
- * The corner badge of a zoomed tile in the grid (Task 76): the level, "LQ" where the tile could
+ * The corner badge of a zoomed tile in the grid (Task 76) and of the event player's picture: the level, "LQ" where the tile could
  * not be given the main stream for it, and a button that puts the tile back to 1×. It subscribes
  * itself, so the tile does not render with every turn of the wheel.
  */
@@ -245,8 +245,14 @@ export function ZoomBadge({
         aria-label={`Reset zoom of ${name}`}
         onClick={(event) => {
           store.reset();
-          // The badge goes with the zoom: the focus goes back to the tile.
-          event.currentTarget.closest('figure')?.querySelector<HTMLElement>('[data-open]')?.focus();
+          // The badge goes with the zoom: the focus goes back to the tile (a grid's), or to the
+          // picture beside the badge (the event player's).
+          const tile = event.currentTarget.closest('figure');
+          const picture = event.currentTarget.parentElement?.parentElement;
+          (
+            tile?.querySelector<HTMLElement>('[data-open]') ??
+            picture?.querySelector<HTMLElement>('[data-zoomable]')
+          )?.focus();
         }}
       >
         <Icon icon={X} />
