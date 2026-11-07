@@ -501,6 +501,14 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddHostedService(services => services.GetRequiredService<Switchover>());
+
+        // Delivery settings: the subscriptions' channels become each user's channels for each level, with every
+        // subscription that differs keeping its own as a visible override; once, after the switchover's re-run made the subscriptions.
+        builder.Services.AddSingleton(services => new DeliveryChannelsMigration(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+        builder.Services.AddHostedService(services => services.GetRequiredService<DeliveryChannelsMigration>());
         builder.Services.AddSingleton(services => new FilterPaths(
             services.GetRequiredService<ControlDatabase>(),
             services.GetService<NotificationPathChoice>()?.Path ?? NotificationPaths.Live,
@@ -715,6 +723,12 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new NotificationStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new LiveViewStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new PushSubscriptionStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        // The delivery pipeline: the built-in steps and every module's declared ones (IModuleDeliveryPolicy services).
+        builder.Services.AddSingleton(services => new DeliveryPipeline(
+            services.GetServices<IModuleDeliveryPolicy>(),
+            services.GetRequiredService<ModuleRegistry>(),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new DeliverySettingsStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new NotificationDispatcher(
             services.GetRequiredService<IEventBus>(),
@@ -740,7 +754,8 @@ public static class ControlApp
             services.GetRequiredService<FilterPaths>(),
             services.GetRequiredService<FilterCache>(),
             services.GetRequiredService<EventRules>(),
-            services.GetRequiredService<DeliverySettingsStore>()));
+            services.GetRequiredService<DeliverySettingsStore>(),
+            services.GetRequiredService<DeliveryPipeline>()));
         builder.Services.AddHostedService<LogServices>();
 
         // Task 22: the network page. One named client for the connectivity check: 15 s to connect, 60 s a request, no redirect, no cookie.

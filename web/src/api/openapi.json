@@ -24490,7 +24490,8 @@
           "setByUserId",
           "policy",
           "pausedUntil",
-          "mayLeave"
+          "mayLeave",
+          "followsLevel"
         ],
         "type": "object",
         "properties": {
@@ -24550,6 +24551,9 @@
             "format": "date-time"
           },
           "mayLeave": {
+            "type": "boolean"
+          },
+          "followsLevel": {
             "type": "boolean"
           }
         }

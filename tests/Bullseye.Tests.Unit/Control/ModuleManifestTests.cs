@@ -46,7 +46,7 @@ public class ModuleManifestTests
     public void The_schema_refuses_a_field_it_does_not_know_a_wrong_level_and_a_later_schema()
     {
         JsonObject manifest = Plates();
-        manifest["schema"] = 2;
+        manifest["schema"] = 3;
         manifest["extra"] = true;
         manifest["permissions"]![0]!["level"] = "root";
 

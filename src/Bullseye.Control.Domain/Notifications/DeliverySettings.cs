@@ -19,6 +19,9 @@ public enum NoticeDelivery
 
     /// <summary>Not sent: the user paused all notices, and it was not critical.</summary>
     Paused,
+
+    /// <summary>Not sent: no channel could carry it (none chosen, or none set up for the user, such as no device or no address).</summary>
+    NoChannel,
 }
 
 /// <summary>The names of <see cref="NoticeDelivery"/> as stored and as the API gives them.</summary>
@@ -29,6 +32,7 @@ public static class NoticeDeliveries
         NoticeDelivery.Silent => "silent",
         NoticeDelivery.Held => "held",
         NoticeDelivery.Paused => "paused",
+        NoticeDelivery.NoChannel => "no_channel",
         _ => "sent",
     };
 
@@ -37,6 +41,7 @@ public static class NoticeDeliveries
         "silent" => NoticeDelivery.Silent,
         "held" => NoticeDelivery.Held,
         "paused" => NoticeDelivery.Paused,
+        "no_channel" => NoticeDelivery.NoChannel,
         _ => NoticeDelivery.Sent,
     };
 

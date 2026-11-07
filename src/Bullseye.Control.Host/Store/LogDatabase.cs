@@ -267,9 +267,10 @@ public sealed class LogDatabase : IDisposable
         """,
 
         // Delivery settings: what the user's delivery settings did with each notice, beside its delivery's state: sent,
-        // silent (an important notice in quiet hours), held (a normal one in quiet hours, not sent) or paused (all paused, not critical).
+        // silent (an important notice in quiet hours), held (a normal one in quiet hours, not sent), paused (all paused, not critical) or
+        // no_channel (no channel could carry it).
         """
-        ALTER TABLE notice_log ADD COLUMN delivery TEXT NOT NULL DEFAULT 'sent' CHECK (delivery IN ('sent', 'silent', 'held', 'paused'));
+        ALTER TABLE notice_log ADD COLUMN delivery TEXT NOT NULL DEFAULT 'sent' CHECK (delivery IN ('sent', 'silent', 'held', 'paused', 'no_channel'));
         """,
     ];
 

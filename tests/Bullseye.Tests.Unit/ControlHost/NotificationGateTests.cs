@@ -47,6 +47,17 @@ public sealed class NotificationGateTests(ITestOutputHelper output)
 
         SwitchoverCopy rerun = subscribed.Host.Services.GetRequiredService<Switchover>().Run()!;
         Assert.True(rerun.Subscriptions > 0);
+
+        // The subscriptions' channels become each user's channels for each level, every one that differs keeping its own
+        // as an override; once, after the re-run (the fresh box's start ran it on no subscriptions yet). Not one notice changes.
+        Execute(subscribed, $"DELETE FROM meta WHERE key = '{DeliveryChannelsMigration.DoneKey}';");
+        DeliveryChannelsMove moved = subscribed.Host.Services.GetRequiredService<DeliveryChannelsMigration>().Run()!;
+        Assert.Contains(moved.Users, user => user.Overrides > 0);
+        Assert.Contains(subscribed.Host.Services.GetRequiredService<SubscriptionStore>().All(), subscription => subscription.FollowsLevel);
+        foreach (DeliveryChannelsUser user in moved.Users)
+        {
+            output.WriteLine($"{user.UserId}: {user.LevelsText}; {user.Overrides} overrides");
+        }
         foreach (AlertWalk walk in new[] { today, subscribed })
         {
             await StreamAsync(walk);

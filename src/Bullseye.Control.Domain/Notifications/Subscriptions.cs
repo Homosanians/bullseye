@@ -51,7 +51,13 @@ public sealed record Subscription(
     SubscriptionPolicy Policy,
     DateTimeOffset? PausedUntil)
 {
-    /// <summary>True when the subscription sends by this channel.</summary>
+    /// <summary>
+    /// True when the subscription goes by the channels its user's Settings give its level; false when its
+    /// <see cref="Channels"/> are a visible override of its own.
+    /// </summary>
+    public bool FollowsLevel { get; init; }
+
+    /// <summary>True when the subscription's own channels (its override) hold this channel.</summary>
     public bool On(string channel) => Channels.Contains(channel, StringComparer.Ordinal);
 
     /// <summary>True while the user's pause lasts.</summary>

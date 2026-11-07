@@ -190,7 +190,7 @@ public static class SubscriptionSync
                     continue;
                 }
 
-                Execute(connection, transaction, "UPDATE subscriptions SET channels = $channels, level = $level, break_ms = $break, updated_ms = $now WHERE id = $id;",
+                Execute(connection, transaction, "UPDATE subscriptions SET channels = $channels, follows_level = 0, level = $level, break_ms = $break, updated_ms = $now WHERE id = $id;",
                     ("$id", had.Id), ("$channels", JsonSerializer.Serialize(channels)), ("$level", NoticeLevels.Name(level)),
                     ("$break", pause is { } span ? (long)span.TotalMilliseconds : DBNull.Value), ("$now", now.ToUnixTimeMilliseconds()));
                 changed++;

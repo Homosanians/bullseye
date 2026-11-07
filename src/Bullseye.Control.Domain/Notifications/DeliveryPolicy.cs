@@ -1,0 +1,141 @@
+using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Filters;
+
+namespace Bullseye.Control.Domain.Notifications;
+
+/// <summary>
+/// What a delivery step reads (urgency and visible exceptions): whose notice, by which subscription and filter, at which
+/// level, about which event, when; the user's delivery settings and zones; and every channel the box can send by.
+/// </summary>
+public sealed record DeliveryRequest(
+    string UserId,
+    Subscription Subscription,
+    Filter Filter,
+    NoticeLevel Level,
+    BoxEvent Event,
+    DateTimeOffset Now,
+    DeliverySettings Settings,
+    TimeZoneInfo? UserZone,
+    TimeZoneInfo BoxZone,
+    IReadOnlyList<string> Channels);
+
+/// <summary>Where a notice goes so far: the channels, and what is done with it.</summary>
+public sealed record DeliveryPlan(IReadOnlyList<string> Channels, NoticeDelivery Outcome)
+{
+    /// <summary>True when the notice goes out (as usual or silent) by at least one channel.</summary>
+    public bool Goes => Channels.Count > 0 && NoticeDeliveries.Goes(Outcome);
+}
+
+/// <summary>
+/// One step of the delivery pipeline. The steps run in their order, each taking the plan so far and giving the next.
+/// The built-in steps hold the slots 100 (the level's channels in Settings), 200 (the subscription's override) and 300 (quiet hours and
+/// pause); the critical guarantee always runs last. A module adds a step through its manifest's <c>deliverySteps</c>, at a slot
+/// of its own from 1 to 999; the core never names a module.
+/// </summary>
+public interface IDeliveryPolicy
+{
+    /// <summary>The step's id: a built-in's name, or the id its module's manifest declares it by.</summary>
+    string Id { get; }
+
+    DeliveryPlan Apply(DeliveryRequest request, DeliveryPlan plan);
+}
+
+/// <summary>The built-in steps and the run of a pipeline. Pure.</summary>
+public static class DeliveryPolicies
+{
+    public const int LevelTableOrder = 100;
+    public const int OverrideOrder = 200;
+    public const int QuietAndPauseOrder = 300;
+
+    /// <summary>The slots a module's step may take: any but the built-ins'.</summary>
+    public const int FirstModuleSlot = 1;
+    public const int LastModuleSlot = 999;
+
+    public static bool IsBuiltInSlot(int order) => order is LevelTableOrder or OverrideOrder or QuietAndPauseOrder;
+
+    /// <summary>The built-in steps with their slots, in order.</summary>
+    public static IReadOnlyList<(int Order, IDeliveryPolicy Step)> BuiltIn { get; } =
+    [
+        (LevelTableOrder, new LevelTable()),
+        (OverrideOrder, new SubscriptionOverride()),
+        (QuietAndPauseOrder, new QuietHoursAndPause()),
+    ];
+
+    /// <summary>The channels a subscription's notice goes by before quiet hours, pause and any module: its override, else its level's.</summary>
+    public static IReadOnlyList<string> BaseChannels(DeliveryRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return request.Subscription.FollowsLevel
+            ? [.. request.Channels.Where(channel => request.Settings.Delivers(request.Level, channel))]
+            : [.. request.Channels.Where(request.Subscription.On)];
+    }
+
+    /// <summary>Runs the steps in their order, then the critical guarantee.</summary>
+    public static DeliveryPlan Run(IEnumerable<(int Order, IDeliveryPolicy Step)> steps, DeliveryRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(steps);
+        ArgumentNullException.ThrowIfNull(request);
+        var plan = new DeliveryPlan([], NoticeDelivery.Sent);
+        foreach ((_, IDeliveryPolicy step) in steps.OrderBy(step => step.Order))
+        {
+            plan = step.Apply(request, plan);
+        }
+
+        return CriticalGuarantee(request, plan);
+    }
+
+    /// <summary>
+    /// Critical always arrives: never held, paused or silent, and by its base channels when a step left it none. A plan
+    /// with no channel at all is <see cref="NoticeDelivery.NoChannel"/>.
+    /// </summary>
+    public static DeliveryPlan CriticalGuarantee(DeliveryRequest request, DeliveryPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(plan);
+        if (request.Level == NoticeLevel.Critical)
+        {
+            plan = new DeliveryPlan(plan.Channels.Count > 0 ? plan.Channels : BaseChannels(request), NoticeDelivery.Sent);
+        }
+
+        return plan.Channels.Count == 0 ? plan with { Outcome = NoticeDelivery.NoChannel } : plan;
+    }
+
+    /// <summary>Slot 100: the channels the user's Settings give the level.</summary>
+    public sealed class LevelTable : IDeliveryPolicy
+    {
+        public string Id => "level_table";
+
+        public DeliveryPlan Apply(DeliveryRequest request, DeliveryPlan plan)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            ArgumentNullException.ThrowIfNull(plan);
+            return plan with { Channels = [.. request.Channels.Where(channel => request.Settings.Delivers(request.Level, channel))] };
+        }
+    }
+
+    /// <summary>Slot 200: a subscription with channels of its own (a visible override) goes by those instead.</summary>
+    public sealed class SubscriptionOverride : IDeliveryPolicy
+    {
+        public string Id => "subscription_override";
+
+        public DeliveryPlan Apply(DeliveryRequest request, DeliveryPlan plan)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            ArgumentNullException.ThrowIfNull(plan);
+            return request.Subscription.FollowsLevel ? plan : plan with { Channels = [.. request.Channels.Where(request.Subscription.On)] };
+        }
+    }
+
+    /// <summary>Slot 300: pause all and quiet hours (<see cref="DeliverySettings.Decide"/>).</summary>
+    public sealed class QuietHoursAndPause : IDeliveryPolicy
+    {
+        public string Id => "quiet_hours_and_pause";
+
+        public DeliveryPlan Apply(DeliveryRequest request, DeliveryPlan plan)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            ArgumentNullException.ThrowIfNull(plan);
+            return plan with { Outcome = request.Settings.Decide(request.Level, request.Now, request.UserZone, request.BoxZone) };
+        }
+    }
+}

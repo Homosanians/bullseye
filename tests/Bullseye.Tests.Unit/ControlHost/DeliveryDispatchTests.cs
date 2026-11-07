@@ -95,10 +95,11 @@ public sealed class DeliveryDispatchTests
     }
 
     [Fact]
-    public async Task A_channel_turned_off_for_the_subscriptions_level_does_not_send()
+    public async Task A_channel_turned_off_for_the_level_does_not_send_for_a_subscription_that_follows_it()
     {
-        (AlertWalk walk, string anna, _) = await StartAsync(NoticeLevel.Important);
+        (AlertWalk walk, string anna, Subscription tamper) = await StartAsync(NoticeLevel.Important);
         await using AlertWalk owned = walk;
+        Execute(walk, $"UPDATE subscriptions SET follows_level = 1 WHERE id = '{tamper.Id}';");
         Deliver(walk, anna, DeliverySettings.Default with
         {
             Off = new Dictionary<NoticeLevel, IReadOnlySet<string>> { [NoticeLevel.Important] = new HashSet<string> { "email" }, [NoticeLevel.Normal] = new HashSet<string> { "push" } },
@@ -186,42 +187,48 @@ public sealed class DeliveryDispatchTests
         FakeNotificationChannel.Call push = Assert.Single(walk.Push.Calls, call => call.UserId == anna);
         Assert.False(push.Notice.Silent);
         List<NoticeLogRow> rows = [.. walk.Host.Services.GetRequiredService<NoticeLogStore>().Newest(anna, 20)];
-        // The critical one went by both of its level's channels; the held one found them taken, so it adds no row of its own.
+        // The critical one (its override: push) goes first; the held one is logged on the channel left to it.
         Assert.Contains(rows, row => row.SubscriptionId == "all-events-anna" && row.Channel == "push" && row.Delivery == NoticeDelivery.Sent);
-        Assert.Contains(rows, row => row.SubscriptionId == "all-events-anna" && row.Channel == "email" && row.Delivery == NoticeDelivery.Sent);
-        Assert.DoesNotContain(rows, row => row.SubscriptionId == tamper.Id);
+        Assert.Contains(rows, row => row.SubscriptionId == tamper.Id && row.Channel == "email" && row.Delivery == NoticeDelivery.Held);
     }
 
     [Fact]
-    public async Task The_levels_channels_decide_not_the_subscriptions_own()
+    public async Task An_override_goes_by_its_own_channels_and_a_follower_by_its_levels()
     {
         (AlertWalk walk, string anna, Subscription tamper) = await StartAsync(NoticeLevel.Normal);
         await using AlertWalk owned = walk;
 
-        // Her subscription still says push only (deprecated): the grid's e-mail for normal goes too.
-        Execute(walk, $"UPDATE subscriptions SET channels = '[\"push\"]' WHERE id = '{tamper.Id}';");
-
+        // Her level sends by push only; the tamper subscription's own channels (an override) are e-mail only.
+        Deliver(walk, anna, DeliverySettings.Default with
+        {
+            Off = new Dictionary<NoticeLevel, IReadOnlySet<string>> { [NoticeLevel.Normal] = new HashSet<string> { "email" } },
+        });
+        Execute(walk, $"UPDATE subscriptions SET channels = '[\"email\"]', follows_level = 0 WHERE id = '{tamper.Id}';");
         await RaiseAsync(walk);
+        Assert.Equal([("email", DeliveryStates.Sent, NoticeDelivery.Sent)], Log(walk, anna));
 
-        Assert.Equal([("email", DeliveryStates.Sent, NoticeDelivery.Sent), ("push", DeliveryStates.Sent, NoticeDelivery.Sent)], Log(walk, anna));
+        // Following the level again: push only.
+        walk.Host.Time.Advance(TimeSpan.FromMinutes(6));
+        Execute(walk, $"UPDATE subscriptions SET follows_level = 1 WHERE id = '{tamper.Id}';");
+        await RaiseAsync(walk);
+        Assert.Contains(Log(walk, anna), row => row == ("push", DeliveryStates.Sent, NoticeDelivery.Sent));
+        Assert.Single(walk.Email!.Calls, call => call.UserId == anna);
     }
 
     [Fact]
     public async Task A_notice_no_channel_can_carry_is_logged_never_lost()
     {
-        (AlertWalk walk, string anna, _) = await StartAsync(NoticeLevel.Critical);
+        (AlertWalk walk, string anna, Subscription tamper) = await StartAsync(NoticeLevel.Critical);
         await using AlertWalk owned = walk;
 
-        // Stored straight (the route refuses it): critical with every channel off.
-        Deliver(walk, anna, DeliverySettings.Default with
-        {
-            Off = new Dictionary<NoticeLevel, IReadOnlySet<string>> { [NoticeLevel.Critical] = new HashSet<string> { "push", "email" } },
-        });
+        // Her critical override is e-mail only, and she has no address: no channel can carry it.
+        Execute(walk, $"UPDATE subscriptions SET channels = '[\"email\"]' WHERE id = '{tamper.Id}';");
+        walk.Email!.Unavailable = "No e-mail address.";
 
         await RaiseAsync(walk);
 
         Assert.Empty(Calls(walk, anna));
-        Assert.Equal([(DeliveryStates.NoChannel, DeliveryStates.NoChannel, NoticeDelivery.Sent)], Log(walk, anna));
+        Assert.Equal([(DeliveryStates.NoChannel, DeliveryStates.NoChannel, NoticeDelivery.NoChannel)], Log(walk, anna));
     }
 
     [Fact]

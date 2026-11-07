@@ -902,6 +902,18 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: moving the subscriptions' quiet hours failed ({ErrorType}); nothing was changed, and the next start tries again")]
     public static partial void QuietHoursFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Notifications: the delivery step {StepId} of module {ModuleId} is not declared in its manifest; it never runs")]
+    public static partial void DeliveryStepRefused(ILogger logger, string moduleId, string stepId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Notifications: user {UserId}'s channels for each level set from their subscriptions: {Levels}; {Overrides} subscriptions keep their own channels")]
+    public static partial void DeliveryChannelsSet(ILogger logger, string userId, string levels, int overrides);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Notifications: the subscriptions' channels moved to {Users} users' channels for each level, {Overrides} overrides kept")]
+    public static partial void DeliveryChannelsMoved(ILogger logger, int users, int overrides);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: moving the subscriptions' channels failed ({ErrorType}); nothing was changed, and the next start tries again")]
+    public static partial void DeliveryChannelsFailed(ILogger logger, string errorType);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Notifications: user {UserId} changed their delivery settings ({Fields})")]
     public static partial void DeliverySettingsChanged(ILogger logger, string userId, string fields);
 

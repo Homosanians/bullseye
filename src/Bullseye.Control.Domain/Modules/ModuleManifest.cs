@@ -14,8 +14,24 @@ public sealed record ModuleManifest(int Schema, string Id, string Version, strin
     IReadOnlyList<ModuleTable> Tables, IReadOnlyList<string> Models, ModuleBudget Budget,
     ModulePlacementNeeds Placement, IReadOnlyList<ModulePermission> Permissions)
 {
-    /// <summary>The schema version this release reads.</summary>
-    public const int CurrentSchema = 1;
+    /// <summary>The newest schema version this release reads; it reads every one from 1.</summary>
+    public const int CurrentSchema = 2;
+
+    /// <summary>
+    /// The delivery steps the module adds to the notification pipeline (schema 2): each step's id, its slot and the
+    /// permission it runs under. Empty for most modules. The core runs a step only while its module is on and declares it here.
+    /// </summary>
+    public IReadOnlyList<ModuleDeliveryStep> DeliverySteps { get; init; } = [];
+}
+
+/// <summary>
+/// A delivery step a module contributes (schema 2): <paramref name="Id"/> names its code's step; <paramref name="Order"/> is its slot, 1 to 999
+/// and none of the built-ins' (100, 200, 300); <paramref name="Permission"/> is <see cref="Permission"/>, which the module must also declare.
+/// </summary>
+public sealed record ModuleDeliveryStep(string Id, int Order, string Permission)
+{
+    /// <summary>The permission a delivery step runs under: it reads who is told about what, and decides the channels.</summary>
+    public const string DeliveryPermission = "notifications.delivery";
 }
 
 /// <summary>The licence flag a module needs (D3) and what kind of licence it is: <c>free</c>, <c>paid</c> or <c>trial</c>.</summary>
@@ -63,10 +79,12 @@ public static class ModuleManifestRules
         foreach (ModuleManifest manifest in manifests)
         {
             string who = $"The module {manifest.Id}";
-            if (manifest.Schema != ModuleManifest.CurrentSchema)
+            if (manifest.Schema is < 1 or > ModuleManifest.CurrentSchema)
             {
-                problems.Add($"{who} has manifest schema {manifest.Schema}; this release reads schema {ModuleManifest.CurrentSchema}.");
+                problems.Add($"{who} has manifest schema {manifest.Schema}; this release reads schema 1 to {ModuleManifest.CurrentSchema}.");
             }
+
+            problems.AddRange(DeliveryStepProblems(manifest, who));
 
             if (!manifest.Settings.Contains(manifest.Switch.Setting, StringComparer.Ordinal))
             {
@@ -104,6 +122,11 @@ public static class ModuleManifestRules
             .GroupBy(claim => claim.path, StringComparer.Ordinal)
             .Where(group => group.Count() > 1)
             .Select(group => $"The setting {group.Key} is claimed by more than one module: {string.Join(", ", group.Select(claim => claim.Id))}."));
+        problems.AddRange(manifests
+            .SelectMany(manifest => manifest.DeliverySteps.Select(step => (step.Order, manifest.Id)))
+            .GroupBy(slot => slot.Order)
+            .Where(group => group.Count() > 1)
+            .Select(group => $"The delivery slot {group.Key} is taken by more than one module: {string.Join(", ", group.Select(slot => slot.Id))}."));
 
         for (int i = 0; i < manifests.Count; i++)
         {
@@ -117,6 +140,34 @@ public static class ModuleManifestRules
         }
 
         return problems;
+    }
+
+    private static IEnumerable<string> DeliveryStepProblems(ModuleManifest manifest, string who)
+    {
+        if (manifest.DeliverySteps.Count > 0 && manifest.Schema < 2)
+        {
+            yield return $"{who} declares delivery steps, which come with manifest schema 2.";
+        }
+
+        foreach (ModuleDeliveryStep step in manifest.DeliverySteps)
+        {
+            if (step.Order is < Notifications.DeliveryPolicies.FirstModuleSlot or > Notifications.DeliveryPolicies.LastModuleSlot
+                || Notifications.DeliveryPolicies.IsBuiltInSlot(step.Order))
+            {
+                yield return $"{who}: its delivery step {step.Id} takes slot {step.Order}; a module's step takes 1 to 999, not 100, 200 or 300.";
+            }
+
+            if (step.Permission != ModuleDeliveryStep.DeliveryPermission
+                || !manifest.Permissions.Any(permission => permission.Name == ModuleDeliveryStep.DeliveryPermission))
+            {
+                yield return $"{who}: its delivery step {step.Id} must run under {ModuleDeliveryStep.DeliveryPermission}, which the module must declare.";
+            }
+        }
+
+        foreach (IGrouping<string, ModuleDeliveryStep> twice in manifest.DeliverySteps.GroupBy(step => step.Id, StringComparer.Ordinal).Where(group => group.Count() > 1))
+        {
+            yield return $"{who} declares the delivery step {twice.Key} twice.";
+        }
     }
 
     /// <summary>True when one prefix is the other, or the other's ancestor, segment by segment (<c>/api/v1/plates</c> holds <c>/api/v1/plates/lists</c>, not <c>/api/v1/platesx</c>).</summary>

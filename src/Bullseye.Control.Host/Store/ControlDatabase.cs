@@ -673,6 +673,9 @@ public sealed class ControlDatabase : IDisposable
             updated_ms INTEGER NOT NULL
         ) WITHOUT ROWID;
         ALTER TABLE push_subscriptions ADD COLUMN named INTEGER NOT NULL DEFAULT 0 CHECK (named IN (0, 1));
+        -- A subscription follows the channels its user's Settings give its level (1), or has its own as a visible override (0). Every
+        -- subscription made before keeps its own channels until DeliveryChannelsMigration sets each user's levels and lets those that match follow.
+        ALTER TABLE subscriptions ADD COLUMN follows_level INTEGER NOT NULL DEFAULT 0 CHECK (follows_level IN (0, 1));
         """,
     ];
 
