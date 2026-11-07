@@ -3194,6 +3194,8 @@ export const PROBLEM_RULE_EXISTS = 'urn:bullseye:problem:rule-exists';
 export const PROBLEM_FILTER_IN_USE = 'urn:bullseye:problem:filter-in-use';
 /** 409: a rule acts box-wide, so it goes on a public filter only. */
 export const PROBLEM_RULES_PUBLIC_ONLY = 'urn:bullseye:problem:rules-public-only';
+/** 409 (E2): an audience notifies others, so only a public filter has one; the web app shows the server's title. */
+export const PROBLEM_AUDIENCE_PUBLIC_ONLY = 'urn:bullseye:problem:audience-public-only';
 /** 429, with `Retry-After`: two filter previews are running already. */
 export const PROBLEM_TOO_MANY_PREVIEWS = 'urn:bullseye:problem:too-many-previews';
 
