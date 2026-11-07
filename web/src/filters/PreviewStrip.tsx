@@ -20,11 +20,15 @@ export function hitOfPreviewRow(row: FilterPreviewRow): EventHit {
       cameraId: row.cameraId,
       severity: 'info',
       start: row.at,
-      end: null,
+      // An older box sends no end: the event is taken as still going on.
+      end: row.end ?? null,
       message: '',
     },
     details: { rule: null, objectClass: row.label, confidence: null, timeSource: null },
     footage: row.cameraId === null ? 'unknown' : 'available',
+    // The camera's own rolls, as a search result has them; an older box sends none (the built-in ones).
+    ...(row.preRollMs === undefined ? {} : { preRollMs: row.preRollMs }),
+    ...(row.postRollMs === undefined ? {} : { postRollMs: row.postRollMs }),
   };
 }
 

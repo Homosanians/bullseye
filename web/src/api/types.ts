@@ -3295,6 +3295,11 @@ export interface FilterPreviewRow {
   objectId: string | null;
   label: string | null;
   zones: string[];
+  // When it ended (left out while it goes on, and by an older box), and the camera's effective
+  // pre-roll and post-roll (left out for an event of no camera, and by an older box).
+  end?: string;
+  preRollMs?: number;
+  postRollMs?: number;
 }
 /** "Would have matched `count` times in the last 24 h" (at least, when `capped`), and the newest rows. */
 export interface FilterPreview {

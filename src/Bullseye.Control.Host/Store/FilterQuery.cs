@@ -68,7 +68,7 @@ public sealed class FilterQuery(LogDatabase database)
             var sql = new FilterSqlWriter();
             string where = filter.Sql(sql, reader, context);
             command.CommandText = $"""
-                SELECT e.id, e.camera_id, e.start_ms, e.source, e.kind, o.id, o.label, o.zones_entered
+                SELECT e.id, e.camera_id, e.start_ms, e.source, e.kind, o.id, o.label, o.zones_entered, e.end_ms
                 FROM events e LEFT JOIN objects o ON o.id = (SELECT id FROM objects WHERE event_id = e.id ORDER BY id LIMIT 1)
                 WHERE e.id >= $lower AND e.start_ms >= $since AND {where} ORDER BY e.id DESC LIMIT $rows;
                 """;
@@ -88,7 +88,10 @@ public sealed class FilterQuery(LogDatabase database)
                     reader2.GetString(4),
                     reader2.IsDBNull(5) ? null : reader2.GetString(5),
                     reader2.IsDBNull(6) ? null : reader2.GetString(6),
-                    zones));
+                    zones)
+                {
+                    End = reader2.IsDBNull(8) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader2.GetInt64(8)),
+                });
             }
         }
 
@@ -129,7 +132,11 @@ public sealed class FilterQuery(LogDatabase database)
 }
 
 /// <summary>One event a filter's preview found: the event, its camera, when, its source and kind, and its first object's label and zones.</summary>
-public sealed record FilterPreviewRow(string EventId, string? CameraId, DateTimeOffset At, string Source, string Kind, string? ObjectId, string? Label, IReadOnlyList<string> Zones);
+public sealed record FilterPreviewRow(string EventId, string? CameraId, DateTimeOffset At, string Source, string Kind, string? ObjectId, string? Label, IReadOnlyList<string> Zones)
+{
+    /// <summary>When the event ended; null while it goes on.</summary>
+    public DateTimeOffset? End { get; init; }
+}
 
 /// <summary>What a statement with a filter's query form needs of its connection and command.</summary>
 public static class FilterSqlFunctions
