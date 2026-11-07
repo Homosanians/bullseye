@@ -865,6 +865,8 @@ export function FilterEditor({
       {panel !== null && phone && (
         <Modal
           title={panelTitle(panel)}
+          // The title takes the focus, so no field's tip opens over the panel by itself.
+          initialFocus="title"
           onClose={() => {
             setPanel(null);
           }}
