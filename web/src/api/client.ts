@@ -94,6 +94,7 @@ import {
   isFilterPreview,
   isFilterRule,
   isFilterRuleList,
+  isFilterAudience,
   isFilterSummaryList,
   isFilterSubscription,
   isFilterSubscriptionList,
@@ -237,6 +238,8 @@ import type {
   FilterPlace,
   FilterPlacesDraft,
   FilterPreview,
+  FilterAudience,
+  FilterAudienceDraft,
   FilterRule,
   FilterRuleChange,
   FilterRuleDraft,
@@ -677,6 +680,9 @@ export interface ApiClient {
   /** Admins: for a user. */
   putSubscription(draft: AdminSubscriptionDraft): Promise<FilterSubscription>;
   deleteSubscription(subscriptionId: string): Promise<void>;
+  /** Admins: a public filter's audience, everyone (people added later included) or chosen. */
+  getFilterAudience(filterId: string): Promise<FilterAudience>;
+  setFilterAudience(filterId: string, draft: FilterAudienceDraft): Promise<FilterAudience>;
   listFilterRules(filterId: string): Promise<FilterRule[]>;
   addFilterRule(filterId: string, draft: FilterRuleDraft): Promise<FilterRule>;
   changeFilterRule(filterId: string, ruleId: string, change: FilterRuleChange): Promise<FilterRule>;
@@ -887,6 +893,8 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET filters/summary': isFilterSummaryList,
   'POST subscriptions': isFilterSubscription,
   'DELETE subscriptions/{id}': null,
+  'GET filters/{id}/audience': isFilterAudience,
+  'PUT filters/{id}/audience': isFilterAudience,
   'GET filters/{id}/rules': isFilterRuleList,
   'POST filters/{id}/rules': isFilterRule,
   'PUT filters/{id}/rules/{ruleId}': isFilterRule,
@@ -1803,6 +1811,12 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     deleteSubscription(subscriptionId) {
       return call('DELETE subscriptions/{id}', subscriptionId, undefined);
+    },
+    getFilterAudience(filterId) {
+      return call('GET filters/{id}/audience', filterId, undefined);
+    },
+    setFilterAudience(filterId, draft) {
+      return call('PUT filters/{id}/audience', filterId, draft);
     },
     listFilterRules(filterId) {
       return call('GET filters/{id}/rules', filterId, undefined);

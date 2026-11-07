@@ -3341,6 +3341,18 @@ export interface AdminSubscriptionDraft {
   quietHours?: WeekSchedule | null;
   policy?: 'may_leave';
 }
+/**
+ * A public filter's audience: `everyone`, people added later included, given the
+ * admin's subscription at these channels and level; or `chosen`, the subscriptions as they stand.
+ */
+export interface FilterAudience {
+  audience: 'everyone' | 'chosen';
+  channels: SubscriptionChannel[] | null;
+  level: NoticeLevel | null;
+}
+export type FilterAudienceDraft =
+  | { audience: 'everyone'; channels: SubscriptionChannel[]; level?: NoticeLevel }
+  | { audience: 'chosen' };
 export const FILTER_RULE_KINDS = ['priority', 'keep_footage'] as const;
 export type FilterRuleKind = (typeof FILTER_RULE_KINDS)[number];
 /** An admin's rule on a filter. `params` null: a kind or version this release keeps and does not act on. */
@@ -3440,6 +3452,10 @@ export interface ApiRoutes {
   'POST subscriptions': Route<AdminSubscriptionDraft, FilterSubscription>;
   /** Admins. 204; 404. */
   'DELETE subscriptions/{id}': Route<undefined, undefined>;
+  /** Admins: a public filter's audience. 404. */
+  'GET filters/{id}/audience': Route<undefined, FilterAudience>;
+  /** Admins: everyone (people added later included) or the chosen users (audited). 404; 409 not public; 422. */
+  'PUT filters/{id}/audience': Route<FilterAudienceDraft, FilterAudience>;
   /** Admins. 404. */
   'GET filters/{id}/rules': Route<undefined, FilterRule[]>;
   /** Admins. 201; 404; 409 `PROBLEM_RULE_EXISTS`; 422. */
@@ -3471,6 +3487,8 @@ export const FILTERS_ROUTES = [
   'GET filters/summary',
   'POST subscriptions',
   'DELETE subscriptions/{id}',
+  'GET filters/{id}/audience',
+  'PUT filters/{id}/audience',
   'GET filters/{id}/rules',
   'POST filters/{id}/rules',
   'PUT filters/{id}/rules/{ruleId}',

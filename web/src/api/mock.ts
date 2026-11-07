@@ -748,6 +748,7 @@ export function createMockControlPlane(
     alertRules: () => phase1d.alertRules(),
     feedViews: () => phase1d.feedViews(),
     cameraEvents: () => phase1c.events(),
+    userIds: () => phase1b.userIds(),
   });
 
   /** The System page's route: administrators only (the 1b mock gives them every right). */

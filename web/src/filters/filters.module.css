@@ -571,3 +571,10 @@
     min-height: var(--size-touch);
   }
 }
+
+/* A card's current value, in one line under its title: "Everyone (including people added later)". */
+.filtersCardValue {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+}

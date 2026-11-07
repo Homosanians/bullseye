@@ -109,6 +109,15 @@ public sealed record FilterRuleBadge(string Kind, bool On, DateTimeOffset? OffUn
 public sealed record SubscriptionRequest(IReadOnlyList<string?>? Channels, string? Level, int? BreakSeconds, IReadOnlyList<string?>? QuietHours, DateTimeOffset? PausedUntil);
 
 /// <summary>An admin's subscription for a user (<c>POST subscriptions</c>): who, which filter, and as <see cref="SubscriptionRequest"/>; <paramref name="Policy"/> only <c>may_leave</c>.</summary>
+/// <summary>
+/// A public filter's audience: <c>everyone</c>, users made later included, given the admin's subscription at
+/// <paramref name="Channels"/> and <paramref name="Level"/>; or <c>chosen</c>, the subscriptions as they stand (both left out).
+/// </summary>
+public sealed record FilterAudienceModel(string Audience, IReadOnlyList<string>? Channels, string? Level);
+
+/// <summary>An audience as sent: <c>everyone</c> with its channels (at least one) and level (left out: normal), or <c>chosen</c>.</summary>
+public sealed record FilterAudienceRequest(string? Audience, IReadOnlyList<string?>? Channels, string? Level);
+
 public sealed record AdminSubscriptionRequest(
     string? UserId, string? FilterId, IReadOnlyList<string?>? Channels, string? Level, int? BreakSeconds, IReadOnlyList<string?>? QuietHours, string? Policy);
 
@@ -295,6 +304,26 @@ public static class FiltersApi
             .Produces<SubscriptionModel>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        api.MapGet("filters/{id}/audience", GetAudience)
+            .WithName("GetFilterAudience").WithTags("Filters")
+            .WithDescription("A public filter's audience: everyone (people added later included) at its channels and level, or the chosen users.")
+            .RequireAccess(AccessAction.ChangeSystemSettings)
+            .Produces<FilterAudienceModel>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        api.MapPut("filters/{id}/audience", PutAudienceAsync)
+            .WithName("PutFilterAudience").WithTags("Filters")
+            .WithDescription("Sets a public filter's audience. Everyone: every user but the setter and those who left it gets the admin's subscription now, and each user made later too. Chosen: the subscriptions stay as they are.")
+            .RequireAccess(AccessAction.ChangeSystemSettings)
+            .TakesJson<FilterAudienceRequest>()
+            .Produces<FilterAudienceModel>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
@@ -848,6 +877,58 @@ public static class FiltersApi
         }
 
         return Results.Ok(Model(written));
+    }
+
+    private static FilterAudienceModel AudienceModel(FilterAudience? audience) =>
+        audience is null ? new FilterAudienceModel("chosen", null, null) : new FilterAudienceModel("everyone", audience.Channels, NoticeLevels.Name(audience.Level));
+
+    private static IResult GetAudience(string id, FilterStore filters, SubscriptionStore subscriptions) =>
+        filters.Find(id) is { Visibility: FilterVisibility.Public } filter && !IsSystem(filter)
+            ? Results.Ok(AudienceModel(subscriptions.AudienceOf(id)))
+            : Problems.Missing("The filter");
+
+    private static async Task<IResult> PutAudienceAsync(string id, HttpContext context, FilterStore filters, SubscriptionStore subscriptions, ILoggerFactory loggers)
+    {
+        JsonBody.Read<FilterAudienceRequest> body = await JsonBody.ReadAsync<FilterAudienceRequest>(context, MaxBodyBytes).ConfigureAwait(false);
+        if (body.Problem is { } problem)
+        {
+            return problem;
+        }
+
+        if (filters.Find(id) is not { } filter || IsSystem(filter))
+        {
+            return Problems.Missing("The filter");
+        }
+
+        if (filter.Visibility != FilterVisibility.Public)
+        {
+            return Problems.Of(StatusCodes.Status409Conflict, Problems.RulesPublicOnly, "Only a public filter notifies others", "Make the filter public first.");
+        }
+
+        FilterAudienceRequest sent = body.Value!;
+        Principal admin = context.Principal()!;
+        if (sent.Audience == "chosen")
+        {
+            subscriptions.SetAudience(filter.Id, null, admin.User.Id);
+            AuditFilter(context, loggers, AuditActions.SubscriptionChanged, filter.Id, $"set the filter {filter.Name} to notify the chosen users", "audience chosen");
+            return Results.Ok(AudienceModel(null));
+        }
+
+        if (sent.Audience != "everyone")
+        {
+            return Problems.Invalid(new FieldError("audience", "Must be everyone or chosen."));
+        }
+
+        (Subscription? draft, List<FieldError> errors) = SubscriptionOf(sent.Channels, sent.Level, null, null, null);
+        if (errors.Count > 0)
+        {
+            return Problems.Invalid([.. errors]);
+        }
+
+        var everyone = new FilterAudience(filter.Id, draft!.Channels, draft.Level, admin.User.Id);
+        subscriptions.SetAudience(filter.Id, everyone, admin.User.Id);
+        AuditFilter(context, loggers, AuditActions.SubscriptionChanged, filter.Id, $"set the filter {filter.Name} to notify everyone, including people added later", "audience everyone");
+        return Results.Ok(AudienceModel(everyone));
     }
 
     private static IResult DeleteSubscription(string id, HttpContext context, SubscriptionStore subscriptions, FilterStore filters, AccountStore accounts, ILoggerFactory loggers)

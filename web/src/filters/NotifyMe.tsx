@@ -120,16 +120,22 @@ function NotifyOthers({ filter }: { filter: SavedFilter }) {
   const [users, setUsers] = useState<readonly UserSummary[]>([]);
   const [theirs, setTheirs] = useState<readonly FilterSubscription[]>([]);
   const [chosen, setChosen] = useState<ReadonlySet<string> | null>(null);
+  const [everyone, setEveryone] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
-    void Promise.all([api.listUsers(), api.listSubscriptions({ filter: filter.id })]).then(
-      ([list, subscriptions]) => {
+    void Promise.all([
+      api.listUsers(),
+      api.listSubscriptions({ filter: filter.id }),
+      api.getFilterAudience(filter.id),
+    ]).then(
+      ([list, subscriptions, audience]) => {
         if (!live) return;
         setUsers(list.filter((user) => user.id !== me?.id));
         setTheirs(subscriptions.filter((one) => one.userId !== me?.id));
+        setEveryone(audience.audience === 'everyone');
       },
       () => undefined,
     );
@@ -141,10 +147,32 @@ function NotifyOthers({ filter }: { filter: SavedFilter }) {
   if (users.length === 0) return null;
   const subscribed = new Set(theirs.map((one) => one.userId));
   const ticked = chosen ?? subscribed;
+  /** Everyone: stored on the box, so people added later are notified too. */
+  const notifyEveryone = async () => {
+    setBusy(true);
+    setRefusal(null);
+    try {
+      await api.setFilterAudience(filter.id, { audience: 'everyone', ...STARTS_AS });
+      setEveryone(true);
+      setTheirs(
+        (await api.listSubscriptions({ filter: filter.id })).filter((one) => one.userId !== me?.id),
+      );
+      setChosen(null);
+    } catch (failure) {
+      setRefusal(refusalWords(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+  /** Names ticked by hand are the chosen users, even when every name is ticked. */
   const save = async (next: ReadonlySet<string>) => {
     setBusy(true);
     setRefusal(null);
     try {
+      if (everyone) {
+        await api.setFilterAudience(filter.id, { audience: 'chosen' });
+        setEveryone(false);
+      }
       for (const user of users) {
         const had = theirs.find((one) => one.userId === user.id);
         if (next.has(user.id) && !had)
@@ -170,12 +198,22 @@ function NotifyOthers({ filter }: { filter: SavedFilter }) {
           variant="link"
           disabled={busy}
           onClick={() => {
-            void save(new Set(users.map((user) => user.id)));
+            void notifyEveryone();
           }}
         >
           Notify everyone
         </Button>
       </div>
+      <p className={styles.filtersCardValue}>
+        {everyone
+          ? 'Everyone (including people added later)'
+          : subscribed.size === 0
+            ? 'No one yet'
+            : `Chosen: ${users
+                .filter((user) => subscribed.has(user.id))
+                .map((user) => user.name)
+                .join(', ')}`}
+      </p>
       <p className={styles.filtersNote}>Set by admin: each can change theirs, and leave it.</p>
       {users.map((user) => (
         <Checkbox

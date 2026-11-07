@@ -168,6 +168,8 @@ export interface Phase1b {
   mayPlayBack(cameraId: string): boolean;
   /** The signed-in user's id: what the per-user marks of Phase 1d are kept under. */
   userId(): string;
+  /** Every user's id. */
+  userIds(): string[];
   /** Whether the signed-in user holds `ManageSystem`: the administrators. */
   mayManageSystem(): boolean;
   /** Whether the signed-in user may edit this camera's settings. */
@@ -1815,6 +1817,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     maySeeEvent,
     mayPlayBack: (cameraId) => mayWatch(cameraId) && may('playback'),
     userId: () => currentId,
+    userIds: () => users.map((user) => user.id),
     mayManageSystem: isAdmin,
     mayEditDevice: (cameraId) =>
       may('editDeviceSettings') && inScope(current().editScope, cameraId),

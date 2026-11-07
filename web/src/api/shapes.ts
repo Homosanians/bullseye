@@ -190,6 +190,7 @@ import {
   type FilterPreview,
   type FilterPreviewRow,
   type FilterRule,
+  type FilterAudience,
   type FilterRuleBadge,
   type FilterSummary,
   type FilterSubscription,
@@ -2198,6 +2199,13 @@ export const isFilterSubscription = (value: unknown): value is FilterSubscriptio
   isOneOf(SUBSCRIPTION_POLICIES, value.policy) &&
   isNullable(isIso)(value.pausedUntil) &&
   typeof value.mayLeave === 'boolean';
+
+export const isFilterAudience = (value: unknown): value is FilterAudience =>
+  isRecord(value) &&
+  (value.audience === 'everyone' || value.audience === 'chosen') &&
+  (value.channels === null ||
+    (Array.isArray(value.channels) && value.channels.every((one) => typeof one === 'string'))) &&
+  isNullable(isString)(value.level);
 
 export const isFilterSubscriptionList = (value: unknown): value is FilterSubscription[] =>
   Array.isArray(value) && value.every(isFilterSubscription);

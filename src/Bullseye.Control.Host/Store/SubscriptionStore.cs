@@ -5,6 +5,9 @@ using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Store;
 
+/// <summary>A public filter's audience "everyone": the channels and level a user is given it at, and the admin who set it.</summary>
+public sealed record FilterAudience(string FilterId, IReadOnlyList<string> Channels, NoticeLevel Level, string? SetByUserId);
+
 /// <summary>
 /// The subscriptions (R4) in the control database: one user's "notify me about this filter". One per user and filter (R10). Read
 /// by the dispatcher's subscription path; written by the migration (F3) and, from F5, by the routes.
@@ -99,8 +102,137 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
             }
 
             Notifications.SubscriptionSync.Matrix(connection, transaction, userId, filter);
+            // A user who leaves stays out of the filter's "everyone" (now or later): never given it again.
+            using SqliteCommand left = connection.CreateCommand();
+            left.Transaction = transaction;
+            left.CommandText = "INSERT OR IGNORE INTO filter_audience_leaves (filter_id, user_id, left_ms) VALUES ($filter, $user, $now);";
+            left.Parameters.AddWithValue("$filter", filter);
+            left.Parameters.AddWithValue("$user", userId);
+            left.Parameters.AddWithValue("$now", time.GetUtcNow().ToUnixTimeMilliseconds());
+            left.ExecuteNonQuery();
             return true;
         });
+    }
+
+    /// <summary>The filter's audience "everyone" (its channels and level); null for the chosen users.</summary>
+    public FilterAudience? AudienceOf(string filterId)
+    {
+        ArgumentNullException.ThrowIfNull(filterId);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT channels, level, set_by_user_id FROM filter_audiences WHERE filter_id = $filter;";
+        command.Parameters.AddWithValue("$filter", filterId);
+        using SqliteDataReader reader = command.ExecuteReader();
+        return reader.Read()
+            ? new FilterAudience(filterId, JsonSerializer.Deserialize<string[]>(reader.GetString(0)) ?? [], NoticeLevels.Parse(reader.GetString(1)) ?? NoticeLevel.Normal,
+                reader.IsDBNull(2) ? null : reader.GetString(2))
+            : null;
+    }
+
+    /// <summary>
+    /// Sets the filter's audience: "everyone" (<paramref name="everyone"/> not null) gives every user but the setter and those who left the
+    /// admin's subscription where they have none, and the users made later too; null: the chosen users, the subscriptions as they stand.
+    /// </summary>
+    /// <returns>How many subscriptions were made.</returns>
+    public int SetAudience(string filterId, FilterAudience? everyone, string? setterId)
+    {
+        ArgumentNullException.ThrowIfNull(filterId);
+        DateTimeOffset now = time.GetUtcNow();
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            if (everyone is null)
+            {
+                command.CommandText = "DELETE FROM filter_audiences WHERE filter_id = $filter;";
+                command.Parameters.AddWithValue("$filter", filterId);
+                command.ExecuteNonQuery();
+                return 0;
+            }
+
+            command.CommandText = """
+                INSERT INTO filter_audiences (filter_id, audience, channels, level, set_by_user_id, updated_ms) VALUES ($filter, 'everyone', $channels, $level, $by, $now)
+                ON CONFLICT (filter_id) DO UPDATE SET channels = excluded.channels, level = excluded.level, set_by_user_id = excluded.set_by_user_id, updated_ms = excluded.updated_ms;
+                """;
+            command.Parameters.AddWithValue("$filter", filterId);
+            command.Parameters.AddWithValue("$channels", JsonSerializer.Serialize(everyone.Channels));
+            command.Parameters.AddWithValue("$level", NoticeLevels.Name(everyone.Level));
+            command.Parameters.AddWithValue("$by", (object?)everyone.SetByUserId ?? DBNull.Value);
+            command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
+            command.ExecuteNonQuery();
+            int made = 0;
+            foreach (string user in Users(connection, transaction))
+            {
+                if (user != setterId)
+                {
+                    made += Give(connection, transaction, user, everyone, now) ? 1 : 0;
+                }
+            }
+
+            return made;
+        });
+    }
+
+    /// <summary>A user just made: the admin's subscription to every filter whose audience is everyone (inside the caller's transaction).</summary>
+    public static void JoinEveryone(SqliteConnection connection, SqliteTransaction transaction, string userId, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        var audiences = new List<FilterAudience>();
+        using (SqliteCommand command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = """
+                SELECT a.filter_id, a.channels, a.level, a.set_by_user_id FROM filter_audiences a JOIN filters f ON f.id = a.filter_id
+                WHERE a.audience = 'everyone' AND f.visibility = 'public';
+                """;
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                audiences.Add(new FilterAudience(reader.GetString(0), JsonSerializer.Deserialize<string[]>(reader.GetString(1)) ?? [],
+                    NoticeLevels.Parse(reader.GetString(2)) ?? NoticeLevel.Normal, reader.IsDBNull(3) ? null : reader.GetString(3)));
+            }
+        }
+
+        foreach (FilterAudience audience in audiences)
+        {
+            Give(connection, transaction, userId, audience, now);
+        }
+    }
+
+    private static bool Give(SqliteConnection connection, SqliteTransaction transaction, string userId, FilterAudience audience, DateTimeOffset now)
+    {
+        using SqliteCommand check = connection.CreateCommand();
+        check.Transaction = transaction;
+        check.CommandText = """
+            SELECT EXISTS (SELECT 1 FROM subscriptions WHERE user_id = $user AND filter_id = $filter)
+                OR EXISTS (SELECT 1 FROM filter_audience_leaves WHERE user_id = $user AND filter_id = $filter);
+            """;
+        check.Parameters.AddWithValue("$user", userId);
+        check.Parameters.AddWithValue("$filter", audience.FilterId);
+        if (Convert.ToInt64(check.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) != 0)
+        {
+            return false;
+        }
+
+        return Insert(connection, transaction, new Subscription(Bullseye.Security.GlobalIds.New(now, AudienceIds), userId, audience.FilterId, audience.Channels,
+            audience.Level, null, null, SubscriptionSetBy.Admin, audience.SetByUserId, SubscriptionPolicy.MayLeave, null), now);
+    }
+
+    private static readonly System.Security.Cryptography.RandomNumberGenerator AudienceIds = System.Security.Cryptography.RandomNumberGenerator.Create();
+
+    private static List<string> Users(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT id FROM users;";
+        using SqliteDataReader reader = command.ExecuteReader();
+        var users = new List<string>();
+        while (reader.Read())
+        {
+            users.Add(reader.GetString(0));
+        }
+
+        return users;
     }
 
     /// <summary>The user's subscription to the filter; null when they have none.</summary>

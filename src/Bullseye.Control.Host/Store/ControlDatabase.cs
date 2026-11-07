@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 21;
+    public const int SchemaVersion = 22;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -629,6 +629,26 @@ public sealed class ControlDatabase : IDisposable
         // had that filters dropped ("Rule limit removed: open the Front door filter instead."). Null for most filters.
         """
         ALTER TABLE filters ADD COLUMN note TEXT;
+        """,
+
+        // 22: E2. A public filter's audience "everyone": a user
+        // made later is given the admin's subscription (may leave) at these channels and level. No row: the chosen users, the subscriptions
+        // as they stand. A user who left an "everyone" subscription is kept out: never given it again, by an arrival or the audience set again.
+        """
+        CREATE TABLE filter_audiences (
+            filter_id TEXT PRIMARY KEY REFERENCES filters (id) ON DELETE CASCADE,
+            audience TEXT NOT NULL CHECK (audience IN ('everyone')),
+            channels TEXT NOT NULL,
+            level TEXT NOT NULL DEFAULT 'normal' CHECK (level IN ('normal', 'important', 'critical')),
+            set_by_user_id TEXT,
+            updated_ms INTEGER NOT NULL
+        );
+        CREATE TABLE filter_audience_leaves (
+            filter_id TEXT NOT NULL REFERENCES filters (id) ON DELETE CASCADE,
+            user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+            left_ms INTEGER NOT NULL,
+            PRIMARY KEY (filter_id, user_id)
+        );
         """,
     ];
 

@@ -35,6 +35,7 @@ import {
   type FilterConditions,
   type FilterPlace,
   type FilterRule,
+  type FilterAudience,
   type FilterSubscription,
   type FilterZonePick,
   type RulePick,
@@ -42,6 +43,8 @@ import {
   type SavedFilter,
 } from './types';
 import { forbidden, invalid, noContent, notFound, ok, problem, type Answer } from './mockPhase1b';
+
+const CHOSEN: FilterAudience = { audience: 'chosen', channels: null, level: null };
 
 export type FiltersHandlers = {
   [Key in (typeof FILTERS_ROUTES)[number]]: (
@@ -66,6 +69,8 @@ export interface FiltersEnv {
   feedViews(): ReadonlyMap<string, readonly FeedView[]>;
   /** The demo's camera events, for the preview. */
   cameraEvents?: () => readonly BoxEventModel[];
+  /** Every user's id: who a filter's audience "everyone" reaches. */
+  userIds?: () => readonly string[];
 }
 
 const DAY_MS = 86_400_000;
@@ -230,6 +235,9 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
   const places = new Map<string, FilterPlace[]>();
   const subscriptions = new Map<string, FilterSubscription>();
   const rules = new Map<string, FilterRule>();
+  /** Filters whose audience is everyone, and who left one ("filter user"): never given it again. */
+  const audiences = new Map<string, FilterAudience>();
+  const left = new Set<string>();
   let next = 1;
   const newId = (prefix: string) => `${prefix}-${String(next++)}`;
   const at = () => new Date(env.now).toISOString();
@@ -677,6 +685,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
       if (!mine) return notFound('The subscription was not found');
       if (!mine.mayLeave) return forbidden();
       subscriptions.delete(mine.id);
+      left.add(`${id} ${env.userId()}`);
       return noContent;
     },
 
@@ -741,6 +750,55 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
           ),
         ),
       );
+    },
+
+    'GET filters/{id}/audience': (_request, id) => {
+      if (!env.isAdmin()) return forbidden();
+      const filter = find(id);
+      if (!filter || filter.visibility !== 'public') return notFound('The filter was not found');
+      return ok(200, structuredClone(audiences.get(id) ?? CHOSEN));
+    },
+
+    'PUT filters/{id}/audience': (request, id) => {
+      if (!env.isAdmin()) return forbidden();
+      const filter = find(id);
+      if (!filter) return notFound('The filter was not found');
+      if (filter.visibility !== 'public')
+        return problem(409, 'Only a public filter notifies others', {
+          type: PROBLEM_RULES_PUBLIC_ONLY,
+        });
+      if (request.audience === 'chosen') {
+        audiences.delete(id);
+        return ok(200, CHOSEN);
+      }
+      const everyone: FilterAudience = {
+        audience: 'everyone',
+        channels: [...new Set(request.channels)],
+        level: request.level ?? 'normal',
+      };
+      audiences.set(id, everyone);
+      for (const userId of env.userIds?.() ?? []) {
+        const has = [...subscriptions.values()].some(
+          (one) => one.filterId === id && one.userId === userId,
+        );
+        if (userId === env.userId() || has || left.has(`${id} ${userId}`)) continue;
+        const made: FilterSubscription = {
+          id: newId('subscription'),
+          userId,
+          filterId: id,
+          channels: [...(everyone.channels ?? ['push'])],
+          level: everyone.level ?? 'normal',
+          breakSeconds: null,
+          quietHours: null,
+          setBy: 'admin',
+          setByUserId: env.userId(),
+          policy: 'may_leave',
+          pausedUntil: null,
+          mayLeave: true,
+        };
+        subscriptions.set(made.id, made);
+      }
+      return ok(200, structuredClone(everyone));
     },
 
     'POST subscriptions': (request) => {

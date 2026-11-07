@@ -472,6 +472,19 @@ test('an admin notifies everyone on a public filter: subscriptions set by admin,
     ]);
   });
   expect(within(others).getByRole('checkbox', { name: 'Ann' })).toBeChecked();
+  // Everyone is stored, so people added later are notified too; the card says so.
+  expect((await api.getFilterAudience(gate.id)).audience).toBe('everyone');
+  expect(
+    await within(others).findByText('Everyone (including people added later)'),
+  ).toBeInTheDocument();
+  // Unticking one makes it the chosen users: the names, no longer everyone.
+  await user.click(within(others).getByRole('checkbox', { name: 'Ann' }));
+  await user.click(within(others).getByRole('button', { name: 'Save who is notified' }));
+  await waitFor(async () => {
+    expect((await api.getFilterAudience(gate.id)).audience).toBe('chosen');
+  });
+  expect(await within(others).findByText('Chosen: Ben')).toBeInTheDocument();
+  expect(within(others).queryByText('Everyone (including people added later)')).toBeNull();
 });
 
 test('rules: priority is Normal | Urgent (normal is no rule), keep footage one switch, and one Turn off for everyone with its end', async () => {
