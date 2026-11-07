@@ -39,16 +39,27 @@ export interface StageFallback {
 }
 
 /** The LQ/HQ switch of the bar, the same in the live bar and its phone tray. */
-export function QualitySwitch({ quality }: { quality: StageQuality }) {
+export function QualitySwitch({
+  quality,
+  inTray,
+}: {
+  quality: StageQuality;
+  /** Drawn as in the tray (true) or in the bar (false) whatever the screen: the design system's specimens. */
+  inTray?: boolean;
+}) {
   const { fallback } = quality;
-  const marked = (role: StreamRole) => fallback !== undefined && quality.value === role;
-  const tip = (role: StreamRole) =>
-    marked(role) && fallback
-      ? fallback.retry
-        ? `${fallback.reason} Pick ${STREAM_SHORT[role]} again to retry.`
-        : fallback.reason
-      : undefined;
-  return (
+  // A touch screen has no tooltip: in the tray of a phone held upright the reason is a line under
+  // the switch, never in the tile's caption.
+  const phone = useMediaQuery(PHONE_UPRIGHT_QUERY);
+  const compact = inTray ?? phone;
+  const why =
+    fallback === undefined
+      ? undefined
+      : fallback.retry
+        ? `${fallback.reason} Pick ${STREAM_SHORT[quality.value]} again to retry.`
+        : fallback.reason;
+  const marked = (role: StreamRole) => why !== undefined && quality.value === role;
+  const control = (
     <SegmentedControl
       label="Picture quality"
       variant="track"
@@ -57,14 +68,33 @@ export function QualitySwitch({ quality }: { quality: StageQuality }) {
         label: STREAM_SHORT[role],
         ariaLabel: STREAM_WORDS[role],
         mark: marked(role),
-        title: tip(role),
-        description: marked(role) ? fallback?.reason : undefined,
+        title: marked(role) ? why : undefined,
+        description: marked(role) ? why : undefined,
       }))}
       value={quality.value}
       onChange={quality.onChange}
       onReselect={() => fallback?.retry?.()}
     />
   );
+  if (!compact || why === undefined) return control;
+  return (
+    <span className={styles.qualityWithWhy}>
+      {control}
+      {/* The switch's description says it to a screen reader: once, not twice. */}
+      <span className={styles.qualityWhy} aria-hidden="true" data-testid="quality-why">
+        {why}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * The reason of a fallback as "⋯" says it after its name: the first sentence, in lower case,
+ * without its stop ("main stream couldn't start").
+ */
+export function fallbackShort(reason: string): string {
+  const first = reason.split('. ')[0]?.replace(/\.$/, '') ?? reason;
+  return first.charAt(0).toLowerCase() + first.slice(1);
 }
 
 const STREAM_SHORT: Record<StreamRole, string> = { sub: 'LQ', main: 'HQ' };
@@ -208,6 +238,8 @@ export function StageControls({
   talkSettings,
   settings,
 }: StageControlsProps) {
+  // A fallback said on LQ/HQ is said on "⋯" too, where the tray hides the switch (a phone held upright).
+  const overflowMark = quality?.fallback ? fallbackShort(quality.fallback.reason) : undefined;
   const clock = useZoneClock();
   const now = useNow();
   // The tile's full screen when it gives one: a bar that goes (live to Playback) does not end it.
@@ -369,7 +401,7 @@ export function StageControls({
               <Icon icon={full ? Minimize : Maximize} />
             </button>
           )}
-          <StageOverflow menuSlot>
+          <StageOverflow menuSlot mark={overflowMark}>
             {talkSettings}
             {ptzToggle}
             {ptzBar}
@@ -411,7 +443,7 @@ export function StageControls({
         {speaker}
         {talk}
         {talkSettings}
-        <StageOverflow>
+        <StageOverflow mark={overflowMark}>
           <StatsButton mode="live" />
           <ShortcutsHelp mode="live" />
           {ptzToggle}

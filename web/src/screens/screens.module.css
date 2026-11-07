@@ -3355,6 +3355,43 @@ a.cardStorage:hover {
 }
 
 /*
+ * A stream that fell back: "⋯" carries the LQ/HQ option's warning dot in its
+ * top right corner, so that the hidden switch is found.
+ */
+.stageButton[data-marked] {
+  position: relative;
+}
+
+.stageButtonMark {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+}
+
+/*
+ * In the tray, the reason of a fallback is one short muted line directly under LQ/HQ: a touch
+ * screen has no tooltip. Never in the tile's caption.
+ */
+.qualityWithWhy {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+  max-width: 100%;
+}
+
+.qualityWhy {
+  max-width: 32ch;
+  /* Muted on either bar (light under the picture, dark over it): the bar's own text, softened. */
+  color: var(--bar-fg);
+  opacity: 0.8;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  text-align: right;
+  white-space: normal;
+}
+
+/*
  * The Live grid on a phone held upright: no scroller in sight. It stays mounted
  * (the grid's Playback reads its footage), off the screen and inert (GridTimelineDock).
  */

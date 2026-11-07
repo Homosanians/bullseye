@@ -277,7 +277,7 @@ test('what the tile has to say in the first second of the view does not cut off 
   await waitFor(() => {
     expect(
       within(large).getByRole('radio', { name: 'High quality (main stream)' }),
-    ).toHaveAccessibleDescription(FALLBACK);
+    ).toHaveAccessibleDescription(`${FALLBACK} Pick HQ again to retry.`);
   });
   expect(screen.getByRole('status')).toHaveTextContent('Gate, shown large on the main stream.');
 });
@@ -297,7 +297,7 @@ test('a fallback of the one-camera view is said on its quality switch, never und
   const large = screen.getByRole('figure', { name: 'Gate' });
   const hq = within(large).getByRole('radio', { name: 'High quality (main stream)' });
   await waitFor(() => {
-    expect(hq).toHaveAccessibleDescription(FALLBACK);
+    expect(hq).toHaveAccessibleDescription(`${FALLBACK} Pick HQ again to retry.`);
   });
   // The choice stays, with a mark and the reason on its tooltip.
   expect(hq).toBeChecked();

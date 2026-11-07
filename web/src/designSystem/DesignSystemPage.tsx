@@ -1927,7 +1927,7 @@ function StreamFallbackPattern() {
     <Block
       id="stream-fallback"
       title="Stream fallback"
-      rule="A stream fallback is shown on the quality switch, never as a caption sentence. The caption keeps the name and the status. In the one-camera view the chosen HQ or LQ stays selected with a warning dot; its tooltip and description give the reason in one plain sentence, and picked again it retries. A grid tile shows a small LQ badge at its top right with the same reason as its tooltip and name."
+      rule="A stream fallback is shown on the quality switch, never as a caption sentence. The caption keeps the name and the status. In the one-camera view the chosen HQ or LQ stays selected with a warning dot; its tooltip and description give the reason in one plain sentence, and picked again it retries (“Pick HQ again to retry” is part of the description). On a phone held upright “⋯” carries the same dot and says why in its name (“More controls, main stream couldn't start”), and its tray has the reason as one short muted line directly under LQ/HQ: a touch screen has no tooltip. A grid tile shows a small LQ badge at its top right with the same reason as its tooltip and name."
     >
       <StreamFallbackSpecimen />
     </Block>

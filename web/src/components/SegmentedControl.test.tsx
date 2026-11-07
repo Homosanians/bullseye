@@ -107,8 +107,14 @@ test('an option can carry a mark and a reason, and the chosen one picked again i
   expect(onReselect).toHaveBeenCalledWith('main');
   expect(onPick).not.toHaveBeenCalled();
 
+  // Space on the selected option, with the keyboard, is the same retry.
+  hq.focus();
+  await user.keyboard(' ');
+  expect(onReselect).toHaveBeenCalledTimes(2);
+  expect(onPick).not.toHaveBeenCalled();
+
   // A pick of the other option is a change, never a retry.
   await user.click(lq);
   expect(onPick).toHaveBeenCalledWith('sub');
-  expect(onReselect).toHaveBeenCalledTimes(1);
+  expect(onReselect).toHaveBeenCalledTimes(2);
 });
