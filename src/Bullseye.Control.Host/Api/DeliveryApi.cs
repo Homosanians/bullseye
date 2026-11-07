@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Notifications;
@@ -25,8 +26,13 @@ public sealed record DeliverySettingsModel(
 /// <summary>The channels each level uses, as sent. A level left out keeps every channel.</summary>
 public sealed record DeliveryChannelsRequest(IReadOnlyList<string?>? Normal, IReadOnlyList<string?>? Important, IReadOnlyList<string?>? Critical);
 
-/// <summary>The body of <c>PUT notifications/delivery</c>: the whole settings. A pause that has ended is none.</summary>
-public sealed record DeliverySettingsRequest(DeliveryChannelsRequest? Channels, IReadOnlyList<string?>? QuietHours, string? TimeZone, DateTimeOffset? PausedUntil);
+/// <summary>
+/// The body of <c>PUT notifications/delivery</c>. What is left out keeps what is stored: a level left out of <paramref name="Channels"/>, and
+/// <paramref name="QuietHours"/>, <paramref name="TimeZone"/> or <paramref name="PausedUntil"/> left out; <c>null</c> clears one. A pause that
+/// has ended is none. <paramref name="QuietHours"/>: seven strings of 24 <c>0</c>/<c>1</c>; <paramref name="TimeZone"/>: an IANA name;
+/// <paramref name="PausedUntil"/>: a moment.
+/// </summary>
+public sealed record DeliverySettingsRequest(DeliveryChannelsRequest? Channels, JsonElement QuietHours, JsonElement TimeZone, JsonElement PausedUntil);
 
 /// <summary>The body of <c>PUT notifications/email</c>: the user's own address; null or empty removes it.</summary>
 public sealed record MyEmailRequest(string? Email);
@@ -144,7 +150,9 @@ public static class DeliveryApi
         DeliverySettingsRequest request = body.Value!;
         DateTimeOffset now = time.GetUtcNow();
         var errors = new List<FieldError>();
-        var off = new Dictionary<NoticeLevel, IReadOnlySet<string>>();
+        UserRecord user = context.SignedInUser()!;
+        DeliverySettings before = store.Of(user.Id);
+        var off = before.Off.ToDictionary(pair => pair.Key, pair => pair.Value);
         foreach ((NoticeLevel level, IReadOnlyList<string?>? on) in new[]
         {
             (NoticeLevel.Normal, request.Channels?.Normal),
@@ -174,16 +182,41 @@ public static class DeliveryApi
             off[level] = new HashSet<string>(channels.Where(channel => !on.Contains(channel, StringComparer.Ordinal)), StringComparer.Ordinal);
         }
 
-        WeekSchedule? quiet = null;
-        if (request.QuietHours is not null && !WeekSchedule.TryParse(request.QuietHours, out quiet))
+        WeekSchedule? quiet = before.QuietHours;
+        if (Given(request.QuietHours) is { } hours)
         {
-            errors.Add(new FieldError("quietHours", "Must be seven days of 24 hours, each 0 or 1, Monday first."));
+            quiet = null;
+            string?[]? days = hours.ValueKind == JsonValueKind.Array && hours.EnumerateArray().All(day => day.ValueKind == JsonValueKind.String)
+                ? [.. hours.EnumerateArray().Select(day => day.GetString())]
+                : null;
+            if (hours.ValueKind != JsonValueKind.Null && !WeekSchedule.TryParse(days, out quiet))
+            {
+                errors.Add(new FieldError("quietHours", "Must be seven days of 24 hours, each 0 or 1, Monday first."));
+            }
         }
 
-        string? zone = string.IsNullOrWhiteSpace(request.TimeZone) ? null : request.TimeZone.Trim();
-        if (zone is not null && SettingTimeZones.Find(zone) is null)
+        string? zone = before.TimeZone;
+        if (Given(request.TimeZone) is { } name)
         {
-            errors.Add(new FieldError("timeZone", "Must be a time zone's IANA name, such as Europe/Berlin, or null for the server's."));
+            zone = name.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(name.GetString()) ? name.GetString()!.Trim() : null;
+            if (name.ValueKind is not (JsonValueKind.Null or JsonValueKind.String) || (zone is not null && SettingTimeZones.Find(zone) is null))
+            {
+                errors.Add(new FieldError("timeZone", "Must be a time zone's IANA name, such as Europe/Berlin, or null for the server's."));
+            }
+        }
+
+        DateTimeOffset? paused = before.Paused(now) ? before.PausedUntil : null;
+        if (Given(request.PausedUntil) is { } until)
+        {
+            paused = null;
+            if (until.ValueKind == JsonValueKind.String && until.TryGetDateTimeOffset(out DateTimeOffset moment))
+            {
+                paused = moment > now ? moment : null;
+            }
+            else if (until.ValueKind != JsonValueKind.Null)
+            {
+                errors.Add(new FieldError("pausedUntil", "Must be a moment, or null for no pause."));
+            }
         }
 
         if (errors.Count > 0)
@@ -191,9 +224,7 @@ public static class DeliveryApi
             return Problems.Invalid([.. errors]);
         }
 
-        UserRecord user = context.SignedInUser()!;
-        DeliverySettings before = store.Of(user.Id);
-        DeliverySettings saved = store.Save(user.Id, new DeliverySettings(off, quiet, zone, request.PausedUntil is { } until && until > now ? until : null));
+        DeliverySettings saved = store.Save(user.Id, new DeliverySettings(off, quiet, zone, paused));
 
         // Which parts changed, never what they changed to.
         List<string> fields = [];
@@ -222,6 +253,9 @@ public static class DeliveryApi
 
         return Results.Ok(Describe(saved, channels, settings.ResolveGlobal().Settings.TimeZone, now));
     }
+
+    /// <summary>A field the body named (null included); null when it was left out.</summary>
+    private static JsonElement? Given(JsonElement field) => field.ValueKind == JsonValueKind.Undefined ? null : field;
 
     private static async Task<IResult> PutEmailAsync(HttpContext context, AccountStore accounts)
     {

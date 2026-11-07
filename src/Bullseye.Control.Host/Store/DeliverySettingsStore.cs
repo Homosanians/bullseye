@@ -33,6 +33,17 @@ public sealed class DeliverySettingsStore(ControlDatabase database, TimeProvider
         return reader.Read() ? Read(reader) : DeliverySettings.Default;
     }
 
+    /// <summary>True when the user has saved their delivery settings (a row exists), whatever they hold.</summary>
+    public static bool Saved(SqliteConnection connection, SqliteTransaction? transaction, string userId)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT 1 FROM delivery_settings WHERE user_id = $user;";
+        command.Parameters.AddWithValue("$user", userId);
+        return command.ExecuteScalar() is not null;
+    }
+
     /// <summary>Every user's settings that differ from the defaults, by user id.</summary>
     public IReadOnlyDictionary<string, DeliverySettings> All()
     {

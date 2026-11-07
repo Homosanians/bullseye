@@ -16540,28 +16540,9 @@
                       }
                     }
                   },
-                  "quietHours": {
-                    "type": [
-                      "null",
-                      "array"
-                    ],
-                    "items": {
-                      "type": "string"
-                    }
-                  },
-                  "timeZone": {
-                    "type": [
-                      "null",
-                      "string"
-                    ]
-                  },
-                  "pausedUntil": {
-                    "type": [
-                      "null",
-                      "string"
-                    ],
-                    "format": "date-time"
-                  }
+                  "quietHours": {},
+                  "timeZone": {},
+                  "pausedUntil": {}
                 }
               }
             }

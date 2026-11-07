@@ -57,6 +57,19 @@ public sealed record Subscription(
     /// </summary>
     public bool FollowsLevel { get; init; }
 
+    /// <summary>The channels the old routes know: what <see cref="Resolved"/> reads a following subscription's level by.</summary>
+    public static IReadOnlyList<string> MatrixChannels { get; } = ["push", "email"];
+
+    /// <summary>
+    /// The channels it goes by: its own (an override), or, while it follows its level, the channels the user's settings give that level.
+    /// A following subscription's stored channels are not data: only this reads it.
+    /// </summary>
+    public IReadOnlyList<string> Resolved(DeliverySettings settings, IEnumerable<string>? channels = null)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return FollowsLevel ? [.. (channels ?? MatrixChannels).Where(channel => settings.Delivers(Level, channel))] : Channels;
+    }
+
     /// <summary>True when the subscription's own channels (its override) hold this channel.</summary>
     public bool On(string channel) => Channels.Contains(channel, StringComparer.Ordinal);
 

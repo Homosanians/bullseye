@@ -105,7 +105,7 @@ public sealed class DeliveryChannelsMigrationTests
         Assert.Equal(["email"], DeliveryApiChannels(delivery.Of(petr), NoticeLevel.Critical));
         Assert.True(Of(host, petrA).FollowsLevel);
 
-        Assert.Equal(2, move.Overrides);
+        Assert.Equal(2, move.Users.Where(user => user.UserId == ivan || user.UserId == olga || user.UserId == petr).Sum(user => user.Overrides));
         Assert.Contains(move.Users, user => user.UserId == ivan && user.LevelsText == "normal: push" && user.Overrides == 1);
     }
 
@@ -126,6 +126,42 @@ public sealed class DeliveryChannelsMigrationTests
         host.Services.GetRequiredService<DeliveryChannelsMigration>().Run();
 
         Assert.True(host.Services.GetRequiredService<DeliverySettingsStore>().Of(vera).Delivers(NoticeLevel.Critical, "push"));
+    }
+
+    [Fact]
+    public async Task A_user_who_saved_their_settings_keeps_them_and_the_rest_become_overrides()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string anna = User(host, "anna");
+        DeliverySettingsStore delivery = host.Services.GetRequiredService<DeliverySettingsStore>();
+        delivery.Save(anna, DeliverySettings.Default);
+        string a = Subscribe(host, anna, "f-a", NoticeLevel.Normal, "push");
+        string b = Subscribe(host, anna, "f-b", NoticeLevel.Normal, "push", "email");
+
+        host.Services.GetRequiredService<DeliveryChannelsMigration>().Run();
+
+        Assert.True(delivery.Of(anna).Delivers(NoticeLevel.Normal, "email"));
+        Assert.False(Of(host, a).FollowsLevel);
+        Assert.True(Of(host, b).FollowsLevel);
+        Assert.Empty(Of(host, b).Channels);
+    }
+
+    [Fact]
+    public async Task It_waits_for_the_camera_alarms_conversion_and_covers_what_it_made()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string anna = User(host, "anna");
+        Subscribe(host, anna, "f-a", NoticeLevel.Normal, "push");
+        DeliveryChannelsMigration migration = host.Services.GetRequiredService<DeliveryChannelsMigration>();
+
+        // The conversion failed at the start (its key is not there): the move waits, whatever the order of start.
+        Execute(host, $"DELETE FROM meta WHERE key = '{Bullseye.Control.Host.Alerts.CameraAlarmsMigration.DoneKey}';");
+        Assert.Null(migration.Run());
+
+        // It runs later; then the move.
+        new Bullseye.Control.Host.Alerts.CameraAlarmsMigration(host.Services.GetRequiredService<ControlDatabase>(), host.Time, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance).Run();
+        Assert.NotNull(migration.Run());
+        Assert.False(host.Services.GetRequiredService<DeliverySettingsStore>().Of(anna).Delivers(NoticeLevel.Normal, "email"));
     }
 
     [Fact]

@@ -109,7 +109,7 @@ public sealed class DeliveryPipelineTests
     }
 
     /// <summary>The plates manifest at schema 2 with a delivery step at slot 250, under the delivery permission.</summary>
-    private static ModuleRegistry RegistryWithStep(int order = 250, bool permission = true, int schema = 2)
+    internal static ModuleRegistry RegistryWithStep(int order = 250, bool permission = true, int schema = 2)
     {
         JsonObject manifest = ModuleManifestTests.Plates();
         manifest["schema"] = schema;
@@ -161,6 +161,73 @@ public sealed class DeliveryPipelineTests
 
         Assert.False(settings.ResolveGlobal().Settings.Plates);
         Assert.Equal(Both, pipeline.Plan(Request(Sub(NoticeLevel.Normal, true))).Channels);
+    }
+
+    /// <summary>A module's step that always throws.</summary>
+    internal sealed class Throws : IModuleDeliveryPolicy
+    {
+        public int Calls { get; private set; }
+
+        public string ModuleId => "plates";
+
+        public string Id => "no_email_at_gate";
+
+        public DeliveryPlan Apply(DeliveryRequest request, DeliveryPlan plan)
+        {
+            Calls++;
+            throw new InvalidOperationException("The module broke.");
+        }
+    }
+
+    [Fact]
+    public void A_step_that_throws_is_passed_over_and_the_plan_stands_as_before_it()
+    {
+        var pipeline = new DeliveryPipeline([new Throws()], RegistryWithStep(), null, NullLogger.Instance);
+
+        DeliveryPlan normal = pipeline.Plan(Request(Sub(NoticeLevel.Normal, true), EmailOffFor(NoticeLevel.Normal)));
+        DeliveryPlan critical = pipeline.Plan(Request(Sub(NoticeLevel.Critical, true)));
+
+        Assert.Equal(["push"], normal.Channels);
+        Assert.Equal((NoticeDelivery.Sent, NoticeDelivery.Sent), (normal.Outcome, critical.Outcome));
+        Assert.Equal(Both, critical.Channels);
+    }
+
+    [Fact]
+    public void A_step_that_keeps_failing_is_cut_off_and_its_module_shows_as_failed()
+    {
+        var step = new Throws();
+        var pipeline = new DeliveryPipeline([step], RegistryWithStep(), null, NullLogger.Instance);
+
+        for (int i = 0; i < DeliveryPipeline.BreakAfter + 2; i++)
+        {
+            Assert.Equal(Both, pipeline.Plan(Request(Sub(NoticeLevel.Normal, true))).Channels);
+        }
+
+        Assert.Equal(DeliveryPipeline.BreakAfter, step.Calls);
+        Assert.Equal(["plates"], pipeline.FailedModules);
+    }
+
+    /// <summary>A module's step naming a channel the box does not send by.</summary>
+    private sealed class OnlySms : IModuleDeliveryPolicy
+    {
+        public string ModuleId => "plates";
+
+        public string Id => "no_email_at_gate";
+
+        public DeliveryPlan Apply(DeliveryRequest request, DeliveryPlan plan) => plan with { Channels = ["sms"] };
+    }
+
+    [Fact]
+    public void A_step_cannot_silence_critical_by_naming_a_channel_the_box_has_not()
+    {
+        var pipeline = new DeliveryPipeline([new OnlySms()], RegistryWithStep(), null, NullLogger.Instance);
+
+        DeliveryPlan critical = pipeline.Plan(Request(Sub(NoticeLevel.Critical, true)));
+        DeliveryPlan normal = pipeline.Plan(Request(Sub(NoticeLevel.Normal, true)));
+
+        Assert.Equal(NoticeDelivery.Sent, critical.Outcome);
+        Assert.Equal(Both, critical.Channels);
+        Assert.Equal(NoticeDelivery.NoChannel, normal.Outcome);
     }
 
     [Theory]

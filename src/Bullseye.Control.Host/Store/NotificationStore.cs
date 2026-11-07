@@ -72,6 +72,8 @@ public sealed class NotificationStore(ControlDatabase database, TimeProvider? ti
         }
 
         HashSet<string> filters = [.. FilterStore.All(connection, null).Select(filter => filter.Id)];
+        Domain.Notifications.DeliverySettings delivery = DeliverySettingsStore.Of(connection, null, userId);
+        bool Sends(Domain.Notifications.Subscription subscription, string channel) => subscription.Resolved(delivery).Contains(channel, StringComparer.Ordinal);
         Dictionary<string, Domain.Notifications.Subscription> mine = SubscriptionStore.All(connection, null)
             .Where(subscription => subscription.UserId == userId).ToDictionary(subscription => subscription.FilterId, StringComparer.Ordinal);
         return
@@ -87,7 +89,7 @@ public sealed class NotificationStore(ControlDatabase database, TimeProvider? ti
                 }
 
                 return mine.TryGetValue(filter, out Domain.Notifications.Subscription? subscription)
-                    ? row with { Push = subscription.On("push"), Email = subscription.On("email") }
+                    ? row with { Push = Sends(subscription, "push"), Email = Sends(subscription, "email") }
                     : row with { Push = false, Email = false };
             }),
         ];

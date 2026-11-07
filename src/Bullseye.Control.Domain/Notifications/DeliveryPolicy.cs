@@ -47,7 +47,7 @@ public static class DeliveryPolicies
     public const int OverrideOrder = 200;
     public const int QuietAndPauseOrder = 300;
 
-    /// <summary>The slots a module's step may take: any but the built-ins'.</summary>
+    /// <summary>The slots a module's step may take: any but the built-ins'. Two modules may share a slot: they run by module id (additive points).</summary>
     public const int FirstModuleSlot = 1;
     public const int LastModuleSlot = 999;
 
@@ -70,28 +70,42 @@ public static class DeliveryPolicies
             : [.. request.Channels.Where(request.Subscription.On)];
     }
 
-    /// <summary>Runs the steps in their order, then the critical guarantee.</summary>
-    public static DeliveryPlan Run(IEnumerable<(int Order, IDeliveryPolicy Step)> steps, DeliveryRequest request)
+    /// <summary>
+    /// Runs the steps in their order, then the critical guarantee. A step that throws is passed over: the plan stays as it was before it,
+    /// <paramref name="failed"/> is told, and the rest run.
+    /// </summary>
+    public static DeliveryPlan Run(IEnumerable<(int Order, IDeliveryPolicy Step)> steps, DeliveryRequest request, Action<IDeliveryPolicy, Exception>? failed = null)
     {
         ArgumentNullException.ThrowIfNull(steps);
         ArgumentNullException.ThrowIfNull(request);
         var plan = new DeliveryPlan([], NoticeDelivery.Sent);
-        foreach ((_, IDeliveryPolicy step) in steps.OrderBy(step => step.Order))
+        foreach ((_, IDeliveryPolicy step) in steps)
         {
-            plan = step.Apply(request, plan);
+            try
+            {
+                plan = step.Apply(request, plan) ?? plan;
+            }
+#pragma warning disable CA1031 // Any step may fail in any way; the notice must still be planned by the others.
+            catch (Exception error)
+#pragma warning restore CA1031
+            {
+                failed?.Invoke(step, error);
+            }
         }
 
         return CriticalGuarantee(request, plan);
     }
 
     /// <summary>
-    /// Critical always arrives: never held, paused or silent, and by its base channels when a step left it none. A plan
+    /// The last word on every plan. Its channels are only channels the box sends by (a step may name one that does not exist). Critical always
+    /// arrives: never held, paused or silent, and by its base channels when the steps left it none the box sends by. A plan
     /// with no channel at all is <see cref="NoticeDelivery.NoChannel"/>.
     /// </summary>
     public static DeliveryPlan CriticalGuarantee(DeliveryRequest request, DeliveryPlan plan)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(plan);
+        plan = plan with { Channels = [.. (plan.Channels ?? []).Where(channel => request.Channels.Contains(channel, StringComparer.Ordinal)).Distinct(StringComparer.Ordinal)] };
         if (request.Level == NoticeLevel.Critical)
         {
             plan = new DeliveryPlan(plan.Channels.Count > 0 ? plan.Channels : BaseChannels(request), NoticeDelivery.Sent);

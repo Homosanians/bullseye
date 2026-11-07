@@ -902,6 +902,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: moving the subscriptions' quiet hours failed ({ErrorType}); nothing was changed, and the next start tries again")]
     public static partial void QuietHoursFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: the delivery step {StepId} of {ModuleId} failed ({ErrorType}); the notice is planned without it")]
+    public static partial void DeliveryStepFailed(ILogger logger, string moduleId, string stepId, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: the delivery step {StepId} of module {ModuleId} failed {Count} times in a row; it is cut off until the next start, and the module shows as failed")]
+    public static partial void DeliveryStepCutOff(ILogger logger, string moduleId, string stepId, int count);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Notifications: the delivery step {StepId} of module {ModuleId} is not declared in its manifest; it never runs")]
     public static partial void DeliveryStepRefused(ILogger logger, string moduleId, string stepId);
 

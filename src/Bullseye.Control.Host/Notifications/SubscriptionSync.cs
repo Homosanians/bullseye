@@ -185,12 +185,19 @@ public static class SubscriptionSync
                     pause = follows && had.Break == before!.Cooldown ? pause : had.Break;
                 }
 
-                if (had.Channels.SequenceEqual(channels, StringComparer.Ordinal) && had.Level == level && had.Break == pause)
+                // A subscription that follows its level keeps following: its channels are its level's, which this route does not set.
+                IReadOnlyList<string> hadChannels = had.Resolved(DeliverySettingsStore.Of(connection, transaction, userId));
+                if (had.FollowsLevel)
+                {
+                    channels = [.. hadChannels];
+                }
+
+                if (hadChannels.SequenceEqual(channels, StringComparer.Ordinal) && had.Level == level && had.Break == pause)
                 {
                     continue;
                 }
 
-                Execute(connection, transaction, "UPDATE subscriptions SET channels = $channels, follows_level = 0, level = $level, break_ms = $break, updated_ms = $now WHERE id = $id;",
+                Execute(connection, transaction, "UPDATE subscriptions SET channels = CASE follows_level WHEN 1 THEN '[]' ELSE $channels END, level = $level, break_ms = $break, updated_ms = $now WHERE id = $id;",
                     ("$id", had.Id), ("$channels", JsonSerializer.Serialize(channels)), ("$level", NoticeLevels.Name(level)),
                     ("$break", pause is { } span ? (long)span.TotalMilliseconds : DBNull.Value), ("$now", now.ToUnixTimeMilliseconds()));
                 changed++;
@@ -230,7 +237,10 @@ public static class SubscriptionSync
             INSERT INTO notification_rules (user_id, trigger, push, email) VALUES ($user, $trigger, $push, $email)
             ON CONFLICT (user_id, trigger) DO UPDATE SET push = excluded.push, email = excluded.email;
             """,
-            ("$user", userId), ("$trigger", trigger), ("$push", own?.On("push") == true ? 1 : 0), ("$email", own?.On("email") == true ? 1 : 0));
+            ("$user", userId), ("$trigger", trigger), ("$push", Sends(own, "push") ? 1 : 0), ("$email", Sends(own, "email") ? 1 : 0));
+
+        bool Sends(Subscription? subscription, string channel) =>
+            subscription?.Resolved(DeliverySettingsStore.Of(connection, transaction, userId)).Contains(channel, StringComparer.Ordinal) == true;
     }
 
     /// <summary>

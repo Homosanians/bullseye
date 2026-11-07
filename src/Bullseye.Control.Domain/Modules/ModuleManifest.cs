@@ -122,11 +122,6 @@ public static class ModuleManifestRules
             .GroupBy(claim => claim.path, StringComparer.Ordinal)
             .Where(group => group.Count() > 1)
             .Select(group => $"The setting {group.Key} is claimed by more than one module: {string.Join(", ", group.Select(claim => claim.Id))}."));
-        problems.AddRange(manifests
-            .SelectMany(manifest => manifest.DeliverySteps.Select(step => (step.Order, manifest.Id)))
-            .GroupBy(slot => slot.Order)
-            .Where(group => group.Count() > 1)
-            .Select(group => $"The delivery slot {group.Key} is taken by more than one module: {string.Join(", ", group.Select(slot => slot.Id))}."));
 
         for (int i = 0; i < manifests.Count; i++)
         {

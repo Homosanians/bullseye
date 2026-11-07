@@ -31,9 +31,10 @@ public sealed class DeliveryDispatchTests
     }
 
     /// <summary>Anna gets the gate's tamper by push and e-mail, through her subscription to its system filter, at <paramref name="level"/>.</summary>
-    private static async Task<(AlertWalk Walk, string Anna, Subscription Tamper)> StartAsync(NoticeLevel level = NoticeLevel.Normal)
+    private static async Task<(AlertWalk Walk, string Anna, Subscription Tamper)> StartAsync(
+        NoticeLevel level = NoticeLevel.Normal, Action<Microsoft.Extensions.DependencyInjection.IServiceCollection>? services = null)
     {
-        AlertWalk walk = await AlertWalk.StartAsync(path: NotificationPath.Subscriptions, email: true);
+        AlertWalk walk = await AlertWalk.StartAsync(path: NotificationPath.Subscriptions, email: true, services: services);
         AccountStore accounts = walk.Host.Services.GetRequiredService<AccountStore>();
         UserRecord anna = accounts.CreateUser(new NewUser("anna", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
         NotificationStore notifications = walk.Host.Services.GetRequiredService<NotificationStore>();
@@ -229,6 +230,33 @@ public sealed class DeliveryDispatchTests
 
         Assert.Empty(Calls(walk, anna));
         Assert.Equal([(DeliveryStates.NoChannel, DeliveryStates.NoChannel, NoticeDelivery.NoChannel)], Log(walk, anna));
+    }
+
+    [Fact]
+    public async Task A_module_step_that_throws_stops_no_one_and_a_retry_still_completes()
+    {
+        // A module's delivery step that always throws, declared by its manifest.
+        var throws = new Bullseye.Tests.Unit.Control.DeliveryPipelineTests.Throws();
+        (AlertWalk walk, string anna, _) = await StartAsync(NoticeLevel.Critical, services => services.AddSingleton(new DeliveryPipeline(
+            [throws], Bullseye.Tests.Unit.Control.DeliveryPipelineTests.RegistryWithStep(), null, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance)));
+        await using AlertWalk owned = walk;
+        string ivan = walk.Host.Services.GetRequiredService<AccountStore>()
+            .CreateUser(new NewUser("ivan", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password")).Id;
+        Assert.True(walk.Host.Services.GetRequiredService<SubscriptionStore>().Add(new Subscription(
+            "ivan-all", ivan, AllEvents, ["push"], NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)));
+        walk.Push.Outcome = attempt => attempt == 0 ? DeliveryOutcome.Retry : DeliveryOutcome.Sent;
+
+        await RaiseAsync(walk);
+
+        Assert.True(throws.Calls > 0);
+        Assert.Contains(walk.Email!.Calls, call => call.UserId == anna);
+        Assert.Contains(Log(walk, ivan), row => row.Channel == "push");
+
+        // The retry: the step throws again, and the due row still finishes.
+        walk.Host.Time.Advance(NotificationDispatcher.RetryDelays[0]);
+        await walk.Host.Services.GetRequiredService<NotificationDispatcher>().DeliverDueAsync(CancellationToken.None);
+        Assert.DoesNotContain(Log(walk, anna).Concat(Log(walk, ivan)), row => row.Result == DeliveryStates.Pending);
+        Assert.Contains(Log(walk, anna), row => row == ("push", DeliveryStates.Sent, NoticeDelivery.Sent));
     }
 
     [Fact]

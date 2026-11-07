@@ -138,6 +138,34 @@ public sealed class DeliveryApiTests
     }
 
     [Fact]
+    public async Task What_a_save_leaves_out_keeps_what_is_stored_and_null_clears_it()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        await UsersApiTests.SignInAdminAsync(host);
+        await host.Client.PutAsJsonAsync(Delivery, new
+        {
+            channels = new { normal = PushOnly },
+            quietHours = AllQuiet,
+            timeZone = "Europe/Berlin",
+            pausedUntil = host.Time.GetUtcNow().AddHours(1),
+        });
+
+        (_, JsonElement kept) = await UsersApiTests.ReadAsync(await host.Client.PutAsJsonAsync(Delivery, new { channels = new { important = PushOnly } }));
+
+        Assert.Equal(["push"], kept.GetProperty("channels").GetProperty("normal").EnumerateArray().Select(item => item.GetString()));
+        Assert.Equal(["push"], kept.GetProperty("channels").GetProperty("important").EnumerateArray().Select(item => item.GetString()));
+        Assert.Equal(AllQuiet, kept.GetProperty("quietHours").EnumerateArray().Select(item => item.GetString()));
+        Assert.Equal("Europe/Berlin", kept.GetProperty("timeZone").GetString());
+        Assert.NotEqual(JsonValueKind.Null, kept.GetProperty("pausedUntil").ValueKind);
+
+        (_, JsonElement cleared) = await UsersApiTests.ReadAsync(await host.Client.PutAsJsonAsync(Delivery, new { quietHours = (string[]?)null, pausedUntil = (DateTimeOffset?)null }));
+
+        Assert.Equal(JsonValueKind.Null, cleared.GetProperty("quietHours").ValueKind);
+        Assert.Equal(JsonValueKind.Null, cleared.GetProperty("pausedUntil").ValueKind);
+        Assert.Equal("Europe/Berlin", cleared.GetProperty("timeZone").GetString());
+    }
+
+    [Fact]
     public async Task Critical_keeps_at_least_one_channel()
     {
         await using ControlHostFixture host = await StartAsync();

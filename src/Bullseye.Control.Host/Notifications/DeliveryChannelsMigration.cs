@@ -5,6 +5,9 @@ using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Notifications;
 
+/// <summary>A test's choice for the host it starts: hold the channels move back, to run it in the box's order itself. The box registers none.</summary>
+public sealed record DeliveryChannelsChoice(bool Hold);
+
 /// <summary>One user as <see cref="DeliveryChannelsMigration"/> set them: the channels of each level it set, and the subscriptions left with their own.</summary>
 public sealed record DeliveryChannelsUser(string UserId, IReadOnlyDictionary<NoticeLevel, IReadOnlyList<string>> Levels, int Overrides)
 {
@@ -19,8 +22,9 @@ public sealed record DeliveryChannelsMove(IReadOnlyList<DeliveryChannelsUser> Us
 }
 
 /// <summary>
-/// The subscriptions' channels become each user's channels for each level, with no notice changed (strictly). Once, in one transaction with the <c>meta</c> key <see cref="DoneKey"/>, after F5b's re-run made
-/// the subscriptions (it waits for <see cref="SubscriptionMigration.ResyncKey"/>):
+/// The subscriptions' channels become each user's channels for each level, with no notice changed (strictly). Once, in one transaction with the <c>meta</c> key <see cref="DoneKey"/>, after F5b's re-run and,
+/// where it applies, the Camera alarms conversion made the subscriptions (it reads <see cref="SubscriptionMigration.ResyncKey"/> and
+/// <see cref="Alerts.CameraAlarmsMigration.DoneKey"/>, never the order of start). A user who saved their own settings keeps them:
 /// <list type="bullet">
 /// <item>for each user and each level some of their subscriptions are at, a channel is on when most of those subscriptions had it (a tie keeps
 /// it on); critical keeps at least push;</item>
@@ -30,7 +34,9 @@ public sealed record DeliveryChannelsMove(IReadOnlyList<DeliveryChannelsUser> Us
 /// </list>
 /// Each user is logged with their levels and overrides. A failure writes nothing, is logged, and is tried again at the next start.
 /// </summary>
-public sealed class DeliveryChannelsMigration(ControlDatabase database, TimeProvider time, ILogger logger) : IHostedService
+/// <param name="hold">For a test: do nothing at start, as a box whose conversion waits (the test runs it, in the box's order).</param>
+/// <param name="afterCameraAlarms">True where the Camera alarms conversion applies (it is not held): the move waits for its key.</param>
+public sealed class DeliveryChannelsMigration(ControlDatabase database, TimeProvider time, ILogger logger, bool hold = false, bool afterCameraAlarms = true) : IHostedService
 {
     /// <summary>The <c>meta</c> key the migration writes when it has run.</summary>
     public const string DoneKey = "delivery_channels_from_subscriptions";
@@ -42,7 +48,7 @@ public sealed class DeliveryChannelsMigration(ControlDatabase database, TimeProv
     {
         try
         {
-            if (Run() is { } move)
+            if (!hold && Run() is { } move)
             {
                 foreach (DeliveryChannelsUser user in move.Users)
                 {
@@ -72,7 +78,10 @@ public sealed class DeliveryChannelsMigration(ControlDatabase database, TimeProv
         DateTimeOffset now = time.GetUtcNow();
         return database.Write((connection, transaction) =>
         {
-            if (Has(connection, transaction, DoneKey) || !Has(connection, transaction, SubscriptionMigration.ResyncKey))
+            // Only once the subscriptions are the box's (F5b's re-run wrote its key) and the Camera alarms conversion made its own (F8 item 7):
+            // before, they are not what notifies. Not by the order of start: each key is read.
+            if (Has(connection, transaction, DoneKey) || !Has(connection, transaction, SubscriptionMigration.ResyncKey)
+                || (afterCameraAlarms && !Has(connection, transaction, Alerts.CameraAlarmsMigration.DoneKey)))
             {
                 return (DeliveryChannelsMove?)null;
             }
@@ -84,20 +93,28 @@ public sealed class DeliveryChannelsMigration(ControlDatabase database, TimeProv
                 .OrderBy(user => user.Key, StringComparer.Ordinal))
             {
                 DeliverySettings current = DeliverySettingsStore.Of(connection, transaction, user.Key);
+
+                // A user who already saved their settings keeps them: their subscriptions that differ become overrides of those.
+                bool saved = DeliverySettingsStore.Saved(connection, transaction, user.Key);
                 var off = current.Off.ToDictionary(pair => pair.Key, pair => pair.Value);
                 var levels = new Dictionary<NoticeLevel, IReadOnlyList<string>>();
                 int overrides = 0;
                 foreach (IGrouping<NoticeLevel, Subscription> level in user.GroupBy(subscription => subscription.Level))
                 {
                     int count = level.Count();
-                    List<string> on = [.. Channels.Where(channel => 2 * level.Count(subscription => subscription.On(channel)) >= count)];
+                    List<string> on = saved
+                        ? [.. Channels.Where(channel => current.Delivers(level.Key, channel))]
+                        : [.. Channels.Where(channel => 2 * level.Count(subscription => subscription.On(channel)) >= count)];
                     if (level.Key == NoticeLevel.Critical && on.Count == 0)
                     {
                         on.Add("push");
                     }
 
                     levels[level.Key] = on;
-                    off[level.Key] = new HashSet<string>(Channels.Except(on, StringComparer.Ordinal), StringComparer.Ordinal);
+                    if (!saved)
+                    {
+                        off[level.Key] = new HashSet<string>(Channels.Except(on, StringComparer.Ordinal), StringComparer.Ordinal);
+                    }
                     foreach (Subscription subscription in level)
                     {
                         bool same = subscription.Channels.ToHashSet(StringComparer.Ordinal).SetEquals(on);
@@ -112,7 +129,11 @@ public sealed class DeliveryChannelsMigration(ControlDatabase database, TimeProv
                     }
                 }
 
-                DeliverySettingsStore.Save(connection, transaction, user.Key, current with { Off = off }, now);
+                if (!saved)
+                {
+                    DeliverySettingsStore.Save(connection, transaction, user.Key, current with { Off = off }, now);
+                }
+
                 users.Add(new DeliveryChannelsUser(user.Key, levels, overrides));
                 fail?.Invoke();
             }
@@ -130,7 +151,7 @@ public sealed class DeliveryChannelsMigration(ControlDatabase database, TimeProv
     {
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "UPDATE subscriptions SET follows_level = 1 WHERE id = $id;";
+        command.CommandText = "UPDATE subscriptions SET follows_level = 1, channels = '[]' WHERE id = $id;";
         command.Parameters.AddWithValue("$id", subscriptionId);
         command.ExecuteNonQuery();
     }

@@ -28,7 +28,9 @@ public sealed class SubscriptionChannelsApiTests
 
         JsonElement follows = await FiltersApiTests.JsonOf(await host.Client.PutAsJsonAsync(sub, new { level = "important" }));
         Assert.True(follows.GetProperty("followsLevel").GetBoolean());
-        Assert.Equal(["push", "email"], follows.GetProperty("channels").EnumerateArray().Select(channel => channel.GetString()));
+
+        // A following subscription's stored channels are not data: none are written (its level's are read when needed).
+        Assert.Empty(follows.GetProperty("channels").EnumerateArray());
 
         JsonElement custom = await FiltersApiTests.JsonOf(await host.Client.PutAsJsonAsync(sub, new { level = "critical", channels = EmailOnly }));
         Assert.False(custom.GetProperty("followsLevel").GetBoolean());

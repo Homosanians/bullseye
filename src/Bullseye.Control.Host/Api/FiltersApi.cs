@@ -195,24 +195,9 @@ public static class FiltersApi
 
     private static readonly System.Security.Cryptography.RandomNumberGenerator Random = System.Security.Cryptography.RandomNumberGenerator.Create();
 
-    private static readonly string[] KnownChannels = ["push", "email"];
-
     /// <summary>The channels a subscription may name: push, e-mail and every channel the box registers.</summary>
     private static HashSet<string> AllowedChannels(IEnumerable<INotificationChannel> registered) =>
         new(["push", "email", .. registered.Select(channel => channel.Name)], StringComparer.Ordinal);
-
-    /// <summary>A subscription that follows its level stores the channels the user's Settings give that level now, as the old routes read them.</summary>
-    private static Subscription WithLevelChannels(Subscription draft, string userId, DeliverySettingsStore delivery, IEnumerable<INotificationChannel> registered)
-    {
-        if (!draft.FollowsLevel)
-        {
-            return draft;
-        }
-
-        DeliverySettings settings = delivery.Of(userId);
-        IEnumerable<string> names = KnownChannels.Union(DeliveryApi.ChannelsOf(registered), StringComparer.Ordinal);
-        return draft with { Channels = [.. names.Where(channel => settings.Delivers(draft.Level, channel))] };
-    }
 
     public static void Map(RouteGroupBuilder api)
     {
@@ -725,7 +710,7 @@ public static class FiltersApi
 
     private static async Task<IResult> PutMySubscriptionAsync(
         string id, HttpContext context, FilterStore filters, SubscriptionStore subscriptions, FilterRuleStore rules, CameraStore cameras, ZoneStore zones,
-        SettingsStore settings, DeliverySettingsStore delivery, IEnumerable<INotificationChannel> registered)
+        SettingsStore settings, IEnumerable<INotificationChannel> registered)
     {
         JsonBody.Read<SubscriptionRequest> body = await JsonBody.ReadAsync<SubscriptionRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is { } problem)
@@ -748,7 +733,7 @@ public static class FiltersApi
 
         // Changing a subscription an admin set keeps who set it and its policy; a new one is the user's own.
         Subscription? before = subscriptions.Of(viewer.User.Id, id);
-        Subscription subscription = WithLevelChannels(draft!, viewer.User.Id, delivery, registered) with
+        Subscription subscription = draft! with
         {
             Id = before?.Id ?? NewId(),
             UserId = viewer.User.Id,
@@ -845,7 +830,7 @@ public static class FiltersApi
 
     private static async Task<IResult> PutSubscriptionAsync(
         HttpContext context, FilterStore filters, SubscriptionStore subscriptions, FilterRuleStore rules, AccountStore accounts, CameraStore cameras, ZoneStore zones,
-        SettingsStore settings, ILoggerFactory loggers, DeliverySettingsStore delivery, IEnumerable<INotificationChannel> registered)
+        SettingsStore settings, ILoggerFactory loggers, IEnumerable<INotificationChannel> registered)
     {
         JsonBody.Read<AdminSubscriptionRequest> body = await JsonBody.ReadAsync<AdminSubscriptionRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is { } problem)
@@ -888,7 +873,7 @@ public static class FiltersApi
         Principal admin = context.Principal()!;
         bool forOther = user.Id != admin.User.Id;
         Subscription? before = subscriptions.Of(user.Id, filter.Id);
-        Subscription subscription = WithLevelChannels(draft!, user.Id, delivery, registered) with
+        Subscription subscription = draft! with
         {
             Id = before?.Id ?? NewId(),
             UserId = user.Id,

@@ -49,8 +49,7 @@ public sealed class NotificationGateTests(ITestOutputHelper output)
         Assert.True(rerun.Subscriptions > 0);
 
         // The subscriptions' channels become each user's channels for each level, every one that differs keeping its own
-        // as an override; once, after the re-run (the fresh box's start ran it on no subscriptions yet). Not one notice changes.
-        Execute(subscribed, $"DELETE FROM meta WHERE key = '{DeliveryChannelsMigration.DoneKey}';");
+        // as an override; once, after the re-run, as the box's start runs it. Not one notice changes.
         DeliveryChannelsMove moved = subscribed.Host.Services.GetRequiredService<DeliveryChannelsMigration>().Run()!;
         Assert.Contains(moved.Users, user => user.Overrides > 0);
         Assert.Contains(subscribed.Host.Services.GetRequiredService<SubscriptionStore>().All(), subscription => subscription.FollowsLevel);
@@ -58,9 +57,26 @@ public sealed class NotificationGateTests(ITestOutputHelper output)
         {
             output.WriteLine($"{user.UserId}: {user.LevelsText}; {user.Overrides} overrides");
         }
+
+        // The levels, overrides and settings the new path reads: an important level (the urgent rule's) next to normal; quiet hours that
+        // hold no hour of the stream and a pause that ended before it (they change nothing); the first push of each box refused once, then
+        // sent by the retry.
+        Assert.Contains(moved.Users, user => user.Levels.ContainsKey(NoticeLevel.Important));
+        Assert.Contains(subscribed.Host.Services.GetRequiredService<SubscriptionStore>().All(), subscription => subscription.Level == NoticeLevel.Important);
+        Assert.True(WeekSchedule.TryParse([.. Enumerable.Repeat(new string('0', 20) + "1111", 7)], out WeekSchedule? evenings));
+        DeliverySettingsStore delivery = subscribed.Host.Services.GetRequiredService<DeliverySettingsStore>();
+        string anna = User(subscribed, "anna").Id;
+        delivery.Save(anna, delivery.Of(anna) with { QuietHours = evenings, PausedUntil = subscribed.Host.Time.GetUtcNow().AddMinutes(-5) });
+        foreach (AlertWalk walk in new[] { today, subscribed })
+        {
+            walk.Push.Outcome = attempt => attempt == 0 ? DeliveryOutcome.Retry : DeliveryOutcome.Sent;
+        }
+
         foreach (AlertWalk walk in new[] { today, subscribed })
         {
             await StreamAsync(walk);
+            walk.Host.Time.Advance(NotificationDispatcher.RetryDelays[0]);
+            await walk.Host.Services.GetRequiredService<NotificationDispatcher>().DeliverDueAsync(CancellationToken.None);
         }
 
         List<string> before = Notices(today);

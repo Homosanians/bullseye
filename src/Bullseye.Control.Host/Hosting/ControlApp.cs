@@ -518,7 +518,9 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new DeliveryChannelsMigration(
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory),
+            services.GetService<DeliveryChannelsChoice>()?.Hold ?? false,
+            !(services.GetService<CameraAlarmsChoice>()?.Hold ?? services.GetService<NotificationPathChoice>()?.Path == NotificationPath.Matrix)));
         builder.Services.AddHostedService(services => services.GetRequiredService<DeliveryChannelsMigration>());
         builder.Services.AddSingleton(services => new FilterPaths(
             services.GetRequiredService<ControlDatabase>(),
