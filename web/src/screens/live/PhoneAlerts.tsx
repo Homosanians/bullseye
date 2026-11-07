@@ -58,13 +58,12 @@ export function useTodayAlerts(marks: EventMarks, todayFromMs: number): TodayAle
 }
 
 /**
- * One chip per Alert type with today's count, the most first. On a phone held upright they are at
- * the top of the header's "⋯"; a chip
- * filters the strip of Alerts to its type.
+ * One chip per type of what the strip lists, with today's count, the most first. On a phone held
+ * upright they are at the top of the header's "⋯"; a chip filters the strip to its type. They are named for what the strip lists.
  */
-export function AlertTypeChips({ today }: { today: TodayAlerts }) {
+export function AlertTypeChips({ show, today }: { show: FeedShow; today: TodayAlerts }) {
   return (
-    <div className={screens.alertChips} role="group" aria-label="Alert types">
+    <div className={screens.alertChips} role="group" aria-label={STRIP_WORDS[show].types}>
       {today.types.map((type) => (
         <AlertChip
           key={type.key}
@@ -80,17 +79,22 @@ export function AlertTypeChips({ today }: { today: TodayAlerts }) {
   );
 }
 
-/** What the strip calls what it lists. */
-const STRIP_WORDS: Record<FeedShow, { label: string; many: string }> = {
-  alerts: { label: 'Alerts', many: 'alerts' },
-  detections: { label: 'Detections', many: 'detections' },
-  all: { label: 'Events', many: 'events' },
+/**
+ * What the strip calls what it lists. Alerts is no list a choice makes any more; the
+ * feed's type still has it, for older addresses.
+ */
+const STRIP_WORDS: Record<FeedShow, { label: string; many: string; types: string }> = {
+  alerts: { label: 'Alerts', many: 'alerts', types: 'Alert types' },
+  detections: { label: 'Detections', many: 'detections', types: 'Detection types' },
+  all: { label: 'Events', many: 'events', types: 'Event types' },
 };
 
 export interface PhoneAlertsProps {
-  /** What the strip lists, as its chips chose. */
+  /** What the strip lists, as its chips chose: Detections by default. */
   show?: FeedShow;
-  /** The chips over the strip: Alerts, Detections, All events and the user's views. */
+  /** The saved filter chosen, by its name: the strip is named for it. */
+  savedName?: string;
+  /** The chips over the strip: All events, Detections and the user's saved filters. */
   picker?: ReactNode;
   today: TodayAlerts;
   nameOf: (cameraId: string) => string;
@@ -100,14 +104,15 @@ export interface PhoneAlertsProps {
 }
 
 /**
- * The top of the Live grid on a phone held upright: today's Alerts as pictures
- * in a row that scrolls sideways, newest first, each with its time, filtered to the type chosen in
- * the header's "⋯". A picture opens its camera at the event. The pictures come through the app's
- * one still loader. The strip keeps its height from the first paint: the cameras under it never
- * move.
+ * The top of the Live grid on a phone held upright: today's events of the list
+ * its chips chose (Detections by default) as pictures in a row that scrolls sideways,
+ * newest first, each with its time, filtered to the type chosen in the header's "⋯". A picture
+ * opens its camera at the event. The pictures come through the app's one still loader. The strip
+ * keeps its height from the first paint: the cameras under it never move.
  */
 export function PhoneAlerts({
-  show = 'alerts',
+  show = 'detections',
+  savedName,
   picker,
   today,
   nameOf,
@@ -121,7 +126,7 @@ export function PhoneAlerts({
   const kindWords = useMemo(() => kindLabelsInGroup(alerts), [alerts]);
 
   return (
-    <section className={screens.phoneAlerts} aria-label={`${words.label} today`}>
+    <section className={screens.phoneAlerts} aria-label={`${savedName ?? words.label} today`}>
       {picker}
       {shown.length > 0 ? (
         <ul className={screens.alertStrip} aria-label={`Recent ${words.many}`}>
@@ -138,7 +143,11 @@ export function PhoneAlerts({
         </ul>
       ) : (
         <p className={screens.alertsEmpty}>
-          {today.failed ? `The ${words.many} could not be loaded.` : `No ${words.many} today.`}
+          {today.failed
+            ? `The ${words.many} could not be loaded.`
+            : savedName === undefined
+              ? `No ${words.many} today.`
+              : `Nothing in ${savedName} today.`}
         </p>
       )}
     </section>

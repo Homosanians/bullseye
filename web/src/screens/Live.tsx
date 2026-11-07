@@ -1465,7 +1465,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
             enterButton={enterButton}
             {...(statusInMenu ? { systemStatus: openStatusSheet } : {})}
             {...(layout.alertsOverGrid && !stagedMode && todayAlerts.types.length > 0
-              ? { menuTop: <AlertTypeChips today={todayAlerts} /> }
+              ? { menuTop: <AlertTypeChips show={phoneFeed.show} today={todayAlerts} /> }
               : {})}
             fullscreen={
               stagedMode
@@ -1516,6 +1516,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
             {layout.alertsOverGrid && (
               <PhoneAlerts
                 show={phoneFeed.show}
+                {...(phoneFeed.saved ? { savedName: phoneFeed.saved.name } : {})}
                 picker={
                   <FeedPicker
                     chips

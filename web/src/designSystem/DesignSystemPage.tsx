@@ -2018,7 +2018,7 @@ function FeedbackPattern() {
           </ToastRow>
         </Toast>
         <div className={styles.panel}>
-          <p className={styles.empty}>No alerts today.</p>
+          <p className={styles.empty}>No detections today.</p>
         </div>
       </div>
     </Block>

@@ -51,9 +51,9 @@ async function expectStandingGrid(
   await expect(scale).toHaveAttribute('aria-orientation', 'vertical');
   await expect(scroller).not.toHaveAttribute('data-horizontal', '');
   await expect(scroller).toHaveAttribute('data-phone', '');
-  // The Alert chips and strip give their place to the block: the scale's pictures show the Alerts.
-  await expect(page.getByRole('group', { name: 'Alert types' })).toHaveCount(0);
-  await expect(page.getByRole('list', { name: 'Recent alerts' })).toHaveCount(0);
+  // The type chips and the strip give their place to the block: the scale's pictures show the list.
+  await expect(page.getByRole('group', { name: /^\w+ types$/ })).toHaveCount(0);
+  await expect(page.getByRole('list', { name: /^Recent / })).toHaveCount(0);
 
   // Nothing over the block but the cameras: "System status" is in the header's "⋯", and the
   // "Cameras N" heading is read out, not shown.
@@ -668,17 +668,18 @@ for (const size of SIZES) {
       await expect(figure).not.toHaveAttribute('data-full');
     });
 
-    test.describe('the strip of Alerts', () => {
-      // The strip opens on the app's own default, Alerts, not the older specs' All events.
+    test.describe("the strip of today's events", () => {
+      // The strip opens on the app's own default, Detections (Alerts is no fixed list
+      // any more), not the older specs' All events.
       test.use({ feedChoice: null });
 
-      test('the Live grid is the strip of Alerts, the camera count and one column, with no timeline', async ({
+      test("the Live grid is the strip of today's detections, the camera count and one column, with no timeline", async ({
         page,
       }) => {
         await page.goto('./#/live');
         const tiles = page.locator('ul[aria-label="Cameras"] figure[data-device]');
         await expect(tiles.first()).toBeVisible();
-        const strip = page.getByRole('list', { name: 'Recent alerts' });
+        const strip = page.getByRole('list', { name: 'Recent detections' });
         await expect(strip.getByRole('button').first()).toBeVisible();
         // Each picture's time is written under it, so the picture has no time chip of its own.
         await expect(strip.locator('[data-still="picture"]').first()).toBeVisible();
@@ -688,7 +689,7 @@ for (const size of SIZES) {
         await expect(label).toHaveText(`Cameras ${String(await tiles.count())}`);
 
         // The chips and "System status" are in the header's "⋯", not on the page.
-        await expect(page.getByRole('group', { name: 'Alert types' })).toHaveCount(0);
+        await expect(page.getByRole('group', { name: 'Detection types' })).toHaveCount(0);
         await expect(page.getByRole('button', { name: 'System status', exact: true })).toHaveCount(
           0,
         );
@@ -721,7 +722,7 @@ for (const size of SIZES) {
         const all = await strip.getByRole('button').count();
         await page.getByRole('button', { name: 'More Live options' }).tap();
         const sheet = page.getByRole('dialog', { name: 'More Live options' });
-        const chips = sheet.getByRole('group', { name: 'Alert types' }).getByRole('button');
+        const chips = sheet.getByRole('group', { name: 'Detection types' }).getByRole('button');
         await expect(chips.first()).toBeVisible();
         // Above the sheet's rows.
         expect(await top(chips)).toBeLessThan(
@@ -743,14 +744,17 @@ for (const size of SIZES) {
         await expect(strip.getByRole('button')).toHaveCount(all);
       });
 
-      test('an Alert tapped in the strip opens its camera at its time', async ({ page }) => {
+      test('a detection tapped in the strip opens its camera at its time', async ({ page }) => {
         await page.goto('./#/live');
-        const alert = page.getByRole('list', { name: 'Recent alerts' }).getByRole('button').first();
+        const alert = page
+          .getByRole('list', { name: 'Recent detections' })
+          .getByRole('button')
+          .first();
         await expect(alert).toBeVisible();
         const name = (await alert.getAttribute('aria-label')) ?? '';
         const camera = /^[^,]+, ([^,]+), /.exec(name)?.[1] ?? '';
         expect(camera).not.toBe('');
-        // The Alert's own start: the camera opens there, less its lead-in.
+        // The detection's own start: the camera opens there, less its lead-in.
         const start = Date.parse((await alert.locator('time').getAttribute('datetime')) ?? '');
         await alert.tap();
         await expect(page).toHaveURL(/#\/live\/[\w-]+\?at=\d+$/);
@@ -759,7 +763,7 @@ for (const size of SIZES) {
         expect(at).toBeLessThanOrEqual(start);
         expect(start - at).toBeLessThan(60_000);
         await expect(page.locator(`figure[data-device]`).first()).toBeAttached();
-        await expectNoSidewaysScroll(page, 'a camera opened from an Alert');
+        await expectNoSidewaysScroll(page, 'a camera opened from a detection');
       });
     });
 
