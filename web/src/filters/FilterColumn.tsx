@@ -364,7 +364,7 @@ export function EditorFold({
           onOpen(!shown);
         }}
       >
-        {shown ? 'Hide the conditions' : 'Conditions, Save as filter, Notify me'}
+        {shown ? 'Hide the conditions' : 'Conditions, Save as copy, Notify me'}
       </Button>
       {shown && children}
     </div>

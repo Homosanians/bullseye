@@ -1857,7 +1857,7 @@ function FiltersPattern() {
         <Block
           id="filters"
           title="Filters"
-          rule="The Events page's left column: All events, Detections, then my filters, the selected one's editor under it: the conditions (each kind its own fields; a stateful one says it counts from when it was made; hidden cameras said and kept), the preview 'Would have matched N times in the last 24 hours', Save, Save as filter, Delete; then Notify me and, for an administrator on a public filter, its Rules (patterns/filters.md)."
+          rule="The Events page's left column: All events, Detections, then my filters, the selected one's editor under it: the conditions (each kind its own fields; a stateful one says it counts from when it was made; hidden cameras said and kept), When (one row a condition, its panel a press away) and Then (Notify me, Notify others, Priority, Keep footage), the preview's quiet line under the name, and Delete, Save as copy and Save (patterns/filters.md)."
         >
           <div className={styles.feedDemo}>
             <FilterEditor
@@ -2027,18 +2027,18 @@ function FiltersDoDontPattern() {
       />
       <FilterDoDont
         title="The preview"
-        why="Today's ugly typography with no pictures: a headline count over the newest matches as cards."
+        why="A long sentence with no pictures; the count as the editor's headline over everything."
         good={bad([
-          <strong key="a">Would have matched 46 times in the last 24 h</strong>,
-          <span key="b">▣ ▣ ▣</span>,
+          <span key="a">Would have matched 46 times in the last 24 h. See the matches</span>,
+          <span key="b">(its panel: ▣ ▣ ▣)</span>,
         ])}
         bad={bad([<span key="a">This rule would have matched 46 times in the last 24 h</span>])}
       />
       <FilterDoDont
         title="Words"
         why="Plain words: Schedule, Objects, Event types, Only / All except, Show events that…"
-        good={bad([<span key="a">Schedule · Objects · Event types · Only / All except</span>])}
-        bad={bad([<span key="a">Hours · Labels · Kinds · Only these / Leave out · Matches</span>])}
+        good={bad([<span key="a">Schedule, Objects, Event types, Only / All except</span>])}
+        bad={bad([<span key="a">Hours, Labels, Kinds, Only these / Leave out, Matches</span>])}
       />
       <FilterDoDont
         title="Event types"
@@ -2126,6 +2126,19 @@ function FiltersDoDontPattern() {
         bad={bad([<span key="a">Obj ec… 👥 Keeps footage 51</span>])}
       />
       <FilterDoDont
+        title="When… Then…"
+        why="Every condition's fields at once, a long form."
+        good={bad([
+          <span key="a">
+            When: Cameras: Gate, whole picture / Objects: Person, 60% or more / + Add condition
+          </span>,
+          <span key="b">Then: Notify me (Push, normal) / Priority: Normal / Keep footage</span>,
+        ])}
+        bad={bad([
+          <span key="a">Cameras ☑☑☑☑ AND Objects ☑☑☑ AND Schedule ▦ AND Stays… Save</span>,
+        ])}
+      />
+      <FilterDoDont
         title="Highlights apart"
         why="The selected row and a hovered neighbour merged into one block."
         good={bad([
@@ -2180,8 +2193,7 @@ function FiltersDoDontPattern() {
         why="Save in the middle of the form; the preview between the conditions and the actions."
         good={bad([
           <span key="a">
-            Preview held at the top of the side; Save · No changes · Save as filter · Delete in a
-            footer
+            Delete, then Save as copy and Save at the right, in a footer held at the bottom
           </span>,
         ])}
         bad={bad([<span key="a">…conditions… Would have matched … Save … Notify …</span>])}

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { EventHit, FilterPreview, FilterPreviewRow } from '../api/types';
+import { Button } from '../components/Button';
 import { QuickPlayer } from '../screens/search/QuickPlayer';
 import { ResultCard } from '../screens/search/ResultCard';
 import { kindTag } from '../screens/search/searchWords';
@@ -37,9 +38,14 @@ export function hitOfPreviewRow(row: FilterPreviewRow): EventHit {
 export function PreviewStrip({
   state,
   cameraName,
+  compact = false,
+  onOpen,
 }: {
   state: PreviewState;
   cameraName: (id: string) => string;
+  /** One quiet line under the editor's name; its cards are `onOpen`'s panel. */
+  compact?: boolean;
+  onOpen?: () => void;
 }) {
   const [open, setOpen] = useState<EventHit | null>(null);
   const preview: FilterPreview | null =
@@ -51,6 +57,22 @@ export function PreviewStrip({
   const hits = (preview?.rows ?? []).slice(0, STRIP_MAX).map(hitOfPreviewRow);
   const nameOf = (hit: EventHit) =>
     hit.event.cameraId === null ? 'The server' : cameraName(hit.event.cameraId);
+  const line =
+    state.status === 'ready' && state.preview.count === 0
+      ? 'No matches in the last 24 h'
+      : previewWords(state);
+  if (compact) {
+    return (
+      <p className={styles.filtersPreviewLine}>
+        <span role="status">{line}</span>
+        {onOpen !== undefined && hits.length > 0 && (
+          <Button variant="link" onClick={onOpen}>
+            See the matches
+          </Button>
+        )}
+      </p>
+    );
+  }
   return (
     <section className={styles.filtersPreviewStrip} aria-label="Preview">
       <p role="status" className={styles.filtersPreview}>

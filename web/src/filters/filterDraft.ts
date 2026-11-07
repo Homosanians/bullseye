@@ -234,7 +234,7 @@ export const sameConditions = (a: FilterConditions | null, b: FilterConditions |
   JSON.stringify(a ?? NO_CONDITIONS) === JSON.stringify(b ?? NO_CONDITIONS);
 
 /**
- * "Save as filter" of a search: the filter's conditions with the search's cameras, sources and
+ * "Save as copy" of a search: the filter's conditions with the search's cameras, sources and
  * kinds added (the E1 follow-up: any list). The search's time is no condition: a filter keeps
  * what, and Time picks when.
  */

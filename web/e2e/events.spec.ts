@@ -46,7 +46,7 @@ async function editorOf(page: Page, layout: Layout, name: string): Promise<Locat
     }
   } else {
     // A built-in's editor is folded until asked.
-    const unfold = page.getByRole('button', { name: 'Conditions, Save as filter, Notify me' });
+    const unfold = page.getByRole('button', { name: 'Conditions, Save as copy, Notify me' });
     await unfold.or(editor).first().waitFor();
     if (await unfold.isVisible()) await unfold.click();
   }
@@ -61,10 +61,24 @@ async function closeSheet(page: Page, layout: Layout) {
   await expect(page.getByRole('dialog', { name: 'Filters' })).toHaveCount(0);
 }
 
-/** "Save as filter" from the editor: a name, and for an administrator who sees it. */
+/**
+ * A row of the editor's When or Then opens its panel: in place of the editor,
+ * or a full-screen sheet on a phone. The panel's scope, and Done to close it.
+ */
+async function openPanel(page: Page, editor: Locator, label: string) {
+  await editor.getByRole('button', { name: new RegExp(`^${label}:`) }).click();
+  const sheet = page.getByRole('dialog', { name: label });
+  const scope = (await sheet.isVisible()) ? sheet : editor;
+  return {
+    scope,
+    done: () => scope.getByRole('button', { name: 'Done' }).click(),
+  };
+}
+
+/** "Save as copy" from the editor: a name, and for an administrator who sees it. */
 async function saveAs(page: Page, editor: Locator, name: string, everyone = false) {
-  await editor.getByRole('button', { name: 'Save as filter' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Save as filter' });
+  await editor.getByRole('button', { name: 'Save as copy' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Save as copy' });
   await dialog.getByRole('textbox', { name: 'Name' }).fill(name);
   if (everyone)
     await dialog
@@ -153,10 +167,12 @@ for (const { width, layout } of LAYOUTS) {
       await open(page, './#/events?show=detections');
       // An admin makes the public filter from Detections: a person.
       const detections = await editorOf(page, layout, 'Detections');
-      await detections
+      const objects = await openPanel(page, detections, 'Objects');
+      await objects.scope
         .getByRole('region', { name: 'Objects' })
         .getByRole('checkbox', { name: 'Person' })
         .click();
+      await objects.done();
       await expect(
         detections.getByText('Not saved: the results show the filter as saved.'),
       ).toBeVisible();
@@ -232,10 +248,12 @@ for (const { width, layout } of LAYOUTS) {
       const detections = await editorOf(page, layout, 'Detections');
       // A viewer saves private filters only: no "Who sees it", no Rules.
       await expect(detections.getByRole('region', { name: 'Rules' })).toHaveCount(0);
-      await detections
+      const objects = await openPanel(page, detections, 'Objects');
+      await objects.scope
         .getByRole('region', { name: 'Objects' })
         .getByRole('checkbox', { name: 'Vehicle' })
         .click();
+      await objects.done();
       await saveAs(page, detections, 'Мои машины');
       await expect(page).toHaveURL(/#\/events\?filter=[^&]+$/);
       const mine = await editorOf(page, layout, 'Мои машины');

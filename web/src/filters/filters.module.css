@@ -446,12 +446,11 @@
   font-size: var(--font-size-sm);
 }
 
-/* The editor's parts: its head, the conditions, the side (the preview held at its top, Notify, Rules)
-   and the foot (the actions, held at the bottom). In the middle column of a wide screen the
-   conditions and the side are two columns where two fit (a container query, not a width). */
+/* The editor: its head (the name, who sees it, the preview's
+   quiet line), then When and Then as one-line rows, or a row's panel in their place; the foot (the
+   actions) held at the bottom. */
 .filtersEditorHead,
-.filtersEditorMain,
-.filtersEditorSide,
+.filtersEditorBody,
 .filtersEditorFoot {
   display: flex;
   flex-direction: column;
@@ -459,47 +458,138 @@
   min-width: 0;
 }
 
-.filtersEditor[data-wide] {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: 'head' 'side' 'main' 'foot';
-  align-items: start;
+.filtersEditorBody {
   gap: var(--space-group);
 }
 
-.filtersEditor[data-wide] > .filtersEditorHead {
-  grid-area: head;
+.filtersTitleRow {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
 }
 
-.filtersEditor[data-wide] > .filtersEditorMain {
-  grid-area: main;
+.filtersTitleRow > :first-child {
+  flex: 1;
+  min-width: 0;
 }
 
-.filtersEditor[data-wide] > .filtersEditorSide {
-  grid-area: side;
+.filtersTitle {
+  flex: 1;
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
 }
 
-.filtersEditor[data-wide] > .filtersEditorFoot {
-  grid-area: foot;
+/* The name reads as the title, edited in place. */
+.filtersTitleInput input {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
 }
 
-@container (min-width: 45em) {
-  .filtersEditor[data-wide] {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-areas: 'head side' 'main side' 'foot foot';
-  }
+.filtersPreviewLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
 }
 
-/* The preview stays in view while the conditions scroll. */
-.filtersEditor[data-wide] .filtersPreviewHold {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  padding-bottom: var(--space-2);
-  background: var(--color-surface-raised);
+.filtersWhen,
+.filtersThen {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
-/* Save, Save as filter, Delete: a bar held at the bottom of the middle column. */
+/* A row of When or Then: its label, then its value, on one line; a press opens its panel. */
+.filtersSettingRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: var(--size-menu-item);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.filtersSettingRow:hover {
+  background: var(--color-surface-hover);
+}
+
+button.filtersSettingRow:focus-visible,
+.filtersSettingValueButton:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.filtersSettingRow[data-static] {
+  cursor: default;
+}
+
+.filtersSettingLabel {
+  flex: none;
+}
+
+.filtersSettingValue,
+.filtersSettingValueButton {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filtersSettingValueButton {
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.filtersSettingValueButton:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.filtersAdd {
+  align-self: flex-start;
+  gap: var(--space-1);
+}
+
+.filtersAddList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* A panel's head: Back, its title, Done. */
+.filtersPanelHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.filtersPanelTitle {
+  flex: 1;
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+/* Delete at the left; Save as copy and Save, the primary, at the right; held at the bottom. */
 .filtersFooter {
   display: flex;
   flex-wrap: wrap;
@@ -507,7 +597,11 @@
   gap: var(--space-2);
 }
 
-.filtersEditor[data-wide] .filtersEditorFoot {
+.filtersFooterGap {
+  flex: 1;
+}
+
+.filtersEditorFoot {
   position: sticky;
   bottom: 0;
   z-index: 1;

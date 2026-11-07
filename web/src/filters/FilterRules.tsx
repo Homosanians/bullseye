@@ -39,7 +39,20 @@ export function rulesOffWords(rules: readonly FilterRule[], now = Date.now()): s
  * "Turn off for everyone…" that opens its end (the owner's explicit switch; a mute is a
  * subscription's only). Every change is audited.
  */
-export function FilterRules({ filter }: { filter: SavedFilter }) {
+/**
+ * `rows`: Then's lines: "Priority: Normal", a press opening its panel, and Keep
+ * footage, a switch on its row. `priority`: the panel, Normal | Urgent and "Turn off for
+ * everyone…" with its end.
+ */
+export function FilterRules({
+  filter,
+  part = 'rows',
+  onOpen,
+}: {
+  filter: SavedFilter;
+  part?: 'rows' | 'priority';
+  onOpen?: () => void;
+}) {
   const api = useApi();
   const [rules, setRules] = useState<readonly FilterRule[] | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -115,14 +128,54 @@ export function FilterRules({ filter }: { filter: SavedFilter }) {
       }
     });
 
+  const notes = (
+    <>
+      {inUse && (
+        <p role="status" className={styles.filtersNote}>
+          <strong>Editing comes with the switch-over.</strong> {SWITCH_OVER_DETAIL}
+        </p>
+      )}
+      {refusal !== null && (
+        <p role="alert" className={styles.filtersError}>
+          {refusal}
+        </p>
+      )}
+    </>
+  );
+  if (part === 'rows') {
+    const value = `${urgent ? 'Urgent' : 'Normal'}${off === null ? '' : `, ${off.toLowerCase()}`}`;
+    return (
+      <section className={styles.filtersThen} aria-label="Rules">
+        <button
+          type="button"
+          className={styles.filtersSettingRow}
+          aria-label={`Priority: ${value}`}
+          onClick={onOpen}
+        >
+          <span className={styles.filtersSettingLabel}>Priority</span>
+          <span className={styles.filtersSettingValue}>{value}</span>
+        </button>
+        <div className={styles.filtersSettingRow} data-static="">
+          <Switch
+            label="Keep footage"
+            checked={keep !== undefined}
+            disabled={busy}
+            after={<InfoTip about="Keep footage">{KEEP_INFO}</InfoTip>}
+            onChange={(on) => {
+              if (on) void add('keep_footage');
+              else if (keep) void remove(keep);
+            }}
+          />
+        </div>
+        {notes}
+      </section>
+    );
+  }
   return (
     <section className={styles.filtersSection} aria-label="Rules">
-      <div className={styles.filtersSectionHead}>
-        <h3 className={styles.filtersSectionTitle}>Rules</h3>
-        <InfoTip about="Rules">
-          For everyone who reads this filter. Administrators only; each change is audited.
-        </InfoTip>
-      </div>
+      <p className={styles.filtersNote}>
+        For everyone who reads this filter. Administrators only; each change is audited.
+      </p>
       <div className={styles.filtersRow}>
         <SegmentedControl<RulePriority>
           label="Priority"
@@ -148,16 +201,6 @@ export function FilterRules({ filter }: { filter: SavedFilter }) {
         />
         <InfoTip about="Priority">{PRIORITY_INFO}</InfoTip>
       </div>
-      <Switch
-        label="Keep footage"
-        checked={keep !== undefined}
-        disabled={busy}
-        after={<InfoTip about="Keep footage">{KEEP_INFO}</InfoTip>}
-        onChange={(on) => {
-          if (on) void add('keep_footage');
-          else if (keep) void remove(keep);
-        }}
-      />
       {rules.length > 0 &&
         (off !== null ? (
           <div className={styles.filtersRow}>
@@ -215,16 +258,7 @@ export function FilterRules({ filter }: { filter: SavedFilter }) {
             Turn off for everyone…
           </Button>
         ))}
-      {inUse && (
-        <p role="status" className={styles.filtersNote}>
-          <strong>Editing comes with the switch-over.</strong> {SWITCH_OVER_DETAIL}
-        </p>
-      )}
-      {refusal !== null && (
-        <p role="alert" className={styles.filtersError}>
-          {refusal}
-        </p>
-      )}
+      {notes}
     </section>
   );
 }
