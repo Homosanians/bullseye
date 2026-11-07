@@ -518,7 +518,7 @@ test('in a gap a chip on the scale says the next footage starts at nine forty, a
     expect(seek).toHaveBeenCalledTimes(1);
   });
 
-  const chip = await screen.findByRole('button', { name: 'No footage · next 10:09 AM' });
+  const chip = await screen.findByRole('button', { name: 'No footage, next 10:09 AM' });
   expect(chip).toBeVisible();
   expect(screen.getByRole('slider', { name: 'Time on the scale' }).contains(chip)).toBe(false);
   // No bigger buttons in a row for the same jump.

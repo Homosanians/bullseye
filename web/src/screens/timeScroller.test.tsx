@@ -161,7 +161,7 @@ test('in a gap a chip on the scale says where the next footage starts, and plays
     clock: new ZoneClock('UTC'),
   });
 
-  const chip = screen.getByRole('button', { name: 'No footage · next 11:40 AM' });
+  const chip = screen.getByRole('button', { name: 'No footage, next 11:40 AM' });
   // Compact on the scale; the words about the gap are in its name.
   expect(chip).toHaveTextContent(/^next 11:40 AM$/);
   // It is on the scale's box, not in a row of its own, and not in the slider.
@@ -181,7 +181,7 @@ test('with nothing later the chip says previous, and plays the footage before th
     clock: new ZoneClock('UTC'),
   });
 
-  const chip = screen.getByRole('button', { name: 'No footage · previous 11:20 AM' });
+  const chip = screen.getByRole('button', { name: 'No footage, previous 11:20 AM' });
   await userEvent.click(chip);
   // Without a jump of its own the chip plays through onPlayAt.
   expect(onPlayAt).toHaveBeenCalledExactlyOnceWith(previous);
