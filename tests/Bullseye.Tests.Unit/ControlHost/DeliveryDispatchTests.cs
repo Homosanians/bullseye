@@ -38,7 +38,7 @@ public sealed class DeliveryDispatchTests
         UserRecord anna = accounts.CreateUser(new NewUser("anna", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
         NotificationStore notifications = walk.Host.Services.GetRequiredService<NotificationStore>();
         notifications.Save(anna.Id, [.. notifications.Rules(anna.Id, isAdmin: false).Select(row => row.Trigger == Tamper ? row with { Push = true, Email = true } : row)], CameraScope.All);
-        walk.Save(walk.Layer with { CountedEvents = [new CountedEvent(EventSource.OnvifProfileT, CameraEventKinds.Tamper)] });
+        CountedBox.Set(walk.Host.Services, [new CountedEvent(EventSource.OnvifProfileT, CameraEventKinds.Tamper)]);
 
         DateTimeOffset now = walk.Host.Time.GetUtcNow();
         walk.Host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
