@@ -343,7 +343,7 @@ for (const { width, layout } of [...LAYOUTS, { width: 1750, layout: 'wide' as co
     test.use({ viewport: { width, height: 1000 } });
 
     for (const editing of [false, true]) {
-      test(`a row keeps inside its column, and its icons never cover its badges or count${editing ? ', while editing' : ''}`, async ({
+      test(`one line a row; its pencil never covers its count, nothing runs past its column${editing ? ', while editing' : ''}`, async ({
         page,
       }) => {
         await open(page, './#/events?filter=rule-gate');
@@ -356,7 +356,7 @@ for (const { width, layout } of [...LAYOUTS, { width: 1750, layout: 'wide' as co
             : null;
         if (editing) await editorOf(page, layout, 'Gate');
         // A wide screen lists the filters in the left column; narrower ones show them as chips
-        // (no row icons), and the whole page must not scroll sideways.
+        // (no rows), and the whole page must not scroll sideways.
         const column =
           layout === 'wide' ? page.locator('[class*="eventsLeft"]') : page.locator('html');
         const rows = column.locator('[class*="filtersItemRow"]');
@@ -380,35 +380,48 @@ for (const { width, layout } of [...LAYOUTS, { width: 1750, layout: 'wide' as co
               return true;
             };
             const button = element.querySelector('[class*="filtersListButton"]');
-            const icons = element.querySelector('[class*="filtersRowActions"]');
-            const covered = [
-              ...element.querySelectorAll('[class*="badge"], [class*="filtersCount"]'),
-            ].filter((word) => {
-              if (!icons || !shown(icons) || !shown(word)) return false;
-              const a = box(icons);
-              const b = box(word);
-              return (
+            const pencil = element.querySelector('[class*="filtersEditButton"]');
+            const count = element.querySelector('[class*="filtersCount"]');
+            const name = element.querySelector('[class*="filtersListName"]');
+            const a = pencil && shown(pencil) ? box(pencil) : null;
+            const b = count && shown(count) ? box(count) : null;
+            return {
+              height: button ? box(button).height : 32,
+              name: name ? box(name).width : Infinity,
+              spills: button ? button.scrollWidth - button.clientWidth : 0,
+              covered:
+                a !== null &&
+                b !== null &&
                 a.width > 0 &&
                 a.left < b.right &&
                 b.left < a.right &&
                 a.top < b.bottom &&
-                b.top < a.bottom
-              );
-            });
-            const name = element.querySelector('[class*="filtersListName"]');
-            return {
-              name: name ? box(name).width : Infinity,
-              spills: button ? button.scrollWidth - button.clientWidth : 0,
-              covered: covered.map((word) => word.textContent),
+                b.top < a.bottom,
             };
           });
-          // Nothing runs past the row's own edge, the selected row included.
+          expect(found.height, `row ${String(at)}: one line, 32 px`).toBeCloseTo(32, 0);
           expect(found.spills, `row ${String(at)} runs past its edge`).toBeLessThanOrEqual(1);
-          expect(found.covered, `row ${String(at)}: icons over a badge or the count`).toEqual([]);
-          // The name keeps room for a word or two, never cut to a few letters ("Obj ec…").
+          expect(found.covered, `row ${String(at)}: the pencil over the count`).toBe(false);
+          // The name keeps room for a word or two; a long one ends in an ellipsis.
           expect(found.name, `row ${String(at)}: the name squeezed`).toBeGreaterThanOrEqual(60);
         }
-        // Nor past the column's.
+        if (layout === 'wide') {
+          // A selected row and its hovered neighbour never touch: a gap between
+          // their highlights.
+          const selected = column.locator('[class*="filtersListButton"][aria-current="true"]');
+          const next = column
+            .locator('[class*="filtersItemRow"]', { has: selected })
+            .locator(
+              'xpath=ancestor::li[1]/following-sibling::li[1]//button[contains(@class, "filtersListButton")]',
+            );
+          if ((await next.count()) > 0) {
+            await next.first().hover();
+            const a = await selected.boundingBox();
+            const b = await next.first().boundingBox();
+            if (a && b)
+              expect(b.y - (a.y + a.height), 'highlights touch').toBeGreaterThanOrEqual(1.5);
+          }
+        }
         const spills = await column.evaluate(
           (element) => element.scrollWidth - element.clientWidth,
         );

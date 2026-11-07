@@ -14,6 +14,7 @@ const ROW: FilterSummary = {
   count: 3,
   capped: false,
   notifiesMe: false,
+  notifiesEveryone: false,
   rules: [{ kind: 'priority', on: true, offUntil: null, level: 'urgent' }],
 };
 

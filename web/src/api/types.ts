@@ -3384,6 +3384,8 @@ export interface FilterSummary {
   /** Past `FILTER_SUMMARY_COUNT_CAP`: "999+". */
   capped: boolean;
   notifiesMe: boolean;
+  /** Its audience is everyone, people added later included (the list's people mark). */
+  notifiesEveryone: boolean;
   rules: FilterRuleBadge[];
 }
 /** What the list's badges need of one rule, for any reader: never its params, maker or times (rules are read whole by admins only). */

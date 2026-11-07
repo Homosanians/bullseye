@@ -26,8 +26,8 @@ import { useEventKinds } from '../../events/useKindClasses';
 import { filterChoice, filterIdOf, showOf, type FeedChoice } from '../../feed/feedChoice';
 import { FeedPicker, choiceOf } from '../../feed/FeedPicker';
 import { useFeedState, type FeedState } from '../../feed/useFeedState';
-import { EditorFold, FilterColumn } from '../../filters/FilterColumn';
-import { FilterEditor } from '../../filters/FilterEditor';
+import { EditListToggle, EditorFold, FilterColumn } from '../../filters/FilterColumn';
+import { FilterEditor, newFilterDraft } from '../../filters/FilterEditor';
 import { ResultFilterActions } from '../../filters/ResultFilterActions';
 import { replaceAddress } from '../../navigation';
 import { formatClock, formatDateWords } from '../../time/boxTime';
@@ -164,7 +164,8 @@ export function EventsBrowser({
   devices: readonly Device[] | null;
 }) {
   const devices = read ?? NO_DEVICES;
-  const mayPlay = usePermissions().has('playback');
+  const permissions = usePermissions();
+  const mayPlay = permissions.has('playback');
   const api = useApi();
   const zone = searchZone();
   const clock = useZoneClock();
@@ -287,7 +288,9 @@ export function EventsBrowser({
   const [sheet, setSheet] = useState(false);
   // A wide screen edits the selected filter in the middle column, in place of the results.
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [searchOpen, setSearchOpen] = useState(false);
+  // Edit list, and "+ New filter"'s draft, on the box only once saved.
+  const [arranging, setArranging] = useState(false);
+  const [drafting, setDrafting] = useState<SavedFilter | null>(null);
   const [sheetEditing, setSheetEditing] = useState<boolean | undefined>(undefined);
   const [choosingRange, setChoosingRange] = useState(false);
   const [open, setOpen] = useState(true);
@@ -392,6 +395,9 @@ export function EventsBrowser({
       onClear={clearFilters}
       top={top}
       conditions={conditionsShown}
+      headActions={
+        layout === 'wide' ? <EditListToggle arranging={arranging} onArrange={setArranging} /> : null
+      }
     />
   );
 
@@ -432,10 +438,27 @@ export function EventsBrowser({
       onChoose={chooseList}
       editor={editor}
       cameraName={(id) => cameraName(id)}
-      {...(layout === 'wide' ? { editingElsewhere: { id: editingId, onEdit: setEditingId } } : {})}
+      arranging={arranging}
+      {...(layout === 'wide'
+        ? {
+            editingElsewhere: {
+              id: drafting === null ? editingId : null,
+              onEdit: (id: string | null) => {
+                setDrafting(null);
+                setEditingId(id);
+              },
+            },
+            onNew: () => {
+              setArranging(false);
+              setDrafting(newFilterDraft(permissions.me));
+            },
+          }
+        : {})}
     />
   );
-  const editingHere = layout === 'wide' && selected !== null && editingId === selected.id;
+  const edited =
+    layout !== 'wide' ? null : (drafting ?? (selected?.id === editingId ? selected : null));
+  const editingHere = edited !== null;
 
   const rangeLine = rangeWords !== null && (
     <p className={styles.eventsRangeWords}>
@@ -458,23 +481,25 @@ export function EventsBrowser({
         selectionKey={sourceKey}
         savedFilter={feedState.saved}
         editorPane={
-          editingHere ? (
+          edited !== null ? (
             <div className={styles.eventsEditorPane}>
               <Button
                 variant="link"
                 onClick={() => {
+                  setDrafting(null);
                   setEditingId(null);
                 }}
               >
                 Back to the results
               </Button>
               <FilterEditor
-                key={selected.id}
+                key={drafting === null ? edited.id : 'new'}
                 wide
-                filter={selected}
+                filter={edited}
                 cameras={sheetCameras}
                 search={conditions}
                 onSavedAs={(made) => {
+                  setDrafting(null);
                   void filters.reload().then(() => {
                     chooseSaved(filterChoice(made.id));
                     setEditingId(made.id);
@@ -506,27 +531,9 @@ export function EventsBrowser({
         view={view_}
         left={
           layout === 'wide' && editingHere
-            ? // While a filter is edited, the search's own conditions fold behind Search: one camera
-              // list on screen at a time (E2 review). The same column, so the same width and inset.
-              conditionsColumn(
-                false,
-                <div className={styles.eventsColumnTop}>
-                  {lists}
-                  <Button
-                    variant="link"
-                    className={styles.eventsSearchFold}
-                    aria-expanded={searchOpen}
-                    onClick={() => {
-                      setSearchOpen((was) => !was);
-                    }}
-                  >
-                    Search
-                  </Button>
-                  {searchOpen && timeSelect}
-                  {searchOpen && rangeLine}
-                </div>,
-                searchOpen,
-              )
+            ? // While a filter is edited, the search's own conditions are put away: one camera list
+              // on screen at a time (E2 review). The same column, so the same width and inset.
+              conditionsColumn(false, <div className={styles.eventsColumnTop}>{lists}</div>, false)
             : layout === 'wide'
               ? conditionsColumn(
                   false,

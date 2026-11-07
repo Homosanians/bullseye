@@ -221,8 +221,10 @@ export interface SearchFiltersProps {
   onOpenChange: (open: boolean) => void;
   activeCount: number;
   onClear: () => void;
-  /** The cameras and event types; off while the Events page edits a filter (they fold behind Search). */
+  /** The cameras and event types; off while the Events page edits a filter. */
   conditions?: boolean;
+  /** Beside the column's fold toggle: the Events list's "Edit list". */
+  headActions?: ReactNode;
 }
 
 /** The filter column of the Search screen: the cameras, and the event types by group (Camera alarms, Camera analytics, Bullseye detections). */
@@ -239,6 +241,7 @@ export function SearchFilters({
   onClear,
   top,
   conditions = true,
+  headActions,
 }: SearchFiltersProps) {
   const groups = useMemo(() => groupsOf(kinds, state, classes), [kinds, state, classes]);
   const checked = useMemo(() => checkedOf(groups, state), [groups, state]);
@@ -277,6 +280,7 @@ export function SearchFilters({
       sheet={sheet}
       activeCount={activeCount}
       top={top}
+      headActions={headActions}
       footer={
         conditions && activeCount > 0 ? (
           <Button variant="link" className={styles.touch} onClick={onClear}>

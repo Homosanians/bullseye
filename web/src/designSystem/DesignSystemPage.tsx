@@ -1977,14 +1977,17 @@ function FiltersDoDontPattern() {
     >
       <FilterDoDont
         title="A row's actions"
-        why="No '…' on rows: a row opens on a press; pin and hide are icons on it, delete is in the editor."
-        good={bad([<span key="a">Front door</span>, <span key="b">📌 👁</span>])}
+        why="No '…' on rows: a row opens on a press; pin and hide are in Edit list, delete is in the editor."
+        good={bad([
+          <span key="a">Front door 46</span>,
+          <span key="b">Edit list: ⠿ Front door 📌 👁</span>,
+        ])}
         bad={bad([<span key="a">Front door</span>, <span key="b">⋯</span>])}
       />
       <FilterDoDont
         title="What a row says"
         why="No middle-dot meta lines: a quiet badge only when it differs from the default, the count on its own."
-        good={bad([<span key="a">Front door · Urgent</span>, <span key="b">46 today</span>])}
+        good={bad([<span key="a">🔔 Front door 46</span>])}
         bad={bad([<span key="a">Front door</span>, <span key="b">Normal · Pushes · 0 today</span>])}
       />
       <FilterDoDont
@@ -2077,7 +2080,10 @@ function FiltersDoDontPattern() {
       <FilterDoDont
         title="A row on one line"
         why="The count dropped to its own line, a badge and '0' on a second, 'Hide the conditions' and 'Editing' under the row."
-        good={bad([<span key="a">⠿ Front door · Urgent 🔔</span>, <span key="b">46</span>])}
+        good={bad([
+          <span key="a">🔔 Front door 46</span>,
+          <span key="b">👥 Gate ✎ (hovered or selected)</span>,
+        ])}
         bad={bad([
           <span key="a">Objects any…</span>,
           <span key="b">Keeps footage 0 / Hide the conditions / Editing</span>,
@@ -2086,15 +2092,15 @@ function FiltersDoDontPattern() {
       <FilterDoDont
         title="Search while editing"
         why="Two camera lists on screen at once is confusing."
-        good={bad([<span key="a">The list, then Search (folded)</span>])}
+        good={bad([<span key="a">The list, then + New filter; the search put away</span>])}
         bad={bad([<span key="a">The editor's Cameras and the search's Cameras side by side</span>])}
       />
       <FilterDoDont
         title="Icons over a row's end"
         why="The pencil, pin and hide laid over half a badge: 'Keeps f…'."
         good={bad([
-          <span key="a">Gate 👥 Keeps footage 51</span>,
-          <span key="b">Gate ✎ 📌 ⊘ (on hover: the marks, badges and count step aside)</span>,
+          <span key="a">👥 Gate 51</span>,
+          <span key="b">👥 Gate ✎ (the pencil in the count's place)</span>,
         ])}
         bad={bad([<span key="a">Gate 👥 Keeps f✎ 📌 ⊘</span>])}
       />
@@ -2114,10 +2120,34 @@ function FiltersDoDontPattern() {
         title="A squeezed name"
         why="The name cut to a few letters so its badges and count keep one line: 'Obj ec…'."
         good={bad([
-          <span key="a">Objects anywhere</span>,
-          <span key="b">👥 Keeps footage 51</span>,
+          <span key="a">👥 Objects anywhere 51</span>,
+          <span key="b">Camera events ticke… 51</span>,
         ])}
         bad={bad([<span key="a">Obj ec… 👥 Keeps footage 51</span>])}
+      />
+      <FilterDoDont
+        title="Highlights apart"
+        why="The selected row and a hovered neighbour merged into one block."
+        good={bad([
+          <span key="a">[ Gate ] (selected)</span>,
+          <span key="b">[ Objects anywhere ] (hovered, 2 px apart)</span>,
+        ])}
+        bad={bad([
+          <span key="a">[ Gate</span>,
+          <span key="b">Objects anywhere ] (one block)</span>,
+        ])}
+      />
+      <FilterDoDont
+        title="Edit list"
+        why="Grips, pin and hide on every row at rest crowd the list."
+        good={bad([
+          <span key="a">Filters ⇅</span>,
+          <span key="b">Edit list: ⠿ Gate 📌 👁, Done</span>,
+        ])}
+        bad={bad([
+          <span key="a">⠿ Gate 📌 👁 ✎ 51</span>,
+          <span key="b">⠿ Objects anywhere 📌 👁 ✎ 51</span>,
+        ])}
       />
       <FilterDoDont
         title="The column while editing"

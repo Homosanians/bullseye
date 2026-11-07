@@ -114,6 +114,22 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
         });
     }
 
+    /// <summary>The filters whose audience is everyone, in one read.</summary>
+    public IReadOnlySet<string> EveryoneFilterIds()
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT filter_id FROM filter_audiences WHERE audience = 'everyone';";
+        using SqliteDataReader reader = command.ExecuteReader();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        while (reader.Read())
+        {
+            ids.Add(reader.GetString(0));
+        }
+
+        return ids;
+    }
+
     /// <summary>The filter's audience "everyone" (its channels and level); null for the chosen users.</summary>
     public FilterAudience? AudienceOf(string filterId)
     {

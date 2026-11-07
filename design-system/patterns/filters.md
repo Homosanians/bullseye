@@ -15,9 +15,9 @@ The model:
 - **One reading, shared:** the Events page's left column, Live's Feed tab and the phone's chips (`FeedPicker`), and View options' "Timeline events" read the same list in the same order. A write anywhere reads it again.
 - **A choice** is `all`, `detections` or `filter:<id>`; a saved filter is every event under it (`feed?show=all&filter=`, Search's `filter=`, the marks' `filter=`). `view:<id>` is that view's private filter, `alerts` is Detections.
 - **The list** holds All events and Detections like any filter: hidden and moved too (the owner's model). Pinned ones stay first; a drop that would put an unpinned one above them is refused visibly.
-- **A row says only what differs** (`GET filters/summary`, one read): a bell, filled, when it notifies me; quiet badges "Urgent", "Keeps footage", "Off until 18:00"; its count in the last 24 h at the right of the same line ("46", "999+"; read out "in the last 24 h", never "today"). Nothing for the default.
+- **A row is one line, 32 px** (`GET filters/summary`, one read): an optional icon before the name (a bell, filled, when it notifies me; people when it notifies everyone, people added later included; the bell when both), the name on one line ending in "…" (the whole name as its title), and its count in the last 24 h at the right ("46", "999+"; read out "in the last 24 h", never "today"). No badges on rows: a filter's rules show in its editor. The highlight is inset with rounded corners and 2 px between rows, so a selected row and a hovered neighbour never touch.
 - **A saved filter's results come urgent first** under "Urgent", as Alerts had them: the kept verdicts naming the filter, and from before the switch its rule's urgent matches.
-- **A row** (`FilterColumn`): a press opens the filter; on a wide screen the editor opens in the middle column, elsewhere under it. Marks after the name: a pin when pinned, `Users` when public, `Lock` when private, each read out (", public"). No "⋯": **pin and hide are small icon buttons on the row**, shown over the row's end on hover or focus on a desktop (the marks, badges and count step aside while they show, never half covered) and on a line of their own on touch; delete is in the editor, confirmed. **My filters are put in order by a grip** (`SortableList`). Nothing on a row says what is the default: no "Normal · Pushes · 0 today".
+- **A row** (`FilterColumn`): a press opens the filter; on a wide screen its pencil, in the count's place on hover, focus and the selected row, opens the editor in the middle column; elsewhere the editor is under it. All events and Detections first, then a separator, then my filters; "+ New filter" ends the list (a draft, on the box only once saved). **Edit list** (a sort icon in the list's head, closed by Done) is the only place for the grips (`SortableList`), pin and hide; there the hidden filters show greyed with an eye-off, and All events and Detections stay first (they may be hidden, not moved or pinned). No "⋯"; delete is in the editor, confirmed.
 - **An administrator** also sees "Others' private filters", apart and read-only: a press shows their conditions in words, never their results.
 
 ## The editor: Conditions, Notify, Rules
@@ -60,9 +60,9 @@ Hidden everywhere until the owner decides it. The server keeps its state and sch
 
 The page draws each pair on the shared `DoDont` (Patterns › "Filters: Do and Don't"); a Don't is a failing test (README rule 19).
 
-- **A row's actions.** **Do:** pin and hide icons on the row; delete in the editor. **Don't:** a "⋯" on the row ("Design sucks": a row opens on a press).
-- **What a row says.** **Do:** a quiet badge only when not the default; the count on its own. **Don't:** "Normal · Pushes · 0 today" (middle-dot meta lines say nothing).
-- **Order.** **Do:** a grip, dragged (`SortableList`). **Don't:** Move up / Move down in a menu.
+- **A row's actions.** **Do:** pin and hide in Edit list; delete in the editor. **Don't:** a "⋯" on the row ("Design sucks": a row opens on a press).
+- **What a row says.** **Do:** the bell or people, the name, the count. **Don't:** "Normal · Pushes · 0 today" (middle-dot meta lines say nothing).
+- **Order.** **Do:** a grip, dragged (`SortableList`), in Edit list. **Don't:** Move up / Move down in a menu.
 - **A list of ticks.** **Do:** All, None; Any / Any of these. **Don't:** ticks alone ("is it OR or AND?").
 - **A duration.** **Do:** `DurationField` (sec, min, hours). **Don't:** a bare seconds input.
 - **The preview.** **Do:** a headline count over result cards. **Don't:** one line of text ("ugly typography with no pictures").
@@ -75,11 +75,13 @@ The page draws each pair on the shared `DoDont` (Patterns › "Filters: Do and D
 - **A picture's own words.** **Do:** the mock's picture words at the top, clear of the card's kind chip. **Don't:** words under the chip, read as "Person 14Z".
 - **A drop the list refuses.** **Do:** the row dashed in the danger colour, "Pinned filters stay first" said, then put back. **Don't:** a row that snaps back unexplained.
 
-- **A row on one line.** **Do:** the grip, the pencil, pin and hide over the row's end on hover or focus (always on touch); the name on at most two lines; bell and badges; the count at the right on the same line; the row being edited shown by the selected style and its pencil. **Don't:** the count on its own line, a badge and "0" on a second, "Hide the conditions" or "Editing" under the row.
-- **Icons over a row's end.** **Do:** while the pencil, pin and hide show (hover, focus, the row being edited), the row's marks, badges and count step aside as a whole, faded, still read out; on touch the icons take a line of their own under the row. **Don't:** icons laid over half a badge ("Keeps f…", the owner's look at 1750 px).
-- **A squeezed name.** **Do:** the name keeps room for a word or two (6em); short of that, in the narrow column, the marks, badges and count go together under it, at the right, and the icons show over that line. **Don't:** the name cut to a few letters beside its badges ("Obj ec…").
+- **A row on one line.** **Do:** the icon, the name ending in "…", the count; the pencil in the count's place on hover, focus and the selected row. **Don't:** the count on its own line, a badge and "0" on a second, "Hide the conditions" or "Editing" under the row.
+- **Icons over a row's end.** **Do:** one slot at the right: the count, or the pencil in its place. **Don't:** icons laid over half a badge ("Keeps f…", the owner's look at 1750 px).
+- **A squeezed name.** **Do:** one line, the name taking the room the count leaves, ending in "…". **Don't:** the name cut to a few letters beside its badges ("Obj ec…").
 - **The column while editing.** **Do:** the same left column (`SearchFilters`' column: its width, inset and edge) whether a filter is edited or not; the rows stand where they stood. **Don't:** a bare column sized by its rows, the selected row bleeding past its edge.
-- **Search while editing.** **Do:** the left column's own search (Time, Cameras, Event type) folded behind "Search". **Don't:** two camera lists on screen at once.
+- **Search while editing.** **Do:** the list, then "+ New filter"; the search's Time, Cameras and Event type put away while a filter is edited. **Don't:** two camera lists on screen at once.
+- **Highlights apart.** **Do:** inset, rounded highlights 2 px apart. **Don't:** a selected row and a hovered neighbour merged into one block.
+- **Edit list.** **Do:** grips, pin and hide only in Edit list, from the list's head, closed by Done. **Don't:** grips, pin and hide on every row at rest.
 - **AND.** **Do:** one thin rule with AND at its middle, between two parts. **Don't:** AND trailing a list or leading another.
 - **Rules.** **Do:** Priority one Normal | Urgent (normal is no rule); Keep footage one switch; one "Turn off for everyone…" that opens its end. **Don't:** a switch, "On.", a segmented control and "Remove the rule" for one choice.
 - **Least confidence.** **Do:** "Only events with a detected object", then "Least confidence: Camera's default | Custom", the value only for Custom. **Don't:** "The camera's | Own".

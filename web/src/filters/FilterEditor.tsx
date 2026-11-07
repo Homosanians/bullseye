@@ -79,6 +79,25 @@ function AndDivider() {
   );
 }
 
+/** "+ New filter"'s draft: not on the box until Save. */
+export const NEW_FILTER_ID = '';
+
+export function newFilterDraft(me: { id: string } | null, now = new Date()): SavedFilter {
+  return {
+    id: NEW_FILTER_ID,
+    name: 'New filter',
+    visibility: 'private',
+    builtIn: null,
+    ownerUserId: me?.id ?? null,
+    createdBy: me?.id ?? null,
+    conditions: { version: 1, all: [] },
+    revision: 0,
+    created: now.toISOString(),
+    updated: now.toISOString(),
+    hiddenCameras: 0,
+  };
+}
+
 /** Whether I may change a filter: never a built-in; a public one as an admin; a private one as its owner. */
 export function mayWrite(
   filter: SavedFilter,
@@ -122,7 +141,8 @@ export function FilterEditor({
 }: FilterEditorProps) {
   const api = useApi();
   const { me, isAdmin } = usePermissions();
-  const writable = mayWrite(filter, me, isAdmin);
+  const isNew = filter.id === NEW_FILTER_ID;
+  const writable = isNew || mayWrite(filter, me, isAdmin);
   const saved = filter.conditions ?? NO_CONDITIONS;
   // What is saved: a new revision, name or visibility read back puts the editor on it again.
   const savedKey = `${filter.id}|${String(filter.revision)}|${filter.name}|${filter.visibility}`;
@@ -166,7 +186,7 @@ export function FilterEditor({
   const cut =
     filter.hiddenCameras > 0 || (filter.conditions?.all ?? []).some((one) => (one.hidden ?? 0) > 0);
   const renamed = name !== filter.name || visibility !== filter.visibility;
-  const preview = useFilterPreview(filter.id, changed ? draft : null, true);
+  const preview = useFilterPreview(filter.id, changed || isNew ? draft : null, true);
   const all = draft.all;
   const set = (next: FilterCondition[]) => {
     setHeld({ key: savedKey, conditions: { ...draft, all: next }, name, visibility });
@@ -199,6 +219,19 @@ export function FilterEditor({
     setErrors(new Map());
     setRefusal(null);
     setInUse(false);
+    if (isNew) {
+      api.createFilter({ name: name.trim(), visibility, conditions: draft }).then(
+        (made) => {
+          setBusy(false);
+          onSavedAs(made);
+        },
+        (failure: unknown) => {
+          setBusy(false);
+          failed(failure);
+        },
+      );
+      return;
+    }
     api
       .updateFilter(filter.id, {
         name,
@@ -618,8 +651,8 @@ export function FilterEditor({
         <div className={styles.filtersPreviewHold}>
           <PreviewStrip state={preview} cameraName={cameraNameOf} />
         </div>
-        <NotifyMe filter={filter} />
-        {isAdmin && filter.visibility === 'public' && filter.builtIn === null && (
+        {!isNew && <NotifyMe filter={filter} />}
+        {!isNew && isAdmin && filter.visibility === 'public' && filter.builtIn === null && (
           <FilterRules filter={filter} />
         )}
       </div>
@@ -644,21 +677,27 @@ export function FilterEditor({
         )}
         <div className={styles.filtersFooter} role="group" aria-label="Save">
           {writable && (
-            <Button variant="primary" disabled={busy || (!changed && !renamed)} onClick={save}>
+            <Button
+              variant="primary"
+              disabled={busy || (!isNew && !changed && !renamed)}
+              onClick={save}
+            >
               Save
             </Button>
           )}
-          {writable && !changed && !renamed && (
+          {writable && !isNew && !changed && !renamed && (
             <span className={styles.filtersNote}>No changes</span>
           )}
-          <Button
-            disabled={busy || unreadable || cut}
-            onClick={() => {
-              setSavingAs(true);
-            }}
-          >
-            Save as filter
-          </Button>
+          {!isNew && (
+            <Button
+              disabled={busy || unreadable || cut}
+              onClick={() => {
+                setSavingAs(true);
+              }}
+            >
+              Save as filter
+            </Button>
+          )}
           {changed && (
             <Button
               variant="link"
@@ -669,7 +708,7 @@ export function FilterEditor({
               Discard changes
             </Button>
           )}
-          {writable && (
+          {writable && !isNew && (
             <Button
               variant="linkDanger"
               disabled={busy}

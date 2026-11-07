@@ -97,7 +97,11 @@ public sealed record MySubscriptionModel(SubscriptionModel? Subscription);
 /// One listed filter in <c>GET filters/summary</c> (E2 review, add-only): its rules (the list's badges), whether it notifies me (the bell), and
 /// how many events passed it in the last 24 h, <paramref name="Capped"/> past <c>SummaryCountCap</c>.
 /// </summary>
-public sealed record FilterSummaryModel(string FilterId, int Count, bool Capped, bool NotifiesMe, IReadOnlyList<FilterRuleBadge> Rules);
+public sealed record FilterSummaryModel(string FilterId, int Count, bool Capped, bool NotifiesMe, IReadOnlyList<FilterRuleBadge> Rules)
+{
+    /// <summary>Its audience is everyone, people added later included (the list's people mark).</summary>
+    public bool NotifiesEveryone { get; init; }
+}
 
 /// <summary>
 /// What the list's badges need of one rule, for any reader: its kind, on or off and until when, and a priority's level (null for other kinds).
@@ -761,6 +765,7 @@ public static class FiltersApi
             .OrderBy(filter => placed.TryGetValue(filter.Id, out FilterPlace? place) ? place.Position : int.MaxValue)
             .Take(SummaryMaxFilters)];
         HashSet<string> mine = [.. subscriptions.List(viewer.User.Id, null).Select(one => one.FilterId)];
+        IReadOnlySet<string> everyone = subscriptions.EveryoneFilterIds();
         CancellationToken aborted = context.RequestAborted;
         if (!await gate.EnterAsync(aborted).ConfigureAwait(false))
         {
@@ -777,7 +782,7 @@ public static class FiltersApi
             foreach (Filter filter in listed)
             {
                 (int count, bool capped, _) = query.Preview(filter, reader, box, since, SummaryCountCap, 0, aborted);
-                rows.Add(new FilterSummaryModel(filter.Id, count, capped, mine.Contains(filter.Id), [.. rules.Of(filter.Id).Select(Badge)]));
+                rows.Add(new FilterSummaryModel(filter.Id, count, capped, mine.Contains(filter.Id), [.. rules.Of(filter.Id).Select(Badge)]) { NotifiesEveryone = everyone.Contains(filter.Id) });
             }
 
             return Results.Ok(rows);
@@ -902,7 +907,7 @@ public static class FiltersApi
 
         if (filter.Visibility != FilterVisibility.Public)
         {
-            return Problems.Of(StatusCodes.Status409Conflict, Problems.RulesPublicOnly, "Only a public filter notifies others", "Make the filter public first.");
+            return Problems.Of(StatusCodes.Status409Conflict, Problems.AudiencePublicOnly, "Only a public filter notifies others", "Make the filter public first.");
         }
 
         FilterAudienceRequest sent = body.Value!;

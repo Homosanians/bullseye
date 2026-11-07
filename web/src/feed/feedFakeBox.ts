@@ -229,9 +229,17 @@ export function fakeFeedBox(options: { views?: FeedView[]; filters?: SavedFilter
             count: 46,
             capped: false,
             notifiesMe: true,
+            notifiesEveryone: false,
             rules: [{ kind: 'priority', on: true, offUntil: null, level: 'urgent' }],
           },
-          { filterId: 'mine', count: 0, capped: false, notifiesMe: false, rules: [] },
+          {
+            filterId: 'mine',
+            count: 0,
+            capped: false,
+            notifiesMe: false,
+            notifiesEveryone: false,
+            rules: [],
+          },
         ]),
       );
     if (route === 'GET filters/places') return Promise.resolve(json(places));

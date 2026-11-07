@@ -720,6 +720,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
               (subscription) =>
                 subscription.filterId === filter.id && subscription.userId === env.userId(),
             ),
+            notifiesEveryone: audiences.get(filter.id)?.audience === 'everyone',
             rules: [...rules.values()]
               .filter((rule) => rule.filterId === filter.id)
               .map((rule) => ({
@@ -765,7 +766,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
       if (!filter) return notFound('The filter was not found');
       if (filter.visibility !== 'public')
         return problem(409, 'Only a public filter notifies others', {
-          type: PROBLEM_RULES_PUBLIC_ONLY,
+          type: 'urn:bullseye:problem:audience-public-only',
         });
       if (request.audience === 'chosen') {
         audiences.delete(id);

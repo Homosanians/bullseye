@@ -43,23 +43,3 @@ export function useFilterSummary(filters: Filters): ReadonlyMap<string, FilterSu
   }, [api, filters.loaded, filters.failed, key]);
   return summary;
 }
-
-/** The quiet badges a row shows, only where a rule differs from the default. */
-export function badgesOf(summary: FilterSummary | undefined, now = Date.now()): string[] {
-  if (!summary) return [];
-  const badges: string[] = [];
-  for (const rule of summary.rules) {
-    const offUntil = rule.offUntil === null ? null : Date.parse(rule.offUntil);
-    if (!rule.on && offUntil !== null && offUntil > now) {
-      const at = new Date(offUntil);
-      badges.push(
-        `Off until ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`,
-      );
-      continue;
-    }
-    if (!rule.on) continue;
-    if (rule.kind === 'priority' && rule.level === 'urgent') badges.push('Urgent');
-    if (rule.kind === 'keep_footage') badges.push('Keeps footage');
-  }
-  return [...new Set(badges)];
-}

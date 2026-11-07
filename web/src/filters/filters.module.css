@@ -12,7 +12,7 @@
 .filtersList {
   display: flex;
   flex-direction: column;
-  margin: 0 0 var(--space-group);
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -23,118 +23,26 @@
   min-width: 0;
 }
 
+/* One line a row, 32 px: an icon, the name, the
+   count. The highlight is inset with rounded corners, a small gap between rows, so a selected row
+   and a hovered neighbour never touch. */
 .filtersItemRow {
   position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
-}
-
-/* A row's marks, badges and count, after its name, at the right end. */
-.filtersRowMeta {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-2);
-  margin-left: auto;
-}
-
-/* A row's pencil, pin and hide (no "⋯" on rows): laid over the row's right
-   end on hover or focus (they stay in the tab order), on its last line, where the marks, badges
-   and count are when they went under the name; always on touch. While they show, the
-   row's marks, badges and count step aside as a whole — never half covered (
-   "Keeps f…" under the icons). Faded, not hidden, so the words stay read out. */
-.filtersRowActions {
-  position: absolute;
-  right: 0;
-  bottom: var(--space-2);
-  display: inline-flex;
-  border-radius: var(--radius-control);
-  background: var(--color-surface-raised);
-  opacity: 0;
-}
-
-.filtersItemRow:hover .filtersRowActions,
-.filtersItemRow:focus-within .filtersRowActions,
-.filtersItemRow:has([data-editing]) .filtersRowActions {
-  opacity: 1;
-}
-
-.filtersItemRow:hover .filtersRowMeta,
-.filtersItemRow:focus-within .filtersRowMeta,
-.filtersItemRow:has([data-editing]) .filtersRowMeta {
-  opacity: 0;
-}
-
-/* The row being edited keeps its pencil in view, in the accent. */
-.filtersRowAction[data-editing] {
-  color: var(--color-text-accent);
-}
-
-/* On touch the icons always show, on their own line under the row's name and badges. */
-@media (pointer: coarse) {
-  .filtersItemRow {
-    flex-wrap: wrap;
-  }
-
-  .filtersItemRow .filtersListButton {
-    flex-basis: 100%;
-  }
-
-  .filtersRowActions {
-    position: static;
-    margin-left: auto;
-    opacity: 1;
-  }
-
-  .filtersItemRow:hover .filtersRowMeta,
-  .filtersItemRow:focus-within .filtersRowMeta,
-  .filtersItemRow:has([data-editing]) .filtersRowMeta {
-    opacity: 1;
-  }
-}
-
-.filtersRowAction {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--size-chip);
-  height: var(--size-chip);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-}
-
-.filtersRowAction:hover {
-  background: var(--color-surface-hover);
-  color: var(--color-text-primary);
-}
-
-.filtersRowAction:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: -2px;
-}
-
-@media (pointer: coarse) {
-  .filtersRowAction {
-    width: var(--size-touch);
-    height: var(--size-touch);
-  }
+  margin: var(--space-0-5) 0;
 }
 
 .filtersListButton {
   display: flex;
   flex: 1;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  min-height: var(--size-menu-item);
-  padding: var(--space-1) var(--space-3);
+  height: var(--size-row);
+  padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-control);
   background: none;
@@ -161,30 +69,137 @@
   font-weight: var(--font-weight-bold);
 }
 
-/* The name keeps room for a word or two (6em); short of that, the marks, badges and count go
-   together under it, at the right, rather than the name cut to a few letters ("Obj ec…"). */
+/* A hidden filter, listed in Edit list only: greyed, its eye to show it again. */
+.filtersItemRow[data-hidden] .filtersListButton {
+  color: var(--color-text-placeholder);
+  cursor: default;
+}
+
+/* The bell or the people before the name; the same room when there is none, so names line up. */
+.filtersRowIcon {
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  width: var(--size-check);
+}
+
 .filtersListName {
-  display: -webkit-box;
-  flex: 1 1 6em;
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .filtersBellOn {
   fill: currentColor;
 }
 
-/* A row's count in the last 24 h, on its own at the right edge. */
+/* A row's count in the last 24 h, at the right. */
 .filtersCount {
   flex: none;
   margin-left: auto;
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
+}
+
+/* The pencil, in the count's place: on hover, focus and the selected row; the count steps out of
+   sight there (still read out). Faded, not removed, so it stays in the tab order. */
+.filtersEditButton {
+  position: absolute;
+  top: 50%;
+  right: var(--space-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-chip);
+  height: var(--size-chip);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-50%);
+}
+
+.filtersEditButton:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.filtersEditButton:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.filtersEditButton[data-editing] {
+  color: var(--color-text-accent);
+}
+
+.filtersItemRow:hover .filtersEditButton,
+.filtersItemRow:focus-within .filtersEditButton,
+.filtersEditButton[data-current],
+.filtersEditButton[data-editing] {
+  opacity: 1;
+}
+
+.filtersItemRow:hover .filtersCount,
+.filtersItemRow:focus-within .filtersCount,
+.filtersItemRow:has(.filtersEditButton[data-current]) .filtersCount,
+.filtersItemRow:has(.filtersEditButton[data-editing]) .filtersCount {
+  opacity: 0;
+}
+
+/* Edit list's pin and hide, after the name. */
+.filtersArrangeActions {
+  display: inline-flex;
+  flex: none;
+}
+
+.filtersRowAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-chip);
+  height: var(--size-chip);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.filtersRowAction:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.filtersRowAction:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+/* After All events and Detections. */
+.filtersSeparator {
+  width: 100%;
+  margin: var(--space-1) 0;
+  border: 0;
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.filtersNew {
+  align-self: flex-start;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 var(--space-group);
+}
+
+/* The lists end a group's distance above what follows (Time, others' filters). */
+.filtersColumn > :last-child:not(.filtersNew) {
+  margin-bottom: var(--space-group);
 }
 
 .filtersMark {

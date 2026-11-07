@@ -42,6 +42,8 @@ public sealed class FilterAudienceTests
         Subscription given = host.Services.GetRequiredService<SubscriptionStore>().Of(nia, door)!;
         Assert.Equal((SubscriptionSetBy.Admin, SubscriptionPolicy.MayLeave, NoticeLevel.Important), (given.SetBy, given.Policy, given.Level));
         Assert.Equal(Push, given.Channels);
+        JsonElement listed = (await JsonOf(await host.Client.GetAsync($"{FiltersApiTests.Filters}/summary"))).EnumerateArray().Single(one => one.GetProperty("filterId").GetString() == door);
+        Assert.True(listed.GetProperty("notifiesEveryone").GetBoolean());
         IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
         Assert.Contains(rows, row => row.Action == AuditActions.SubscriptionChanged && row.Description == "admin set the filter Door to notify everyone, including people added later." && row.Target == door);
     }

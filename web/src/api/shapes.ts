@@ -2241,6 +2241,7 @@ const isFilterSummary = (value: unknown): value is FilterSummary =>
   typeof value.count === 'number' &&
   typeof value.capped === 'boolean' &&
   typeof value.notifiesMe === 'boolean' &&
+  typeof value.notifiesEveryone === 'boolean' &&
   Array.isArray(value.rules) &&
   value.rules.every(isFilterRuleBadge);
 
