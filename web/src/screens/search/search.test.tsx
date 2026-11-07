@@ -819,7 +819,7 @@ function firstPlayable() {
   };
 }
 
-test('quick play starts five seconds before the event and open in timeline goes to the one camera view at that moment', async () => {
+test('quick play starts the lead-in (three seconds) before the event, inside the five-second pre-roll, and open in timeline goes to the one camera view at that moment', async () => {
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek').mockResolvedValue(undefined);
   const stop = vi.spyOn(RecordedPlayer.prototype, 'stop').mockImplementation(() => undefined);
   const { user } = renderSearch({ path: '?camera=gate' });
@@ -829,13 +829,13 @@ test('quick play starts five seconds before the event and open in timeline goes 
   await user.click(open);
   const dialog = await screen.findByRole('dialog', { name: 'Gate' });
   await waitFor(() => {
-    expect(seek).toHaveBeenCalledWith(start - 5000);
+    expect(seek).toHaveBeenCalledWith(start - 3000);
   });
   expect(within(dialog).getByRole('button', { name: 'Pause' })).toBeEnabled();
   expect(within(dialog).getByRole('button', { name: 'Previous frame' })).toBeEnabled();
   expect(within(dialog).getByRole('slider', { name: 'Position in the clip' })).toBeVisible();
   const link = within(dialog).getByRole('link', { name: 'Open in timeline' });
-  const target = `#/live/gate?at=${String(start - 5000)}`;
+  const target = `#/live/gate?at=${String(start - 3000)}`;
   expect(link).toHaveAttribute('href', target);
 
   await user.click(link);
@@ -1042,7 +1042,11 @@ test('every card with a picture shows its time in the same chip, marked when it 
 
 // ---------- The event player ----------
 
-/** Opens the first result with footage of Gate in the player, with the player's seek and stop stubbed. */
+/**
+ * Opens the first result with footage of Gate in the player, with the player's seek and stop
+ * stubbed. It plays from the lead-in (3 s, the built-in) before the event, inside the window,
+ * which starts at the camera's pre-roll (5 s).
+ */
 async function openPlayer(options: Options = {}) {
   const seek = vi.spyOn(RecordedPlayer.prototype, 'seek').mockResolvedValue(undefined);
   vi.spyOn(RecordedPlayer.prototype, 'previewSeek').mockResolvedValue(undefined);
@@ -1053,7 +1057,7 @@ async function openPlayer(options: Options = {}) {
   await rendered.user.click(first.open);
   const dialog = await screen.findByRole('dialog', { name: 'Gate' });
   await waitFor(() => {
-    expect(seek).toHaveBeenCalledWith(first.start - 5000);
+    expect(seek).toHaveBeenCalledWith(first.start - 3000);
   });
   return { ...rendered, ...first, seek, dialog };
 }
@@ -1062,17 +1066,18 @@ test('the scrub bar is a slider over the clip window that the arrows, shift, hom
   const { dialog, start, seek, user } = await openPlayer();
   const slider = within(dialog).getByRole('slider', { name: 'Position in the clip' });
   const from = start - 5000;
+  const at = start - 3000;
   expect(slider).toHaveAttribute('aria-valuemin', String(from));
-  expect(slider).toHaveAttribute('aria-valuenow', String(from));
+  expect(slider).toHaveAttribute('aria-valuenow', String(at));
 
   slider.focus();
   await user.keyboard('{ArrowRight}');
-  expect(seek).toHaveBeenLastCalledWith(from + 1000);
-  expect(slider).toHaveAttribute('aria-valuenow', String(from + 1000));
+  expect(seek).toHaveBeenLastCalledWith(at + 1000);
+  expect(slider).toHaveAttribute('aria-valuenow', String(at + 1000));
   await user.keyboard('{Shift>}{ArrowRight}{/Shift}');
-  expect(seek).toHaveBeenLastCalledWith(from + 11_000);
+  expect(seek).toHaveBeenLastCalledWith(at + 11_000);
   await user.keyboard('{ArrowLeft}');
-  expect(seek).toHaveBeenLastCalledWith(from + 10_000);
+  expect(seek).toHaveBeenLastCalledWith(at + 10_000);
   await user.keyboard('{End}');
   expect(seek).toHaveBeenLastCalledWith(Number(slider.getAttribute('aria-valuemax')));
   await user.keyboard('{Home}');
@@ -1097,16 +1102,16 @@ test('a frame step pauses and moves one frame of the main stream, by the keys to
     .find((device) => device.id === 'gate')
     ?.streams.find((stream) => stream.role === 'main')?.frameRate;
   const frame = fps ? 1000 / fps : 40;
-  const from = start - 5000;
+  const at = start - 3000;
 
   await user.click(within(dialog).getByRole('button', { name: 'Next frame' }));
   expect(pause).toHaveBeenCalled();
-  expect(seek).toHaveBeenLastCalledWith(from + frame);
+  expect(seek).toHaveBeenLastCalledWith(at + frame);
 
   await user.keyboard(',');
-  expect(seek).toHaveBeenLastCalledWith(from);
+  expect(seek).toHaveBeenLastCalledWith(at);
   await user.keyboard('.');
-  expect(seek).toHaveBeenLastCalledWith(from + frame);
+  expect(seek).toHaveBeenLastCalledWith(at + frame);
 });
 
 test('the speed is remembered by the browser and set on the next player', async () => {
@@ -1139,7 +1144,7 @@ test('previous and next go through the result list, older and newer, by the brac
   const rows = results();
   const older = rows[rows.indexOf(row) + 1];
   if (!older) throw new Error('no older result');
-  const olderAt = `#/live/gate?at=${String(Date.parse(older.querySelector('time')?.getAttribute('datetime') ?? '') - 5000)}`;
+  const olderAt = `#/live/gate?at=${String(Date.parse(older.querySelector('time')?.getAttribute('datetime') ?? '') - 3000)}`;
   const link = () =>
     within(screen.getByRole('dialog')).queryByRole('link', { name: 'Open in timeline' });
   const first = link()?.getAttribute('href');

@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest';
 import type { EventHit } from '../../api/types';
-import { KEEP_MAX, mergeTop } from './useEventSearch';
+import { FAKE_DETECTIONS } from '../../feed/feedFakeBox';
+import { clipWindowOf } from './clipWindow';
+import { hitOfRow, KEEP_MAX, mergeTop } from './useEventSearch';
 
 const T0 = Date.parse('2026-10-24T12:00:00Z');
 
@@ -66,4 +68,24 @@ test('no more than the kept most stay, and the list says it is capped', () => {
   expect(after.items[0]?.event.id).toBe('new');
   expect(after.capped).toBe(true);
   expect(after.next).toBeNull();
+});
+
+test("a feed row (a filter's or Detections') plays in its camera's own pre-roll and post-roll", () => {
+  const [detection] = FAKE_DETECTIONS;
+  if (detection?.end == null) throw new Error('no detection');
+  const row = { ...detection, preRollMs: 2000, postRollMs: 20_000 };
+  const end = Date.parse(detection.end);
+  const hit = hitOfRow(row);
+
+  expect([hit.preRollMs, hit.postRollMs]).toEqual([2000, 20_000]);
+  const clip = clipWindowOf(hit, end + 3_600_000);
+  expect([clip.fromMs, clip.toMs]).toEqual([Date.parse(row.start) - 2000, end + 20_000]);
+});
+
+test('a row from an older box that sends no rolls keeps the built-in ones', () => {
+  const [detection] = FAKE_DETECTIONS;
+  if (detection === undefined) throw new Error('no detection');
+  const hit = hitOfRow(detection);
+
+  expect('preRollMs' in hit || 'postRollMs' in hit).toBe(false);
 });

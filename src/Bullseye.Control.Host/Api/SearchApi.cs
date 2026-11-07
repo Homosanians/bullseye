@@ -3,7 +3,6 @@ using System.Text.Json.Serialization;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Search;
-using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Search;
 using Bullseye.Control.Host.Store;
@@ -130,25 +129,10 @@ public static class SearchApi
         EventSearchResult result = await search.RunAsync(viewer, query, context.RequestAborted).ConfigureAwait(false);
         context.Response.Headers["Server-Timing"] = string.Create(CultureInfo.InvariantCulture, $"search;dur={result.Took.TotalMilliseconds:0.#}");
         // The clip window of each result is its camera's pre-roll and post-roll, read once for the page.
-        StoredSettings stored = settings.Snapshot();
-        Dictionary<string, EffectiveSettings> rolls = new(StringComparer.Ordinal);
+        var rolls = new CameraRolls(settings.Snapshot());
         EventHitModel[] items =
         [
-            .. result.Items.Select(hit =>
-            {
-                if (hit.Event.CameraId is not { } cameraId)
-                {
-                    return hit;
-                }
-
-                if (!rolls.TryGetValue(cameraId, out EffectiveSettings? own))
-                {
-                    own = stored.Resolve(cameraId).Settings;
-                    rolls[cameraId] = own;
-                }
-
-                return hit with { PreRollMs = (long)own.PreRoll.TotalMilliseconds, PostRollMs = (long)own.PostRoll.TotalMilliseconds };
-            }),
+            .. result.Items.Select(hit => rolls.Of(hit.Event.CameraId) is { } own ? hit with { PreRollMs = own.Pre, PostRollMs = own.Post } : hit),
         ];
         return Results.Ok(new EventSearchResponseModel(items, result.Next, result.Total));
     }

@@ -61,8 +61,23 @@ public sealed record FilterPlaceRequest(string? FilterId, bool? Pinned, bool? Hi
 /// <summary>The user's places, in the order wanted; a usable filter left out loses its place.</summary>
 public sealed record FilterPlacesRequest(IReadOnlyList<FilterPlaceRequest?>? Places);
 
-/// <summary>One event the preview found: the event, its camera (null for the box's own), when, its source and kind, its object's label and zones.</summary>
-public sealed record FilterPreviewRowModel(string EventId, string? CameraId, DateTimeOffset At, string Source, string Kind, string? ObjectId, string? Label, IReadOnlyList<string> Zones);
+/// <summary>
+/// One event the preview found: the event, its camera (null for the box's own), when, its source and kind, its object's label and zones.
+/// <paramref name="End"/> is when it ended, left out while it goes on; <paramref name="PreRollMs"/> and <paramref name="PostRollMs"/> are the
+/// camera's effective pre-roll and post-roll, the clip window the event player shows round it, left out for an event of no camera.
+/// </summary>
+public sealed record FilterPreviewRowModel(
+    string EventId,
+    string? CameraId,
+    DateTimeOffset At,
+    string Source,
+    string Kind,
+    string? ObjectId,
+    string? Label,
+    IReadOnlyList<string> Zones,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? End = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PreRollMs = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PostRollMs = null);
 
 /// <summary>A draft's preview (<c>POST filters/preview</c>): the conditions as the editor holds them, before a save (left out: every event).</summary>
 public sealed record FilterPreviewRequest(JsonElement? Conditions);
@@ -642,8 +657,11 @@ public static class FiltersApi
         long elapsedMs = watch.ElapsedMilliseconds;
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
         ControlLog.FilterPreviewed(logger, elapsedMs, count, capped);
+        // Each row's clip window: its end and its camera's pre-roll and post-roll, read once for the page (as the feed's rows have them).
+        var rolls = new CameraRolls(settings.Snapshot());
         return Results.Ok(new FilterPreviewModel(count, capped,
-            [.. rows.Select(row => new FilterPreviewRowModel(row.EventId, row.CameraId, row.At, row.Source, row.Kind, row.ObjectId, row.Label, row.Zones))]));
+            [.. rows.Select(row => new FilterPreviewRowModel(row.EventId, row.CameraId, row.At, row.Source, row.Kind, row.ObjectId, row.Label, row.Zones, row.End,
+                rolls.Of(row.CameraId)?.Pre, rolls.Of(row.CameraId)?.Post))]));
     }
 
     private static IResult Places(HttpContext context, FilterStore filters) =>

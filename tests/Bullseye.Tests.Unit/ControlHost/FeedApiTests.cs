@@ -6,6 +6,7 @@ using Bullseye.Control.Domain.Alerts;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Store;
 using Bullseye.Security;
@@ -160,6 +161,30 @@ public sealed class FeedApiTests
         }
 
         Assert.Equal([urgentNew, urgentOld], Ids(await GetAsync(host.Client, "?priority=urgent")));
+    }
+
+    [Fact]
+    public async Task Each_row_carries_its_cameras_effective_pre_roll_and_post_roll()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        var settings = host.Services.GetRequiredService<SettingsStore>();
+        Assert.True(settings.SaveGlobal(new SettingsLayer { PreRoll = TimeSpan.FromSeconds(7), PostRoll = TimeSpan.FromSeconds(12) }).IsSaved);
+        Assert.True(settings.SaveCamera("gate", new SettingsLayer { PreRoll = TimeSpan.FromSeconds(2), PostRoll = TimeSpan.FromSeconds(20) }).IsSaved);
+        Alert(host, Seen(host, "gate", TimeSpan.FromSeconds(1), lasting: TimeSpan.FromSeconds(5)));
+        Seen(host, "yard", TimeSpan.FromSeconds(2), lasting: TimeSpan.FromSeconds(5));
+
+        static (string?, long, long) Rolls(JsonElement item) =>
+            (item.GetProperty("cameraId").GetString(), item.GetProperty("preRollMs").GetInt64(), item.GetProperty("postRollMs").GetInt64());
+        foreach (string show in new[] { "alerts", "detections", "all" })
+        {
+            JsonElement[] items = [.. (await GetAsync(host.Client, "?show=" + show)).GetProperty("items").EnumerateArray()];
+            Assert.Contains(("gate", 2_000L, 20_000L), items.Select(Rolls));
+            Assert.All(items.Select(Rolls), rolls => Assert.Equal(rolls.Item1 == "gate" ? (2_000L, 20_000L) : (7_000L, 12_000L), (rolls.Item2, rolls.Item3)));
+            if (show != "alerts")
+            {
+                Assert.Contains(("yard", 7_000L, 12_000L), items.Select(Rolls));
+            }
+        }
     }
 
     [Fact]

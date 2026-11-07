@@ -1893,7 +1893,9 @@ function isFeedRow(value: unknown): value is FeedRow {
     isOptionalString(value.trigger) &&
     (value.pushed === undefined || isBoolean(value.pushed)) &&
     (value.reviewed === undefined || isBoolean(value.reviewed)) &&
-    isOptionalString(value.bestFrame)
+    isOptionalString(value.bestFrame) &&
+    (value.preRollMs === undefined || isNumber(value.preRollMs)) &&
+    (value.postRollMs === undefined || isNumber(value.postRollMs))
   );
 }
 
@@ -2170,7 +2172,10 @@ const isFilterPreviewRow = (value: unknown): value is FilterPreviewRow =>
   isString(value.kind) &&
   isNullable(isString)(value.objectId) &&
   isNullable(isString)(value.label) &&
-  isStringArray(value.zones);
+  isStringArray(value.zones) &&
+  (value.end === undefined || isIso(value.end)) &&
+  (value.preRollMs === undefined || isNumber(value.preRollMs)) &&
+  (value.postRollMs === undefined || isNumber(value.postRollMs));
 
 export const isFilterPreview = (value: unknown): value is FilterPreview =>
   isRecord(value) &&

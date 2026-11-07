@@ -1971,7 +1971,7 @@ function PlayerControlsPattern() {
     <Block
       id="player-controls"
       title="Player controls"
-      rule="The clip player (ClipPlayer, in a dialog, a sheet or a pane): borderless icon buttons, all one --size-control square (44 px on touch), play/pause the only filled one. One playback row: play/pause, frame back, frame forward and the speed (a 1× button with a small list) on the left; the sound and the quality (one HQ/LQ chip that toggles) on the right. Elapsed / length beside the bar, the clock on its hover and in the details. Previous, next, Download and Open in timeline in the frame's header. Every button has a tooltip with its key; Home goes to the start."
+      rule="The clip player (ClipPlayer, in a dialog, a sheet or a pane): borderless icon buttons, all one --size-control square (44 px on touch), play/pause the only filled one. One playback row: play/pause, frame back, frame forward and the speed (a 1× button with a small list) on the left; the sound and the quality (one HQ/LQ chip that toggles) on the right. Elapsed / length beside the bar, the clock on its hover and in the details. Previous, next, Download and Open in timeline in the frame's header. Every button has a tooltip with its key. An event's window is its start less the camera's pre-roll to its end plus the post-roll, the event in the accent; it plays from the lead-in before the event (Start events earlier by), never before the window, and Home goes to the window's start."
     >
       <PlayerControlsSpecimen />
     </Block>

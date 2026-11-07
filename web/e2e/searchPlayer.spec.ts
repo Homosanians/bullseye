@@ -37,7 +37,8 @@ for (const width of [1280, 360]) {
       const before = Number(await slider.getAttribute('aria-valuenow'));
       const min = Number(await slider.getAttribute('aria-valuemin'));
       const max = Number(await slider.getAttribute('aria-valuemax'));
-      expect(before).toBe(min);
+      // It plays from the lead-in (3 s) before the event, inside the camera's pre-roll (5 s).
+      expect(before).toBe(min + 2000);
 
       const box = await slider.boundingBox();
       if (!box) throw new Error('the scrub bar has no box');
@@ -66,6 +67,56 @@ for (const width of [1280, 360]) {
       await expect(link).not.toHaveAttribute('href', first ?? '');
       await player.getByRole('button', { name: 'Next event' }).click();
       await expect(link).toHaveAttribute('href', first ?? '');
+    });
+
+    test('the wheel zooms the picture, with its badge, and the next event of the camera stays zoomed', async ({
+      page,
+    }) => {
+      const player = await openPlayer(page);
+      const picture = player.getByRole('group', { name: /^Picture of Gate/ });
+      const box = await picture.boundingBox();
+      if (box === null) throw new Error('The picture has no box.');
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, -400);
+      const badge = player.getByTestId('zoom-badge');
+      await expect(badge).toBeVisible();
+      await expect(picture).toHaveAttribute('data-zoomed', '');
+      const level = await badge.textContent();
+
+      // The search is of one camera: the previous event is Gate's too.
+      const link = player.getByRole('link', { name: 'Open in timeline' });
+      const first = await link.getAttribute('href');
+      await player.getByRole('button', { name: 'Previous event' }).click();
+      await expect(link).not.toHaveAttribute('href', first ?? '');
+      await expect(badge).toBeVisible();
+      await expect(badge).toHaveText(level ?? '');
+      await expect(picture).toHaveAttribute('data-zoomed', '');
+    });
+
+    test('a double-tap zooms the picture to 2.5×, with its badge, and the next event of the camera stays zoomed', async ({
+      page,
+    }) => {
+      test.skip(width >= 600, 'A touch screen only.');
+      const player = await openPlayer(page);
+      const picture = player.getByRole('group', { name: /^Picture of Gate/ });
+      const box = await picture.boundingBox();
+      if (box === null) throw new Error('The picture has no box.');
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.touchscreen.tap(x, y);
+      await page.touchscreen.tap(x, y);
+      const badge = player.getByTestId('zoom-badge');
+      await expect(badge).toBeVisible();
+      await expect(badge).toHaveText('2.5×');
+      await expect(picture).toHaveAttribute('data-zoomed', '');
+
+      // The search is of one camera: the previous event is Gate's too.
+      const link = player.getByRole('link', { name: 'Open in timeline' });
+      const first = await link.getAttribute('href');
+      await player.getByRole('button', { name: 'Previous event' }).tap();
+      await expect(link).not.toHaveAttribute('href', first ?? '');
+      await expect(badge).toHaveText('2.5×');
+      await expect(picture).toHaveAttribute('data-zoomed', '');
     });
 
     test('download saves the clip as an mp4 named for the camera and the time', async ({
