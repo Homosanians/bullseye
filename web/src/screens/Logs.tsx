@@ -602,25 +602,21 @@ function LogsView({ path }: ScreenProps) {
   const groups = [...new Set([...kindsByGroup.keys(), ...filters.groups])].sort(compareGroups);
   const typeGroups = groups.map((group) => ({ group, pairs: kindsByGroup.get(group) ?? [] }));
   const typeChecked = logsTicked(typeGroups, { ...filters, none: filters.noTypes });
-  /** A label that ends in an ellipsis where the room ends, with its count always shown after it. */
-  const counted = (words: string, count: number) => (
-    <span className={styles.logOption}>
-      <Truncate>{words}</Truncate> <span className={styles.logCount}>({String(count)})</span>
-    </span>
-  );
   const typeItems: CheckboxTreeItem[] = typeGroups.map(({ group, pairs }) => {
     const labels = kindLabelsInGroup(pairs);
     const words = groupWords(group);
     return {
       id: groupItemId(group),
-      label: counted(words, groupCounts.get(group) ?? 0),
+      label: <Truncate>{words}</Truncate>,
+      count: groupCounts.get(group) ?? 0,
       title: words,
       fold: groupStartsOpen(group) || typeChecked.has(groupItemId(group)) ? 'open' : 'folded',
       children: pairs.map(({ source, kind }) => {
         const leaf = labels.get(`${source}.${kind}`) ?? kind;
         return {
           id: kindItemId(group, source, kind),
-          label: counted(leaf, kindCounts.get(kindKey(source, kind)) ?? 0),
+          label: <Truncate>{leaf}</Truncate>,
+          count: kindCounts.get(kindKey(source, kind)) ?? 0,
           title: leaf,
         };
       }),

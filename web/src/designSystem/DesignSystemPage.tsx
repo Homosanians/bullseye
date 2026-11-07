@@ -666,6 +666,7 @@ export function DesignSystemPage() {
         <SettingsPattern />
         <SettingsTablePattern />
         <EventTypesPattern />
+        <CheckboxListsPattern />
         <ModulesPattern />
         <OptionsPattern />
         <FeedPattern />
@@ -1450,6 +1451,86 @@ function EventTypesPattern() {
           Alerts and kept footage: <a href="#filters-do-dont">the filters on the Events page</a>
         </p>
       </SettingGroup>
+    </Block>
+  );
+}
+
+const DS_STATUS = [
+  { value: 'online', label: 'Online', count: 8 },
+  { value: 'unreachable', label: 'Unreachable', count: 1 },
+  { value: 'connecting', label: 'Connecting', count: 0 },
+];
+
+/** One look for every list of ticks: the shared tree, never a hand-made list. */
+function CheckboxListsPattern() {
+  const [status, setStatus] = useState<ReadonlySet<string>>(new Set(['online']));
+  const [cameras, setCameras] = useState<ReadonlySet<string>>(
+    new Set(['cameras:all', 'camera:gate']),
+  );
+  return (
+    <Block
+      id="checkbox-lists"
+      title="Lists of ticks"
+      rule="Every list of checkboxes is one CheckboxTree, compact rows (the dense list-row token): the Events search column (groups that fold, a mixed parent), a filter column's sections (a count at the right, no parent where a section has no all), the filter editor's cameras (a ticked camera's small choice at its row's end, opening the zone choice under it). A screen never draws a list of Checkbox in a map: a guard test fails on one."
+    >
+      <DoDont
+        good={{
+          example: (
+            <div className={styles.feedDemo}>
+              <CheckboxTree
+                label="Status"
+                items={DS_STATUS.map((one) => ({
+                  id: one.value,
+                  label: one.label,
+                  count: one.count,
+                }))}
+                checked={status}
+                onChange={setStatus}
+              />
+              <CheckboxTree
+                label="Cameras"
+                tickParents
+                mixedTicksAll
+                checked={cameras}
+                onChange={setCameras}
+                items={[
+                  {
+                    id: 'cameras:all',
+                    label: 'All cameras',
+                    fold: 'open',
+                    children: [
+                      {
+                        id: 'camera:gate',
+                        label: 'Gate',
+                        trailing: cameras.has('camera:gate') ? (
+                          <Button variant="link">2 zones</Button>
+                        ) : undefined,
+                      },
+                      { id: 'camera:yard', label: 'Yard' },
+                    ],
+                  },
+                ]}
+              />
+            </div>
+          ),
+          why: 'one CheckboxTree: counts in their own column at the right, a row’s own choice at its end.',
+        }}
+        bad={{
+          example: (
+            <div className={styles.feedDemo}>
+              {DS_STATUS.map((one) => (
+                <Checkbox
+                  key={one.value}
+                  label={`${one.label} (${String(one.count)})`}
+                  checked={status.has(one.value)}
+                  onChange={() => undefined}
+                />
+              ))}
+            </div>
+          ),
+          why: 'a screen’s own list of Checkbox in a map (the old Devices filter): another look, its own spacing and counts. "make it all one look".',
+        }}
+      />
     </Block>
   );
 }

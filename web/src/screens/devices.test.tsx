@@ -99,6 +99,32 @@ test('a filter narrows the table and is written to the address, without a histor
   expect(window.location.hash).toBe('#/devices?status=unreachable&status=connecting');
 });
 
+test('each section is one CheckboxTree, its counts a number at the right; a tick per section narrows the list', async () => {
+  const user = userEvent.setup();
+  renderDevices();
+  await table();
+
+  // The shared tree, one per section, with no "all" row: a section has no parent here.
+  const status = within(filters()).getByRole('group', { name: 'Status' });
+  const online = within(status).getByRole('checkbox', { name: 'Online (8)' });
+  expect(online.closest('li')).toHaveTextContent(/^Online8$/);
+  expect(within(status).queryByRole('checkbox', { name: /^All/ })).toBeNull();
+
+  const model = within(filters()).getByRole('group', { name: 'Model' });
+  await user.click(within(model).getByRole('checkbox', { name: 'Bullet 4K (3)' }));
+  expect(await rowNames()).toHaveLength(3);
+  await user.click(online);
+  // Sections narrow together: Bullet 4K and online; each count says what its tick would show.
+  const both = await rowNames();
+  expect(both.length).toBeLessThanOrEqual(3);
+  const onlineNow = within(status).getByRole('checkbox', { name: /^Online \(\d+\)$/ });
+  expect(onlineNow.getAttribute('aria-label')).toBe(`Online (${String(both.length)})`);
+  expect(window.location.hash).toContain('status=online');
+  expect(window.location.hash).toContain('model=');
+  await user.click(within(model).getByRole('checkbox', { name: /^Bullet 4K/ }));
+  expect(window.location.hash).not.toContain('model=');
+});
+
 test('filters, the search, the view and the sort survive a reload from the address', async () => {
   window.history.replaceState(null, '', '#/devices?q=bullet&mode=always&sort=name&dir=desc');
   renderDevices();

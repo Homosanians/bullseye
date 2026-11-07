@@ -25,7 +25,7 @@ test('a filter option with a long model name is truncated and its count stays be
 
   const name = screen.getByText(LONG);
   expect(name).toHaveAttribute('title', LONG);
-  const count = screen.getByText('(7)');
+  const count = screen.getByText('7');
   // The count is outside the truncated element.
   expect(name).not.toContainElement(count);
   expect(screen.getByRole('checkbox', { name: `${LONG} (7)` })).toBeInTheDocument();

@@ -1,7 +1,20 @@
-import { Button } from '../components/Button';
-import { Checkbox } from '../components/Checkbox';
+import { ChevronDown } from 'lucide-react';
+import { useId, useState } from 'react';
+import {
+  ALL_CAMERAS,
+  cameraItemId,
+  camerasMatching,
+  camerasShown,
+  cameraTreeChange,
+  cameraTreeChecked,
+} from '../components/cameraTree';
+import { CheckboxTree, type CheckboxTreeItem } from '../components/CheckboxTree';
+import { cx } from '../components/cx';
+import { Icon } from '../components/Icon';
 import { InfoTip } from '../components/InfoTip';
+import { SearchField } from '../components/SearchField';
 import { SegmentedControl } from '../components/SegmentedControl';
+import { Truncate } from '../components/Truncate';
 import type { Zone } from '../api/types';
 import type { SheetCamera } from '../feed/FilterSheet';
 import type { Places } from './places';
@@ -20,29 +33,154 @@ export interface CameraPlacesProps {
   onChange: (places: Places) => void;
   /** An administrator gets "Draw zones" on a camera with none. */
   admin: boolean;
-  disabled?: boolean;
+}
+
+/** What a ticked camera's choice says: "Whole picture", "2 zones". */
+function whereWords(zoned: readonly string[] | undefined): string {
+  if (zoned === undefined) return 'Whole picture';
+  if (zoned.length === 0) return 'No zone';
+  return zoned.length === 1 ? '1 zone' : `${String(zoned.length)} zones`;
 }
 
 /**
  * Where an event must be: one Cameras section, each camera ticked with the
- * whole picture or only some of its zones ("any of"); across cameras it is OR (`places.ts`).
+ * whole picture or only some of its zones ("any of"); across cameras it is OR (`places.ts`). The
+ * cameras are the shared `CheckboxTree` under "All cameras" (one look for every
+ * list of ticks); a ticked camera's choice is a small control at its row's end ("Whole picture ▾",
+ * "2 zones ▾") that opens the zone choice under the row.
  */
-export function CameraPlaces({
-  cameras,
-  zones,
-  value,
-  onChange,
-  admin,
-  disabled,
-}: CameraPlacesProps) {
-  const picked = (id: string) => value.whole.includes(id) || id in value.zoned;
-  const count = new Set([...value.whole, ...Object.keys(value.zoned)]).size;
-  const without = (id: string): Places => {
+export function CameraPlaces({ cameras, zones, value, onChange, admin }: CameraPlacesProps) {
+  const [search, setSearch] = useState('');
+  // The camera whose zone choice is open under its row; one at a time.
+  const [open, setOpen] = useState<string | null>(null);
+  const baseId = useId();
+  const picked = [
+    ...value.whole,
+    ...Object.keys(value.zoned).filter((id) => !value.whole.includes(id)),
+  ];
+  const isPicked = (id: string) => picked.includes(id);
+  const count = picked.length;
+  const without = (id: string, from: Places = value): Places => {
     const zoned = Object.fromEntries(
-      Object.entries(value.zoned).filter(([camera]) => camera !== id),
+      Object.entries(from.zoned).filter(([camera]) => camera !== id),
     );
-    return { whole: value.whole.filter((one) => one !== id), zoned };
+    return { whole: from.whole.filter((one) => one !== id), zoned };
   };
+
+  const matching = camerasMatching(cameras, search);
+  const shown = camerasShown(cameras, search, picked);
+  const shownIds = shown.map((camera) => camera.id);
+  const checked = cameraTreeChecked(shownIds, picked);
+
+  const choiceOf = (camera: SheetCamera) => {
+    const own = zones.get(camera.id) ?? [];
+    const zoned = value.zoned[camera.id];
+    if (own.length === 0)
+      return admin ? (
+        <a
+          className={styles.filtersQuietLink}
+          href={`#/devices/${encodeURIComponent(camera.id)}`}
+          aria-label={`Draw zones on ${camera.name}`}
+        >
+          Draw zones
+        </a>
+      ) : (
+        <span className={styles.filtersPlaceWhere}>Whole picture</span>
+      );
+    const expanded = open === camera.id;
+    const words = whereWords(zoned);
+    return (
+      <button
+        type="button"
+        className={cx(styles.filtersPlaceChoice, zoned?.length === 0 && styles.filtersPlaceWarn)}
+        aria-label={`${camera.name}: ${words}`}
+        aria-expanded={expanded}
+        aria-controls={expanded ? `${baseId}-${camera.id}` : undefined}
+        onClick={() => {
+          setOpen(expanded ? null : camera.id);
+        }}
+      >
+        {words}
+        <Icon
+          icon={ChevronDown}
+          size="sm"
+          className={cx(styles.filtersPlaceChevron, expanded && styles.filtersPlaceChevronOpen)}
+        />
+      </button>
+    );
+  };
+
+  const zoneChoice = (camera: SheetCamera) => {
+    const own = zones.get(camera.id) ?? [];
+    const zoned = value.zoned[camera.id];
+    return (
+      <div id={`${baseId}-${camera.id}`} className={styles.filtersPlaceZones}>
+        <SegmentedControl<'whole' | 'zones'>
+          label={`${camera.name}: where`}
+          options={[
+            { value: 'whole', label: 'Whole picture' },
+            { value: 'zones', label: 'In zones' },
+          ]}
+          value={zoned === undefined ? 'whole' : 'zones'}
+          onChange={(next) => {
+            const rest = without(camera.id);
+            onChange(
+              next === 'whole'
+                ? { ...rest, whole: [...rest.whole, camera.id] }
+                : { ...rest, zoned: { ...rest.zoned, [camera.id]: [] } },
+            );
+          }}
+        />
+        {zoned !== undefined && (
+          <>
+            <CheckboxTree
+              label={`${camera.name}: zones, any of`}
+              items={own.map((zone) => ({
+                id: zone.id,
+                label: <Truncate>{zone.name}</Truncate>,
+                title: zone.name,
+              }))}
+              checked={new Set(zoned)}
+              onChange={(next) => {
+                onChange({
+                  ...value,
+                  zoned: {
+                    ...value.zoned,
+                    [camera.id]: own.map((zone) => zone.id).filter((id) => next.has(id)),
+                  },
+                });
+              }}
+            />
+            {zoned.length === 0 && (
+              <p className={styles.filtersNote}>Pick a zone, or this camera counts nowhere.</p>
+            )}
+          </>
+        )}
+      </div>
+    );
+  };
+
+  const words = search.trim() === '' ? 'All cameras' : 'All matching cameras';
+  const items: CheckboxTreeItem[] = [
+    {
+      id: ALL_CAMERAS,
+      label: <Truncate>{words}</Truncate>,
+      title: words,
+      fold: 'open',
+      children: shown.map((camera) => {
+        const on = isPicked(camera.id);
+        const hasZones = (zones.get(camera.id) ?? []).length > 0;
+        return {
+          id: cameraItemId(camera.id),
+          label: <Truncate>{camera.name}</Truncate>,
+          title: camera.name,
+          trailing: on ? choiceOf(camera) : undefined,
+          below: on && hasZones && open === camera.id ? zoneChoice(camera) : undefined,
+        };
+      }),
+    },
+  ];
+
   return (
     <section className={styles.filtersPlaces} aria-label="Cameras">
       <div className={styles.filtersSectionHead}>
@@ -53,110 +191,41 @@ export function CameraPlaces({
         <InfoTip about="Cameras">{CAMERAS_TIP}</InfoTip>
       </div>
       <p className={styles.filtersNote}>{CAMERAS_HELP}</p>
-      <div className={styles.filtersRow}>
-        <Button
-          variant="link"
-          disabled={disabled}
-          onClick={() => {
-            onChange({ whole: cameras.map((camera) => camera.id), zoned: {} });
+      <SearchField
+        label="Search cameras"
+        placeholder="Search cameras"
+        value={search}
+        onChange={(event) => {
+          setSearch(event.target.value);
+        }}
+      />
+      {shown.length === 0 && <p className={styles.filtersNote}>No cameras</p>}
+      {shown.length > 0 && (
+        <CheckboxTree
+          label="Cameras"
+          items={items}
+          checked={checked}
+          tickParents
+          mixedTicksAll
+          onChange={(next) => {
+            const chosen = cameraTreeChange(
+              shownIds,
+              matching.map((camera) => camera.id),
+              picked,
+              checked,
+              next,
+            );
+            // A camera that went: out of both lists. One that came: on its whole picture. The rest,
+            // and every camera not in my list, stay as they were.
+            let places: Places = value;
+            for (const id of picked) if (!chosen.includes(id)) places = without(id, places);
+            const added = chosen.filter((id) => !picked.includes(id));
+            places = { ...places, whole: [...places.whole, ...added] };
+            if (open !== null && !chosen.includes(open)) setOpen(null);
+            onChange(places);
           }}
-        >
-          All
-        </Button>
-        <Button
-          variant="link"
-          disabled={disabled}
-          onClick={() => {
-            onChange({ whole: [], zoned: {} });
-          }}
-        >
-          None
-        </Button>
-      </div>
-      <ul className={styles.filtersPlaceList}>
-        {cameras.map((camera) => {
-          const own = zones.get(camera.id) ?? [];
-          const zoned = value.zoned[camera.id];
-          return (
-            <li key={camera.id} className={styles.filtersPlace}>
-              <Checkbox
-                label={camera.name}
-                checked={picked(camera.id)}
-                disabled={disabled}
-                onChange={() => {
-                  onChange(
-                    picked(camera.id)
-                      ? without(camera.id)
-                      : { ...value, whole: [...value.whole, camera.id] },
-                  );
-                }}
-              />
-              {picked(camera.id) && own.length > 0 && (
-                <div className={styles.filtersPlaceZones}>
-                  <SegmentedControl<'whole' | 'zones'>
-                    label={`${camera.name}: where`}
-                    fill
-                    options={[
-                      { value: 'whole', label: 'Whole picture' },
-                      { value: 'zones', label: 'In zones' },
-                    ]}
-                    value={zoned === undefined ? 'whole' : 'zones'}
-                    onChange={(next) => {
-                      const rest = without(camera.id);
-                      onChange(
-                        next === 'whole'
-                          ? { ...rest, whole: [...rest.whole, camera.id] }
-                          : { ...rest, zoned: { ...rest.zoned, [camera.id]: [] } },
-                      );
-                    }}
-                  />
-                  {zoned !== undefined && (
-                    <div role="group" aria-label={`${camera.name}: zones, any of`}>
-                      {own.map((zone) => (
-                        <Checkbox
-                          key={zone.id}
-                          label={zone.name}
-                          checked={zoned.includes(zone.id)}
-                          disabled={disabled}
-                          onChange={() => {
-                            onChange({
-                              ...value,
-                              zoned: {
-                                ...value.zoned,
-                                [camera.id]: zoned.includes(zone.id)
-                                  ? zoned.filter((one) => one !== zone.id)
-                                  : [...zoned, zone.id],
-                              },
-                            });
-                          }}
-                        />
-                      ))}
-                      {zoned.length === 0 && (
-                        <p className={styles.filtersNote}>
-                          Pick a zone, or this camera counts nowhere.
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-              {picked(camera.id) && own.length === 0 && (
-                <p className={styles.filtersPlaceZones}>
-                  <span className={styles.filtersNote}>Whole picture</span>
-                  {admin && (
-                    <a
-                      className={styles.filtersQuietLink}
-                      href={`#/devices/${encodeURIComponent(camera.id)}`}
-                    >
-                      Draw zones
-                    </a>
-                  )}
-                </p>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+        />
+      )}
     </section>
   );
 }
