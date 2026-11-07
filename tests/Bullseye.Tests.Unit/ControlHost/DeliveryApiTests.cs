@@ -188,6 +188,23 @@ public sealed class DeliveryApiTests
     }
 
     [Fact]
+    public async Task The_notice_log_says_what_the_delivery_settings_did_with_each_notice()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await UsersApiTests.SignInAdminAsync(host);
+        string admin = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Bullseye.Control.Domain.Access.Role.Admin).Id;
+        Assert.True(host.Services.GetRequiredService<NoticeLogStore>().Begin(new NoticeLogRow(host.Time.GetUtcNow(), admin, "s1", "f1", 1, "e1", "start",
+            "onvif_profile_t.tamper", "push", Bullseye.Control.Domain.Notifications.NoticeLevel.Normal, DeliveryStates.Skipped,
+            Bullseye.Control.Domain.Notifications.NoticeDelivery.Held)));
+
+        (HttpStatusCode status, JsonElement page) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notice-log"));
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        JsonElement row = Assert.Single(page.GetProperty("items").EnumerateArray());
+        Assert.Equal(("skipped", "held"), (row.GetProperty("result").GetString(), row.GetProperty("delivery").GetString()));
+    }
+
+    [Fact]
     public async Task An_admin_reads_another_users_delivery_and_a_viewer_reads_no_ones()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

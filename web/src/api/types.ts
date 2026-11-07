@@ -3485,7 +3485,11 @@ export interface NoticeLogRow {
   channel: string;
   level: NoticeLevel;
   result: string; // sending | sent | pending | failed | skipped
+  /** What the user's delivery settings did with it: held and paused were not sent. */
+  delivery: NoticeDelivery;
 }
+export const NOTICE_DELIVERIES = ['sent', 'silent', 'held', 'paused'] as const;
+export type NoticeDelivery = (typeof NOTICE_DELIVERIES)[number];
 /** Newest first; `next` is the id to give as `before`. */
 export interface NoticeLogPage {
   items: NoticeLogRow[];

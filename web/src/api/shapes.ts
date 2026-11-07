@@ -183,6 +183,7 @@ import {
   type Vehicle,
   type VehiclesResponse,
   FILTER_VISIBILITIES,
+  NOTICE_DELIVERIES,
   NOTICE_LEVELS,
   SUBSCRIPTION_CHANNELS,
   SUBSCRIPTION_POLICIES,
@@ -2295,7 +2296,8 @@ const isNoticeLogRow = (value: unknown): value is NoticeLogRow =>
   isString(value.trigger) &&
   isString(value.channel) &&
   isOneOf(NOTICE_LEVELS, value.level) &&
-  isString(value.result);
+  isString(value.result) &&
+  isOneOf(NOTICE_DELIVERIES, value.delivery);
 
 export const isNoticeLogPage = (value: unknown): value is NoticeLogPage =>
   isRecord(value) &&

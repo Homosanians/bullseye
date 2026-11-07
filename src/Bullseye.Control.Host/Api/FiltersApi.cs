@@ -154,10 +154,10 @@ public sealed record FilterRuleRequest(string? Kind, JsonElement? Params);
 /// <summary>A rule changed: params (its kind's), on or off, off until a moment; what is left out is kept, but <paramref name="OffUntil"/>, which ends when left out.</summary>
 public sealed record FilterRuleChangeRequest(JsonElement? Params, bool? On, DateTimeOffset? OffUntil);
 
-/// <summary>One notice by one channel (R6): when, to whom, by which subscription and filter at which revision, about which event, and how it went.</summary>
+/// <summary>One notice by one channel (R6): when, to whom, by which subscription and filter at which revision, about which event, and how it went. <c>delivery</c>: what the user's delivery settings did with it, <c>sent</c>, <c>silent</c> (quiet hours, important), <c>held</c> (quiet hours, normal: not sent) or <c>paused</c> (pause all: not sent).</summary>
 public sealed record NoticeLogModel(
     string Id, DateTimeOffset At, string UserId, string SubscriptionId, string FilterId, int FilterRevision, string EventId, string Phase, string Trigger,
-    string Channel, string Level, string Result);
+    string Channel, string Level, string Result, string Delivery);
 
 /// <summary>A page of the notice log, newest first; <paramref name="Next"/> is the id to give as <c>before</c>, left out at the end.</summary>
 public sealed record NoticeLogPageModel(IReadOnlyList<NoticeLogModel> Items, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Next);
@@ -1111,7 +1111,7 @@ public static class FiltersApi
         [
             .. rows.Take(count).Select(row => new NoticeLogModel(
                 row.Id.ToString(CultureInfo.InvariantCulture), row.Row.At, row.Row.UserId, row.Row.SubscriptionId, row.Row.FilterId, row.Row.FilterRevision, row.Row.EventId,
-                row.Row.Phase, row.Row.Trigger, row.Row.Channel, NoticeLevels.Name(row.Row.Level), row.Row.Result)),
+                row.Row.Phase, row.Row.Trigger, row.Row.Channel, NoticeLevels.Name(row.Row.Level), row.Row.Result, NoticeDeliveries.Name(row.Row.Delivery))),
         ];
         return Results.Ok(new NoticeLogPageModel(items, more && items.Length > 0 ? items[^1].Id : null));
     }

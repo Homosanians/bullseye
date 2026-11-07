@@ -21842,7 +21842,8 @@
           "trigger",
           "channel",
           "level",
-          "result"
+          "result",
+          "delivery"
         ],
         "type": "object",
         "properties": {
@@ -21886,6 +21887,9 @@
             "type": "string"
           },
           "result": {
+            "type": "string"
+          },
+          "delivery": {
             "type": "string"
           }
         }

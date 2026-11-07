@@ -946,6 +946,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
                 channel,
                 level: subscription.level,
                 result: 'sent',
+                delivery: 'sent' as const,
               })),
             );
         })

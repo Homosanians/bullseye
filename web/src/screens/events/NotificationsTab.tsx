@@ -352,6 +352,14 @@ const RESULT_WORDS: Record<string, string> = {
   skipped: 'Skipped',
 };
 
+/** A row's result in words: what the delivery settings did first (held, paused), then the send's own state. */
+export function noticeResultWords(row: Pick<NoticeLogRow, 'result' | 'delivery'>): string {
+  if (row.delivery === 'held') return 'Held in quiet hours';
+  if (row.delivery === 'paused') return 'Paused';
+  const words = RESULT_WORDS[row.result] ?? row.result;
+  return row.delivery === 'silent' && row.result === 'sent' ? 'Sent silently' : words;
+}
+
 /**
  * Notices sent (R6): mine, and everyone's for an administrator: the filter, its
  * revision, the channel, the level and the result, newest first. The owner: "Keep a log for pushes to see the truth".
@@ -442,7 +450,7 @@ export function NoticeLogCard() {
                       row.channel}
                   </td>
                   <td>{LEVEL_WORDS[row.level]}</td>
-                  <td>{RESULT_WORDS[row.result] ?? row.result}</td>
+                  <td>{noticeResultWords(row)}</td>
                 </tr>
               ))}
             </tbody>

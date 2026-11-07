@@ -7,6 +7,7 @@ import { createMockControlPlane } from '../../api/mock';
 import type { Me, PushDevice } from '../../api/types';
 import { AsAdmin, ADMIN_ME } from '../../test/asAdmin';
 import { setBoxFormat } from '../../time/boxTime';
+import { noticeResultWords } from '../events/NotificationsTab';
 import { DeliveryCards } from './DeliveryCards';
 import type { PushState } from '../../push/pushSetup';
 import { deviceFacts, PUSH_REASONS } from './deliveryText';
@@ -312,4 +313,12 @@ test('pause all takes a quick pick and then offers to resume', async () => {
   expect(await screen.findByRole('combobox', { name: 'Pause until' })).toHaveTextContent(
     'Until 7 Nov 18:00',
   );
+});
+
+test('the notices sent say what the delivery settings did: held, paused, sent silently', () => {
+  expect(noticeResultWords({ result: 'skipped', delivery: 'held' })).toBe('Held in quiet hours');
+  expect(noticeResultWords({ result: 'skipped', delivery: 'paused' })).toBe('Paused');
+  expect(noticeResultWords({ result: 'sent', delivery: 'silent' })).toBe('Sent silently');
+  expect(noticeResultWords({ result: 'failed', delivery: 'silent' })).toBe('Failed');
+  expect(noticeResultWords({ result: 'sent', delivery: 'sent' })).toBe('Sent');
 });
