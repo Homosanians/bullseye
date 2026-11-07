@@ -932,9 +932,6 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "A filter preview took {ElapsedMs} ms and found {Matches} events; capped: {Capped}")]
     public static partial void FilterPreviewed(ILogger logger, long elapsedMs, int matches, bool capped);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "The box was {State}")]
-    public static partial void ArmedChanged(ILogger logger, string state);
-
     [LoggerMessage(Level = LogLevel.Information, Message = "A rule preview took {ElapsedMs} ms and found {Matches} matches; estimated: {Estimated}")]
     public static partial void RulePreviewed(ILogger logger, long elapsedMs, int matches, bool estimated);
 

@@ -405,7 +405,7 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new AlertRuleStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new AlertMatchStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
 
-        // 1d Task 15b: "Mute this rule for 1 h", Armed/Disarmed, and the preview of a drafted rule over what is stored.
+        // 1d Task 15b: "Mute this rule for 1 h" and the preview of a drafted rule over what is stored.
         builder.Services.AddSingleton(services => new RuleMuteStore(services.GetRequiredService<ControlDatabase>()));
 
         // 1d Task 15d: the Alerts feed, its reviewed marks, the wrong-detection dataset of "False alarm" (D29) and the users' own views.
@@ -418,8 +418,6 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new FeedViewStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new WrongDetectionStore(
             services.GetRequiredService<LogDatabase>(), services.GetRequiredService<BestFrameStore>(), services.GetRequiredService<TimeProvider>()));
-        builder.Services.AddSingleton(services => new ArmedService(
-            services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<SettingsStore>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new RulePreview(
             services.GetRequiredService<ObjectStore>(),
             services.GetRequiredService<EventStore>(),
@@ -724,7 +722,6 @@ public static class ControlApp
             services.GetRequiredService<IStillReadiness>(),
             services.GetRequiredService<AlertRuleStore>(),
             services.GetRequiredService<AlertMatchStore>(),
-            services.GetRequiredService<ArmedService>(),
             services.GetRequiredService<RuleMuteStore>(),
             services.GetService<NotificationPathChoice>()?.Path ?? NotificationPaths.Live,
             services.GetRequiredService<SubscriptionStore>(),

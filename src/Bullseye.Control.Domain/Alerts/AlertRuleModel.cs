@@ -81,7 +81,7 @@ public static class BuiltinRules
 /// <param name="MinScore">The lowest score that matches, 0 to 1; null is any.</param>
 /// <param name="Cooldown">After a push of this rule about a camera, how long the next waits, per user; null is the camera's break
 /// (<c>notifications.break_time</c>), zero is none.</param>
-/// <param name="ArmedOnly">Pushes only while the box is armed (1d Task 15b).</param>
+/// <param name="ArmedOnly">Pushed only while the box was armed (1d Task 15b). Armed was removed: the stored flag decides nothing; the switch-over counts it for the admins' notice.</param>
 /// <param name="PtzAwayWholeFrame">On a PTZ camera away from its home view, the whole picture stands for the rule's zones.</param>
 /// <param name="FromZoneId">The alert zone the rule was made from, by day one or the zone editor's write-through; null for every other.</param>
 /// <param name="MatrixFrom">The detector rows (<c>server_analytics.&lt;label&gt;</c>) a user without a row of this rule takes their push and

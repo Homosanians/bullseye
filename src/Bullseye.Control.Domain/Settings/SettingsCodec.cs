@@ -123,8 +123,6 @@ public static class SettingsCodec
         new Plain<bool>(SettingPaths.Plates, layer => layer.Plates, (layer, value) => layer with { Plates = value }, Kinds.Boolean, settings => settings.Plates),
         new Plain<double>(SettingPaths.PlateMinConfidence, layer => layer.PlateMinConfidence, (layer, value) => layer with { PlateMinConfidence = value }, Kinds.Number, settings => settings.PlateMinConfidence),
         new Plain<int>(SettingPaths.PlateMinHeight, layer => layer.PlateMinHeight, (layer, value) => layer with { PlateMinHeight = value }, Kinds.Int, settings => settings.PlateMinHeight),
-        new Plain<bool>(SettingPaths.Armed, layer => layer.Armed, (layer, value) => layer with { Armed = value }, Kinds.Boolean, settings => settings.Armed),
-        new Reference<IReadOnlyList<string>>(SettingPaths.ArmSchedule, layer => layer.ArmSchedule, (layer, value) => layer with { ArmSchedule = value }, Kinds.RuleIds, settings => settings.ArmSchedule),
         new Plain<TimeSpan>(SettingPaths.EventLeadIn, layer => layer.EventLeadIn, (layer, value) => layer with { EventLeadIn = value }, Kinds.Seconds, settings => settings.EventLeadIn),
     ];
 
@@ -272,17 +270,24 @@ public static class SettingsCodec
 
     /// <summary>
     /// Values an older release wrote that this one no longer has: <see cref="Parse"/> (stored layers, imports) leaves them out without a problem, so the setting
-    /// is inherited, and <see cref="Apply"/> (a save) refuses them like any unknown value. <c>ptz.move_mode</c> <c>generic</c>: the owner removed the generic
-    /// move mode on 2026-10-29 (absolute does its job on a camera that cannot move diagonally); the setting is camera-only and inherits auto.
+    /// is inherited, and <see cref="Apply"/> (a save) refuses them like any unknown value. A null value retires the whole setting, whatever it holds.
+    /// <list type="bullet">
+    /// <item><c>ptz.move_mode</c> <c>generic</c>: the owner removed the generic move mode on 2026-10-29 (absolute does its job on a camera that cannot
+    /// move diagonally); the setting is camera-only and inherits auto.</item>
+    /// <item><c>alerts.armed</c> and <c>alerts.arm_schedule</c>: the owner removed Armed on 2026-11-06 (F8 item 1); filters and their rules do its job.
+    /// A box that stored them reads and saves its settings as before, and the next save leaves them out.</item>
+    /// </list>
     /// </summary>
-    private static readonly (string Path, string Value)[] Retired =
+    private static readonly (string Path, string? Value)[] Retired =
     [
         (SettingPaths.PtzMoveMode, "generic"),
+        ("alerts.armed", null),
+        ("alerts.arm_schedule", null),
     ];
 
     private static bool IsRetired(JsonProperty property) =>
-        property.Value.ValueKind == JsonValueKind.String
-        && Array.Exists(Retired, retired => retired.Path == property.Name && retired.Value == property.Value.GetString());
+        Array.Exists(Retired, retired => retired.Path == property.Name
+            && (retired.Value is null || (property.Value.ValueKind == JsonValueKind.String && retired.Value == property.Value.GetString())));
 
     /// <summary>
     /// The effective value of a setting as the API shows it, in the shape the layer writes it in: a

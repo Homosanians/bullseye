@@ -8,8 +8,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// "Mute this rule for 1 h" and Armed/Disarmed (1d Task 15b; questions 8 and 9) on the alert flow: both hold notices only; the
-/// feed collects every match either way.
+/// "Mute this rule for 1 h" (1d Task 15b; question 9) on the alert flow: it holds notices only; the feed collects every match
+/// either way. Armed was removed: a rule stored as armed-only pushes like any other.
 /// </summary>
 public sealed class RuleMuteTests
 {
@@ -67,28 +67,17 @@ public sealed class RuleMuteTests
     }
 
     [Fact]
-    public async Task Disarmed_an_armed_only_rule_makes_rows_and_does_not_push()
+    public async Task A_rule_stored_as_armed_only_pushes_like_any_other()
     {
         await using AlertWalk walk = await AlertWalk.StartAsync();
         await walk.Host.SignInAsync();
         string rule = GateRule(walk);
         walk.EditRule(AlertWalk.GateZone, gate => gate with { ArmedOnly = true });
-        (await walk.Host.Client.PutAsJsonAsync("api/v1/armed", new { armed = false })).EnsureSuccessStatusCode();
 
         await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone]));
 
-        Assert.Empty(walk.Push.Calls);
-        AlertMatchRow row = Assert.Single(walk.Host.Services.GetRequiredService<AlertMatchStore>().ForEvent(walk.EventOf(1).Id), match => match.RuleId == rule);
-        Assert.False(row.Pushed);
-
-        // A rule that is not armed-only pushes while disarmed.
-        await walk.WalkAsync(walk.Track("confirmed", 2, entered: [AlertWalk.PorchZone]));
         Assert.Single(walk.Push.Calls);
-
-        // Armed again (past the camera's break and the five-minute window), the armed-only rule pushes.
-        walk.Host.Time.Advance(TimeSpan.FromMinutes(6));
-        (await walk.Host.Client.PutAsJsonAsync("api/v1/armed", new { armed = true })).EnsureSuccessStatusCode();
-        await walk.WalkAsync(walk.Track("confirmed", 3, entered: [AlertWalk.GateZone]));
-        Assert.Equal(2, walk.Push.Calls.Count);
+        AlertMatchRow row = Assert.Single(walk.Host.Services.GetRequiredService<AlertMatchStore>().ForEvent(walk.EventOf(1).Id), match => match.RuleId == rule);
+        Assert.True(row.Pushed);
     }
 }
