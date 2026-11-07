@@ -57,6 +57,23 @@ interface EventBlock {
   tooMany: boolean;
 }
 
+/** The events heard over the socket, per camera, of each box (its API client). */
+const heardStores = new WeakMap<object, Map<string, ReadonlyMap<string, BoxEventModel>>>();
+
+/**
+ * The events a box's socket said of each camera, kept for the page's life as its blocks are
+ * (timeBlocks.ts): a scroller that comes back draws them at once, though the block it reads again
+ * from the store was read before they were said.
+ */
+function heardOf(api: object): Map<string, ReadonlyMap<string, BoxEventModel>> {
+  let heard = heardStores.get(api);
+  if (heard === undefined) {
+    heard = new Map();
+    heardStores.set(api, heard);
+  }
+  return heard;
+}
+
 /**
  * The camera events of one camera for the time the scroller shows, in blocks of time kept for the
  * page's life (timeBlocks.ts): each block is asked for by `listEvents` (paged
@@ -75,25 +92,32 @@ export function useEventMarks(
   const api = useApi();
   // A camera's status reports (a restart, its processor load) are kept, but never drawn as marks.
   const { classes, note } = useEventKinds(enabled);
-  /** The events that came over the socket, kept beside the blocks until a block holds them. */
+  /**
+   * The events that came over the socket, kept beside the blocks until a block holds them, and
+   * kept for the page's life beside its blocks (`heardOf`).
+   */
+  const kept = heardOf(api);
   const [heard, setHeard] = useState<{
     deviceId: string;
     events: ReadonlyMap<string, BoxEventModel>;
     atMs: number;
-  }>({ deviceId, events: new Map(), atMs: 0 });
+  }>(() => ({ deviceId, events: kept.get(deviceId) ?? new Map(), atMs: 0 }));
   const view = useRef({ fromMs, toMs });
   /** When the events heard were last pruned (`Date.now()`). */
   const lastPrune = useRef(0);
   const [resync, setResync] = useState(0);
 
   if (heard.deviceId !== deviceId) {
-    // Another camera: nothing heard of the last one is kept.
-    setHeard({ deviceId, events: new Map(), atMs: 0 });
+    // Another camera: what was heard of it before, and nothing of the last one.
+    setHeard({ deviceId, events: kept.get(deviceId) ?? new Map(), atMs: 0 });
   }
 
   useEffect(() => {
     view.current = { fromMs, toMs };
   });
+  useEffect(() => {
+    if (heard.atMs > 0) kept.set(heard.deviceId, heard.events);
+  }, [kept, heard]);
 
   const fetchBlock = useCallback(
     async (from: number, to: number): Promise<EventBlock> => {
