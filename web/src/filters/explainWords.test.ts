@@ -136,6 +136,23 @@ test('someone else’s notice, and one that did not go, read as plain sentences'
   ]);
 });
 
+test('a filter this release cannot read says it lets nothing through', () => {
+  const lines = explainLines(
+    {
+      ...explain,
+      filter: { ...filter, conditions: null },
+      conditions: [],
+      notices: [],
+      urgent: false,
+    },
+    names,
+  );
+  expect(lines).toEqual([
+    'This release cannot read the filter: it lets no event through.',
+    'No notice was sent for it.',
+  ]);
+});
+
 test('hours read as one range only when every day has the same single run', () => {
   expect(hoursRange(Array.from({ length: 7 }, () => NIGHT))).toBe('18:00–07:00');
   expect(hoursRange(Array.from({ length: 7 }, () => '000000001111111111000000'))).toBe(

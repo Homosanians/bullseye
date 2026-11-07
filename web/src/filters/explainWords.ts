@@ -60,7 +60,9 @@ export function explainLines(explain: EventExplain, names: SummaryNames): string
   if (explain.asItIsNow) {
     lines.push(`Checked against the filter as it is now (revision ${String(explain.revision)}).`);
   }
-  if (explain.conditions.length === 0)
+  if (explain.filter.conditions === null)
+    lines.push('This release cannot read the filter: it lets no event through.');
+  else if (explain.conditions.length === 0)
     lines.push('The filter has no conditions: every event is in it.');
   for (const line of explain.conditions) {
     const condition = all[line.index];

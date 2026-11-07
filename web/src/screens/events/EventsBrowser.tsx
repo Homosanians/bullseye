@@ -815,7 +815,7 @@ function ResultsColumns({
                   <EventDetails hit={selected} clock={clock} full />
                   {savedFilter !== null && (
                     <ResultFilterActions
-                      eventId={selected.event.id}
+                      eventId={selected.feedRow?.eventId ?? selected.event.id}
                       filter={savedFilter}
                       cameraName={(id) => cameraName(id)}
                     />

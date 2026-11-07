@@ -1212,8 +1212,6 @@ export function createMockPhase1d(env: Phase1dEnv): {
     },
   };
 
-  // A result names its event, or its object when it is a detection.
-  const feedEvent = (eventId: string) =>
-    feedRows.find((row) => row.eventId === eventId || row.objectId === eventId);
+  const feedEvent = (eventId: string) => feedRows.find((row) => row.eventId === eventId);
   return { handlers, alertRules: () => rules, feedViews: () => views, feedEvent };
 }
