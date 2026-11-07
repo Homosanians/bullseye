@@ -504,18 +504,24 @@ test('+ New filter opens an editor for a draft; back to the results leaves nothi
   expect(filterNames()).not.toContain('New filter');
 });
 
-test('on a filter that notifies me, a result offers Pause notifications 1 h and says why it is here', async () => {
+test('on a filter that notifies me, the pane shows only Why is this here?; opened, it ends with Pause notifications for 1 h', async () => {
   const { box, user, asked } = renderEvents('?filter=rule-door', 1600);
   await screen.findByText(/results?$/);
   const pane = screen.getByRole('complementary', { name: 'Player' });
   // Why: asked of the server only when opened (this fake box has no answer: one quiet line).
+  const why = await within(pane).findByRole('button', { name: 'Why is this here?' });
   expect(asked.some((one) => one.endsWith('/explain'))).toBe(false);
-  await user.click(await within(pane).findByRole('button', { name: 'Why is this here?' }));
+  // The pause is the panel's, not the pane's.
+  expect(within(pane).queryByRole('button', { name: /^Pause notifications/ })).toBeNull();
+  await user.click(why);
   expect(
     await within(pane).findByText('This could not be worked out just now.'),
   ).toBeInTheDocument();
   expect(asked.some((one) => /\/events\/[^/]+\/explain$/.test(one))).toBe(true);
-  await user.click(await within(pane).findByRole('button', { name: 'Pause notifications 1 h' }));
+  expect(within(pane).queryByText(/Working it out|Loading/)).toBeNull();
+  await user.click(
+    await within(pane).findByRole('button', { name: 'Pause notifications for 1 h' }),
+  );
   await waitFor(() => {
     const put = box.asked.find(
       (one) => one.method === 'PUT' && one.path === 'filters/rule-door/subscription',
@@ -524,7 +530,12 @@ test('on a filter that notifies me, a result offers Pause notifications 1 h and 
       Date.now(),
     );
   });
-  expect(await within(pane).findByText(/^Paused until \d\d:\d\d$/)).toBeInTheDocument();
+  expect(
+    await within(pane).findByText(/^Notifications paused until \d\d:\d\d$/),
+  ).toBeInTheDocument();
+  // Closed again, the pane holds the link alone.
+  await user.click(why);
+  expect(within(pane).queryByText(/paused until/)).toBeNull();
 });
 
 test("a saved filter's urgent events come first under Urgent, as Alerts had them", async () => {

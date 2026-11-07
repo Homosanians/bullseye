@@ -1,0 +1,15 @@
+/*
+ * A control waiting on an answer (README rule 24): it shows its busy spinner only once the wait
+ * has run past --motion-busy-delay; the end of this animation says so. Nothing moves: the
+ * keyframes only time it.
+ */
+.busyDelay {
+  animation: busyDelayMark var(--motion-busy-delay) linear;
+}
+
+@keyframes busyDelayMark {
+  from,
+  to {
+    visibility: visible;
+  }
+}
