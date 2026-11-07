@@ -404,7 +404,7 @@ test('a viewer reads a public filter: no Save, no Delete, no Rules', async () =>
   expect(screen.getByRole('button', { name: 'Save as copy' })).toBeInTheDocument();
 });
 
-test('notify: on and off for me, its level (critical said for the browser), at most once every, channels under More', async () => {
+test('notify: on and off for me, its level (critical said for the browser), at most once every, channels in Settings', async () => {
   const box = stubBox();
   const { user } = edit(DOOR, box);
   const notify = await screen.findByRole('region', { name: 'Notify' });
@@ -418,7 +418,7 @@ test('notify: on and off for me, its level (critical said for the browser), at m
     channels: ['push'],
     level: 'normal',
   });
-  // Its words open its panel: level, at most once every, the pause, channels under More.
+  // Its words open its panel: level, at most once every, the pause; channels are in Settings.
   await openPanel(user, 'Notify me');
   const panel = await screen.findByRole('region', { name: 'Notify' });
   await notifyPanel(panel, user);
@@ -426,7 +426,6 @@ test('notify: on and off for me, its level (critical said for the browser), at m
     expect(posted(box, 'PUT', /^filters\/door\/subscription$/)).toHaveLength(2);
   });
   expect(posted(box, 'PUT', /^filters\/door\/subscription$/)[1]?.body).toMatchObject({
-    channels: ['push', 'email'],
     level: 'critical',
     breakSeconds: 300,
     quietHours: null,
@@ -436,10 +435,12 @@ test('notify: on and off for me, its level (critical said for the browser), at m
 async function notifyPanel(notify: HTMLElement, user: ReturnType<typeof userEvent.setup>) {
   // Quiet hours are the user's own, in Settings: none here.
   expect(within(notify).queryByRole('switch', { name: 'Quiet hours' })).toBeNull();
-  // Channels are an override, under More.
+  // Channels are the user's own for each level, in Settings: only a link here.
   expect(within(notify).queryByRole('checkbox', { name: 'E-mail' })).toBeNull();
-  await user.click(within(notify).getByRole('button', { name: 'More' }));
-  await user.click(within(notify).getByRole('checkbox', { name: 'E-mail' }));
+  expect(within(notify).queryByRole('button', { name: 'More' })).toBeNull();
+  expect(
+    within(notify).getByRole('link', { name: 'Channels are set in Settings › Notifications' }),
+  ).toHaveAttribute('href', '#/settings/notifications');
   await user.click(within(notify).getByRole('radio', { name: 'Critical' }));
   expect(
     within(notify).getByText('Critical arrives as important in the browser.'),
@@ -470,7 +471,7 @@ test('a subscription an admin set and that may not be left cannot be turned off'
   );
   edit(DOOR, box, VIEWER);
   const notify = await screen.findByRole('region', { name: 'Notify' });
-  expect(await within(notify).findByText(/E-mail, normal, set by admin/)).toBeInTheDocument();
+  expect(await within(notify).findByText(/Normal, set by admin/)).toBeInTheDocument();
   expect(within(notify).getByRole('switch', { name: 'Notify me' })).toBeDisabled();
   expect(within(notify).getByText(/may not be left/)).toBeInTheDocument();
 });

@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from '../../api/context';
-import type {
-  DeliverySettings,
-  DeliverySettingsRequest,
-  NotificationChannel,
-  WeekSchedule,
-} from '../../api/types';
+import type { CSSProperties } from 'react';
+import type { DeliverySettings, DeliverySettingsRequest, WeekSchedule } from '../../api/types';
 import { useSaveFailures, type SaveFailure } from '../../components/saveFailure';
 import { Select } from '../../components/Select';
 import { SettingGroup, SettingRow } from '../../components/SettingRow';
@@ -16,10 +12,14 @@ import { formatDayTime, LEVEL_WORDS, NIGHTS, PAUSE_CHOICES } from './deliveryTex
 import styles from './notifications.module.css';
 import { useAutoSave } from './useAutoSave';
 
-const CHANNELS: readonly { channel: NotificationChannel; label: string }[] = [
-  { channel: 'push', label: 'Push' },
-  { channel: 'email', label: 'E-mail' },
-];
+const CHANNEL_LABELS: Readonly<Record<string, string>> = { push: 'Push', email: 'E-mail' };
+
+/** A channel's column heading: the known ones in words, one added later by its name. */
+const channelLabel = (channel: string) =>
+  CHANNEL_LABELS[channel] ?? channel.charAt(0).toUpperCase() + channel.slice(1);
+
+/** Why the last critical switch cannot be turned off (critical always arrives). */
+export const CRITICAL_KEEPS_ONE = 'Critical notices keep at least one channel.';
 
 /** How long the week grid waits after the last painted hour before it saves. */
 const PAINT_SETTLE_MS = 600;
@@ -109,11 +109,7 @@ interface CardProps {
 
 /** The level × channel grid: which channels each level uses. */
 function ChannelsCard({ value, failureOf, onChange }: CardProps) {
-  const flip = (
-    level: (typeof LEVEL_WORDS)[number]['level'],
-    channel: NotificationChannel,
-    on: boolean,
-  ) => {
+  const flip = (level: (typeof LEVEL_WORDS)[number]['level'], channel: string, on: boolean) => {
     const others = value.channels[level].filter((one) => one !== channel);
     const channels = on ? [...others, channel] : others;
     onChange(
@@ -121,7 +117,7 @@ function ChannelsCard({ value, failureOf, onChange }: CardProps) {
         ...value,
         channels: {
           ...value.channels,
-          [level]: CHANNELS.map((one) => one.channel).filter((one) => channels.includes(one)),
+          [level]: value.available.filter((one) => channels.includes(one)),
         },
       },
       `${level}.${channel}`,
@@ -132,14 +128,19 @@ function ChannelsCard({ value, failureOf, onChange }: CardProps) {
       title="Channels for each level"
       info="A filter's Notify picks its level. Each level reaches you only by the channels turned on here."
     >
-      <div role="table" aria-label="Channels for each level" className={styles.levelGrid}>
+      <div
+        role="table"
+        aria-label="Channels for each level"
+        className={styles.levelGrid}
+        style={{ '--level-columns': value.available.length } as CSSProperties}
+      >
         <div role="row" className={styles.levelRow}>
           <span role="columnheader" className={styles.levelHead}>
             Level
           </span>
-          {CHANNELS.map(({ channel, label }) => (
+          {value.available.map((channel) => (
             <span key={channel} role="columnheader" className={styles.levelHead}>
-              {label}
+              {channelLabel(channel)}
             </span>
           ))}
         </div>
@@ -149,19 +150,26 @@ function ChannelsCard({ value, failureOf, onChange }: CardProps) {
               {label}
               <span className={styles.levelInfo}>{info}</span>
             </span>
-            {CHANNELS.map(({ channel, label: channelLabel }) => (
-              <span key={channel} role="cell" className={styles.levelCell}>
-                <Switch
-                  label={`${label} by ${channelLabel.toLowerCase()}`}
-                  hideLabel
-                  checked={value.channels[level].includes(channel)}
-                  saveFailure={failureOf(`${level}.${channel}`)}
-                  onChange={(on) => {
-                    flip(level, channel, on);
-                  }}
-                />
-              </span>
-            ))}
+            {value.available.map((channel) => {
+              const on = value.channels[level].includes(channel);
+              // Critical always reaches you: its last channel stays on, and says why.
+              const last = level === 'critical' && on && value.channels.critical.length === 1;
+              return (
+                <span key={channel} role="cell" className={styles.levelCell}>
+                  <Switch
+                    label={`${label} by ${channelLabel(channel).toLowerCase()}`}
+                    hideLabel
+                    checked={on}
+                    disabled={last}
+                    title={last ? CRITICAL_KEEPS_ONE : undefined}
+                    saveFailure={failureOf(`${level}.${channel}`)}
+                    onChange={(next) => {
+                      flip(level, channel, next);
+                    }}
+                  />
+                </span>
+              );
+            })}
           </div>
         ))}
       </div>

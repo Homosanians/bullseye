@@ -350,6 +350,7 @@ const RESULT_WORDS: Record<string, string> = {
   pending: 'Waiting',
   failed: 'Failed',
   skipped: 'Skipped',
+  no_channel: 'No channel reached you',
 };
 
 /** A row's result in words: what the delivery settings did first (held, paused), then the send's own state. */
@@ -447,7 +448,7 @@ export function NoticeLogCard() {
                   <td>{row.filterRevision}</td>
                   <td>
                     {(CHANNEL_WORDS as Record<string, string | undefined>)[row.channel] ??
-                      row.channel}
+                      (row.channel === 'no_channel' ? 'None' : row.channel)}
                   </td>
                   <td>{LEVEL_WORDS[row.level]}</td>
                   <td>{noticeResultWords(row)}</td>

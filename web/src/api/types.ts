@@ -1730,8 +1730,8 @@ export interface PushDevice {
   lastDeliveredAt: string | null;
   failing: boolean;
 }
-/** The channels each level uses (how notices reach a person). */
-export type DeliveryChannels = Record<NoticeLevel, NotificationChannel[]>;
+/** The channels each level uses (how notices reach a person), by name. */
+export type DeliveryChannels = Record<NoticeLevel, string[]>;
 /**
  * A user's delivery settings. `quietHours`: an hour '1' is quiet, on `timeZone`'s clock (null: the
  * box's, `boxTimeZone`). In quiet hours normal is held, important goes silent, critical goes. While
@@ -1743,6 +1743,8 @@ export interface DeliverySettings {
   timeZone: string | null;
   boxTimeZone: string;
   pausedUntil: string | null;
+  /** Every channel the box sends by, in the grid's order: push, email, then any added later. */
+  available: string[];
 }
 export interface DeliverySettingsRequest {
   channels?: Partial<DeliveryChannels>;

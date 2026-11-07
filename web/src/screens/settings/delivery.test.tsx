@@ -315,6 +315,43 @@ test('pause all takes a quick pick and then offers to resume', async () => {
   );
 });
 
+test('critical keeps its last channel: that switch cannot be turned off and says why', async () => {
+  const harness = setup();
+  const user = userEvent.setup();
+  show(<DeliveryCards now={() => new Date(NOW)} />, harness);
+
+  const push = await screen.findByRole('switch', { name: 'Critical by push' });
+  const email = screen.getByRole('switch', { name: 'Critical by e-mail' });
+  expect(push).toBeEnabled();
+  await user.click(email);
+
+  await waitFor(() => {
+    expect(push).toBeDisabled();
+  });
+  expect(push).toHaveAttribute('aria-checked', 'true');
+  expect(push).toHaveAttribute('title', 'Critical notices keep at least one channel.');
+  expect(harness.sent.some((line) => line.includes('"critical":[]'))).toBe(false);
+});
+
+test('the grid draws a column for every channel the box has, one added later included', async () => {
+  const harness = setup();
+  const original = harness.api.getDelivery.bind(harness.api);
+  harness.api.getDelivery = async () => ({
+    ...(await original()),
+    available: ['push', 'email', 'app'],
+    channels: {
+      normal: ['push', 'email', 'app'],
+      important: ['push', 'email', 'app'],
+      critical: ['push', 'email', 'app'],
+    },
+  });
+  show(<DeliveryCards now={() => new Date(NOW)} />, harness);
+
+  const grid = await screen.findByRole('table', { name: 'Channels for each level' });
+  expect(within(grid).getByRole('columnheader', { name: 'App' })).toBeVisible();
+  expect(within(grid).getAllByRole('switch')).toHaveLength(9);
+});
+
 test('the notices sent say what the delivery settings did: held, paused, sent silently', () => {
   expect(noticeResultWords({ result: 'skipped', delivery: 'held' })).toBe('Held in quiet hours');
   expect(noticeResultWords({ result: 'skipped', delivery: 'paused' })).toBe('Paused');

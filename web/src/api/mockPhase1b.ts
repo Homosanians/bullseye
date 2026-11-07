@@ -878,6 +878,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       timeZone: null,
       boxTimeZone: 'Europe/Berlin',
       pausedUntil: null,
+      available: ['push', 'email'],
     };
     return {
       ...base,
@@ -1508,14 +1509,16 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
       const before = deliveryOf(currentId);
       const channels = { ...before.channels, ...request.channels };
       for (const level of NOTICE_LEVELS) {
-        if (
-          !(channels[level] as string[]).every(
-            (channel) => channel === 'push' || channel === 'email',
-          )
-        ) {
+        if (!channels[level].every((channel) => channel === 'push' || channel === 'email')) {
           errors.push({
             path: `channels.${level}`,
             message: 'Each channel must be push or email.',
+          });
+        }
+        if (level === 'critical' && channels[level].length === 0) {
+          errors.push({
+            path: 'channels.critical',
+            message: 'Critical notices keep at least one channel.',
           });
         }
       }
@@ -1536,6 +1539,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         timeZone: request.timeZone ?? null,
         boxTimeZone: before.boxTimeZone,
         pausedUntil: request.pausedUntil ?? null,
+        available: before.available,
       });
       return ok(200, deliveryOf(currentId));
     },

@@ -210,7 +210,10 @@
 
 .levelRow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) repeat(2, calc(2 * var(--size-control)));
+  grid-template-columns: minmax(0, 1fr) repeat(
+      var(--level-columns, 2),
+      calc(2 * var(--size-control))
+    );
   align-items: center;
   gap: var(--space-3);
   min-height: var(--size-rail-item);

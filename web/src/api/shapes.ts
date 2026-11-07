@@ -66,7 +66,6 @@ import {
   type NotificationTestResult,
   type PushDevice,
   type DeliverySettings,
-  type NotificationChannel,
   type UserDelivery,
   type ShareCreated,
   type ShareLinkModel,
@@ -1244,8 +1243,7 @@ export function isPushDevice(value: unknown): value is PushDevice {
   );
 }
 
-const isChannelList = (value: unknown): value is NotificationChannel[] =>
-  Array.isArray(value) && value.every((channel) => channel === 'push' || channel === 'email');
+const isChannelList = (value: unknown): value is string[] => isStringArray(value);
 
 export function isDeliverySettings(value: unknown): value is DeliverySettings {
   return (
@@ -1257,7 +1255,8 @@ export function isDeliverySettings(value: unknown): value is DeliverySettings {
     (value.quietHours === null || isStringArray(value.quietHours)) &&
     (value.timeZone === null || isString(value.timeZone)) &&
     isString(value.boxTimeZone) &&
-    isNullableIso(value.pausedUntil)
+    isNullableIso(value.pausedUntil) &&
+    isStringArray(value.available)
   );
 }
 

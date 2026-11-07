@@ -39,7 +39,7 @@ test('at phone width, Settings says how notices reach me and Events what notifie
   await expect(system.getByRole('listitem').first()).toContainText('Camera offline');
   await system.getByRole('listitem').first().getByRole('button', { name: 'Notify me' }).click();
   await system.getByRole('listitem').first().getByRole('button', { name: 'Notify me' }).click();
-  await expect(system.getByRole('listitem').first()).toContainText('Push, normal');
+  await expect(system.getByRole('listitem').first()).toContainText('Normal');
   await expectNoSidewaysScroll(page);
 });
 
