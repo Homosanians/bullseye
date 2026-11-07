@@ -145,6 +145,11 @@ export class ZoomStore {
     this.set(IDENTITY);
   }
 
+  /** A view kept from another picture of the same camera (the event player's next event), inside this box's limits. */
+  restore(view: View): void {
+    if (this.ready()) this.set(clampView(view, this.geometry.box(), this.content()));
+  }
+
   /** The box or the picture changed size: back inside the limits. */
   reclamp(): void {
     if (!this.ready()) return;

@@ -9,7 +9,16 @@ import {
   StepBack,
   StepForward,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { useApi } from '../../api/context';
 import { SpeakerButton } from '../../audio/SpeakerButton';
@@ -24,6 +33,7 @@ import { Modal } from '../../components/Modal';
 import { Status } from '../../components/Status';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import type { PlaybackState } from '../../video/recordedPlayer';
+import type { Point, View } from '../../video/zoom';
 import { FILL_WORDS } from '../holeFill';
 import { liveHref } from '../liveAddress';
 import type { LoadedCoverage } from '../nextFootage';
@@ -32,7 +42,9 @@ import { rememberRecordedChoice, wantedRecordedRole } from '../recordedQuality';
 import { footageOf, speedText, type PlaybackSpeed } from '../stepping';
 import { usePictureHold } from '../usePictureHold';
 import { StageMenuButton } from '../StageMenuButton';
+import { pictureLabel, useStageZoom } from '../useStageZoom';
 import { useZoneClock } from '../useZoneClock';
+import { ZoomBadge, ZoomControl } from '../ZoomControl';
 import { MAX_CLIP_MS, useClipDownload } from './clipDownload';
 import {
   CLIP_SPEEDS,
@@ -133,6 +145,8 @@ export interface ClipPlayerProps {
 export function ClipPlayer(props: ClipPlayerProps & { playerKey: string }) {
   const phone = useMediaQuery(PHONE_QUERY);
   const { playerKey, onClose, title, frame = 'dialog', details, ...rest } = props;
+  // The zoom outlives the player of one item: the next item of the same camera opens as it was.
+  const keptZoom = useRef<KeptZoom | null>(null);
   // The header's actions (the items either side, the download, the timeline) are the player's,
   // drawn into the frame's title bar: the frame stays while another item plays.
   const [header, setHeader] = useState<HTMLDivElement | null>(null);
@@ -145,7 +159,9 @@ export function ClipPlayer(props: ClipPlayerProps & { playerKey: string }) {
       aria-label={`${noun.charAt(0).toUpperCase()}${noun.slice(1)} actions`}
     />
   );
-  const body = <PlayerBody key={playerKey} title={title} header={header} {...rest} />;
+  const body = (
+    <PlayerBody key={playerKey} title={title} header={header} keptZoomRef={keptZoom} {...rest} />
+  );
   if (frame === 'pane') {
     return (
       <section className={styles.playerPane} aria-label={title}>
@@ -170,6 +186,15 @@ export function ClipPlayer(props: ClipPlayerProps & { playerKey: string }) {
     </Modal>
   );
 }
+
+/** The zoom of the last item played, and its camera. */
+interface KeptZoom {
+  cameraId: string | null;
+  view: View;
+}
+
+/** No PTZ in a recording: a double-click toggles the zoom, never centres a camera. */
+const NO_CENTERING: RefObject<((point: Point, client?: Point) => void) | null> = { current: null };
 
 /** A length of footage as a player says it: "0:07", "12:30", "1:02:03". */
 export function clipTimeText(ms: number): string {
@@ -262,9 +287,12 @@ function PlayerBody({
   tooLongWords,
   neighbours,
   header,
+  keptZoomRef,
 }: Omit<ClipPlayerProps, 'onClose' | 'frame' | 'details'> & {
   /** The frame's header, where the items either side, the download and the timeline go. */
   header: HTMLElement | null;
+  /** The zoom the frame keeps across its items. */
+  keptZoomRef: RefObject<KeptZoom | null>;
 }) {
   // Now as this item was opened, and each second after while its window grows.
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -338,6 +366,45 @@ function PlayerBody({
   // last frame on screen until the new source has one: never the video's empty background.
   const holdCanvas = useRef<HTMLCanvasElement>(null);
   usePictureHold(holdCanvas, view.pictureHold, videoRef, playable);
+  // The one-camera view's digital zoom (useStageZoom): the wheel or a pinch zooms at the pointer, a
+  // drag pans the zoomed picture (and never seeks), a double-click or double-tap goes back to 1×,
+  // and its keys work while the picture has the focus. The scrub bar and the row stay unzoomed.
+  const {
+    store: zoom,
+    picture,
+    layer,
+  } = useStageZoom(
+    playable,
+    NO_CENTERING,
+    () => {
+      const video = videoRef.current;
+      return video && video.videoWidth > 0 && video.videoHeight > 0
+        ? { width: video.videoWidth, height: video.videoHeight }
+        : null;
+    },
+    'contain',
+  );
+  // Kept for the next item of this camera; written before the old picture's zoom is let go (a
+  // layout effect's cleanup runs before the hook's, which puts it back to 1×).
+  useLayoutEffect(
+    () =>
+      zoom.onChange(() => {
+        keptZoomRef.current = { cameraId, view: zoom.get() };
+      }),
+    [zoom, cameraId, keptZoomRef],
+  );
+  // The next item of the same camera opens zoomed as the last was; another camera at 1×.
+  useEffect(() => {
+    const kept = keptZoomRef.current;
+    if (kept !== null && kept.cameraId === cameraId) {
+      zoom.restore(kept.view);
+    } else {
+      keptZoomRef.current = null;
+      zoom.reset();
+    }
+  }, [zoom, cameraId, keptZoomRef]);
+  // The level, said as the one-camera view says it.
+  const [zoomWords, setZoomWords] = useState<string | null>(null);
   // The recorded sound, with Playback's speaker: muted until pressed, and a muted player fetches no audio.
   const sound = useRecordedSound({
     deviceId: playable ? cameraId : null,
@@ -482,21 +549,35 @@ function PlayerBody({
       {facts !== undefined && <p className={styles.playerFacts}>{facts}</p>}
       {playable ? (
         <div className={styles.playerPicture}>
-          <video
-            ref={videoRef}
-            className={styles.playerVideo}
-            aria-label={`Recording of ${title}`}
-            muted
-            playsInline
-            disableRemotePlayback
-          />
-          {/* The last frame, held while the player changes source (a drag, a seek, a quality). */}
-          <canvas
-            ref={holdCanvas}
-            className={styles.playerHold}
-            data-testid="picture-hold"
-            aria-hidden="true"
-          />
+          {/* The picture region takes the zoom (wheel, touch, keys); the box in it carries the transform. */}
+          <div
+            ref={picture}
+            className={styles.playerZoom}
+            data-zoomable=""
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the picture takes the zoom's keys, as the one-camera view's does
+            tabIndex={0}
+            role="group"
+            aria-label={pictureLabel(title)}
+          >
+            <div ref={layer} className={styles.playerZoomLayer}>
+              <video
+                ref={videoRef}
+                className={styles.playerVideo}
+                aria-label={`Recording of ${title}`}
+                muted
+                playsInline
+                disableRemotePlayback
+              />
+              {/* The last frame, held while the player changes source (a drag, a seek, a quality). */}
+              <canvas
+                ref={holdCanvas}
+                className={styles.playerHold}
+                data-testid="picture-hold"
+                aria-hidden="true"
+              />
+            </div>
+          </div>
+          <ZoomBadge store={zoom} name={title} lowQuality={false} />
           {view.filling && (
             <span
               className={styles.playerFill}
@@ -612,6 +693,15 @@ function PlayerBody({
           )}
         </div>
       </div>
+      {playable && (
+        <>
+          {/* Not shown (the badge is the level, the wheel and a pinch zoom), kept for what it says. */}
+          <span hidden>
+            <ZoomControl name={title} store={zoom} announce={setZoomWords} />
+          </span>
+          <Status className="sr-only">{zoomWords}</Status>
+        </>
+      )}
       {playable && (
         <Status className={styles.message}>
           {`${stateWords}${view.note === null ? '' : ` ${view.note}`}`.trim() || null}
