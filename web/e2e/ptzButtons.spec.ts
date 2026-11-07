@@ -15,7 +15,12 @@ const sent = (page: Page) =>
 async function showButtons(page: Page) {
   await page.goto('./#/settings/cameras');
   const card = page.getByRole('region', { name: 'PTZ' });
-  await card.getByRole('radio', { name: 'Buttons' }).click({ force: true });
+  const buttons = card.getByRole('radio', { name: 'Buttons' });
+  // Clear of the sticky save bar, which is there at rest now (README rule 23).
+  await buttons.evaluate((radio) => {
+    radio.scrollIntoView({ block: 'center' });
+  });
+  await buttons.click({ force: true });
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Settings saved')).toBeVisible();
   await page.goto('./#/live/yard');
