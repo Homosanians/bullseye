@@ -22,6 +22,7 @@ import { Modal, ModalActions } from '../components/Modal';
 import { NumberField } from '../components/NumberField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
+import { useSaveFailures } from '../components/saveFailure';
 import { Switch } from '../components/Switch';
 import { TextInput } from '../components/TextInput';
 import { ALL_WEEK, WeekScheduleField } from '../components/WeekScheduleField';
@@ -66,6 +67,7 @@ import {
   SWITCH_OVER_WORDS,
   fieldErrorsOf,
   isFilterInUse,
+  isRefusedForGood,
   refusalWords,
 } from './problems';
 import { PreviewStrip } from './PreviewStrip';
@@ -182,7 +184,10 @@ export function FilterEditor({
     setHeld({ key: savedKey, conditions: draft, name, visibility: next });
   };
   const [errors, setErrors] = useState<Map<ErrorPlace, string>>(new Map());
-  const [refusal, setRefusal] = useState<string | null>(null);
+  // A refused save or delete is a mark on its button, never a red line (README rule 23).
+  const refusals = useSaveFailures();
+  // A delete the box refused: the link goes, so it is never offered again for a filter I may not delete.
+  const [undeletable, setUndeletable] = useState(false);
   const [inUse, setInUse] = useState(false);
   const [busy, setBusy] = useState(false);
   const [savingAs, setSavingAs] = useState(false);
@@ -228,7 +233,7 @@ export function FilterEditor({
   const legacyZone = all.findIndex((condition) => condition.kind === 'zone');
   const converted = legacyZone < 0 ? null : convertZones(all, zonesById);
 
-  const failed = (failure: unknown) => {
+  const failed = (failure: unknown, control: 'save' | 'delete' = 'save') => {
     const fields = fieldErrorsOf(failure);
     if (fields.length > 0) {
       const placed = errorsByPlace(fields);
@@ -239,13 +244,17 @@ export function FilterEditor({
       return;
     }
     if (isFilterInUse(failure)) setInUse(true);
-    else setRefusal(refusalWords(failure));
+    else if (control === 'delete') {
+      // Marked on the link for its time; refused for good, the link then goes.
+      if (isRefusedForGood(failure)) setUndeletable(true);
+      refusals.fail('delete', 'The filter', refusalWords(failure));
+    } else refusals.fail('save', 'The filter', refusalWords(failure));
   };
 
   const save = () => {
     setBusy(true);
     setErrors(new Map());
-    setRefusal(null);
+    refusals.succeed('save');
     setInUse(false);
     if (isNew) {
       api.createFilter({ name: name.trim(), visibility, conditions: draft }).then(
@@ -294,7 +303,7 @@ export function FilterEditor({
       (failure: unknown) => {
         setBusy(false);
         setDeleting(false);
-        failed(failure);
+        failed(failure, 'delete');
       },
     );
   };
@@ -929,11 +938,7 @@ export function FilterEditor({
             <strong>{SWITCH_OVER_WORDS}.</strong> {SWITCH_OVER_DETAIL}
           </p>
         )}
-        {refusal !== null && (
-          <p role="alert" className={styles.filtersError}>
-            {refusal}
-          </p>
-        )}
+        {refusals.announcer}
         {/* ("could be more polished"): at rest two quiet links, Delete filter and
             Save as copy; after an edit, Discard and Save at the right. Red only in the delete
             confirmation. */}
@@ -944,19 +949,24 @@ export function FilterEditor({
           // Save beside Discard: a phone has no room for Save as copy too until the edit is settled.
           data-saving={(writable && dirty) || undefined}
         >
-          {writable && !isNew && filter.builtIn === null && (
-            <Button
-              variant="link"
-              className={styles.filtersQuietLink}
-              disabled={busy}
-              onClick={() => {
-                setDeleting(true);
-              }}
-            >
-              <Icon icon={Trash2} size="sm" />
-              Delete filter
-            </Button>
-          )}
+          {/* Only where I may delete it (a built-in never; a public filter an administrator's). */}
+          {writable &&
+            !isNew &&
+            filter.builtIn === null &&
+            (!undeletable || refusals.of('delete') !== null) && (
+              <Button
+                variant="link"
+                className={styles.filtersQuietLink}
+                disabled={busy || undeletable}
+                saveFailure={refusals.of('delete')}
+                onClick={() => {
+                  setDeleting(true);
+                }}
+              >
+                <Icon icon={Trash2} size="sm" />
+                Delete filter
+              </Button>
+            )}
           <span className={styles.filtersFooterGap} />
           {!isNew && (
             <Button
@@ -989,7 +999,13 @@ export function FilterEditor({
           {/* Save states live on the button: off with nothing to save, busy
               while saving, never a status line. */}
           {writable && (
-            <Button variant="primary" disabled={!dirty} busy={busy} onClick={save}>
+            <Button
+              variant="primary"
+              disabled={!dirty}
+              busy={busy}
+              saveFailure={refusals.of('save')}
+              onClick={save}
+            >
               Save
             </Button>
           )}

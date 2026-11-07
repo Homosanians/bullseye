@@ -56,6 +56,11 @@
  * keyboard, with room between the text and the line. A caller that needs a finger-sized target
  * (`min-height`) keeps it: nothing here sets the height.
  */
+/* A refusal of what the button asked (README rule 23): the danger ring, as a refused field's. */
+.invalid {
+  box-shadow: 0 0 0 var(--border-width) var(--color-status-danger);
+}
+
 .link,
 .linkDanger {
   height: auto;

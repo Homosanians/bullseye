@@ -331,7 +331,11 @@ function zoneErrors(zones: Zone[]): FieldError[] {
 
 const anyPick = (): { include: string[]; leaveOut: string[] } => ({ include: [], leaveOut: [] });
 
-/** The demo's rules as day one made them (the matrix's `MOCK_ALERT_RULES`), and the built-in camera events rule. */
+/**
+ * The demo's rules as day one made them (the matrix's `MOCK_ALERT_RULES`), and "Camera alarms": the
+ * built-in camera events rule as the camera alarms conversion left it (F8 item 7), an ordinary rule
+ * whose filter names the kinds the Alert column ticked (the camera's analytics and its tamper).
+ */
 function makeRules(): AlertRule[] {
   const base = (id: string, name: string, position: number): AlertRule => ({
     id,
@@ -367,11 +371,15 @@ function makeRules(): AlertRule[] {
     gate.schedule = GATE_ZONES[0]?.schedule ? [...GATE_ZONES[0].schedule] : null;
     gate.summary = 'Person enters Gate, on 1 camera';
   }
-  const builtin = base('rule-camera-events', 'Camera events ticked Alert', rules.length);
-  builtin.builtin = 'camera_events';
-  builtin.push = false;
-  builtin.summary = 'Camera events ticked in the Alert column of Event types';
-  return [...rules, builtin];
+  const alarms = base('rule-camera-events', 'Camera alarms', rules.length);
+  alarms.conditions.sources = { include: ['onvif_profile_m', 'onvif_profile_t'], leaveOut: [] };
+  alarms.conditions.kinds = {
+    include: ['face', 'intrusion', 'line_cross', 'person', 'plate', 'tamper', 'vehicle'],
+    leaveOut: [],
+  };
+  alarms.push = false;
+  alarms.summary = "The camera's analytics and tamper, on every camera";
+  return [...rules, alarms];
 }
 
 const SCHEDULE_MESSAGE = 'Must be seven days of 24 hours, each 0 or 1, Monday first.';

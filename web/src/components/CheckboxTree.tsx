@@ -139,7 +139,8 @@ export function CheckboxTree({
   heading,
   nameHeading,
 }: CheckboxTreeProps) {
-  const grid = columns.length > 0;
+  // A table (`nameHeading`) has its header row even with its own boxes alone (Settings › Events, Detect only).
+  const grid = columns.length > 0 || nameHeading !== undefined;
   // A table: the name first, every box in a column under its header.
   const table = grid && nameHeading !== undefined;
   const treeId = useId();

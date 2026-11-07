@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createApiClient } from '../api/client';
@@ -393,6 +393,67 @@ test('delete asks first; a viewer edits their own private filter, never a public
     expect(onDeleted).toHaveBeenCalled();
   });
   expect(posted(box, 'DELETE', /^filters\/mine$/)).toHaveLength(1);
+});
+
+test('a refused delete marks the Delete link, never a red line, and the link then goes for good', async () => {
+  // F8 item 7: "A built-in filter cannot be changed or deleted" was a red line by a
+  // Delete link that could not work. A refusal is a mark on its control (README rule 23).
+  const box = stubBox((sent) =>
+    sent.method === 'DELETE' && sent.path === 'filters/door'
+      ? {
+          status: 409,
+          body: {
+            type: 'https://bullseye.local/problems/builtin-rule',
+            title: 'A built-in filter cannot be changed or deleted',
+            status: 409,
+          },
+        }
+      : undefined,
+  );
+  const { user, onDeleted } = edit(DOOR, box);
+  await user.click(screen.getByRole('button', { name: 'Delete filter' }));
+  const confirm = await screen.findByRole('dialog', { name: 'Delete Входная дверь?' });
+  await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+
+  const link = await screen.findByRole('button', { name: 'Delete filter' });
+  await waitFor(() => {
+    expect(link).toHaveAttribute('data-save-failed');
+  });
+  expect(link).toBeDisabled();
+  expect(link).toHaveAccessibleDescription(/cannot be changed or deleted/);
+  expect(screen.queryByRole('alert')).toBeNull();
+  // Said once, in a hidden polite region only.
+  expect(screen.getByText(/cannot be changed or deleted/).closest('.sr-only')).not.toBeNull();
+  expect(onDeleted).not.toHaveBeenCalled();
+
+  // The mark's time ends: the link goes, as the box will not delete this filter.
+  fireEvent(link, new Event('webkitAnimationEnd', { bubbles: true }));
+  expect(screen.queryByRole('button', { name: 'Delete filter' })).toBeNull();
+});
+
+test('a refused save marks Save, never a red line', async () => {
+  const box = stubBox((sent) =>
+    sent.method === 'PUT' && sent.path === 'filters/door'
+      ? {
+          status: 403,
+          body: {
+            type: 'about:blank',
+            title: 'Only an admin changes a public filter',
+            status: 403,
+          },
+        }
+      : undefined,
+  );
+  const { user } = edit(DOOR, box);
+  await user.type(screen.getByRole('textbox', { name: 'Name' }), '!');
+  const save = screen.getByRole('button', { name: 'Save' });
+  await user.click(save);
+
+  await waitFor(() => {
+    expect(save).toHaveAttribute('data-save-failed');
+  });
+  expect(save).toHaveAccessibleDescription(/Only an admin changes a public filter/);
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 test('a viewer reads a public filter: no Save, no Delete, no Rules', async () => {
