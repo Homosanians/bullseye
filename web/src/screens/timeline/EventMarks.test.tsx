@@ -430,6 +430,35 @@ test('A_fetched_event_and_a_live_event_with_the_same_id_are_one_mark', async () 
   expect(key).toContain('Person');
 });
 
+test('A_live_event_is_still_marked_when_the_scroller_comes_back_before_its_block_is_read_again', async () => {
+  sized(624);
+  const sockets = fakeSockets();
+  // One page, one box: the blocks it read are kept for the page's life (timeBlocks.ts).
+  const api = createApiClient({ fetch: createMockControlPlane(NOW).fetch });
+  const tree = (key: string) => (
+    <ApiContext value={api}>
+      <LiveSocketContext value={sockets.create}>
+        <TimeScroller
+          key={key}
+          deviceId="gate"
+          eventMarks
+          cameraName="Gate"
+          onPlayAt={vi.fn()}
+          onLive={vi.fn()}
+        />
+      </LiveSocketContext>
+    </ApiContext>
+  );
+  const first = render(tree('first'));
+  const before = (await marks()).length;
+  say(sockets, event('live-1', { start: new Date(NOW - 30 * MINUTE).toISOString(), end: null }));
+  expect(screen.getAllByTestId('event-mark')).toHaveLength(before + 1);
+  // Away to another screen and back: the block of now is still fresh, read before the event.
+  first.unmount();
+  render(tree('again'));
+  expect(await marks()).toHaveLength(before + 1);
+});
+
 test('Play_from_here_moves_the_player_to_the_start_and_keeps_the_focus', async () => {
   const { onPlayAt } = scroller();
   const tamper = (await marks()).find((one) => one.getAttribute('data-kind') === 'tamper');
