@@ -50,12 +50,12 @@ export function ResultFilterActions({
     Date.parse(subscription.pausedUntil) > shownAt;
   const why = filterSummary(filter.conditions?.all ?? [], {
     camera: cameraName,
-    zone: () => 'its',
+    zone: () => 'its zone',
   });
   return (
     <div className={styles.filtersResultActions}>
       <p className={styles.filtersNote}>
-        Why is this here? {filter.name}: {why}
+        Matches {filter.name}: {why}.
       </p>
       {subscription !== null &&
         (paused ? (

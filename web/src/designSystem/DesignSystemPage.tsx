@@ -2154,6 +2154,22 @@ function FiltersDoDontPattern() {
         ])}
       />
       <FilterDoDont
+        title="Plain sentences"
+        why="Semicolon chains and system words nobody says: 'Gate: Gate; person; its zone', 'Edited elsewhere, shown as a condition'."
+        good={bad([
+          <span key="a">Matches Gate: camera Gate, person, in its zone.</span>,
+          <span key="b">
+            This filter also has a zone condition from before: Gate, zone Gate. It&apos;s kept.
+          </span>,
+        ])}
+        bad={bad([
+          <span key="a">Why is this here? Gate: Gate; person; its zone</span>,
+          <span key="b">
+            Zones: Gate on Gate. Edited elsewhere, shown as a condition: kept as it is.
+          </span>,
+        ])}
+      />
+      <FilterDoDont
         title="Highlights apart"
         why="The selected row and a hovered neighbour merged into one block."
         good={bad([

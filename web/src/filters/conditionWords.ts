@@ -97,8 +97,9 @@ const zonePickName = (pick: FilterZonePick, names: SummaryNames) =>
 
 /**
  * The filter in one plain line: each condition a part,
- * the parts joined by "; " (all must pass), the values inside one by "or" (any of them):
- * "Fence; Walkway zone; person, vehicle or animal". Never a middle dot.
+ * the parts joined by commas in one sentence (all must pass), the values inside one by "or" (any
+ * of them): "camera Fence, in the Walkway zone, person, vehicle or animal". Never a middle dot nor a
+ * semicolon chain.
  */
 export function filterSummary(all: readonly FilterCondition[], names: SummaryNames): string {
   const not = (words: readonly string[]) => (words.length === 0 ? '' : `not ${orWords(words)}`);
@@ -106,12 +107,16 @@ export function filterSummary(all: readonly FilterCondition[], names: SummaryNam
     switch (condition.kind) {
       case 'camera':
         return [
-          orWords(condition.include.map(names.camera)) || not(condition.leaveOut.map(names.camera)),
+          condition.include.length > 0
+            ? `camera ${orWords(condition.include.map(names.camera))}`
+            : not(condition.leaveOut.map(names.camera)),
         ];
       case 'zone': {
         const inside = condition.include.map((pick) => zonePickName(pick, names));
         const outside = condition.leaveOut.map((pick) => zonePickName(pick, names));
-        return [inside.length > 0 ? `${orWords(inside)} zone` : `not in ${orWords(outside)}`];
+        const zoneWords = (words: string[]) =>
+          orWords(words.map((word) => (/zone$/.test(word) ? word : `the ${word} zone`)));
+        return [inside.length > 0 ? `in ${zoneWords(inside)}` : `not in ${zoneWords(outside)}`];
       }
       case 'label': {
         const labels =
@@ -151,7 +156,7 @@ export function filterSummary(all: readonly FilterCondition[], names: SummaryNam
         ];
     }
   });
-  return parts.filter((part) => part !== '').join('; ') || 'Every event';
+  return parts.filter((part) => part !== '').join(', ') || 'Every event';
 }
 
 /** Zone and label on one filter apply to one object: said once, plainly. */

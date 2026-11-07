@@ -458,7 +458,7 @@ test('on a filter that notifies me, a result offers Pause notifications 1 h and 
   const pane = screen.getByRole('complementary', { name: 'Player' });
   // Why: the filter in one line (the rules it passed come when the server keeps them).
   expect(
-    await within(pane).findByText(/Why is this here\? Front door people: person/),
+    await within(pane).findByText(/^Matches Front door people: .*person.*\.$/),
   ).toBeInTheDocument();
   await user.click(await within(pane).findByRole('button', { name: 'Pause notifications 1 h' }));
   await waitFor(() => {

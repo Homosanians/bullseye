@@ -1,4 +1,4 @@
-import { ArrowLeft, Lock, Plus, Users } from 'lucide-react';
+import { ArrowLeft, Plus } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useState, type ReactNode, type SubmitEvent } from 'react';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
@@ -16,7 +16,6 @@ import { Checkbox } from '../components/Checkbox';
 import { DurationField } from '../components/DurationField';
 import { Icon } from '../components/Icon';
 import { InfoTip } from '../components/InfoTip';
-import { MenuButton } from '../components/MenuButton';
 import { PHONE_QUERY, useMediaQuery } from '../components/useMediaQuery';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Modal, ModalActions } from '../components/Modal';
@@ -55,6 +54,7 @@ import {
   conditionWords,
   filterSummary,
   impliedCameraNotes,
+  orWords,
   sameObjectHint,
 } from './conditionWords';
 import {
@@ -437,7 +437,8 @@ export function FilterEditor({
     .filter((part) => part !== null)
     .join(', ');
   const camerasValue =
-    placesSummary(places, { camera: cameraNameOf, zone: nameOfZone }) || 'Any camera';
+    (placesSummary(places, { camera: cameraNameOf, zone: nameOfZone }) || 'Any camera') +
+    (legacyZone >= 0 ? ', and a zone condition from before' : '');
   const scheduleValue =
     time === null
       ? 'Any time'
@@ -511,12 +512,17 @@ export function FilterEditor({
             }}
           />
           {legacyZone >= 0 && (
-            <div className={styles.filtersCard} role="group" aria-label="Zones, as a condition">
+            <div
+              className={styles.filtersCard}
+              role="group"
+              aria-label="Zone condition from before"
+            >
               <p className={styles.filtersNote}>
-                {conditionWords(all[legacyZone] as FilterCondition, cameraNameOf, zoneNameOf)}.
-                Edited elsewhere, shown as a condition: kept as it is.
+                This filter also has a zone condition from before:{' '}
+                {legacyZoneWords(all[legacyZone] as FilterCondition, zonesById, cameraNameOf)}.
+                It&apos;s kept.
                 {converted === null
-                  ? ' Zones named across cameras, or left out, cannot be picked per camera here.'
+                  ? ' Its zones are named across cameras, so it stays a condition of its own.'
                   : ''}
               </p>
               {converted !== null && writable && (
@@ -526,7 +532,7 @@ export function FilterEditor({
                     set(converted);
                   }}
                 >
-                  Pick these zones per camera
+                  Move it into the camera list
                 </Button>
               )}
             </div>
@@ -681,6 +687,7 @@ export function FilterEditor({
         {writable ? (
           <TextInput
             label="Name"
+            hideLabel
             className={styles.filtersTitleInput}
             value={name}
             maxLength={FILTER_NAME_MAX}
@@ -693,25 +700,26 @@ export function FilterEditor({
           <h3 className={styles.filtersTitle}>{filter.name}</h3>
         )}
         {writable && isAdmin ? (
-          <MenuButton
-            label={`Who sees it: ${visibilityWords}`}
-            menuLabel="Who sees it"
-            icon={visibility === 'public' ? Users : Lock}
-            align="end"
-            options={[
-              // A public filter stays public: others may have placed it, subscribed or ruled on it.
-              { value: 'private', label: 'Only me', disabled: filter.visibility === 'public' },
-              { value: 'public', label: 'Everyone' },
-            ]}
-            onChoose={(next) => {
-              if (filter.visibility === 'public' && next === 'private') return;
-              setVisibility(next as FilterVisibility);
-            }}
-          />
+          // A small labelled menu, "Only me ▾" or "Everyone ▾".
+          <div className={styles.filtersVisibility}>
+            <Select
+              label="Who sees it"
+              hideLabel
+              options={[
+                // A public filter stays public: others may have placed it, subscribed or ruled on it.
+                { value: 'private', label: 'Only me', disabled: filter.visibility === 'public' },
+                { value: 'public', label: 'Everyone' },
+              ]}
+              value={visibility}
+              onChange={(event) => {
+                const next = event.target.value as FilterVisibility;
+                if (filter.visibility === 'public' && next === 'private') return;
+                setVisibility(next);
+              }}
+            />
+          </div>
         ) : (
-          <span className={styles.filtersMark} title={`Who sees it: ${visibilityWords}`}>
-            <Icon icon={visibility === 'public' ? Users : Lock} size="sm" />
-          </span>
+          <span className={styles.filtersVisibilityWords}>{visibilityWords}</span>
         )}
       </div>
       {errors.get('visibility') !== undefined && (
@@ -1001,6 +1009,29 @@ function panelOf(all: readonly FilterCondition[], index: number): Panel | null {
     return 'objects';
   if (condition.kind === 'time') return 'schedule';
   return isFact(condition) ? `fact:${String(index)}` : null;
+}
+
+/** "Gate, zone Gate or Yard, zone Porch": a zone condition from before, by camera and zone. */
+function legacyZoneWords(
+  condition: FilterCondition,
+  zones: ReadonlyMap<string, { name: string; cameraId: string }>,
+  cameraName: (id: string) => string,
+): string {
+  if (condition.kind !== 'zone') return '';
+  const one = (pick: { id?: string; name?: string }) => {
+    const zone = pick.id === undefined ? undefined : zones.get(pick.id);
+    return zone === undefined
+      ? `zone ${pick.name ?? 'not found'}`
+      : `${cameraName(zone.cameraId)}, zone ${zone.name}`;
+  };
+  const inside = condition.include.map(one);
+  const outside = condition.leaveOut.map(one);
+  return [
+    inside.length > 0 ? orWords(inside) : '',
+    outside.length > 0 ? `not ${orWords(outside)}` : '',
+  ]
+    .filter((part) => part !== '')
+    .join(', ');
 }
 
 const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);

@@ -29,7 +29,9 @@ test('a section says how it combines: Any with nothing ticked, any of its ticks,
 
 test('the filter in one plain line: the parts all pass, the values in one are any of them', () => {
   expect(orWords(['person', 'vehicle', 'animal'])).toBe('person, vehicle or animal');
-  expect(filterSummary(FENCE, NAMES)).toBe('Fence; Walkway zone; person, vehicle or animal');
+  expect(filterSummary(FENCE, NAMES)).toBe(
+    'camera Fence, in the Walkway zone, person, vehicle or animal',
+  );
   expect(filterSummary([], NAMES)).toBe('Every event');
 });
 

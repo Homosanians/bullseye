@@ -761,3 +761,22 @@ test('parts are joined by one kind of divider, AND between two parts, never trai
     expect(divider.nextElementSibling).not.toBeNull();
   }
 });
+
+test('a zone condition from before says so plainly in the Cameras panel, and is kept', async () => {
+  const { user } = edit(
+    {
+      ...DOOR,
+      conditions: {
+        version: 1,
+        all: [{ kind: 'zone', include: [{ id: 'z-gate' }], leaveOut: [] }],
+      },
+    },
+    stubBox(),
+  );
+  await openPanel(user, 'Cameras');
+  const note = screen.getByRole('group', { name: 'Zone condition from before' });
+  expect(note).toHaveTextContent(
+    /^This filter also has a zone condition from before: .+\. It's kept\./,
+  );
+  expect(note).not.toHaveTextContent(/Edited elsewhere|shown as a condition/);
+});

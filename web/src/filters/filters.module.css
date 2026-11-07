@@ -464,7 +464,7 @@
 
 .filtersTitleRow {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: var(--space-2);
   min-width: 0;
 }
@@ -485,6 +485,16 @@
 .filtersTitleInput input {
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-bold);
+}
+
+.filtersVisibility {
+  flex: none;
+}
+
+.filtersVisibilityWords {
+  flex: none;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
 }
 
 .filtersPreviewLine {
