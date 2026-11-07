@@ -944,7 +944,10 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
           return preview(filter.conditions)
             .rows.slice(0, 3)
             .flatMap((row) =>
-              subscription.channels.map((channel) => ({
+              (subscription.followsLevel
+                ? (['push', 'email'] as const)
+                : subscription.channels
+              ).map((channel) => ({
                 id: `notice-${subscription.id}-${row.eventId}-${channel}`,
                 at: row.at,
                 userId: subscription.userId,
@@ -1010,7 +1013,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         })),
         notices:
           passes && mine !== undefined
-            ? mine.channels.map((channel) => ({
+            ? (mine.followsLevel ? (['push', 'email'] as const) : mine.channels).map((channel) => ({
                 at: facts.start,
                 mine: true,
                 userName: env.userName?.() ?? 'me',
