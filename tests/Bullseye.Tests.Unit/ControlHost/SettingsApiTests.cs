@@ -113,7 +113,7 @@ public class SettingsApiTests
         Assert.Equal((30, "default", "days"), (days.GetProperty("value").GetInt32(), days.GetProperty("source").GetString(), days.GetProperty("unit").GetString()));
         Assert.False(string.IsNullOrEmpty(days.GetProperty("description").GetString()));
         Assert.Equal((JsonValueKind.Null, "default"), (Of(settings, SettingPaths.SpaceLimitBytes).Value.ValueKind, Of(settings, SettingPaths.SpaceLimitBytes).Source));
-        Assert.Equal(JsonValueKind.Array, Of(settings, SettingPaths.CountedEvents).Value.ValueKind);
+        Assert.Equal(JsonValueKind.Array, Of(settings, SettingPaths.LogRules).Value.ValueKind);
         Assert.Equal((0, false), (settings.GetProperty("revision").GetInt64(), settings.GetProperty("unreadable").GetBoolean()));
     }
 
@@ -315,16 +315,14 @@ public class SettingsApiTests
     public async Task A_list_replaces_the_list_as_a_whole()
     {
         await using ControlHostFixture host = await HostAsync();
-        object[] two = [new { source = "onvif_profile_m", kind = "person" }, new { source = "server_motion" }];
-        object[] one = [new { source = "server_analytics" }];
+        object[] two = ["H265", "H264"];
+        object[] one = ["H264"];
 
-        await SetAsync(host.Client, "settings", new() { [SettingPaths.CountedEvents] = two });
-        (HttpStatusCode status, JsonElement settings, _) = await SetAsync(host.Client, "settings", new() { [SettingPaths.CountedEvents] = one });
+        await SetAsync(host.Client, "settings", new() { [SettingPaths.PreferVideoCodecs] = two });
+        (HttpStatusCode status, JsonElement settings, _) = await SetAsync(host.Client, "settings", new() { [SettingPaths.PreferVideoCodecs] = one });
 
         Assert.Equal(HttpStatusCode.OK, status);
-        JsonElement counted = Assert.Single(Of(settings, SettingPaths.CountedEvents).Value.EnumerateArray());
-        Assert.Equal("server_analytics", counted.GetProperty("source").GetString());
-        Assert.False(counted.TryGetProperty("kind", out _));
+        Assert.Equal("H264", Assert.Single(Of(settings, SettingPaths.PreferVideoCodecs).Value.EnumerateArray()).GetString());
     }
 
     [Fact]
@@ -441,7 +439,7 @@ public class SettingsApiTests
         (HttpStatusCode status, JsonElement problem, string text) = await SetAsync(host.Client, "settings", new()
         {
             [key] = 1,
-            [SettingPaths.CountedEvents] = new object[] { new Dictionary<string, object> { ["source"] = "server_motion", [key] = "x" } },
+            ["yyy-" + key] = 2,
         });
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
@@ -457,7 +455,7 @@ public class SettingsApiTests
 
     [Theory]
     [InlineData("""{"values":{"retention.total_days":5,"retention.total_days":7}}""")]
-    [InlineData("""{"values":{"events.counted":[{"source":"server_motion","source":"onvif_profile_m"}]}}""")]
+    [InlineData("""{"values":{"system.log_rules":[{"level":"debug","level":"info"}]}}""")]
     [InlineData("""{"values":{"retention.total_days":5},"values":{"retention.total_days":7}}""")]
     public async Task A_key_that_appears_twice_anywhere_in_the_body_is_a_400_and_nothing_is_saved(string body)
     {

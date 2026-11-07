@@ -197,7 +197,7 @@ public sealed class NotificationGateTests(ITestOutputHelper output)
             row.Trigger == night.MatrixTrigger ? row with { Push = true } : row.Trigger == gateRule ? row with { Push = false, Email = false } : row)], CameraScope.All);
         Rule porch = rules.List().Single(rule => rule.FromZoneId == AlertWalk.PorchZone);
         walk.Host.Services.GetRequiredService<RuleMuteStore>().Mute(anna.Id, porch.Id, walk.Host.Time.GetUtcNow().AddHours(1));
-        walk.Save(walk.Layer with { CountedEvents = [new CountedEvent(EventSource.OnvifProfileM), new CountedEvent(EventSource.OnvifProfileT, CameraEventKinds.Tamper)] });
+        CountedBox.Set(walk.Host.Services, [new CountedEvent(EventSource.OnvifProfileM), new CountedEvent(EventSource.OnvifProfileT, CameraEventKinds.Tamper)]);
     }
 
     /// <summary>

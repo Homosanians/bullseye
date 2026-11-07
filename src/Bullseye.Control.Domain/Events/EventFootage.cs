@@ -51,7 +51,7 @@ public sealed record EventFootageSet(IReadOnlyList<CameraEventFootage> Cameras, 
 
 /// <summary>
 /// Which footage the counted events protect: per camera, the union of <c>[start − pre-roll, end + post-roll]</c> of every event that
-/// counts on that camera (<see cref="EffectiveSettings.Counts(string, string?)"/>), merged where ranges overlap or touch.
+/// counts on that camera (whose footage a keep-footage rule keeps), merged where ranges overlap or touch.
 /// Pure: no clock, no store.
 /// </summary>
 public static class EventFootage
@@ -98,8 +98,9 @@ public static class EventFootage
     }
 
     /// <summary>
-    /// The protected set. An event counts when its camera is stored and the camera's settings count its source and kind; an
-    /// event of the box (no camera) never does. Ended events whose <c>end + post-roll</c> is older than the camera's
+    /// The protected set. An event counts when its camera is stored and <paramref name="keeps"/> keeps it (F8 item 7: a keep-footage rule's
+    /// filter passed it, or it counted in the retired <c>events.counted</c> before the conversion; null keeps every row given); an event of
+    /// the box (no camera) never does. Ended events whose <c>end + post-roll</c> is older than the camera's
     /// <see cref="Horizon"/> plus <see cref="WindowSlack"/> are left out; open events are always kept. An open event protects
     /// from <c>start − pre-roll</c> with no end and swallows every closed range that ends at or after that. Over
     /// <paramref name="maxRanges"/> ranges (an open start counts as one), the smallest closed gaps are merged first (across all cameras) until the set fits,
@@ -110,7 +111,8 @@ public static class EventFootage
         Func<string, EffectiveSettings> settingsOf,
         IReadOnlySet<string> storedCameras,
         DateTimeOffset now,
-        int maxRanges = MaxRanges)
+        int maxRanges = MaxRanges,
+        Func<EventFootageRow, bool>? keeps = null)
     {
         ArgumentNullException.ThrowIfNull(events);
         ArgumentNullException.ThrowIfNull(settingsOf);
@@ -138,7 +140,8 @@ public static class EventFootage
                 cameras.Add(cameraId, window);
             }
 
-            if (!window.Settings.Counts(row.Source, row.Kind))
+            // The box's own events (a camera offline, storage) never keep footage; they have no source a camera event or our detector has.
+            if (!EventSourceNames.TryParse(row.Source, out _) || keeps is not null && !keeps(row))
             {
                 continue;
             }

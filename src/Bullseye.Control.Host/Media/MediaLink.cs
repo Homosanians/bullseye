@@ -634,43 +634,8 @@ public sealed class MediaLink : BackgroundService
     {
         StoredSettings settings = _settings.Snapshot();
         HashSet<string> stored = [.. _cameras.List().Select(camera => camera.Id)];
-
-        // The oldest end any camera's window reaches; none when a camera has no bound.
         DateTimeOffset now = _time.GetUtcNow();
-        DateTimeOffset? endedSince = null;
-        foreach (string id in stored)
-        {
-            if (EventFootage.OldestEnd(settings.Resolve(id).Settings, now) is not { } oldest)
-            {
-                endedSince = null;
-                break;
-            }
-
-            endedSince = endedSince is { } earlier && earlier < oldest ? earlier : oldest;
-        }
-
-        // Only the sources and kinds some stored camera counts are read; Protect still decides per camera.
-        var counted = new HashSet<(string Source, string? Kind)>();
-        foreach (string id in stored)
-        {
-            foreach (CountedEvent entry in settings.Resolve(id).Settings.CountedEvents)
-            {
-                if (entry is not null)
-                {
-                    counted.Add((EventSourceNames.Name(entry.Source), entry.Kind));
-                }
-            }
-        }
-
-        // A source counted with every kind takes in its single kinds.
-        counted.RemoveWhere(pair => pair.Kind is not null && counted.Contains((pair.Source, null)));
-        IReadOnlyList<EventFootageRow> rows = stored.Count == 0 ? [] : _events!.FootageRows(endedSince, counted, withIds: _rules?.Path == Alerts.RulePath.FilterRules);
-        if (_rules is not null)
-        {
-            rows = _rules.Keeping(rows);
-        }
-
-        EventFootageSet set = EventFootage.Protect(rows, id => settings.Resolve(id).Settings, stored, now);
+        EventFootageSet set = KeptFootage.Build(_events!, settings, stored, _settings.CountedBefore, _rules, now);
         Wire.EventFootage footage = ToWire(set);
         if (set.Coarsened && !_footageCoarsened)
         {

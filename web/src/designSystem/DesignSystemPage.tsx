@@ -72,13 +72,7 @@ import { SubscriptionForm } from '../filters/SubscriptionForm';
 import { ZoneClock } from '../screens/zoneClock';
 import type { FeedChoice } from '../feed/feedChoice';
 import { Select } from '../components/Select';
-import {
-  SettingGroup,
-  SettingMark,
-  SettingResetButton,
-  SettingRow,
-  SettingSubheading,
-} from '../components/SettingRow';
+import { SettingGroup, SettingRow, SettingSubheading } from '../components/SettingRow';
 import { Checklist, SettingCell } from '../screens/settings/fields';
 import { RankedList } from '../components/RankedList';
 import { Severity } from '../components/Severity';
@@ -1392,34 +1386,23 @@ function SettingsTablePattern() {
   );
 }
 
-/** The Event types table: one header row, the same four columns for every group. */
+/** The Event types table: one header row, Type and Detect, for every group. */
 function EventTypesPattern() {
   const [detect, setDetect] = useState<ReadonlySet<string>>(
     new Set(['cam', 'cam.motion', 'cam.tamper', 'ours', 'ours.person']),
   );
-  const [counted, setCounted] = useState<ReadonlySet<string>>(
-    new Set(['cam.tamper', 'ours.person']),
-  );
-  const isCamera = (id: string) => id.startsWith('cam');
   return (
     <Block
       id="event-types"
       title="Event types table"
-      rule="One header row of words only: Type, Detect, Keep, Alert, aligned for every group; the columns' help in the title's (i), the Alert list's mark and reset after it; every box column one target wide, a fixed gap apart at the right, the name taking the rest (two lines at most, wrapping between words), the fold chevron before it and its (i) after it. A camera's Keep footage follows its Alert (disabled); Bullseye's alert by zone (a link). Each group's (i) says where its events come from."
+      rule="One header row of words only: Type and Detect, aligned for every group; its help in the title's (i); the box column one target wide at the right, the name taking the rest (two lines at most, wrapping between words), the fold chevron before it and its (i) after it. Each group's (i) says where its events come from. Under the table one quiet line links to the filters on the Events page: alerts and kept footage are filters (F8 item 7), never columns here."
     >
       <SettingGroup
         title="Event types"
         info={
           <>
             <p>Detect: makes an event of this type.</p>
-            <p>Keep: keeps its footage for the event days.</p>
-            <p>Alert: keeps the footage and notifies you.</p>
-          </>
-        }
-        titleAfter={
-          <>
-            <SettingMark />
-            <SettingResetButton reset={{ text: 'Reset to default', onReset: () => undefined }} />
+            <p>Alerts and kept footage: the filters on the Events page, such as Camera alarms.</p>
           </>
         }
       >
@@ -1431,28 +1414,6 @@ function EventTypesPattern() {
           heading={{ label: 'Detect' }}
           checked={detect}
           onChange={setDetect}
-          columns={[
-            {
-              key: 'keep',
-              label: 'Keep footage',
-              short: 'Keep',
-              checked: counted,
-              onChange: setCounted,
-              disabled: (item) => isCamera(item.id),
-            },
-            {
-              key: 'alert',
-              label: 'Alert',
-              checked: counted,
-              onChange: setCounted,
-              cell: (item) =>
-                isCamera(item.id) ? undefined : item.id === 'ours' ? (
-                  <a href="#alert-rules" aria-label="By rule, Bullseye detections">
-                    By rule
-                  </a>
-                ) : null,
-            },
-          ]}
           items={[
             {
               id: 'cam',
@@ -1485,6 +1446,9 @@ function EventTypesPattern() {
             },
           ]}
         />
+        <p className={styles.caption}>
+          Alerts and kept footage: <a href="#filters-do-dont">the filters on the Events page</a>
+        </p>
       </SettingGroup>
     </Block>
   );
@@ -2462,6 +2426,24 @@ function FiltersDoDontPattern() {
         bad={bad([
           <span key="a">Cameras: ☑ Fence ☑ Dune</span>,
           <span key="b">Zones: ☑ Dune</span>,
+        ])}
+      />
+      <FilterDoDont
+        title="No locked built-in among my filters"
+        why="'Either it can be deleted or it's a fixed system item': a built-in rule in the list, 'Kept as it is: Counted by the camera events rule', and a Delete link that answers with a red line."
+        good={bad([
+          <span key="a">
+            Camera alarms: Sources Camera alarms, Camera analytics; Event types Tamper, Person…
+          </span>,
+          <span key="b">🗑 Delete filter (an administrator's), Save as copy, Save</span>,
+        ])}
+        bad={bad([
+          <span key="a">
+            Camera events ticked Alert: Kept as it is: Counted by the camera events rule
+          </span>,
+          <span key="b">
+            A built-in filter cannot be changed or deleted (in red), 🗑 Delete filter
+          </span>,
         ])}
       />
     </Block>

@@ -295,7 +295,7 @@ public sealed class FilterRuleParityTests(ITestOutputHelper output)
             var counted = new HashSet<(string Source, string? Kind)>();
             foreach (string camera in Cameras)
             {
-                foreach (CountedEvent entry in settings.Resolve(camera).Settings.CountedEvents.OfType<CountedEvent>())
+                foreach (CountedEvent entry in settings.CountedBefore.For(camera))
                 {
                     counted.Add((EventSourceNames.Name(entry.Source), entry.Kind));
                 }
@@ -304,7 +304,8 @@ public sealed class FilterRuleParityTests(ITestOutputHelper output)
             // As the media link builds the set (MediaLink.BuildEventFootage): the log's rows, their alert footage from the path. The ids are read on
             // both paths here, to name the events; the link reads them only on the filters' rules.
             IReadOnlyList<EventFootageRow> rows = rules.Keeping(Get<EventStore>().FootageRows(null, counted, withIds: true));
-            Set = DomainFootage.Protect(rows, id => settings.Resolve(id).Settings, Cameras.ToHashSet(StringComparer.Ordinal), Now);
+            Set = DomainFootage.Protect(rows, id => settings.Resolve(id).Settings, Cameras.ToHashSet(StringComparer.Ordinal), Now,
+                keeps: row => settings.CountedBefore.Counts(row.CameraId, row.Source, row.Kind));
             foreach (EventFootageRow row in rows.Where(row => Names.ContainsKey(row.EventId!)))
             {
                 Alert[Names[row.EventId!]] = row.Alert;

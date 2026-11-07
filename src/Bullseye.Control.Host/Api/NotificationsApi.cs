@@ -2,6 +2,7 @@ using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
@@ -241,7 +242,14 @@ public static class NotificationsApi
         // dispatcher asks the same of the event's camera. With no camera to see, the global settings stand in.
         SettingsStore? settings = context.RequestServices.GetService<SettingsStore>();
         EffectiveSettings global = settings?.ResolveGlobal().Settings ?? BuiltInDefaults.Settings;
-        EffectiveSettings[] seen = [.. VisibleCameras(context).Select(camera => settings?.Resolve(camera).Settings ?? global)];
+        string[] seenIds = [.. VisibleCameras(context)];
+        EffectiveSettings[] seen = [.. seenIds.Select(camera => settings?.Resolve(camera).Settings ?? global)];
+
+        // F8 item 7: before the camera alarms conversion a camera's kind alerts where events.counted (as taken) counts it; after, a filter decides.
+        CameraAlarmsState? alarms = context.RequestServices.GetService<CameraAlarmsState>();
+        Func<string?, string, string, bool> counted = alarms is null || alarms.ConvertedAt is not null
+            ? (_, _, _) => true
+            : alarms.Lists.Counts;
         Dictionary<string, string> names = (context.RequestServices.GetService<AlertRuleStore>()?.List() ?? [])
             .ToDictionary(rule => rule.MatrixTrigger, rule => rule.Name, StringComparer.Ordinal);
 
@@ -251,7 +259,7 @@ public static class NotificationsApi
                     .Where(rule => NotificationRules.IsListedFor(isAdmin, rule.Trigger))
                     .Select(rule =>
                     {
-                        Reach reach = ReachOf(rule.Trigger, seen, global);
+                        Reach reach = ReachOf(rule.Trigger, seenIds, seen, global, counted);
                         return new NotificationRuleModel(
                             rule.Trigger, GroupOf(rule.Trigger), rule.Push, rule.Email, pushReason is null, emailReason is null, reason,
                             reach.RecordedOff, reach.AlertOff, reach.Cameras, reach.RecordedOffCameras, reach.AlertOffCameras, names.GetValueOrDefault(rule.Trigger));
@@ -263,7 +271,7 @@ public static class NotificationsApi
     /// <summary>Whether a row can notify, over the cameras the user may see; see <see cref="NotificationRuleModel"/>.</summary>
     private readonly record struct Reach(bool RecordedOff, bool AlertOff, int Cameras, int RecordedOffCameras, int AlertOffCameras);
 
-    private static Reach ReachOf(string trigger, EffectiveSettings[] cameras, EffectiveSettings global)
+    private static Reach ReachOf(string trigger, string[] ids, EffectiveSettings[] cameras, EffectiveSettings global, Func<string?, string, string, bool> counted)
     {
         if (!NotificationTriggers.IsCameraEvent(trigger))
         {
@@ -276,11 +284,12 @@ public static class NotificationsApi
         if (cameras.Length == 0)
         {
             bool notDetected = !CameraEventReach.IsDetected(global, source, kind);
-            return new Reach(notDetected, !notDetected && !CameraEventReach.MayAlert(global, source, kind), 0, 0, 0);
+            return new Reach(notDetected, !notDetected && !CameraEventReach.MayAlert(global, source, kind, counted(null, source, kind)), 0, 0, 0);
         }
 
         int recordedOff = cameras.Count(camera => !CameraEventReach.IsDetected(camera, source, kind));
-        int alertOff = cameras.Count(camera => CameraEventReach.IsDetected(camera, source, kind) && !CameraEventReach.MayAlert(camera, source, kind));
+        int alertOff = cameras.Select((camera, i) => CameraEventReach.IsDetected(camera, source, kind) && !CameraEventReach.MayAlert(camera, source, kind, counted(ids[i], source, kind)))
+            .Count(off => off);
         return new Reach(recordedOff == cameras.Length, alertOff == cameras.Length, cameras.Length, recordedOff, alertOff);
     }
 

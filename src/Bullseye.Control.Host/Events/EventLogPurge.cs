@@ -11,14 +11,16 @@ namespace Bullseye.Control.Host.Events;
 /// <c>logs.event_days</c> ago and the oldest ended ones beyond <see cref="RowCap"/> rows. The number of days is read from the
 /// resolved settings at each run, so a change applies at the next purge without a restart.
 /// <para>
-/// An event that counts on its camera (<c>events.counted</c>) stays while its footage can be protected: for
+/// An event that counts on its camera stays while its footage can be protected (F8 item 7: one a keep-footage rule's
+/// filter passed, or one that counted in the retired <c>events.counted</c> before the camera alarms conversion): for
 /// <see cref="EventFootage.Protection"/> since its end, with that camera's settings at the time of the purge (off, no
 /// longer than the log keeps it; days, its event days; a share under automatic retention, as long as the age limit or for good,
 /// within the row cap), plus its post-roll and <see cref="EventFootage.WindowSlack"/>. It is the row that protects the footage
 /// (<see cref="EventFootage"/>), so it must outlive <c>logs.event_days</c> when the protection is longer.
 /// </para>
 /// </summary>
-public sealed class EventLogPurge(EventStore events, SettingsStore settings, TimeProvider time, ILoggerFactory loggers, CameraStore? cameras = null) : IHostedService, IDisposable
+public sealed class EventLogPurge(EventStore events, SettingsStore settings, TimeProvider time, ILoggerFactory loggers, CameraStore? cameras = null,
+    Alerts.CameraAlarmsState? alarms = null) : IHostedService, IDisposable
 {
     /// <summary>The most rows the event log keeps, whatever <c>logs.event_days</c> says; events whose footage is protected stay beyond it.</summary>
     public const int RowCap = 500_000;
@@ -60,7 +62,10 @@ public sealed class EventLogPurge(EventStore events, SettingsStore settings, Tim
         }
     }
 
-    /// <summary>One rule per stored camera and counted entry: the events of that source and kind that ended recently enough to protect footage.</summary>
+    /// <summary>
+    /// One rule per stored camera and counted entry: the events of that source and kind that ended recently enough to protect footage; after
+    /// the camera alarms conversion only those that started before it, and one rule per camera for the events a keep-footage rule kept.
+    /// </summary>
     private List<KeptEvents> Kept(StoredSettings snapshot, DateTimeOffset now)
     {
         var kept = new List<KeptEvents>();
@@ -75,12 +80,15 @@ public sealed class EventLogPurge(EventStore events, SettingsStore settings, Tim
             DateTimeOffset since = EventFootage.Protection(own) is { } protection
                 ? now - protection - own.PostRoll - EventFootage.WindowSlack
                 : DateTimeOffset.MinValue;
-            foreach (CountedEvent entry in own.CountedEvents.Distinct())
+            DateTimeOffset? converted = alarms?.ConvertedAt;
+            foreach (CountedEvent entry in settings.CountedBefore.For(camera.Id).Distinct())
             {
-                if (entry is not null)
-                {
-                    kept.Add(new KeptEvents(camera.Id, EventSourceNames.Name(entry.Source), entry.Kind, since));
-                }
+                kept.Add(new KeptEvents(camera.Id, EventSourceNames.Name(entry.Source), entry.Kind, since, converted));
+            }
+
+            if (converted is not null)
+            {
+                kept.Add(new KeptEvents(camera.Id, null, null, since));
             }
         }
 

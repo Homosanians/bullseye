@@ -151,7 +151,11 @@ public sealed class FilterSyncTests
     [Fact]
     public async Task A_mute_of_the_built_in_rule_pauses_the_users_camera_event_subscriptions_as_F3_read_it()
     {
-        await using ControlHostFixture host = await FiltersApiTests.HostAsync();
+        // The built-in rule as it was until the camera alarms conversion (F8 item 7): held back here.
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(ControlHost.CountedBox.Held);
+        MediaLinkTests.AddCamera(host, "gate");
+        MediaLinkTests.AddCamera(host, "yard");
+        await host.SignInAsync();
         string builtIn = host.Services.GetRequiredService<AlertRuleStore>().List().Single(rule => rule.Builtin == BuiltinRules.CameraEvents).Id;
         string cameraEvent = SystemFilters.IdOf(NotificationTriggers.All.First(SystemFilters.IsCameraEvent));
         string offline = SystemFilters.IdOf(NotificationTriggers.All.First(trigger => !SystemFilters.IsCameraEvent(trigger)));

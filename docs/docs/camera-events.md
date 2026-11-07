@@ -31,33 +31,32 @@ to 2 hours).
 
 ## Detect and Alert
 
-**Settings › Recording › Event types** lists every type, grouped by source, with two boxes. A
-camera's panel has the same table, to override the global choice for that camera.
+**Settings › Events › Event types** lists every type, grouped by source, with one box. A camera's
+panel has the same table, to override the global choice for that camera.
 
 - **Detect:** make an event of this type, a timeline mark you can search for. Off makes nothing at
   all for that type (no mark, no log row, no notification), and the video still records.
-- **Alert:** keep the footage of this type for the event days, and let it notify you. Alert needs
-  Detect: ticking Alert ticks Detect.
 
 The defaults:
 
-| Type | Detect | Alert |
-| --- | --- | --- |
-| Motion | on | off |
-| Tamper | on | on |
-| Audio alarm | on | off |
-| Input signal | off | off |
-| Every camera analytics type | on | on |
-| A camera's own kinds | on, except image too dark, scene change and object count, which are off | as its source: on under camera analytics, off under camera alarms |
+| Type | Detect |
+| --- | --- |
+| Motion | on |
+| Tamper | on |
+| Audio alarm | on |
+| Input signal | off |
+| Every camera analytics type | on |
+| A camera's own kinds | on, except image too dark, scene change and object count, which are off |
 
-**Plain motion is detected but is not an Alert by default**: you see its marks, and nothing is
-kept longer or sent for it, because many cameras report motion all day. Tick **Alert** for Motion
-to change that.
+**What alerts is a filter.** On the Events page, the filter **Camera alarms** holds the camera's
+tamper and every camera analytics type: its **Notify me** sends them to you, and its **Keep footage**
+keeps their footage, from the pre-roll before each to the post-roll after it, for the **Event
+footage** days under **Settings › Storage & Retention**. It is an ordinary filter: an administrator
+changes its conditions, renames it or deletes it. Plain motion is not in it, because many cameras
+report motion all day; add it to Camera alarms, or make a filter of your own, to be told of it.
 
-**Event footage.** The footage of an Alert, from the pre-roll before it to the post-roll after it,
-is kept for the **Event footage** days under **Settings › Storage & Retention** (the total days
-unless set). Each user then chooses in [Notifications](./notifications.md#what-to-notify) whether an
-Alert reaches them by push or e-mail.
+A box that had other choices in the old Alert column keeps them: its Camera alarms filter holds
+exactly the types that were ticked, per camera where a camera had its own.
 
 ## Where events show
 

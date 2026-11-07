@@ -251,8 +251,7 @@ public class Phase1bTests(ITestOutputHelper output)
         string name = "Phase 1b events " + Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(3));
         string? id = null;
         string? deviceId = null;
-        JsonElement? countedBefore = null;
-        bool motionPushed = false;
+        string? motionFilter = null;
         await using PushListener push = await PushListener.StartAsync();
         using var camera = new CameraSimControl(1);
         try
@@ -302,28 +301,37 @@ public class Phase1bTests(ITestOutputHelper output)
             Assert.True(push.Received.Count(received => received.Title == $"{name}: person") == 1, string.Join(" | ", push.Received.Select(received => received.Title)));
             Assert.DoesNotContain(push.Received, received => received.Title.EndsWith(": motion", StringComparison.Ordinal));
 
-            Step("motion turned on in the matrix, and made an Alert (events.counted): a second push, \": motion\"");
-            // Plain motion is detected but is not an Alert by default (events.counted); the matrix alone would leave it silent.
-            countedBefore = await GlobalSettingAsync(admin, "events.counted");
-            List<object> counted = [.. countedBefore.Value.EnumerateArray().Select(entry => (object)entry), new { source = "onvif_profile_t", kind = "motion" }];
-            await admin.SendAsync(HttpMethod.Patch, "settings", new { values = new Dictionary<string, object> { ["events.counted"] = counted } });
-            await admin.SendAsync(HttpMethod.Put, "notifications/rules", new { rules = new[] { new { trigger = "onvif_profile_t.motion", push = true, email = false } }, cameras = rules.GetProperty("cameras") });
-            motionPushed = true;
+            Step("a filter of the camera's motion with Notify by push (F8 item 7: alerts are filters): a second push, \": motion\"");
+            // Plain motion is not in "Camera alarms" by default; a filter of the admin's own makes it notify.
+            string[] none = [];
+            string[] profileT = ["onvif_profile_t"];
+            string[] motion = ["motion"];
+            string[] byPush = ["push"];
+            JsonElement made = await admin.SendAsync(HttpMethod.Post, "filters", new
+            {
+                name = "E2E motion",
+                visibility = "private",
+                conditions = new
+                {
+                    version = 1,
+                    all = new object[]
+                    {
+                        new { kind = "source", include = profileT, leaveOut = none },
+                        new { kind = "kind", include = motion, leaveOut = none },
+                    },
+                },
+            }, HttpStatusCode.Created);
+            motionFilter = made.GetProperty("id").GetString();
+            await admin.SendAsync(HttpMethod.Put, $"filters/{motionFilter}/subscription", new { channels = byPush, level = "normal" });
             await camera.RaiseAsync("motion-start");
             await push.WaitForAsync(title => title == $"{name}: motion", "for the motion", TimeSpan.FromSeconds(30));
             await camera.RaiseAsync("motion-stop");
         }
         finally
         {
-            if (motionPushed)
+            if (motionFilter is not null)
             {
-                JsonElement rules = await admin.SendAsync(HttpMethod.Get, "notifications/rules");
-                using HttpResponseMessage _ = await admin.Http.PutAsJsonAsync("notifications/rules", new { rules = new[] { new { trigger = "onvif_profile_t.motion", push = false, email = false } }, cameras = rules.GetProperty("cameras") });
-            }
-
-            if (countedBefore is { } before)
-            {
-                using HttpResponseMessage _ = await admin.Http.PatchAsJsonAsync("settings", new { values = new Dictionary<string, object> { ["events.counted"] = before } });
+                using HttpResponseMessage _ = await admin.Http.DeleteAsync($"filters/{motionFilter}");
             }
 
             if (deviceId is not null)

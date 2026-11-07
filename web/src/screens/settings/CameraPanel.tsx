@@ -22,12 +22,7 @@ import {
   FACE_PATHS,
   FaceRecognitionRow,
 } from './DetectionSettings';
-import {
-  EVENT_TYPES_TIP,
-  EventTypeSettings,
-  eventRecordPaths,
-  eventTypesTitleMarks,
-} from './EventKindSettings';
+import { EVENT_TYPES_TIP, EventTypeSettings, eventRecordPaths } from './EventKindSettings';
 import { BreakTimeSetting } from './NotificationsSection';
 import { PtzSettings } from './PtzSettings';
 import { ChoiceSetting } from './fields';
@@ -63,7 +58,6 @@ export const CAMERA_PANEL_PATHS = [
   AUDIO_CODEC_PATH,
   ...RECORDING_PATHS,
   // The Events group; the motion event sensitivity comes with DETECTION_PATHS.
-  'events.counted',
   'events.record.*',
   ...CAMERA_RETENTION_PATHS,
   'cameras.tls_trust',
@@ -333,11 +327,7 @@ export function CameraPanel({
                 <SettingGroup title="Recording">
                   <RecordingRows scope={scope} layer="camera" strategy={strategy} />
                 </SettingGroup>
-                <SettingGroup
-                  title="Events"
-                  info={EVENT_TYPES_TIP}
-                  titleAfter={eventTypesTitleMarks(scope, 'camera')}
-                >
+                <SettingGroup title="Events" info={EVENT_TYPES_TIP}>
                   <EventTypeSettings scope={scope} layer="camera" cameraId={device.id} />
                 </SettingGroup>
                 <DetectionGroup deviceId={device.id} scope={scope} />

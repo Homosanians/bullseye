@@ -748,6 +748,14 @@ public sealed class AccountStore
             // The filters an admin set to notify everyone include the users made later.
             SubscriptionStore.JoinEveryone(connection, transaction, userId, DateTimeOffset.FromUnixTimeMilliseconds(Now()));
         }
+
+        // F8 item 7: our detector's kept-footage filter carries a rule only, which only an administrator writes: shown to them alone.
+        using SqliteCommand role = connection.CreateCommand();
+        role.Transaction = transaction;
+        role.CommandText = "SELECT role FROM users WHERE id = $id;";
+        role.Parameters.AddWithValue("$id", userId);
+        bool admin = string.Equals(role.ExecuteScalar() as string, nameof(Role.Admin), StringComparison.OrdinalIgnoreCase);
+        Alerts.CameraAlarmsMigration.PlaceFootageFor(connection, transaction, userId, admin);
     }
 
     /// <summary>

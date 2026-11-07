@@ -127,7 +127,10 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                     CheckZoneList(first.LeaveOut ?? [], at + ".leaveOut", problems);
                     break;
                 case TimeCondition:
+                    break;
                 case CountedCondition:
+                    // F8 item 7: the built-in camera events rule's condition is retired; a stored filter's is still read, never a new one.
+                    problems.Add(new RuleProblem(at, "Retired: name the cameras' sources and event types instead, as Camera alarms does."));
                     break;
                 case DwellCondition dwell:
                     CheckZoneList(dwell.Zones, at + ".zones", problems);

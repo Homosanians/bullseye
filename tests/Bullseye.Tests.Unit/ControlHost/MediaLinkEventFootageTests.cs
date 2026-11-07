@@ -55,9 +55,6 @@ public sealed class MediaLinkEventFootageTests
         host.Events,
         bus);
 
-    private static Task<HttpResponseMessage> CountAsync(ControlHostFixture host, params object[] counted) =>
-        host.Client.PatchAsJsonAsync("api/v1/settings", new { values = new Dictionary<string, object> { [SettingPaths.CountedEvents] = counted } });
-
     [Fact]
     public async Task The_counted_events_of_stored_cameras_are_sent_with_their_rolls_and_an_open_event_has_no_end()
     {
@@ -136,34 +133,63 @@ public sealed class MediaLinkEventFootageTests
     }
 
     [Fact]
-    public async Task A_kind_switched_to_counted_protects_its_past_events_and_switched_off_they_leave()
+    public async Task On_a_first_boot_the_link_that_reads_before_the_conversion_takes_the_boxs_own_wider_list_never_the_defaults()
     {
+        // Review finding 1: the media link may build the footage before the camera alarms conversion takes events.counted. Its first read
+        // takes the list from the stored settings itself, so a list wider than the defaults (plain motion) protects its footage from the start.
         await using ControlHostFixture host = await StartAsync();
-        await host.SignInAsync();
+        Run(host, $$"""
+            DELETE FROM meta WHERE key IN ('{{Bullseye.Control.Domain.Filters.CountedLists.MetaKey}}', '{{Bullseye.Control.Host.Alerts.CameraAlarmsMigration.DoneKey}}');
+            INSERT INTO settings (scope, json, updated_ms) VALUES ('global', '{"events.counted":[{"source":"onvif_profile_t"},{"source":"onvif_profile_m"}]}', 0)
+                ON CONFLICT (scope) DO UPDATE SET json = excluded.json;
+            """);
+        host.Services.GetRequiredService<SettingsStore>().ForgetCountedBefore();
         BoxEvent motion = Insert(host, "gate", CameraEventSources.ProfileT, Motion, TimeSpan.FromHours(2), TimeSpan.FromHours(2) - TimeSpan.FromMinutes(1));
+
+        using MediaLink link = NewLink(host);
+        await link.SyncOnceAsync(CancellationToken.None);
+
+        Assert.Equal([Ms(motion.StartUtc) - 5_000], Camera(host.Media.FootageSent[^1], "gate").StartUnixMs);
+        Assert.Contains("onvif_profile_t", Scalar(host, $"SELECT value FROM meta WHERE key = '{Bullseye.Control.Domain.Filters.CountedLists.MetaKey}';"), StringComparison.Ordinal);
+    }
+
+    private static void Run(ControlHostFixture host, string sql) => host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
+    {
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        return command.ExecuteNonQuery();
+    });
+
+    private static string Scalar(ControlHostFixture host, string sql)
+    {
+        using Microsoft.Data.Sqlite.SqliteConnection connection = host.Services.GetRequiredService<ControlDatabase>().Connect();
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.CommandText = sql;
+        return (string)command.ExecuteScalar()!;
+    }
+
+    [Fact]
+    public async Task After_the_camera_alarms_conversion_a_keep_footage_rule_keeps_new_events_and_one_from_before_keeps_as_it_counted()
+    {
+        // F8 item 7: the box converted at its start (the default list: the camera's analytics, our detector, tamper). An event from before keeps
+        // its footage as events.counted said; a later one when a keep-footage rule's filter passed it ("Camera alarms": tamper, not motion).
+        await using ControlHostFixture host = await StartAsync();
+        Assert.NotNull(host.Services.GetRequiredService<Bullseye.Control.Host.Alerts.CameraAlarmsState>().ConvertedAt);
+        BoxEvent before = Insert(host, "gate", CameraEventSources.ProfileT, "tamper", TimeSpan.FromHours(2), TimeSpan.FromHours(2) - TimeSpan.FromMinutes(1));
+        Insert(host, "gate", CameraEventSources.ProfileT, Motion, TimeSpan.FromHours(1), TimeSpan.FromHours(1) - TimeSpan.FromMinutes(1));
+        host.Time.Advance(TimeSpan.FromMinutes(5));
+        var rules = host.Services.GetRequiredService<Bullseye.Control.Host.Alerts.EventRules>();
+        BoxEvent tamper = Insert(host, "yard", CameraEventSources.ProfileT, "tamper", TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(1));
+        BoxEvent motion = Insert(host, "yard", CameraEventSources.ProfileT, Motion, TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(1));
+        Assert.True(rules.Note(tamper).KeepsFootage);
+        Assert.False(rules.Note(motion).KeepsFootage);
+
         await host.SyncAsync();
-        Assert.Empty(Assert.Single(host.Media.FootageSent).Cameras);
-
-        using (HttpResponseMessage saved = await CountAsync(host, new { source = CameraEventSources.ProfileM }, new { source = CameraEventSources.ProfileT, kind = Motion }))
-        {
-            Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
-        }
-
-        host.Time.Advance(MediaLink.EventFootageMinRebuild);
-        await host.SyncAsync();
-        Wire.CameraEventFootage gate = Camera(host.Media.FootageSent[^1], "gate");
-        Assert.Equal([Ms(motion.StartUtc) - 5_000], gate.StartUnixMs);
-        Assert.Equal([Ms(motion.EndUtc!.Value) + 10_000], gate.EndUnixMs);
-
-        using (HttpResponseMessage saved = await CountAsync(host, new { source = CameraEventSources.ProfileM }))
-        {
-            Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
-        }
-
-        host.Time.Advance(MediaLink.EventFootageMinRebuild);
-        await host.SyncAsync();
-        Assert.Equal(3, host.Media.FootageSent.Count);
-        Assert.Empty(host.Media.FootageSent[^1].Cameras);
+        Wire.EventFootage sent = host.Media.FootageSent[^1];
+        Assert.Equal([Ms(before.StartUtc) - 5_000], Camera(sent, "gate").StartUnixMs);
+        Assert.Equal([Ms(tamper.StartUtc) - 5_000], Camera(sent, "yard").StartUnixMs);
+        Assert.Equal([Ms(tamper.EndUtc!.Value) + 10_000], Camera(sent, "yard").EndUnixMs);
     }
 
     [Fact]

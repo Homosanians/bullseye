@@ -15,6 +15,10 @@ export const isFilterInUse = (failure: unknown) =>
   failure.status === 409 &&
   failure.problem.type === PROBLEM_FILTER_IN_USE;
 
+/** The box will not do it whatever is asked again (403, 409): not a fault of the moment. */
+export const isRefusedForGood = (failure: unknown) =>
+  failure instanceof ApiError && (failure.status === 403 || failure.status === 409);
+
 /** A 422's field errors, or none. */
 export function fieldErrorsOf(failure: unknown): FieldError[] {
   return failure instanceof ApiError && failure.status === 422

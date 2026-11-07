@@ -55,7 +55,6 @@ const REVEALING: Readonly<Record<string, SettingData>> = {
   'storage.write_queue_budget_bytes': 128 * 1024 * 1024,
   'storage.space_limit_bytes': 500e9,
   'analysis.unknown_face_days': 30,
-  'events.counted': [{ source: 'onvif_profile_m' }],
   'clock.sync': 'ntp',
   // Bullseye's motion events, which reveal the motion event sensitivity.
   'events.record.server_motion.motion': true,

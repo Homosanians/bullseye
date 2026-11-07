@@ -5,8 +5,7 @@ import { expectTableFits, openCameraTable, openGlobalTable, overrideGate } from 
  * The event types table on a phone (project `mobile`: touch, so every target grows), as the owner
  * saw it on his iPhone (2026-11-03: "there should be more space for text and narrower spacings
  * between checkboxes"): the names take the room and wrap at most once, the (i) and the fold
- * chevron sit beside the words and never on them, and the Detect, Keep footage and Alert boxes
- * stand close together at the right.
+ * chevron sit beside the words and never on them, and the Detect boxes stand at the right.
  */
 for (const width of [375, 360]) {
   test.describe(`${String(width)} px wide`, () => {
@@ -30,7 +29,7 @@ for (const width of [375, 360]) {
     }) => {
       const table = await openCameraTable(page);
       await expectTableFits(page, table, `Gate's panel at ${String(width)}`);
-      // With its own values the Alert header and a row carry a reset too.
+      // With its own values a row carries a reset too.
       await overrideGate(page, table);
       await expectTableFits(page, table, `Gate's panel with its own values at ${String(width)}`);
     });

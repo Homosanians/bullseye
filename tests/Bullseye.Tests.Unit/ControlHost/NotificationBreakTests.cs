@@ -24,7 +24,12 @@ public sealed partial class NotificationBreakTests
     private static async Task<(ControlHostFixture Host, FakeNotificationChannel Push)> HostAsync()
     {
         var push = new FakeNotificationChannel("push");
-        ControlHostFixture host = await ControlHostFixture.StartAsync(services => services.AddSingleton<INotificationChannel>(push));
+        // Per-kind matrix rows of the camera's events, as until the camera alarms conversion (F8 item 7): held back here.
+        ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
+        {
+            CountedBox.Held(services);
+            services.AddSingleton<INotificationChannel>(push);
+        });
         foreach ((string id, string name) in new[] { ("gate", "Gate"), ("yard", "Yard") })
         {
             host.Services.GetRequiredService<CameraStore>().Add(

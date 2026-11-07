@@ -170,11 +170,7 @@ test('on Recording the rows keep a 40 px rhythm, controls sit on their labels, a
   const rows = await form.locator('[data-setting-path]').evaluateAll((elements) =>
     elements
       // A row with a visible note under its control (Motion's help) grows by the note.
-      .filter(
-        (element) =>
-          element.getAttribute('data-setting-path') !== 'events.counted' &&
-          element.querySelector('[id$="-note"]:not(.sr-only)') === null,
-      )
+      .filter((element) => element.querySelector('[id$="-note"]:not(.sr-only)') === null)
       .map((element) => element.getBoundingClientRect().height),
   );
   expect(rows.length).toBeGreaterThan(4);

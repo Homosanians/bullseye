@@ -9,8 +9,7 @@ import { expectNoSidewaysScroll } from './layout';
  * 2026-11-03, a phone screenshot), so words are measured line by line with a range, and a button
  * by its icon (on touch an (i)'s 44 px button reaches over its neighbours by design).
  *
- * The headers are words only, and the columns' help, the Alert list's mark and its reset sit on
- * the title's line at its right (on PR 51's one-line headers: "It cant stay the
+ * The headers are words only, and the column's help sits on the title's line at its right (on PR 51's one-line headers: "It cant stay the
  * same, layout shifted"). A name wraps only between words, on two lines at most.
  */
 
@@ -107,7 +106,7 @@ export function tableFlaws(table: Locator) {
         if (icons.length > 0) flaws.push(`header "${cell.name}" has an icon`);
       });
 
-      // The title over the table: its (i), the Alert list's mark and reset on its line, at its right.
+      // The title over the table: its (i) on its line, at its right.
       const section = tree.closest('section');
       const title = section?.querySelector('h1, h2, h3, h4');
       const titleHead = title?.parentElement;
@@ -236,16 +235,15 @@ export async function openCameraTable(page: Page) {
 }
 
 /**
- * Gate's table at its widest: its own Alert and Detect values, so the title carries the Alert
- * list's mark and reset and a row its own reset, saved.
+ * Gate's table at its widest: its own Detect values, so rows carry their own mark and reset, saved.
  */
 export async function overrideGate(page: Page, table: Locator) {
-  await table.getByRole('checkbox', { name: 'Alert Motion', exact: true }).check();
+  await table.getByRole('checkbox', { name: 'Detect Motion', exact: true }).uncheck();
   await table.getByRole('checkbox', { name: 'Detect Tamper', exact: true }).uncheck();
   await gatePanel(page).getByRole('button', { name: 'Save' }).click();
   await expect(
     gatePanel(page)
       .getByRole('region', { name: 'Events' })
-      .getByRole('button', { name: /^Use the global value for Alert/ }),
+      .getByRole('button', { name: /^Use the global value for Tamper/ }),
   ).toBeVisible();
 }

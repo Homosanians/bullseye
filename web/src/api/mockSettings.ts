@@ -129,35 +129,6 @@ const modelName = (value: SettingData) =>
 const bytesAtLeast = (min: number, unit: string) => (value: SettingData) =>
   isInteger(value) && value >= min ? null : `Must be at least ${min} ${unit}.`;
 
-const COUNTED_SOURCES = ['onvif_profile_t', 'onvif_profile_m', 'server_motion', 'server_analytics'];
-
-/** `events.counted` is a list of `{ source, kind? }`; reported per entry, as the server does. */
-function countedProblems(value: SettingData): FieldError[] {
-  const path = 'events.counted';
-  if (!Array.isArray(value)) return [{ path, message: 'Must be a list.' }];
-  return value.flatMap((item, index): FieldError[] => {
-    const at = `${path}[${index}]`;
-    if (typeof item !== 'object' || !COUNTED_SOURCES.includes(String(item.source))) {
-      return [{ path: `${at}.source`, message: 'Not one of the event sources.' }];
-    }
-    const kind = item.kind;
-    if (kind !== undefined && (typeof kind !== 'string' || kind.trim() !== kind || kind === '')) {
-      return [
-        {
-          path: at,
-          message:
-            'A kind must not be empty or start or end with whitespace; leave it out to count every kind.',
-        },
-      ];
-    }
-    // A camera's own topic (`vendor.RuleEngine/CellMotion`) keeps the case the camera gives it.
-    if (typeof kind === 'string' && !kind.startsWith('vendor.') && kind !== kind.toLowerCase()) {
-      return [{ path: at, message: 'A kind is written in lower case.' }];
-    }
-    return [];
-  });
-}
-
 /** The catalog, in the server's order; `alerts.disabled_rules` is a mode-only setting and not listed. */
 export const MOCK_SETTINGS: readonly MockSetting[] = [
   {
@@ -332,14 +303,6 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     unit: 'seconds',
     description: 'Kept after an event ends.',
     check: seconds(0, 600),
-  },
-  {
-    path: 'events.counted',
-    levels: BOTH,
-    fallback: SETTING_DEFAULTS['events.counted'] ?? null,
-    unit: 'sources and kinds',
-    description: 'Which event sources and kinds protect footage and alert.',
-    check: () => null,
   },
   {
     path: 'events.hold_window',
@@ -1169,7 +1132,6 @@ export function createMockSettings(
         if (path === 'recording.mode' && value === 'events_only') {
           return [{ path, message: EVENTS_ONLY_REFUSAL }];
         }
-        if (path === 'events.counted') return countedProblems(value);
         const message = setting.check(value);
         return message ? [{ path, message }] : [];
       }),

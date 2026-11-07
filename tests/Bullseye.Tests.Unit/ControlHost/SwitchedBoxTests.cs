@@ -246,7 +246,7 @@ public sealed class SwitchedBoxTests
         // Review finding 6: a notice the matrix path took and a channel asked to retry has no notice log row; after the restart into the
         // subscriptions it is delivered on the old path's terms, never dropped.
         await using AlertWalk walk = await AlertWalk.StartAsync();
-        walk.Save(walk.Layer with { CountedEvents = [new CountedEvent(EventSource.OnvifProfileT, CameraEventKinds.Tamper)] });
+        CountedBox.Set(walk.Host.Services, [new CountedEvent(EventSource.OnvifProfileT, CameraEventKinds.Tamper)]);
         bool refusing = true;
         walk.Push.Outcome = _ => refusing ? DeliveryOutcome.Retry : DeliveryOutcome.Sent;
         DateTimeOffset now = walk.Host.Time.GetUtcNow();

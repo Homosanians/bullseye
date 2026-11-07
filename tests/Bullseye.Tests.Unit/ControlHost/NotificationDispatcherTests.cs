@@ -22,8 +22,10 @@ public sealed class NotificationDispatcherTests
     /// <summary>A host with the given channels registered, a camera "gate" named Gate, and "yard" named Yard. The dispatcher is not started: the tests drive it.</summary>
     private static async Task<ControlHostFixture> HostAsync(params INotificationChannel[] channels)
     {
+        // The counted gate as it was until the camera alarms conversion (F8 item 7): held back here; CameraAlarmsTests has the filters' path.
         ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
         {
+            CountedBox.Held(services);
             foreach (INotificationChannel channel in channels)
             {
                 services.AddSingleton(channel);
@@ -671,11 +673,8 @@ public sealed class NotificationDispatcherTests
         store.Save(vera.Id, [new RuleSetting("onvif_profile_t.motion", Push: true, Email: false)], CameraScope.All);
 
         // The five minutes alone: no break between pushes (NotificationBreakTests has the two together).
-        Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveGlobal(new SettingsLayer
-        {
-            CountedEvents = [new CountedEvent(EventSource.OnvifProfileT, "motion")],
-            NotificationBreakTime = TimeSpan.Zero,
-        }).IsSaved);
+        Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveGlobal(new SettingsLayer { NotificationBreakTime = TimeSpan.Zero }).IsSaved);
+        CountedBox.Set(host.Services, [new CountedEvent(EventSource.OnvifProfileT, "motion")]);
         NotificationDispatcher dispatcher = host.Services.GetRequiredService<NotificationDispatcher>();
 
         await HandleAsync(dispatcher, RaiseCameraEvent(host, "onvif_profile_t", "motion", "gate"));
@@ -730,8 +729,7 @@ public sealed class NotificationDispatcherTests
     }
 
     /// <summary>The global <c>events.counted</c> set to these entries alone.</summary>
-    private static void CountGlobally(ControlHostFixture host, params CountedEvent[] counted) =>
-        Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveGlobal(new SettingsLayer { CountedEvents = counted }).IsSaved);
+    private static void CountGlobally(ControlHostFixture host, params CountedEvent[] counted) => CountedBox.Set(host.Services, counted);
 
     [Fact]
     public async Task A_camera_event_that_does_not_count_is_not_notified_even_with_its_matrix_row_on()
@@ -771,7 +769,7 @@ public sealed class NotificationDispatcherTests
 
         await HandleAsync(host.Services.GetRequiredService<NotificationDispatcher>(), RaiseCameraEvent(host, "onvif_profile_t", "tamper", "gate"));
 
-        Assert.True(BuiltInDefaults.Settings.Counts(EventSource.OnvifProfileT, "tamper"));
+        Assert.True(Bullseye.Control.Domain.Filters.CountedLists.None.Counts(null, "onvif_profile_t", "tamper"));
         Assert.Contains(vera.Id, push.Calls.Select(call => call.UserId));
     }
 
@@ -785,7 +783,7 @@ public sealed class NotificationDispatcherTests
 
         await HandleAsync(host.Services.GetRequiredService<NotificationDispatcher>(), RaiseCameraEvent(host, "onvif_profile_t", "motion", "gate"));
 
-        Assert.False(BuiltInDefaults.Settings.Counts(EventSource.OnvifProfileT, "motion"));
+        Assert.False(Bullseye.Control.Domain.Filters.CountedLists.None.Counts(null, "onvif_profile_t", "motion"));
         Assert.Empty(push.Calls);
     }
 
@@ -794,7 +792,7 @@ public sealed class NotificationDispatcherTests
     {
         var push = new FakeNotificationChannel("push");
         await using ControlHostFixture host = await HostAsync(push);
-        Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { CountedEvents = [new CountedEvent(EventSource.OnvifProfileM, "vehicle")] }).IsSaved);
+        CountedBox.Set(host.Services, null, CountedBox.Own("gate", new CountedEvent(EventSource.OnvifProfileM, "vehicle")));
         NotificationDispatcher dispatcher = host.Services.GetRequiredService<NotificationDispatcher>();
 
         await HandleAsync(dispatcher, RaiseCameraEvent(host, "onvif_profile_m", "person", "gate"));

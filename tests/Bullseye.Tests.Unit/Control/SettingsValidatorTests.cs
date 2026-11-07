@@ -46,12 +46,6 @@ public class SettingsValidatorTests
             SegmentLength = SettingLimits.MinSegmentLength,
             PreRoll = TimeSpan.Zero,
             PostRoll = SettingLimits.MaxRoll,
-            CountedEvents =
-            [
-                new CountedEvent(EventSource.OnvifProfileT, "tamper"),
-                new CountedEvent(EventSource.ServerAnalytics),
-                new CountedEvent(EventSource.ServerAnalytics, "licence plate"),
-            ],
             HoldWindow = SettingLimits.MaxHoldWindow,
             MaxEventDuration = SettingLimits.MaxEventDuration,
             RetentionTotalDays = 1,
@@ -258,7 +252,6 @@ public class SettingsValidatorTests
             Audio = true,
             PreRoll = Seconds(5),
             PostRoll = Seconds(5),
-            CountedEvents = [new CountedEvent(EventSource.ServerAnalytics)],
             HoldWindow = Seconds(60),
             MaxEventDuration = Seconds(60),
             RetentionTotalDays = 7,
@@ -277,7 +270,6 @@ public class SettingsValidatorTests
             SettingPaths.Audio,
             SettingPaths.PreRoll,
             SettingPaths.PostRoll,
-            SettingPaths.CountedEvents,
             SettingPaths.HoldWindow,
             SettingPaths.MaxEventDuration,
             SettingPaths.RetentionTotalDays,
@@ -343,36 +335,6 @@ public class SettingsValidatorTests
             SettingPaths.RetentionMaxDays,
             SettingPaths.SpaceLimitBytes,
             SettingPaths.WriteQueueBudgetBytes);
-    }
-
-    [Theory]
-    [InlineData("Person")]
-    [InlineData("PLATE")]
-    [InlineData("licence Plate")]
-    public void An_event_kind_must_be_lower_case(string kind)
-    {
-        var layer = new SettingsLayer { CountedEvents = [new CountedEvent(EventSource.ServerAnalytics), new CountedEvent(EventSource.ServerAnalytics, kind)] };
-
-        AssertProblems(layer, SettingLayer.Camera, $"{SettingPaths.CountedEvents}[1]");
-    }
-
-    [Fact]
-    public void A_cameras_own_topic_keeps_its_case_in_the_counted_list()
-    {
-        var layer = new SettingsLayer { CountedEvents = [new CountedEvent(EventSource.OnvifProfileT, "vendor.RuleEngine/CellMotionDetector/Motion")] };
-
-        Assert.Empty(SettingsValidator.Validate(layer, SettingLayer.Camera));
-    }
-
-    [Fact]
-    public void Any_kind_next_to_a_specific_kind_of_the_same_source_is_a_union_and_counts_every_kind()
-    {
-        var layer = new SettingsLayer { CountedEvents = [new CountedEvent(EventSource.ServerAnalytics), new CountedEvent(EventSource.ServerAnalytics, "face")] };
-
-        Assert.Empty(SettingsValidator.Validate(layer, SettingLayer.Camera));
-        EffectiveSettings settings = SettingsResolver.Resolve(Defaults, layer).Settings;
-        Assert.True(settings.Counts(EventSource.ServerAnalytics, "face"));
-        Assert.True(settings.Counts(EventSource.ServerAnalytics, "plate"));
     }
 
     [Fact]
@@ -457,32 +419,6 @@ public class SettingsValidatorTests
             $"{SettingPaths.DisabledAlertRules}[4]");
     }
 
-    [Fact]
-    public void Broken_counted_events_are_problems()
-    {
-        var layer = new SettingsLayer
-        {
-            CountedEvents =
-            [
-                new CountedEvent(EventSource.OnvifProfileM),
-                new CountedEvent((EventSource)9, "person"),
-                new CountedEvent(EventSource.ServerAnalytics, string.Empty),
-                new CountedEvent(EventSource.ServerAnalytics, " person"),
-                null!,
-                new CountedEvent(EventSource.ServerAnalytics, "person\n"),
-            ],
-        };
-
-        AssertProblems(
-            layer,
-            SettingLayer.Camera,
-            $"{SettingPaths.CountedEvents}[1]",
-            $"{SettingPaths.CountedEvents}[2]",
-            $"{SettingPaths.CountedEvents}[3]",
-            $"{SettingPaths.CountedEvents}[4]",
-            $"{SettingPaths.CountedEvents}[5]");
-    }
-
     [Theory]
     [InlineData("")]
     [InlineData(" ")]
@@ -539,7 +475,6 @@ public class SettingsValidatorTests
             PreRoll = Seconds(-1),
             RetentionTotalDays = 0,
             SegmentLength = Seconds(30),
-            CountedEvents = [new CountedEvent((EventSource)9)],
             DisabledAlertRules = ["gate-person"],
         };
 
@@ -550,7 +485,6 @@ public class SettingsValidatorTests
             SettingPaths.PreRoll,
             SettingPaths.RetentionTotalDays,
             SettingPaths.SegmentLength,
-            $"{SettingPaths.CountedEvents}[0]",
             SettingPaths.DisabledAlertRules);
     }
 
@@ -708,12 +642,12 @@ public class SettingsValidatorTests
     public void No_problem_repeats_a_value_it_was_given()
     {
         var global = new SettingsLayer { RetentionTiered = true, RetentionTotalDays = 7_123, RetentionHighQualityDays = 9_456 };
-        var camera = new SettingsLayer { CountedEvents = [new CountedEvent(EventSource.OnvifProfileM, "Pasted-MARKER-Text")] };
+        var camera = new SettingsLayer { Jurisdiction = " Pasted-MARKER-Text" };
 
         IReadOnlyList<InstallationProblem> problems = SettingsValidator.ValidateInstallation(Defaults, global, new Dictionary<string, SettingsLayer> { ["gate"] = camera });
 
         Assert.Contains(problems, problem => problem.Problem.Path == SettingPaths.RetentionHighQualityDays);
-        Assert.Contains(problems, problem => problem.Problem.Path == "events.counted[0]");
+        Assert.Contains(problems, problem => problem.Problem.Path == SettingPaths.Jurisdiction);
         Assert.All(problems, problem =>
         {
             Assert.DoesNotContain("7123", problem.Problem.Message, StringComparison.Ordinal);

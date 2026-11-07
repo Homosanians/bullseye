@@ -1709,30 +1709,6 @@ test('the panel summary says none when nothing is set for the camera', async () 
   expect(within(panel).getByText(/None set for this camera\./)).toBeInTheDocument();
 });
 
-test('a refused Alert list is said under the event types and marks the Alert boxes, the first taking the focus', async () => {
-  const user = userEvent.setup();
-  window.location.hash = '#/settings/events';
-  renderSettings((method, path) =>
-    method === 'PATCH' && path === 'settings'
-      ? refusal('events.counted[1]', 'A kind is written in lower case.')
-      : undefined,
-  );
-  const form = await screen.findByRole('form', { name: 'Events' });
-  const events = await within(form).findByRole('region', { name: 'Event types' });
-  await user.click(await within(events).findByRole('checkbox', { name: 'Alert Motion' }));
-
-  await save(user);
-
-  expect(await within(events).findByText('A kind is written in lower case.')).toBeInTheDocument();
-  const first = within(events).getByRole('checkbox', { name: 'Alert all Camera alarms' });
-  expect(first).toHaveAttribute('aria-invalid', 'true');
-  expect(first).toHaveFocus();
-  expect(within(events).getByRole('checkbox', { name: 'Detect Motion' })).not.toHaveAttribute(
-    'aria-invalid',
-  );
-  expect(alertRegion()).toBeEmptyDOMElement();
-});
-
 test('resetting a camera’s own longest event shows the global value in its own unit', async () => {
   const user = userEvent.setup();
   window.location.hash = '#/settings/cameras';

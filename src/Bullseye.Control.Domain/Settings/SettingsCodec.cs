@@ -49,7 +49,6 @@ public static class SettingsCodec
         new Plain<TimeSpan>(SettingPaths.SegmentLength, layer => layer.SegmentLength, (layer, value) => layer with { SegmentLength = value }, Kinds.Seconds, settings => settings.SegmentLength),
         new Plain<TimeSpan>(SettingPaths.PreRoll, layer => layer.PreRoll, (layer, value) => layer with { PreRoll = value }, Kinds.Seconds, settings => settings.PreRoll),
         new Plain<TimeSpan>(SettingPaths.PostRoll, layer => layer.PostRoll, (layer, value) => layer with { PostRoll = value }, Kinds.Seconds, settings => settings.PostRoll),
-        new Reference<IReadOnlyList<CountedEvent>>(SettingPaths.CountedEvents, layer => layer.CountedEvents, (layer, value) => layer with { CountedEvents = value }, Kinds.CountedEvents, settings => settings.CountedEvents),
         new Plain<TimeSpan>(SettingPaths.HoldWindow, layer => layer.HoldWindow, (layer, value) => layer with { HoldWindow = value }, Kinds.Seconds, settings => settings.HoldWindow),
         new Plain<TimeSpan>(SettingPaths.MaxEventDuration, layer => layer.MaxEventDuration, (layer, value) => layer with { MaxEventDuration = value }, Kinds.Seconds, settings => settings.MaxEventDuration),
         new Plain<int>(SettingPaths.RetentionTotalDays, layer => layer.RetentionTotalDays, (layer, value) => layer with { RetentionTotalDays = value }, Kinds.Int, settings => settings.RetentionTotalDays),
@@ -283,6 +282,7 @@ public static class SettingsCodec
         (SettingPaths.PtzMoveMode, "generic"),
         ("alerts.armed", null),
         ("alerts.arm_schedule", null),
+        (SettingPaths.CountedEvents, null),
     ];
 
     private static bool IsRetired(JsonProperty property) =>
@@ -561,32 +561,6 @@ public static class SettingsCodec
             ("software", HardwareDecodeMode.Software),
             ("vaapi", HardwareDecodeMode.Vaapi));
 
-        public static readonly Codec<IReadOnlyList<CountedEvent>> CountedEvents = List(new Codec<CountedEvent>(
-            ReadCountedEvent,
-            (writer, value) =>
-            {
-                ArgumentNullException.ThrowIfNull(value);
-                writer.WriteStartObject();
-                writer.WritePropertyName("source");
-                EventSources.Write(writer, value.Source);
-                if (value.Kind is not null)
-                {
-                    writer.WriteString("kind", value.Kind);
-                }
-
-                writer.WriteEndObject();
-            },
-            value =>
-            {
-                var shown = new Dictionary<string, object?> { ["source"] = EventSources.Show(value.Source) };
-                if (value.Kind is not null)
-                {
-                    shown["kind"] = value.Kind;
-                }
-
-                return shown;
-            }));
-
         public static readonly Codec<IReadOnlyList<LogRuleSetting>> LogRules = List(new Codec<LogRuleSetting>(
             ReadLogRule,
             (writer, value) =>
@@ -672,60 +646,6 @@ public static class SettingsCodec
                 writer.WriteEndArray();
             },
             value => value.Select(entry.Show).ToList());
-
-        private static bool ReadCountedEvent(JsonElement element, string path, ICollection<SettingProblem> problems, out CountedEvent value)
-        {
-            value = null!;
-            if (element.ValueKind != JsonValueKind.Object)
-            {
-                return Wrong(path, "an object with a source and, optionally, a kind", problems);
-            }
-
-            EventSource? source = null;
-            string? kind = null;
-            bool ok = Members(element, path, problems, member =>
-            {
-                string at = $"{path}.{member.Name}";
-                switch (member.Name)
-                {
-                    case "source":
-                        if (!EventSources.Read(member.Value, at, problems, out EventSource read))
-                        {
-                            return false;
-                        }
-
-                        source = read;
-                        return true;
-                    case "kind":
-                        if (member.Value.ValueKind == JsonValueKind.Null)
-                        {
-                            return true;
-                        }
-
-                        if (!Text.Read(member.Value, at, problems, out string text))
-                        {
-                            return false;
-                        }
-
-                        kind = text;
-                        return true;
-                    default:
-                        return false;
-                }
-            });
-            if (source is null && ok)
-            {
-                problems.Add(new SettingProblem($"{path}.source", $"{path}.source is required."));
-                ok = false;
-            }
-
-            if (ok)
-            {
-                value = new CountedEvent(source!.Value, kind);
-            }
-
-            return ok;
-        }
 
         private static bool ReadLogRule(JsonElement element, string path, ICollection<SettingProblem> problems, out LogRuleSetting value)
         {
