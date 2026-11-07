@@ -357,7 +357,7 @@ test('save as filter makes a new one with the search kept, from any list; public
   const { user, onSavedAs } = edit(DETECTIONS, box, VIEWER);
   // A built-in: no Save, no Delete, no name; Save as copy only.
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Delete/ })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Save as copy' }));
   const dialog = await screen.findByRole('dialog', { name: 'Save as copy' });
   expect(within(dialog).queryByRole('radiogroup', { name: 'Who sees it' })).toBeNull();
@@ -382,7 +382,7 @@ test('save as filter makes a new one with the search kept, from any list; public
 test('delete asks first; a viewer edits their own private filter, never a public one', async () => {
   const box = stubBox();
   const { user, onDeleted } = edit(MINE, box, VIEWER);
-  await user.click(screen.getByRole('button', { name: 'Delete' }));
+  await user.click(screen.getByRole('button', { name: 'Delete filter' }));
   const confirm = await screen.findByRole('dialog', { name: 'Delete Мои машины?' });
   await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
   await waitFor(() => {
@@ -395,7 +395,7 @@ test('a viewer reads a public filter: no Save, no Delete, no Rules', async () =>
   edit(DOOR, stubBox(), VIEWER);
   await screen.findByText('Would have matched 12 times in the last 24 h');
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Delete/ })).toBeNull();
   expect(screen.queryByRole('region', { name: 'Rules' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Save as copy' })).toBeInTheDocument();
 });
@@ -683,23 +683,29 @@ test("Save as of a filter holding cameras I can't see is refused, with the reaso
   ).toBeInTheDocument();
 });
 
-test('the actions are a footer: Save stays off, with "No changes", until something changes', async () => {
+test('the footer at rest: Delete filter and Save as copy, quiet links; after an edit, Discard and Save', async () => {
+  // ("could be more polished"): no "No changes", no disabled Save, no red link.
   const { user } = edit(DOOR, stubBox());
   const footer = screen.getByRole('group', { name: 'Save' });
-  expect(within(footer).getByRole('button', { name: 'Save' })).toBeDisabled();
-  expect(within(footer).getByText('No changes')).toBeInTheDocument();
-  expect(within(footer).getByRole('button', { name: 'Save as copy' })).toBeInTheDocument();
-  expect(within(footer).getByRole('button', { name: 'Delete' })).toBeInTheDocument();
-  // Delete first, at the left; Save, the primary, last.
-  const order = within(footer)
-    .getAllByRole('button')
-    .map((button) => button.textContent);
-  expect(order[0]).toBe('Delete');
-  expect(order.at(-1)).toBe('Save');
+  const names = () =>
+    within(footer)
+      .getAllByRole('button')
+      .map((button) => button.textContent);
+  expect(names()).toEqual(['Delete filter', 'Save as copy']);
+  expect(within(footer).queryByText('No changes')).toBeNull();
+  expect(within(footer).getByRole('button', { name: 'Delete filter' }).className).not.toMatch(
+    /danger/i,
+  );
   await openPanel(user, 'Objects');
   await user.click(screen.getByRole('checkbox', { name: 'Only events with a detected object' }));
+  expect(names()).toEqual(['Delete filter', 'Save as copy', 'Discard', 'Save']);
   expect(within(footer).getByRole('button', { name: 'Save' })).toBeEnabled();
-  expect(within(footer).queryByText('No changes')).toBeNull();
+  // Discard puts the stored filter back: the footer is at rest again.
+  await user.click(within(footer).getByRole('button', { name: 'Discard' }));
+  expect(names()).toEqual(['Delete filter', 'Save as copy']);
+  expect(
+    screen.getByRole('checkbox', { name: 'Only events with a detected object' }),
+  ).toBeChecked();
 });
 
 test("the object condition says what it is: least confidence, the camera's default or a custom value", async () => {

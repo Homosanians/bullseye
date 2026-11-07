@@ -2226,13 +2226,14 @@ function FiltersDoDontPattern() {
       />
       <FilterDoDont
         title="Actions and preview"
-        why="Save in the middle of the form; the preview between the conditions and the actions."
+        why="A line over the foot, 'No changes', a disabled Save and a red Delete at rest."
         good={bad([
-          <span key="a">
-            Delete, then Save as copy and Save at the right, in a footer held at the bottom
-          </span>,
+          <span key="a">At rest: 🗑 Delete filter … ⧉ Save as copy</span>,
+          <span key="b">After an edit: 🗑 Delete filter … ⧉ Save as copy [Discard] [Save]</span>,
         ])}
-        bad={bad([<span key="a">…conditions… Would have matched … Save … Notify …</span>])}
+        bad={bad([
+          <span key="a">──── Delete (red) … No changes [Save as copy] [Save] (disabled)</span>,
+        ])}
       />
       <FilterDoDont
         title="Counts say their window"

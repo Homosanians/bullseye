@@ -1,4 +1,4 @@
-import { ArrowLeft, Plus } from 'lucide-react';
+import { ArrowLeft, Copy, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode, type SubmitEvent } from 'react';
 import { useApi } from '../api/context';
 import { usePermissions } from '../api/permissions';
@@ -198,6 +198,7 @@ export function FilterEditor({
   const cut =
     filter.hiddenCameras > 0 || (filter.conditions?.all ?? []).some((one) => (one.hidden ?? 0) > 0);
   const renamed = name !== filter.name || visibility !== filter.visibility;
+  const dirty = isNew || changed || renamed;
   const preview = useFilterPreview(filter.id, changed || isNew ? draft : null, true);
   const all = draft.all;
   const set = (next: FilterCondition[]) => {
@@ -921,48 +922,58 @@ export function FilterEditor({
             {refusal}
           </p>
         )}
-        <div className={styles.filtersFooter} role="group" aria-label="Save">
-          {writable && !isNew && (
+        {/* ("could be more polished"): at rest two quiet links, Delete filter and
+            Save as copy; after an edit, Discard and Save at the right. Red only in the delete
+            confirmation. */}
+        <div
+          className={styles.filtersFooter}
+          role="group"
+          aria-label="Save"
+          data-dirty={dirty || undefined}
+        >
+          {writable && !isNew && filter.builtIn === null && (
             <Button
-              variant="linkDanger"
+              variant="link"
+              className={styles.filtersQuietLink}
               disabled={busy}
               onClick={() => {
                 setDeleting(true);
               }}
             >
-              Delete
+              <Icon icon={Trash2} size="sm" />
+              Delete filter
             </Button>
           )}
           <span className={styles.filtersFooterGap} />
-          {changed && (
-            <Button
-              variant="link"
-              onClick={() => {
-                setHeld({ key: savedKey, conditions: saved, name, visibility });
-              }}
-            >
-              Discard changes
-            </Button>
-          )}
-          {writable && !isNew && !changed && !renamed && (
-            <span className={styles.filtersNote}>No changes</span>
-          )}
           {!isNew && (
             <Button
+              variant="link"
+              className={`${styles.filtersQuietLink} ${styles.filtersCopyLink}`}
               disabled={busy || unreadable || cut}
               onClick={() => {
                 setSavingAs(true);
               }}
             >
+              <Icon icon={Copy} size="sm" />
               Save as copy
             </Button>
           )}
-          {writable && (
+          {dirty && !isNew && (
             <Button
-              variant="primary"
-              disabled={busy || (!isNew && !changed && !renamed)}
-              onClick={save}
+              onClick={() => {
+                setHeld({
+                  key: savedKey,
+                  conditions: saved,
+                  name: filter.name,
+                  visibility: filter.visibility,
+                });
+              }}
             >
+              Discard
+            </Button>
+          )}
+          {writable && dirty && (
+            <Button variant="primary" disabled={busy} onClick={save}>
               Save
             </Button>
           )}

@@ -276,7 +276,7 @@ for (const { width, layout } of LAYOUTS) {
       await saveAs(page, detections, 'Мои машины');
       await expect(page).toHaveURL(/#\/events\?filter=[^&]+$/);
       const mine = await editorOf(page, layout, 'Мои машины');
-      await expect(mine.getByRole('button', { name: 'Delete' })).toBeVisible();
+      await expect(mine.getByRole('button', { name: 'Delete filter' })).toBeVisible();
       await closeSheet(page, layout);
       expect(await listNames(page, layout)).toContain('Мои машины');
 
