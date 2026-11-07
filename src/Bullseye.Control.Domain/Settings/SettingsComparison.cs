@@ -140,9 +140,6 @@ public static class SettingsComparison
         Live(SettingPaths.PlateMinConfidence, before.PlateMinConfidence == after.PlateMinConfidence);
         Live(SettingPaths.PlateMinHeight, before.PlateMinHeight == after.PlateMinHeight);
 
-        // Armed is read by the dispatcher at each notice.
-        Live(SettingPaths.Armed, before.Armed == after.Armed);
-        Live(SettingPaths.ArmSchedule, SameSequence(before.ArmSchedule, after.ArmSchedule));
 
         // The lead-in is read with each session answer.
         Live(SettingPaths.EventLeadIn, before.EventLeadIn == after.EventLeadIn);
@@ -178,7 +175,4 @@ public static class SettingsComparison
 
     private static bool SameSet<T>(IReadOnlyList<T>? left, IReadOnlyList<T>? right) =>
         new HashSet<T>(left ?? []).SetEquals(right ?? []);
-
-    private static bool SameSequence(IReadOnlyList<string>? left, IReadOnlyList<string>? right) =>
-        left is null ? right is null : right is not null && left.SequenceEqual(right, StringComparer.Ordinal);
 }

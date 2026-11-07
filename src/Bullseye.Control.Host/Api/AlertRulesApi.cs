@@ -50,7 +50,6 @@ public sealed record AlertRuleModel(
     string Priority,
     bool Push,
     int? CooldownSeconds,
-    bool ArmedOnly,
     bool PtzAwayWholeFrame,
     int Position,
     string Summary,
@@ -71,7 +70,7 @@ public sealed record RuleTriggerRequest(string? Kind, int? StaysSeconds);
 
 /// <summary>
 /// A rule as <c>POST alert-rules</c>, <c>PUT alert-rules/{id}</c> and the preview take it: the whole rule; what is left out takes its
-/// starting value (on, every camera, Enters, always, normal, push off, the camera's break, not armed-only). <paramref name="Builtin"/> is read
+/// starting value (on, every camera, Enters, always, normal, push off, the camera's break). <paramref name="Builtin"/> is read
 /// by the preview only, to preview the built-in rule; a rule is never made built-in.
 /// </summary>
 public sealed record AlertRuleRequest(
@@ -84,7 +83,6 @@ public sealed record AlertRuleRequest(
     string? Priority,
     bool? Push,
     int? CooldownSeconds,
-    bool? ArmedOnly,
     bool? PtzAwayWholeFrame,
     string? Builtin = null);
 
@@ -109,22 +107,14 @@ public sealed record RulePreviewRowModel(string CameraId, DateTimeOffset At, str
 /// checked (only the zones an object was in are stored).</summary>
 public sealed record RulePreviewModel(int Count, bool Estimated, IReadOnlyList<RulePreviewRowModel> Rows, bool StaysApproximate);
 
-/// <summary>Armed or Disarmed now; <paramref name="ByHand"/> when the switch decides rather than the schedule; <paramref name="Until"/> is when
-/// the schedule next changes it; <paramref name="Schedule"/> is the weekly schedule (an hour <c>1</c> is armed), null for none.</summary>
-public sealed record ArmedModel(bool Armed, bool ByHand, DateTimeOffset? Until, IReadOnlyList<string>? Schedule);
-
-/// <summary><c>PUT armed</c>: <paramref name="Armed"/> switches by hand; <paramref name="Schedule"/> sets the schedule (admins), null removes it. A field left out is not changed.</summary>
-public sealed record ArmedRequest(bool? Armed, IReadOnlyList<string>? Schedule);
-
 /// <summary>
-/// The alert rules (1d Task 15b), "Mute this rule for 1 h", and Armed/Disarmed.
+/// The alert rules (1d Task 15b) and "Mute this rule for 1 h".
 /// <list type="bullet">
 /// <item><c>GET alert-rules</c>, <c>GET alert-rules/{id}/summary</c>: anyone signed in (the matrix and the feed need the names); a camera the
 /// user may not see is counted, never named.</item>
 /// <item><c>POST</c>, <c>PUT alert-rules/{id}</c>, <c>DELETE alert-rules/{id}</c>, <c>PUT alert-rules/order</c>, <c>POST alert-rules/preview</c>:
 /// admins. 422 with one field error per problem (<see cref="AlertRuleRules"/>); the built-in rule is switched off, not deleted (409).</item>
 /// <item><c>PUT</c>/<c>DELETE alert-rules/{id}/mute</c>: the user's own mute (question 9).</item>
-/// <item><c>GET armed</c>: anyone signed in. <c>PUT armed</c>: the switch for users with Live on a camera (question 8), the schedule for admins.</item>
 /// </list>
 /// Every change is audited and logged.
 /// </summary>
@@ -227,21 +217,6 @@ public static class AlertRulesApi
             .RequireAccess(AccessAction.UseApp)
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound);
-
-        api.MapGet("armed", Armed)
-            .WithName("GetArmed").WithTags("Alert rules")
-            .RequireAccess(AccessAction.UseApp)
-            .Produces<ArmedModel>();
-
-        api.MapPut("armed", PutArmedAsync)
-            .WithName("PutArmed").WithTags("Alert rules")
-            .RequireAccess(AccessAction.UseApp)
-            .TakesJson<ArmedRequest>()
-            .Produces<ArmedModel>()
-            .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
-            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 
     private static IResult List(HttpContext context, AlertRuleStore rules, RuleMuteStore mutes, ZoneStore zones, TimeProvider time) =>
@@ -495,87 +470,6 @@ public static class AlertRulesApi
         return Results.NoContent();
     }
 
-    private static IResult Armed(ArmedService armed) => Results.Ok(ArmedOf(armed));
-
-    private static async Task<IResult> PutArmedAsync(HttpContext context, ArmedService armed, CameraStore cameras, ILoggerFactory loggers)
-    {
-        JsonBody.Read<Dictionary<string, JsonElement>> body = await JsonBody.ReadAsync<Dictionary<string, JsonElement>>(context, MaxBodyBytes).ConfigureAwait(false);
-        if (body.Problem is { } problem)
-        {
-            return problem;
-        }
-
-        Principal principal = context.Principal()!;
-        bool? switchTo = null;
-        if (body.Value!.TryGetValue("armed", out JsonElement armedValue))
-        {
-            if (armedValue.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-            {
-                return Problems.Invalid(new FieldError("armed", "Must be true or false."));
-            }
-
-            // Question 8: anyone who may watch a camera may arm and disarm (a household member leaving home).
-            if (!cameras.List().Any(camera => AccessControl.Decide(principal, AccessAction.ViewLive, camera.Id).Allowed))
-            {
-                return Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "Only someone with Live on a camera may arm or disarm");
-            }
-
-            switchTo = armedValue.GetBoolean();
-        }
-
-        bool setSchedule = body.Value.TryGetValue("schedule", out JsonElement scheduleValue);
-        IReadOnlyList<string>? schedule = null;
-        if (setSchedule)
-        {
-            if (!AccessControl.Decide(principal, AccessAction.ChangeSystemSettings, null).Allowed)
-            {
-                return Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "Only an admin may set the arming schedule");
-            }
-
-            if (scheduleValue.ValueKind != JsonValueKind.Null)
-            {
-                schedule = scheduleValue.ValueKind == JsonValueKind.Array && scheduleValue.EnumerateArray().All(day => day.ValueKind == JsonValueKind.String)
-                    ? [.. scheduleValue.EnumerateArray().Select(day => day.GetString()!)]
-                    : null;
-                if (schedule is null || !WeekSchedule.TryParse(schedule, out _))
-                {
-                    return Problems.Invalid(new FieldError("schedule", "Must be seven days of 24 hours, each 0 or 1, Monday first."));
-                }
-            }
-        }
-
-        ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
-        if (switchTo is { } on)
-        {
-            if (armed.Switch(on) is { Count: > 0 } problems)
-            {
-                return Problems.Invalid([.. problems.Select(found => new FieldError("armed", found.Message))]);
-            }
-
-            ControlLog.ArmedChanged(logger, on ? "armed" : "disarmed");
-            context.Record(AuditActions.ArmedChanged, $"{UserName(context)} {(on ? "armed" : "disarmed")} the box.");
-        }
-
-        if (setSchedule)
-        {
-            if (armed.SetSchedule(schedule) is { Count: > 0 } problems)
-            {
-                return Problems.Invalid([.. problems.Select(found => new FieldError("schedule", found.Message))]);
-            }
-
-            ControlLog.ArmedChanged(logger, schedule is null ? "given no schedule" : "given a schedule");
-            context.Record(AuditActions.ArmedChanged, $"{UserName(context)} {(schedule is null ? "removed" : "changed")} the arming schedule.");
-        }
-
-        return Results.Ok(ArmedOf(armed));
-    }
-
-    private static ArmedModel ArmedOf(ArmedService armed)
-    {
-        ArmedNow now = armed.Now();
-        return new ArmedModel(now.Armed, now.ByHand, now.Until, armed.Schedule());
-    }
-
     private sealed record Written(Rule? Rule, IResult? Refusal);
 
     /// <summary>
@@ -705,7 +599,7 @@ public static class AlertRulesApi
             priority,
             request.Push ?? false,
             request.CooldownSeconds is { } cooldown ? TimeSpan.FromSeconds(cooldown) : null,
-            request.ArmedOnly ?? false,
+            existing?.ArmedOnly ?? false,
             request.PtzAwayWholeFrame ?? false,
             existing?.FromZoneId,
             existing?.MatrixFrom ?? [],
@@ -839,7 +733,6 @@ public static class AlertRulesApi
             AlertRuleStore.PriorityName(rule.Priority),
             rule.Push,
             rule.Cooldown is { } cooldown ? (int)cooldown.TotalSeconds : null,
-            rule.ArmedOnly,
             rule.PtzAwayWholeFrame,
             rule.Position,
             SummaryOf(rule, zones),

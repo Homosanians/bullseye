@@ -81,7 +81,7 @@ public sealed record WhyMatchModel(IReadOnlyList<WhyZoneModel> Zones, string? La
 
 /// <summary>
 /// The push for the asking user: <c>pushed</c> (a notice of this track reached them), <c>held</c> (the rule's cooldown or the camera's break
-/// held it) or <c>not-sent</c>; <paramref name="Reasons"/> say why, each one of <c>push-off</c>, <c>armed-only</c>, <c>muted</c>,
+/// held it) or <c>not-sent</c>; <paramref name="Reasons"/> say why, each one of <c>push-off</c>, <c>muted</c>,
 /// <c>cooldown</c>, <c>camera-break</c>, <c>already-pushed-for-track</c>, <c>not-opted-in</c>, <c>rule-deleted</c>.
 /// </summary>
 public sealed record WhyPushModel(string State, IReadOnlyList<string> Reasons);
@@ -532,7 +532,7 @@ public static class FeedApi
 
     private static IResult Why(
         string alertId, HttpContext context, FeedStore feed, AlertRuleStore rules, ZoneStore zones, NotificationStore notifications,
-        RuleMuteStore mutes, ArmedService armed, TimeProvider time)
+        RuleMuteStore mutes, TimeProvider time)
     {
         if (context.Principal() is not { } viewer)
         {
@@ -560,14 +560,14 @@ public static class FeedApi
             rule is null ? null : AlertRulesApi.SummaryOf(rule, zones),
             row.Priority!,
             matched,
-            PushOf(row, rule, viewer.User.Id, notifications, mutes, armed, time)));
+            PushOf(row, rule, viewer.User.Id, notifications, mutes, time)));
     }
 
     /// <summary>
     /// What became of the push for this user: read from the delivery log of the row's event (one push per track and user), else worked out
-    /// from the rule and the user's mute and the switch as they are now.
+    /// from the rule and the user's mute as they are now.
     /// </summary>
-    private static WhyPushModel PushOf(FeedRow row, AlertRule? rule, string userId, NotificationStore notifications, RuleMuteStore mutes, ArmedService armed, TimeProvider time)
+    private static WhyPushModel PushOf(FeedRow row, AlertRule? rule, string userId, NotificationStore notifications, RuleMuteStore mutes, TimeProvider time)
     {
         IReadOnlyList<string> states = notifications.StatesOf(row.EventId!, userId);
         if (states.Any(state => state is DeliveryStates.Sent or DeliveryStates.Pending or DeliveryStates.Sending))
@@ -591,11 +591,6 @@ public static class FeedApi
         }
 
         List<string> reasons = [];
-        if (rule.ArmedOnly && !armed.Now().Armed)
-        {
-            reasons.Add("armed-only");
-        }
-
         if (mutes.IsMuted(userId, rule.Id, time.GetUtcNow()))
         {
             reasons.Add("muted");

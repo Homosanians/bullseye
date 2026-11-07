@@ -57,7 +57,7 @@ This device and my devices (remove; test push), my e-mail address, and for an ad
 
 ## Armed
 
-Hidden everywhere until the owner decides it. The server keeps its state and schedule.
+Armed was removed; filters and their rules do its job. There is no switch, no arming schedule and no "only while armed": a rule that pushed only while armed now always notifies, and quiet hours, a pause and a filter's time conditions stand in for it.
 
 ## Do and Don't
 

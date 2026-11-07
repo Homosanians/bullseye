@@ -2416,10 +2416,6 @@ export interface ApiRoutes {
   'PUT alert-rules/{id}/mute': Route<{ minutes: number }, { mutedUntil: string }>;
   /** 204. 404. */
   'DELETE alert-rules/{id}/mute': Route<undefined, undefined>;
-  /** Armed or Disarmed now, and the weekly schedule. Anyone signed in. */
-  'GET armed': Route<undefined, ArmedState>;
-  /** `armed`: anyone with Live on a camera; `schedule` (null removes it): admins. A field left out is not changed. 403; 422. */
-  'PUT armed': Route<ArmedRequest, ArmedState>;
   /** Phase 1d (D29). Clears the whole dataset (204). Needs `ManageSystem`. */
   'DELETE intelligence/wrong-detections': Route<undefined, undefined>;
   /** Phase 1d. Needs `ManageSystem`. When the AI host is not running, `running` is false. */
@@ -2531,7 +2527,7 @@ export interface Zone {
 /** 7 strings of 24 '0'/'1', Monday first, hours in the box's time zone. */
 export type WeekSchedule = string[];
 
-// ---------- Phase 1d: alert rules, mute and Armed (Task 15b) ----------
+// ---------- Phase 1d: alert rules and mute (Task 15b) ----------
 
 export const ALERT_RULES_MAX = 64;
 export const RULE_NAME_MAX = 60;
@@ -2655,7 +2651,6 @@ export interface FalseAlarmResult {
 export const WHY_PUSH_STATES = ['pushed', 'held', 'not-sent'] as const;
 export const WHY_PUSH_REASONS = [
   'push-off',
-  'armed-only',
   'muted',
   'cooldown',
   'camera-break',
@@ -2702,7 +2697,6 @@ export interface AlertRuleDraft {
   priority: RulePriority;
   push: boolean;
   cooldownSeconds: number | null; // null = the camera's break; 0 = none
-  armedOnly: boolean;
   ptzAwayWholeFrame: boolean;
   /** The preview of the built-in rule only. */
   builtin?: string | null;
@@ -2734,16 +2728,6 @@ export interface RulePreview {
 export interface RuleSummary {
   matchesToday: number;
   lastMatch: string | null;
-}
-export interface ArmedState {
-  armed: boolean;
-  byHand: boolean;
-  until: string | null;
-  schedule: WeekSchedule | null;
-}
-export interface ArmedRequest {
-  armed?: boolean;
-  schedule?: WeekSchedule | null;
 }
 export const ZONES_MAX = 16;
 export const ZONE_POINTS_MAX = 32;
@@ -3113,8 +3097,6 @@ export const PHASE_1D_ROUTES = [
   'GET alert-rules/{id}/summary',
   'PUT alert-rules/{id}/mute',
   'DELETE alert-rules/{id}/mute',
-  'GET armed',
-  'PUT armed',
   'GET feed',
   'GET feed/unreviewed-count',
   'POST feed/reviewed',
@@ -3198,6 +3180,8 @@ export const PROBLEM_RULE_EXISTS = 'urn:bullseye:problem:rule-exists';
 export const PROBLEM_FILTER_IN_USE = 'urn:bullseye:problem:filter-in-use';
 /** 409: a rule acts box-wide, so it goes on a public filter only. */
 export const PROBLEM_RULES_PUBLIC_ONLY = 'urn:bullseye:problem:rules-public-only';
+/** 409 (E2): an audience notifies others, so only a public filter has one; the web app shows the server's title. */
+export const PROBLEM_AUDIENCE_PUBLIC_ONLY = 'urn:bullseye:problem:audience-public-only';
 /** 429, with `Retry-After`: two filter previews are running already. */
 export const PROBLEM_TOO_MANY_PREVIEWS = 'urn:bullseye:problem:too-many-previews';
 

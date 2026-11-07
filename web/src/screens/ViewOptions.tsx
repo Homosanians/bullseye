@@ -20,12 +20,18 @@ import {
 import { BottomSheet } from '../components/BottomSheet';
 import { Button } from '../components/Button';
 import { CameraFilterGroup, type CameraFilterCamera } from '../components/FilterColumn';
-import { Group, Groups, Section } from '../components/Grouping';
 import { Icon } from '../components/Icon';
 import { InfoTip } from '../components/InfoTip';
 import { Radio } from '../components/Radio';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
+import {
+  Setting,
+  SettingsGroup,
+  SettingsPanel,
+  SettingsStack,
+  SettingSummaryRow,
+} from '../components/SettingsStack';
 import { Switch } from '../components/Switch';
 import { useFocusTrap } from '../components/useFocusTrap';
 import { useMediaQuery } from '../components/useMediaQuery';
@@ -48,6 +54,7 @@ import {
 } from './live/layout';
 import { pickerOptions } from '../feed/FeedPicker';
 import { useFilters } from '../filters/useFilters';
+import { camerasSummary } from './live/camerasSummary';
 import { parseTimelineEvents, useLivePrefs } from './live/livePrefs';
 import styles from './ViewOptions.module.css';
 
@@ -83,12 +90,21 @@ function Info({ about, text }: { about: string; text: string }) {
   );
 }
 
-/** A named group: its label, its control and the control's note, close together. */
+/** One setting: its label, its control and the control's note, close together. */
 function Row({ label, info, children }: { label: string; info?: string; children: ReactNode }) {
   return (
-    <Group label={label} info={info !== undefined && <Info about={label} text={info} />}>
+    <Setting label={label} info={info !== undefined && <Info about={label} text={info} />}>
       {children}
-    </Group>
+    </Setting>
+  );
+}
+
+/** A switch on a line of its own, its words on the left: a setting as any other. */
+function SwitchLine(props: Parameters<typeof Switch>[0]) {
+  return (
+    <Setting>
+      <Switch labelPlacement="start" {...props} />
+    </Setting>
   );
 }
 
@@ -100,7 +116,7 @@ function KeepSubOpenRow() {
   const noteId = useId();
   // What it costs is shown in the (i), and still read out with the switch.
   return (
-    <>
+    <Setting>
       <Switch
         labelPlacement="start"
         label={KEEP_SUB_OPEN_LABEL}
@@ -112,7 +128,7 @@ function KeepSubOpenRow() {
       <span id={noteId} className="sr-only">
         {KEEP_SUB_OPEN_INFO}
       </span>
-    </>
+    </Setting>
   );
 }
 
@@ -124,18 +140,16 @@ function KeepSubOpenRow() {
 function PhoneRows() {
   const [prefs, setPrefs] = useLivePrefs();
   return (
-    // Two switches of this phone's layout: they join the section's group of switches.
+    // Two switches of this phone's layout, each a setting of its own.
     <>
-      <Switch
-        labelPlacement="start"
+      <SwitchLine
         label="Timeline in multi-view"
         checked={prefs.gridTimeline}
         onChange={(checked) => {
           setPrefs({ gridTimeline: checked });
         }}
       />
-      <Switch
-        labelPlacement="start"
+      <SwitchLine
         label="Other cameras strip"
         checked={prefs.otherStrip}
         onChange={(checked) => {
@@ -291,43 +305,79 @@ function ThumbsRow() {
  * the browser keeps the cameras left out, so a camera added later is marked until it is cleared.
  * The one-camera timeline follows the picker of its Feed tab.
  */
-function TimelineEventsRow({ cameras }: { cameras: readonly CameraFilterCamera[] }) {
+function TimelineEventsRow({
+  cameras,
+  onPick,
+  pickRef,
+}: {
+  cameras: readonly CameraFilterCamera[];
+  /** Opens the cameras' picker in the panel's place. */
+  onPick: () => void;
+  pickRef: Ref<HTMLButtonElement>;
+}) {
   const [prefs, setPrefs] = useLivePrefs();
   const filters = useFilters();
   const TIMELINE_EVENTS_CHOICES = [
     { value: 'off', label: 'Off' },
     ...pickerOptions(filters.lists, prefs.events === 'off' ? 'detections' : prefs.events),
   ];
+  return (
+    <>
+      <Row
+        label="Timeline events"
+        info="What the grid's timeline marks for its cameras: All events, every Detection (an object seen), or what one of your filters keeps, as the Events page lists them. The timeline of one camera follows its Feed tab."
+      >
+        <Select
+          label="Timeline events"
+          hideLabel
+          options={TIMELINE_EVENTS_CHOICES}
+          value={prefs.events}
+          onChange={(event) => {
+            setPrefs({ events: parseTimelineEvents(event.target.value) });
+          }}
+        />
+      </Row>
+      {/* Which cameras: one row that opens the picker, not a list in the stack. */}
+      {prefs.events !== 'off' && cameras.length > 1 && (
+        <SettingSummaryRow
+          ref={pickRef}
+          label="Cameras"
+          value={camerasSummary(cameras, prefs.eventsHidden)}
+          onOpen={onPick}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * The cameras the grid's timeline marks: the shared camera tree with its search, ticked is shown.
+ * The browser keeps the cameras left out, so a camera added later is marked until it is cleared.
+ */
+function TimelineCamerasPicker({
+  cameras,
+  onClose,
+}: {
+  cameras: readonly CameraFilterCamera[];
+  onClose: () => void;
+}) {
+  const [prefs, setPrefs] = useLivePrefs();
   const all = cameras.map((camera) => camera.id);
   const hidden = new Set(prefs.eventsHidden);
   const shown = all.filter((id) => !hidden.has(id));
   return (
-    <Row
-      label="Timeline events"
-      info="What the grid's timeline marks for its cameras: All events, every Detection (an object seen), or what one of your filters keeps, as the Events page lists them. The timeline of one camera follows its Feed tab."
-    >
-      <Select
-        label="Timeline events"
-        hideLabel
-        options={TIMELINE_EVENTS_CHOICES}
-        value={prefs.events}
-        onChange={(event) => {
-          setPrefs({ events: parseTimelineEvents(event.target.value) });
+    <SettingsPanel title="Cameras" onClose={onClose}>
+      <CameraFilterGroup
+        plain
+        cameras={cameras}
+        chosen={shown.length === all.length ? [] : shown}
+        none={shown.length === 0 && all.length > 0}
+        onChange={({ chosen, none }) => {
+          const ticked = none ? [] : chosen.length === 0 ? all : chosen;
+          setPrefs({ eventsHidden: all.filter((id) => !ticked.includes(id)) });
         }}
       />
-      {prefs.events !== 'off' && cameras.length > 1 && (
-        <CameraFilterGroup
-          plain
-          cameras={cameras}
-          chosen={shown.length === all.length ? [] : shown}
-          none={shown.length === 0 && all.length > 0}
-          onChange={({ chosen, none }) => {
-            const ticked = none ? [] : chosen.length === 0 ? all : chosen;
-            setPrefs({ eventsHidden: all.filter((id) => !ticked.includes(id)) });
-          }}
-        />
-      )}
-    </Row>
+    </SettingsPanel>
   );
 }
 
@@ -405,30 +455,60 @@ function Body({
   timelineCameras,
   onMakeView,
 }: BodyProps) {
+  // The cameras' picker, in the stack's place; closing it gives the focus back to its row.
+  const [picking, setPicking] = useState(false);
+  const pickRef = useRef<HTMLButtonElement>(null);
+  const returning = useRef(false);
+  useEffect(() => {
+    if (picking || !returning.current) return;
+    returning.current = false;
+    pickRef.current?.focus();
+  }, [picking]);
+  const closePicker = () => {
+    returning.current = true;
+    setPicking(false);
+  };
   return (
-    <Groups ref={bodyRef}>
-      <Section title="This browser">
-        <ColumnsRow {...columns} />
-        {thumbs && <ThumbsRow />}
-        {timelineCameras && <TimelineEventsRow cameras={timelineCameras} />}
-        {/* The switches last, as one group: --space-row apart. */}
-        <Group>
-          {phoneUpright && <PhoneRows />}
-          <KeepSubOpenRow />
-        </Group>
-      </Section>
-      <Section title="For everyone">
-        <ForEveryone settings={settings} readOnly={readOnly} onChange={onChange} failed={failed} />
-      </Section>
-      {onMakeView && (
-        <p className={styles.optionsNote}>
-          Need an exact wall?{' '}
-          <Button variant="link" className={styles.optionsLink} onClick={onMakeView}>
-            Make a view
-          </Button>
-        </p>
+    // The wrapper stays while the picker opens and closes: the read-only focus finds the dialog from it.
+    <div ref={bodyRef}>
+      {picking && timelineCameras ? (
+        <TimelineCamerasPicker cameras={timelineCameras} onClose={closePicker} />
+      ) : (
+        <SettingsStack>
+          <SettingsGroup title="This browser">
+            <ColumnsRow {...columns} />
+            {thumbs && <ThumbsRow />}
+            {timelineCameras && (
+              <TimelineEventsRow
+                cameras={timelineCameras}
+                pickRef={pickRef}
+                onPick={() => {
+                  setPicking(true);
+                }}
+              />
+            )}
+            {phoneUpright && <PhoneRows />}
+            <KeepSubOpenRow />
+          </SettingsGroup>
+          <SettingsGroup title="For everyone">
+            <ForEveryone
+              settings={settings}
+              readOnly={readOnly}
+              onChange={onChange}
+              failed={failed}
+            />
+          </SettingsGroup>
+          {onMakeView && (
+            <p className={styles.optionsNote}>
+              Need an exact wall?{' '}
+              <Button variant="link" className={styles.optionsLink} onClick={onMakeView}>
+                Make a view
+              </Button>
+            </p>
+          )}
+        </SettingsStack>
       )}
-    </Groups>
+    </div>
   );
 }
 
@@ -479,38 +559,33 @@ function ForEveryone({
         />
         <OwnNote count={settings.overrides.fit} />
       </Row>
-      {/* The switches last, as one group: --space-row apart. */}
-      <Group>
-        <Switch
-          labelPlacement="start"
-          label="Seamless tiles"
-          checked={settings.seamless}
-          disabled={readOnly}
-          onChange={(next) => {
-            onChange('liveview.seamless_tiles', next);
-          }}
-        />
-        <Switch
-          labelPlacement="start"
-          label="Dim the picture while catching up"
-          checked={settings.dim}
-          disabled={readOnly}
-          onChange={(next) => {
-            onChange('liveview.dim_when_catching_up', next);
-          }}
-          after={<Info about="Dim the picture while catching up" text={DIM_INFO} />}
-        />
-        <Switch
-          labelPlacement="start"
-          label="Thumbnails follow the playback time"
-          checked={settings.follow}
-          disabled={readOnly}
-          onChange={(next) => {
-            onChange('liveview.thumbnails_follow_playback', next);
-          }}
-          after={<Info about="Thumbnails follow the playback time" text={FOLLOW_INFO} />}
-        />
-      </Group>
+      {/* The switches last, each a setting of its own, in the same rhythm. */}
+      <SwitchLine
+        label="Seamless tiles"
+        checked={settings.seamless}
+        disabled={readOnly}
+        onChange={(next) => {
+          onChange('liveview.seamless_tiles', next);
+        }}
+      />
+      <SwitchLine
+        label="Dim the picture while catching up"
+        checked={settings.dim}
+        disabled={readOnly}
+        onChange={(next) => {
+          onChange('liveview.dim_when_catching_up', next);
+        }}
+        after={<Info about="Dim the picture while catching up" text={DIM_INFO} />}
+      />
+      <SwitchLine
+        label="Thumbnails follow the playback time"
+        checked={settings.follow}
+        disabled={readOnly}
+        onChange={(next) => {
+          onChange('liveview.thumbnails_follow_playback', next);
+        }}
+        after={<Info about="Thumbnails follow the playback time" text={FOLLOW_INFO} />}
+      />
       {readOnly && (
         <p className={styles.optionsNote} role="status">
           {READ_ONLY_NOTE}

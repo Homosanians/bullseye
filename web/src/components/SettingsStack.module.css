@@ -1,0 +1,126 @@
+/*
+ * The settings stack (design-system patterns/settings.md, "Settings stack":
+ * "Spacings inconsistent"). Three distances only:
+ * - a label and its control, a control and its note: --space-row (4 px);
+ * - one setting to the next, whatever its control: --space-4 (16 px);
+ * - one group to the next: --space-group (20 px) above and below a hairline.
+ */
+.settingsStack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.settingsGroup,
+.settingsPanel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.settingsGroup + .settingsGroup {
+  margin-top: var(--space-group);
+  padding-top: var(--space-group);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+/* What follows the groups (a link out of the panel) sits a group's distance under them. */
+.settingsStack > :not(.settingsGroup) {
+  margin-top: var(--space-group);
+}
+
+/*
+ * A group's heading: the section title (bold body text, the primary colour), so it reads as the
+ * name of what follows and never as one more label, which is regular and secondary.
+ */
+.settingsHeading {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-size-section-title);
+  line-height: var(--line-height-md);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-primary);
+}
+
+.setting {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+  min-width: 0;
+}
+
+/* A setting with no label over it: one line, a control high (a switch line, a line of words). */
+.settingLine {
+  justify-content: center;
+  min-height: var(--size-control);
+}
+
+.settingLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-md);
+  color: var(--color-text-secondary);
+}
+
+/*
+ * A summary row: a control high, its words where a switch line has them, the summary and the
+ * chevron at the right end. Its hover ground reaches 8 px past the words, so nothing moves.
+ */
+.settingSummary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: var(--size-control);
+  margin-inline: calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .settingSummary:hover {
+    background: var(--color-surface-hover);
+  }
+}
+
+.settingSummary:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.settingSummaryLabel {
+  flex: none;
+}
+
+.settingSummaryValue {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settingSummaryChevron {
+  display: inline-flex;
+  flex: none;
+  color: var(--color-text-tertiary);
+}
+
+/* Back, the title, Done: one line, the title taking the room between. */
+.settingsPanelHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}

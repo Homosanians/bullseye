@@ -90,7 +90,6 @@ import {
   type FootageDays,
   type IntelligenceStatus,
   type AlertRule,
-  type ArmedState,
   type AlertWhy,
   type FalseAlarmResult,
   type FeedFilter,
@@ -1672,7 +1671,6 @@ export function isAlertRule(value: unknown): value is AlertRule {
     isOneOf(RULE_PRIORITIES, value.priority) &&
     isBoolean(value.push) &&
     isNullable(isNumber)(value.cooldownSeconds) &&
-    isBoolean(value.armedOnly) &&
     isBoolean(value.ptzAwayWholeFrame) &&
     isNumber(value.position) &&
     isString(value.summary) &&
@@ -1707,13 +1705,6 @@ export const isRuleSummary = (value: unknown): value is RuleSummary =>
 
 export const isRuleMute = (value: unknown): value is { mutedUntil: string } =>
   isRecord(value) && isIso(value.mutedUntil);
-
-export const isArmedState = (value: unknown): value is ArmedState =>
-  isRecord(value) &&
-  isBoolean(value.armed) &&
-  isBoolean(value.byHand) &&
-  isNullable(isIso)(value.until) &&
-  isNullable(isStringArray)(value.schedule);
 
 const INTELLIGENCE_DEVICES = ['openvino-gpu', 'openvino-cpu', 'cpu', 'fake'] as const;
 const WAKE_VALUES = ['always', 'motion', 'camera_events', 'sound'] as const;

@@ -59,9 +59,11 @@
   outline: 0;
 }
 
+/* The panel's title: a side panel's title size, a step over its groups' headings. */
 .optionsTitle {
   margin: 0 0 var(--space-4);
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-lg);
   font-weight: var(--font-weight-bold);
 }
 .optionsNote {

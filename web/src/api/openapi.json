@@ -8658,7 +8658,6 @@
                   "priority",
                   "push",
                   "cooldownSeconds",
-                  "armedOnly",
                   "ptzAwayWholeFrame"
                 ],
                 "type": "object",
@@ -8920,12 +8919,6 @@
                       "string"
                     ],
                     "format": "int32"
-                  },
-                  "armedOnly": {
-                    "type": [
-                      "null",
-                      "boolean"
-                    ]
                   },
                   "ptzAwayWholeFrame": {
                     "type": [
@@ -9148,7 +9141,6 @@
                   "priority",
                   "push",
                   "cooldownSeconds",
-                  "armedOnly",
                   "ptzAwayWholeFrame"
                 ],
                 "type": "object",
@@ -9410,12 +9402,6 @@
                       "string"
                     ],
                     "format": "int32"
-                  },
-                  "armedOnly": {
-                    "type": [
-                      "null",
-                      "boolean"
-                    ]
                   },
                   "ptzAwayWholeFrame": {
                     "type": [
@@ -9540,7 +9526,6 @@
                   "priority",
                   "push",
                   "cooldownSeconds",
-                  "armedOnly",
                   "ptzAwayWholeFrame"
                 ],
                 "type": "object",
@@ -9802,12 +9787,6 @@
                       "string"
                     ],
                     "format": "int32"
-                  },
-                  "armedOnly": {
-                    "type": [
-                      "null",
-                      "boolean"
-                    ]
                   },
                   "ptzAwayWholeFrame": {
                     "type": [
@@ -10210,155 +10189,6 @@
           }
         },
         "deprecated": true
-      }
-    },
-    "/api/v1/armed": {
-      "get": {
-        "tags": [
-          "Alert rules"
-        ],
-        "operationId": "GetArmed",
-        "responses": {
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/problem\u002Bjson": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem\u002Bjson": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ArmedModel"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "tags": [
-          "Alert rules"
-        ],
-        "operationId": "PutArmed",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "required": [
-                  "armed",
-                  "schedule"
-                ],
-                "type": "object",
-                "properties": {
-                  "armed": {
-                    "type": [
-                      "null",
-                      "boolean"
-                    ]
-                  },
-                  "schedule": {
-                    "type": [
-                      "null",
-                      "array"
-                    ],
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/problem\u002Bjson": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem\u002Bjson": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ArmedModel"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem\u002Bjson": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Payload Too Large",
-            "content": {
-              "application/problem\u002Bjson": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Unsupported Media Type",
-            "content": {
-              "application/problem\u002Bjson": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Entity",
-            "content": {
-              "application/problem\u002Bjson": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        }
       }
     },
     "/api/v1/filters": {
@@ -17694,7 +17524,6 @@
           "priority",
           "push",
           "cooldownSeconds",
-          "armedOnly",
           "ptzAwayWholeFrame",
           "position",
           "summary",
@@ -17757,9 +17586,6 @@
             ],
             "format": "int32"
           },
-          "armedOnly": {
-            "type": "boolean"
-          },
           "ptzAwayWholeFrame": {
             "type": "boolean"
           },
@@ -17788,39 +17614,6 @@
               "string"
             ],
             "format": "date-time"
-          }
-        }
-      },
-      "ArmedModel": {
-        "required": [
-          "armed",
-          "byHand",
-          "until",
-          "schedule"
-        ],
-        "type": "object",
-        "properties": {
-          "armed": {
-            "type": "boolean"
-          },
-          "byHand": {
-            "type": "boolean"
-          },
-          "until": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
-          },
-          "schedule": {
-            "type": [
-              "null",
-              "array"
-            ],
-            "items": {
-              "type": "string"
-            }
           }
         }
       },

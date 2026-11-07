@@ -151,7 +151,7 @@ public sealed class AlertRulesApiTests
     }
 
     [Fact]
-    public async Task Every_rule_change_and_every_arm_is_audited()
+    public async Task Every_rule_change_is_audited_and_nothing_writes_an_arm_any_more()
     {
         await using ControlHostFixture host = await HostAsync();
         await AuditHooksTests.StartAuditAsync(host);
@@ -160,9 +160,6 @@ public sealed class AlertRulesApiTests
         (await host.Client.PutAsJsonAsync($"{Rules}/{id}", PeopleAtTheGate("At the gate"))).EnsureSuccessStatusCode();
         (await host.Client.PutAsJsonAsync($"{Rules}/order", new { ids = host.Services.GetRequiredService<AlertRuleStore>().List().Select(rule => rule.Id).Reverse() })).EnsureSuccessStatusCode();
         (await host.Client.DeleteAsync($"{Rules}/{id}")).EnsureSuccessStatusCode();
-        (await host.Client.PutAsJsonAsync("api/v1/armed", new { armed = false })).EnsureSuccessStatusCode();
-        (await host.Client.PutAsJsonAsync("api/v1/armed", new { armed = true })).EnsureSuccessStatusCode();
-        (await host.Client.PutAsJsonAsync("api/v1/armed", new { schedule = Enumerable.Repeat(new string('1', 24), 7) })).EnsureSuccessStatusCode();
         IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
 
         Assert.Equal(
@@ -173,29 +170,6 @@ public sealed class AlertRulesApiTests
                 "admin deleted the alert rule At the gate.",
             ],
             rows.Where(row => row.Action == AuditActions.AlertRuleChanged).Select(row => row.Description));
-        Assert.Equal(
-            ["admin disarmed the box.", "admin armed the box.", "admin changed the arming schedule."],
-            rows.Where(row => row.Action == AuditActions.ArmedChanged).Select(row => row.Description));
-    }
-
-    [Fact]
-    public async Task Anyone_with_live_on_a_camera_arms_and_only_an_admin_sets_the_schedule()
-    {
-        await using ControlHostFixture host = await HostAsync();
-        HttpClient ben = host.NewBrowser(IPAddress.Parse("192.0.2.33"));
-        await ScopedUser.LiveOnly("ben", "gate").SignInAsync(host, ben);
-        HttpClient nobody = host.NewBrowser(IPAddress.Parse("192.0.2.34"));
-        await ScopedUser.LiveOnly("nina").SignInAsync(host, nobody);
-
-        Assert.True((await JsonOf(await ben.GetAsync("api/v1/armed"))).GetProperty("armed").GetBoolean());
-        using HttpResponseMessage disarmed = await ben.PutAsJsonAsync("api/v1/armed", new { armed = false });
-        using HttpResponseMessage outside = await nobody.PutAsJsonAsync("api/v1/armed", new { armed = true });
-        using HttpResponseMessage schedule = await ben.PutAsJsonAsync("api/v1/armed", new { schedule = Enumerable.Repeat(new string('1', 24), 7) });
-
-        Assert.Equal(HttpStatusCode.OK, disarmed.StatusCode);
-        Assert.False((await JsonOf(disarmed)).GetProperty("armed").GetBoolean());
-        Assert.Equal(HttpStatusCode.Forbidden, outside.StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, schedule.StatusCode);
-        Assert.False((await JsonOf(await host.Client.GetAsync("api/v1/armed"))).GetProperty("armed").GetBoolean());
+        Assert.DoesNotContain(rows, row => row.Action == AuditActions.ArmedChanged);
     }
 }

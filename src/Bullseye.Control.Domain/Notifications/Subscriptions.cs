@@ -35,7 +35,7 @@ public static class SubscriptionSetBy
 /// <summary>
 /// One user's "notify me about this filter" (R4): a record of its own pointing at a filter. Its channels, its level, the break
 /// between its notices (null: the camera's break, <c>notifications.break_time</c>), its quiet hours, who set it and whether they may leave it,
-/// and until when it is paused. There is no "only while armed" (Armed is deferred).
+/// and until when it is paused. There is no "only while armed": Armed was removed.
 /// </summary>
 public sealed record Subscription(
     string Id,

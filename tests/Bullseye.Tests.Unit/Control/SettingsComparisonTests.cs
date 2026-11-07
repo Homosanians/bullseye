@@ -93,8 +93,6 @@ public class SettingsComparisonTests
         [SettingPaths.Plates] = s => s with { Plates = true },
         [SettingPaths.PlateMinConfidence] = s => s with { PlateMinConfidence = 0.8 },
         [SettingPaths.PlateMinHeight] = s => s with { PlateMinHeight = 30 },
-        [SettingPaths.Armed] = s => s with { Armed = false },
-        [SettingPaths.ArmSchedule] = s => s with { ArmSchedule = [.. Enumerable.Repeat(new string('1', 24), 7)] },
         [SettingPaths.EventLeadIn] = s => s with { EventLeadIn = TimeSpan.FromSeconds(7) },
     };
 

@@ -175,25 +175,59 @@ test('a camera’s own fit beats the global one', async ({ page }) => {
   await expect(yard).toHaveAttribute('data-fit', 'stretch');
 });
 
-test('related switches sit closer together than the rows around them, and long help is an (i)', async ({
+/**
+ * The settings stack's rhythm: the gaps between one
+ * setting and the next in each group, and the gap between the two groups, in px.
+ */
+async function rhythm(dialog: Locator) {
+  return dialog.evaluate((panel) => {
+    const groups = [...panel.querySelectorAll('section[role="group"]')];
+    const inside = groups.map((group) => {
+      const settings = [...group.querySelectorAll('[data-setting]')].map((element) =>
+        element.getBoundingClientRect(),
+      );
+      return settings.slice(1).map((box, index) => box.top - (settings[index]?.bottom ?? 0));
+    });
+    // From the first group's last setting to the second group's heading.
+    const heading = groups[1]?.querySelector('h3');
+    const lastOfFirst = [...(groups[0]?.querySelectorAll('[data-setting]') ?? [])].at(-1);
+    const between =
+      heading && lastOfFirst
+        ? heading.getBoundingClientRect().top - lastOfFirst.getBoundingClientRect().bottom
+        : 0;
+    return { inside, between, groups: groups.length };
+  });
+}
+
+/** One gap between every two settings, and a clearly larger one between the groups. */
+async function expectOneRhythm(dialog: Locator) {
+  const { inside, between, groups } = await rhythm(dialog);
+  expect(groups).toBe(2);
+  const gaps = inside.flat();
+  expect(gaps.length).toBeGreaterThanOrEqual(3);
+  for (const gap of gaps)
+    expect(Math.abs(gap - (gaps[0] ?? 0)), JSON.stringify(inside)).toBeLessThan(0.5);
+  expect(between).toBeGreaterThan((gaps[0] ?? 0) * 2);
+}
+
+test('every setting sits one gap from the next, the groups apart under their headings, and long help is an (i)', async ({
   page,
 }) => {
   await page.goto('./#/live');
   const dialog = await openOptions(page);
-  const line = async (name: string) => {
-    const box = await dialog.getByRole('switch', { name }).locator('..').boundingBox();
-    if (!box) throw new Error(`no box for ${name}`);
-    return box;
-  };
-  const dim = await line('Dim the picture while catching up');
-  const follow = await line('Thumbnails follow the playback time');
-  const labels = await dialog.getByRole('radiogroup', { name: 'Labels' }).boundingBox();
-  if (!labels) throw new Error('no box for Labels');
-  const between = follow.y - (dim.y + dim.height);
-  const above = dim.y - (labels.y + labels.height);
-  // One group: tight (--space-row); the next group: clearly apart (--space-group).
-  expect(between).toBeLessThanOrEqual(4.5);
-  expect(above).toBeGreaterThanOrEqual(19.5);
+  await expectOneRhythm(dialog);
+  // A switch line is as high as a control, as the other settings' controls are.
+  const line = await dialog
+    .getByRole('switch', { name: 'Seamless tiles' })
+    .locator('..')
+    .boundingBox();
+  expect(line?.height).toBeGreaterThanOrEqual(31.5);
+  // The headings are the section titles, bold, apart from the regular labels.
+  const weight = await dialog
+    .getByRole('heading', { name: 'For everyone' })
+    .evaluate((heading) => getComputedStyle(heading).fontWeight);
+  expect(Number(weight)).toBeGreaterThanOrEqual(700);
+  expect(await dialog.evaluate((panel) => panel.scrollWidth <= panel.clientWidth)).toBe(true);
 
   // The cost of keeping sub streams is in its (i), not a paragraph under the switch.
   // The open tip is drawn at the page's top level, outside the options.
@@ -246,6 +280,20 @@ test.describe('a phone, 375 px wide', () => {
     expect(await drawnColumns(page)).toBe(1);
     await chooseColumns(page, '2 columns');
     await expect.poll(() => drawnColumns(page)).toBe(2);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+  });
+});
+
+test.describe('the sheet on a phone, 375 px wide', () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
+
+  test('the sheet keeps the one rhythm, without a sideways scroll', async ({ page }) => {
+    await page.goto('./#/live');
+    const sheet = await openOptions(page);
+    await expectOneRhythm(sheet);
+    expect(await sheet.evaluate((panel) => panel.scrollWidth <= panel.clientWidth)).toBe(true);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);

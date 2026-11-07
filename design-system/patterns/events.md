@@ -49,10 +49,10 @@ At 1750 px the page fills the width: lists and conditions, results, and an event
 - **Under it, the details and actions** (`EventDetails`, a `KeyValueList`): When, Length, What (kind, source), an alert's Rule ("Urgent, Front door people"), Label, Confidence; for an alert row of an older release its "⋯" (Why is this here?, Mute this rule for 1 h, an administrator's Edit its filter; `useAlertActions`, the feed's own). On a phone the sheet holds the alert's "⋯" under the player.
 - **The selection** (`useSelection`): the first result shown (the newest; urgent first where the feed orders so) is selected on open and for each new list or search; Up and Down move it, never while the focus is in a field, a slider, a menu or a list of its own, nor under a dialog; the row comes into view. A live update keeps the selection on its result while it is listed; when it goes, the first is selected.
 
-## Rules, the editor and Armed
+## Rules and the editor
 
 - **The old Rules tab and its rule editor are gone** (E2): a rule is a public filter's Rules section (priority, keep footage, on or off for everyone with an end), and the conditions are the filter editor's ([filters.md](filters.md)). "Make this an alert rule" went with them; Edit rule in an alert row's "⋯" is "Edit its filter".
-- **Armed is hidden everywhere** until the owner decides it (2026-11-05: "Without armed for now, decide later"): no switch in the top bar, More or this page, no "only while armed". The server keeps its data.
+- **Armed was removed**; filters and their rules do its job. No switch in the top bar, More or this page, and no "only while armed".
 
 ## Zones and the rules
 

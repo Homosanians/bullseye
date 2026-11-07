@@ -4232,11 +4232,6 @@ a.cardStorage:hover {
   border-top: var(--border-width) solid var(--color-border);
 }
 
-/* Armed in More: its label at the start, the switch at the end of the row. */
-.moreArm {
-  flex: 1;
-}
-
 .moreAccountRow {
   display: flex;
   align-items: center;

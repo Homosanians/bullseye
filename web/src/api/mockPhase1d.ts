@@ -48,7 +48,6 @@ import {
   type BoxEventModel,
   type AlertRuleDraft,
   type ApiRoutes,
-  type ArmedState,
   type DetectorLabel,
   type FieldError,
   type IntelligenceStatus,
@@ -352,7 +351,6 @@ function makeRules(): AlertRule[] {
     priority: 'normal',
     push: true,
     cooldownSeconds: null,
-    armedOnly: false,
     ptzAwayWholeFrame: false,
     position,
     summary: 'Any object seen anywhere, on every camera',
@@ -425,7 +423,6 @@ export function createMockPhase1d(env: Phase1dEnv): {
   });
   const missingRule = () => notFound('The alert rule was not found');
   let nextRule = 1;
-  const armed: ArmedState = { armed: true, byHand: true, until: null, schedule: null };
   const stored = makeItems(env.now);
   const zones = new Map<string, Zone[]>([
     ['gate', GATE_ZONES.map((zone) => structuredClone(zone))],
@@ -480,7 +477,6 @@ export function createMockPhase1d(env: Phase1dEnv): {
       priority: 'normal',
       push: true,
       cooldownSeconds: null,
-      armedOnly: false,
       ptzAwayWholeFrame: false,
       summary: `Any object enters ${zone.name}, on 1 camera`,
       hiddenCameras: 0,
@@ -1217,20 +1213,6 @@ export function createMockPhase1d(env: Phase1dEnv): {
       });
       views.set(env.userId(), ordered);
       return ok(200, structuredClone(ordered));
-    },
-    'GET armed': () => ok(200, structuredClone(armed)),
-    'PUT armed': (request) => {
-      if (request.schedule !== undefined) {
-        if (!env.mayManageSystem()) return forbidden();
-        if (request.schedule !== null && !isWeek(request.schedule)) {
-          return invalid('The schedule cannot be used', [
-            { path: 'schedule', message: SCHEDULE_MESSAGE },
-          ]);
-        }
-        armed.schedule = request.schedule;
-      }
-      if (request.armed !== undefined) armed.armed = request.armed;
-      return ok(200, structuredClone(armed));
     },
   };
 

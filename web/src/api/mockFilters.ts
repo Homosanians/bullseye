@@ -20,6 +20,7 @@ import {
   FILTERS_PRIVATE_MAX,
   FILTERS_ROUTES,
   NOTICE_LEVELS,
+  PROBLEM_AUDIENCE_PUBLIC_ONLY,
   PROBLEM_BUILTIN_RULE,
   PROBLEM_FILTER_IN_USE,
   PROBLEM_RULES_PUBLIC_ONLY,
@@ -769,7 +770,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
       if (!filter) return notFound('The filter was not found');
       if (filter.visibility !== 'public')
         return problem(409, 'Only a public filter notifies others', {
-          type: 'urn:bullseye:problem:audience-public-only',
+          type: PROBLEM_AUDIENCE_PUBLIC_ONLY,
         });
       if (request.audience === 'chosen') {
         audiences.delete(id);
