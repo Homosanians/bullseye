@@ -496,6 +496,46 @@ button.cardBody:focus-visible {
   min-width: 0;
 }
 
+/* The picture's zoom (the one-camera view's): nothing zoomed is painted over the bar or the row. */
+.playerZoom {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  contain: paint;
+}
+
+.playerZoomLayer {
+  position: relative;
+  transform-origin: 0 0;
+}
+
+/* At 1× the page still scrolls (phone); zoomed, a touch is the picture's. */
+.playerZoom[data-zoomable] {
+  touch-action: pan-y;
+}
+
+.playerZoom[data-zoomable][data-zoomed] {
+  cursor: grab;
+  touch-action: none;
+}
+
+.playerZoom[data-zoomable][data-zoomed]:active {
+  cursor: grabbing;
+}
+
+.playerZoom[data-zoomed] .playerZoomLayer {
+  will-change: transform;
+}
+
+.playerZoom:focus {
+  outline: none;
+}
+
+.playerZoom:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
 .playerFill {
   position: absolute;
   top: var(--space-2);
