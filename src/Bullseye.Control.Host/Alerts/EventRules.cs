@@ -83,6 +83,9 @@ public sealed class EventRules : IHostedService, IDisposable
     /// <summary>The path this host runs now.</summary>
     public RulePath Path => _paths.Rules;
 
+    /// <summary>Where the box is in the camera alarms conversion (F8 item 7): footage is kept by the rules alone after it.</summary>
+    public CameraAlarmsState Alarms => _paths.Alarms;
+
     /// <summary>When the box switched to the rules on filters; null before (see <see cref="FilterPaths.SwitchedAt"/>).</summary>
     public DateTimeOffset? SwitchedAt => _paths.SwitchedAt;
 

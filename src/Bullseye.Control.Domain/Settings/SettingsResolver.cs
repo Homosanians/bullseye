@@ -60,7 +60,6 @@ public static class SettingsResolver
             SegmentLength = pass.Value(SettingCatalog.SegmentLength, layer => layer.SegmentLength, defaults.SegmentLength),
             PreRoll = pass.Value(SettingCatalog.PreRoll, layer => layer.PreRoll, defaults.PreRoll),
             PostRoll = pass.Value(SettingCatalog.PostRoll, layer => layer.PostRoll, defaults.PostRoll),
-            CountedEvents = pass.Reference(SettingCatalog.CountedEvents, layer => layer.CountedEvents, defaults.CountedEvents) ?? [],
             HoldWindow = pass.Value(SettingCatalog.HoldWindow, layer => layer.HoldWindow, defaults.HoldWindow),
             MaxEventDuration = pass.Value(SettingCatalog.MaxEventDuration, layer => layer.MaxEventDuration, defaults.MaxEventDuration),
             RetentionTotalDays = pass.Value(SettingCatalog.RetentionTotalDays, layer => layer.RetentionTotalDays, defaults.RetentionTotalDays),

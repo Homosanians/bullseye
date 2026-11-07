@@ -26,8 +26,10 @@ public sealed class NotificationsApiTests
 
     private static async Task<ControlHostFixture> HostAsync(params INotificationChannel[] channels)
     {
+        // The matrix's notes of the retired events.counted (F8 item 7) as they were until the camera alarms conversion: held back here.
         ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
         {
+            CountedBox.Held(services);
             foreach (INotificationChannel channel in channels)
             {
                 services.AddSingleton(channel);
@@ -206,9 +208,9 @@ public sealed class NotificationsApiTests
         await using ControlHostFixture host = await HostAsync();
         Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer
         {
-            CountedEvents = [new CountedEvent(EventSource.OnvifProfileT, "motion")],
             EventRecording = new Dictionary<string, bool>(StringComparer.Ordinal) { ["events.record.onvif_profile_t.io_input"] = true },
         }).IsSaved);
+        CountedBox.Set(host.Services, null, CountedBox.Own("gate", new CountedEvent(EventSource.OnvifProfileT, "motion")));
 
         (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/notifications/rules"));
 
@@ -243,10 +245,7 @@ public sealed class NotificationsApiTests
     public async Task A_scoped_user_counts_only_the_cameras_they_may_see()
     {
         await using ControlHostFixture host = await HostAsync();
-        Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveCamera("yard", new SettingsLayer
-        {
-            CountedEvents = [new CountedEvent(EventSource.OnvifProfileT, "motion")],
-        }).IsSaved);
+        CountedBox.Set(host.Services, null, CountedBox.Own("yard", new CountedEvent(EventSource.OnvifProfileT, "motion")));
         HttpClient vera = await VeraAsync(host, Gate);
 
         (_, JsonElement rules) = await UsersApiTests.ReadAsync(await vera.GetAsync("api/v1/notifications/rules"));

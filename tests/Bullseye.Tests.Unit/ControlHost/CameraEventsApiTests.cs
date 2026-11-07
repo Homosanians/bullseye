@@ -228,17 +228,20 @@ public sealed class CameraEventsApiTests
     }
 
     [Fact]
-    public async Task The_counted_list_gives_each_camera_its_effective_alert_types_with_its_override()
+    public async Task The_counted_list_gives_each_camera_its_effective_alert_types_with_its_override_until_the_conversion_and_none_after()
     {
-        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        // events.counted is retired (F8 item 7): the route answers the lists as they stood until the camera alarms conversion.
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(CountedBox.Held);
         await host.SignInAsync();
         MediaLinkTests.AddCamera(host, "gate");
         MediaLinkTests.AddCamera(host, "yard");
-        var settings = host.Services.GetRequiredService<SettingsStore>();
-        Assert.True(settings.SaveGlobal(new SettingsLayer { CountedEvents = [new CountedEvent(EventSource.OnvifProfileT, "motion")] }).IsSaved);
-        Assert.True(settings.SaveCamera("yard", new SettingsLayer { CountedEvents = [new CountedEvent(EventSource.OnvifProfileM)] }).IsSaved);
+        CountedBox.Set(host.Services, [new CountedEvent(EventSource.OnvifProfileT, "motion")], CountedBox.Own("yard", new CountedEvent(EventSource.OnvifProfileM)));
 
         Assert.Equal(["gate:onvif_profile_t.motion", "yard:onvif_profile_m"], (await CountedAsync(host.Client)).Order(StringComparer.Ordinal));
+
+        Assert.NotNull(new Bullseye.Control.Host.Alerts.CameraAlarmsMigration(host.Services.GetRequiredService<ControlDatabase>(), host.Time,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance).Run());
+        Assert.Equal(["gate:", "yard:"], (await CountedAsync(host.Client)).Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -256,12 +259,10 @@ public sealed class CameraEventsApiTests
     [Fact]
     public async Task A_live_only_user_gets_the_alert_types_of_the_cameras_in_scope_and_no_others()
     {
-        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(CountedBox.Held);
         MediaLinkTests.AddCamera(host, "gate");
         MediaLinkTests.AddCamera(host, "yard");
-        var settings = host.Services.GetRequiredService<SettingsStore>();
-        Assert.True(settings.SaveGlobal(new SettingsLayer { CountedEvents = [new CountedEvent(EventSource.OnvifProfileM, "person")] }).IsSaved);
-        Assert.True(settings.SaveCamera("gate", new SettingsLayer { CountedEvents = [new CountedEvent(EventSource.OnvifProfileT, "tamper")] }).IsSaved);
+        CountedBox.Set(host.Services, [new CountedEvent(EventSource.OnvifProfileM, "person")], CountedBox.Own("gate", new CountedEvent(EventSource.OnvifProfileT, "tamper")));
 
         await ScopedUser.Custom("lena", Permissions.Live, "gate").SignInAsync(host, host.Client);
 

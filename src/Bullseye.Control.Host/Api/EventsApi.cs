@@ -223,21 +223,22 @@ public static class EventsApi
 
     /// <summary>
     /// Which event types are Alerts on each camera the user may see the events of: the effective <c>events.counted</c>, global
-    /// with the camera's override. A timeline that shows Alerts only reads it; the settings themselves stay for those who may edit them.
+    /// with the camera's override. Deprecated (F8 item 7): the setting is retired, and alerts are filters ("Camera alarms"). Until the box
+    /// converted it answers the lists as they stood; after, every camera's list is empty.
     /// </summary>
-    private static IResult ListCounted(HttpContext context, CameraStore cameras, SettingsStore settings)
+    private static IResult ListCounted(HttpContext context, CameraStore cameras, Alerts.CameraAlarmsState alarms)
     {
         if (context.Principal() is not { } viewer)
         {
             return Problems.NoSession();
         }
 
-        StoredSettings stored = settings.Snapshot();
+        bool converted = alarms.ConvertedAt is not null;
         return Results.Ok(new CountedListModel([.. cameras.List()
             .Where(camera => AccessControl.Decide(viewer, AccessAction.ViewEvents, camera.Id).Allowed)
             .Select(camera => new CameraCountedModel(
                 camera.Id,
-                [.. stored.Resolve(camera.Id).Settings.CountedEvents.Select(item => new CountedTypeModel(EventSourceNames.Name(item.Source), item.Kind))]))]));
+                converted ? [] : [.. alarms.Lists.For(camera.Id).Select(item => new CountedTypeModel(EventSourceNames.Name(item.Source), item.Kind))]))]));
     }
 
     /// <summary>

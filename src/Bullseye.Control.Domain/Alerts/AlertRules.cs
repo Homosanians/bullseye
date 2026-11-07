@@ -82,16 +82,16 @@ public static class AlertRules
     }
 
     /// <summary>
-    /// The built-in camera events rule (1d question 6): a camera event of this source and kind is counted for the camera
-    /// (<c>events.counted</c>), and our detector's gate lets it alert (<see cref="CameraEventGate.MayAlert"/>): on a camera with our detector
-    /// on, the camera's objects and motion do not match.
+    /// The built-in camera events rule (1d question 6), until the camera alarms conversion (F8 item 7): a camera event of this source and kind
+    /// is <paramref name="counted"/> for the camera (the retired <c>events.counted</c>), and our detector's gate lets it alert
+    /// (<see cref="CameraEventGate.MayAlert"/>): on a camera with our detector on, the camera's objects and motion do not match.
     /// </summary>
-    public static bool MatchesCameraEvent(string source, string kind, EffectiveSettings camera)
+    public static bool MatchesCameraEvent(string source, string kind, EffectiveSettings camera, bool counted)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(kind);
         ArgumentNullException.ThrowIfNull(camera);
-        return CameraEventGate.MayAlert(source, kind, camera.DetectionEnabled) && CameraEventReach.MayAlert(camera, source, kind);
+        return CameraEventGate.MayAlert(source, kind, camera.DetectionEnabled) && CameraEventReach.MayAlert(camera, source, kind, counted);
     }
 
     private static RuleMatch? Matches(AlertRule rule, ObjectFacts facts, List<(Zone Zone, DateTimeOffset At)> entered, CameraZones camera, DateTimeOffset at, TimeZoneInfo boxZone)

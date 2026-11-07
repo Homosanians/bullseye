@@ -176,8 +176,6 @@ public static class SettingsValidator
         check.Level(SettingCatalog.PostRoll, layer.PostRoll is not null);
         check.Range(SettingPaths.PostRoll, layer.PostRoll, TimeSpan.Zero, SettingLimits.MaxRoll);
 
-        check.Level(SettingCatalog.CountedEvents, layer.CountedEvents is not null);
-        check.CountedEvents(layer.CountedEvents);
 
         check.Level(SettingCatalog.HoldWindow, layer.HoldWindow is not null);
         check.Range(SettingPaths.HoldWindow, layer.HoldWindow, TimeSpan.Zero, SettingLimits.MaxHoldWindow);
@@ -835,35 +833,6 @@ public static class SettingsValidator
                 Add(path, string.Create(
                     CultureInfo.InvariantCulture,
                     $"Must be a number between {SettingLimits.MinPercent} and {SettingLimits.MaxPercent} percent."));
-            }
-        }
-
-        public void CountedEvents(IReadOnlyList<CountedEvent>? counted)
-        {
-            for (int i = 0; i < (counted?.Count ?? 0); i++)
-            {
-                string path = Indexed(SettingPaths.CountedEvents, i);
-                CountedEvent? entry = counted![i];
-                if (entry is null)
-                {
-                    Add(path, "The entry is empty.");
-                }
-                else if (!Enum.IsDefined(entry.Source))
-                {
-                    Add(path, "Not one of the event sources.");
-                }
-                else if (entry.Kind is not null && !IsTrimmedName(entry.Kind))
-                {
-                    Add(path, "A kind must not be empty or start or end with whitespace; leave it out to count every kind.");
-                }
-                else if (entry.Kind is not null
-                    && !entry.Kind.StartsWith(Events.CameraEventKinds.VendorPrefix, StringComparison.Ordinal)
-                    && !string.Equals(entry.Kind, entry.Kind.ToLowerInvariant(), StringComparison.Ordinal))
-                {
-                    // Kinds compare by ordinal, so "Person" would never match the "person" events carry. A camera's own topic
-                    // (vendor.RuleEngine/CellMotion) is carried as the camera spells it, so it keeps its case.
-                    Add(path, "A kind is written in lower case.");
-                }
             }
         }
 

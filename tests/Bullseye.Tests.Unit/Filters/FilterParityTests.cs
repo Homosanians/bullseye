@@ -43,7 +43,7 @@ public sealed class FilterParityTests(ITestOutputHelper output)
         parity.Add("Staying anywhere", RuleConditions.Any with { Labels = Pick.Only("person") }, new RuleTrigger(RuleTriggerKind.Stays, 20));
         parity.Add("Porch next hour", RuleConditions.Any with { Zones = Pick.Only(ZonePick.ById(AlertWalk.PorchZone)) }, RuleTrigger.Enters,
             schedule: OnlyHour(TimeZoneInfo.ConvertTime(hour.AddHours(1), parity.BoxZone).Hour));
-        parity.Walk.Save(parity.Walk.Layer with { CountedEvents = [new CountedEvent(EventSource.OnvifProfileM), new CountedEvent(EventSource.OnvifProfileT, CameraEventKinds.Tamper)] });
+        CountedBox.Set(parity.Walk.Host.Services, [new CountedEvent(EventSource.OnvifProfileM), new CountedEvent(EventSource.OnvifProfileT, CameraEventKinds.Tamper)]);
         parity.Add("Off", RuleConditions.Any with { Zones = Pick.Only(ZonePick.ById(AlertWalk.DriveZone)) }, RuleTrigger.Enters, enabled: false);
         parity.Backfill();
 
@@ -514,11 +514,12 @@ public sealed class FilterParityTests(ITestOutputHelper output)
                 }
             }
 
-            EffectiveSettings settings = Walk.Host.Services.GetRequiredService<SettingsStore>().Resolve("gate").Settings;
+            SettingsStore store = Walk.Host.Services.GetRequiredService<SettingsStore>();
+            EffectiveSettings settings = store.Resolve("gate").Settings;
             foreach (string id in _cameraEvents)
             {
                 BoxEvent e = Walk.Host.Events.Find(id)!;
-                if (Builtin().Enabled && AlertRules.MatchesCameraEvent(e.Source, e.Kind, settings))
+                if (Builtin().Enabled && AlertRules.MatchesCameraEvent(e.Source, e.Kind, settings, store.CountedBefore.Counts("gate", e.Source, e.Kind)))
                 {
                     today[Builtin().Id].Add(id);
                 }
@@ -560,7 +561,7 @@ public sealed class FilterParityTests(ITestOutputHelper output)
             EffectiveSettings gate = settings.Resolve("gate").Settings;
             FilterZone[] zones = [.. Walk.Host.Services.GetRequiredService<ZoneStore>().List("gate").Select(zone => new FilterZone("gate", zone.Id, zone.Name))];
             return new FilterContext(zones, settings.ResolveGlobal().Settings.TimeZone,
-                [new FilterCamera("gate", gate.DetectionEnabled, [.. gate.CountedEvents.OfType<CountedEvent>().Select(counted => (EventSourceNames.Name(counted.Source), counted.Kind))])]);
+                [new FilterCamera("gate", gate.DetectionEnabled, [.. settings.CountedBefore.For("gate").Select(counted => (EventSourceNames.Name(counted.Source), counted.Kind))])]);
         }
 
         /// <summary>The event as a filter reads it: its data as the change carried it, its objects as the log holds them now.</summary>

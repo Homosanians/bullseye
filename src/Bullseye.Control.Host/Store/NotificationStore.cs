@@ -66,6 +66,7 @@ public sealed class NotificationStore(ControlDatabase database, TimeProvider? ti
         }
 
         HashSet<string> filters = [.. FilterStore.All(connection, null).Select(filter => filter.Id)];
+        bool converted = Alerts.FilterPaths.Read(connection, null, Alerts.CameraAlarmsMigration.DoneKey) is not null;
         Dictionary<string, Domain.Notifications.Subscription> mine = SubscriptionStore.All(connection, null)
             .Where(subscription => subscription.UserId == userId).ToDictionary(subscription => subscription.FilterId, StringComparer.Ordinal);
         return
@@ -75,7 +76,9 @@ public sealed class NotificationStore(ControlDatabase database, TimeProvider? ti
                 string filter = NotificationTriggers.AlertRuleOf(row.Trigger) ?? Domain.Notifications.SystemFilters.IdOf(row.Trigger);
                 if (!filters.Contains(filter))
                 {
-                    return row;
+                    // F8 item 7: a camera's own row whose system filter the camera alarms conversion retired sends by nothing; the
+                    // "Camera alarms" filters do.
+                    return converted && Alerts.CameraAlarmsMigration.IsCameraOwn(row.Trigger) ? row with { Push = false, Email = false } : row;
                 }
 
                 return mine.TryGetValue(filter, out Domain.Notifications.Subscription? subscription)

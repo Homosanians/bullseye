@@ -27,6 +27,7 @@ public static class SettingPaths
     public const string SegmentLength = "recording.segment_length";
     public const string PreRoll = "events.pre_roll";
     public const string PostRoll = "events.post_roll";
+    /// <summary>Retired (F8 item 7): its Alert column became the "Camera alarms" filters and its Keep footage their keep-footage rules.</summary>
     public const string CountedEvents = "events.counted";
     public const string HoldWindow = "events.hold_window";
     public const string MaxEventDuration = "events.max_duration";
@@ -167,9 +168,6 @@ public static class SettingCatalog
 
     public static SettingInfo PostRoll { get; } = new(
         SettingPaths.PostRoll, GlobalAndCamera, "seconds", "Kept after an event ends.");
-
-    public static SettingInfo CountedEvents { get; } = new(
-        SettingPaths.CountedEvents, GlobalAndCamera, "sources and kinds", "Which event sources and kinds protect footage and alert.");
 
     public static SettingInfo HoldWindow { get; } = new(
         SettingPaths.HoldWindow, GlobalAndCamera, "seconds", "How long unprotected segments wait before deletion in Events only.");
@@ -415,7 +413,6 @@ public static class SettingCatalog
         SegmentLength,
         PreRoll,
         PostRoll,
-        CountedEvents,
         HoldWindow,
         MaxEventDuration,
         RetentionTotalDays,

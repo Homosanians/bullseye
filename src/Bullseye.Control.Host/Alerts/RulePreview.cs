@@ -31,7 +31,7 @@ public sealed record PreviewResult(int Count, bool Estimated, IReadOnlyList<Prev
 /// (15c's Enters) and how long it stayed are not stored. The live engine may differ there.</item>
 /// </list>
 /// </summary>
-public sealed class RulePreview(ObjectStore objects, EventStore events, ZoneStore zones, SettingsStore settings, TimeProvider time)
+public sealed class RulePreview(ObjectStore objects, EventStore events, ZoneStore zones, SettingsStore settings, TimeProvider time, CameraAlarmsState? alarms = null)
 {
     /// <summary>How far back the preview looks.</summary>
     public static readonly TimeSpan Window = TimeSpan.FromHours(24);
@@ -86,7 +86,7 @@ public sealed class RulePreview(ObjectStore objects, EventStore events, ZoneStor
                 }
 
                 read++;
-                if (e.CameraId is { } id && Camera(id) is { } camera && AlertRules.MatchesCameraEvent(e.Source, e.Kind, camera.Settings))
+                if (e.CameraId is { } id && Camera(id) is { } camera && AlertRules.MatchesCameraEvent(e.Source, e.Kind, camera.Settings, (alarms?.Lists ?? Domain.Filters.CountedLists.None).Counts(id, e.Source, e.Kind)))
                 {
                     matched++;
                     Keep(rows, new PreviewRow(id, e.StartUtc, MatchTriggers.Event, e.Kind, [], null, e.Id));
