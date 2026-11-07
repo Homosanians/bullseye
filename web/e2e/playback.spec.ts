@@ -30,7 +30,7 @@ test('a click in the past plays from there: the address, the tile and the marker
   const at = Number(new URL(page.url()).hash.split('at=')[1]);
   const tile = page.locator('figure[data-device="gate"]');
   await expect(tile).toHaveAttribute('data-mode', 'playback');
-  await expect(tile.getByText(/^Playback · /)).toBeVisible();
+  await expect(tile.getByText(/^Playback, /)).toBeVisible();
   // Never both: the word Live is not on the tile while a recording is.
   await expect(tile.getByText('Live', { exact: true })).toHaveCount(0);
   // The mocked box has no files; the tile says so, and the marker is where the click was.

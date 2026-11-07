@@ -178,7 +178,7 @@ test('a finger on the handle held at the end of the track scrolls the window on,
   // Taken at the playhead, moved off the spot, then held at the bottom (past) end.
   await fingers.swipe(page, handle, { x, y: handle.y + 30 }, 4);
   await fingers.swipe(page, { x, y: handle.y + 30 }, { x, y: playing.y + playing.height - 10 }, 8);
-  await expect(tile.getByText(/^Preview · /)).toBeVisible();
+  await expect(tile.getByText(/^Preview, /)).toBeVisible();
 
   // The finger is still; the window goes on into the past, and the handle with it.
   await expect
@@ -198,7 +198,7 @@ test('a finger on the handle held at the end of the track scrolls the window on,
   await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
   const at = Number(new URL(page.url()).hash.split('at=')[1]);
   expect(at).toBeLessThan(picked.now - 10 * 60_000);
-  await expect(tile.getByText(/^Playback · /)).toBeVisible();
+  await expect(tile.getByText(/^Playback, /)).toBeVisible();
 });
 
 test('two fingers on the track zoom the scale, apart for finer', async ({ page }) => {
@@ -252,13 +252,13 @@ test('a finger on the handle dragged from live puts the view in Playback with on
   if (!at) throw new Error('no playhead');
   const from = { x, y: at.y + at.height / 2 };
   await fingers.swipe(page, from, { x, y: from.y + 40 }, 6);
-  await expect(tile.getByText(/^Preview · /)).toBeVisible();
+  await expect(tile.getByText(/^Preview, /)).toBeVisible();
   expect(page.url()).toBe(entered);
 
   // Letting go seeks exactly: the address is replaced, no step is added.
   await fingers.up();
   await expect.poll(() => page.url()).not.toBe(entered);
-  await expect(tile.getByText(/^Playback · /)).toBeVisible();
+  await expect(tile.getByText(/^Playback, /)).toBeVisible();
   expect(await page.evaluate(() => window.history.length)).toBe(steps + 1);
 
   // Back to live as usual.

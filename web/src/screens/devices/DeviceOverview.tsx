@@ -41,7 +41,7 @@ import { RelativeTime } from './RelativeTime';
 import type { CameraHealth } from './deviceFilters';
 import styles from './devices.module.css';
 
-/** "3840×2160 · H.265 · 20 fps", leaving out what is not measured yet. */
+/** "3840×2160, H.265, 20 fps", leaving out what is not measured yet. */
 function streamFacts(stream: DeviceStream | undefined): string {
   if (!stream) return 'None';
   const parts = [
@@ -49,7 +49,7 @@ function streamFacts(stream: DeviceStream | undefined): string {
     stream.codec ? codecWords(stream.codec) : null,
     stream.frameRate ? `${stream.frameRate} fps` : null,
   ].filter((part): part is string => part !== null);
-  return parts.length > 0 ? parts.join(' · ') : 'Not measured yet';
+  return parts.length > 0 ? parts.join(', ') : 'Not measured yet';
 }
 
 const RECORDS: Record<Device['recordingMode'], string> = {

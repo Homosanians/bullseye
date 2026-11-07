@@ -129,8 +129,7 @@ function Preview({
           </span>
         )}
         <span className={styles.previewTime}>
-          <time dateTime={first.start}>{clock.full(startMs)}</time> ·{' '}
-          {durationWords(startMs, endMs)}
+          <time dateTime={first.start}>{clock.full(startMs)}</time>, {durationWords(startMs, endMs)}
         </span>
       </button>
     </div>,

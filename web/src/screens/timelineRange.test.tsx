@@ -93,7 +93,7 @@ async function openAt(
   );
   render(admin ? <AsAdmin {...(admin.me ? { me: admin.me } : {})}>{ui}</AsAdmin> : ui);
   const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
-  await within(screen.getByRole('figure', { name: 'Gate' })).findByText(/^Playback · /);
+  await within(screen.getByRole('figure', { name: 'Gate' })).findByText(/^Playback, /);
   return bar;
 }
 

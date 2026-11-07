@@ -859,7 +859,7 @@ test('the time scroller is a slider: live at the top, the past by the arrow keys
   // The picture is the recording now, not the live one.
   const gate = screen.getByRole('figure', { name: 'Gate' });
   expect(gate).toHaveAttribute('data-mode', 'playback');
-  expect(within(gate).getByText(/^Playback · /)).toBeInTheDocument();
+  expect(within(gate).getByText(/^Playback, /)).toBeInTheDocument();
   expect(within(gate).queryByText('Live')).not.toBeInTheDocument();
   expect(within(scroller).getByRole('button', { name: 'Back to live' })).toBeInTheDocument();
 

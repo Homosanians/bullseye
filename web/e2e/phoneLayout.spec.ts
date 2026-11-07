@@ -775,10 +775,10 @@ for (const size of SIZES) {
       await expectStandingGrid(page, size, { pictures: false });
       const scroller = page.getByRole('region', { name: 'Time' });
       await expect(scroller.getByRole('button', { name: 'Back to live' })).toBeVisible();
-      // A tile's caption is one small row, the dot and the name: no "Playback · time" in sight.
+      // A tile's caption is one small row, the dot and the name: no "Playback, time" in sight.
       const playbackCaption = await captionOf(page, 'gate');
       expect(playbackCaption.height).toBeLessThanOrEqual(28);
-      expect(playbackCaption.words).toMatch(/^Playback · /);
+      expect(playbackCaption.words).toMatch(/^Playback, /);
       expect(playbackCaption.wordsWidth).toBeLessThanOrEqual(1);
       await expect(tiles.first().getByText('No picture', { exact: true })).toBeHidden();
       // The bar between the block and the scale, on one row.

@@ -310,7 +310,7 @@ export function detailLine(detail: GapDetail, timeWords: (ms: number) => string)
 
 /**
  * A gap's one label (several stacked "feels wrong"), which opens the list of
- * what happened in the gap, with times, on hover, focus or a tap (`InfoTip`).
+ * what happened in the gap, one line each with its time, on hover, focus or a tap (`InfoTip`).
  */
 function GapWords({
   band,
@@ -325,7 +325,9 @@ function GapWords({
   if (timeWords === undefined || details.length === 0) return <>{label}</>;
   return (
     <InfoTip about={label} text={label} buttonLabel={`${label}. What happened`}>
-      {details.map((detail) => detailLine(detail, timeWords)).join(' · ')}
+      {details.map((detail, at) => (
+        <p key={at}>{detailLine(detail, timeWords)}</p>
+      ))}
     </InfoTip>
   );
 }

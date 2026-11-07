@@ -673,7 +673,7 @@ test('the grid in Playback is a block of two columns over its standing scale, an
   // Scrolled into view it plays again, in step with the others.
   await tiles.last().scrollIntoViewIfNeeded();
   await expect(tiles.last()).not.toHaveAttribute('data-state', 'paused');
-  await expect(tiles.last()).toContainText(/Playback · /);
+  await expect(tiles.last()).toContainText(/Playback, /);
   await expectNoSidewaysScroll(page, 'the grid in Playback');
 });
 

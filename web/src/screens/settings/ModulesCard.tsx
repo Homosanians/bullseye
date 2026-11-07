@@ -49,7 +49,11 @@ export function moduleSummary(module: ModuleInfo, globallyOn: boolean): string |
   if (state) parts.push(state);
   if (!module.licensed) parts.push('Not licensed');
   if (module.worker !== null) parts.push(`Runs on ${module.worker}`);
-  return parts.length > 0 ? parts.join(' · ') : null;
+  // One phrase, with commas: "On for 2 cameras, not licensed, runs on worker-1".
+  const phrase = parts.map((part, at) =>
+    at === 0 ? part : part.charAt(0).toLowerCase() + part.slice(1),
+  );
+  return phrase.length > 0 ? phrase.join(', ') : null;
 }
 
 /** The plates module's own settings (1f D10), globally; a camera's own values come with 1f Task 19. */
