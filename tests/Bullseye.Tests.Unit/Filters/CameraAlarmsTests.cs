@@ -72,7 +72,7 @@ public sealed class CameraAlarmsTests
     }
 
     [Fact]
-    public void The_conditions_pass_exactly_what_counted_on_each_camera_and_a_camera_of_its_own_gets_its_own_filter()
+    public void The_conditions_pass_exactly_what_counted_on_each_camera_in_one_filter_with_a_group_per_list()
     {
         CountedEvent[] global = [new(EventSource.OnvifProfileT), new(EventSource.OnvifProfileM, "line_cross")];
         using SwitchoverBox box = Box(global, new Dictionary<string, IReadOnlyList<CountedEvent>>(StringComparer.Ordinal) { ["yard"] = [new(EventSource.OnvifProfileT, "tamper")] });
@@ -80,12 +80,13 @@ public sealed class CameraAlarmsTests
 
         Conversion(box).Run();
 
-        // The yard's own list is a filter of its own; the global one leaves the yard out (motion, which Anna pushes, and tamper, which everyone
-        // does, are split by what the users chose).
-        Filter[] alarms = Alarms(box);
-        Assert.Contains(alarms, filter => filter.Conditions!.All.OfType<CameraCondition>().Any(camera => camera.Cameras.Include.SequenceEqual(["yard"])));
-        Assert.All(alarms.Where(filter => filter.Conditions!.All.OfType<CameraCondition>().Single().Cameras.LeaveOut.Count > 0),
-            filter => Assert.Equal(["yard"], filter.Conditions!.All.OfType<CameraCondition>().Single().Cameras.LeaveOut));
+        // One "Camera alarms" (the controller's ruling): an OR group, the global list's cameras (the yard left out) and the yard's own.
+        Filter alarms = Assert.Single(Alarms(box));
+        AnyOfCondition groups = Assert.IsType<AnyOfCondition>(Assert.Single(alarms.Conditions!.All));
+        Assert.Equal(2, groups.Groups.Count);
+        Assert.Equal(["yard"], groups.Groups[0].OfType<CameraCondition>().Single().Cameras.LeaveOut);
+        Assert.Equal(["yard"], groups.Groups[1].OfType<CameraCondition>().Single().Cameras.Include);
+        Assert.Empty(FilterConditions.Check(new FilterConditions([.. alarms.Conditions!.All])));
         var context = new FilterContext([], TimeZoneInfo.Utc);
         // Each source's own kinds (a camera's vendor topics are Profile T's), as events carry them.
         (string Source, string[] Kinds)[] events =
@@ -101,7 +102,7 @@ public sealed class CameraAlarmsTests
                 foreach (string kind in kinds)
                 {
                     var e = new FilterEvent("e", camera, source, kind, DateTimeOffset.UnixEpoch, []);
-                    bool passes = alarms.Any(filter => filter.Passes(e, FilterReader.Admin, context));
+                    bool passes = alarms.Passes(e, FilterReader.Admin, context);
                     bool counted = source != "server_analytics" && lists.Counts(camera, source, kind);
                     Assert.True(counted == passes, $"{camera} {source}.{kind}: counted {counted}, passes {passes}");
                 }
@@ -147,22 +148,99 @@ public sealed class CameraAlarmsTests
     }
 
     [Fact]
-    public void Users_who_chose_differently_for_two_kinds_get_one_filter_per_set_so_no_one_gets_a_notice_they_did_not()
+    public void Users_who_chose_differently_for_two_kinds_keep_one_filter_and_every_channel_any_row_had()
     {
         using SwitchoverBox box = Box();
-        // Anna turned the push of line crossing off: the analytics' other kinds and tamper still push.
+        // Anna e-mails tamper and turned line crossing off; her other rows push. One filter, every channel she had: nothing she got is lost,
+        // and e-mail now comes for every kind too (the delivery settings own the channels, PR 158; the gate lists such extras).
         box.Execute($"DELETE FROM subscriptions WHERE user_id = 'anna' AND filter_id = '{SystemFilters.IdOf("onvif_profile_m.line_cross")}';");
+        box.Execute($"UPDATE subscriptions SET channels = '[\"email\",\"push\"]', level = 'important' WHERE user_id = 'anna' AND filter_id = '{SystemFilters.IdOf("onvif_profile_t.tamper")}';");
 
         Conversion(box).Run();
 
-        Filter[] alarms = Alarms(box);
-        Assert.Equal(2, alarms.Length);
-        Filter line = Assert.Single(alarms, filter => Conditions(filter).Contains("line_cross", StringComparison.Ordinal));
-        Assert.Equal(new FilterConditions([new SourceCondition(Pick.Only("onvif_profile_m")), new KindCondition(Pick.Only("line_cross"))]).ToJson(), Conditions(line));
-        var subscriptions = new SubscriptionStore(box.Database, box.Time);
-        Assert.Null(subscriptions.Of("anna", line.Id));
-        Assert.NotNull(subscriptions.Of("ivan", line.Id));
-        Assert.NotNull(subscriptions.Of("anna", Builtin));
+        Filter alarms = Assert.Single(Alarms(box));
+        Subscription anna = new SubscriptionStore(box.Database, box.Time).Of("anna", alarms.Id)!;
+        Assert.Equal(["email", "push"], anna.Channels);
+        Assert.Equal(NoticeLevel.Important, anna.Level);
+    }
+
+    [Fact]
+    public void Past_the_limits_each_list_is_a_filter_named_by_its_cameras_never_numbered()
+    {
+        // Twelve cameras, each with a list of its own: three conditions a list, past the 32 one filter holds.
+        string[] ids = [.. Enumerable.Range(1, 12).Select(n => $"cam{n:00}")];
+        var own = new Dictionary<string, IReadOnlyList<CountedEvent>>(StringComparer.Ordinal);
+        string[] kinds = ["motion", "tamper", "audio_alarm", "io_input"];
+        for (int n = 0; n < ids.Length; n++)
+        {
+            own[ids[n]] = [new(EventSource.OnvifProfileT, kinds[n % 4]), new(EventSource.OnvifProfileM, n < 4 ? "person" : n < 8 ? "vehicle" : "face")];
+        }
+
+        using SwitchoverBox box = Box(null, own);
+        box.Execute(string.Join(" ", ids.Select(id => $"INSERT INTO cameras (id, name, manufacturer, model, host, secret, created_ms) VALUES ('{id}', 'Camera {id[3..]}', 'M', 'X', '192.0.2.9', x'00', 0);")));
+
+        Conversion(box).Run();
+
+        // The cameras that follow the global list keep "Camera alarms" (the built-in's id); each own list is named by its camera.
+        string[] names = [.. Alarms(box).Select(filter => filter.Name)];
+        Assert.Equal(13, names.Length);
+        Assert.Single(names, name => name == CameraAlarmsPlan.AlarmsName);
+        Assert.Equal(12, names.Count(name => name.StartsWith("Camera alarms, Camera ", StringComparison.Ordinal)));
+        Assert.DoesNotContain(names, name => name.Contains('(', StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Our_detectors_kept_footage_is_in_an_administrators_list_and_hidden_from_everyone_else_those_made_later_too()
+    {
+        using SwitchoverBox box = Box();
+        Conversion(box).Run();
+        var filters = new FilterStore(box.Database, box.Time);
+        string footage = filters.All().Single(filter => filter.Name == CameraAlarmsPlan.FootageName).Id;
+
+        Assert.False(filters.Places("ada").Single(place => place.FilterId == footage).Hidden);
+        Assert.True(filters.Places("anna").Single(place => place.FilterId == footage).Hidden);
+
+        box.Execute("INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES ('vic', 'vic', 'vic', 'x', 'viewer', 9);");
+        box.Database.Write((connection, transaction) =>
+        {
+            CameraAlarmsMigration.PlaceFootageFor(connection, transaction, "vic", admin: false);
+            return 0;
+        });
+        Assert.True(filters.Places("vic").Single(place => place.FilterId == footage).Hidden);
+    }
+
+    [Fact]
+    public void A_filter_that_still_held_the_retired_counted_condition_has_the_kinds_written_out()
+    {
+        using SwitchoverBox box = Box();
+        var copy = new Filter("copy", "My camera events", "anna", FilterVisibility.Private, null,
+            new FilterConditions([new CameraCondition(Pick.Only("gate")), new CountedCondition()]), 1, "anna", SwitchoverBox.Now, SwitchoverBox.Now);
+        box.Database.Write((connection, transaction) =>
+        {
+            FilterStore.Insert(connection, transaction, copy);
+            return 0;
+        });
+
+        CameraAlarmsCopy made = Conversion(box).Run()!;
+
+        Filter written = new FilterStore(box.Database, box.Time).Find("copy")!;
+        Assert.Equal(1, made.Rewritten);
+        Assert.Equal(
+            new FilterConditions([
+                new CameraCondition(Pick.Only("gate")),
+                new SourceCondition(Pick.Only("onvif_profile_m", "onvif_profile_t")),
+                new KindCondition(Pick.Only("face", "intrusion", "line_cross", "person", "plate", "tamper", "vehicle")),
+            ]).ToJson(),
+            written.Conditions!.ToJson());
+        Assert.Equal(2, written.Revision);
+    }
+
+    [Fact]
+    public void The_counted_condition_is_refused_in_a_filter_made_or_changed_and_still_read_from_a_stored_one()
+    {
+        var held = new FilterConditions([new CountedCondition()]);
+        Assert.Equal("conditions[0]", Assert.Single(FilterConditions.Check(held)).Path);
+        Assert.IsType<CountedCondition>(Assert.Single(FilterConditions.FromJson(held.ToJson())!.All));
     }
 
     [Fact]

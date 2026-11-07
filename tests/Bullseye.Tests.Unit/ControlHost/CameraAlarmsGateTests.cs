@@ -19,10 +19,16 @@ namespace Bullseye.Tests.Unit.ControlHost;
 /// <summary>
 /// The owner's gate for F8 item 7: "everyone who got a notice still gets the same notice, and the same footage is kept". One fixture stream goes
 /// through a box that still answers as <c>events.counted</c> did (the built-in rule, the counted gate, footage by the list) and, on another set up
-/// alike, through the box after the camera alarms conversion (the "Camera alarms" filters, their subscriptions and keep-footage rules). The
-/// notices must be the same, to the same users, on the same channels, in one order across the channels, and the same footage protected on
-/// each camera. The one listed difference: a subscription to a filter other than the converted ones (here All events) that passes a camera
-/// kind which was not ticked Alert notifies of it now; the filter decides alone.
+/// alike, through the box after the camera alarms conversion (one "Camera alarms" filter, its subscriptions and keep-footage rule). Every notice
+/// of before comes again, to the same user, on the same channel, in the same order, and the same event footage is protected on each camera.
+/// The listed differences, which never take a notice or footage away:
+/// <list type="bullet">
+/// <item>a subscription to a filter other than Camera alarms (here All events) that passes a camera kind which was not ticked Alert notifies of it now;</item>
+/// <item>a user's channels are one set for every camera kind (the controller's ruling: the delivery settings own channels, PR 158): a channel a
+/// user had for one kind now sends for the others too;</item>
+/// <item>a camera's event kept by Camera alarms' keep-footage rule is alert footage too (retention reads both alike since a project decision): the
+/// alert part only grows.</item>
+/// </list>
 /// </summary>
 public sealed class CameraAlarmsGateTests(ITestOutputHelper output)
 {
@@ -48,7 +54,7 @@ public sealed class CameraAlarmsGateTests(ITestOutputHelper output)
         Assert.Null(before.Host.Services.GetRequiredService<CameraAlarmsState>().ConvertedAt);
         Assert.NotNull(after.Host.Services.GetRequiredService<CameraAlarmsState>().ConvertedAt);
 
-        var footage = new Dictionary<AlertWalk, string[]>();
+        var footage = new Dictionary<AlertWalk, (EventFootageSet Set, DateTimeOffset Now)>();
         foreach (AlertWalk walk in new[] { before, after })
         {
             footage[walk] = await StreamAsync(walk, opened[walk]);
@@ -59,13 +65,21 @@ public sealed class CameraAlarmsGateTests(ITestOutputHelper output)
         output.WriteLine("Before:" + Environment.NewLine + string.Join(Environment.NewLine, old));
         output.WriteLine("After:" + Environment.NewLine + string.Join(Environment.NewLine, now));
 
-        // The listed difference: Boris's All events now tells him of the yard's person and loud sound, which the yard did not tick Alert (the
-        // gate's motion stays out: our detector is on there, and the camera's motion and objects are its to alert on).
-        string[] wider = [.. now.Where(line => !old.Contains(line))];
+        // Nothing lost: every notice of before, in its order, among those of after.
+        string[] extra = [.. now.Where(line => !old.Contains(line))];
+        Assert.Equal(old, [.. now.Where(line => !extra.Contains(line))]);
+        output.WriteLine("Extra:" + Environment.NewLine + string.Join(Environment.NewLine, extra));
+
+        // The listed differences, and nothing else. Boris's All events now tells him of the yard's person and loud sound, which the yard did
+        // not tick Alert (the gate's motion stays out: our detector is on there). A user's rows are one subscription now: Anna's e-mail, which
+        // she had for tamper, comes for every camera alarm, and the admin, who had motion's row off, is told of the yard's motion by push, as of
+        // the rest of Camera alarms.
+        string[] wider = [.. extra.Where(line => line.StartsWith("boris push ", StringComparison.Ordinal))];
         Assert.Equal(
             ["boris push onvif_profile_m.person yard", "boris push onvif_profile_t.audio_alarm yard"],
             wider.Select(line => line[..line.IndexOf(" started", StringComparison.Ordinal)]));
-        Assert.Equal(old, [.. now.Where(line => !wider.Contains(line))]);
+        string[] rows = [.. extra.Except(wider).Select(line => line[..line.IndexOf(" started", StringComparison.Ordinal)])];
+        Assert.Equal(["admin push onvif_profile_t.motion yard", "anna email onvif_profile_t.motion yard", "anna email onvif_profile_m.line_cross gate"], rows);
 
         // The stream reaches every kind of notice: none agrees by sending nothing.
         Assert.Contains(old, line => line.StartsWith("anna email onvif_profile_t.tamper", StringComparison.Ordinal));
@@ -78,18 +92,33 @@ public sealed class CameraAlarmsGateTests(ITestOutputHelper output)
         Assert.DoesNotContain(now, line => line.Contains("onvif_profile_m.person gate", StringComparison.Ordinal));
         Assert.Contains(old, line => line.Contains("alert_rule.", StringComparison.Ordinal));
 
-        // The footage: the same ranges protected on each camera, the event open at the conversion included; once after the cameras' own events,
-        // once at the end (our detector's person still open).
-        foreach ((string[] footageBefore, string[] footageAfter) in new[] { (footage[before], footage[after]), (Footage(before), Footage(after)) })
+        // The footage, its two parts apart, once after the cameras' own events and once at the end (our detector's person still open): the
+        // event footage the same on each camera, the event open at the conversion included; the alert footage of before all still alert footage
+        // after, which only grows (the listed difference); never less.
+        foreach (((EventFootageSet Set, DateTimeOffset Now) kept, (EventFootageSet Set, DateTimeOffset Now) converted) in new[]
+            { (footage[before], footage[after]), (Footage(before), Footage(after)) })
         {
-            output.WriteLine("Footage before: " + string.Join("; ", footageBefore));
-            output.WriteLine("Footage after: " + string.Join("; ", footageAfter));
-            Assert.Equal(footageBefore, footageAfter);
+            string[] eventsBefore = Events(kept.Set, kept.Now);
+            string[] eventsAfter = Events(converted.Set, converted.Now);
+            output.WriteLine($"Event footage: before {string.Join("; ", eventsBefore)}; after {string.Join("; ", eventsAfter)}");
+            output.WriteLine($"Alert footage: before {string.Join("; ", Alerts(kept.Set, kept.Now))}; after {string.Join("; ", Alerts(converted.Set, converted.Now))}");
+            Assert.Equal(eventsBefore, eventsAfter);
+            foreach (CameraEventFootage camera in kept.Set.Cameras)
+            {
+                CameraEventFootage grown = converted.Set.Cameras.Single(one => one.CameraId == camera.CameraId);
+                Assert.All(camera.AlertRanges, range => Assert.Contains(grown.AlertRanges, wide => wide.Start <= range.Start && wide.End >= range.End));
+                Assert.True(camera.AlertOpenFrom is null || grown.AlertOpenFrom <= camera.AlertOpenFrom);
+            }
+
+            Assert.False(kept.Set.Coarsened || converted.Set.Coarsened);
         }
 
         // The cameras' events reach the footage: the gate's tamper, line crossing and person (counted there, though our detector's to alert on);
         // the yard's tamper open at the conversion, its motion and its tamper; not the gate's motion, the yard's person or loud sound.
-        Assert.Equal(["gate: -2965..-2940, -1855..-1830, -1485..-1460 open ", "yard: -3385..-3310, -2225..-2200, -375..-350 open "], footage[before]);
+        Assert.Equal(["gate: -2965..-2940, -1855..-1830, -1485..-1460 open ", "yard: -3385..-3310, -2225..-2200, -375..-350 open "],
+            Events(footage[before].Set, footage[before].Now));
+        // The alert part grew: the yard's tamper and motion after the update are Camera alarms' kept footage.
+        Assert.True(footage[after].Set.Cameras.Sum(camera => camera.AlertRanges.Count) > footage[before].Set.Cameras.Sum(camera => camera.AlertRanges.Count));
     }
 
     /// <summary>
@@ -128,7 +157,7 @@ public sealed class CameraAlarmsGateTests(ITestOutputHelper output)
 
     /// <summary>The fixture stream after the update: the open event's end, the cameras' own events on both cameras, then a person into the Gate.</summary>
     /// <returns>The footage after the cameras' own events.</returns>
-    private static async Task<string[]> StreamAsync(AlertWalk walk, BoxEvent open)
+    private static async Task<(EventFootageSet Set, DateTimeOffset Now)> StreamAsync(AlertWalk walk, BoxEvent open)
     {
         await walk.HandleAsync(new EventChange(open with { EndUtc = walk.Host.Time.GetUtcNow() }, EventPhase.Ended));
         walk.Host.Time.Advance(TimeSpan.FromMinutes(6));
@@ -144,7 +173,7 @@ public sealed class CameraAlarmsGateTests(ITestOutputHelper output)
             walk.Host.Time.Advance(TimeSpan.FromMinutes(6));
         }
 
-        string[] footage = Footage(walk);
+        (EventFootageSet Set, DateTimeOffset Now) footage = Footage(walk);
         await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone]));
         foreach (BoxEvent e in walk.Host.Events.List(new EventQuery(null, null, null, null, null, null, 1000)).Where(e => e.Source == "server_analytics"))
         {
@@ -192,34 +221,22 @@ public sealed class CameraAlarmsGateTests(ITestOutputHelper output)
     }
 
     /// <summary>The protected footage per camera as retention reads it (event ranges and alert ranges alike), merged; relative to the box's start.</summary>
-    private static string[] Footage(AlertWalk walk)
+    private static (EventFootageSet Set, DateTimeOffset Now) Footage(AlertWalk walk)
     {
         SettingsStore settings = walk.Host.Services.GetRequiredService<SettingsStore>();
         string[] cameras = [.. walk.Host.Services.GetRequiredService<CameraStore>().List().Select(camera => camera.Id)];
         DateTimeOffset now = walk.Host.Time.GetUtcNow();
-        EventFootageSet set = KeptFootage.Build(walk.Host.Events, settings.Snapshot(), cameras, settings.CountedBefore,
-            walk.Host.Services.GetRequiredService<EventRules>(), now);
-        return
-        [
-            .. set.Cameras.Select(camera =>
-            {
-                var ranges = camera.Ranges.Concat(camera.AlertRanges).OrderBy(range => range.Start).ToList();
-                var merged = new List<(DateTimeOffset Start, DateTimeOffset End)>();
-                foreach (EventFootageRange range in ranges)
-                {
-                    if (merged.Count > 0 && range.Start <= merged[^1].End)
-                    {
-                        merged[^1] = (merged[^1].Start, range.End > merged[^1].End ? range.End : merged[^1].End);
-                    }
-                    else
-                    {
-                        merged.Add((range.Start, range.End));
-                    }
-                }
-
-                DateTimeOffset? open = new[] { camera.OpenFrom, camera.AlertOpenFrom }.Where(at => at is not null).Min();
-                return $"{camera.CameraId}: {string.Join(", ", merged.Select(range => $"{(range.Start - now).TotalSeconds}..{(range.End - now).TotalSeconds}"))} open {(open - now)?.TotalSeconds}";
-            }),
-        ];
+        return (KeptFootage.Build(walk.Host.Events, settings.Snapshot(), cameras, settings.CountedBefore, walk.Host.Services.GetRequiredService<EventRules>(), now), now);
     }
+
+    /// <summary>The event footage per camera (its ranges and open start), relative to the moment the set was built.</summary>
+    private static string[] Events(EventFootageSet set, DateTimeOffset now) =>
+        [.. set.Cameras.Select(camera => $"{camera.CameraId}: {Said(camera.Ranges, now)} open {(camera.OpenFrom - now)?.TotalSeconds}")];
+
+    /// <summary>The alert footage per camera, alike.</summary>
+    private static string[] Alerts(EventFootageSet set, DateTimeOffset now) =>
+        [.. set.Cameras.Select(camera => $"{camera.CameraId}: {Said(camera.AlertRanges, now)} open {(camera.AlertOpenFrom - now)?.TotalSeconds}")];
+
+    private static string Said(IEnumerable<EventFootageRange> ranges, DateTimeOffset now) =>
+        string.Join(", ", ranges.Select(range => $"{(range.Start - now).TotalSeconds}..{(range.End - now).TotalSeconds}"));
 }

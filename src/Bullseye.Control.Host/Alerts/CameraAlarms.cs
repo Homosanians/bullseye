@@ -115,8 +115,20 @@ public sealed class CameraAlarmsState(ControlDatabase database)
     {
         get
         {
-            using SqliteConnection connection = database.Connect();
-            return CountedBefore.Read(connection, null) ?? CountedLists.None;
+            using (SqliteConnection connection = database.Connect())
+            {
+                if (CountedBefore.Read(connection, null) is { } taken)
+                {
+                    return taken;
+                }
+            }
+
+            // Not taken yet (asked before the conversion's start): taken now, as a save would.
+            return database.Write((connection, transaction) =>
+            {
+                CountedBefore.Capture(connection, transaction);
+                return CountedBefore.Read(connection, transaction);
+            }) ?? CountedLists.None;
         }
     }
 }
@@ -133,7 +145,11 @@ public sealed record CameraAlarmsChoice(bool Hold);
 /// <param name="Retired">The system filters of the cameras' own notification rows removed (their subscriptions moved to the alarms).</param>
 /// <param name="Dropped">Subscriptions not carried because the built-in rule was off (they sent nothing).</param>
 /// <param name="Wider">Subscriptions to other filters that pass a camera kind which was not ticked Alert on some camera: they notify of it now.</param>
-public sealed record CameraAlarmsCopy(int Filters, int Subscriptions, int Retired, int Dropped, int Wider);
+public sealed record CameraAlarmsCopy(int Filters, int Subscriptions, int Retired, int Dropped, int Wider)
+{
+    /// <summary>Other filters that held the retired counted condition, written out as Camera alarms' kinds.</summary>
+    public int Rewritten { get; init; }
+}
 
 /// <summary>
 /// The camera alarms conversion (F8 item 7): once, in one transaction, after F5b's switch. The built-in rule "Camera events
@@ -208,20 +224,7 @@ public sealed partial class CameraAlarmsMigration(ControlDatabase database, Time
                 .ToDictionary(subscription => subscription.UserId, StringComparer.Ordinal);
             IReadOnlyList<RuleSetting> defaults = NotificationRules.Defaults(isAdmin: false);
 
-            // Two rows share a filter when every user's subscription by them is alike, and so is what a user made later is given.
-            string Key(string trigger)
-            {
-                if (!on)
-                {
-                    return "off";
-                }
-
-                IEnumerable<string> users = byTrigger[trigger].OrderBy(subscription => subscription.UserId, StringComparer.Ordinal).Select(Signature);
-                RuleSetting? fresh = defaults.FirstOrDefault(row => row.Trigger == trigger);
-                return string.Join(";", users) + "|new " + (fresh is { Push: true } ? "push" : string.Empty) + (fresh is { Email: true } ? "email" : string.Empty);
-            }
-
-            IReadOnlyList<PlannedFilter> plan = CameraAlarmsPlan.Make(lists, cameras, Key);
+            IReadOnlyList<PlannedFilter> plan = CameraAlarmsPlan.Make(lists, cameras, id => CameraName(connection, transaction, id));
             step?.Invoke("planned");
 
             FilterRule? priority = builtinFilter is null ? null
@@ -230,12 +233,14 @@ public sealed partial class CameraAlarmsMigration(ControlDatabase database, Time
             int written = 0;
             int dropped = 0;
             bool builtinTaken = false;
+            string? footageId = null;
+            List<(string Id, bool Admin)> users = Users(connection, transaction);
             foreach (PlannedFilter planned in plan)
             {
-                bool keepsBuiltin = planned.Alarms && planned.Global && builtinFilter is not null && !builtinTaken;
+                bool keepsBuiltin = planned.Alarms && builtinFilter is not null && !builtinTaken;
                 builtinTaken |= keepsBuiltin;
                 string id = keepsBuiltin ? builtinFilter!.Id : NewId(now);
-                string name = FreeName(connection, transaction, planned.Alarms ? CameraAlarmsPlan.AlarmsName : CameraAlarmsPlan.FootageName, id);
+                string name = FreeName(connection, transaction, planned.Name, id);
                 string note = planned.Alarms ? "Made from the Alert column of Settings › Events." : "Made from the Keep footage column of Settings › Events.";
                 if (keepsBuiltin)
                 {
@@ -251,6 +256,16 @@ public sealed partial class CameraAlarmsMigration(ControlDatabase database, Time
                 FilterRuleStore.Insert(connection, transaction, new FilterRule(NewId(now), id, FilterRuleKinds.KeepFootage, new KeepFootageParams(), true, null, null, now, now));
                 if (!planned.Alarms)
                 {
+                    // Our detector's kept footage carries a rule only, which only an administrator writes: hidden from everyone else's list.
+                    footageId ??= id;
+                    foreach ((string user, bool admin) in users)
+                    {
+                        if (!admin)
+                        {
+                            HideFor(connection, transaction, user, id);
+                        }
+                    }
+
                     continue;
                 }
 
@@ -259,18 +274,19 @@ public sealed partial class CameraAlarmsMigration(ControlDatabase database, Time
                     FilterRuleStore.Insert(connection, transaction, priority with { Id = NewId(now), FilterId = id, Created = now, Updated = now });
                 }
 
-                // The subscriptions: each user's by the rows of these kinds (alike, by the plan), with their subscription to the built-in.
-                foreach (string user in Users(connection, transaction))
+                // The subscriptions: each user's by every camera row and their own to the built-in, as one. Nothing they got is lost; a channel
+                // one row had and another had not now sends for both (the controller's ruling: the delivery settings own the channels).
+                foreach ((string user, _) in users)
                 {
-                    Subscription? row = planned.Triggers.SelectMany(trigger => byTrigger[trigger]).FirstOrDefault(subscription => subscription.UserId == user);
+                    Subscription[] rows = [.. byTrigger.SelectMany(group => group).Where(subscription => subscription.UserId == user)];
                     Subscription? own = onBuiltin.GetValueOrDefault(user);
                     if (!on)
                     {
-                        dropped += (row is null ? 0 : 1) + (own is not null && keepsBuiltin ? 1 : 0);
+                        dropped += rows.Length + (own is not null && keepsBuiltin ? 1 : 0);
                         continue;
                     }
 
-                    if (Merge(row, own) is not { } merged)
+                    if (Merge(own is null ? rows : [.. rows, own]) is not { } merged)
                     {
                         continue;
                     }
@@ -284,9 +300,12 @@ public sealed partial class CameraAlarmsMigration(ControlDatabase database, Time
                     written++;
                 }
 
-                // A user made later: what their rows would have given them.
-                RuleSetting? fresh = defaults.FirstOrDefault(row => planned.Triggers.Contains(row.Trigger, StringComparer.Ordinal));
-                string[] channels = [.. new[] { fresh is { Push: true } ? "push" : null, fresh is { Email: true } ? "email" : null }.OfType<string>()];
+                // A user made later: what their rows would have given them, every row's channels as one.
+                string[] channels =
+                [
+                    .. defaults.Where(row => IsCameraOwn(row.Trigger))
+                        .SelectMany(row => new[] { row.Push ? "push" : null, row.Email ? "email" : null }).OfType<string>().Distinct().Order(StringComparer.Ordinal),
+                ];
                 if (on && channels.Length > 0)
                 {
                     Audience(connection, transaction, id, channels, now);
@@ -306,6 +325,23 @@ public sealed partial class CameraAlarmsMigration(ControlDatabase database, Time
             {
                 // Nothing was ticked Alert anywhere: the built-in filter's place goes with it.
                 FilterStore.Delete(connection, transaction, builtinFilter.Id);
+            }
+
+            if (footageId is not null)
+            {
+                Switchover.Meta(connection, transaction, FootageKey, footageId);
+            }
+
+            // Any other filter that still holds the retired counted condition (a copy of the built-in's): the kinds written out.
+            int rewritten = 0;
+            PlannedFilter[] kinds = [.. plan.Where(planned => planned.Alarms)];
+            foreach (Filter other in FilterStore.All(connection, transaction).Where(filter => !made.Contains(filter.Id) && filter.Conditions is { } held && Holds(held)))
+            {
+                if (WrittenOut(other.Conditions!, kinds) is { } conditions)
+                {
+                    Rewrite(connection, transaction, other.Id, other.Name, conditions, other.Note, now);
+                    rewritten++;
+                }
             }
 
             step?.Invoke("written");
@@ -332,7 +368,7 @@ public sealed partial class CameraAlarmsMigration(ControlDatabase database, Time
 
             Switchover.Meta(connection, transaction, DoneKey, now.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture));
             step?.Invoke("done");
-            return new CameraAlarmsCopy(made.Count, written, retired, dropped, wider);
+            return new CameraAlarmsCopy(made.Count, written, retired, dropped, wider) { Rewritten = rewritten };
         });
     }
 
@@ -340,21 +376,100 @@ public sealed partial class CameraAlarmsMigration(ControlDatabase database, Time
     public static bool IsCameraOwn(string trigger) =>
         NotificationTriggers.IsCameraEvent(trigger) && CameraEventSources.All.Any(source => trigger.StartsWith(source + ".", StringComparison.Ordinal));
 
-    private static string Signature(Subscription s) => string.Create(CultureInfo.InvariantCulture,
-        $"{s.UserId} {string.Join(",", s.Channels.Order(StringComparer.Ordinal))} {s.Level} {s.Break} {s.PausedUntil?.ToUnixTimeMilliseconds()} {s.SetBy} {s.Policy}");
+    /// <summary>The meta key naming our detector's kept-footage filter, hidden from a user who is not an administrator, those made later too.</summary>
+    public const string FootageKey = "camera_alarms_footage_filter";
 
-    // A row's subscription with the user's own to the built-in: the channels of both, the higher level; the row's break and pause.
-    private static Subscription? Merge(Subscription? row, Subscription? own) => (row, own) switch
+    /// <summary>
+    /// Our detector's kept-footage filter in a user's list as their role has it (a user made or given another role after the conversion): an
+    /// administrator's, who writes its rule; hidden from everyone else.
+    /// </summary>
+    public static void PlaceFootageFor(SqliteConnection connection, SqliteTransaction transaction, string userId, bool admin)
     {
-        (null, null) => null,
-        (null, { } only) => only,
-        ({ } only, null) => only,
-        ({ } r, { } o) => r with
+        ArgumentNullException.ThrowIfNull(connection);
+        if (FilterPaths.Read(connection, transaction, FootageKey) is { } id && FilterStore.Find(connection, transaction, id) is not null)
         {
-            Channels = [.. r.Channels.Union(o.Channels, StringComparer.Ordinal).Order(StringComparer.Ordinal)],
-            Level = (NoticeLevel)Math.Max((int)r.Level, (int)o.Level),
-        },
-    };
+            HideFor(connection, transaction, userId, id, hidden: !admin);
+        }
+    }
+
+    private static void HideFor(SqliteConnection connection, SqliteTransaction transaction, string userId, string filterId, bool hidden = true)
+    {
+        FilterStore.Place(connection, transaction, userId, filterId);
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "UPDATE filter_places SET hidden = $hidden WHERE user_id = $user AND filter_id = $filter;";
+        command.Parameters.AddWithValue("$user", userId);
+        command.Parameters.AddWithValue("$filter", filterId);
+        command.Parameters.AddWithValue("$hidden", hidden ? 1 : 0);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// A user's subscriptions by the camera rows and to the built-in, as one: every channel any had, the highest level, the shortest break
+    /// (none set: the camera's), and a pause only where all were paused, until the first ends. Nothing a user got is lost.
+    /// </summary>
+    private static Subscription? Merge(Subscription[] all)
+    {
+        if (all.Length == 0)
+        {
+            return null;
+        }
+
+        return all[0] with
+        {
+            Channels = [.. all.SelectMany(one => one.Channels).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
+            Level = (NoticeLevel)all.Max(one => (int)one.Level),
+            Break = all.Any(one => one.Break is null) ? null : all.Min(one => one.Break),
+            PausedUntil = all.Any(one => one.PausedUntil is null) ? null : all.Min(one => one.PausedUntil),
+        };
+    }
+
+    private static bool Holds(FilterConditions conditions) =>
+        conditions.All.Any(condition => condition is CountedCondition || condition is AnyOfCondition any && any.Groups.Any(group => group.Any(one => one is CountedCondition)));
+
+    /// <summary>
+    /// The conditions with the retired counted condition written out as Camera alarms' (its kinds per camera); null where that cannot be held
+    /// (a counted inside an OR group where the kinds need a group of their own, or past the limits): such a filter is left as it is.
+    /// </summary>
+    private static FilterConditions? WrittenOut(FilterConditions conditions, PlannedFilter[] kinds)
+    {
+        List<FilterCondition>? Flat() => kinds.Length == 1 && kinds[0].Conditions.All.All(one => one is not AnyOfCondition) ? [.. kinds[0].Conditions.All] : null;
+        List<FilterCondition> Top() => kinds.Length == 0 ? [new AnyOfCondition([])]
+            : Flat() ?? (kinds.Length == 1 ? [.. kinds[0].Conditions.All] : [new AnyOfCondition([.. kinds.Select(one => one.Conditions.All)])]);
+        var all = new List<FilterCondition>();
+        foreach (FilterCondition condition in conditions.All)
+        {
+            if (condition is CountedCondition)
+            {
+                all.AddRange(Top());
+            }
+            else if (condition is AnyOfCondition any && any.Groups.Any(group => group.Any(one => one is CountedCondition)))
+            {
+                if (Flat() is not { } flat)
+                {
+                    return null;
+                }
+
+                all.Add(new AnyOfCondition([.. any.Groups.Select(group => (IReadOnlyList<FilterCondition>)[.. group.SelectMany(one => one is CountedCondition ? flat : [one])])]));
+            }
+            else
+            {
+                all.Add(condition);
+            }
+        }
+
+        var written = new FilterConditions(all);
+        return FilterConditions.Check(written).Count == 0 || kinds.Length == 0 ? written : null;
+    }
+
+    private static string CameraName(SqliteConnection connection, SqliteTransaction transaction, string id)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT name FROM cameras WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteScalar() as string ?? id;
+    }
 
     /// <summary>
     /// The subscriptions to other filters (not these, not a system filter) that pass a camera's own kind which did not count on that camera:
@@ -375,7 +490,7 @@ public sealed partial class CameraAlarmsMigration(ControlDatabase database, Time
             && quiet.Any(e => filter.Conditions?.Passes(new FilterEvent("-", e.Camera, e.Source, e.Kind, DateTimeOffset.UnixEpoch, []), context) == true));
     }
 
-    private static void Rewrite(SqliteConnection connection, SqliteTransaction transaction, string id, string name, FilterConditions conditions, string note, DateTimeOffset now)
+    private static void Rewrite(SqliteConnection connection, SqliteTransaction transaction, string id, string name, FilterConditions conditions, string? note, DateTimeOffset now)
     {
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -383,7 +498,7 @@ public sealed partial class CameraAlarmsMigration(ControlDatabase database, Time
         command.Parameters.AddWithValue("$id", id);
         command.Parameters.AddWithValue("$name", name);
         command.Parameters.AddWithValue("$conditions", conditions.ToJson());
-        command.Parameters.AddWithValue("$note", note);
+        command.Parameters.AddWithValue("$note", (object?)note ?? DBNull.Value);
         command.Parameters.AddWithValue("$now", now.ToUnixTimeMilliseconds());
         command.ExecuteNonQuery();
     }
@@ -422,7 +537,11 @@ public sealed partial class CameraAlarmsMigration(ControlDatabase database, Time
 
     private static List<string> CameraIds(SqliteConnection connection, SqliteTransaction transaction) => Ids(connection, transaction, "SELECT id FROM cameras ORDER BY id;");
 
-    private static List<string> Users(SqliteConnection connection, SqliteTransaction transaction) => Ids(connection, transaction, "SELECT id FROM users ORDER BY id;");
+    private static List<(string Id, bool Admin)> Users(SqliteConnection connection, SqliteTransaction transaction) =>
+    [
+        .. Ids(connection, transaction, "SELECT id || char(9) || role FROM users ORDER BY id;").Select(row => row.Split('\t'))
+            .Select(parts => (parts[0], string.Equals(parts[1], "admin", StringComparison.OrdinalIgnoreCase))),
+    ];
 
     private static List<string> Ids(SqliteConnection connection, SqliteTransaction transaction, string sql)
     {

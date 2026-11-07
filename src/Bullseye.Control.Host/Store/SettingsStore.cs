@@ -186,12 +186,12 @@ public sealed class SettingsStore
     /// <summary>The global layer's settings with where each value came from.</summary>
     public ResolvedSettings ResolveGlobal() => Snapshot().ResolveGlobal();
 
-    /// <summary>Every stored layer, read in one statement so that a save cannot fall between two of them.</summary>
     private Domain.Filters.CountedLists? _countedBefore;
 
     /// <summary>
-    /// What the retired <c>events.counted</c> held (F8 item 7), as taken before anything could drop it: the defaults until it is taken. The
-    /// <c>counted</c> condition and the events from before the camera alarms conversion read it.
+    /// What the retired <c>events.counted</c> held (F8 item 7). Whoever reads it first takes it from the stored layers when no one has yet (in
+    /// one write, as the camera alarms conversion and a save do), so a reader that starts before the conversion (the media link's footage)
+    /// never reads the defaults in place of a box's own lists. The <c>counted</c> condition and the events from before the conversion read it.
     /// </summary>
     public Domain.Filters.CountedLists CountedBefore
     {
@@ -202,8 +202,16 @@ public sealed class SettingsStore
                 return known;
             }
 
-            using SqliteConnection connection = _database.Connect();
-            _countedBefore = Alerts.CountedBefore.Read(connection, null);
+            using (SqliteConnection connection = _database.Connect())
+            {
+                _countedBefore = Alerts.CountedBefore.Read(connection, null);
+            }
+
+            _countedBefore ??= _database.Write((connection, transaction) =>
+            {
+                Alerts.CountedBefore.Capture(connection, transaction);
+                return Alerts.CountedBefore.Read(connection, transaction);
+            });
             return _countedBefore ?? Domain.Filters.CountedLists.None;
         }
     }
@@ -211,6 +219,7 @@ public sealed class SettingsStore
     /// <summary>Reads <see cref="CountedBefore"/> again at its next use (a test that set it).</summary>
     internal void ForgetCountedBefore() => _countedBefore = null;
 
+    /// <summary>Every stored layer, read in one statement so that a save cannot fall between two of them.</summary>
     public StoredSettings Snapshot()
     {
         using SqliteConnection connection = _database.Connect();

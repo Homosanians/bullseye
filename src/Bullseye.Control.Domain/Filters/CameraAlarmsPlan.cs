@@ -7,32 +7,28 @@ using Bullseye.Control.Domain.Settings;
 namespace Bullseye.Control.Domain.Filters;
 
 /// <summary>One filter the camera alarms conversion makes (F8 item 7).</summary>
-/// <param name="Cameras">The cameras it covers: every camera that followed the global list (the overridden ones left out), or the cameras that
-/// had this list of their own.</param>
+/// <param name="Name">"Camera alarms" (or our detector's footage filter's name); a filter of one camera's own list, past the limits, names it.</param>
 /// <param name="Alarms">True for a filter of the cameras' own kinds ("Camera alarms"), which carries the notices; false for one of our
 /// detector's kinds, which only keeps their footage.</param>
-/// <param name="Conditions">Explicit: the cameras, the sources and the kinds.</param>
-/// <param name="Triggers">The notification rows (<c>&lt;source&gt;.&lt;kind&gt;</c>) whose subscriptions it takes; empty for a footage filter.</param>
-/// <param name="Global">True for the filters of the cameras that followed the global list.</param>
-public sealed record PlannedFilter(Pick<string> Cameras, bool Alarms, FilterConditions Conditions, IReadOnlyList<string> Triggers, bool Global);
+/// <param name="Conditions">Explicit: the cameras, the sources and the kinds; an OR group of a group per list where cameras had lists of their own.</param>
+/// <param name="Global">True for the filter that holds the cameras that followed the global list (it keeps the built-in's id).</param>
+public sealed record PlannedFilter(string Name, bool Alarms, FilterConditions Conditions, bool Global);
 
 /// <summary>
-/// The camera alarms conversion as a plan (F8 item 7). Pure. <c>events.counted</c> is split by
-/// camera: the cameras that followed the global list, and each distinct list of a camera's own. Each part becomes explicit filters:
-/// <list type="bullet">
-/// <item>the cameras' own kinds (Profile T, Profile M): "Camera alarms", which notifies and keeps footage. When its users chose different
-/// channels for different kinds (their notification rows), the kinds are split by what everyone chose, so that no one gets a notice they did
-/// not get before: one filter per distinct set, which with the defaults is one;</item>
-/// <item>our detector's kinds (its Keep footage column): a filter that only keeps their footage.</item>
-/// </list>
-/// A whole source with kinds outside the known ones (a camera's vendor topics) keeps them: its kinds left out instead of listed.
+/// The camera alarms conversion as a plan (F8 item 7, the controller's ruling: one "Camera
+/// alarms"). Pure. <c>events.counted</c> is read by camera: the cameras that followed the global list, and each distinct list of a camera's
+/// own. The cameras' own kinds (Profile T, Profile M) become one filter, "Camera alarms": its sources and kinds, or, where cameras had lists
+/// of their own, an OR group with a group per list (its cameras, sources and kinds). Past <see cref="FilterLimits.MaxConditions"/> it falls
+/// back to a filter per list, named by its cameras ("Camera alarms, Yard"), never numbered. Our detector's kinds (its Keep footage column)
+/// become one filter alike that only keeps their footage. A whole source with kinds outside the known ones (a camera's vendor topics) keeps
+/// them: its kinds left out instead of listed.
 /// </summary>
 public static class CameraAlarmsPlan
 {
     /// <summary>The name of the converted filter, the built-in rule's.</summary>
     public const string AlarmsName = "Camera alarms";
 
-    /// <summary>The name of a filter that only keeps our detector's footage.</summary>
+    /// <summary>The name of the filter that only keeps our detector's footage.</summary>
     public const string FootageName = "Bullseye detections, footage kept";
 
     /// <summary>The kinds each source is known to have, and whether that list is all of them (a camera's vendor topics are Profile T kinds).</summary>
@@ -44,15 +40,12 @@ public static class CameraAlarmsPlan
         _ => ([], false),
     };
 
-    /// <summary>
-    /// The filters. <paramref name="noticeKey"/> gives, for a notification row, a key that is equal for two rows exactly when every user (and a
-    /// user made later) gets the same notices by them; kinds of equal keys share a filter.
-    /// </summary>
-    public static IReadOnlyList<PlannedFilter> Make(CountedLists lists, IReadOnlyCollection<string> storedCameras, Func<string, string> noticeKey)
+    /// <summary>The filters: "Camera alarms" first (when any camera kind was ticked), then our detector's footage filter.</summary>
+    public static IReadOnlyList<PlannedFilter> Make(CountedLists lists, IReadOnlyCollection<string> storedCameras, Func<string, string> cameraName)
     {
         ArgumentNullException.ThrowIfNull(lists);
         ArgumentNullException.ThrowIfNull(storedCameras);
-        ArgumentNullException.ThrowIfNull(noticeKey);
+        ArgumentNullException.ThrowIfNull(cameraName);
         string global = Key(lists.GlobalList);
         var own = lists.Cameras.Where(pair => storedCameras.Contains(pair.Key) && Key(pair.Value) != global)
             .GroupBy(pair => Key(pair.Value), StringComparer.Ordinal)
@@ -60,25 +53,64 @@ public static class CameraAlarmsPlan
             .OrderBy(group => group.Cameras[0], StringComparer.Ordinal)
             .ToList();
         string[] overridden = [.. own.SelectMany(group => group.Cameras).Order(StringComparer.Ordinal)];
-        var planned = new List<PlannedFilter>();
-        planned.AddRange(Part(new Pick<string>([], overridden), lists.GlobalList, noticeKey, global: true));
-        foreach ((string[] cameras, IReadOnlyList<CountedEvent> list) in own)
+        var parts = new List<(Pick<string> Cameras, string[] Names, IReadOnlyList<CountedEvent> List, bool Global)>
         {
-            planned.AddRange(Part(Pick.Only(cameras), list, noticeKey, global: false));
-        }
+            (new Pick<string>([], overridden), [], lists.GlobalList, true),
+        };
+        parts.AddRange(own.Select(group => (Pick.Only(group.Cameras), group.Cameras.Select(cameraName).ToArray(), group.List, false)));
 
+        var planned = new List<PlannedFilter>();
+        planned.AddRange(Join(AlarmsName, true, [.. parts.Select(part => (part, Units(part.List, camera: true)))]));
+        planned.AddRange(Join(FootageName, false, [.. parts.Select(part => (part, Units(part.List, camera: false)))]));
         return planned;
     }
 
-    private static IEnumerable<PlannedFilter> Part(Pick<string> cameras, IReadOnlyList<CountedEvent> list, Func<string, string> noticeKey, bool global)
+    private static IEnumerable<PlannedFilter> Join(string name, bool alarms,
+        List<((Pick<string> Cameras, string[] Names, IReadOnlyList<CountedEvent> List, bool Global) Part, List<Unit> Units)> parts)
     {
-        // The units: each known kind ticked, and the rest of a whole source whose kinds are not all known.
-        var camera = new List<Unit>();
-        var ours = new List<Unit>();
+        var groups = parts.Where(one => one.Units.Count > 0)
+            .Select(one => (one.Part, Conditions: Conditions(one.Part.Cameras, one.Units)))
+            .ToList();
+        if (groups.Count == 0)
+        {
+            yield break;
+        }
+
+        if (groups.Count == 1)
+        {
+            yield return new PlannedFilter(name, alarms, new FilterConditions(groups[0].Conditions), groups[0].Part.Global);
+            yield break;
+        }
+
+        if (groups.Sum(group => group.Conditions.Count) <= FilterLimits.MaxConditions)
+        {
+            yield return new PlannedFilter(name, alarms, new FilterConditions([new AnyOfCondition([.. groups.Select(group => group.Conditions)])]),
+                groups.Any(group => group.Part.Global));
+            yield break;
+        }
+
+        // Past the limits: a filter per list, named by its cameras.
+        foreach (var group in groups)
+        {
+            string named = group.Part.Global ? name : Fit($"{name}, {string.Join(", ", group.Part.Names)}");
+            yield return new PlannedFilter(named, alarms, new FilterConditions(group.Conditions), group.Part.Global);
+        }
+    }
+
+    private static string Fit(string name) => name.Length <= FilterLimits.MaxNameLength ? name : name[..(FilterLimits.MaxNameLength - 1)].TrimEnd() + "…";
+
+    // The units of one list: each known kind ticked, and the rest of a whole source whose kinds are not all known.
+    private static List<Unit> Units(IReadOnlyList<CountedEvent> list, bool camera)
+    {
+        var units = new List<Unit>();
         foreach (CountedEvent entry in list.Distinct())
         {
             string source = EventSourceNames.Name(entry.Source);
-            List<Unit> units = CameraEventSources.IsKnown(source) ? camera : ours;
+            if (CameraEventSources.IsKnown(source) != camera)
+            {
+                continue;
+            }
+
             (IReadOnlyList<string> known, bool closed) = KnownKinds(source);
             IEnumerable<Unit> made = entry.Kind is { } kind
                 ? [new Unit(source, kind)]
@@ -86,42 +118,14 @@ public static class CameraAlarmsPlan
             units.AddRange(made.Where(unit => !units.Contains(unit)));
         }
 
-        // Our detector's kinds only keep footage: one filter.
-        var classes = new List<List<Unit>>();
-        foreach (IGrouping<string, Unit> group in camera.Where(unit => Trigger(unit) is not null).GroupBy(unit => noticeKey(Trigger(unit)!), StringComparer.Ordinal))
-        {
-            classes.Add([.. group]);
-        }
-
-        // A unit that never notifies (a vendor topic, the rest of a source) joins the class with most of its source's kinds.
-        foreach (Unit quiet in camera.Where(unit => Trigger(unit) is null))
-        {
-            List<Unit>? home = classes.OrderByDescending(units => units.Count(unit => unit.Source == quiet.Source)).ThenByDescending(units => units.Count).FirstOrDefault();
-            if (home is null)
-            {
-                home = [];
-                classes.Add(home);
-            }
-
-            home.Add(quiet);
-        }
-
-        foreach (List<Unit> units in classes.OrderByDescending(units => units.Count(unit => Trigger(unit) is not null)))
-        {
-            yield return new PlannedFilter(cameras, true, Conditions(cameras, units), [.. units.Select(Trigger).OfType<string>()], global);
-        }
-
-        if (ours.Count > 0)
-        {
-            yield return new PlannedFilter(cameras, false, Conditions(cameras, ours), [], global);
-        }
+        return units;
     }
 
     /// <summary>
     /// The explicit conditions of a set of units: the cameras, the sources, and the kinds listed; or, where a whole source keeps kinds no one
     /// knows, the known kinds not ticked left out (exact: the kinds of the sources do not overlap, and the other sources' lists are closed).
     /// </summary>
-    private static FilterConditions Conditions(Pick<string> cameras, List<Unit> units)
+    private static List<FilterCondition> Conditions(Pick<string> cameras, List<Unit> units)
     {
         var all = new List<FilterCondition>();
         if (!cameras.IsAny)
@@ -135,7 +139,7 @@ public static class CameraAlarmsPlan
         if (units.All(unit => unit.Kind is not null))
         {
             all.Add(new KindCondition(Pick.Only(listed)));
-            return new FilterConditions(all);
+            return all;
         }
 
         string[] leaveOut =
@@ -147,10 +151,8 @@ public static class CameraAlarmsPlan
             all.Add(new KindCondition(new Pick<string>([], leaveOut)));
         }
 
-        return new FilterConditions(all);
+        return all;
     }
-
-    private static string? Trigger(Unit unit) => NotificationTriggers.ForCameraEvent(unit.Source, unit.Kind);
 
     private static string[] Of(string source) =>
         [.. NotificationTriggers.All.Where(trigger => trigger.StartsWith(source + ".", StringComparison.Ordinal)).Select(trigger => trigger[(source.Length + 1)..])];

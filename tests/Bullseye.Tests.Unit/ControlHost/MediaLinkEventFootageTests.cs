@@ -133,6 +133,43 @@ public sealed class MediaLinkEventFootageTests
     }
 
     [Fact]
+    public async Task On_a_first_boot_the_link_that_reads_before_the_conversion_takes_the_boxs_own_wider_list_never_the_defaults()
+    {
+        // Review finding 1: the media link may build the footage before the camera alarms conversion takes events.counted. Its first read
+        // takes the list from the stored settings itself, so a list wider than the defaults (plain motion) protects its footage from the start.
+        await using ControlHostFixture host = await StartAsync();
+        Run(host, $$"""
+            DELETE FROM meta WHERE key IN ('{{Bullseye.Control.Domain.Filters.CountedLists.MetaKey}}', '{{Bullseye.Control.Host.Alerts.CameraAlarmsMigration.DoneKey}}');
+            INSERT INTO settings (scope, json, updated_ms) VALUES ('global', '{"events.counted":[{"source":"onvif_profile_t"},{"source":"onvif_profile_m"}]}', 0)
+                ON CONFLICT (scope) DO UPDATE SET json = excluded.json;
+            """);
+        host.Services.GetRequiredService<SettingsStore>().ForgetCountedBefore();
+        BoxEvent motion = Insert(host, "gate", CameraEventSources.ProfileT, Motion, TimeSpan.FromHours(2), TimeSpan.FromHours(2) - TimeSpan.FromMinutes(1));
+
+        using MediaLink link = NewLink(host);
+        await link.SyncOnceAsync(CancellationToken.None);
+
+        Assert.Equal([Ms(motion.StartUtc) - 5_000], Camera(host.Media.FootageSent[^1], "gate").StartUnixMs);
+        Assert.Contains("onvif_profile_t", Scalar(host, $"SELECT value FROM meta WHERE key = '{Bullseye.Control.Domain.Filters.CountedLists.MetaKey}';"), StringComparison.Ordinal);
+    }
+
+    private static void Run(ControlHostFixture host, string sql) => host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
+    {
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        return command.ExecuteNonQuery();
+    });
+
+    private static string Scalar(ControlHostFixture host, string sql)
+    {
+        using Microsoft.Data.Sqlite.SqliteConnection connection = host.Services.GetRequiredService<ControlDatabase>().Connect();
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.CommandText = sql;
+        return (string)command.ExecuteScalar()!;
+    }
+
+    [Fact]
     public async Task After_the_camera_alarms_conversion_a_keep_footage_rule_keeps_new_events_and_one_from_before_keeps_as_it_counted()
     {
         // F8 item 7: the box converted at its start (the default list: the camera's analytics, our detector, tamper). An event from before keeps

@@ -55,7 +55,7 @@ footage** days under **Settings › Storage & Retention**. It is an ordinary fil
 changes its conditions, renames it or deletes it. Plain motion is not in it, because many cameras
 report motion all day; add it to Camera alarms, or make a filter of your own, to be told of it.
 
-A box that had other choices in the old Alert column keeps them: its Camera alarms filters hold
+A box that had other choices in the old Alert column keeps them: its Camera alarms filter holds
 exactly the types that were ticked, per camera where a camera had its own.
 
 ## Where events show
