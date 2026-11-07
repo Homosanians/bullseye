@@ -62,6 +62,8 @@ import { FilterSheet } from '../feed/FilterSheet';
 import { createApiClient } from '../api/client';
 import { createMockControlPlane } from '../api/mock';
 import { MeContext } from '../api/permissions';
+import { CameraPlaces } from '../filters/CameraPlaces';
+import type { Places } from '../filters/places';
 import { FilterEditor } from '../filters/FilterEditor';
 import { DoDont } from './DoDont';
 import { SortableList } from '../components/SortableList';
@@ -96,7 +98,7 @@ import { DRAWN_SOURCES, kindLook, knownKinds } from '../events/eventKinds';
 import { sourceDrawn } from '../events/eventWords';
 import { CameraHoverTable } from '../screens/settings/StorageOverview';
 import { cameraFootage } from '../screens/settings/storageSegments';
-import type { SavedFilter, StreamEstimate } from '../api/types';
+import type { SavedFilter, StreamEstimate, Zone } from '../api/types';
 import styles from './designSystem.module.css';
 import { PlayerControlsSpecimen } from './PlayerControlsSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
@@ -1461,12 +1463,30 @@ const DS_STATUS = [
   { value: 'connecting', label: 'Connecting', count: 0 },
 ];
 
+const DS_PLACES_CAMERAS = [
+  { id: 'gate', name: 'Gate' },
+  { id: 'yard', name: 'Yard' },
+  { id: 'barn', name: 'Barn' },
+];
+const dsZone = (id: string, name: string): Zone => ({
+  id,
+  name,
+  kind: 'alert',
+  points: [],
+  labels: [],
+  schedule: null,
+  minBoxHeight: null,
+  color: 'zone-1',
+});
+const DS_PLACES_ZONES = new Map([['gate', [dsZone('drive', 'Dune'), dsZone('path', 'Path')]]]);
+
 /** One look for every list of ticks: the shared tree, never a hand-made list. */
 function CheckboxListsPattern() {
   const [status, setStatus] = useState<ReadonlySet<string>>(new Set(['online']));
-  const [cameras, setCameras] = useState<ReadonlySet<string>>(
-    new Set(['cameras:all', 'camera:gate']),
-  );
+  const [places, setPlaces] = useState<Places>({
+    whole: ['yard'],
+    zoned: { gate: ['drive', 'path'] },
+  });
   return (
     <Block
       id="checkbox-lists"
@@ -1487,29 +1507,12 @@ function CheckboxListsPattern() {
                 checked={status}
                 onChange={setStatus}
               />
-              <CheckboxTree
-                label="Cameras"
-                tickParents
-                mixedTicksAll
-                checked={cameras}
-                onChange={setCameras}
-                items={[
-                  {
-                    id: 'cameras:all',
-                    label: 'All cameras',
-                    fold: 'open',
-                    children: [
-                      {
-                        id: 'camera:gate',
-                        label: 'Gate',
-                        trailing: cameras.has('camera:gate') ? (
-                          <Button variant="link">2 zones</Button>
-                        ) : undefined,
-                      },
-                      { id: 'camera:yard', label: 'Yard' },
-                    ],
-                  },
-                ]}
+              <CameraPlaces
+                cameras={DS_PLACES_CAMERAS}
+                zones={DS_PLACES_ZONES}
+                value={places}
+                onChange={setPlaces}
+                admin
               />
             </div>
           ),

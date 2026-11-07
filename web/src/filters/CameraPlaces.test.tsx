@@ -98,12 +98,13 @@ test('the choice opens the zone choice under its row: whole picture or some zone
   expect(screen.queryByRole('radiogroup')).toBeNull();
 });
 
-test('a camera without zones reads "Whole picture"; an administrator gets "Draw zones" instead', () => {
+test('a camera without zones reads "Whole picture"; an administrator also gets "Draw zones"', () => {
   const { unmount } = render(<Places start={{ whole: ['yard'], zoned: {} }} />);
   expect(screen.getByText('Whole picture')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /^Yard:/ })).toBeNull();
   unmount();
   render(<Places start={{ whole: ['yard'], zoned: {} }} admin />);
+  expect(screen.getByText('Whole picture')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Draw zones on Yard' })).toHaveAttribute(
     'href',
     '#/devices/yard',

@@ -76,16 +76,19 @@ export function CameraPlaces({ cameras, zones, value, onChange, admin }: CameraP
     const own = zones.get(camera.id) ?? [];
     const zoned = value.zoned[camera.id];
     if (own.length === 0)
-      return admin ? (
-        <a
-          className={styles.filtersQuietLink}
-          href={`#/devices/${encodeURIComponent(camera.id)}`}
-          aria-label={`Draw zones on ${camera.name}`}
-        >
-          Draw zones
-        </a>
-      ) : (
-        <span className={styles.filtersPlaceWhere}>Whole picture</span>
+      return (
+        <span className={styles.filtersPlaceNoZones}>
+          <span className={styles.filtersPlaceWhere}>Whole picture</span>
+          {admin && (
+            <a
+              className={styles.filtersQuietLink}
+              href={`#/devices/${encodeURIComponent(camera.id)}`}
+              aria-label={`Draw zones on ${camera.name}`}
+            >
+              Draw zones
+            </a>
+          )}
+        </span>
       );
     const expanded = open === camera.id;
     const words = whereWords(zoned);
