@@ -813,3 +813,39 @@ test('the handle let go at the top end is live', () => {
   expect(onLive).toHaveBeenCalledTimes(1);
   expect(onPlayAt).not.toHaveBeenCalled();
 });
+
+/*
+ * A handle taken from live puts the view in Playback with the first step (Live.tsx), and the
+ * window then holds still. Held back at the top end, the handle is live: at now, which runs on.
+ * It stays drawn under the finger at the top of a scale that shows now (a tablet whose Playback
+ * bar takes a second row moved the scale down under a held finger, and the handle vanished a
+ * second later).
+ */
+test('the handle taken from live and held back at the top end stays drawn there as now runs on', () => {
+  measure();
+  const time = new TimeCell();
+  const props = { onPlayAt: vi.fn(), onLive: vi.fn(), onPreview: vi.fn() };
+  const client = createApiClient({ fetch: createMockControlPlane(NOW).fetch });
+  const at = (playback?: TimeScrollerProps['playback']) => (
+    <ApiContext value={client}>
+      <TimeScroller deviceId="gate" playback={playback} {...props} />
+    </ApiContext>
+  );
+  const { rerender } = render(at(null));
+
+  fireEvent.pointerDown(slider(), { pointerId: 1, pointerType: 'touch', clientY: y(0) });
+  fireEvent.pointerMove(slider(), { pointerId: 1, pointerType: 'touch', clientY: y(10) });
+  // The view goes into Playback at the moment the handle was dragged to.
+  const picked = props.onPreview.mock.calls[0]?.[0] as number;
+  time.set(picked);
+  rerender(at({ time, at: picked }));
+
+  fireEvent.pointerMove(slider(), { pointerId: 1, pointerType: 'touch', clientY: y(0) });
+  elapse(2_000);
+  expect(screen.getByTestId('playhead')).toBeInTheDocument();
+  expect(slider()).toHaveAttribute('aria-valuenow', String(top()));
+  expect(top()).toBe(Date.now());
+
+  fireEvent.pointerUp(slider(), { pointerId: 1, pointerType: 'touch', clientY: y(0) });
+  expect(props.onLive).toHaveBeenCalledTimes(1);
+});

@@ -856,7 +856,12 @@ export function TimeScroller({
     );
   }
 
-  const view: ScaleView = { topMs: top === null ? now : clampTop(top, now), zoom: level };
+  // A handle held at the top end is live, at now: the scale shows now at its top with it, though
+  // the window held still when the drag put the view in Playback.
+  const view: ScaleView = {
+    topMs: top === null || drag === 'live' ? now : clampTop(top, now),
+    zoom: level,
+  };
   const span = spanOf(view);
   const dragAt = drag === null ? null : drag === 'live' ? now : drag;
   const at = dragAt ?? playbackAt ?? heldAt ?? now;
