@@ -46,7 +46,7 @@ test('my subscriptions: the system filters first, each editable in place, then m
     'href',
     `#/events?filter=${gate.id}`,
   );
-  expect(mine).toHaveTextContent('Important');
+  expect(mine).toHaveTextContent('E-mail, important');
   // The system list comes before mine.
   expect(container.textContent.indexOf('Camera offline')).toBeLessThan(
     container.textContent.indexOf('Gate'),
@@ -56,7 +56,7 @@ test('my subscriptions: the system filters first, each editable in place, then m
   await user.click(within(rows[0] as HTMLElement).getByRole('button', { name: 'Notify me' }));
   await user.click(within(rows[0] as HTMLElement).getByRole('button', { name: 'Notify me' }));
   await waitFor(() => {
-    expect(rows[0]).toHaveTextContent('Normal');
+    expect(rows[0]).toHaveTextContent('Push, normal');
   });
 });
 
@@ -77,7 +77,7 @@ test('an admin sets subscriptions of others, per user', async () => {
   await user.click(screen.getByRole('button', { name: 'Subscribe them' }));
   const theirs = await screen.findByRole('list', { name: 'Their subscriptions' });
   await waitFor(() => {
-    expect(theirs).toHaveTextContent('Critical, set by admin');
+    expect(theirs).toHaveTextContent('Push, critical, set by admin');
   });
   const listed = await harness.api.listSubscriptions({ user: 'ann' });
   expect(listed.map((one) => [one.level, one.setBy])).toEqual([['critical', 'admin']]);

@@ -8,6 +8,7 @@ import {
   type SubscriptionChannel,
 } from '../api/types';
 import { Button } from '../components/Button';
+import { Checkbox } from '../components/Checkbox';
 import { DurationField } from '../components/DurationField';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
@@ -32,20 +33,15 @@ const PAUSES = [
   { value: '168', label: 'For 7 days' },
 ];
 
-/**
- * "Critical", "Normal, paused": a subscription in a line. Its channels are not its own any more
- * Settings › Notifications gives each level its channels.
- */
+/** "Push, critical", "E-mail, normal, paused": a subscription in a line. */
 export function subscriptionWords(subscription: FilterSubscription, now = Date.now()): string {
+  const channels = subscription.channels.map((one) => CHANNEL_WORDS[one]).join(' and ');
   const paused =
     subscription.pausedUntil !== null && Date.parse(subscription.pausedUntil) > now
       ? ', paused'
       : '';
-  return `${LEVEL_WORDS[subscription.level]}${paused}`;
+  return `${channels}, ${LEVEL_WORDS[subscription.level].toLowerCase()}${paused}`;
 }
-
-/** Where a subscription's channels are set now: the user's channels for each level. */
-export const CHANNELS_IN_SETTINGS = 'Channels are set in Settings › Notifications';
 
 export interface SubscriptionFormProps {
   /** The subscription as it is, or null for a new one. */
@@ -67,9 +63,9 @@ export interface SubscriptionFormProps {
 
 /**
  * A subscription's fields (R4): the level, "at most
- * once every" (the break) and the pause. Channels and quiet hours are the user's own, in Settings ›
- * Notifications: the subscription's stored ones are sent back as they were,
- * never edited here, and a short link says where they are. One form for Notify me, the Notifications tab and
+ * once every" (the break), the pause, and under More the channels, an override of Settings'
+ * channels per level. Quiet hours are the user's own, in Settings: the subscription's stored ones
+ * are sent back as they were, never edited here. One form for Notify me, the Notifications tab and
  * an administrator's for others.
  */
 export function SubscriptionForm({
@@ -82,8 +78,10 @@ export function SubscriptionForm({
   newLabel = 'Notify me',
   onCancel,
 }: SubscriptionFormProps) {
+  const [channels, setChannels] = useState<SubscriptionChannel[]>(value?.channels ?? ['push']);
   const [level, setLevel] = useState<NoticeLevel>(value?.level ?? 'normal');
   const [breakSeconds, setBreakSeconds] = useState<number | null>(value?.breakSeconds ?? null);
+  const [more, setMore] = useState(false);
   const [pauseChoice, setPauseChoice] = useState('keep');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -92,10 +90,15 @@ export function SubscriptionForm({
   const pausedUntil = value?.pausedUntil ?? null;
   const pausedNow = pausedUntil !== null && Date.parse(pausedUntil) > openedAt;
 
+  const toggle = (channel: SubscriptionChannel) => {
+    setChannels((was) =>
+      was.includes(channel) ? was.filter((one) => one !== channel) : [...was, channel],
+    );
+  };
+
   const save = () => {
     const draft: FilterSubscriptionDraft = {
-      // Deprecated and ignored by the server: sent back as stored.
-      channels: value?.channels ?? (['push', 'email'] satisfies SubscriptionChannel[]),
+      channels,
       level,
       breakSeconds,
       // Kept as stored: quiet hours are the user's, in Settings.
@@ -187,16 +190,48 @@ export function SubscriptionForm({
           )}
         </div>
       )}
-      <p className={styles.filtersNote}>
-        <a href="#/settings/notifications">{CHANNELS_IN_SETTINGS}</a>
-      </p>
+      <Button
+        variant="link"
+        className={styles.filtersMore}
+        aria-expanded={more || errors.channels !== undefined}
+        onClick={() => {
+          setMore((was) => !was);
+        }}
+      >
+        More
+      </Button>
+      {(more || errors.channels !== undefined) && (
+        <>
+          <p className={styles.filtersNote}>
+            Channels for this filter only, in place of those Settings gives its level.
+          </p>
+          <fieldset className={styles.filtersFieldset}>
+            <legend className={styles.filtersLegend}>Channels</legend>
+            {(['push', 'email'] as const).map((channel) => (
+              <Checkbox
+                key={channel}
+                label={CHANNEL_WORDS[channel]}
+                checked={channels.includes(channel)}
+                onChange={() => {
+                  toggle(channel);
+                }}
+              />
+            ))}
+            {errors.channels !== undefined && (
+              <p role="alert" className={styles.filtersError}>
+                {errors.channels}
+              </p>
+            )}
+          </fieldset>
+        </>
+      )}
       {refusal !== null && (
         <p role="alert" className={styles.filtersError}>
           {refusal}
         </p>
       )}
       <div className={styles.filtersActions}>
-        <Button variant="primary" busy={busy} onClick={save}>
+        <Button variant="primary" disabled={channels.length === 0} busy={busy} onClick={save}>
           {value === null ? newLabel : 'Save'}
         </Button>
         {onCancel !== undefined && <Button onClick={onCancel}>Cancel</Button>}

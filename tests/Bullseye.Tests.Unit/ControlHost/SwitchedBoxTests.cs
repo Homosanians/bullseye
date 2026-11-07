@@ -116,8 +116,7 @@ public sealed class SwitchedBoxTests
         Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"api/v1/filters/{offline}/subscription", new { channels = Email, level = "normal" })).StatusCode);
         JsonElement shown = JsonDocument.Parse(await host.Client.GetStringAsync("api/v1/notifications/rules")).RootElement.GetProperty("rules")
             .EnumerateArray().Single(row => row.GetProperty("trigger").GetString() == NotificationTriggers.CameraOffline);
-        // Its channels are deprecated: the write keeps what was stored, and the old route shows that.
-        Assert.Equal((true, true), (shown.GetProperty("push").GetBoolean(), shown.GetProperty("email").GetBoolean()));
+        Assert.Equal((false, true), (shown.GetProperty("push").GetBoolean(), shown.GetProperty("email").GetBoolean()));
     }
 
     [Fact]
@@ -160,7 +159,7 @@ public sealed class SwitchedBoxTests
 
         Subscription kept = subscriptions.Of(admin, id)!;
         Assert.Equal(own, kept.Id);
-        Assert.Equal(["push", "email"], kept.Channels);
+        Assert.Equal(Email, kept.Channels);
         Assert.Equal((NoticeLevel.Critical, (TimeSpan?)TimeSpan.FromMinutes(10)), (kept.Level, kept.Break));
     }
 

@@ -222,21 +222,19 @@ for (const { width, layout } of LAYOUTS) {
             .filter({ hasText: new RegExp(`^${level}$`) })
             .click();
         if (email) {
-          // Channels are each user's for the level, in Settings: only a link here.
-          await expect(
-            others.getByRole('link', { name: 'Channels are set in Settings › Notifications' }),
-          ).toBeVisible();
-          await expect(others.getByRole('checkbox', { name: 'E-mail' })).toHaveCount(0);
+          await others.getByRole('button', { name: 'More' }).click();
+          await others.getByRole('checkbox', { name: 'E-mail' }).check();
+          await others.getByRole('checkbox', { name: 'Push' }).uncheck();
         }
         await others.getByRole('button', { name: 'Subscribe them' }).click();
       };
       await subscribe('Ann', 'Critical', false);
       await expect(page.getByRole('list', { name: 'Their subscriptions' })).toContainText(
-        'Critical, set by admin',
+        'Push, critical, set by admin',
       );
       await subscribe('Ben', null, true);
       await expect(page.getByRole('list', { name: 'Their subscriptions' })).toContainText(
-        'Normal, set by admin',
+        'E-mail, normal, set by admin',
       );
 
       // The notices sent show the filter with its revision, its channel and its level.

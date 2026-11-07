@@ -35,7 +35,7 @@ public static class SubscriptionSetBy
 /// <summary>
 /// One user's "notify me about this filter" (R4): a record of its own pointing at a filter. Its channels, its level, the break
 /// between its notices (null: the camera's break, <c>notifications.break_time</c>), who set it and whether they may leave it, and until when it
-/// is paused. <see cref="Channels"/> and <see cref="QuietHours"/> are deprecated: the user's channels for each level decide, and the user's delivery settings (<see cref="DeliverySettings"/>) hold the quiet hours now,
+/// is paused. <see cref="QuietHours"/> is deprecated: the user's delivery settings (<see cref="DeliverySettings"/>) hold the quiet hours now,
 /// taken over once by <c>QuietHoursMigration</c>; it is kept only as stored, read by nothing that sends. There is no "only while armed": Armed was removed.
 /// </summary>
 public sealed record Subscription(

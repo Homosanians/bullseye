@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Host.Audit;
@@ -282,30 +281,17 @@ public sealed class FiltersApiTests
             return ErrorPaths(await JsonOf(response));
         }
 
+        Assert.Equal(["channels"], await RefusedAsync(new { channels = Array.Empty<string>(), level = "normal" }));
+        Assert.Equal(["channels[0]"], await RefusedAsync(new { channels = Pigeon, level = "normal" }));
         Assert.Equal(["level"], await RefusedAsync(new { channels = Push, level = "loud" }));
         Assert.Equal(["breakSeconds"], await RefusedAsync(new { channels = Push, level = "normal", breakSeconds = 3601 }));
 
-        // A subscription's channels and quiet hours are deprecated (the delivery settings hold them): an older app's are
-        // taken and ignored, never a 422, and a save keeps what is stored, so a quiet hours move that failed can still run.
-        SubscriptionStore store = host.Services.GetRequiredService<SubscriptionStore>();
-        string vicId = made.GetProperty("userId").GetString()!;
-        Subscription stored = store.Of(vicId, door)!;
-        Assert.True(WeekSchedule.TryParse([.. Enumerable.Repeat(new string('1', 24), 7)], out WeekSchedule? quiet));
-        Assert.NotNull(store.Put(stored with { QuietHours = quiet }).Subscription);
-        foreach (object old in new object[]
+        // A subscription's quiet hours are deprecated (the delivery settings hold them): an older app's are taken and ignored, never a 422.
+        using (HttpResponseMessage old = await vic.PutAsJsonAsync(sub, new { channels = Push, level = "normal", quietHours = OneHour }))
         {
-            new { channels = Array.Empty<string>(), level = "normal" },
-            new { channels = Pigeon, level = "normal" },
-            new { channels = Push, level = "normal", quietHours = OneHour },
-        })
-        {
-            using HttpResponseMessage answer = await vic.PutAsJsonAsync(sub, old);
-            Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, old.StatusCode);
+            Assert.Equal(JsonValueKind.Null, (await JsonOf(old)).GetProperty("quietHours").ValueKind);
         }
-
-        Subscription kept = store.Of(vicId, door)!;
-        Assert.Equal(quiet.Days, kept.QuietHours!.Days);
-        Assert.Equal(stored.Channels, kept.Channels);
 
         Assert.Equal(HttpStatusCode.NoContent, (await vic.DeleteAsync(sub)).StatusCode);
         Assert.Equal(JsonValueKind.Null, (await JsonOf(await vic.GetAsync(sub))).GetProperty("subscription").ValueKind);
