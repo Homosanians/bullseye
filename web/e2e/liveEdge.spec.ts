@@ -4,8 +4,8 @@ import { expect, test } from './fixtures';
 /*
  * The newest minute of the timeline in live. The mocked box answers its coverage up to the moment it
  * is asked (`?growing=1`, as a recording camera's box does), and the block of now is asked again
- * every 30 s (`LIVE_BLOCK_REFRESH_MS`); between two answers only the live picture can tell the
- * footage goes on to now.
+ * every 30 s (`LIVE_BLOCK_REFRESH_MS`); between two answers the live picture (and the box's word
+ * that the camera records, `recordedFramesOf`) draws the footage on to now.
  */
 
 const START = new Date('2026-10-13T12:00:05Z');
