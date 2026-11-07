@@ -99,6 +99,7 @@ import {
   isFilterSubscriptionList,
   isMyFilterSubscription,
   isNoticeLogPage,
+  isEventExplain,
   isSavedFilter,
   isSavedFilterList,
 } from './shapes';
@@ -235,6 +236,7 @@ import type {
   FilterPlace,
   FilterPlacesDraft,
   FilterPreview,
+  EventExplain,
   FilterAudience,
   FilterAudienceDraft,
   FilterRule,
@@ -681,6 +683,8 @@ export interface ApiClient {
   changeFilterRule(filterId: string, ruleId: string, change: FilterRuleChange): Promise<FilterRule>;
   removeFilterRule(filterId: string, ruleId: string): Promise<void>;
   getNoticeLog(query?: { user?: string; before?: string; limit?: number }): Promise<NoticeLogPage>;
+  /** "Why is this here?": the event in the filter, worked out when asked. */
+  explainEvent(eventId: string, filterId: string, signal?: AbortSignal): Promise<EventExplain>;
 }
 
 /**
@@ -891,6 +895,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'PUT filters/{id}/rules/{ruleId}': isFilterRule,
   'DELETE filters/{id}/rules/{ruleId}': null,
   'GET notice-log': isNoticeLogPage,
+  'GET events/{id}/explain': isEventExplain,
 };
 
 /** A 403 that says the password must be changed first: the session is as good as lost for the app, which must ask who is signed in again. */
@@ -1817,6 +1822,16 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     getNoticeLog(query = {}) {
       return call('GET notice-log', null, undefined, queryOf(query));
+    },
+    explainEvent(eventId, filterId, signal) {
+      return call(
+        'GET events/{id}/explain',
+        eventId,
+        undefined,
+        queryOf({ filter: filterId }),
+        undefined,
+        signal,
+      );
     },
   };
 }

@@ -229,6 +229,8 @@ export function createMockPhase1c(env: Phase1cEnv): {
   hold: (event: BoxEventModel) => void;
   /** The demo's camera events, newest first: the feed lists them too. */
   events: () => BoxEventModel[];
+  /** One event as a filter reads it ("Why is this here?"), or null. */
+  eventFacts: (eventId: string) => MockEventFacts | null;
 } {
   const { now } = env;
   const events = makeEvents(now, env.eventCount);
@@ -445,5 +447,19 @@ export function createMockPhase1c(env: Phase1cEnv): {
     events.splice(at < 0 ? events.length : at, 0, stored);
   };
 
-  return { handlers, hold, events: () => events.map((stored) => stored.event) };
+  const eventFacts = (eventId: string) => {
+    const stored = events.find((one) => one.event.id === eventId);
+    if (stored === undefined) return null;
+    const { event, details } = stored;
+    return {
+      cameraId: event.cameraId,
+      source: event.source,
+      kind: event.kind,
+      label: details.objectClass,
+      score: details.confidence,
+      start: event.start,
+    };
+  };
+
+  return { handlers, hold, events: () => events.map((stored) => stored.event), eventFacts };
 }
