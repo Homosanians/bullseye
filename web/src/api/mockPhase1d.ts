@@ -1034,7 +1034,13 @@ export function createMockPhase1d(env: Phase1dEnv): {
       const rest = (at < 0 ? ordered : ordered.slice(at + 1)).filter(
         (row) => passes(row, query) && (reviewedState === 'all' || row.reviewed !== true),
       );
-      const items = rest.slice(0, limit);
+      // The camera's rolls, as the search gives them: the box's defaults (`events.pre_roll` 5 s,
+      // `events.post_roll` 10 s), the mock keeping no override of them.
+      const items = rest
+        .slice(0, limit)
+        .map((row) =>
+          row.cameraId === null ? row : { ...row, preRollMs: 5_000, postRollMs: 10_000 },
+        );
       const groups =
         show === 'alerts' && before === null
           ? [...new Set(kept.map((row) => row.ruleId ?? ''))].map((ruleId) => {

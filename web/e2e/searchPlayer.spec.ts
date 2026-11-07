@@ -37,7 +37,8 @@ for (const width of [1280, 360]) {
       const before = Number(await slider.getAttribute('aria-valuenow'));
       const min = Number(await slider.getAttribute('aria-valuemin'));
       const max = Number(await slider.getAttribute('aria-valuemax'));
-      expect(before).toBe(min);
+      // It plays from the lead-in (3 s) before the event, inside the camera's pre-roll (5 s).
+      expect(before).toBe(min + 2000);
 
       const box = await slider.boundingBox();
       if (!box) throw new Error('the scrub bar has no box');

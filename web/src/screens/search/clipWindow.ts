@@ -12,7 +12,7 @@ import { postRollOf, preRollOf } from './searchWords';
 export interface ClipWindow {
   /** The event's start less the camera's pre-roll. */
   fromMs: number;
-  /** The event's end plus the post-roll; for an event still going on, now. */
+  /** The event's end plus the post-roll, the post-roll cut at now; for an event still going on, now. */
   toMs: number;
   eventStartMs: number;
   /** Now for an event still going on. */
@@ -26,21 +26,36 @@ export interface ClipWindow {
 export interface PlayWindow {
   fromMs: number;
   toMs: number;
+  /** Where playback begins; the window's start when left out (a case's clip). */
+  startMs?: number;
   span: Span | null;
 }
 
-/** The player's window of an event: the clip window, with the event as its span. */
-export function playWindowOf(clip: ClipWindow): PlayWindow {
+/**
+ * Where an event's playback begins: the box's lead-in (`playback.event_lead_in`) before the event,
+ * never before the window. The lead-in moves only this; the window is the camera's pre-roll.
+ */
+export function playStartOf(
+  clip: Pick<ClipWindow, 'fromMs' | 'eventStartMs'>,
+  leadInMs: number,
+): number {
+  return Math.max(clip.fromMs, clip.eventStartMs - leadInMs);
+}
+
+/** The player's window of an event: the clip window, with the event as its span, played from the lead-in. */
+export function playWindowOf(clip: ClipWindow, leadInMs: number): PlayWindow {
   return {
     fromMs: clip.fromMs,
     toMs: clip.toMs,
+    startMs: playStartOf(clip, leadInMs),
     span: { startMs: clip.eventStartMs, endMs: clip.eventEndMs },
   };
 }
 
 /**
  * The window the player shows of a result: from the pre-roll before the event to the post-roll
- * after it, never past now. An event still going on runs up to now, so the window grows.
+ * after it, the post-roll never past now. An event still going on runs up to now, so the window
+ * grows. An event that has ended keeps its whole span even if `nowMs` is behind its end.
  */
 export function clipWindowOf(
   hit: Pick<EventHit, 'event' | 'preRollMs' | 'postRollMs'>,
@@ -48,7 +63,7 @@ export function clipWindowOf(
 ): ClipWindow {
   const eventStartMs = Date.parse(hit.event.start);
   const ended = hit.event.end === null ? null : Date.parse(hit.event.end);
-  const eventEndMs = Math.max(eventStartMs, Math.min(ended ?? nowMs, nowMs));
+  const eventEndMs = Math.max(eventStartMs, ended ?? nowMs);
   const fromMs = eventStartMs - preRollOf(hit);
   const wanted = ended === null ? nowMs : ended + postRollOf(hit);
   // A window of no length cannot be drawn: at least one second.

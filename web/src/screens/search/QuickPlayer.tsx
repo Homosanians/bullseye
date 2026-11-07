@@ -16,6 +16,7 @@ import { SpeakerButton } from '../../audio/SpeakerButton';
 import { useRecordedSound } from '../../audio/useRecordedSound';
 import { setVolume } from '../../audio/volume';
 import { usePermissions } from '../../api/permissions';
+import { useEventLeadIn } from '../../events/playFrom';
 import type { Coverage, DeviceStream, EventHit, StreamRole } from '../../api/types';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Icon } from '../../components/Icon';
@@ -94,7 +95,14 @@ export interface ClipPlayerProps {
   cameraId: string | null;
   /** The camera's streams: which qualities it has, and the frame rate the box measured of each. */
   streams: readonly DeviceStream[];
-  window: PlayWindow;
+  /**
+   * The window played, or the window as of a moment (an event's, which ends at now while it goes
+   * on): the player of each item reads now as it opens it, so a pane that stays while another
+   * item is chosen never cuts the new one at an older now.
+   */
+  window: PlayWindow | ((nowMs: number) => PlayWindow);
+  /** The window grows with now (an event still going on): it is worked out again each second. */
+  growing?: boolean;
   /** Whether the footage can be played; why not is said in its place. */
   access: ResultAccess;
   /** The stream Download takes; omitted, main where it has footage of the window, else sub. */
@@ -208,18 +216,10 @@ export function QuickPlayer({
 }: QuickPlayerProps) {
   const { event } = hit;
   const ongoing = event.end === null;
-  // An event still going on runs up to now: the window grows each second.
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    if (!ongoing) return;
-    const timer = setInterval(() => {
-      setNowMs(Date.now());
-    }, 1000);
-    return () => {
-      clearInterval(timer);
-    };
-  }, [ongoing]);
-  const window = playWindowOf(clipWindowOf(hit, nowMs));
+  const leadInMs = useEventLeadIn();
+  // The window is worked out against now by the player of each event, which reads now as it opens
+  // it (a pane keeps its frame while another event is chosen); an event still going on grows.
+  const window = (nowMs: number) => playWindowOf(clipWindowOf(hit, nowMs), leadInMs);
   return (
     <ClipPlayer
       playerKey={event.id}
@@ -233,6 +233,7 @@ export function QuickPlayer({
       cameraId={event.cameraId}
       streams={streams}
       window={window}
+      growing={ongoing}
       access={accessOf(hit)}
       tooLongWords="A clip is at most 30 minutes long. Add a longer span to a case and download the case."
       neighbours={{
@@ -254,7 +255,8 @@ function PlayerBody({
   facts,
   cameraId,
   streams,
-  window: clip,
+  window: windowAt,
+  growing = false,
   access,
   downloadStream,
   tooLongWords,
@@ -264,6 +266,18 @@ function PlayerBody({
   /** The frame's header, where the items either side, the download and the timeline go. */
   header: HTMLElement | null;
 }) {
+  // Now as this item was opened, and each second after while its window grows.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!growing) return;
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [growing]);
+  const clip = typeof windowAt === 'function' ? windowAt(nowMs) : windowAt;
   const api = useApi();
   const { has } = usePermissions();
   const clock = useZoneClock();
@@ -309,8 +323,9 @@ function PlayerBody({
   }, [api, playable, cameraId, fromMs]);
   const heldCoverage = useCallback(() => loaded.current, []);
 
-  // The moment asked for: the window's start, then wherever the player is sent.
-  const [at, setAt] = useState<number | null>(fromMs);
+  // The moment asked for: where the window says playback begins (an event's lead-in, else the
+  // window's start), then wherever the player is sent. Home and the bar's start stay the window's.
+  const [at, setAt] = useState<number | null>(clip.startMs ?? fromMs);
   const { view, videoRef } = usePlayback({
     device,
     at: playable ? at : null,

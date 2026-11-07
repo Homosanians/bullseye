@@ -471,6 +471,9 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         objectId: null,
         label: null,
         zones: [],
+        // Its end, and the camera's rolls: the box's defaults (`events.pre_roll` 5 s, `events.post_roll` 10 s).
+        ...(event.end === null ? {} : { end: event.end }),
+        ...(event.cameraId === null ? {} : { preRollMs: 5_000, postRollMs: 10_000 }),
       })),
     };
   };
