@@ -97,8 +97,8 @@ const zonePickName = (pick: FilterZonePick, names: SummaryNames) =>
 
 /**
  * The filter in one plain line: each condition a part,
- * the parts joined by " · " (all must pass), the values inside one by "or" (any of them):
- * "Fence · Walkway zone · person, vehicle or animal".
+ * the parts joined by "; " (all must pass), the values inside one by "or" (any of them):
+ * "Fence; Walkway zone; person, vehicle or animal". Never a middle dot.
  */
 export function filterSummary(all: readonly FilterCondition[], names: SummaryNames): string {
   const not = (words: readonly string[]) => (words.length === 0 ? '' : `not ${orWords(words)}`);
@@ -151,7 +151,7 @@ export function filterSummary(all: readonly FilterCondition[], names: SummaryNam
         ];
     }
   });
-  return parts.filter((part) => part !== '').join(' · ') || 'Every event';
+  return parts.filter((part) => part !== '').join('; ') || 'Every event';
 }
 
 /** Zone and label on one filter apply to one object: said once, plainly. */

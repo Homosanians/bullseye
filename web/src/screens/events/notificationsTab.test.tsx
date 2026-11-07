@@ -77,7 +77,7 @@ test('an admin sets subscriptions of others, per user', async () => {
   await user.click(screen.getByRole('button', { name: 'Subscribe them' }));
   const theirs = await screen.findByRole('list', { name: 'Their subscriptions' });
   await waitFor(() => {
-    expect(theirs).toHaveTextContent('Push, critical · Set by admin');
+    expect(theirs).toHaveTextContent('Push, critical, set by admin');
   });
   const listed = await harness.api.listSubscriptions({ user: 'ann' });
   expect(listed.map((one) => [one.level, one.setBy])).toEqual([['critical', 'admin']]);

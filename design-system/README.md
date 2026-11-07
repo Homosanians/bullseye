@@ -46,6 +46,7 @@ Sleek, dense, quiet: a dark-first NVR interface in the manner of the reference, 
 19. **Colours follow the theme.** Only the video area and what lies over it keep the dark colours.
 20. **A state always ends.** Every loading, waiting or pending state ends in a result or says why it cannot.
 21. **Owner rulings win.** A dated "(owner, …)" rule in a pattern file overrides anything general here.
+22. **No middle-dot separators**. Two facts are a comma ("Cameras: Gate, whole picture"), a muted second span, or a label and its value; never "·" between them. **Do:** "Person, Bullseye detections". **Don't:** "Person · Bullseye detections". The filters and Events screens have a test (`noMiddleDot.test.ts`); the rest of the app follows in its own sweep.
 
 ## Checks before a UI change is done
 

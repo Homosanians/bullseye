@@ -43,7 +43,7 @@ export function EventDetails({
     {
       key: 'what',
       label: 'What',
-      value: tag === null ? kindWords(event.kind) : `${kindWords(event.kind)} · ${tag}`,
+      value: tag === null ? kindWords(event.kind) : `${kindWords(event.kind)}, ${tag}`,
     },
     ...(alert === null
       ? []
@@ -51,7 +51,7 @@ export function EventDetails({
           {
             key: 'rule',
             label: 'Rule',
-            value: `${alert.priority === 'urgent' ? 'Urgent · ' : ''}${alert.ruleName ?? ''}`,
+            value: `${alert.priority === 'urgent' ? 'Urgent, ' : ''}${alert.ruleName ?? ''}`,
           },
         ]),
     ...(details.objectClass === null

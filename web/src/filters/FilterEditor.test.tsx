@@ -438,7 +438,7 @@ test('a subscription an admin set and that may not be left cannot be turned off'
   );
   edit(DOOR, box, VIEWER);
   const notify = await screen.findByRole('region', { name: 'Notify' });
-  expect(await within(notify).findByText(/E-mail, normal · Set by admin/)).toBeInTheDocument();
+  expect(await within(notify).findByText(/E-mail, normal, set by admin/)).toBeInTheDocument();
   expect(within(notify).getByRole('switch', { name: 'Notify me' })).toBeDisabled();
   expect(within(notify).getByText(/may not be left/)).toBeInTheDocument();
 });

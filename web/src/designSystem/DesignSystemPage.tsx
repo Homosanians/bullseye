@@ -2099,6 +2099,18 @@ function FiltersDoDontPattern() {
         bad={bad([<span key="a">Gate 👥 Keeps f✎ 📌 ⊘</span>])}
       />
       <FilterDoDont
+        title="No middle-dot separators"
+        why="A middle dot between facts says nothing about how they relate ('let's never use them')."
+        good={bad([
+          <span key="a">Person, Bullseye detections</span>,
+          <span key="b">Cameras: Gate, whole picture</span>,
+        ])}
+        bad={bad([
+          <span key="a">Person · Bullseye detections</span>,
+          <span key="b">Why is this here? Gate: Gate · person · its zone</span>,
+        ])}
+      />
+      <FilterDoDont
         title="A squeezed name"
         why="The name cut to a few letters so its badges and count keep one line: 'Obj ec…'."
         good={bad([

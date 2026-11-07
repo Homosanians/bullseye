@@ -221,7 +221,7 @@ test('an address that names a diagnostic drops it silently and searches what is 
   });
   expect(last(sent).searchParams.getAll('type')).toEqual(['onvif_profile_t.motion']);
   expect(last(sent).searchParams.getAll('source')).toEqual([]);
-  expect(screen.getByRole('button', { name: 'Remove Motion · Camera alarms' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Remove Motion, Camera alarms' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Remove (Restart|Server)/ })).toBeNull();
 });
 
@@ -238,14 +238,14 @@ test('an address with a status kind keeps it, without a group, until the kinds a
   await loaded();
   // Not classed yet: the chip says the kind and claims no group.
   expect(screen.getByRole('button', { name: 'Remove CPU usage' })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /Remove CPU usage · / })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Remove CPU usage, / })).toBeNull();
 
   answerKinds();
   await waitFor(() => {
     expect(window.location.hash).toBe('#/events?show=all&range=24h&type=onvif_profile_t.motion');
   });
   expect(screen.queryByRole('button', { name: /^Remove CPU usage/ })).toBeNull();
-  expect(screen.getByRole('button', { name: 'Remove Motion · Camera alarms' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Remove Motion, Camera alarms' })).toBeInTheDocument();
 });
 
 test('the same words from the camera alarms and its analytics are in two groups', async () => {
@@ -355,7 +355,7 @@ test('an address with a whole camera source ticks its group and splits when one 
     expect(last(sent).searchParams.getAll('source')).toEqual([]);
   });
   expect(last(sent).searchParams.getAll('type')).toEqual(['onvif_profile_t.tamper']);
-  expect(screen.getByRole('button', { name: 'Remove Tamper · Camera alarms' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Remove Tamper, Camera alarms' })).toBeInTheDocument();
 });
 
 test('the cameras are a tree under All cameras, which ticks them all, shows some and clears them', async () => {

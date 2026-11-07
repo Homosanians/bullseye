@@ -95,7 +95,7 @@ const NO_DEVICES: readonly Device[] = [];
 const NOTHING: EventSearchState = { ...LIST_AS_IS, none: true };
 
 /**
- * The chips of the chosen kinds, by their words: "Person · Camera analytics". Kinds one checkbox
+ * The chips of the chosen kinds, by their words: "Person, Camera analytics". Kinds one checkbox
  * stands for are one chip; two sources with the same words stay two chips.
  */
 function typeChips(
@@ -109,7 +109,7 @@ function typeChips(
     const kind = type.slice(dot + 1);
     const label = isCameraStatus(classes, source, kind)
       ? kindWords(kind)
-      : `${kindWords(kind)} · ${kindGroupWords(source)}`;
+      : `${kindWords(kind)}, ${kindGroupWords(source)}`;
     const key = `${label}\n${source}`;
     const chip = chips.get(key) ?? { label, types: [] };
     chip.types.push(type);

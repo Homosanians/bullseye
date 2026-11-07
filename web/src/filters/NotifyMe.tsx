@@ -84,7 +84,7 @@ export function NotifyMe({ filter }: { filter: SavedFilter }) {
           {subscription !== null && (
             <p className={styles.filtersNote}>
               {subscriptionWords(subscription)}
-              {subscription.setBy === 'admin' && ' · Set by admin'}
+              {subscription.setBy === 'admin' && ', set by admin'}
               {!mayLeave && `. ${MAY_NOT_LEAVE}`}
             </p>
           )}

@@ -197,11 +197,11 @@ for (const { width, layout } of LAYOUTS) {
       };
       await subscribe('Ann', 'Critical', false);
       await expect(page.getByRole('list', { name: 'Their subscriptions' })).toContainText(
-        'Push, critical · Set by admin',
+        'Push, critical, set by admin',
       );
       await subscribe('Ben', null, true);
       await expect(page.getByRole('list', { name: 'Their subscriptions' })).toContainText(
-        'E-mail, normal · Set by admin',
+        'E-mail, normal, set by admin',
       );
 
       // The notices sent show the filter with its revision, its channel and its level.

@@ -52,9 +52,9 @@ function SubscriptionRow({
           {subscription === null
             ? ''
             : subscription.setBy === 'admin'
-              ? ' · Set by admin'
+              ? ', set by admin'
               : others
-                ? ' · Their own'
+                ? ', their own'
                 : ''}
         </span>
         {!open && (

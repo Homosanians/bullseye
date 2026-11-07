@@ -227,7 +227,7 @@ export function QuickPlayer({
       facts={
         <>
           <span>{kindWords(event.kind)}</span>{' '}
-          {tag !== null && <span className={styles.source}>· {tag}</span>}
+          {tag !== null && <span className={styles.source}>{tag}</span>}
         </>
       }
       cameraId={event.cameraId}
