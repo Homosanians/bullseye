@@ -33,7 +33,6 @@ import { formatLastEvent } from '../format';
 import {
   EVENT_TYPES_TIP,
   EventTypeSettings,
-  eventTypesTitleMarks,
   MOTION_EVENT_SENSITIVITY_LABEL,
 } from './EventKindSettings';
 import { AutomaticRetentionRows } from './RetentionAutomatic';
@@ -168,7 +167,6 @@ export const RECORDING_PATHS = [
 
 /** Settings › Events: every source's event types and each source's own options. */
 export const EVENTS_PATHS = [
-  'events.counted',
   // Every kind's own setting, `events.record.<source>.<kind>` (see `ownsPath`).
   'events.record.*',
   'detection.motion_event_sensitivity',
@@ -423,17 +421,13 @@ export function RecordingSection({ scope }: SectionProps) {
 }
 
 /**
- * Settings › Events' card: the event types of every source in one table, and each
- * source's own options under its group. Bullseye's alerts come from the alert rules, so its Alert
- * column reads "By rule".
+ * Settings › Events' card: the event types of every source in one table (Detect),
+ * and each source's own options under its group. Alerts and kept footage are the filters' on the
+ * Events page (F8 item 7), a link under the table.
  */
 export function EventTypesCard({ scope }: SectionProps) {
   return (
-    <SettingGroup
-      title="Event types"
-      info={EVENT_TYPES_TIP}
-      titleAfter={eventTypesTitleMarks(scope, 'global')}
-    >
+    <SettingGroup title="Event types" info={EVENT_TYPES_TIP}>
       <EventTypeSettings scope={scope} layer="global" />
     </SettingGroup>
   );
@@ -1825,7 +1819,6 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   [EVENT_LEAD_IN_PATH]: { label: EVENT_LEAD_IN_LABEL, ...RECORDING_WHERE },
   'events.max_duration': { label: 'Longest event', ...RECORDING_WHERE },
   'recording.segment_length': { label: 'Segment length', ...RECORDING_WHERE },
-  'events.counted': { label: 'Event types: Alert', ...EVENTS_WHERE },
   'streams.main.silence_timeout': { label: 'Main stream silence', ...RECORDING_WHERE },
   'streams.sub.silence_timeout': { label: 'Sub stream silence', ...RECORDING_WHERE },
   'cameras.timestamps': { label: 'Camera clock', ...RECORDING_WHERE },

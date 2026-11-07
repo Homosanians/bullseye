@@ -1,7 +1,10 @@
 import { Avatar } from '../components/Avatar';
 import {
   Bell,
+  BellOff,
   Camera,
+  Check,
+  Clock,
   CircleCheck,
   Cog,
   Folder,
@@ -9,9 +12,12 @@ import {
   Info,
   Mail,
   Pencil,
+  Play,
+  Save,
   Search,
   SlidersHorizontal,
   Video,
+  X,
 } from 'lucide-react';
 import { TalkSettingsPanel } from '../audio/talk/TalkSettingsPanel';
 import { useMemo, useState, type ReactNode } from 'react';
@@ -26,6 +32,7 @@ import { Checkbox } from '../components/Checkbox';
 import { CheckboxTree } from '../components/CheckboxTree';
 import { Chip } from '../components/Chip';
 import { Collapsible } from '../components/Collapsible';
+import { FactList, FactRow } from '../components/FactRow';
 import { CameraFilterGroup } from '../components/FilterColumn';
 import type { CameraFilter } from '../components/cameraTree';
 import { Group, Groups, Section } from '../components/Grouping';
@@ -67,13 +74,7 @@ import { SubscriptionForm } from '../filters/SubscriptionForm';
 import { ZoneClock } from '../screens/zoneClock';
 import type { FeedChoice } from '../feed/feedChoice';
 import { Select } from '../components/Select';
-import {
-  SettingGroup,
-  SettingMark,
-  SettingResetButton,
-  SettingRow,
-  SettingSubheading,
-} from '../components/SettingRow';
+import { SettingGroup, SettingRow, SettingSubheading } from '../components/SettingRow';
 import { Checklist, SettingCell } from '../screens/settings/fields';
 import { RankedList } from '../components/RankedList';
 import { Severity } from '../components/Severity';
@@ -1020,6 +1021,23 @@ function Molecules() {
         <Collapsible title="Advanced">
           <p className={styles.empty}>Rows that most people never change.</p>
         </Collapsible>
+        {/* FactList and FactRow: rows that only say, an icon in its tone, the name, the value. */}
+        <FactList label="Fact rows">
+          <FactRow icon={Check} tone="success" mark="Matched" label="Camera" value="Dune" />
+          <FactRow icon={X} tone="danger" mark="Not matched" label="Car" value="" />
+          <FactRow
+            icon={Clock}
+            tone="muted"
+            mark="Counted at the time"
+            label="Moving"
+            value="Counted at the time"
+          />
+          <FactRow icon={Bell} tone="neutral" mark="Notice" label="Push to you" value="Sent" />
+        </FactList>
+        <FactList
+          label="Fact rows, a note"
+          note="The filter has no conditions: every event is in it."
+        />
       </div>
     </Block>
   );
@@ -1371,34 +1389,23 @@ function SettingsTablePattern() {
   );
 }
 
-/** The Event types table: one header row, the same four columns for every group. */
+/** The Event types table: one header row, Type and Detect, for every group. */
 function EventTypesPattern() {
   const [detect, setDetect] = useState<ReadonlySet<string>>(
     new Set(['cam', 'cam.motion', 'cam.tamper', 'ours', 'ours.person']),
   );
-  const [counted, setCounted] = useState<ReadonlySet<string>>(
-    new Set(['cam.tamper', 'ours.person']),
-  );
-  const isCamera = (id: string) => id.startsWith('cam');
   return (
     <Block
       id="event-types"
       title="Event types table"
-      rule="One header row of words only: Type, Detect, Keep, Alert, aligned for every group; the columns' help in the title's (i), the Alert list's mark and reset after it; every box column one target wide, a fixed gap apart at the right, the name taking the rest (two lines at most, wrapping between words), the fold chevron before it and its (i) after it. A camera's Keep footage follows its Alert (disabled); Bullseye's alert by zone (a link). Each group's (i) says where its events come from."
+      rule="One header row of words only: Type and Detect, aligned for every group; its help in the title's (i); the box column one target wide at the right, the name taking the rest (two lines at most, wrapping between words), the fold chevron before it and its (i) after it. Each group's (i) says where its events come from. Under the table one quiet line links to the filters on the Events page: alerts and kept footage are filters (F8 item 7), never columns here."
     >
       <SettingGroup
         title="Event types"
         info={
           <>
             <p>Detect: makes an event of this type.</p>
-            <p>Keep: keeps its footage for the event days.</p>
-            <p>Alert: keeps the footage and notifies you.</p>
-          </>
-        }
-        titleAfter={
-          <>
-            <SettingMark />
-            <SettingResetButton reset={{ text: 'Reset to default', onReset: () => undefined }} />
+            <p>Alerts and kept footage: the filters on the Events page, such as Camera alarms.</p>
           </>
         }
       >
@@ -1410,28 +1417,6 @@ function EventTypesPattern() {
           heading={{ label: 'Detect' }}
           checked={detect}
           onChange={setDetect}
-          columns={[
-            {
-              key: 'keep',
-              label: 'Keep footage',
-              short: 'Keep',
-              checked: counted,
-              onChange: setCounted,
-              disabled: (item) => isCamera(item.id),
-            },
-            {
-              key: 'alert',
-              label: 'Alert',
-              checked: counted,
-              onChange: setCounted,
-              cell: (item) =>
-                isCamera(item.id) ? undefined : item.id === 'ours' ? (
-                  <a href="#alert-rules" aria-label="By rule, Bullseye detections">
-                    By rule
-                  </a>
-                ) : null,
-            },
-          ]}
           items={[
             {
               id: 'cam',
@@ -1464,6 +1449,9 @@ function EventTypesPattern() {
             },
           ]}
         />
+        <p className={styles.caption}>
+          Alerts and kept footage: <a href="#filters-do-dont">the filters on the Events page</a>
+        </p>
       </SettingGroup>
     </Block>
   );
@@ -2377,13 +2365,59 @@ function FiltersDoDontPattern() {
       />
       <FilterDoDont
         title="Why is this here?"
-        why="One sentence of the filter, under every result alike: it cannot say which condition did not match, nor who was notified."
-        good={bad([
-          <span key="a">Camera Gate: yes. Person at 60% or more: yes (87%).</span>,
-          <span key="b">Stays 30 s or more: counted at the time, not checked again.</span>,
-          <span key="c">You were notified by Gate (revision 3), push.</span>,
+        why="Bare paragraphs, one under another ('Camera Dune: yes.'), a sentence of the filter that cannot say what did not match, and 'Working it out…' while it loads (the approved panel)."
+        good={
+          <div className={styles.doDontSpecimen}>
+            <FactList label="Conditions, a specimen">
+              <FactRow icon={Check} tone="success" mark="Matched" label="Camera" value="Dune" />
+              <FactRow
+                icon={Check}
+                tone="success"
+                mark="Matched"
+                label="Person, vehicle or animal"
+                value="89%"
+              />
+              <FactRow
+                icon={Clock}
+                tone="muted"
+                mark="Counted at the time"
+                label="Moving"
+                value="Counted at the time"
+              />
+              <FactRow
+                icon={BellOff}
+                tone="muted"
+                mark="No notice"
+                label="Push to you"
+                value="Not sent: paused"
+              />
+              <FactRow icon={Save} tone="neutral" mark="Footage" label="Footage" value="Kept" />
+            </FactList>
+          </div>
+        }
+        bad={bad([
+          <span key="a">Camera Dune: yes.</span>,
+          <span key="b">Push to you by Dune (revision 3) was not sent (skipped).</span>,
+          <span key="c">Working it out…</span>,
         ])}
-        bad={bad([<span key="a">Matches Gate: camera Gate, person, in its zone.</span>])}
+      />
+      <FilterDoDont
+        title="Loading lives on the control"
+        why="'Loading…' under the player's picture each time the event, the quality or the position changed."
+        good={
+          <span className={styles.doDontSpecimen}>
+            <span className={styles.doDontSpecimenRow}>
+              <Button variant="primary" icon busy aria-label="Play" title="Play (Space)">
+                <Icon icon={Play} />
+              </Button>
+              <span>The last frame stays; the play button is busy.</span>
+            </span>
+            <Collapsible variant="link" title="Why is this here?" open waiting>
+              {null}
+            </Collapsible>
+          </span>
+        }
+        bad={bad([<span key="a">[ the picture ]</span>, <span key="b">Loading…</span>])}
       />
       <FilterDoDont
         title="Highlights apart"
@@ -2514,6 +2548,24 @@ function FiltersDoDontPattern() {
         bad={bad([
           <span key="a">Cameras: ☑ Fence ☑ Dune</span>,
           <span key="b">Zones: ☑ Dune</span>,
+        ])}
+      />
+      <FilterDoDont
+        title="No locked built-in among my filters"
+        why="'Either it can be deleted or it's a fixed system item': a built-in rule in the list, 'Kept as it is: Counted by the camera events rule', and a Delete link that answers with a red line."
+        good={bad([
+          <span key="a">
+            Camera alarms: Sources Camera alarms, Camera analytics; Event types Tamper, Person…
+          </span>,
+          <span key="b">🗑 Delete filter (an administrator's), Save as copy, Save</span>,
+        ])}
+        bad={bad([
+          <span key="a">
+            Camera events ticked Alert: Kept as it is: Counted by the camera events rule
+          </span>,
+          <span key="b">
+            A built-in filter cannot be changed or deleted (in red), 🗑 Delete filter
+          </span>,
         ])}
       />
     </Block>

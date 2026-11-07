@@ -89,13 +89,13 @@ function renderPlayer(
     return box.fetch(input, init);
   };
   const api = createApiClient({ fetch });
-  const view = render(
+  const tree = (playerKey: string, cameraId = 'gate') => (
     <ApiContext value={api}>
       <AsAdmin>
         <ClipPlayer
-          playerKey="one"
+          playerKey={playerKey}
           title="Gate"
-          cameraId="gate"
+          cameraId={cameraId}
           streams={STREAMS}
           window={{
             fromMs: FROM,
@@ -112,9 +112,19 @@ function renderPlayer(
           {...(options.frame === undefined ? {} : { frame: options.frame })}
         />
       </AsAdmin>
-    </ApiContext>,
+    </ApiContext>
   );
-  return { ...view, clips, covered, user: userEvent.setup() };
+  const view = render(tree('one'));
+  return {
+    ...view,
+    clips,
+    covered,
+    user: userEvent.setup(),
+    /** Another item is played in the same frame (the Events pane's next event). */
+    switchTo: (playerKey: string, cameraId?: string) => {
+      view.rerender(tree(playerKey, cameraId));
+    },
+  };
 }
 
 /** The quality chip: one small button that shows the quality played and toggles it. */
@@ -572,4 +582,124 @@ test("the clip player has Playback's speaker: muted at first, and pressed it pla
   await waitFor(() => {
     expect(video.muted).toBe(true);
   });
+});
+
+/*
+ * No loading text, ever: while the box answers (another event, a moment
+ * outside the buffer, a quality) the last frame stays and, past --motion-busy-delay, the play
+ * button itself turns busy (the shared Button's spinner, its width kept, aria-busy).
+ */
+interface StateOptions {
+  onState: (state: 'idle' | 'loading' | 'playing' | 'paused' | 'caughtUp' | 'nothing') => void;
+}
+const stateOf = (index: number) =>
+  (seek.mock.contexts[index] as { options: StateOptions }).options.onState;
+/** --motion-busy-delay runs out: jsdom has no AnimationEvent, React hears the prefixed name. */
+const delayEnds = (element: HTMLElement) => {
+  act(() => {
+    fireEvent(element, new Event('webkitAnimationEnd', { bubbles: true }));
+  });
+};
+
+test('the player never says Loading…: past the delay the play button is busy, not before, until the picture plays', async () => {
+  await playerUp();
+  for (const state of ['idle', 'loading'] as const) {
+    act(() => {
+      stateOf(0)(state);
+    });
+    const play = playButton();
+    expect(play).not.toHaveAttribute('aria-busy');
+    expect(play.querySelector('[data-spinner]')).toBeNull();
+    delayEnds(play);
+    expect(play).toHaveAttribute('aria-busy', 'true');
+    expect(play.querySelector('[data-spinner]')).not.toBeNull();
+    // The same button: its label (the icon) is kept under the spinner, so it keeps its width.
+    expect(play.className).toMatch(/playerPlay/);
+    expect(play.querySelector('[data-busy-label] svg')).not.toBeNull();
+    expect(screen.queryByText(/Loading|Waiting for footage/)).toBeNull();
+    act(() => {
+      stateOf(0)('playing');
+    });
+    expect(play).not.toHaveAttribute('aria-busy');
+    expect(play.querySelector('[data-spinner]')).toBeNull();
+  }
+  // Caught up with an event still going on: its picture is up, so no spinner (it would refuse
+  // Pause as it comes and goes with playing), and no line either.
+  act(() => {
+    stateOf(0)('caughtUp');
+  });
+  delayEnds(playButton());
+  expect(playButton()).not.toHaveAttribute('aria-busy');
+  expect(screen.queryByText(/Waiting for footage/)).toBeNull();
+  // A quick answer flickers nothing: the wait ended before the delay did.
+  act(() => {
+    stateOf(0)('loading');
+  });
+  act(() => {
+    stateOf(0)('paused');
+  });
+  expect(playButton()).not.toHaveAttribute('aria-busy');
+  // Not a wait: said as before.
+  act(() => {
+    stateOf(0)('nothing');
+  });
+  expect(screen.getByText('No footage at this time.')).toBeInTheDocument();
+  expect(playButton()).not.toHaveAttribute('aria-busy');
+});
+
+test('another event keeps the last frame on screen until its own first picture', async () => {
+  const draw = aPictureIsUp();
+  const view = await playerUp();
+  expect(held()).toBe(false);
+  const calls = seek.mock.calls.length;
+  view.switchTo('two');
+  // The new item's picture is not up yet: the last frame of the one before is held over it.
+  expect(held()).toBe(true);
+  expect(draw).toHaveBeenCalled();
+  await waitFor(() => {
+    expect(seek.mock.calls.length).toBeGreaterThan(calls);
+  });
+  const next = (seek.mock.contexts.at(-1) as { options: RecordedPlayerOptions }).options;
+  // The new player knows it is made over a held picture, and lets it go with its first one.
+  expect(next.holdingPicture).toBe(true);
+  expect(held()).toBe(true);
+  act(() => {
+    next.holdPicture?.(false);
+  });
+  expect(held()).toBe(false);
+  expect(screen.queryByText(/Loading/)).toBeNull();
+});
+
+test('an item with no picture to show leaves none to the next: never a frame from two items back', async () => {
+  aPictureIsUp();
+  const view = await playerUp();
+  view.switchTo('two');
+  expect(held()).toBe(true);
+  // The second has no footage: its hold goes, and its video never shows a picture.
+  vi.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockReturnValue(0);
+  await waitFor(() => {
+    expect(seek.mock.calls.length).toBeGreaterThan(1);
+  });
+  act(() => {
+    stateOf(seek.mock.calls.length - 1)('nothing');
+  });
+  expect(held()).toBe(false);
+  view.switchTo('three');
+  expect(held()).toBe(false);
+});
+
+test("another camera's event drops the held frame, as Playback's hold does: never the last camera's picture", async () => {
+  aPictureIsUp();
+  const view = await playerUp();
+  const calls = seek.mock.calls.length;
+  view.switchTo('two', 'yard');
+  expect(held()).toBe(false);
+  await waitFor(() => {
+    expect(seek.mock.calls.length).toBeGreaterThan(calls);
+  });
+  const next = (seek.mock.contexts.at(-1) as { options: RecordedPlayerOptions }).options;
+  expect(next.holdingPicture).toBe(false);
+  // Back on the first camera, the frame of the yard is not carried either.
+  view.switchTo('three', 'gate');
+  expect(held()).toBe(false);
 });

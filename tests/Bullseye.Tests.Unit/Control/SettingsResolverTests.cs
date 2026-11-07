@@ -58,7 +58,6 @@ public class SettingsResolverTests
         new(SettingCatalog.SegmentLength, (l, n) => l with { SegmentLength = Seconds(20 + n) }, s => s.SegmentLength, n => Seconds(20 + n)),
         new(SettingCatalog.PreRoll, (l, n) => l with { PreRoll = Seconds(20 + n) }, s => s.PreRoll, n => Seconds(20 + n)),
         new(SettingCatalog.PostRoll, (l, n) => l with { PostRoll = Seconds(30 + n) }, s => s.PostRoll, n => Seconds(30 + n)),
-        new(SettingCatalog.CountedEvents, (l, n) => l with { CountedEvents = Counted(n) }, s => string.Join(',', s.CountedEvents), n => string.Join<CountedEvent>(',', Counted(n))),
         new(SettingCatalog.HoldWindow, (l, n) => l with { HoldWindow = Seconds(100 + n) }, s => s.HoldWindow, n => Seconds(100 + n)),
         new(SettingCatalog.MaxEventDuration, (l, n) => l with { MaxEventDuration = Seconds(300 + n) }, s => s.MaxEventDuration, n => Seconds(300 + n)),
         new(SettingCatalog.RetentionTotalDays, (l, n) => l with { RetentionTotalDays = 40 + n }, s => s.RetentionTotalDays, n => 40 + n),
@@ -217,7 +216,6 @@ public class SettingsResolverTests
         Assert.Equal(SlowDiskPriority.ProtectLowQuality, d.SlowDiskPriority);
         Assert.Null(d.WriteQueueBudgetBytes);
         Assert.Equal(20, d.LockedShareWarningPercent);
-        Assert.Equal([new CountedEvent(EventSource.OnvifProfileM), new CountedEvent(EventSource.ServerAnalytics), new CountedEvent(EventSource.OnvifProfileT, "tamper")], d.CountedEvents);
     }
 
     [Fact]
@@ -375,40 +373,6 @@ public class SettingsResolverTests
         Assert.NotEqual(new OptionalValue<int>(0), OptionalValue.Unset<int>());
     }
 
-    [Fact]
-    public void By_default_detections_and_tamper_count_as_events_and_plain_motion_does_not()
-    {
-        EffectiveSettings d = BuiltInDefaults.Settings;
-
-        Assert.True(d.Counts(EventSource.OnvifProfileM, "person"));
-        Assert.True(d.Counts(EventSource.ServerAnalytics, "plate"));
-        Assert.True(d.Counts(EventSource.ServerAnalytics, null));
-        Assert.False(d.Counts(EventSource.OnvifProfileT, "motion"));
-        Assert.True(d.Counts(EventSource.OnvifProfileT, "tamper"));
-        Assert.False(d.Counts(EventSource.OnvifProfileT, "audio_alarm"));
-        Assert.False(d.Counts(EventSource.ServerMotion, "motion"));
-    }
-
-    [Fact]
-    public void A_counted_entry_with_a_kind_counts_that_kind_of_that_source_only()
-    {
-        var camera = new SettingsLayer
-        {
-            CountedEvents = [new CountedEvent(EventSource.OnvifProfileT, "tamper"), new CountedEvent(EventSource.ServerMotion)],
-        };
-
-        EffectiveSettings settings = SettingsResolver.Resolve(Defaults, SettingsLayer.Empty, camera).Settings;
-
-        Assert.True(settings.Counts(EventSource.OnvifProfileT, "tamper"));
-        Assert.False(settings.Counts(EventSource.OnvifProfileT, "motion"));
-        Assert.False(settings.Counts(EventSource.OnvifProfileT, "Tamper"));
-        Assert.False(settings.Counts(EventSource.OnvifProfileM, "tamper"));
-        Assert.True(settings.Counts(EventSource.ServerMotion, "motion"));
-
-        // The camera's list replaced the inherited one as a whole.
-        Assert.False(settings.Counts(EventSource.ServerAnalytics, "person"));
-    }
-
     [Theory]
     [InlineData(RetentionEventMode.Off, RetentionEventQuality.Split, 0)]
     [InlineData(RetentionEventMode.Days, RetentionEventQuality.Split, 90)]
@@ -517,13 +481,6 @@ public class SettingsResolverTests
     }
 
     private static TimeSpan Seconds(int seconds) => TimeSpan.FromSeconds(seconds);
-
-    private static CountedEvent[] Counted(int n) => n switch
-    {
-        1 => [new CountedEvent(EventSource.ServerMotion)],
-        2 => [new CountedEvent(EventSource.OnvifProfileM, "person"), new CountedEvent(EventSource.OnvifProfileT, "tamper")],
-        _ => [],
-    };
 
     private static LogRuleSetting[] Rules(int n) => [new LogRuleSetting((LogSeverity)n, CategoryPrefix: "Bullseye.Media")];
 

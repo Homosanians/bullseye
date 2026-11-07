@@ -10,8 +10,9 @@ None of the settings on this page can be set today. The recorder reads only the 
 
 This page is out of date and is due to be rewritten. Most of the storage and retention settings
 below can now be set in the web app, under **Settings › Storage & Retention**, `retention.event_days`
-(**Event footage**) among them. Which events count (`events.counted`) is the **Alert** column of
-the event types, described under [Camera events](../camera-events.md#detect-and-alert).
+(**Event footage**) among them. Which events keep their footage is a filter's **Keep footage** on the
+Events page; the box's own "Camera alarms" filter keeps the camera's alarms that used to be ticked
+**Alert** under [Camera events](../camera-events.md#detect-and-alert).
 
 :::
 

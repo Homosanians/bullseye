@@ -110,11 +110,16 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     /// <paramref name="withIds"/>: each row carries its event's id, for the reader of the filters' rules (F4); today's path leaves
     /// it null and never reads the column.
     /// </para>
+    /// <para>
+    /// <paramref name="keptToo"/> (F8 item 7, after the camera alarms conversion): the events whose kept verdict keeps footage are read too,
+    /// whatever their source and kind (<c>event_verdicts</c>, beside the log).
+    /// </para>
     /// </summary>
-    public IReadOnlyList<EventFootageRow> FootageRows(DateTimeOffset? endedSince, IReadOnlyCollection<(string Source, string? Kind)> counted, bool withIds = false)
+    public IReadOnlyList<EventFootageRow> FootageRows(DateTimeOffset? endedSince, IReadOnlyCollection<(string Source, string? Kind)> counted, bool withIds = false,
+        bool keptToo = false)
     {
         ArgumentNullException.ThrowIfNull(counted);
-        if (counted.Count == 0)
+        if (counted.Count == 0 && !keptToo)
         {
             return [];
         }
@@ -150,7 +155,8 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         command.CommandText = $"""
             SELECT camera_id, source, kind, start_ms, end_ms,
                 EXISTS (SELECT 1 FROM objects o JOIN review_items r ON r.id = o.review_item_id WHERE o.event_id = events.id AND r.severity = '{ObjectStore.Alert}'){(withIds ? ", id" : string.Empty)}
-            FROM events WHERE ({string.Join(" OR ", pairs)}) AND camera_id IS NOT NULL AND ({ended});
+            FROM events WHERE ({string.Join(" OR ", [.. pairs, .. keptToo ? ["id IN (SELECT event_id FROM event_verdicts WHERE keeps = 1)"] : Array.Empty<string>()])})
+                AND camera_id IS NOT NULL AND ({ended});
             """;
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
         string Shared(string name) => names.TryGetValue(name, out string? kept) ? kept : names[name] = name;
@@ -477,20 +483,23 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         int n = 0;
         foreach (KeptEvents rule in kept)
         {
-            rows.Add($"($c{n}, $s{n}, $k{n}, $e{n})");
+            rows.Add($"($c{n}, $s{n}, $k{n}, $e{n}, $b{n})");
             command.Parameters.AddWithValue($"$c{n}", rule.CameraId);
-            command.Parameters.AddWithValue($"$s{n}", rule.Source);
+            command.Parameters.AddWithValue($"$s{n}", (object?)rule.Source ?? DBNull.Value);
             command.Parameters.AddWithValue($"$k{n}", (object?)rule.Kind ?? DBNull.Value);
             command.Parameters.AddWithValue($"$e{n}", rule.EndedSince.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue($"$b{n}", (object?)rule.StartedBefore?.ToUnixTimeMilliseconds() ?? DBNull.Value);
             n++;
         }
 
-        return $"WITH kept (camera_id, source, kind, ended_since) AS (VALUES {string.Join(", ", rows)}) ";
+        return $"WITH kept (camera_id, source, kind, ended_since, started_before) AS (VALUES {string.Join(", ", rows)}) ";
     }
 
     /// <summary>True for a row of <c>events</c> that a rule of the <c>kept</c> table names.</summary>
-    private const string KeptRow = "EXISTS (SELECT 1 FROM kept WHERE kept.camera_id = events.camera_id AND kept.source = events.source"
-        + " AND (kept.kind IS NULL OR kept.kind = events.kind) AND events.end_ms >= kept.ended_since)";
+    private const string KeptRow = "EXISTS (SELECT 1 FROM kept WHERE kept.camera_id = events.camera_id"
+        + " AND (kept.source = events.source AND (kept.kind IS NULL OR kept.kind = events.kind)"
+        + " OR kept.source IS NULL AND events.id IN (SELECT event_id FROM event_verdicts WHERE keeps = 1))"
+        + " AND events.end_ms >= kept.ended_since AND (kept.started_before IS NULL OR events.start_ms < kept.started_before))";
 
     /// <summary>The condition that leaves out the rows a rule of <paramref name="kept"/> names; empty when there are none.</summary>
     private static string NotKept(IReadOnlyCollection<KeptEvents> kept) => kept.Count == 0 ? string.Empty : " AND NOT " + KeptRow;
@@ -564,6 +573,8 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
 
 /// <summary>
 /// Events the purge keeps whatever their age: those of one camera, one source and one kind (every kind when
-/// <paramref name="Kind"/> is null) that ended at or after <paramref name="EndedSince"/>.
+/// <paramref name="Kind"/> is null) that ended at or after <paramref name="EndedSince"/>. A null <paramref name="Source"/> is the events of
+/// the camera whose kept verdict keeps footage (F8 item 7: a keep-footage rule's filter passed them); <paramref name="StartedBefore"/>, when
+/// given, only those that started before it.
 /// </summary>
-public readonly record struct KeptEvents(string CameraId, string Source, string? Kind, DateTimeOffset EndedSince);
+public readonly record struct KeptEvents(string CameraId, string? Source, string? Kind, DateTimeOffset EndedSince, DateTimeOffset? StartedBefore = null);

@@ -136,18 +136,16 @@ public class AlertRulesTests
     [Fact]
     public void The_camera_events_rule_keeps_the_detector_gate_and_events_counted()
     {
-        EffectiveSettings Camera(bool detector, params CountedEvent[] counted) =>
-            SettingsResolver.Resolve(BuiltInDefaults.Settings, SettingsLayer.Empty, new SettingsLayer { DetectionEnabled = detector, CountedEvents = counted }).Settings;
-        var person = new CountedEvent(EventSource.OnvifProfileM, CameraEventKinds.Person);
-        var tamper = new CountedEvent(EventSource.OnvifProfileT, CameraEventKinds.Tamper);
-        var line = new CountedEvent(EventSource.OnvifProfileM, CameraEventKinds.LineCross);
+        EffectiveSettings Camera(bool detector) =>
+            SettingsResolver.Resolve(BuiltInDefaults.Settings, SettingsLayer.Empty, new SettingsLayer { DetectionEnabled = detector }).Settings;
 
-        Assert.False(AlertRules.MatchesCameraEvent(CameraEventSources.ProfileM, CameraEventKinds.Person, Camera(true, person, tamper)));
-        Assert.True(AlertRules.MatchesCameraEvent(CameraEventSources.ProfileT, CameraEventKinds.Tamper, Camera(true, person, tamper)));
-        Assert.True(AlertRules.MatchesCameraEvent(CameraEventSources.ProfileM, CameraEventKinds.LineCross, Camera(true, line)));
-        Assert.True(AlertRules.MatchesCameraEvent(CameraEventSources.ProfileM, CameraEventKinds.Person, Camera(false, person)));
-        Assert.False(AlertRules.MatchesCameraEvent(CameraEventSources.ProfileM, CameraEventKinds.Person, Camera(false, tamper)));
-        Assert.False(AlertRules.MatchesCameraEvent(AnalysisSources.ServerAnalytics, "person", Camera(true, person)));
+        // Counted is what the retired events.counted said (F8 item 7): the rule asks it with the gate.
+        Assert.False(AlertRules.MatchesCameraEvent(CameraEventSources.ProfileM, CameraEventKinds.Person, Camera(true), counted: true));
+        Assert.True(AlertRules.MatchesCameraEvent(CameraEventSources.ProfileT, CameraEventKinds.Tamper, Camera(true), counted: true));
+        Assert.True(AlertRules.MatchesCameraEvent(CameraEventSources.ProfileM, CameraEventKinds.LineCross, Camera(true), counted: true));
+        Assert.True(AlertRules.MatchesCameraEvent(CameraEventSources.ProfileM, CameraEventKinds.Person, Camera(false), counted: true));
+        Assert.False(AlertRules.MatchesCameraEvent(CameraEventSources.ProfileM, CameraEventKinds.Person, Camera(false), counted: false));
+        Assert.False(AlertRules.MatchesCameraEvent(AnalysisSources.ServerAnalytics, "person", Camera(true), counted: true));
     }
 
     private static Rule Stays(string id, int seconds, RuleConditions? conditions = null, int position = 0, WeekSchedule? schedule = null) =>

@@ -290,6 +290,12 @@ export function usePlayback({
   view: PlaybackView;
   /** The recording's video element, which the tile draws; kept apart from the view. */
   videoRef: RefObject<HTMLVideoElement | null>;
+  /**
+   * A picture is held over the video before the first player is made (the event player's last
+   * frame of the item before): that player lets it go with its own first picture, as after a
+   * switch of source. Call it before the first moment is played (a layout effect).
+   */
+  holdFirstPicture: () => void;
 } {
   const api = useApi();
   const fetchBytes = useContext(FetchBytesContext);
@@ -1176,5 +1182,9 @@ export function usePlayback({
       void begin(from, next);
     },
   };
-  return { view, videoRef };
+  const holdFirstPicture = useCallback(() => {
+    holdForNext.current = true;
+    pictureHold.set(true);
+  }, [pictureHold]);
+  return { view, videoRef, holdFirstPicture };
 }

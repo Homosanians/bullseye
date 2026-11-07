@@ -1,7 +1,9 @@
 import { Check } from 'lucide-react';
 import { useCallback, useEffect, useState, type ButtonHTMLAttributes, type Ref } from 'react';
+import { useBusyAfterDelay } from './busyDelay';
 import { cx } from './cx';
 import { Icon } from './Icon';
+import { SAVE_FAILED_CLASS, saveFailureProps, type SaveFailure } from './saveFailure';
 import styles from './Button.module.css';
 
 /**
@@ -31,6 +33,17 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
    * width; `aria-busy`, and its clicks are ignored. Never a status line beside it.
    */
   busy?: boolean;
+  /**
+   * The answer to what it started is still to come (README rule 24): the button turns `busy` once
+   * the wait has run past --motion-busy-delay, never before, so a quick answer flickers nothing.
+   */
+  waiting?: boolean;
+  /**
+   * The box refused what the button asked (README rule 23: a refused save or delete): its error
+   * ring, the reason on its tooltip and in its description, for --motion-save-failed
+   * (`useSaveFailures`). Never a red line beside it.
+   */
+  saveFailure?: SaveFailure | null;
   ref?: Ref<HTMLButtonElement>;
 }
 
@@ -41,11 +54,16 @@ export function Button({
   type = 'button',
   className,
   confirmed = null,
-  busy = false,
+  busy: busyNow = false,
+  waiting = false,
+  saveFailure = null,
   children,
   onClick,
   ...rest
 }: ButtonProps) {
+  const late = useBusyAfterDelay(waiting);
+  const busy = busyNow || late.busy;
+  const failed = saveFailureProps(saveFailure);
   return (
     <button
       type={type}
@@ -56,9 +74,17 @@ export function Button({
         icon && styles.icon,
         confirmed !== null && styles.confirmed,
         busy && styles.busy,
+        late.timer.className,
+        saveFailure && styles.invalid,
+        saveFailure && SAVE_FAILED_CLASS,
         className,
       )}
       aria-busy={busy || undefined}
+      {...failed}
+      onAnimationEnd={(event) => {
+        late.timer.onAnimationEnd?.(event);
+        failed.onAnimationEnd?.(event);
+      }}
       onClick={(event) => {
         if (busy) {
           event.preventDefault();

@@ -1,6 +1,5 @@
-import { useContext, useEffect, useId, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { useApi } from '../../api/context';
-import { usePermissions } from '../../api/permissions';
 import { EVENTS_HREF } from '../events/eventsAddress';
 import type { CameraEventPath } from '../../api/types';
 import { CheckboxTree, type CheckboxTreeItem } from '../../components/CheckboxTree';
@@ -22,32 +21,19 @@ import {
   detectionGroupWords,
 } from '../../events/eventWords';
 import { useEventKinds } from '../../events/useKindClasses';
-import {
-  counts,
-  readCounted,
-  rowsOf,
-  sameCounted,
-  TABLE_SOURCES,
-  withAlert,
-  withAlertAll,
-  writeCounted,
-  type CountedItem,
-  type TypeRow,
-} from './eventTypes';
+import { rowsOf, TABLE_SOURCES, type TypeRow } from './eventTypes';
 import { caption, current, NumberSetting, type Layer } from './fields';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
 /*
  * The Event types tree (in the look of Logs' Event type filter): a group per
- * source with its kinds under it, the tree's own boxes for Detect and a column of boxes for Alert.
+ * source with its kinds under it, the tree's own boxes for Detect.
  *
  * - Detect is `events.record.<source>.<kind>`: off makes no event, so no mark and no notification;
  *   the video goes on recording.
- * - Alert is the row's place in `events.counted`: its footage is kept for the event days (the control
- *   plane sends the recorder the footage counted events protect) and it may notify (the matrix in
- *   Notifications picks the channels). Alert needs Detect: ticking Alert ticks Detect, and unticking
- *   Detect clears Alert.
+ * - What alerts and what keeps footage is the filters' (F8 item 7): the Alert and Keep footage columns became "Camera alarms" on the Events page, with
+ *   its Notify and Keep footage. One home per concept: no second way to say "alert me" here.
  *
  * Global on Settings › Events, and the same table as a camera's override in its panel's Events
  * group. Every detection is a switch, so Bullseye's
@@ -56,14 +42,8 @@ import type { SettingsScope } from './useSettingsScope';
  * Bullseye's motion still wakes its detector when its Detect is off, and starts off where the
  * detector is on.
  *
- * One table, one header row: Type, Detect, Keep footage, Alert, the same columns for every group.
- * A camera's row ticks Alert, its place in `events.counted`, which keeps its footage and lets it
- * alert; its Keep footage box shows that, set by Alert. Bullseye's rows tick Keep footage (their
- * place in the list only keeps their footage) and show Alert as "By rule": the detector's alerts
- * come from the alert rules, a link to the Rules tab for an administrator. Unticking their Detect leaves the list alone.
+ * One table, one header row: Type and Detect, the same for every group.
  */
-
-const COUNTED = 'events.counted';
 
 /** The family's paths the server listed for this scope. */
 export function eventRecordPaths(scope: SettingsScope): string[] {
@@ -85,10 +65,9 @@ export const SERVER_MOTION_HELP =
 /** The columns' help, a short line each, in the (i) of the title over the table. */
 export const DETECT_TIP =
   'Detect: makes an event of this type, a timeline mark you can search for. The video records either way.';
-export const KEEP_FOOTAGE_TIP =
-  "Keep: keeps its footage for the event days. A camera's types keep it when they alert; Bullseye's are set here.";
-export const ALERT_TIP =
-  'Alert: keeps the footage and notifies you (Notifications chooses how). Bullseye alerts by zone.';
+/** Where alerts and kept footage are now: the filters on the Events page (a link in the tip). */
+export const ALERTS_TIP =
+  'Alerts and kept footage: the filters on the Events page, such as Camera alarms.';
 
 const onOff = (value: unknown) => (value === false ? 'off' : 'on');
 
@@ -116,17 +95,6 @@ function setDetect(scope: SettingsScope, path: string, on: boolean) {
   scope.setDraft(path, { wire: on, complete: true });
 }
 
-function setCounted(scope: SettingsScope, next: readonly CountedItem[]) {
-  const stored = scope.stored(COUNTED);
-  const edit = scope.draft[COUNTED];
-  // Back to what is stored (and not after a reset): no edit at all.
-  if (stored && !edit?.inherit && sameCounted(next, readCounted(stored.value))) {
-    if (edit !== undefined) scope.discard([COUNTED]);
-    return;
-  }
-  scope.setDraft(COUNTED, { wire: writeCounted(next), complete: true });
-}
-
 /** The source and kind pairs the server lists for this scope. */
 function listedPairs(scope: SettingsScope) {
   return eventRecordPaths(scope).flatMap((path) => {
@@ -145,29 +113,6 @@ interface SourceRows {
 const groupId = (source: string) => `group:${source}`;
 const leafId = (row: TypeRow) => `${row.source}.${row.kind}`;
 const pathOf = (row: TypeRow) => eventRecordPath(row.source, row.kind);
-
-/**
- * The list with these rows of one source alerting or not, the rest of its rows (`shown`, those
- * alerting now) as they are: every row ticked is the source's All, none clears the source.
- */
-function alertRows(
-  list: CountedItem[],
-  group: SourceRows,
-  shown: ReadonlySet<string>,
-  next: ReadonlySet<string>,
-): CountedItem[] {
-  const ticked = group.rows.filter((row) => next.has(leafId(row)));
-  if (ticked.length === group.rows.length) return withAlertAll(list, group.source, true);
-  if (ticked.length === 0) return withAlertAll(list, group.source, false);
-  const kinds = group.rows.map((row) => row.kind);
-  let result = list;
-  for (const row of group.rows) {
-    const on = next.has(leafId(row));
-    if (on !== shown.has(leafId(row)))
-      result = withAlert(result, group.source, row.kind, on, kinds);
-  }
-  return result;
-}
 
 /** Where a camera's group of events comes from, in its (i). */
 export const SOURCE_TIPS: Readonly<Record<string, string>> = {
@@ -225,48 +170,37 @@ export interface EventTypesTableProps {
 }
 
 /**
- * The table of a scope: one header row, Type, Detect, Keep footage and Alert, the
- * same columns for every group, so they line up.
+ * The table of a scope: one header row, Type and Detect, the same for every group,
+ * so they line up.
  */
 export function EventTypesTable({ scope, layer, cameraId }: EventTypesTableProps) {
   const { classes } = useEventKinds();
-  const { isAdmin } = usePermissions();
   const eventPath = useEventPath(cameraId);
-  const captionId = useId();
   // A search lights the rows it found, as a setting row does.
   const highlight = useContext(RowHighlightContext);
   const lit = (key: string): Record<string, string> =>
     highlight?.rows.has(key) ? { 'search-hit': '' } : {};
-  const alertListed = scope.stored(COUNTED) !== undefined;
-  const list = readCounted(current(scope, COUNTED));
   const listed = listedPairs(scope);
 
   const groups: SourceRows[] = [...TABLE_SOURCES].sort(compareDetectionGroups).map((source) => ({
     source,
     label: detectionGroupWords(detectionGroupOf(source)),
-    rows: rowsOf(source, listed, list, classes),
+    rows: rowsOf(source, listed, classes),
   }));
   const all = groups.flatMap((group) => group.rows);
   const detect = (row: TypeRow) => detectOf(scope, pathOf(row));
-  const alert = (row: TypeRow) => detect(row) && counts(list, row.source, row.kind);
 
   const detected = new Set<string>();
-  const alerting = new Set<string>();
   for (const group of groups) {
     for (const row of group.rows) {
       if (detect(row)) detected.add(leafId(row)).add(groupId(group.source));
-      if (alert(row)) alerting.add(leafId(row));
     }
   }
 
   const isOurs = (group: SourceRows) => !CAMERA_RECORD_SOURCES.includes(group.source);
-  const cameraGroups = groups.filter((group) => !isOurs(group));
-  const ourGroups = groups.filter(isOurs);
 
-  /** Detect of one tree's groups; the set holds that tree's ids only. */
+  /** Detect of the groups; the set holds the tree's ids. */
   function changeDetect(part: readonly SourceRows[], next: Set<string>) {
-    let nextList = list;
-    let listChanged = false;
     for (const group of part) {
       const was = detected.has(groupId(group.source));
       const now = next.has(groupId(group.source));
@@ -274,39 +208,12 @@ export function EventTypesTable({ scope, layer, cameraId }: EventTypesTableProps
       // The group's box: ticked from clear ticks every kind, cleared clears them all.
       const wanted = (row: TypeRow) =>
         now && !was && !added ? true : !now && was ? false : next.has(leafId(row));
-      const off = new Set(alerting);
       for (const row of group.rows) {
         const on = wanted(row);
         if (on === detect(row)) continue;
         setDetect(scope, pathOf(row), on);
-        if (!on) off.delete(leafId(row));
-      }
-      // A kind that is not detected cannot alert. Bullseye's rows leave the list alone: it only keeps
-      // their footage, and `{ source }` must go on meaning every label, those switched on again or
-      // added to `detection.labels` later too; an undetected row shows unticked anyway.
-      if (
-        !isOurs(group) &&
-        group.rows.some((row) => alerting.has(leafId(row)) && !off.has(leafId(row)))
-      ) {
-        nextList = alertRows(nextList, group, alerting, off);
-        listChanged = true;
       }
     }
-    if (listChanged) setCounted(scope, nextList);
-  }
-
-  /** Alert (or Keep footage) of one tree's groups. */
-  function changeAlert(part: readonly SourceRows[], next: Set<string>) {
-    let nextList = list;
-    for (const group of part) {
-      if (group.rows.every((row) => next.has(leafId(row)) === alerting.has(leafId(row)))) continue;
-      nextList = alertRows(nextList, group, alerting, next);
-      // Alert needs Detect.
-      for (const row of group.rows) {
-        if (next.has(leafId(row)) && !detect(row)) setDetect(scope, pathOf(row), true);
-      }
-    }
-    setCounted(scope, nextList);
   }
 
   const groupTip = (group: SourceRows) => {
@@ -367,30 +274,15 @@ export function EventTypesTable({ scope, layer, cameraId }: EventTypesTableProps
     }),
   });
 
-  // The Alert list is one setting, `events.counted`, read out with its boxes as any inherited value
-  // is; its mark and reset sit by the title over the table (`eventTypesTitleMarks`).
-  const alertCaption = alertListed ? alertCaptionOf(scope, layer) : null;
   const rowErrors = all.flatMap((row) => {
     const error = scope.errors[pathOf(row)];
     return error === undefined ? [] : [`${row.label}: ${error}`];
   });
 
-  const cameraIds = new Set(
-    cameraGroups.flatMap((group) => [groupId(group.source), ...group.rows.map(leafId)]),
-  );
-  const isCameraItem = (item: CheckboxTreeItem) => cameraIds.has(item.id);
   const shownGroups = groups.filter((group) => !isOurs(group) || group.rows.length > 0);
-  const invalid = scope.errors[COUNTED] !== undefined;
 
   return (
-    // The Alert list's row, for a search, is its column's header; a reset or a refusal focuses its boxes.
-    <div className={styles.eventTypes} data-setting-path={COUNTED}>
-      {alertCaption?.description !== undefined && (
-        // Read out with the Alert boxes, as any default or inherited value is ("Follows the global setting").
-        <span id={captionId} className="sr-only">
-          {alertCaption.description}
-        </span>
-      )}
+    <div className={styles.eventTypes}>
       <CheckboxTree
         label="Event types"
         items={shownGroups.map(itemOf)}
@@ -401,55 +293,18 @@ export function EventTypesTable({ scope, layer, cameraId }: EventTypesTableProps
           changeDetect(groups, next);
         }}
         nameHeading="Type"
-        // The headers are words only; the title's (i) explains them (`EVENT_TYPES_TIP`).
+        // The header is a word only; the title's (i) explains it (`EVENT_TYPES_TIP`).
         heading={{ label: 'Detect' }}
-        columns={
-          alertListed
-            ? [
-                {
-                  // Bullseye's rows set it; a camera's row shows it, as its Alert sets it (one stored fact).
-                  key: 'keep',
-                  short: 'Keep',
-                  label: 'Keep footage',
-                  checked: alerting,
-                  invalid,
-                  disabled: isCameraItem,
-                  onChange: (next) => {
-                    changeAlert(ourGroups, next);
-                  },
-                },
-                {
-                  // Bullseye's alerts come from the alert rules: "By rule", a link to the Rules tab.
-                  key: 'alert',
-                  label: 'Alert',
-                  checked: alerting,
-                  invalid,
-                  onChange: (next) => {
-                    changeAlert(cameraGroups, next);
-                  },
-                  data: { 'setting-row': COUNTED, ...lit(COUNTED) },
-                  describedBy: alertCaption?.description !== undefined ? captionId : undefined,
-                  // Every Bullseye row, so none reads as one that does not alert.
-                  cell: (item) =>
-                    isCameraItem(item) ? undefined : isAdmin ? (
-                      <a href={EVENTS_HREF} aria-label={`By rule, ${item.title ?? ''}`}>
-                        By rule
-                      </a>
-                    ) : (
-                      <span aria-label={`By rule, ${item.title ?? ''}`}>By rule</span>
-                    ),
-                },
-              ]
-            : []
-        }
       />
-      {[...rowErrors, ...(scope.errors[COUNTED] !== undefined ? [scope.errors[COUNTED]] : [])].map(
-        (error) => (
-          <p key={error} className={styles.eventTypesError}>
-            {error}
-          </p>
-        ),
-      )}
+      {/* What used to be the Alert and Keep footage columns: one short line to where they are now. */}
+      <p className={styles.eventTypesSource}>
+        Alerts and kept footage: <a href={EVENTS_HREF}>the filters on the Events page</a>
+      </p>
+      {rowErrors.map((error) => (
+        <p key={error} className={styles.eventTypesError}>
+          {error}
+        </p>
+      ))}
     </div>
   );
 }
@@ -459,41 +314,17 @@ export const EVENT_KINDS_DESCRIPTION =
 
 /**
  * The (i) of the title over the table (the headers are words only, "you can use
- * info section as you did in camera settings"): the three columns a line each, then what is not
- * listed. One tip, as every group's help is (explanations are tips, never text under a title).
+ * info section as you did in camera settings"): the column, where alerts are now, then what is not
+ * listed. One tip, as every group's help is (explanations are tips,
+ * never text under a title).
  */
 export const EVENT_TYPES_TIP = (
   <>
     <p>{DETECT_TIP}</p>
-    <p>{KEEP_FOOTAGE_TIP}</p>
-    <p>{ALERT_TIP}</p>
+    <p>{ALERTS_TIP}</p>
     <p>{EVENT_KINDS_DESCRIPTION}</p>
   </>
 );
-
-/** How the Alert list, `events.counted`, reads in a caption: its number of entries. */
-function alertCaptionOf(scope: SettingsScope, layer: Layer) {
-  return caption(scope, layer, COUNTED, 'Alert', (value) =>
-    Array.isArray(value) ? `${value.length} ${value.length === 1 ? 'entry' : 'entries'}` : '',
-  );
-}
-
-/**
- * The Alert list's mark and reset, on the line of the title over the table (`SettingGroup`
- * `titleAfter`): shown only where this scope sets its own list. The inherited value is read out
- * with the Alert boxes instead.
- */
-export function eventTypesTitleMarks(scope: SettingsScope, layer: Layer): ReactNode {
-  if (scope.stored(COUNTED) === undefined) return undefined;
-  const shown = alertCaptionOf(scope, layer);
-  if (!shown.marked && !shown.reset) return undefined;
-  return (
-    <>
-      {shown.marked && <SettingMark />}
-      {shown.reset && <SettingResetButton reset={shown.reset} />}
-    </>
-  );
-}
 
 /** The row of Bullseye motion's own option, shared with the search index. */
 export const MOTION_EVENT_SENSITIVITY_LABEL = 'Motion event sensitivity';

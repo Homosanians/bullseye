@@ -81,6 +81,8 @@ public sealed class NotificationStore(ControlDatabase database, TimeProvider? ti
                 string filter = NotificationTriggers.AlertRuleOf(row.Trigger) ?? Domain.Notifications.SystemFilters.IdOf(row.Trigger);
                 if (!filters.Contains(filter))
                 {
+                    // A camera's own row whose system filter the camera alarms conversion retired (F8 item 7) reads as stored: its
+                    // notices are the "Camera alarms" filters' now, which this route does not show.
                     return row;
                 }
 

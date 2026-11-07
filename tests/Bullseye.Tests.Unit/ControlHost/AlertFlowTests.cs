@@ -397,7 +397,7 @@ public sealed class AlertFlowTests
     {
         // The counted list keeps our footage only: our alerts come from the zone rule and the label's own switch.
         await using AlertWalk walk = await AlertWalk.StartAsync();
-        walk.Save(walk.Layer with { CountedEvents = [new CountedEvent(EventSource.OnvifProfileT, "tamper")] });
+        CountedBox.Set(walk.Host.Services, [new CountedEvent(EventSource.OnvifProfileT, "tamper")]);
 
         await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone]));
 
@@ -687,6 +687,9 @@ internal sealed class AlertWalk : IAsyncDisposable
 
             services.AddSingleton(new NotificationPathChoice(path));
             services.AddSingleton(new RulePathChoice(rules));
+
+            // The walk's box is upgraded by the test, step by step: the camera alarms conversion (F8 item 7) runs when a test asks.
+            CountedBox.Held(services);
         });
         AddCamera(host, "gate", "Gate");
         var layer = new SettingsLayer { DetectionEnabled = true, PtzAwayAlerts = ptzAwayAlerts, DetectionWake = wake ?? DetectorWake.Default };

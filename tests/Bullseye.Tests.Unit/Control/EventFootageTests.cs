@@ -1,4 +1,5 @@
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Settings;
 
 namespace Bullseye.Tests.Unit.Control;
@@ -10,18 +11,11 @@ public sealed class EventFootageTests
 
     private static readonly DateTimeOffset Now = new(2026, 10, 28, 12, 0, 0, TimeSpan.Zero);
 
-    // No rolls, everything counted, footage kept for ever: each test changes only what it is about.
+    // No rolls, every row kept, footage kept for ever: each test changes only what it is about.
     private static readonly EffectiveSettings Plain = BuiltInDefaults.Settings with
     {
         PreRoll = TimeSpan.Zero,
         PostRoll = TimeSpan.Zero,
-        CountedEvents =
-        [
-            new(EventSource.OnvifProfileT),
-            new(EventSource.OnvifProfileM),
-            new(EventSource.ServerMotion),
-            new(EventSource.ServerAnalytics),
-        ],
         RetentionStrategy = RetentionStrategy.Space,
         RetentionMaxDays = null,
     };
@@ -36,8 +30,9 @@ public sealed class EventFootageTests
 
     private static EventFootageRange Range(int startMinute, int endMinute) => new(Now.AddMinutes(startMinute), Now.AddMinutes(endMinute));
 
-    private static EventFootageSet Protect(IEnumerable<EventFootageRow> rows, Func<string, EffectiveSettings>? settingsOf = null, int maxRanges = EventFootage.MaxRanges) =>
-        EventFootage.Protect(rows, settingsOf ?? (_ => Plain), Stored, Now, maxRanges);
+    private static EventFootageSet Protect(IEnumerable<EventFootageRow> rows, Func<string, EffectiveSettings>? settingsOf = null, int maxRanges = EventFootage.MaxRanges,
+        Func<EventFootageRow, bool>? keeps = null) =>
+        EventFootage.Protect(rows, settingsOf ?? (_ => Plain), Stored, Now, maxRanges, keeps);
 
     private static CameraEventFootage Camera(EventFootageSet set, string cameraId) =>
         Assert.Single(set.Cameras, camera => camera.CameraId == cameraId);
@@ -45,11 +40,11 @@ public sealed class EventFootageTests
     [Fact]
     public void A_per_camera_override_of_the_counted_list_makes_the_same_kind_count_on_one_camera_and_not_on_another()
     {
-        EffectiveSettings onlyServer = Plain with { CountedEvents = [new(EventSource.ServerMotion)] };
+        var all = new CountedLists([new(EventSource.OnvifProfileT)], new Dictionary<string, IReadOnlyList<CountedEvent>> { ["yard"] = [new(EventSource.ServerMotion)] });
 
         EventFootageSet set = Protect(
             [Ended("gate", -30, -20), Ended("yard", -30, -20), Ended("yard", -10, -5, ServerMotion)],
-            camera => camera == "yard" ? onlyServer : Plain);
+            keeps: row => all.Counts(row.CameraId, row.Source, row.Kind));
 
         Assert.Equal([Range(-30, -20)], Camera(set, "gate").Ranges);
         Assert.Equal([Range(-10, -5)], Camera(set, "yard").Ranges);
@@ -58,9 +53,10 @@ public sealed class EventFootageTests
     [Fact]
     public void A_kind_the_counted_list_does_not_name_protects_nothing()
     {
-        EffectiveSettings onlyPerson = Plain with { CountedEvents = [new(EventSource.OnvifProfileT, "person")] };
+        var onlyPerson = new CountedLists([new(EventSource.OnvifProfileT, "person")], new Dictionary<string, IReadOnlyList<CountedEvent>>());
 
-        EventFootageSet set = Protect([Ended("gate", -30, -20, kind: "motion"), Ended("gate", -10, -5, kind: "person")], _ => onlyPerson);
+        EventFootageSet set = Protect([Ended("gate", -30, -20, kind: "motion"), Ended("gate", -10, -5, kind: "person")],
+            keeps: row => onlyPerson.Counts(row.CameraId, row.Source, row.Kind));
 
         Assert.Equal([Range(-10, -5)], Camera(set, "gate").Ranges);
     }

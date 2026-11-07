@@ -76,6 +76,8 @@ export interface FiltersEnv {
   userName?: () => string;
   /** Every user's id: who a filter's audience "everyone" reaches. */
   userIds?: () => readonly string[];
+  /** A zone's name by its id, for the zones an event entered ("Why is this here?"). */
+  zoneName?: (zoneId: string) => string | undefined;
 }
 
 const DAY_MS = 86_400_000;
@@ -996,7 +998,15 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
               ? ('matched' as const)
               : ('not_matched' as const),
           ...(condition.kind === 'label' && facts.score !== null ? { score: facts.score } : {}),
-          ...(condition.kind === 'zone' ? { zonesEntered: [] } : {}),
+          ...(condition.kind === 'zone'
+            ? {
+                zonesEntered: (facts.zones ?? [])
+                  .filter((zone) =>
+                    condition.include.some((pick) => (pick.id ?? pick.name) === zone),
+                  )
+                  .map((zone) => env.zoneName?.(zone) ?? zone),
+              }
+            : {}),
         })),
         notices:
           passes && mine !== undefined

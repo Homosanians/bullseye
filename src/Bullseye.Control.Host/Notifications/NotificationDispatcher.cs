@@ -455,11 +455,18 @@ public sealed partial class NotificationDispatcher : BackgroundService
         EffectiveSettings settings = e.CameraId is { } camera ? _settings.Resolve(camera).Settings : _settings.ResolveGlobal().Settings;
         if (CameraEventSources.IsKnown(e.Source))
         {
+            // F8 item 7: once the Alert column became the "Camera alarms" filters, a filter and its subscriptions decide; the gate stays.
+            if (_paths?.Alarms.ConvertedAt is not null)
+            {
+                return Domain.Analysis.CameraEventGate.MayAlert(e.Source, e.Kind, settings.DetectionEnabled);
+            }
+
             // The built-in rule "Camera events ticked Alert" (1d question 6): the same answers as the gate and the counted list.
-            return BuiltinCameraEvents()?.Enabled != false && AlertRules.MatchesCameraEvent(e.Source, e.Kind, settings);
+            return BuiltinCameraEvents()?.Enabled != false
+                && AlertRules.MatchesCameraEvent(e.Source, e.Kind, settings, _settings.CountedBefore.Counts(e.CameraId, e.Source, e.Kind));
         }
 
-        return CameraEventReach.MayAlert(settings, e.Source, e.Kind);
+        return CameraEventReach.MayAlert(settings, e.Source, e.Kind, counted: true);
     }
 
     private static bool IsOn(RuleSetting rule, string channel) => channel switch

@@ -1131,37 +1131,9 @@ export const CATALOG: readonly CatalogEntry[] = [
       'ignore events',
       'disable events',
       'mute events',
-    ],
-  },
-  {
-    // The Alert column of the Event types tree; its header is the row a search finds. Its help is
-    // the (i) of the table's title, which explains the columns.
-    key: 'events.counted',
-    card: 'events.types',
-    label: 'Alert',
-    options: ['Alert'],
-    keywords: [
-      'motion',
-      'detection',
-      'smart detection',
-      'person',
-      'vehicle',
-      'trigger',
+      // The Alert and Keep footage columns are filters now (F8 item 7): the card links to them.
       'alerts',
       'camera alarms',
-      'camera analytics',
-      'timeline marks',
-      'events that count',
-      'counted events',
-      'notify',
-      'keep footage',
-      'onvif',
-      'profile t',
-      'profile s',
-      'profile m',
-      'by zone',
-      'plain motion',
-      'tamper',
     ],
   },
   // ---------- Time ----------

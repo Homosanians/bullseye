@@ -14,7 +14,6 @@ public class SettingsComparisonTests
         [SettingPaths.SegmentLength] = s => s with { SegmentLength = TimeSpan.FromSeconds(30) },
         [SettingPaths.PreRoll] = s => s with { PreRoll = TimeSpan.FromSeconds(42) },
         [SettingPaths.PostRoll] = s => s with { PostRoll = TimeSpan.FromSeconds(42) },
-        [SettingPaths.CountedEvents] = s => s with { CountedEvents = [new CountedEvent(EventSource.ServerMotion)] },
         [SettingPaths.HoldWindow] = s => s with { HoldWindow = TimeSpan.FromSeconds(42) },
         [SettingPaths.MaxEventDuration] = s => s with { MaxEventDuration = TimeSpan.FromSeconds(420) },
         [SettingPaths.RetentionTotalDays] = s => s with { RetentionTotalDays = 45 },
@@ -128,7 +127,6 @@ public class SettingsComparisonTests
     {
         EffectiveSettings Build() => Base with
         {
-            CountedEvents = [new CountedEvent(EventSource.OnvifProfileM, "person"), new CountedEvent(EventSource.ServerAnalytics)],
             LogRules = [new LogRuleSetting(LogSeverity.Debug, CategoryPrefix: "Bullseye")],
             DisabledAlertRules = ["gate-person", "yard-vehicle"],
             RetentionMaxDays = 90,
@@ -138,12 +136,10 @@ public class SettingsComparisonTests
     }
 
     [Fact]
-    public void Counted_events_and_alert_rules_are_sets_so_order_and_repeats_change_nothing()
+    public void Alert_rules_are_a_set_so_order_and_repeats_change_nothing()
     {
-        var person = new CountedEvent(EventSource.OnvifProfileM, "person");
-        var analytics = new CountedEvent(EventSource.ServerAnalytics);
-        EffectiveSettings before = Base with { CountedEvents = [person, analytics], DisabledAlertRules = ["a", "b"] };
-        EffectiveSettings after = Base with { CountedEvents = [analytics, person, analytics], DisabledAlertRules = ["b", "a", "a"] };
+        EffectiveSettings before = Base with { DisabledAlertRules = ["a", "b"] };
+        EffectiveSettings after = Base with { DisabledAlertRules = ["b", "a", "a"] };
 
         Assert.Empty(SettingsComparison.Compare(before, after));
     }

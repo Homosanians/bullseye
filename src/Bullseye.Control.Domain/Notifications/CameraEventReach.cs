@@ -22,11 +22,12 @@ public static class CameraEventReach
     }
 
     /// <summary>
-    /// Whether an event of this source and kind may alert at all: a camera source only when it counts in <c>events.counted</c> (is an
-    /// Alert); the box's own sources always may. Our detector's sources never ask <c>events.counted</c>, which only keeps their footage
-    /// there: their alerts come from the zone rule, so they may alert while their kind is recorded (<c>events.record.&lt;source&gt;.&lt;kind&gt;</c>).
+    /// Whether an event of this source and kind may alert at all: a camera source only when <paramref name="counted"/> (before the camera
+    /// alarms conversion, its place in the retired <c>events.counted</c>; after it, always: a filter and its subscriptions decide, F8 item 7);
+    /// the box's own sources always may. Our detector's sources never asked <c>events.counted</c>: their alerts come from the zone rule, so
+    /// they may alert while their kind is recorded (<c>events.record.&lt;source&gt;.&lt;kind&gt;</c>).
     /// </summary>
-    public static bool MayAlert(EffectiveSettings settings, string source, string? kind)
+    public static bool MayAlert(EffectiveSettings settings, string source, string? kind, bool counted)
     {
         ArgumentNullException.ThrowIfNull(settings);
         if (source is Analysis.AnalysisSources.ServerAnalytics or Analysis.AnalysisSources.ServerMotion)
@@ -34,6 +35,6 @@ public static class CameraEventReach
             return kind is null || settings.RecordsEvent(source, kind);
         }
 
-        return !EventSourceNames.TryParse(source, out _) || settings.Counts(source, kind);
+        return !EventSourceNames.TryParse(source, out _) || counted;
     }
 }

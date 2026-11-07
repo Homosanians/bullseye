@@ -58,6 +58,49 @@
   margin-top: var(--space-4);
 }
 
+/*
+ * Link: a quiet disclosure under other content ("Why is this here?"): the title in the link's
+ * accent at the regular weight, the chevron right after it, no rule above, the content under it.
+ */
+.link {
+  border-top: 0;
+}
+
+.link .toggle {
+  gap: var(--space-1);
+  width: auto;
+  min-height: var(--size-menu-item);
+  color: var(--color-text-accent);
+  font-weight: var(--font-weight-regular);
+}
+
+.link .title {
+  flex: none;
+}
+
+.link .toggle:hover .title,
+.link .toggle:focus-visible .title {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.link .chevron {
+  color: inherit;
+}
+
+/* Waiting past --motion-busy-delay: the shared busy spinner in the chevron's place, as wide. */
+.spinnerSlot {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: var(--space-4);
+  height: var(--space-4);
+}
+
+.spinner {
+  composes: spinner from './Button.module.css';
+}
+
 @media (prefers-reduced-motion: reduce) {
   .chevron {
     transition: none;

@@ -32,12 +32,14 @@ public sealed class EventLogPurgeTests
             [SettingPaths.RetentionEventMode] = "days",
             [SettingPaths.RetentionEventHqDays] = 120,
             [SettingPaths.RetentionEventLqDays] = 120,
-            [SettingPaths.CountedEvents] = new object[] { new { source = CameraEventSources.ProfileM, kind = "person" } },
         };
         using (HttpResponseMessage saved = await host.Client.PatchAsJsonAsync("api/v1/settings", new { values }))
         {
             saved.EnsureSuccessStatusCode();
         }
+
+        // What the retired events.counted held: these events are from before the camera alarms conversion, and keep as it counted them.
+        CountedBox.Set(host.Services, [new CountedEvent(EventSource.OnvifProfileM, "person")]);
 
         Insert(host, "gate", CameraEventSources.ProfileM, "person", endedDaysAgo: 60);
         Insert(host, "gate", CameraEventSources.ProfileM, "person", endedDaysAgo: 200);
@@ -61,12 +63,13 @@ public sealed class EventLogPurgeTests
             [SettingPaths.RetentionEventMode] = "days",
             [SettingPaths.RetentionEventHqDays] = 120,
             [SettingPaths.RetentionEventLqDays] = 120,
-            [SettingPaths.CountedEvents] = Array.Empty<object>(),
         };
         using (HttpResponseMessage saved = await host.Client.PatchAsJsonAsync("api/v1/settings", new { values }))
         {
             saved.EnsureSuccessStatusCode();
         }
+
+        CountedBox.Set(host.Services, []);
 
         Insert(host, "gate", CameraEventSources.ProfileM, "person", endedDaysAgo: 60);
         Insert(host, "gate", CameraEventSources.ProfileM, "person", endedDaysAgo: 10);
@@ -74,5 +77,42 @@ public sealed class EventLogPurgeTests
         host.Services.GetRequiredService<EventLogPurge>().PurgeNow();
 
         Assert.Equal([10], EndedDaysAgo(host));
+    }
+
+    [Fact]
+    public async Task After_the_camera_alarms_conversion_an_event_a_keep_footage_rule_kept_outlives_the_log_days_and_one_it_did_not_goes()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        var values = new Dictionary<string, object>
+        {
+            [SettingPaths.LogsEventDays] = 30,
+            [SettingPaths.RetentionEventMode] = "days",
+            [SettingPaths.RetentionEventHqDays] = 120,
+            [SettingPaths.RetentionEventLqDays] = 120,
+        };
+        using (HttpResponseMessage saved = await host.Client.PatchAsJsonAsync("api/v1/settings", new { values }))
+        {
+            saved.EnsureSuccessStatusCode();
+        }
+
+        // Converted at the start: "Camera alarms" keeps the footage of tamper and the camera's analytics, not of motion.
+        Assert.NotNull(host.Services.GetRequiredService<Bullseye.Control.Host.Alerts.CameraAlarmsState>().ConvertedAt);
+        host.Time.Advance(TimeSpan.FromMinutes(1));
+        var rules = host.Services.GetRequiredService<Bullseye.Control.Host.Alerts.EventRules>();
+        foreach (string kind in new[] { "tamper", "motion" })
+        {
+            DateTimeOffset start = host.Time.GetUtcNow();
+            var e = new BoxEvent(EventIds.New(start, RandomNumberGenerator.Create()), CameraEventSources.ProfileT, kind, "gate", EventSeverity.Info, start,
+                start + TimeSpan.FromMinutes(1), "A message.", new Dictionary<string, string>());
+            host.Events.Insert(e);
+            rules.Note(e);
+        }
+
+        host.Time.Advance(TimeSpan.FromDays(60));
+        host.Services.GetRequiredService<EventLogPurge>().PurgeNow();
+
+        Assert.Equal(["tamper"], host.Events.List(new EventQuery(null, null, null, null, "gate", null, 100)).Select(e => e.Kind));
     }
 }

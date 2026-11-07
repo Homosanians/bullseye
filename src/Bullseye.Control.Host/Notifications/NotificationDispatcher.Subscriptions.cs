@@ -493,9 +493,7 @@ public static class FilterEvents
         if (e.CameraId is { } camera)
         {
             zones.AddRange((zoneStore?.List(camera) ?? []).Select(zone => new FilterZone(camera, zone.Id, zone.Name)));
-            EffectiveSettings settings = settingsStore.Resolve(camera).Settings;
-            cameras.Add(new FilterCamera(camera, settings.DetectionEnabled,
-                [.. settings.CountedEvents.OfType<CountedEvent>().Select(counted => (EventSourceNames.Name(counted.Source), counted.Kind))]));
+            cameras.Add(FilterCamera(camera, settingsStore));
         }
 
         var context = new FilterContext(zones, settingsStore.ResolveGlobal().Settings.TimeZone, cameras);
@@ -516,11 +514,15 @@ public static class FilterEvents
         foreach (string camera in cameraStore.List().Select(device => device.Id))
         {
             zones.AddRange(zoneStore.List(camera).Select(zone => new FilterZone(camera, zone.Id, zone.Name)));
-            EffectiveSettings settings = settingsStore.Resolve(camera).Settings;
-            cameras.Add(new FilterCamera(camera, settings.DetectionEnabled,
-                [.. settings.CountedEvents.OfType<CountedEvent>().Select(counted => (EventSourceNames.Name(counted.Source), counted.Kind))]));
+            cameras.Add(FilterCamera(camera, settingsStore));
         }
 
         return new FilterContext(zones, settingsStore.ResolveGlobal().Settings.TimeZone, cameras);
     }
+
+    // The camera as the counted condition reads it: the retired events.counted as it stood (F8 item 7), so a filter that still holds it
+    // passes what it passed.
+    private static FilterCamera FilterCamera(string camera, SettingsStore settingsStore) =>
+        new(camera, settingsStore.Resolve(camera).Settings.DetectionEnabled,
+            [.. settingsStore.CountedBefore.For(camera).Select(counted => (EventSourceNames.Name(counted.Source), counted.Kind))]);
 }

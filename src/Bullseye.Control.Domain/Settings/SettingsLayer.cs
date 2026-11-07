@@ -49,12 +49,6 @@ public sealed record SettingsLayer
 
     public TimeSpan? PostRoll { get; init; }
 
-    /// <summary>
-    /// Which sources and kinds count as events, for event retention and alerts. A layer
-    /// that sets the list replaces the inherited list as a whole; lists are not merged.
-    /// </summary>
-    public IReadOnlyList<CountedEvent>? CountedEvents { get; init; }
-
     public TimeSpan? HoldWindow { get; init; }
 
     /// <summary><c>events.max_duration</c>: the longest a camera state event stays open before the box ends it.</summary>
@@ -317,8 +311,6 @@ public sealed record EffectiveSettings
 
     public required TimeSpan PostRoll { get; init; }
 
-    public required IReadOnlyList<CountedEvent> CountedEvents { get; init; }
-
     public required TimeSpan HoldWindow { get; init; }
 
     public required TimeSpan MaxEventDuration { get; init; }
@@ -526,21 +518,6 @@ public sealed record EffectiveSettings
     /// <summary>How long the main stream is kept: the high-quality days when tiered, else the total age.</summary>
     public int MainRetentionDays => RetentionTiered ? RetentionHighQualityDays : RetentionTotalDays;
 
-    /// <summary>
-    /// Whether an event of this source and kind protects footage and alerts. The list is
-    /// a union: an event counts when any entry matches it, so "any kind" of a source next
-    /// to a specific kind of the same source still counts every kind.
-    /// </summary>
-    public bool Counts(EventSource source, string? kind) =>
-        CountedEvents.Any(counted => counted is not null && counted.Matches(source, kind));
-
-    /// <summary>
-    /// The same, for a source as events carry it (<c>onvif_profile_m</c>). A source the list cannot name (<c>system</c>, a later one)
-    /// never counts.
-    /// </summary>
-    public bool Counts(string source, string? kind) =>
-        EventSourceNames.TryParse(source, out EventSource parsed) && Counts(parsed, kind);
-
     /// <summary>True unless the active mode lists the rule as off. An id nobody listed is active.</summary>
     public bool AlertRuleEnabled(string ruleId) =>
         !(DisabledAlertRules ?? []).Contains(ruleId, StringComparer.Ordinal);
@@ -558,7 +535,6 @@ public sealed record EffectiveSettings
         SegmentLength = SegmentLength,
         PreRoll = PreRoll,
         PostRoll = PostRoll,
-        CountedEvents = CountedEvents,
         HoldWindow = HoldWindow,
         MaxEventDuration = MaxEventDuration,
         RetentionTotalDays = RetentionTotalDays,
@@ -670,14 +646,6 @@ public static class BuiltInDefaults
         PreRoll = TimeSpan.FromSeconds(5),
         PostRoll = TimeSpan.FromSeconds(10),
 
-        // Detections and the camera's tamper alarm count (they protect footage and can alert, as the matrix pushed them before
-        // counting decided alerting); plain motion (Profile T, server motion) does not.
-        CountedEvents =
-        [
-            new CountedEvent(EventSource.OnvifProfileM),
-            new CountedEvent(EventSource.ServerAnalytics),
-            new CountedEvent(EventSource.OnvifProfileT, Events.CameraEventKinds.Tamper),
-        ],
         HoldWindow = TimeSpan.FromMinutes(10),
         MaxEventDuration = TimeSpan.FromMinutes(10),
         RetentionTotalDays = 30,

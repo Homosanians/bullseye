@@ -423,7 +423,8 @@ public static class ControlApp
             services.GetRequiredService<EventStore>(),
             services.GetRequiredService<ZoneStore>(),
             services.GetRequiredService<SettingsStore>(),
-            services.GetRequiredService<TimeProvider>()));
+            services.GetRequiredService<TimeProvider>(),
+            services.GetService<CameraAlarmsState>()));
         builder.Services.AddSingleton(services => new AlertRuleInputs(
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<CameraStore>(),
@@ -502,8 +503,18 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddHostedService(services => services.GetRequiredService<Switchover>());
 
+        // F8 item 7: the Alert column and the built-in camera events rule become the "Camera alarms" filters, once, right after the switch;
+        // events.counted is taken first, before anything can drop it. A test may hold the conversion back (CameraAlarmsChoice).
+        builder.Services.AddSingleton(services => new CameraAlarmsMigration(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory),
+            services.GetService<CameraAlarmsChoice>()?.Hold ?? services.GetService<NotificationPathChoice>()?.Path == NotificationPath.Matrix));
+        builder.Services.AddHostedService(services => services.GetRequiredService<CameraAlarmsMigration>());
+        builder.Services.AddSingleton(services => services.GetRequiredService<FilterPaths>().Alarms);
+
         // Delivery settings: the subscriptions' channels become each user's channels for each level, with every
-        // subscription that differs keeping its own as a visible override; once, after the switchover's re-run made the subscriptions.
+        // subscription that differs keeping its own as a visible override; once, after the switchover's re-run and the Camera alarms filters made the subscriptions.
         builder.Services.AddSingleton(services => new DeliveryChannelsMigration(
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>(),
@@ -709,7 +720,8 @@ public static class ControlApp
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>(),
-            services.GetRequiredService<CameraStore>()));
+            services.GetRequiredService<CameraStore>(),
+            services.GetService<CameraAlarmsState>()));
         builder.Services.AddSingleton(services => new AuditLog(
             services.GetRequiredService<AuditStore>(),
             services.GetRequiredService<SettingsStore>(),

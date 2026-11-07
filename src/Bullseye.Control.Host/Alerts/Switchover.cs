@@ -40,7 +40,11 @@ public sealed class FilterPaths
         _notificationsPinned = notificationsPinned;
         _rules = rules;
         _rulesPinned = rulesPinned;
+        Alarms = new CameraAlarmsState(database);
     }
+
+    /// <summary>Where the box is in the camera alarms conversion (F8 item 7).</summary>
+    public CameraAlarmsState Alarms { get; }
 
     /// <summary>The meta key that says the admins' armed-only notice was sent: it goes once.</summary>
     public const string ArmedOnlyToldKey = "subscriptions_armed_only_told";

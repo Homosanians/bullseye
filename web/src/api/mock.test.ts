@@ -517,21 +517,21 @@ test('an optional setting has three states which stay apart', async () => {
   expect(await state()).toMatchObject({ value: null, source: 'default' });
 });
 
-test('a list setting is replaced as a whole', async () => {
+test('a list setting is replaced as a whole, and the retired Alert list is refused as unknown', async () => {
   const { client } = box();
 
-  const saved = await client.updateSettings({
-    values: { 'events.counted': [{ source: 'server_motion' }] },
-  });
+  await client.updateSettings({ values: { 'camera.prefer.video_codecs': ['H265', 'H264'] } });
+  const saved = await client.updateSettings({ values: { 'camera.prefer.video_codecs': ['H264'] } });
 
-  expect(entry(saved, 'events.counted')).toMatchObject({
-    value: [{ source: 'server_motion' }],
+  expect(entry(saved, 'camera.prefer.video_codecs')).toMatchObject({
+    value: ['H264'],
     source: 'global',
   });
+  // F8 item 7: `events.counted` became the "Camera alarms" filters; the setting is gone.
   const refused = await problemOf(
-    client.updateSettings({ values: { 'events.counted': [{ source: 'smoke_signal' }] } }),
+    client.updateSettings({ values: { 'events.counted': [{ source: 'server_motion' }] } }),
   );
-  expect(refused.errors?.map((error) => error.path)).toEqual(['events.counted[0].source']);
+  expect(refused.errors?.map((error) => error.path)).toEqual(['events.counted']);
 });
 
 test('a path cannot be set and inherited in one request, and an unknown path cannot be inherited', async () => {
@@ -620,8 +620,9 @@ test('each scope lists only what may be set there, and a camera inherits until i
   const camera = await client.getCameraSettings('gate');
   const paths = (settings: Settings) => settings.values.map((value) => value.path);
 
-  // The catalog's 80 box-wide settings (with the detection group and the plates module's three and the event lead-in, less the decoder the mock does not list), then a row per camera event type the server's cameras have sent (`events.record.<source>.<kind>`).
-  expect(paths(global).filter((path) => !path.startsWith('events.record.'))).toHaveLength(80);
+  // The catalog's 79 box-wide settings (with the detection group and the plates module's three and the event lead-in, less the decoder the mock does not list, and less the retired `events.counted`), then a row per camera event type the server's cameras have sent (`events.record.<source>.<kind>`).
+  expect(paths(global).filter((path) => !path.startsWith('events.record.'))).toHaveLength(79);
+  expect(paths(global)).not.toContain('events.counted');
   // The move mode depends on the camera, so it is a camera's setting only.
   expect(paths(global)).not.toContain('ptz.move_mode');
   expect(paths(camera)).toContain('ptz.move_mode');

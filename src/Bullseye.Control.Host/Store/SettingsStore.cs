@@ -186,6 +186,39 @@ public sealed class SettingsStore
     /// <summary>The global layer's settings with where each value came from.</summary>
     public ResolvedSettings ResolveGlobal() => Snapshot().ResolveGlobal();
 
+    private Domain.Filters.CountedLists? _countedBefore;
+
+    /// <summary>
+    /// What the retired <c>events.counted</c> held (F8 item 7). Whoever reads it first takes it from the stored layers when no one has yet (in
+    /// one write, as the camera alarms conversion and a save do), so a reader that starts before the conversion (the media link's footage)
+    /// never reads the defaults in place of a box's own lists. The <c>counted</c> condition and the events from before the conversion read it.
+    /// </summary>
+    public Domain.Filters.CountedLists CountedBefore
+    {
+        get
+        {
+            if (_countedBefore is { } known)
+            {
+                return known;
+            }
+
+            using (SqliteConnection connection = _database.Connect())
+            {
+                _countedBefore = Alerts.CountedBefore.Read(connection, null);
+            }
+
+            _countedBefore ??= _database.Write((connection, transaction) =>
+            {
+                Alerts.CountedBefore.Capture(connection, transaction);
+                return Alerts.CountedBefore.Read(connection, transaction);
+            });
+            return _countedBefore ?? Domain.Filters.CountedLists.None;
+        }
+    }
+
+    /// <summary>Reads <see cref="CountedBefore"/> again at its next use (a test that set it).</summary>
+    internal void ForgetCountedBefore() => _countedBefore = null;
+
     /// <summary>Every stored layer, read in one statement so that a save cannot fall between two of them.</summary>
     public StoredSettings Snapshot()
     {
@@ -580,6 +613,8 @@ public sealed class SettingsStore
     /// <summary>Stores the layer's JSON under the scope with its new revision. An empty layer is a row holding <c>{}</c>, so the revision is never reused.</summary>
     private void Write(SqliteConnection connection, SqliteTransaction transaction, string scope, string json, long revision)
     {
+        // F8 item 7: events.counted is retired and this save leaves it out; what it held is taken first, unless it was taken at the start.
+        Alerts.CountedBefore.Capture(connection, transaction);
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """

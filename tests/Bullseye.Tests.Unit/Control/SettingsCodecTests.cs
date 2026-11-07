@@ -23,7 +23,6 @@ public class SettingsCodecTests
         [SettingPaths.SegmentLength] = "30",
         [SettingPaths.PreRoll] = "5.5",
         [SettingPaths.PostRoll] = "10",
-        [SettingPaths.CountedEvents] = """[{"source":"onvif_profile_m","kind":"person"},{"source":"server_motion"}]""",
         [SettingPaths.HoldWindow] = "600",
         [SettingPaths.MaxEventDuration] = "900",
         [SettingPaths.RetentionTotalDays] = "14",
@@ -322,12 +321,6 @@ public class SettingsCodecTests
     [InlineData("""{ "alerts.disabled_rules": "camera_offline" }""", "alerts.disabled_rules")]
     [InlineData("""{ "alerts.disabled_rules": ["a", 2] }""", "alerts.disabled_rules[1]")]
     [InlineData("""{ "alerts.disabled_rules": [null] }""", "alerts.disabled_rules[0]")]
-    [InlineData("""{ "events.counted": {} }""", "events.counted")]
-    [InlineData("""{ "events.counted": [null] }""", "events.counted[0]")]
-    [InlineData("""{ "events.counted": [{"kind": "person"}] }""", "events.counted[0].source")]
-    [InlineData("""{ "events.counted": [{"source": "magic"}] }""", "events.counted[0].source")]
-    [InlineData("""{ "events.counted": [{"source": "server_motion"}, {"source": "onvif_profile_t", "kind": 4}] }""", "events.counted[1].kind")]
-    [InlineData("""{ "events.counted": [{"source": "server_motion", "kinds": "person"}] }""", "events.counted[0].kinds")]
     [InlineData("""{ "system.log_rules": [{"level": "loud"}] }""", "system.log_rules[0].level")]
     [InlineData("""{ "system.log_rules": [{"category_prefix": "x"}] }""", "system.log_rules[0].level")]
     [InlineData("""{ "system.log_rules": [{"level": "debug", "attribute_name": 1}] }""", "system.log_rules[0].attribute_name")]
@@ -428,7 +421,6 @@ public class SettingsCodecTests
     public void A_layer_that_holds_a_value_no_setting_can_have_is_refused_when_written()
     {
         Assert.ThrowsAny<ArgumentException>(() => SettingsCodec.ToJson(new SettingsLayer { Mode = (RecordingMode)99 }));
-        Assert.ThrowsAny<ArgumentException>(() => SettingsCodec.ToJson(new SettingsLayer { CountedEvents = [null!] }));
     }
 
     [Theory]
@@ -481,7 +473,6 @@ public class SettingsCodecTests
         Assert.Equal(14L, SettingsCodec.ValueOf(defaults, SettingPaths.UnknownFaceDays));
         Assert.Equal("none", SettingsCodec.ValueOf(defaults, SettingPaths.Jurisdiction));
         Assert.Empty(Assert.IsAssignableFrom<System.Collections.IEnumerable>(SettingsCodec.ValueOf(defaults, SettingPaths.LogRules)));
-        Assert.Equal(3, Assert.IsAssignableFrom<System.Collections.ICollection>(SettingsCodec.ValueOf(defaults, SettingPaths.CountedEvents)).Count);
         Assert.Throws<ArgumentException>(() => SettingsCodec.ValueOf(defaults, "no.such.setting"));
     }
 
@@ -497,9 +488,6 @@ public class SettingsCodecTests
         Assert.Equal("indefinite", SettingsCodec.ValueOf(settings, SettingPaths.UnknownFaceDays));
         string json = JsonSerializer.Serialize(SettingsCodec.ValueOf(settings, SettingPaths.LogRules));
         Assert.Equal("""[{"level":"warning","category_prefix":"Bullseye.Media"}]""", json);
-        Assert.Equal(
-            """[{"source":"onvif_profile_m"},{"source":"server_analytics"},{"source":"onvif_profile_t","kind":"tamper"}]""",
-            JsonSerializer.Serialize(SettingsCodec.ValueOf(settings, SettingPaths.CountedEvents)));
     }
 
     [Fact]

@@ -1,6 +1,12 @@
 import { expect, test } from 'vitest';
 import type { EventExplain, SavedFilter } from '../api/types';
-import { explainLines, hoursRange } from './explainWords';
+import {
+  explainPanel,
+  hoursRange,
+  noticeReason,
+  NOTICE_RESULT_WORDS,
+  type ExplainedNotice,
+} from './explainWords';
 
 const NIGHT = '111111100000000000111111';
 
@@ -73,20 +79,43 @@ const names = {
   zone: () => 'its zone',
 };
 
-test('each condition says yes or no, a stateful one counted at the time, then the notices and the verdict', () => {
-  expect(explainLines(explain, names)).toEqual([
-    'Camera Front gate: yes.',
-    'Person at 60% or more: yes (87%).',
-    '18:00–07:00: yes.',
-    'Car: no.',
-    'Stays 30 s or more: counted at the time, not checked again.',
-    'You were notified by Gate (revision 3), push.',
-    'It was urgent in this filter.',
+test('each condition is a row: a tick, a cross or a clock, its name and what the event had', () => {
+  const panel = explainPanel(explain, names);
+  expect(panel.headline).toBe('Matches Gate');
+  expect(panel.conditionsNote).toBeNull();
+  expect(panel.conditions).toEqual([
+    { mark: 'matched', label: 'Camera', value: 'Front gate' },
+    { mark: 'matched', label: 'Person at 60% or more', value: '87%' },
+    { mark: 'matched', label: 'Hours', value: '18:00–07:00' },
+    { mark: 'not_matched', label: 'Car', value: '' },
+    { mark: 'counted', label: 'Stays 30 s or more', value: 'Counted at the time' },
+  ]);
+  expect(panel.happened).toEqual([
+    { mark: 'notified', label: 'Push to you', value: 'Sent' },
+    { mark: 'urgent', label: 'Priority', value: 'Urgent' },
   ]);
 });
 
-test('a filter changed since says so first; a camera I may not see is counted, never named', () => {
-  const lines = explainLines(
+test('a zone row names the zones the object entered; footage kept is a row of its own', () => {
+  const panel = explainPanel(
+    {
+      ...explain,
+      filter: {
+        ...filter,
+        conditions: { version: 1, all: [{ kind: 'zone', include: [{ id: 'z1' }], leaveOut: [] }] },
+      },
+      conditions: [{ index: 0, kind: 'zone', state: 'matched', zonesEntered: ['Dune'] }],
+      urgent: false,
+      keepsFootage: true,
+    },
+    names,
+  );
+  expect(panel.conditions).toEqual([{ mark: 'matched', label: 'In its zone', value: 'Dune' }]);
+  expect(panel.happened.at(-1)).toEqual({ mark: 'footage', label: 'Footage', value: 'Kept' });
+});
+
+test('a filter changed since says so under the link; a camera I may not see is counted, never named', () => {
+  const panel = explainPanel(
     {
       ...explain,
       asItIsNow: true,
@@ -101,43 +130,74 @@ test('a filter changed since says so first; a camera I may not see is counted, n
     },
     names,
   );
-  expect(lines).toEqual([
-    'Checked against the filter as it is now (revision 4).',
-    "1 camera you can't see: no.",
-    'No notice was sent for it.',
+  expect(panel.headline).toBe('Matches Gate, checked against it as it is now');
+  expect(panel.conditions).toEqual([
+    { mark: 'not_matched', label: 'Camera', value: "1 camera you can't see" },
   ]);
-  for (const line of lines) expect(line).not.toMatch(/·|; /);
+  expect(panel.happened).toEqual([{ mark: 'not_notified', label: 'Notices', value: 'None sent' }]);
+  const words = [
+    panel.headline,
+    ...[...panel.conditions, ...panel.happened].flatMap((row) => [row.label, row.value]),
+  ];
+  for (const word of words) expect(word).not.toMatch(/·|; |\(skipped\)|\(failed\)/);
 });
 
-test('someone else’s notice, and one that did not go, read as plain sentences', () => {
-  const lines = explainLines(
+test('every result the notice log keeps reads in plain words, never its code', () => {
+  expect(Object.keys(NOTICE_RESULT_WORDS).sort()).toEqual(
+    ['failed', 'pending', 'sending', 'sent', 'skipped'].sort(),
+  );
+  const reason = (result: string, delivery?: ExplainedNotice['delivery']) =>
+    noticeReason({ ...sent, result, ...(delivery === undefined ? {} : { delivery }) });
+  expect(reason('sent')).toBe('Sent');
+  expect(reason('sending')).toBe('On its way');
+  expect(reason('pending')).toBe('Not sent yet: tried again soon');
+  expect(reason('failed')).toBe('Not sent: it could not be delivered');
+  expect(reason('skipped')).toBe('Not sent: held back');
+  expect(reason('something new')).toBe('Not sent');
+  // What the delivery settings did comes first (the notice log's delivery, PR 158).
+  expect(reason('skipped', 'paused')).toBe('Not sent: paused');
+  expect(reason('skipped', 'held')).toBe('Not sent: quiet hours');
+  expect(reason('sent', 'silent')).toBe('Sent silently: quiet hours');
+  expect(reason('failed', 'silent')).toBe('Not sent: it could not be delivered');
+  expect(reason('sent', 'sent')).toBe('Sent');
+});
+
+test('a notice that went rings a bell, one that did not a bell off; another user is named, another filter too', () => {
+  const panel = explainPanel(
     {
       ...explain,
       conditions: [],
       notices: [
+        { ...sent, delivery: 'paused', result: 'skipped' } as ExplainedNotice,
         {
           ...sent,
           mine: false,
           userName: 'vic',
+          filterId: 'f-old',
           filterName: null,
           result: 'failed',
           channel: 'email',
         },
+        { ...sent, mine: false, userName: 'ann', result: 'sending' },
       ],
       urgent: false,
-      keepsFootage: true,
     },
     names,
   );
-  expect(lines).toEqual([
-    'The filter has no conditions: every event is in it.',
-    'Email to vic by a removed filter (revision 3) was not sent (failed).',
-    'Its footage is kept.',
+  expect(panel.conditionsNote).toBe('The filter has no conditions: every event is in it.');
+  expect(panel.happened).toEqual([
+    { mark: 'not_notified', label: 'Push to you', value: 'Not sent: paused' },
+    {
+      mark: 'not_notified',
+      label: 'Email to vic by a removed filter',
+      value: 'Not sent: it could not be delivered',
+    },
+    { mark: 'notified', label: 'Push to ann', value: 'On its way' },
   ]);
 });
 
 test('a filter this release cannot read says it lets nothing through', () => {
-  const lines = explainLines(
+  const panel = explainPanel(
     {
       ...explain,
       filter: { ...filter, conditions: null },
@@ -147,10 +207,10 @@ test('a filter this release cannot read says it lets nothing through', () => {
     },
     names,
   );
-  expect(lines).toEqual([
+  expect(panel.conditionsNote).toBe(
     'This release cannot read the filter: it lets no event through.',
-    'No notice was sent for it.',
-  ]);
+  );
+  expect(panel.conditions).toEqual([]);
 });
 
 test('hours read as one range only when every day has the same single run', () => {

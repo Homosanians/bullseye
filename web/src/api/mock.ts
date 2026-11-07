@@ -71,6 +71,21 @@ import {
 /** How long a camera just adopted shows as connecting in the mock. */
 const CONNECTING_MS = 3000;
 
+/**
+ * What the retired `events.counted` held on the mock box when it converted (F8 item 7): the camera's
+ * analytics, our detector and tamper. Its "Camera alarms" filter (mockFilters) holds the same kinds.
+ */
+const COUNTED_AT_CONVERSION: readonly { source: string; kind?: string }[] = [
+  { source: 'onvif_profile_m' },
+  { source: 'server_analytics' },
+  { source: 'onvif_profile_t', kind: 'tamper' },
+];
+
+const countedAsConverted = (source: string, kind: string) =>
+  COUNTED_AT_CONVERSION.some(
+    (item) => item.source === source && (item.kind === undefined || item.kind === kind),
+  );
+
 /** The only login the simulated cameras accept. Test values, not real credentials. */
 export const MOCK_ONVIF_USERNAME = 'onvif';
 export const MOCK_ONVIF_PASSWORD = 'sim-camera-1';
@@ -663,34 +678,9 @@ export function createMockControlPlane(
     ...(options.events !== undefined ? { extraEvents: options.events } : {}),
     cameraIds: () =>
       devices.filter((device) => device.kind === 'camera').map((device) => device.id),
-    countsEvent: (cameraId, source, kind) => {
-      const list =
-        cameraId === null
-          ? settingsStore.globalValue('events.counted')
-          : settingsStore.cameraValue(cameraId, 'events.counted');
-      return (
-        Array.isArray(list) &&
-        list.some(
-          (item) =>
-            typeof item === 'object' &&
-            item.source === source &&
-            (item.kind === undefined || item.kind === kind),
-        )
-      );
-    },
-    countedOf: (cameraId) => {
-      const list = settingsStore.cameraValue(cameraId, 'events.counted');
-      if (!Array.isArray(list)) return [];
-      return list.flatMap((item): CountedType[] =>
-        typeof item === 'object' && typeof item.source === 'string'
-          ? [
-              typeof item.kind === 'string'
-                ? { source: item.source, kind: item.kind }
-                : { source: item.source },
-            ]
-          : [],
-      );
-    },
+    countsEvent: (_cameraId, source, kind) => countedAsConverted(source, kind),
+    // The mock box converted its Alert column into "Camera alarms" (F8 item 7): the retired list is empty.
+    countedOf: (): CountedType[] => [],
     recordsEvent: (cameraId, source, kind) =>
       settingsStore.cameraValue(cameraId, `events.record.${source}.${kind}`) !== false,
     eventLeadInSeconds: () => {
@@ -724,18 +714,7 @@ export function createMockControlPlane(
     cameraEvents: () => phase1c.events(),
     savedFilter: (filterId, event) => filters.passes(filterId, event),
     savedUrgent: (filterId) => filters.urgent(filterId),
-    countsEvent: (cameraId, source, kind) => {
-      const list = settingsStore.cameraValue(cameraId, 'events.counted');
-      return (
-        Array.isArray(list) &&
-        list.some(
-          (item) =>
-            typeof item === 'object' &&
-            item.source === source &&
-            (item.kind === undefined || item.kind === kind),
-        )
-      );
-    },
+    countsEvent: (_cameraId, source, kind) => countedAsConverted(source, kind),
   });
 
   /** The filters routes (F5a): the built-ins, the 1d mock's rules and views as filters, and its own. */
@@ -764,6 +743,7 @@ export function createMockControlPlane(
     },
     userName: () => phase1b.me().name,
     userIds: () => phase1b.userIds(),
+    zoneName: (zoneId) => phase1d.zoneName(zoneId),
   });
 
   /** The System page's route: administrators only (the 1b mock gives them every right). */
