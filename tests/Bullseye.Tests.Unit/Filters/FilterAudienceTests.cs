@@ -41,7 +41,8 @@ public sealed class FilterAudienceTests
         Assert.Equal("everyone", audience.GetProperty("audience").GetString());
         Subscription given = host.Services.GetRequiredService<SubscriptionStore>().Of(nia, door)!;
         Assert.Equal((SubscriptionSetBy.Admin, SubscriptionPolicy.MayLeave, NoticeLevel.Important), (given.SetBy, given.Policy, given.Level));
-        Assert.Equal(Push, given.Channels);
+        // A subscription's channels are deprecated: stored as every channel, the user's level decides.
+        Assert.Equal(["push", "email"], given.Channels);
         JsonElement listed = (await JsonOf(await host.Client.GetAsync($"{FiltersApiTests.Filters}/summary"))).EnumerateArray().Single(one => one.GetProperty("filterId").GetString() == door);
         Assert.True(listed.GetProperty("notifiesEveryone").GetBoolean());
         IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);

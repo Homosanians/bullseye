@@ -85,8 +85,14 @@ public sealed class NotificationDispatcherTests
     private static Task HandleAsync(NotificationDispatcher dispatcher, BoxEvent e, EventPhase phase = EventPhase.Started) =>
         dispatcher.HandleAsync(new EventChange(e, phase), CancellationToken.None);
 
+    private static void Off(ControlHostFixture host, string userId, string channel) =>
+        host.Services.GetRequiredService<DeliverySettingsStore>().Save(userId, DeliverySettings.Default with
+        {
+            Off = new Dictionary<NoticeLevel, IReadOnlySet<string>> { [NoticeLevel.Normal] = new HashSet<string>(StringComparer.Ordinal) { channel } },
+        });
+
     [Fact]
-    public async Task A_camera_going_offline_is_delivered_by_each_channel_the_users_matrix_turns_on()
+    public async Task A_camera_going_offline_is_delivered_by_each_channel_the_users_level_turns_on()
     {
         var push = new FakeNotificationChannel("push");
         var email = new FakeNotificationChannel("email");
@@ -94,9 +100,12 @@ public sealed class NotificationDispatcherTests
         UserRecord vera = AddUser(host, "Vera", Role.Viewer, CameraScope.All);
         string admin = AdminId(host);
 
+        // The channels are the user's for the level, not the subscription's: Vera turned e-mail off for normal.
+        Off(host, vera.Id, "email");
+
         await HandleAsync(host.Services.GetRequiredService<NotificationDispatcher>(), Raise(host, SystemEventKinds.CameraOffline, "gate"));
 
-        // The admin's matrix has push and e-mail on; the viewer's has push only.
+        // The admin's level has push and e-mail on; the viewer's has push only.
         Assert.Equal(new[] { admin, vera.Id }.Order(StringComparer.Ordinal), push.Calls.Select(call => call.UserId).Order(StringComparer.Ordinal));
         Assert.Equal([admin], email.Calls.Select(call => call.UserId));
         Notice notice = email.Calls.Single().Notice;
@@ -747,7 +756,7 @@ public sealed class NotificationDispatcherTests
     }
 
     [Fact]
-    public async Task A_camera_event_that_counts_is_notified_by_the_channels_its_matrix_row_turns_on()
+    public async Task A_camera_event_that_counts_is_notified_by_the_channels_its_level_turns_on()
     {
         var push = new FakeNotificationChannel("push");
         var email = new FakeNotificationChannel("email");
@@ -755,6 +764,7 @@ public sealed class NotificationDispatcherTests
         UserRecord vera = AddUser(host, "Vera", Role.Viewer, CameraScope.All);
         host.Services.GetRequiredService<NotificationStore>().Save(vera.Id, [new RuleSetting("onvif_profile_t.audio_alarm", Push: false, Email: true)], CameraScope.All);
         CountGlobally(host, new CountedEvent(EventSource.OnvifProfileT, "audio_alarm"));
+        Off(host, vera.Id, "push");
 
         await HandleAsync(host.Services.GetRequiredService<NotificationDispatcher>(), RaiseCameraEvent(host, "onvif_profile_t", "audio_alarm", "gate"));
 
