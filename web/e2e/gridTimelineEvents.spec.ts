@@ -57,8 +57,11 @@ test('view options turn the grid timeline’s marks off, and leave a camera out,
   await show.click();
   await page.getByRole('option', { name: 'Detections' }).click();
   await expect(marks(page)).toHaveCount(before);
-  // Every camera cleared: no marks, and it is kept over a reload.
+  // Every camera cleared in the cameras' picker: no marks, and it is kept over a reload.
+  await options.getByRole('button', { name: /^Cameras: All \d+$/ }).click();
   await options.getByRole('checkbox', { name: 'All cameras' }).click();
+  await options.getByRole('button', { name: 'Done' }).click();
+  await expect(options.getByRole('button', { name: 'Cameras: None' })).toBeVisible();
   await expect(marks(page)).toHaveCount(0);
   await page.reload();
   await expect(tiles(page).first()).toBeVisible();
