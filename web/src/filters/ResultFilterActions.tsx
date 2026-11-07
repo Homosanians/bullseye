@@ -7,7 +7,7 @@ import { Collapsible } from '../components/Collapsible';
 import { Icon } from '../components/Icon';
 import { explainPanel, type ExplainMark, type ExplainRow } from './explainWords';
 import { refusalWords } from './problems';
-import { FactRow, type FactTone } from './SettingRows';
+import { FactList, FactRow, type FactTone } from '../components/FactRow';
 import styles from './filters.module.css';
 
 const HOUR_MS = 3_600_000;
@@ -43,25 +43,21 @@ function FactGroup({
   return (
     <section className={styles.filtersWhyPart}>
       <h4 className={styles.filtersSectionTitle}>{title}</h4>
-      <ul className={`${styles.filtersGroup} ${styles.filtersFacts}`} aria-label={title}>
-        {note !== null ? (
-          <li className={styles.filtersGroupNote}>{note}</li>
-        ) : (
-          rows.map((row, at) => {
-            const look = MARK_LOOK[row.mark];
-            return (
-              <FactRow
-                key={`${String(at)} ${row.label}`}
-                icon={look.icon}
-                tone={look.tone}
-                mark={look.name}
-                label={row.label}
-                value={row.value}
-              />
-            );
-          })
-        )}
-      </ul>
+      <FactList label={title} note={note}>
+        {rows.map((row, at) => {
+          const look = MARK_LOOK[row.mark];
+          return (
+            <FactRow
+              key={`${String(at)} ${row.label}`}
+              icon={look.icon}
+              tone={look.tone}
+              mark={look.name}
+              label={row.label}
+              value={row.value}
+            />
+          );
+        })}
+      </FactList>
     </section>
   );
 }

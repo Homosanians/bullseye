@@ -498,6 +498,8 @@ test.describe('Why is this here? at 1280 px, dark', () => {
         /^(Matched|Not matched|Counted at the time)$/,
       );
     }
+    // A zone's row names the zone the object entered.
+    await expect(conditions.filter({ hasText: 'In its zone' })).toHaveText(/In its zone\s*Gate/);
     const happened = pane.getByRole('list', { name: 'What happened' }).getByRole('listitem');
     await expect(happened.first()).toBeVisible();
     const words = [...(await conditions.allTextContents()), ...(await happened.allTextContents())];

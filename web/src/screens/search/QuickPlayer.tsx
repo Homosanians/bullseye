@@ -157,8 +157,9 @@ export function ClipPlayer(props: ClipPlayerProps & { playerKey: string }) {
   // The zoom outlives the player of one item: the next item of the same camera opens as it was.
   const keptZoom = useRef<KeptZoom | null>(null);
   // The last frame of the item before, held over the next item's picture until it has its own
-  // (the last frame stays on screen while another event loads).
-  const keptFrame = useRef<HTMLCanvasElement | null>(null);
+  // (the last frame stays on screen while another event loads). Of the same
+  // camera only, as Playback's hold: another camera's picture is not the next one.
+  const keptFrame = useRef<KeptFrame | null>(null);
   // The header's actions (the items either side, the download, the timeline) are the player's,
   // drawn into the frame's title bar: the frame stays while another item plays.
   const [header, setHeader] = useState<HTMLDivElement | null>(null);
@@ -204,6 +205,12 @@ export function ClipPlayer(props: ClipPlayerProps & { playerKey: string }) {
       {details}
     </Modal>
   );
+}
+
+/** The last frame of the item played, an off-screen copy, and its camera. */
+interface KeptFrame {
+  cameraId: string | null;
+  canvas: HTMLCanvasElement;
 }
 
 /** The zoom of the last item played, and its camera. */
@@ -331,7 +338,7 @@ function PlayerBody({
   /** The zoom the frame keeps across its items. */
   keptZoomRef: RefObject<KeptZoom | null>;
   /** The last frame the frame keeps across its items: an off-screen copy, or null. */
-  keptFrameRef: RefObject<HTMLCanvasElement | null>;
+  keptFrameRef: RefObject<KeptFrame | null>;
 }) {
   // Now as this item was opened, and each second after while its window grows.
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -411,7 +418,13 @@ function PlayerBody({
     const canvas = holdCanvas.current;
     const video = videoRef.current;
     const kept = keptFrameRef.current;
-    if (canvas !== null && kept !== null && copyFrame(kept, canvas)) {
+    // Another camera: its first frame (or the empty picture) shows, never this one's last.
+    if (
+      canvas !== null &&
+      kept !== null &&
+      kept.cameraId === cameraId &&
+      copyFrame(kept.canvas, canvas)
+    ) {
       canvas.dataset.held = '';
       carried.current = true;
       holdFirstPicture();
@@ -427,13 +440,13 @@ function PlayerBody({
       // Nothing on screen (no footage, a recording that cannot play): no older frame is kept,
       // which would be a picture of an event two items back.
       if (shown === null) {
-        if (keptFrameRef.current !== null) keptFrameRef.current.width = 0;
+        keptFrameRef.current = null;
         return;
       }
-      keptFrameRef.current ??= document.createElement('canvas');
-      if (!copyFrame(shown, keptFrameRef.current)) keptFrameRef.current.width = 0;
+      const copy = keptFrameRef.current?.canvas ?? document.createElement('canvas');
+      keptFrameRef.current = copyFrame(shown, copy) ? { cameraId, canvas: copy } : null;
     };
-  }, [holdFirstPicture, keptFrameRef, videoRef]);
+  }, [cameraId, holdFirstPicture, keptFrameRef, videoRef]);
   usePictureHold(holdCanvas, view.pictureHold, videoRef, playable);
   // The one-camera view's digital zoom (useStageZoom): the wheel or a pinch zooms at the pointer, a
   // drag pans the zoomed picture (and never seeks), a double-click or double-tap goes back to 1×,

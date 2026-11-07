@@ -89,13 +89,13 @@ function renderPlayer(
     return box.fetch(input, init);
   };
   const api = createApiClient({ fetch });
-  const tree = (playerKey: string) => (
+  const tree = (playerKey: string, cameraId = 'gate') => (
     <ApiContext value={api}>
       <AsAdmin>
         <ClipPlayer
           playerKey={playerKey}
           title="Gate"
-          cameraId="gate"
+          cameraId={cameraId}
           streams={STREAMS}
           window={{
             fromMs: FROM,
@@ -121,8 +121,8 @@ function renderPlayer(
     covered,
     user: userEvent.setup(),
     /** Another item is played in the same frame (the Events pane's next event). */
-    switchTo: (playerKey: string) => {
-      view.rerender(tree(playerKey));
+    switchTo: (playerKey: string, cameraId?: string) => {
+      view.rerender(tree(playerKey, cameraId));
     },
   };
 }
@@ -685,5 +685,21 @@ test('an item with no picture to show leaves none to the next: never a frame fro
   });
   expect(held()).toBe(false);
   view.switchTo('three');
+  expect(held()).toBe(false);
+});
+
+test("another camera's event drops the held frame, as Playback's hold does: never the last camera's picture", async () => {
+  aPictureIsUp();
+  const view = await playerUp();
+  const calls = seek.mock.calls.length;
+  view.switchTo('two', 'yard');
+  expect(held()).toBe(false);
+  await waitFor(() => {
+    expect(seek.mock.calls.length).toBeGreaterThan(calls);
+  });
+  const next = (seek.mock.contexts.at(-1) as { options: RecordedPlayerOptions }).options;
+  expect(next.holdingPicture).toBe(false);
+  // Back on the first camera, the frame of the yard is not carried either.
+  view.switchTo('three', 'gate');
   expect(held()).toBe(false);
 });

@@ -17,6 +17,7 @@ import {
   Search,
   SlidersHorizontal,
   Video,
+  X,
 } from 'lucide-react';
 import { TalkSettingsPanel } from '../audio/talk/TalkSettingsPanel';
 import { useMemo, useState, type ReactNode } from 'react';
@@ -31,6 +32,7 @@ import { Checkbox } from '../components/Checkbox';
 import { CheckboxTree } from '../components/CheckboxTree';
 import { Chip } from '../components/Chip';
 import { Collapsible } from '../components/Collapsible';
+import { FactList, FactRow } from '../components/FactRow';
 import { CameraFilterGroup } from '../components/FilterColumn';
 import type { CameraFilter } from '../components/cameraTree';
 import { Group, Groups, Section } from '../components/Grouping';
@@ -61,8 +63,6 @@ import { createApiClient } from '../api/client';
 import { createMockControlPlane } from '../api/mock';
 import { MeContext } from '../api/permissions';
 import { FilterEditor } from '../filters/FilterEditor';
-import filtersStyles from '../filters/filters.module.css';
-import { FactRow } from '../filters/SettingRows';
 import { DoDont } from './DoDont';
 import { SortableList } from '../components/SortableList';
 import { DurationField } from '../components/DurationField';
@@ -1024,6 +1024,23 @@ function Molecules() {
         <Collapsible title="Advanced">
           <p className={styles.empty}>Rows that most people never change.</p>
         </Collapsible>
+        {/* FactList and FactRow: rows that only say, an icon in its tone, the name, the value. */}
+        <FactList label="Fact rows">
+          <FactRow icon={Check} tone="success" mark="Matched" label="Camera" value="Dune" />
+          <FactRow icon={X} tone="danger" mark="Not matched" label="Car" value="" />
+          <FactRow
+            icon={Clock}
+            tone="muted"
+            mark="Counted at the time"
+            label="Moving"
+            value="Counted at the time"
+          />
+          <FactRow icon={Bell} tone="neutral" mark="Notice" label="Push to you" value="Sent" />
+        </FactList>
+        <FactList
+          label="Fact rows, a note"
+          note="The filter has no conditions: every event is in it."
+        />
       </div>
     </Block>
   );
@@ -2265,10 +2282,7 @@ function FiltersDoDontPattern() {
         why="Bare paragraphs, one under another ('Camera Dune: yes.'), a sentence of the filter that cannot say what did not match, and 'Working it out…' while it loads (the approved panel)."
         good={
           <div className={styles.doDontSpecimen}>
-            <ul
-              className={`${filtersStyles.filtersGroup} ${filtersStyles.filtersFacts}`}
-              aria-label="Conditions, a specimen"
-            >
+            <FactList label="Conditions, a specimen">
               <FactRow icon={Check} tone="success" mark="Matched" label="Camera" value="Dune" />
               <FactRow
                 icon={Check}
@@ -2292,7 +2306,7 @@ function FiltersDoDontPattern() {
                 value="Not sent: paused"
               />
               <FactRow icon={Save} tone="neutral" mark="Footage" label="Footage" value="Kept" />
-            </ul>
+            </FactList>
           </div>
         }
         bad={bad([

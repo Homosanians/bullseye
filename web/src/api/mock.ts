@@ -764,6 +764,7 @@ export function createMockControlPlane(
     },
     userName: () => phase1b.me().name,
     userIds: () => phase1b.userIds(),
+    zoneName: (zoneId) => phase1d.zoneName(zoneId),
   });
 
   /** The System page's route: administrators only (the 1b mock gives them every right). */
