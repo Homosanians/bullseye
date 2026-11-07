@@ -69,8 +69,12 @@ const STATE_WORDS: Partial<Record<PlaybackState, string>> = {
   ended: 'End of recording.',
 };
 
-/** The states that wait on the box: the play button turns busy past --motion-busy-delay. */
-const WAITING_STATES: ReadonlySet<PlaybackState> = new Set(['idle', 'loading', 'caughtUp']);
+/**
+ * The states that wait on the box: the play button turns busy past --motion-busy-delay. Not
+ * `caughtUp` (an event still going on, played up to what is written): its picture is up, and it
+ * comes and goes with `playing`, where a busy button would refuse Pause; it says nothing either.
+ */
+const WAITING_STATES: ReadonlySet<PlaybackState> = new Set(['idle', 'loading']);
 
 /** The quality chip's word, and its tooltip's. */
 const QUALITY_SHORT: Record<StreamRole, string> = { main: 'HQ', sub: 'LQ' };
@@ -420,7 +424,12 @@ function PlayerBody({
           : video !== null && video.readyState >= 2
             ? video
             : null;
-      if (shown === null) return;
+      // Nothing on screen (no footage, a recording that cannot play): no older frame is kept,
+      // which would be a picture of an event two items back.
+      if (shown === null) {
+        if (keptFrameRef.current !== null) keptFrameRef.current.width = 0;
+        return;
+      }
       keptFrameRef.current ??= document.createElement('canvas');
       if (!copyFrame(shown, keptFrameRef.current)) keptFrameRef.current.width = 0;
     };

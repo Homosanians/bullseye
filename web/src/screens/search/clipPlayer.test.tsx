@@ -603,7 +603,7 @@ const delayEnds = (element: HTMLElement) => {
 
 test('the player never says Loading…: past the delay the play button is busy, not before, until the picture plays', async () => {
   await playerUp();
-  for (const state of ['idle', 'loading', 'caughtUp'] as const) {
+  for (const state of ['idle', 'loading'] as const) {
     act(() => {
       stateOf(0)(state);
     });
@@ -623,6 +623,14 @@ test('the player never says Loading…: past the delay the play button is busy, 
     expect(play).not.toHaveAttribute('aria-busy');
     expect(play.querySelector('[data-spinner]')).toBeNull();
   }
+  // Caught up with an event still going on: its picture is up, so no spinner (it would refuse
+  // Pause as it comes and goes with playing), and no line either.
+  act(() => {
+    stateOf(0)('caughtUp');
+  });
+  delayEnds(playButton());
+  expect(playButton()).not.toHaveAttribute('aria-busy');
+  expect(screen.queryByText(/Waiting for footage/)).toBeNull();
   // A quick answer flickers nothing: the wait ended before the delay did.
   act(() => {
     stateOf(0)('loading');
@@ -660,4 +668,22 @@ test('another event keeps the last frame on screen until its own first picture',
   });
   expect(held()).toBe(false);
   expect(screen.queryByText(/Loading/)).toBeNull();
+});
+
+test('an item with no picture to show leaves none to the next: never a frame from two items back', async () => {
+  aPictureIsUp();
+  const view = await playerUp();
+  view.switchTo('two');
+  expect(held()).toBe(true);
+  // The second has no footage: its hold goes, and its video never shows a picture.
+  vi.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockReturnValue(0);
+  await waitFor(() => {
+    expect(seek.mock.calls.length).toBeGreaterThan(1);
+  });
+  act(() => {
+    stateOf(seek.mock.calls.length - 1)('nothing');
+  });
+  expect(held()).toBe(false);
+  view.switchTo('three');
+  expect(held()).toBe(false);
 });
