@@ -82,41 +82,43 @@ export function FilterColumn({
             }}
           >
             <span className={styles.filtersListName}>{filter.name}</span>
-            {pinned && (
-              <span className={styles.filtersMark} title="Pinned">
-                <Icon icon={Pin} size="sm" />
-                <span className={styles.filtersHiddenWords}>, pinned</span>
-              </span>
-            )}
-            {filter.visibility === 'public' && filter.builtIn === null && (
-              <span className={styles.filtersMark} title="Everyone sees it">
-                <Icon icon={Users} size="sm" />
-                <span className={styles.filtersHiddenWords}>, public</span>
-              </span>
-            )}
-            {filter.visibility === 'private' && (
-              <span className={styles.filtersMark} title="Only you see it">
-                <Icon icon={Lock} size="sm" />
-                <span className={styles.filtersHiddenWords}>, private</span>
-              </span>
-            )}
-            {badgesOf(summary.get(filter.id)).map((badge) => (
-              <Badge key={badge} variant="subtle">
-                {badge}
-              </Badge>
-            ))}
-            {summary.get(filter.id)?.notifiesMe === true && (
-              <span className={styles.filtersMark} title="Notifies you">
-                <Icon icon={Bell} size="sm" className={styles.filtersBellOn} />
-                <span className={styles.filtersHiddenWords}>, notifies you</span>
-              </span>
-            )}
-            {summary.get(filter.id) !== undefined && (
-              <span className={styles.filtersCount} title="In the last 24 h">
-                {countWords(summary.get(filter.id))}
-                <span className={styles.filtersHiddenWords}> in the last 24 h</span>
-              </span>
-            )}
+            <span className={styles.filtersRowMeta}>
+              {pinned && (
+                <span className={styles.filtersMark} title="Pinned">
+                  <Icon icon={Pin} size="sm" />
+                  <span className={styles.filtersHiddenWords}>, pinned</span>
+                </span>
+              )}
+              {filter.visibility === 'public' && filter.builtIn === null && (
+                <span className={styles.filtersMark} title="Everyone sees it">
+                  <Icon icon={Users} size="sm" />
+                  <span className={styles.filtersHiddenWords}>, public</span>
+                </span>
+              )}
+              {filter.visibility === 'private' && (
+                <span className={styles.filtersMark} title="Only you see it">
+                  <Icon icon={Lock} size="sm" />
+                  <span className={styles.filtersHiddenWords}>, private</span>
+                </span>
+              )}
+              {badgesOf(summary.get(filter.id)).map((badge) => (
+                <Badge key={badge} variant="subtle">
+                  {badge}
+                </Badge>
+              ))}
+              {summary.get(filter.id)?.notifiesMe === true && (
+                <span className={styles.filtersMark} title="Notifies you">
+                  <Icon icon={Bell} size="sm" className={styles.filtersBellOn} />
+                  <span className={styles.filtersHiddenWords}>, notifies you</span>
+                </span>
+              )}
+              {summary.get(filter.id) !== undefined && (
+                <span className={styles.filtersCount} title="In the last 24 h">
+                  {countWords(summary.get(filter.id))}
+                  <span className={styles.filtersHiddenWords}> in the last 24 h</span>
+                </span>
+              )}
+            </span>
           </button>
           <span className={styles.filtersRowActions}>
             {editingElsewhere !== undefined && (

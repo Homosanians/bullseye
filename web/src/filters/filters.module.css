@@ -24,20 +24,26 @@
 }
 
 .filtersItemRow {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
 }
 
-/* A row's pin and hide (no "⋯" on rows): on hover or focus on a desktop,
-   always on touch. */
-.filtersItemRow {
-  position: relative;
+/* A row's marks, badges and count, after its name, at the right end. */
+.filtersRowMeta {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
 }
 
-/* A row's pencil, pin and hide: laid over the row's right end, so they take no room from the
-   name; shown on hover or focus (they stay in the tab order), always on touch. */
+/* A row's pencil, pin and hide (no "⋯" on rows): laid over the row's right
+   end on hover or focus (they stay in the tab order), always on touch. While they show, the
+   row's marks, badges and count step aside as a whole — never half covered (
+   "Keeps f…" under the icons). Faded, not hidden, so the words stay read out. */
 .filtersRowActions {
   position: absolute;
   top: 50%;
@@ -50,23 +56,42 @@
 }
 
 .filtersItemRow:hover .filtersRowActions,
-.filtersItemRow:focus-within .filtersRowActions {
-  opacity: 1;
-}
-
-/* The row being edited keeps its pencil in view, in the accent. */
+.filtersItemRow:focus-within .filtersRowActions,
 .filtersItemRow:has([data-editing]) .filtersRowActions {
   opacity: 1;
 }
 
+.filtersItemRow:hover .filtersRowMeta,
+.filtersItemRow:focus-within .filtersRowMeta,
+.filtersItemRow:has([data-editing]) .filtersRowMeta {
+  opacity: 0;
+}
+
+/* The row being edited keeps its pencil in view, in the accent. */
 .filtersRowAction[data-editing] {
   color: var(--color-text-accent);
 }
 
+/* On touch the icons always show, on their own line under the row's name and badges. */
 @media (pointer: coarse) {
+  .filtersItemRow {
+    flex-wrap: wrap;
+  }
+
+  .filtersItemRow .filtersListButton {
+    flex-basis: 100%;
+  }
+
   .filtersRowActions {
     position: static;
+    margin-left: auto;
     transform: none;
+    opacity: 1;
+  }
+
+  .filtersItemRow:hover .filtersRowMeta,
+  .filtersItemRow:focus-within .filtersRowMeta,
+  .filtersItemRow:has([data-editing]) .filtersRowMeta {
     opacity: 1;
   }
 }

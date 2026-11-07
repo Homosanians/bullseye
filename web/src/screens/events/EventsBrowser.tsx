@@ -378,7 +378,7 @@ export function EventsBrowser({
     />
   );
 
-  const conditionsColumn = (inSheet: boolean, top?: ReactNode) => (
+  const conditionsColumn = (inSheet: boolean, top?: ReactNode, conditionsShown = true) => (
     <SearchFilters
       cameras={devices}
       kinds={kinds}
@@ -391,6 +391,7 @@ export function EventsBrowser({
       activeCount={activeCount}
       onClear={clearFilters}
       top={top}
+      conditions={conditionsShown}
     />
   );
 
@@ -504,40 +505,38 @@ export function EventsBrowser({
         noCameras={conditions.noCameras === true}
         view={view_}
         left={
-          layout === 'wide' && editingHere ? (
-            // While a filter is edited, the search's own conditions fold behind Search: one camera
-            // list on screen at a time (E2 review).
-            <div className={styles.eventsColumnTop}>
-              {lists}
-              <Button
-                variant="link"
-                className={styles.eventsSearchFold}
-                aria-expanded={searchOpen}
-                onClick={() => {
-                  setSearchOpen((was) => !was);
-                }}
-              >
-                Search
-              </Button>
-              {searchOpen &&
-                conditionsColumn(
+          layout === 'wide' && editingHere
+            ? // While a filter is edited, the search's own conditions fold behind Search: one camera
+              // list on screen at a time (E2 review). The same column, so the same width and inset.
+              conditionsColumn(
+                false,
+                <div className={styles.eventsColumnTop}>
+                  {lists}
+                  <Button
+                    variant="link"
+                    className={styles.eventsSearchFold}
+                    aria-expanded={searchOpen}
+                    onClick={() => {
+                      setSearchOpen((was) => !was);
+                    }}
+                  >
+                    Search
+                  </Button>
+                  {searchOpen && timeSelect}
+                  {searchOpen && rangeLine}
+                </div>,
+                searchOpen,
+              )
+            : layout === 'wide'
+              ? conditionsColumn(
                   false,
                   <div className={styles.eventsColumnTop}>
+                    {lists}
                     {timeSelect}
                     {rangeLine}
                   </div>,
-                )}
-            </div>
-          ) : layout === 'wide' ? (
-            conditionsColumn(
-              false,
-              <div className={styles.eventsColumnTop}>
-                {lists}
-                {timeSelect}
-                {rangeLine}
-              </div>,
-            )
-          ) : null
+                )
+              : null
         }
         header={
           <div className={styles.eventsHeader}>

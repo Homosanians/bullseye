@@ -2090,6 +2090,21 @@ function FiltersDoDontPattern() {
         bad={bad([<span key="a">The editor's Cameras and the search's Cameras side by side</span>])}
       />
       <FilterDoDont
+        title="Icons over a row's end"
+        why="The pencil, pin and hide laid over half a badge: 'Keeps f…'."
+        good={bad([
+          <span key="a">Gate 👥 Keeps footage 51</span>,
+          <span key="b">Gate ✎ 📌 ⊘ (on hover: the marks, badges and count step aside)</span>,
+        ])}
+        bad={bad([<span key="a">Gate 👥 Keeps f✎ 📌 ⊘</span>])}
+      />
+      <FilterDoDont
+        title="The column while editing"
+        why="The rows ran to the column's edge, the selected one bleeding into the middle column, once the editor opened."
+        good={bad([<span key="a">The same column, width and inset, editing or not</span>])}
+        bad={bad([<span key="a">A selected row past the column's edge</span>])}
+      />
+      <FilterDoDont
         title="AND"
         why="AND trailed some lists and led others."
         good={bad([<span key="a">──── AND ────</span>])}

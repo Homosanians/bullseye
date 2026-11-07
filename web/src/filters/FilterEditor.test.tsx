@@ -515,6 +515,39 @@ test('rules: priority is Normal | Urgent (normal is no rule), keep footage one s
   });
 });
 
+test('a migrated "normal" priority rule reads plainly as Normal; Urgent changes that rule', async () => {
+  const normal: FilterRule = {
+    id: 'rule-old',
+    filterId: 'door',
+    kind: 'priority',
+    params: { level: 'normal' },
+    on: true,
+    offUntil: null,
+    madeByUserId: null,
+    created: '2026-11-06T10:00:00.000Z',
+    updated: '2026-11-06T10:00:00.000Z',
+  };
+  const box = stubBox(({ method, path }) =>
+    method === 'GET' && path === 'filters/door/rules'
+      ? { status: 200, body: [normal] }
+      : method === 'PUT' && path === 'filters/door/rules/rule-old'
+        ? { status: 200, body: { ...normal, params: { level: 'urgent' } } }
+        : undefined,
+  );
+  const { user } = edit(DOOR, box);
+  const rules = await screen.findByRole('region', { name: 'Rules' });
+  expect(await within(rules).findByRole('radio', { name: 'Normal' })).toBeChecked();
+  // No extra words for a rule that changes nothing.
+  expect(within(rules).queryByText(/normal rule|migrated/i)).toBeNull();
+  await user.click(within(rules).getByRole('radio', { name: 'Urgent' }));
+  await waitFor(() => {
+    expect(posted(box, 'PUT', /^filters\/door\/rules\/rule-old$/)[0]?.body).toMatchObject({
+      params: { level: 'urgent' },
+    });
+  });
+  expect(posted(box, 'POST', /^filters\/door\/rules$/)).toHaveLength(0);
+});
+
 test('the preview is a headline count over the newest matches as result cards; none says so', async () => {
   const rows = [
     {

@@ -337,3 +337,79 @@ test.describe('for a user who may watch live only', () => {
     expect(asked.filter((path) => /coverage|\/clip|\/play/.test(path))).toEqual([]);
   });
 });
+
+for (const { width, layout } of [...LAYOUTS, { width: 1750, layout: 'wide' as const }]) {
+  test.describe(`the left column at ${String(width)} px`, () => {
+    test.use({ viewport: { width, height: 1000 } });
+
+    for (const editing of [false, true]) {
+      test(`a row keeps inside its column, and its icons never cover its badges or count${editing ? ', while editing' : ''}`, async ({
+        page,
+      }) => {
+        await open(page, './#/events?filter=rule-gate');
+        const atRest =
+          layout === 'wide'
+            ? await page
+                .locator('[class*="eventsLeft"] [class*="filtersItemRow"]')
+                .first()
+                .boundingBox()
+            : null;
+        if (editing) await editorOf(page, layout, 'Gate');
+        // A wide screen lists the filters in the left column; narrower ones show them as chips
+        // (no row icons), and the whole page must not scroll sideways.
+        const column =
+          layout === 'wide' ? page.locator('[class*="eventsLeft"]') : page.locator('html');
+        const rows = column.locator('[class*="filtersItemRow"]');
+        if (layout === 'wide') await expect(rows.first()).toBeVisible();
+        // Editing keeps the column's width and inset: the rows stand where they stood.
+        if (atRest) {
+          const now = await rows.first().boundingBox();
+          expect(now?.x, 'a row moved left').toBeCloseTo(atRest.x, 0);
+          expect(now?.width, 'a row grew').toBeCloseTo(atRest.width, 0);
+        }
+        for (let at = 0; at < (await rows.count()); at++) {
+          const row = rows.nth(at);
+          if (!(await row.isVisible())) continue;
+          await row.hover();
+          const found = await row.evaluate((element) => {
+            const box = (one: Element) => one.getBoundingClientRect();
+            const shown = (one: Element) => {
+              for (let up: Element | null = one; up; up = up.parentElement) {
+                if (getComputedStyle(up).opacity === '0') return false;
+              }
+              return true;
+            };
+            const button = element.querySelector('[class*="filtersListButton"]');
+            const icons = element.querySelector('[class*="filtersRowActions"]');
+            const covered = [
+              ...element.querySelectorAll('[class*="badge"], [class*="filtersCount"]'),
+            ].filter((word) => {
+              if (!icons || !shown(icons) || !shown(word)) return false;
+              const a = box(icons);
+              const b = box(word);
+              return (
+                a.width > 0 &&
+                a.left < b.right &&
+                b.left < a.right &&
+                a.top < b.bottom &&
+                b.top < a.bottom
+              );
+            });
+            return {
+              spills: button ? button.scrollWidth - button.clientWidth : 0,
+              covered: covered.map((word) => word.textContent),
+            };
+          });
+          // Nothing runs past the row's own edge, the selected row included.
+          expect(found.spills, `row ${String(at)} runs past its edge`).toBeLessThanOrEqual(1);
+          expect(found.covered, `row ${String(at)}: icons over a badge or the count`).toEqual([]);
+        }
+        // Nor past the column's.
+        const spills = await column.evaluate(
+          (element) => element.scrollWidth - element.clientWidth,
+        );
+        expect(spills, 'the column scrolls sideways').toBeLessThanOrEqual(1);
+      });
+    }
+  });
+}
