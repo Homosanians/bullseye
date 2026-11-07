@@ -47,7 +47,8 @@ public sealed class FilterConditionsTests
         Assert.NotNull(read);
         Assert.Equal(json, read.ToJson());
         Assert.StartsWith("""{"version":1,"all":[{"kind":"camera",""", json, StringComparison.Ordinal);
-        Assert.Empty(FilterConditions.Check(read));
+        // Every kind but the retired counted one (F8 item 7), which a stored filter is still read with and a new one is refused.
+        Assert.Equal(["conditions[" + (EveryKind.All.Count - 1) + "]"], FilterConditions.Check(read).Select(problem => problem.Path));
     }
 
     [Theory]
