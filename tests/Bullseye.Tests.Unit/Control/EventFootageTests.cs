@@ -1,5 +1,5 @@
-using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Settings;
 
 namespace Bullseye.Tests.Unit.Control;

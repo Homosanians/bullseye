@@ -17,7 +17,8 @@ public sealed class AlertRulesApiTests
 
     private static async Task<ControlHostFixture> HostAsync()
     {
-        ControlHostFixture host = await ControlHostFixture.StartAsync();
+        // The old rules routes with the built-in camera events rule, as until the camera alarms conversion (F8 item 7): held back here.
+        ControlHostFixture host = await ControlHostFixture.StartAsync(CountedBox.Held);
         MediaLinkTests.AddCamera(host, "gate");
         MediaLinkTests.AddCamera(host, "yard");
         await host.SignInAsync();

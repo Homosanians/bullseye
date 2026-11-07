@@ -93,8 +93,9 @@ public sealed class FiltersApiTests
         JsonElement vicList = await JsonOf(await vic.GetAsync(Filters));
         Assert.False(vicList.TryGetProperty("others", out JsonElement others) && others.ValueKind != JsonValueKind.Null);
         Assert.Equal(
-            // The built-ins, the rule day one made, then in the order they came: her own, then the public one an admin made after it.
-            ["All events", "Detections", "Camera events ticked Alert", "My cars", "Door"],
+            // The built-ins, the camera alarms conversion's two (F8 item 7: the Alert and Keep footage columns), then in the order they came:
+            // her own, then the public one an admin made after it.
+            ["All events", "Detections", "Bullseye detections, footage kept", "Camera alarms", "My cars", "Door"],
             vicList.GetProperty("filters").EnumerateArray().Where(filter => filter.GetProperty("builtIn").ValueKind == JsonValueKind.Null || !filter.GetProperty("builtIn").GetString()!.StartsWith("system:", StringComparison.Ordinal))
                 .Select(filter => filter.GetProperty("name").GetString()));
 
