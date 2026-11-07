@@ -412,7 +412,7 @@ public static class FiltersApi
         return (FilterClause.Of(filter, ReaderOf(viewer, cameras), FilterEvents.Box(cameras, zones, settings), "sf", "$sf"), null);
     }
 
-    private static bool Usable(Filter filter, string userId) => filter.OwnerUserId is null || filter.OwnerUserId == userId;
+    internal static bool Usable(Filter filter, string userId) => filter.OwnerUserId is null || filter.OwnerUserId == userId;
 
     private static bool IsSystem(Filter filter) => filter.BuiltIn?.StartsWith(BuiltInFilters.SystemPrefix, StringComparison.Ordinal) == true;
 
@@ -1345,9 +1345,9 @@ public static class FiltersApi
     };
 
     /// <summary>Whose eyes a filter is answered through: the reader's scope, who they are, and which camera each zone is on.</summary>
-    private sealed record Viewing(FilterReader Reader, string UserId, IReadOnlyDictionary<string, string> ZoneCameras);
+    internal sealed record Viewing(FilterReader Reader, string UserId, IReadOnlyDictionary<string, string> ZoneCameras);
 
-    private static Viewing ViewingOf(Principal viewer, CameraStore cameras, ZoneStore zones) =>
+    internal static Viewing ViewingOf(Principal viewer, CameraStore cameras, ZoneStore zones) =>
         new(ReaderOf(viewer, cameras), viewer.User.Id, FeedApi.ZonesOf(cameras, zones).GroupBy(zone => zone.ZoneId, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First().CameraId, StringComparer.Ordinal));
 
@@ -1361,7 +1361,7 @@ public static class FiltersApi
     /// (<c>hidden</c>), so an include of only hidden cameras never reads as "any camera", and the filter counts the cameras
     /// (<c>hiddenCameras</c>). Line conditions name lines, not cameras, and are left as they are.
     /// </summary>
-    private static FilterModel Model(Filter filter, Viewing viewing)
+    internal static FilterModel Model(Filter filter, Viewing viewing)
     {
         FilterReader reader = viewing.Reader;
         bool cut = reader.Cameras is not null && !(filter.OwnerUserId is { } owner && owner == viewing.UserId);
