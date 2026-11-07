@@ -19,6 +19,12 @@ public static class DeliveryStates
     public const string Skipped = "skipped";
 
     public const string Failed = "failed";
+
+    /// <summary>
+    /// A notice no channel could carry (none of the level's channels on, or none set up for the user): its notice log row has this as its
+    /// channel and its result, so it never vanishes. Never in the delivery log.
+    /// </summary>
+    public const string NoChannel = "no_channel";
 }
 
 /// <summary>A delivery that waits for its next try.</summary>

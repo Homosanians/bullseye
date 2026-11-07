@@ -87,7 +87,7 @@ public sealed record FilterPreviewModel(int Count, bool Capped, IReadOnlyList<Fi
 
 /// <summary>
 /// A subscription (R4). <paramref name="Channels"/>: <c>push</c>, <c>email</c>. <paramref name="Level"/>: <c>normal</c>,
-/// <c>important</c>, <c>critical</c>. <paramref name="BreakSeconds"/> null is the camera's break. <paramref name="QuietHours"/> is deprecated,
+/// <c>important</c>, <c>critical</c>. <paramref name="BreakSeconds"/> null is the camera's break. <paramref name="Channels"/> is deprecated like the quiet hours (the user's channels for each level decide): stored, read by nothing that sends, a write's ignored. <paramref name="QuietHours"/> is deprecated,
 /// kept readable for one release: the quiet hours stored before the delivery settings (<c>notifications/delivery</c>) took them over, read by
 /// nothing that sends; a write takes it and ignores it. <paramref name="SetBy"/>: <c>self</c> or
 /// <c>admin</c>. <paramref name="Policy"/>: <c>may_leave</c> or <c>mandatory</c> (no route sets it). <paramref name="MayLeave"/>: its user may delete it.
@@ -125,7 +125,7 @@ public sealed record FilterSummaryModel(string FilterId, int Count, bool Capped,
 /// </summary>
 public sealed record FilterRuleBadge(string Kind, bool On, DateTimeOffset? OffUntil, string? Level);
 
-/// <summary>My subscription as sent: channels (at least one), level (left out: normal), the break (null: the camera's), quiet hours, a pause.</summary>
+/// <summary>My subscription as sent: channels (deprecated, ignored), level (left out: normal), the break (null: the camera's), quiet hours, a pause.</summary>
 public sealed record SubscriptionRequest(IReadOnlyList<string?>? Channels, string? Level, int? BreakSeconds, IReadOnlyList<string?>? QuietHours, DateTimeOffset? PausedUntil);
 
 /// <summary>
@@ -192,7 +192,8 @@ public static class FiltersApi
 
     private static readonly System.Security.Cryptography.RandomNumberGenerator Random = System.Security.Cryptography.RandomNumberGenerator.Create();
 
-    private static readonly HashSet<string> Channels = new HashSet<string>(StringComparer.Ordinal) { "push", "email" };
+    /// <summary>What a new subscription stores as its (deprecated) channels: the channels of today, all on.</summary>
+    private static readonly string[] AllChannels = ["push", "email"];
 
     public static void Map(RouteGroupBuilder api)
     {
@@ -733,6 +734,8 @@ public static class FiltersApi
             Id = before?.Id ?? NewId(),
             UserId = viewer.User.Id,
             FilterId = id,
+            Channels = before?.Channels ?? draft.Channels,
+            QuietHours = before?.QuietHours,
             SetBy = before?.SetBy ?? SubscriptionSetBy.Self,
             SetByUserId = before?.SetByUserId,
             Policy = before?.Policy ?? SubscriptionPolicy.MayLeave,
@@ -872,6 +875,8 @@ public static class FiltersApi
             Id = before?.Id ?? NewId(),
             UserId = user.Id,
             FilterId = filter.Id,
+            Channels = before?.Channels ?? draft.Channels,
+            QuietHours = before?.QuietHours,
             // A change keeps who set it and its policy (E2 review): an admin never takes over a user's own subscription, nor unlocks a
             // mandatory one. Only a new one is set by the admin, may leave.
             SetBy = before?.SetBy ?? (forOther ? SubscriptionSetBy.Admin : SubscriptionSetBy.Self),
@@ -1247,28 +1252,11 @@ public static class FiltersApi
         IReadOnlyList<string?>? channels, string? level, int? breakSeconds, DateTimeOffset? pausedUntil)
     {
         var errors = new List<FieldError>();
-        var kept = new List<string>();
-        if (channels is null || channels.Count == 0)
-        {
-            errors.Add(new FieldError("channels", "Choose push, email or both."));
-        }
-        else
-        {
-            for (int i = 0; i < channels.Count; i++)
-            {
-                if (channels[i] is { } channel && Channels.Contains(channel))
-                {
-                    if (!kept.Contains(channel, StringComparer.Ordinal))
-                    {
-                        kept.Add(channel);
-                    }
-                }
-                else
-                {
-                    errors.Add(new FieldError(string.Create(CultureInfo.InvariantCulture, $"channels[{i}]"), "Must be push or email."));
-                }
-            }
-        }
+
+        // A subscription's channels are deprecated (the user's channels for each level decide): an older app may still send
+        // them, and they are taken without a word. A new subscription stores every channel; a changed one keeps what it had (its caller).
+        _ = channels;
+        string[] kept = [.. AllChannels];
 
         NoticeLevel? parsed = level is null ? NoticeLevel.Normal : NoticeLevels.Parse(level);
         if (parsed is null)
@@ -1282,7 +1270,7 @@ public static class FiltersApi
         }
 
         // A subscription's quiet hours are deprecated (the user's delivery settings hold them): an older app may still send them, and they are
-        // taken without a word and kept by nothing, so its save still works.
+        // taken without a word; a changed subscription keeps the stored ones (its caller), so a quiet hours move that failed can run again.
         return errors.Count > 0
             ? (null, errors)
             : (new Subscription(string.Empty, string.Empty, string.Empty, kept, parsed!.Value, breakSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null, null,

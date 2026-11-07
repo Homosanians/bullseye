@@ -18,6 +18,13 @@ public sealed class DeliveryApiTests
     private const string Email = "api/v1/notifications/email";
     private const string Devices = "api/v1/notifications/push/subscriptions";
 
+    /// <summary>A box with push and e-mail, as the real one registers them (the fixture has none).</summary>
+    private static Task<ControlHostFixture> StartAsync() => ControlHostFixture.StartAsync(services =>
+    {
+        services.AddSingleton<Bullseye.Control.Host.Notifications.INotificationChannel>(new FakeNotificationChannel("push"));
+        services.AddSingleton<Bullseye.Control.Host.Notifications.INotificationChannel>(new FakeNotificationChannel("email"));
+    });
+
     private static readonly string[] AllQuiet = [.. Enumerable.Repeat(new string('1', 24), 7)];
     private static readonly string[] PushOnly = ["push"];
     private static readonly string[] Both = ["push", "email"];
@@ -41,7 +48,7 @@ public sealed class DeliveryApiTests
     [Fact]
     public async Task The_defaults_are_every_channel_for_every_level_and_no_quiet_hours_or_pause()
     {
-        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await using ControlHostFixture host = await StartAsync();
         await AuditHooksTests.StartAuditAsync(host);
         await UsersApiTests.SignInAdminAsync(host);
         (HttpClient vera, _) = await VeraAsync(host);
@@ -58,12 +65,13 @@ public sealed class DeliveryApiTests
         Assert.Equal(JsonValueKind.Null, mine.GetProperty("timeZone").ValueKind);
         Assert.Equal(JsonValueKind.Null, mine.GetProperty("pausedUntil").ValueKind);
         Assert.False(string.IsNullOrEmpty(mine.GetProperty("boxTimeZone").GetString()));
+        Assert.Equal(["push", "email"], mine.GetProperty("available").EnumerateArray().Select(item => item.GetString()));
     }
 
     [Fact]
     public async Task A_user_saves_their_own_settings_and_the_change_is_audited_without_its_values()
     {
-        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await using ControlHostFixture host = await StartAsync();
         await AuditHooksTests.StartAuditAsync(host);
         await UsersApiTests.SignInAdminAsync(host);
         (HttpClient vera, string veraId) = await VeraAsync(host);
@@ -97,7 +105,7 @@ public sealed class DeliveryApiTests
     [Fact]
     public async Task A_pause_that_has_ended_is_none_and_the_same_settings_again_are_not_audited()
     {
-        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await using ControlHostFixture host = await StartAsync();
         await AuditHooksTests.StartAuditAsync(host);
         await UsersApiTests.SignInAdminAsync(host);
         (HttpClient vera, _) = await VeraAsync(host);
@@ -111,7 +119,7 @@ public sealed class DeliveryApiTests
     [Fact]
     public async Task Settings_that_cannot_be_read_are_422_by_field()
     {
-        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await using ControlHostFixture host = await StartAsync();
         await AuditHooksTests.StartAuditAsync(host);
         await UsersApiTests.SignInAdminAsync(host);
 
@@ -130,9 +138,25 @@ public sealed class DeliveryApiTests
     }
 
     [Fact]
+    public async Task Critical_keeps_at_least_one_channel()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        await UsersApiTests.SignInAdminAsync(host);
+
+        (HttpStatusCode status, JsonElement problem) = await UsersApiTests.ReadAsync(await host.Client.PutAsJsonAsync(Delivery, new
+        {
+            channels = new { normal = Array.Empty<string>(), critical = Array.Empty<string>() },
+        }));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
+        Assert.Contains("channels.critical", problem.GetRawText(), StringComparison.Ordinal);
+        Assert.DoesNotContain("channels.normal", problem.GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_user_sets_and_clears_their_own_address_under_the_account_rules()
     {
-        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await using ControlHostFixture host = await StartAsync();
         await AuditHooksTests.StartAuditAsync(host);
         await UsersApiTests.SignInAdminAsync(host);
         (HttpClient vera, string veraId) = await VeraAsync(host);
@@ -154,14 +178,15 @@ public sealed class DeliveryApiTests
         Assert.Equal(JsonValueKind.Null, cleared.GetProperty("email").ValueKind);
 
         IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
-        Assert.Equal(2, audit.Count(row => row.Action == AuditActions.DeliveryChanged && row.Description == "Vera changed their e-mail address."));
+        Assert.Equal(2, audit.Count(row => row.Action == AuditActions.UserChanged && row.Description == "Vera changed Vera: email." && row.Target == "Vera"));
+        Assert.DoesNotContain(audit, row => row.Action == AuditActions.DeliveryChanged);
         Assert.DoesNotContain(audit, row => row.Description.Contains("example.com", StringComparison.Ordinal));
     }
 
     [Fact]
     public async Task A_user_names_only_their_own_devices_and_the_name_outlives_a_new_subscribe()
     {
-        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await using ControlHostFixture host = await StartAsync();
         await AuditHooksTests.StartAuditAsync(host);
         await UsersApiTests.SignInAdminAsync(host);
         (HttpClient vera, _) = await VeraAsync(host);
@@ -190,7 +215,7 @@ public sealed class DeliveryApiTests
     [Fact]
     public async Task The_notice_log_says_what_the_delivery_settings_did_with_each_notice()
     {
-        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await using ControlHostFixture host = await StartAsync();
         await UsersApiTests.SignInAdminAsync(host);
         string admin = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Bullseye.Control.Domain.Access.Role.Admin).Id;
         Assert.True(host.Services.GetRequiredService<NoticeLogStore>().Begin(new NoticeLogRow(host.Time.GetUtcNow(), admin, "s1", "f1", 1, "e1", "start",
@@ -207,7 +232,7 @@ public sealed class DeliveryApiTests
     [Fact]
     public async Task An_admin_reads_another_users_delivery_and_a_viewer_reads_no_ones()
     {
-        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await using ControlHostFixture host = await StartAsync();
         await AuditHooksTests.StartAuditAsync(host);
         await UsersApiTests.SignInAdminAsync(host);
         (HttpClient vera, string veraId) = await VeraAsync(host);

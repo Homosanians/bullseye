@@ -4,6 +4,7 @@ using Bullseye.Control.Domain.Notifications;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Api;
@@ -17,7 +18,9 @@ public sealed record DeliveryChannelsModel(IReadOnlyList<string> Normal, IReadOn
 /// quiet hours a normal notice is held back, an important one goes silent, a critical one goes. While <paramref name="PausedUntil"/> is ahead,
 /// only critical notices go.
 /// </summary>
-public sealed record DeliverySettingsModel(DeliveryChannelsModel Channels, IReadOnlyList<string>? QuietHours, string? TimeZone, string BoxTimeZone, DateTimeOffset? PausedUntil);
+/// <param name="Available">Every channel the box can send by, in the grid's order (<c>push</c>, <c>email</c>, then any added later): the grid's columns.</param>
+public sealed record DeliverySettingsModel(
+    DeliveryChannelsModel Channels, IReadOnlyList<string>? QuietHours, string? TimeZone, string BoxTimeZone, DateTimeOffset? PausedUntil, IReadOnlyList<string> Available);
 
 /// <summary>The channels each level uses, as sent. A level left out keeps every channel.</summary>
 public sealed record DeliveryChannelsRequest(IReadOnlyList<string?>? Normal, IReadOnlyList<string?>? Important, IReadOnlyList<string?>? Critical);
@@ -43,8 +46,19 @@ public static class DeliveryApi
 {
     public const int MaxBodyBytes = 16 * 1024;
 
-    /// <summary>The channels a level can use, in the grid's order.</summary>
-    public static IReadOnlyList<string> Channels { get; } = ["push", "email"];
+    private static readonly string[] KnownOrder = ["push", "email"];
+
+    /// <summary>
+    /// The channels a level can use, in the grid's order: the box's registered channels (<see cref="INotificationChannel"/>), push and e-mail first,
+    /// then any added later by name. A channel added later starts on (the settings keep the channels turned off).
+    /// </summary>
+    public static IReadOnlyList<string> ChannelsOf(IEnumerable<INotificationChannel> channels)
+    {
+        ArgumentNullException.ThrowIfNull(channels);
+        return [.. channels.Select(channel => channel.Name).Distinct(StringComparer.Ordinal)
+            .OrderBy(name => Array.IndexOf(KnownOrder, name) is var at and >= 0 ? at : KnownOrder.Length)
+            .ThenBy(name => name, StringComparer.Ordinal)];
+    }
 
     public static void Map(RouteGroupBuilder api)
     {
@@ -85,23 +99,26 @@ public static class DeliveryApi
     }
 
     /// <summary>The settings as the API gives them.</summary>
-    public static DeliverySettingsModel Describe(DeliverySettings settings, TimeZoneInfo boxZone, DateTimeOffset now)
+    public static DeliverySettingsModel Describe(DeliverySettings settings, IReadOnlyList<string> channels, TimeZoneInfo boxZone, DateTimeOffset now)
     {
+        ArgumentNullException.ThrowIfNull(channels);
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(boxZone);
-        string[] On(NoticeLevel level) => [.. Channels.Where(channel => settings.Delivers(level, channel))];
+        string[] On(NoticeLevel level) => [.. channels.Where(channel => settings.Delivers(level, channel))];
         return new DeliverySettingsModel(
             new DeliveryChannelsModel(On(NoticeLevel.Normal), On(NoticeLevel.Important), On(NoticeLevel.Critical)),
             settings.QuietHours?.Days,
             settings.TimeZone,
             SettingTimeZones.NameOf(boxZone),
-            settings.Paused(now) ? settings.PausedUntil : null);
+            settings.Paused(now) ? settings.PausedUntil : null,
+            channels);
     }
 
-    private static IResult GetMine(HttpContext context, DeliverySettingsStore store, SettingsStore settings, TimeProvider time) =>
-        Results.Ok(Describe(store.Of(context.SignedInUser()!.Id), settings.ResolveGlobal().Settings.TimeZone, time.GetUtcNow()));
+    private static IResult GetMine(HttpContext context, DeliverySettingsStore store, SettingsStore settings, IEnumerable<INotificationChannel> channels, TimeProvider time) =>
+        Results.Ok(Describe(store.Of(context.SignedInUser()!.Id), ChannelsOf(channels), settings.ResolveGlobal().Settings.TimeZone, time.GetUtcNow()));
 
-    private static IResult GetOf(string userId, AccountStore accounts, DeliverySettingsStore store, PushSubscriptionStore devices, SettingsStore settings, TimeProvider time)
+    private static IResult GetOf(string userId, AccountStore accounts, DeliverySettingsStore store, PushSubscriptionStore devices, SettingsStore settings,
+        IEnumerable<INotificationChannel> channels, TimeProvider time)
     {
         if (accounts.FindUser(userId) is not { } user)
         {
@@ -109,13 +126,15 @@ public static class DeliveryApi
         }
 
         return Results.Ok(new UserDeliveryModel(
-            Describe(store.Of(user.Id), settings.ResolveGlobal().Settings.TimeZone, time.GetUtcNow()),
+            Describe(store.Of(user.Id), ChannelsOf(channels), settings.ResolveGlobal().Settings.TimeZone, time.GetUtcNow()),
             [.. devices.ForUser(user.Id).Select(PushDeviceModel.Of)],
             user.Email));
     }
 
-    private static async Task<IResult> PutMineAsync(HttpContext context, DeliverySettingsStore store, SettingsStore settings, TimeProvider time, ILoggerFactory loggers)
+    private static async Task<IResult> PutMineAsync(
+        HttpContext context, DeliverySettingsStore store, SettingsStore settings, IEnumerable<INotificationChannel> registered, TimeProvider time, ILoggerFactory loggers)
     {
+        IReadOnlyList<string> channels = ChannelsOf(registered);
         JsonBody.Read<DeliverySettingsRequest> body = await JsonBody.ReadAsync<DeliverySettingsRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
         {
@@ -139,13 +158,20 @@ public static class DeliveryApi
             }
 
             string field = $"channels.{NoticeLevels.Name(level)}";
-            if (on.Any(channel => channel is null || !Channels.Contains(channel, StringComparer.Ordinal)))
+            if (on.Any(channel => channel is null || !channels.Contains(channel, StringComparer.Ordinal)))
             {
-                errors.Add(new FieldError(field, "Each channel must be push or email."));
+                errors.Add(new FieldError(field, $"Each channel must be one of {string.Join(", ", channels)}."));
                 continue;
             }
 
-            off[level] = new HashSet<string>(Channels.Where(channel => !on.Contains(channel, StringComparer.Ordinal)), StringComparer.Ordinal);
+            // Critical always reaches the user: it keeps at least one channel.
+            if (level == NoticeLevel.Critical && on.Count == 0)
+            {
+                errors.Add(new FieldError(field, "Critical notices keep at least one channel."));
+                continue;
+            }
+
+            off[level] = new HashSet<string>(channels.Where(channel => !on.Contains(channel, StringComparer.Ordinal)), StringComparer.Ordinal);
         }
 
         WeekSchedule? quiet = null;
@@ -171,7 +197,7 @@ public static class DeliveryApi
 
         // Which parts changed, never what they changed to.
         List<string> fields = [];
-        if (DeliverySettings.Levels.Any(level => Channels.Any(channel => before.Delivers(level, channel) != saved.Delivers(level, channel))))
+        if (DeliverySettings.Levels.Any(level => channels.Any(channel => before.Delivers(level, channel) != saved.Delivers(level, channel))))
         {
             fields.Add("channels");
         }
@@ -194,7 +220,7 @@ public static class DeliveryApi
             context.Record(context.Audit(AuditActions.DeliveryChanged, $"{user.Name} changed how notices reach them: {what}.", target: user.Name));
         }
 
-        return Results.Ok(Describe(saved, settings.ResolveGlobal().Settings.TimeZone, now));
+        return Results.Ok(Describe(saved, channels, settings.ResolveGlobal().Settings.TimeZone, now));
     }
 
     private static async Task<IResult> PutEmailAsync(HttpContext context, AccountStore accounts)
@@ -229,7 +255,8 @@ public static class DeliveryApi
 
         if (!string.Equals(updated.Email, user.Email, StringComparison.Ordinal))
         {
-            context.Record(context.Audit(AuditActions.DeliveryChanged, $"{user.Name} changed their e-mail address.", target: user.Name));
+            // As Users audits it (UsersApi): which field changed, never what to.
+            context.Record(context.Audit(AuditActions.UserChanged, $"{user.Name} changed {updated.Name}: email.", target: updated.Name));
         }
 
         return Results.Ok(new MyEmailModel(updated.Email));

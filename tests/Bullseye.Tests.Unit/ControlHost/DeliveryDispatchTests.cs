@@ -186,8 +186,42 @@ public sealed class DeliveryDispatchTests
         FakeNotificationChannel.Call push = Assert.Single(walk.Push.Calls, call => call.UserId == anna);
         Assert.False(push.Notice.Silent);
         List<NoticeLogRow> rows = [.. walk.Host.Services.GetRequiredService<NoticeLogStore>().Newest(anna, 20)];
+        // The critical one went by both of its level's channels; the held one found them taken, so it adds no row of its own.
         Assert.Contains(rows, row => row.SubscriptionId == "all-events-anna" && row.Channel == "push" && row.Delivery == NoticeDelivery.Sent);
-        Assert.Contains(rows, row => row.SubscriptionId == tamper.Id && row.Channel == "email" && row.Delivery == NoticeDelivery.Held);
+        Assert.Contains(rows, row => row.SubscriptionId == "all-events-anna" && row.Channel == "email" && row.Delivery == NoticeDelivery.Sent);
+        Assert.DoesNotContain(rows, row => row.SubscriptionId == tamper.Id);
+    }
+
+    [Fact]
+    public async Task The_levels_channels_decide_not_the_subscriptions_own()
+    {
+        (AlertWalk walk, string anna, Subscription tamper) = await StartAsync(NoticeLevel.Normal);
+        await using AlertWalk owned = walk;
+
+        // Her subscription still says push only (deprecated): the grid's e-mail for normal goes too.
+        Execute(walk, $"UPDATE subscriptions SET channels = '[\"push\"]' WHERE id = '{tamper.Id}';");
+
+        await RaiseAsync(walk);
+
+        Assert.Equal([("email", DeliveryStates.Sent, NoticeDelivery.Sent), ("push", DeliveryStates.Sent, NoticeDelivery.Sent)], Log(walk, anna));
+    }
+
+    [Fact]
+    public async Task A_notice_no_channel_can_carry_is_logged_never_lost()
+    {
+        (AlertWalk walk, string anna, _) = await StartAsync(NoticeLevel.Critical);
+        await using AlertWalk owned = walk;
+
+        // Stored straight (the route refuses it): critical with every channel off.
+        Deliver(walk, anna, DeliverySettings.Default with
+        {
+            Off = new Dictionary<NoticeLevel, IReadOnlySet<string>> { [NoticeLevel.Critical] = new HashSet<string> { "push", "email" } },
+        });
+
+        await RaiseAsync(walk);
+
+        Assert.Empty(Calls(walk, anna));
+        Assert.Equal([(DeliveryStates.NoChannel, DeliveryStates.NoChannel, NoticeDelivery.Sent)], Log(walk, anna));
     }
 
     [Fact]

@@ -62,7 +62,13 @@ public sealed class NotificationGateTests(ITestOutputHelper output)
         string[] armedOnly = [.. after.Where(line => line.Contains("alert_rule.Night gate", StringComparison.Ordinal))];
         output.WriteLine("Now always (armed only before):" + Environment.NewLine + string.Join(Environment.NewLine, armedOnly));
         Assert.NotEmpty(armedOnly);
-        Assert.Equal(before, after);
+
+        // A subscription's own channels are read no more; the user's channels for each level decide (all on by default).
+        // So every notice sent today is still sent, in the same order, and the only new lines are the same notice to the same user by the
+        // other channel (here e-mail, which today's matrix row had off).
+        static string WithoutChannel(string line) => string.Join(' ', line.Split(' ').Where((_, at) => at != 1));
+        Assert.True(IsSubsequence(before, after), "every notice of today is still sent, in its order");
+        Assert.Equal(before.Select(WithoutChannel).Distinct().ToList(), after.Select(WithoutChannel).Distinct().ToList());
 
         // The stream reaches every kind of notice: none agrees by sending nothing. The Stays rule and the rule with no zone send; the admin's
         // mute holds only the admin's notices of the Gate's rule (a mute is notifications only).
@@ -368,6 +374,20 @@ public sealed class NotificationGateTests(ITestOutputHelper output)
 
         // F5b: one list across the channels, in the order they were sent. A rule is named by its name: its id is the box's own.
         return [.. calls.OrderBy(call => call.Order).Select(call => call.Line)];
+    }
+
+    private static bool IsSubsequence(List<string> part, List<string> whole)
+    {
+        int at = 0;
+        foreach (string line in whole)
+        {
+            if (at < part.Count && part[at] == line)
+            {
+                at++;
+            }
+        }
+
+        return at == part.Count;
     }
 
     private static UserRecord User(AlertWalk walk, string name) => walk.Host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Name == name);

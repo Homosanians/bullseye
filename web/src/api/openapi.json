@@ -19211,7 +19211,8 @@
           "quietHours",
           "timeZone",
           "boxTimeZone",
-          "pausedUntil"
+          "pausedUntil",
+          "available"
         ],
         "type": "object",
         "properties": {
@@ -19242,6 +19243,12 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "available": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

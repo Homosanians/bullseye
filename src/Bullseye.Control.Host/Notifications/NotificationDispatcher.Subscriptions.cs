@@ -227,8 +227,18 @@ public sealed partial class NotificationDispatcher
                 Filter filter = filters[subscription.FilterId];
                 Noticing found = noticing[subscription.FilterId];
                 string trigger = found.Trigger;
+                // The user's channels for the level decide; a subscription's own channels are read no more.
                 bool Wanted(INotificationChannel channel) =>
-                    subscription.On(channel.Name) && delivery.Delivers(subscription.Level, channel.Name) && channel.UnavailableReason(user) is null;
+                    delivery.Delivers(subscription.Level, channel.Name) && channel.UnavailableReason(user) is null;
+
+                if (!_channels.Values.Any(Wanted))
+                {
+                    // No channel of the level can reach the user (none on, no device, no address): the notice never vanishes, it is
+                    // logged as reaching no one, once per track.
+                    _notices!.Begin(new NoticeLogRow(now, user.Id, subscription.Id, filter.Id, filter.Revision, e.Id, phase, trigger, DeliveryStates.NoChannel,
+                        subscription.Level, DeliveryStates.NoChannel, decided));
+                    continue;
+                }
 
                 if (!NoticeDeliveries.Goes(decided))
                 {
@@ -356,7 +366,6 @@ public sealed partial class NotificationDispatcher
                 || !MayAlert(e)
                 || !MayTell(user, filter, row.Trigger, e.CameraId)
                 || subscription.Paused(now)
-                || !subscription.On(channel.Name)
                 || channel.UnavailableReason(user) is not null)
             {
                 _store.FinishDelivery(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Skipped, null);

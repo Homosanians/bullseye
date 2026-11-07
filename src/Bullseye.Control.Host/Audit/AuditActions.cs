@@ -52,7 +52,7 @@ public static class AuditActions
     /// <summary>A rule on a filter added, changed (its level, on or off, its end time) or removed.</summary>
     public const string FilterRuleChanged = "filter_rule_changed";
 
-    /// <summary>A user changed how notices reach them: their delivery settings, a push device's name, or their own e-mail address.</summary>
+    /// <summary>A user changed how notices reach them: their delivery settings or a push device's name (their own e-mail address is <see cref="UserChanged"/>).</summary>
     public const string DeliveryChanged = "delivery_changed";
 
     /// <summary>Every name above, in the contract's order.</summary>
