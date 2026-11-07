@@ -157,3 +157,29 @@ test('a saved filter may carry a note (F5b, add-only): absent, null or a string,
   ).toBe(true);
   expect(isSavedFilter({ ...filter, note: 3 })).toBe(false);
 });
+
+test('the mock explains an event in a saved filter: each condition re-checked, a stateful one counted at the time', async () => {
+  const { client } = box();
+  await client.signIn({ username: 'admin', password: MOCK_ADMIN_PASSWORD });
+  const made = await client.createFilter({
+    name: 'Gate at the door',
+    visibility: 'private',
+    conditions: {
+      version: 1,
+      all: [
+        { kind: 'camera', include: ['gate'], leaveOut: [] },
+        { kind: 'dwell', zones: [{ name: 'Porch' }], seconds: 30 },
+      ],
+    },
+  });
+  const { items } = await client.searchEvents({ cameras: ['gate'], limit: 1 });
+  const event = items[0]?.event;
+  if (event === undefined) throw new Error('expected an event on gate');
+
+  const explain = await client.explainEvent(event.id, made.id);
+
+  expect(explain.filter.id).toBe(made.id);
+  expect(explain.conditions.map((line) => line.state)).toEqual(['matched', 'counted_at_the_time']);
+  expect((await problemOf(client.explainEvent('no-such-event', made.id))).status).toBe(404);
+  expect((await problemOf(client.explainEvent(event.id, 'no-such-filter'))).status).toBe(404);
+});

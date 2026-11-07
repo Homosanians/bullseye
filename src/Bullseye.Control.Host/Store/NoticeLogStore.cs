@@ -88,6 +88,18 @@ public sealed class NoticeLogStore(LogDatabase database)
         return Read(command).FirstOrDefault();
     }
 
+    /// <summary>The rows of one event, of one user or of everyone, oldest first, at most <paramref name="max"/> ("Why is this here?").</summary>
+    public IReadOnlyList<NoticeLogRow> ForEvent(string eventId, string? userId, int max)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {Columns} FROM notice_log WHERE event_id = $event AND ($user IS NULL OR user_id = $user) ORDER BY id LIMIT $max;";
+        command.Parameters.AddWithValue("$event", eventId);
+        command.Parameters.AddWithValue("$user", (object?)userId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$max", Math.Max(0, max));
+        return Read(command);
+    }
+
     /// <summary>True once the subscription noticed this event, by any channel: one notice per track per subscription.</summary>
     public bool Noticed(string eventId, string subscriptionId)
     {

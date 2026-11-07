@@ -410,6 +410,8 @@ export function createMockPhase1d(env: Phase1dEnv): {
   /** The rules and every user's views as the old routes leave them, for the filters mock (F5a). */
   alertRules: () => readonly AlertRule[];
   feedViews: () => ReadonlyMap<string, readonly FeedView[]>;
+  /** The feed's row of an event (its object's event), for "Why is this here?". */
+  feedEvent: (eventId: string) => FeedRow | undefined;
 } {
   const rules = makeRules();
   const mutes = new Map<string, Map<string, number>>();
@@ -1216,5 +1218,6 @@ export function createMockPhase1d(env: Phase1dEnv): {
     },
   };
 
-  return { handlers, alertRules: () => rules, feedViews: () => views };
+  const feedEvent = (eventId: string) => feedRows.find((row) => row.eventId === eventId);
+  return { handlers, alertRules: () => rules, feedViews: () => views, feedEvent };
 }
