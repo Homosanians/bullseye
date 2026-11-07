@@ -355,11 +355,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.filtersDraft {
-  margin: 0;
-  color: var(--color-text-accent);
-}
-
 .filtersNote {
   margin: 0;
   color: var(--color-text-secondary);

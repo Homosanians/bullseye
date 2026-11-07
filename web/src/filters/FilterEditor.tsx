@@ -909,9 +909,6 @@ export function FilterEditor({
             A copy can&apos;t take the cameras you can&apos;t see: ask an administrator.
           </p>
         )}
-        {changed && (
-          <p className={styles.filtersDraft}>Not saved: the results show the filter as saved.</p>
-        )}
         {inUse && (
           <p role="status" className={styles.filtersNote}>
             <strong>{SWITCH_OVER_WORDS}.</strong> {SWITCH_OVER_DETAIL}

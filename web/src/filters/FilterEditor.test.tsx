@@ -250,7 +250,9 @@ test('a change is a draft: its preview is asked after a pause, and Save writes t
   // The new condition's panel opens.
   const count = screen.getByRole('group', { name: 'Count in a zone' });
   expect(within(count).getByText('Counted from when it was created.')).toBeInTheDocument();
-  expect(screen.getByText('Not saved: the results show the filter as saved.')).toBeInTheDocument();
+  // A draft: Discard and Save say so; no line of its own.
+  expect(screen.getByRole('button', { name: 'Discard' })).toBeInTheDocument();
+  expect(screen.queryByText(/^Not saved/)).toBeNull();
   await waitFor(
     () => {
       expect(posted(box, 'POST', /^filters\/preview$/)).toHaveLength(1);

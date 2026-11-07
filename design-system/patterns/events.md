@@ -36,7 +36,7 @@ At 1750 px the page fills the width: lists and conditions, results, and an event
 - **Choosing a filter shows its rows**, as the feed lists them under it: any time, newest first, each row once by its id. **The filter is the base and the search an unsaved narrowing of it**: another filter keeps the search ("Person, Gate, Yesterday" stays from one to the next).
 - **All events never lists a camera's status reports** (its CPU usage, a restart, a clock sync): they are in Logs, never in the feed. The owner: "cpu usage is not selected for detect nor keep but its in the all events". The box's own events (a camera offline, storage) stay in All events.
 - **Changing a search condition makes it a search** over the events-search route under the filter (`useLiveSearch`, `filter=`); setting them back shows the filter as it is.
-- **An edit of the filter not saved is a draft:** its preview follows it, the results stay the filter's as saved ("Not saved: the results show the filter as saved."); no route lists events for conditions not saved.
+- **An edit of the filter not saved is a draft:** its preview follows it, the results stay the filter's as saved, and the foot's Discard and Save say it is not saved (no line of its own); no route lists events for conditions not saved.
 - **The header** over the results: the filter's name (wide) or the picker, then on a mid width and a phone Time and Filters (its count), and the list | grid switch. The feed's own Filter sheet and "Save as view" are retired here: the editor holds those conditions, and **Save as copy** keeps a search from any list.
 
 ## The results (E-R4)

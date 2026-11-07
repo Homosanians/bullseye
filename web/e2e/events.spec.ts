@@ -192,9 +192,7 @@ for (const { width, layout } of LAYOUTS) {
         .getByRole('checkbox', { name: 'Person' })
         .click();
       await objects.done();
-      await expect(
-        detections.getByText('Not saved: the results show the filter as saved.'),
-      ).toBeVisible();
+      await expect(detections.getByRole('button', { name: 'Discard' })).toBeVisible();
       await saveAs(page, detections, 'Входная дверь', true);
       await expect(page).toHaveURL(/#\/events\?filter=[^&]+$/);
       const door = await editorOf(page, layout, 'Входная дверь');
