@@ -20,7 +20,7 @@ import {
 import { describeError, type ErrorMessage } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
 import { DeliveryCards } from './DeliveryCards';
-import { deviceFacts, PUSH_DOCS_URL, PUSH_REASONS } from './deliveryText';
+import { deviceFacts, docsLink, PUSH_DOCS_URL, PUSH_REASONS } from './deliveryText';
 import { DurationSetting, type Layer } from './fields';
 import { MailServerCard } from './MailServerCard';
 import styles from './notifications.module.css';
@@ -35,7 +35,17 @@ const messageOf = (error: unknown): string => {
  * Why push cannot work here: the short line, then its details in the info
  * callout, with the docs or a Try again. Nothing for a state push works in.
  */
-export function PushUnavailable({ state, onRetry }: { state: PushState; onRetry: () => void }) {
+export function PushUnavailable({
+  state,
+  onRetry,
+  docsUrl = PUSH_DOCS_URL,
+}: {
+  state: PushState;
+  onRetry: () => void;
+  /** The docs' Push notifications address; its link shows only when it is a real one. */
+  docsUrl?: string;
+}) {
+  const docs = docsLink(docsUrl);
   const reason = PUSH_REASONS[state];
   if (reason === undefined) return null;
   return (
@@ -48,8 +58,8 @@ export function PushUnavailable({ state, onRetry }: { state: PushState; onRetry:
             <Button variant="link" className={styles.action} onClick={onRetry}>
               Try again
             </Button>
-          ) : reason.docs ? (
-            <a href={PUSH_DOCS_URL} target="_blank" rel="noreferrer">
+          ) : reason.docs && docs !== null ? (
+            <a href={docs} target="_blank" rel="noreferrer">
               Read the docs: Push notifications
             </a>
           ) : undefined

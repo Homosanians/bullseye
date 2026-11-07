@@ -8,6 +8,18 @@ import { formatClock, formatDateWords } from '../../time/boxTime';
  */
 export const PUSH_DOCS_URL = 'https://bullseye.invalid/notifications#push-notifications';
 
+/**
+ * The docs link to show, or null while the configured address is the placeholder (a `.invalid`
+ * host: the docs are not hosted yet), so nobody follows a dead link.
+ */
+export function docsLink(url: string = PUSH_DOCS_URL): string | null {
+  try {
+    return new URL(url).hostname.endsWith('.invalid') ? null : url;
+  } catch {
+    return null;
+  }
+}
+
 /** Why push cannot work in this browser: a short line, then the details in an info callout. */
 export interface PushReason {
   line: string;

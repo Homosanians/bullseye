@@ -222,7 +222,7 @@ for (const { width, layout } of LAYOUTS) {
             .filter({ hasText: new RegExp(`^${level}$`) })
             .click();
         if (email) {
-          await others.getByRole('button', { name: 'More' }).click();
+          await others.getByRole('switch', { name: 'Custom for this filter' }).click();
           await others.getByRole('checkbox', { name: 'E-mail' }).check();
           await others.getByRole('checkbox', { name: 'Push' }).uncheck();
         }
@@ -230,11 +230,11 @@ for (const { width, layout } of LAYOUTS) {
       };
       await subscribe('Ann', 'Critical', false);
       await expect(page.getByRole('list', { name: 'Their subscriptions' })).toContainText(
-        'Push, critical, set by admin',
+        'Critical, set by admin',
       );
       await subscribe('Ben', null, true);
       await expect(page.getByRole('list', { name: 'Their subscriptions' })).toContainText(
-        'E-mail, normal, set by admin',
+        'Normal, custom: E-mail, set by admin',
       );
 
       // The notices sent show the filter with its revision, its channel and its level.

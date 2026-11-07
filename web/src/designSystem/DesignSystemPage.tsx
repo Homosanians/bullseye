@@ -2112,14 +2112,14 @@ function NotificationsDeliveryPattern() {
               ))}
             </div>
           ),
-          why: 'One small grid of switches, set once for me in Settings, with quiet hours and pause beside it.',
+          why: 'Urgency maps to channels once, in Settings; a filter that goes another way says so in its words ("Important, custom: E-mail").',
         }}
         bad={{
           example: bad([
-            <span key="a">Front door: Notify me, Push, Important, Quiet hours 22:00 to 07:00</span>,
-            <span key="b">Back yard: Notify me, E-mail, Normal, Quiet hours 23:00 to 06:00</span>,
+            <span key="a">Front door: Important</span>,
+            <span key="b">(it sends by e-mail only, and nothing on screen says so)</span>,
           ]),
-          why: 'Quiet hours and channels on each subscription: they say how notices reach me, set once, not per filter.',
+          why: 'A hidden override: a filter going by other channels than its level\'s row must show it, "Custom for this filter".',
         }}
       />
       <h3 className={styles.sub}>When push cannot work here</h3>

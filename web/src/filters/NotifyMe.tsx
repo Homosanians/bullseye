@@ -9,12 +9,12 @@ import { PanelRow, SwitchRow } from './SettingRows';
 import { MAY_NOT_LEAVE, SubscriptionForm, subscriptionWords } from './SubscriptionForm';
 import styles from './filters.module.css';
 
-/** What turning Notify me on starts with: push, normal (Settings' channels per level come later). */
-const STARTS_AS = { channels: ['push' as const], level: 'normal' as const };
+/** What turning Notify me on starts with: normal, by the level's channels in Settings. */
+const STARTS_AS = { channels: null, level: 'normal' as const };
 
 /**
  * Notify: the second part of a selected filter. For
- * me: on or off, then its level, "at most once every", the pause and, under More, its channels
+ * me: on or off, then its level, "at most once every", the pause and its channels (as in Settings, or custom for this filter)
  * (`SubscriptionForm`, the one editor). One an administrator set says so, and may be left when its
  * policy is `may_leave`. An administrator also notifies everyone, or chosen users, on a public
  * filter: subscriptions set by an admin, `may_leave`.

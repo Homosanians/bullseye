@@ -2232,7 +2232,8 @@ export const isFilterSubscription = (value: unknown): value is FilterSubscriptio
   isNullable(isString)(value.setByUserId) &&
   isOneOf(SUBSCRIPTION_POLICIES, value.policy) &&
   isNullable(isIso)(value.pausedUntil) &&
-  typeof value.mayLeave === 'boolean';
+  typeof value.mayLeave === 'boolean' &&
+  typeof value.followsLevel === 'boolean';
 
 export const isFilterAudience = (value: unknown): value is FilterAudience =>
   isRecord(value) &&

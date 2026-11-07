@@ -3396,12 +3396,18 @@ export interface FilterSubscription {
   policy: (typeof SUBSCRIPTION_POLICIES)[number];
   pausedUntil: string | null;
   mayLeave: boolean;
+  /**
+   * True: it goes by the channels my Settings give its level (`channels` is that as at its last
+   * save). False: `channels` are its own, a visible override.
+   */
+  followsLevel: boolean;
 }
 export interface MyFilterSubscription {
   subscription: FilterSubscription | null;
 }
 export interface FilterSubscriptionDraft {
-  channels: SubscriptionChannel[];
+  /** Null: follow the level's channels in Settings; a list: this filter's own (at least one). */
+  channels: SubscriptionChannel[] | null;
   level?: NoticeLevel;
   breakSeconds?: number | null;
   quietHours?: WeekSchedule | null;
@@ -3411,7 +3417,7 @@ export interface FilterSubscriptionDraft {
 export interface AdminSubscriptionDraft {
   userId: string;
   filterId: string;
-  channels: SubscriptionChannel[];
+  channels: SubscriptionChannel[] | null;
   level?: NoticeLevel;
   breakSeconds?: number | null;
   quietHours?: WeekSchedule | null;
@@ -3427,7 +3433,7 @@ export interface FilterAudience {
   level: NoticeLevel | null;
 }
 export type FilterAudienceDraft =
-  | { audience: 'everyone'; channels: SubscriptionChannel[]; level?: NoticeLevel }
+  | { audience: 'everyone'; channels: SubscriptionChannel[] | null; level?: NoticeLevel }
   | { audience: 'chosen' };
 export const FILTER_RULE_KINDS = ['priority', 'keep_footage'] as const;
 export type FilterRuleKind = (typeof FILTER_RULE_KINDS)[number];

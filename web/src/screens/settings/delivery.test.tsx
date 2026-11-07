@@ -99,7 +99,7 @@ test('every reason push can be unavailable has its words', () => {
 test.each(REASONS)(
   'push unavailable for %s: a short line, then its details in an info callout',
   (state, reason) => {
-    render(<PushUnavailable state={state} onRetry={() => undefined} />);
+    render(<PushUnavailable state={state} onRetry={() => undefined} docsUrl={DOCS} />);
 
     expect(screen.getByText(reason.line)).toBeVisible();
     expect(reason.line.length).toBeLessThan(45);
@@ -110,8 +110,17 @@ test.each(REASONS)(
   },
 );
 
-test('an untrusted certificate says why, how to fix it, private windows, and links the docs', () => {
+const DOCS = 'https://docs.example.com/notifications#push-notifications';
+
+test('while the docs address is the placeholder, no docs link is drawn at all', () => {
   render(<PushUnavailable state="insecure" onRetry={() => undefined} />);
+
+  expect(screen.getByText("Push isn't available in this browser")).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Read the docs: Push notifications' })).toBeNull();
+});
+
+test('an untrusted certificate says why, how to fix it, private windows, and links the docs', () => {
+  render(<PushUnavailable state="insecure" onRetry={() => undefined} docsUrl={DOCS} />);
 
   expect(screen.getByText("Push isn't available in this browser")).toBeVisible();
   const details = screen.getByText(
@@ -121,7 +130,7 @@ test('an untrusted certificate says why, how to fix it, private windows, and lin
   expect(details).toHaveTextContent(/Private and incognito windows can't receive push/);
   expect(screen.getByRole('link', { name: 'Read the docs: Push notifications' })).toHaveAttribute(
     'href',
-    expect.stringContaining('#push-notifications'),
+    DOCS,
   );
 });
 

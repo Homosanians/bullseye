@@ -72,6 +72,7 @@ function SubscriptionRow({
         <SubscriptionForm
           value={subscription}
           pause={pause}
+          whose={pause ? 'mine' : 'theirs'}
           leaveLabel={leaveLabel}
           onCancel={() => {
             setOpen(false);
@@ -323,6 +324,7 @@ export function OthersSubscriptionsCard() {
           value={null}
           pause={false}
           newLabel="Subscribe them"
+          whose="theirs"
           onCancel={() => {
             setAdding('');
           }}

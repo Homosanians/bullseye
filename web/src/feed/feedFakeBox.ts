@@ -182,6 +182,7 @@ export function fakeFeedBox(options: { views?: FeedView[]; filters?: SavedFilter
     policy: 'may_leave',
     pausedUntil: null as string | null,
     mayLeave: true,
+    followsLevel: true,
   };
   let nextView = views.length + 1;
   const json = (body: unknown, status = 200) => Response.json(body, { status });
