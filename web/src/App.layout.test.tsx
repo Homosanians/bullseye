@@ -87,7 +87,7 @@ test('on a phone More lists Cases, Settings, Logs and System, the account and Si
   ).toEqual(['Cases', 'Settings', 'Logs', 'System']);
   expect(within(sheet).getByText('Signed in as Admin')).toBeInTheDocument();
   expect(within(sheet).getByRole('button', { name: 'Dark theme' })).toBeInTheDocument();
-  // Armed is hidden everywhere until the owner decides it (2026-11-05); its data is kept.
+  // Armed was removed; filters and their rules do its job.
   expect(within(sheet).queryByRole('switch', { name: 'Armed' })).toBeNull();
   await user.click(within(sheet).getByRole('button', { name: 'Sign out' }));
   expect(signedOut).toHaveBeenCalledOnce();
@@ -133,7 +133,7 @@ test('at 1024 px and up the navigation is the icon rail, with the theme and acco
   expect(screen.getByRole('button', { name: 'Dark theme' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Signed in as Admin' })).toBeInTheDocument();
   expect(within(screen.getByRole('banner')).getByText('Home')).toBeInTheDocument();
-  // Armed is hidden everywhere until the owner decides it (2026-11-05).
+  // Armed was removed.
   await Promise.resolve();
   expect(within(screen.getByRole('banner')).queryByRole('switch', { name: 'Armed' })).toBeNull();
   expect(within(screen.getByRole('banner')).queryByText(/armed/i)).toBeNull();

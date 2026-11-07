@@ -97,8 +97,6 @@ public class SettingsCodecTests
         [SettingPaths.Plates] = "true",
         [SettingPaths.PlateMinConfidence] = "0.8",
         [SettingPaths.PlateMinHeight] = "30",
-        [SettingPaths.Armed] = "false",
-        [SettingPaths.ArmSchedule] = """["111111100000000000000011","111111100000000000000011","111111100000000000000011","111111100000000000000011","111111100000000000000011","000000000000000000000000","000000000000000000000000"]""",
         [SettingPaths.EventLeadIn] = "7",
     };
 

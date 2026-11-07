@@ -1,4 +1,4 @@
-/* The hours of a week (an alert rule's schedule, the Armed schedule). */
+/* The hours of a week (an alert rule's schedule). */
 
 /* The week: a column of day names, then 24 hours that share what is left of the width. */
 .weekGrid {

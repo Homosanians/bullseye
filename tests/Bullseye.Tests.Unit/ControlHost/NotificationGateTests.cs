@@ -22,8 +22,8 @@ namespace Bullseye.Tests.Unit.ControlHost;
 /// included, goes through today's dispatcher (the matrix, the alert rules) on one box and, on another set up alike, through the switched path:
 /// subscriptions, and priority from the rules on filters. That box is upgraded as the owner's will be: F3's and F4's copies at their updates,
 /// then what the old routes changed since (a Stays rule, a rule with no zone, an admin's mute, matrix rows), then F5b's re-run. The notices must
-/// be the same, to the same users, on the same channels, in one order across the channels. The only difference allowed is the rules that pushed
-/// only while armed, which now always go out; the test lists them.
+/// be the same, to the same users, on the same channels, in one order across the channels. Armed was removed: a rule that
+/// pushed only while armed now always goes out on both paths, so on a box that was disarmed these are the one difference; the test lists them.
 /// </summary>
 public sealed class NotificationGateTests(ITestOutputHelper output)
 {
@@ -57,12 +57,12 @@ public sealed class NotificationGateTests(ITestOutputHelper output)
         output.WriteLine("Today:" + Environment.NewLine + string.Join(Environment.NewLine, before));
         output.WriteLine("Subscriptions:" + Environment.NewLine + string.Join(Environment.NewLine, after));
 
-        // The armed-only rule "Night gate" sent nothing while disarmed; through subscriptions it always notifies. These, and only these, differ.
+        // The armed-only rule "Night gate" sent nothing while disarmed before Armed was removed; now it notifies on both paths. On a box that
+        // was disarmed these are the one difference, listed here; the two paths agree on them.
         string[] armedOnly = [.. after.Where(line => line.Contains("alert_rule.Night gate", StringComparison.Ordinal))];
         output.WriteLine("Now always (armed only before):" + Environment.NewLine + string.Join(Environment.NewLine, armedOnly));
         Assert.NotEmpty(armedOnly);
-        Assert.DoesNotContain(before, line => line.Contains("alert_rule.Night gate", StringComparison.Ordinal));
-        Assert.Equal(before, [.. after.Where(line => !armedOnly.Contains(line))]);
+        Assert.Equal(before, after);
 
         // The stream reaches every kind of notice: none agrees by sending nothing. The Stays rule and the rule with no zone send; the admin's
         // mute holds only the admin's notices of the Gate's rule (a mute is notifications only).
@@ -145,7 +145,7 @@ public sealed class NotificationGateTests(ITestOutputHelper output)
         Assert.Equal(2, walk.Push.Calls.Count(call => call.UserId == anna && call.Notice.Trigger == "onvif_profile_t.tamper"));
     }
 
-    /// <summary>The same users, matrix, rules, mutes and Armed on each box.</summary>
+    /// <summary>The same users, matrix, rules, and mutes on each box.</summary>
     private static void Arrange(AlertWalk walk)
     {
         AccountStore accounts = walk.Host.Services.GetRequiredService<AccountStore>();
@@ -175,8 +175,8 @@ public sealed class NotificationGateTests(ITestOutputHelper output)
         // Ivan: only the yard in his own camera filter, so nothing about the gate.
         notifications.Save(ivan.Id, notifications.Rules(ivan.Id, isAdmin: false), CameraScope.NoneExcept("yard"));
 
-        // The Drive's rule has a break of its own; the Porch's is muted by Anna for an hour; "Night gate" pushes only while armed, and the box is
-        // disarmed (its break is its own, so that its notices, which now always go, hold no other). The camera's counted list lets its line crossing and tamper alert.
+        // The Drive's rule has a break of its own; the Porch's is muted by Anna for an hour; "Night gate" was armed-only, which no longer holds
+        // anything (its break is its own, so that its notices, which now always go, hold no other). The camera's counted list lets its line crossing and tamper alert.
         walk.EditRule(AlertWalk.DriveZone, rule => rule with { Cooldown = TimeSpan.FromMinutes(10) });
 
         // F5b: the Porch's rule is urgent. Its notices say "Urgent:"; a notice of another rule about the same event (the Stays rule on the
@@ -192,12 +192,11 @@ public sealed class NotificationGateTests(ITestOutputHelper output)
         });
         notifications.Save(anna.Id, [.. notifications.Rules(anna.Id, isAdmin: false).Select(row => row.Trigger == night.MatrixTrigger ? row with { Push = true } : row)], CameraScope.All);
 
-        // Petr: only "Night gate" of the Gate's rules, so while disarmed today the person at the Gate tells him nothing.
+        // Petr: only "Night gate" of the Gate's rules; it was armed-only, and with Armed removed it notifies him on both paths.
         notifications.Save(petr.Id, [.. notifications.Rules(petr.Id, isAdmin: false).Select(row =>
             row.Trigger == night.MatrixTrigger ? row with { Push = true } : row.Trigger == gateRule ? row with { Push = false, Email = false } : row)], CameraScope.All);
         Rule porch = rules.List().Single(rule => rule.FromZoneId == AlertWalk.PorchZone);
         walk.Host.Services.GetRequiredService<RuleMuteStore>().Mute(anna.Id, porch.Id, walk.Host.Time.GetUtcNow().AddHours(1));
-        Assert.Empty(walk.Host.Services.GetRequiredService<ArmedService>().Switch(false));
         walk.Save(walk.Layer with { CountedEvents = [new CountedEvent(EventSource.OnvifProfileM), new CountedEvent(EventSource.OnvifProfileT, CameraEventKinds.Tamper)] });
     }
 

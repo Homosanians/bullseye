@@ -10,7 +10,6 @@ import {
   isZoneList,
   isAlertRule,
   isAlertRuleList,
-  isArmedState,
   isAlertWhy,
   isFalseAlarmResult,
   isFeedMarked,
@@ -127,7 +126,6 @@ import type {
   IntelligenceStatus,
   AlertRule,
   AlertRuleDraft,
-  ArmedRequest,
   AlertWhy,
   FalseAlarmResult,
   FeedFilter,
@@ -137,7 +135,6 @@ import type {
   FeedViewDraft,
   MarkFeedReviewedRequest,
   UnreviewedCount,
-  ArmedState,
   RulePreview,
   RuleSummary,
   RulePick,
@@ -603,10 +600,6 @@ export interface ApiClient {
   muteAlertRule(ruleId: string, minutes: number): Promise<{ mutedUntil: string }>;
   /** Ends this user's mute of the rule. */
   unmuteAlertRule(ruleId: string): Promise<void>;
-  /** Armed or Disarmed now. */
-  getArmed(): Promise<ArmedState>;
-  /** Switches Armed by hand, or sets the schedule (admins). */
-  putArmed(request: ArmedRequest): Promise<ArmedState>;
   /** A page of the feed: alerts (urgent first), detections or every event, under the one filter. */
   getFeed(show: FeedShow, filter?: FeedFilter, page?: FeedPageQuery): Promise<FeedPage>;
   /** The user's unreviewed alerts ("12 new alerts"). */
@@ -803,8 +796,6 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET alert-rules/{id}/summary': isRuleSummary,
   'PUT alert-rules/{id}/mute': isRuleMute,
   'DELETE alert-rules/{id}/mute': null,
-  'GET armed': isArmedState,
-  'PUT armed': isArmedState,
   'GET feed': isFeedPage,
   'GET feed/unreviewed-count': isUnreviewedCount,
   'POST feed/reviewed': isFeedMarked,
@@ -1637,12 +1628,6 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     unmuteAlertRule(ruleId) {
       return call('DELETE alert-rules/{id}/mute', ruleId, undefined);
-    },
-    getArmed() {
-      return call('GET armed', null, undefined);
-    },
-    putArmed(request) {
-      return call('PUT armed', null, request);
     },
     getFeed(show, filter = {}, page = {}) {
       const query = feedFilterQuery(filter);

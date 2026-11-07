@@ -52,7 +52,7 @@ public static class AlertRules
     /// lists; its score reaches min_score; the schedule is on at the moment of the match in the box zone; and, for a rule with zones, the
     /// zones are entered at home, or a PTZ camera is away with <see cref="AlertRule.PtzAwayWholeFrame"/> on. A rule with no zone condition
     /// matches on the object's first confirmed step, for a label the camera's detector looks for. Enters matches a moving object only
-    /// (<see cref="ObjectFacts.Moving"/>); a stays rule is <see cref="MatchStays"/>'s. Armed decides push only, never the match.
+    /// (<see cref="ObjectFacts.Moving"/>); a stays rule is <see cref="MatchStays"/>'s.
     /// </summary>
     public static IReadOnlyList<RuleMatch> Match(ObjectFacts facts, IReadOnlyList<AlertRule> rules, CameraZones zones, DateTimeOffset at, TimeZoneInfo boxZone)
     {

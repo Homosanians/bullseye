@@ -40,7 +40,7 @@ public static class AuditActions
     /// <summary>An alert rule created, changed, switched on or off or deleted, or the rules put in another order.</summary>
     public const string AlertRuleChanged = "alert_rule_changed";
 
-    /// <summary>The box armed or disarmed by hand, or its arming schedule changed.</summary>
+    /// <summary>The box armed or disarmed by hand, or its arming schedule changed. Armed was removed: nothing writes it any more; kept so old rows read and filter as before.</summary>
     public const string ArmedChanged = "armed_changed";
 
     /// <summary>A filter created, changed or deleted through the filters routes.</summary>

@@ -14,7 +14,7 @@ namespace Bullseye.Control.Host.Notifications;
 /// <summary>Which path the dispatcher sends by (F3).</summary>
 public enum NotificationPath
 {
-    /// <summary>Today's: each user's matrix of triggers, the rules' mutes and Armed.</summary>
+    /// <summary>Today's: each user's matrix of triggers, and the rules' mutes.</summary>
     Matrix,
 
     /// <summary>The subscriptions to filters (R4): the path the box switches to in F5; the matrix path is deleted in F8.</summary>
@@ -53,7 +53,7 @@ public sealed record NotificationPathChoice(NotificationPath Path);
 /// track two filters match is told once, by the first in the rules' push order.</item>
 /// <item>The same gates as today: an active user who may receive it, inside their own camera filter; a public filter tells each subscriber only
 /// about cameras in their scope, a private one only its owner. Then the subscription's pause, its quiet hours, its channels, its break (or the
-/// camera's), the five-minute window and the hourly cap. There is no Armed (deferred): a rule that pushed only while armed now always does.</item>
+/// camera's), the five-minute window and the hourly cap. There is no Armed (removed): a rule that pushed only while armed now always does.</item>
 /// <item><b>The level</b> is mapped per channel (<see cref="NoticeLevels.ForChannel"/>) and kept in the notice log with the filter's revision.</item>
 /// </list>
 /// </summary>

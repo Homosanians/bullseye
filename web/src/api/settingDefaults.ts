@@ -98,9 +98,6 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'analysis.plates': false,
   'plates.min_confidence': 0.9,
   'plates.min_height': 24,
-  // Armed and Disarmed: armed, with no schedule.
-  'alerts.armed': true,
-  'alerts.arm_schedule': null,
   // ("3 s for everyone"): an event opens 3 s before it starts.
   'playback.event_lead_in': 3,
 };

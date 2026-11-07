@@ -67,7 +67,7 @@ test('the rail works from the keyboard, and the browser history follows', async 
 
   // The skip link comes first, then the top bar: the health indicator, the theme, the account
   // menu, and the Live screen's View options and Full screen (48c2dfcc moved them into the bar).
-  // Armed is hidden until the owner decides it (2026-11-05).
+  // Armed was removed.
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
   await expect(page.getByRole('switch', { name: 'Armed' })).toHaveCount(0);

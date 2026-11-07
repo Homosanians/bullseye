@@ -102,7 +102,6 @@ function ShellTopBar({
   onSignOut: () => void;
 }) {
   const slots = useTopBarSlotTargets();
-  // Armed is hidden until the owner decides it (2026-11-05: "Without armed for now, decide later").
   return (
     <TopBar siteName={siteName} className={styles.topbar} {...slots}>
       <HealthIndicator />

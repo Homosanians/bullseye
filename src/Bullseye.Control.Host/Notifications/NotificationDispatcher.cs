@@ -75,9 +75,6 @@ public sealed partial class NotificationDispatcher : BackgroundService
     /// <summary>Where a camera event's match of the built-in rule is kept, and a match marked pushed; null: matches are not kept.</summary>
     private readonly AlertMatchStore? _matches;
 
-    /// <summary>Armed or Disarmed: an armed-only rule sends nothing while disarmed; null: always armed.</summary>
-    private readonly Alerts.ArmedService? _armed;
-
     /// <summary>The users' mutes of rules ("Mute this rule for 1 h"): a muted rule sends that user nothing; null: nothing is muted.</summary>
     private readonly RuleMuteStore? _mutes;
 
@@ -101,7 +98,6 @@ public sealed partial class NotificationDispatcher : BackgroundService
         IStillReadiness? stills = null,
         AlertRuleStore? rules = null,
         AlertMatchStore? matches = null,
-        Alerts.ArmedService? armed = null,
         RuleMuteStore? mutes = null,
         NotificationPath path = NotificationPaths.Live,
         SubscriptionStore? subscriptions = null,
@@ -127,7 +123,6 @@ public sealed partial class NotificationDispatcher : BackgroundService
             throw new ArgumentException("The subscription path needs the subscriptions, the notice log and the filters.", nameof(path));
         }
 
-        _armed = armed;
         _mutes = mutes;
         _stills = stills;
         _rules = rules;
@@ -201,19 +196,13 @@ public sealed partial class NotificationDispatcher : BackgroundService
         // match was kept by the ingest. Either is marked pushed once a notice of it reaches someone.
         string? matchId = NotificationTriggers.IsAlertRule(trigger) ? e.Data.GetValueOrDefault(AlertData.Match) : CameraEventMatch(trigger, e);
 
-        // A rule that pushes only while armed sends nothing while the box is disarmed; its match is in the feed all the same.
-        Domain.Alerts.AlertRule? alertRule = RuleOf(trigger);
-        if (Disarmed(alertRule))
-        {
-            return;
-        }
-
         // Built before any row is taken in the delivery log: a failure here strands nothing in "sending".
         Notice baseNotice = await BuildNoticeAsync(trigger, e, change.Phase, cancellation).ConfigureAwait(false);
 
         // The break between pushes: an alert rule's own cooldown, per user, camera and rule, when it has one; else the camera's break,
         // the camera's own or the global one. Read once for the event, not per user.
         (TimeSpan breakTime, string? breakScope) = BreakOf(trigger, e.CameraId);
+        Domain.Alerts.AlertRule? alertRule = RuleOf(trigger);
         string windowTrigger = WindowOf(trigger, e);
         bool pushed = false;
         foreach (UserRecord user in _accounts.ListUsers())
@@ -353,18 +342,11 @@ public sealed partial class NotificationDispatcher : BackgroundService
         : NotificationTriggers.IsCameraEvent(trigger) && !NotificationTriggers.IsDetectorAlert(trigger) ? BuiltinCameraEvents()
         : null;
 
-    /// <summary>True when the rule pushes only while armed and the box is disarmed.</summary>
-    private bool Disarmed(Domain.Alerts.AlertRule? rule) => rule is { ArmedOnly: true } && _armed?.Now().Armed == false;
-
     /// <summary>True while the user's mute of the rule lasts.</summary>
     private bool Muted(UserRecord user, Domain.Alerts.AlertRule? rule) => rule is not null && _mutes?.IsMuted(user.Id, rule.Id, _time.GetUtcNow()) == true;
 
-    /// <summary>True when a notice of this trigger is held from the user now: disarmed, or muted.</summary>
-    private bool Silenced(UserRecord user, string trigger)
-    {
-        Domain.Alerts.AlertRule? rule = RuleOf(trigger);
-        return Disarmed(rule) || Muted(user, rule);
-    }
+    /// <summary>True when a notice of this trigger is held from the user now: muted.</summary>
+    private bool Silenced(UserRecord user, string trigger) => Muted(user, RuleOf(trigger));
 
     /// <summary>Sends the retries whose time has come. The timer calls this every <see cref="DueInterval"/>; a test may too.</summary>
     public async Task DeliverDueAsync(CancellationToken cancellation)
