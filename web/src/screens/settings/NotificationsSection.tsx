@@ -3,7 +3,7 @@ import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import type { PushDevice } from '../../api/types';
 import { Button } from '../../components/Button';
-import { SettingGroup, SettingRow } from '../../components/SettingRow';
+import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
 import { Callout } from '../../components/Callout';
 import { Status } from '../../components/Status';
 import {
@@ -321,10 +321,10 @@ export function NotificationsSection({ scope }: { scope: SettingsScope }) {
     <div className={styles.stack}>
       <PushDevicesCard />
       <MyEmailCard />
-      <p className={styles.subscriptionNote}>
+      <SettingNote>
         What notifies you is chosen on the Events page: a filter&apos;s Notify, and{' '}
         <a href="#/events/notifications">its Notifications tab</a>.
-      </p>
+      </SettingNote>
       {isAdmin && <BreakTimeCard scope={scope} />}
       {isAdmin && <OfflineAfterCard scope={scope} />}
       {isAdmin && <MailServerCard />}
