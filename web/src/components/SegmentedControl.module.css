@@ -124,3 +124,13 @@
   color: var(--color-text-placeholder);
   cursor: default;
 }
+
+/*
+ * A choice that stands but is not met (HQ asked for, the sub stream shown): a warning dot in the
+ * option's top right corner, over its side room, so the words and the pill keep their size.
+ */
+.mark {
+  position: absolute;
+  top: var(--space-0-5);
+  right: var(--space-0-5);
+}

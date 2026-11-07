@@ -2,6 +2,7 @@ import { Ellipsis } from 'lucide-react';
 import { useCallback, useContext, useId, useRef, useState, type ReactNode } from 'react';
 import { PHONE_UPRIGHT_QUERY } from '../breakpoints';
 import { Icon } from '../components/Icon';
+import { StatusDot } from '../components/StatusDot';
 import { useMediaQuery } from '../components/useMediaQuery';
 import styles from './screens.module.css';
 import { StageMenuSlotContext } from './timeline/stageMenuSlot';
@@ -17,10 +18,16 @@ import { useDismiss } from './useDismiss';
 export function StageOverflow({
   children,
   menuSlot = false,
+  mark,
 }: {
   children: ReactNode;
   /** One camera's bar: the tray has a place for the scroller's event filter (`StageMenuSlot`). */
   menuSlot?: boolean;
+  /**
+   * Something in the tray needs a look (a stream that fell back): "⋯" carries
+   * the warning dot, and its name says why ("More controls, main stream couldn't start").
+   */
+  mark?: string;
 }) {
   const setSlot = useContext(StageMenuSlotContext)?.set;
   const compact = useMediaQuery(PHONE_UPRIGHT_QUERY);
@@ -44,15 +51,17 @@ export function StageOverflow({
         ref={button}
         type="button"
         className={styles.stageButton}
-        aria-label="More controls"
-        title="More controls"
+        aria-label={mark === undefined ? 'More controls' : `More controls, ${mark}`}
+        title={mark === undefined ? 'More controls' : `More controls, ${mark}`}
         aria-expanded={open}
         aria-controls={trayId}
+        data-marked={mark === undefined ? undefined : ''}
         onClick={() => {
           setOpen((was) => !was);
         }}
       >
         <Icon icon={Ellipsis} />
+        {mark !== undefined && <StatusDot tone="warning" className={styles.stageButtonMark} />}
       </button>
       <span
         id={trayId}

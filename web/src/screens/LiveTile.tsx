@@ -15,7 +15,6 @@ import {
 import { DEFAULT_FIT, QUALITY_SCALE, isZoomed, type PictureFit } from '../video/zoom';
 import { useApi } from '../api/context';
 import type { DeviceStatus, StreamRole } from '../api/types';
-import { Button } from '../components/Button';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { StatusDot, type StatusTone } from '../components/StatusDot';
 import { canPlay, codecName, mediaSourceClass } from '../video/codecs';
@@ -387,7 +386,11 @@ function describe(
   }
 }
 
-/** Why the picture stays on the stream it is on, in a short line beside the name. */
+/**
+ * Why the picture stays on the stream it is on, in plain words: the tooltip and description of
+ * the quality switch, the grid tile's badge, and what the polite region says (
+ * never a sentence under the name).
+ */
 export function switchNote(
   wanted: StreamRole,
   showing: StreamRole,
@@ -395,18 +398,24 @@ export function switchNote(
   detail?: string,
 ): string {
   const what = STREAM_NAME[wanted];
+  const it = what.toLowerCase();
   const because = {
     unsupported:
       detail === undefined
-        ? 'this device cannot play it'
-        : `this device cannot play it (${codecName(detail)})`,
-    unavailable: 'the camera does not send it now',
-    unreachable: 'it could not be reached',
-    failed: 'the browser could not play it',
-    timeout: 'it could not start',
-    slow: 'it is slow to start',
+        ? `This device can't play the ${it}.`
+        : `This device can't play the ${it} (${codecName(detail)}).`,
+    unavailable: `The camera isn't sending the ${it} now.`,
+    unreachable: `${what} couldn't be reached.`,
+    failed: `The browser couldn't play the ${it}.`,
+    timeout: `${what} couldn't start.`,
+    slow: `${what} is slow to start.`,
   }[reason];
-  return `${what}: ${because}. Showing the ${STREAM_NAME[showing].toLowerCase()}.`;
+  return `${because} Showing the ${STREAM_NAME[showing].toLowerCase()}.`;
+}
+
+/** A switch that gave up: asked again on the user's word. Not one the device cannot play, nor one still under way. */
+export function canRetry(reason: SwitchFailure): boolean {
+  return reason !== 'unsupported' && reason !== 'slow';
 }
 
 /**
@@ -1305,8 +1314,9 @@ export function LiveTile({
     'aria-label': index === front && !recording ? `Live view of ${name}` : undefined,
     'aria-hidden': index === front && !recording ? undefined : true,
   });
-  // Said beside the name: why the picture is not what was asked for (a stream that is not
-  // there, or a recording that skipped footage).
+  // Said beside the name: why the recording is not what was asked for (footage skipped, or its
+  // end). A live stream that fell back is said on the quality switch or the tile's badge instead
+  //.
   const recordingNote =
     stagedRecording && playback.view.state === 'ended'
       ? 'The recording ends here.'
@@ -1318,12 +1328,22 @@ export function LiveTile({
       ? // Dragging the handle through a gap: the frame held, and nothing else to say.
         'No recording'
       : [playback.view.note, recordingNote].filter(Boolean).join(' ') || null
-    : gridRecording
-      ? null
-      : noteText;
+    : null;
+  // The live picture fell back to the other stream: the bar's quality switch keeps the choice
+  // with a mark and the reason; picked again, it asks for the stream once more.
+  const fallbackReason = !recording && note !== null ? noteText : null;
+  const retryable = note !== null && canRetry(note.reason);
+  const retrySwitch = () => {
+    // A new switch lets go of everything the one before held (livePlayer.ts, `begin`).
+    setNote(null);
+    playerRef.current?.switchTo(address, codecOf(wantedRole));
+  };
+  const fallbackBadge =
+    fallbackReason !== null && showingRole !== null
+      ? { text: showingRole === 'sub' ? 'LQ' : 'HQ', reason: fallbackReason }
+      : undefined;
   // What of the label is seen (tileLabels.ts). Only the live picture is "Live": a recording, a
-  // catch-up, a wait, a problem, or a stream that could not be switched to all show whatever
-  // the setting.
+  // catch-up, a wait or a problem all show whatever the setting.
   const labelShown = labelView(
     labels,
     state === 'playing' && !recording && shownNote === null,
@@ -1520,7 +1540,26 @@ export function LiveTile({
       )}
       {(staged || zoomable) && <ZoomMinimap store={zoomStore} compact={!staged} />}
       {zoomable && !staged && (
-        <ZoomBadge store={zoomStore} name={name} lowQuality={lowQuality && stream === 'sub'} />
+        <ZoomBadge
+          store={zoomStore}
+          name={name}
+          lowQuality={lowQuality && stream === 'sub'}
+          fallback={fallbackBadge}
+        />
+      )}
+      {!staged && fallbackBadge !== undefined && (
+        // A tile of the grid has no quality switch: the stream it shows, small, at the top right
+        // (the name is at the top left), the reason on its tooltip and in its name; the polite
+        // region says it once too, for the tile in use. A zoomed tile's badge says it instead.
+        <span
+          className={`${styles.fillBadge} ${styles.fallbackBadge}`}
+          role="img"
+          title={fallbackBadge.reason}
+          aria-label={fallbackBadge.reason}
+          data-testid="fallback-badge"
+        >
+          {fallbackBadge.text}
+        </span>
       )}
       {stagedRecording && playback.view.filling && (
         // Low quality plays over a hole of the high quality stream (a stall of the camera). The bar
@@ -1576,19 +1615,6 @@ export function LiveTile({
           <span>{label}</span>
         </span>
         {shownNote !== null && <span className={styles.tileNote}>{shownNote}</span>}
-        {!recording && noteText !== null && note?.reason === 'timeout' && (
-          // Given up after SWITCH_LIMIT_MS: asked again only on the user's word. A new switch
-          // lets go of everything the one before held (livePlayer.ts, `begin`).
-          <Button
-            className={styles.tileRetry}
-            onClick={() => {
-              setNote(null);
-              playerRef.current?.switchTo(address, codecOf(wantedRole));
-            }}
-          >
-            Try again
-          </Button>
-        )}
       </figcaption>
       {staged && statsOn && (
         <StatsOverlay
@@ -1659,7 +1685,15 @@ export function LiveTile({
           hold={holdCanvas}
           zoom={zoomStore}
           pause={stage.pause}
-          quality={stage.quality}
+          quality={
+            stage.quality && {
+              ...stage.quality,
+              fallback:
+                fallbackReason === null
+                  ? undefined
+                  : { reason: fallbackReason, retry: retryable ? retrySwitch : undefined },
+            }
+          }
           ptz={
             ptz.offer === null || calibrating
               ? undefined
