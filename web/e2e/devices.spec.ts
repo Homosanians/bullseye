@@ -222,7 +222,9 @@ test('unsaved camera settings ask before another camera takes the panel', async 
   await panel.getByRole('tab', { name: 'Settings' }).click();
   const days = panel.getByRole('spinbutton', { name: 'Total days' });
   await days.fill('12');
-  await expect(panel.getByText('1 unsaved change')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(
+    '1 unsaved change',
+  );
 
   await table.getByRole('button', { name: 'Yard' }).click();
   const ask = page.getByRole('dialog', { name: 'Discard changes to Gate?' });
@@ -231,7 +233,7 @@ test('unsaved camera settings ask before another camera takes the panel', async 
   await expect(days).toHaveValue('12');
 
   await panel.getByRole('button', { name: 'Save' }).click();
-  await expect(panel.getByText(/Saved for this camera at/)).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Save' })).toBeDisabled();
   await table.getByRole('button', { name: 'Yard' }).click();
   await expect(page.getByRole('complementary', { name: 'Yard' })).toBeVisible();
 });

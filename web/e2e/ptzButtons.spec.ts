@@ -160,7 +160,8 @@ test('"Controls go the wrong way?" has the three switches and a live test that n
 
   await panel.getByRole('switch', { name: 'Swap up/down with left/right' }).click();
   await expect(panel.getByRole('switch', { name: 'Swap up/down with left/right' })).toBeChecked();
-  await expect(panel.getByText(/Saved for this camera/)).toBeVisible();
+  // Saved at once: the switches are on again when it is done, and say nothing (README rule 23).
+  await expect(panel.getByRole('switch', { name: 'Invert up and down' })).toBeEnabled();
   await panel.getByRole('switch', { name: 'Invert up and down' }).click();
   await expect(panel.getByRole('switch', { name: 'Invert up and down' })).toBeChecked();
   await expect(panel.getByRole('switch', { name: 'Invert left and right' })).not.toBeChecked();

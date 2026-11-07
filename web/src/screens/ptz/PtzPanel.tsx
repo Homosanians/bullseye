@@ -133,7 +133,14 @@ function NameDialog({
           <Button block onClick={onCancel}>
             Cancel
           </Button>
-          <Button block variant="primary" type="submit" disabled={trimmed === '' || busy}>
+          {/* Off with no name or the name as it was, busy while saving (README rule 23). */}
+          <Button
+            block
+            variant="primary"
+            type="submit"
+            disabled={trimmed === '' || trimmed === initial.trim()}
+            busy={busy}
+          >
             {confirmLabel}
           </Button>
         </ModalActions>
@@ -306,7 +313,7 @@ function AddPresetForm({
       )}
       <div className={styles.ptzAddButtons}>
         <Button onClick={onCancel}>Cancel</Button>
-        <Button variant="primary" type="submit" disabled={trimmed === '' || busy}>
+        <Button variant="primary" type="submit" disabled={trimmed === ''} busy={busy}>
           Save
         </Button>
       </div>
@@ -344,6 +351,12 @@ export function PtzPresets({
   );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  /** The message is a save that took: read out only. */
+  const [quiet, setQuiet] = useState(false);
+  const say = (text: string | null) => {
+    setQuiet(false);
+    setMessage(text);
+  };
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [adding, setAdding] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -377,14 +390,23 @@ export function PtzPresets({
     run().then(
       (result) => {
         setPending(false);
-        setMessage(actionText(result, where));
+        say(actionText(result, where));
       },
       (error: unknown) => {
         setPending(false);
-        if (busyOf(error) !== null) setMessage(null);
+        if (busyOf(error) !== null) say(null);
         fail(error);
       },
     );
+  };
+
+  /**
+   * A save that took: the list shows it, so it is only read out (README rule 23); a note of the
+   * camera's own (where it keeps the preset) stays in sight.
+   */
+  const quietly = (said: string, note: string) => {
+    setQuiet(!note);
+    setMessage(note || said);
   };
 
   const errorText = (error: unknown) => {
@@ -405,11 +427,8 @@ export function PtzPresets({
       // The slot said is the one the server read back from the camera, never the one typed.
       const token = result.preset?.token ?? null;
       const where = token !== null ? ` in slot ${token}` : '';
-      setMessage(
-        result.verified
-          ? `Saved “${name}”${where}.${result.note ? ` ${result.note}` : ''}`
-          : result.note || `Sent “${name}” to the camera. This server could not see it saved.`,
-      );
+      if (result.verified) quietly(`Saved “${name}”${where}.`, result.note);
+      else say(result.note || `Sent “${name}” to the camera. This server could not see it saved.`);
       read();
       return null;
     } catch (error) {
@@ -429,15 +448,15 @@ export function PtzPresets({
     try {
       const { result } = await api.rewritePtzPreset(deviceId, preset.key, force);
       setDialog(null);
-      const note = result.note ? ` ${result.note}` : '';
-      setMessage(
-        !result.ok
-          ? result.note || `The camera did not save this view over “${preset.name}”.`
-          : result.verified
-            ? `Saved this view over “${preset.name}”.${note}`
+      if (result.ok && result.verified)
+        quietly(`Saved this view over “${preset.name}”.`, result.note);
+      else
+        say(
+          !result.ok
+            ? result.note || `The camera did not save this view over “${preset.name}”.`
             : result.note ||
-              `Sent to the camera. This server could not see “${preset.name}” saved.`,
-      );
+                `Sent to the camera. This server could not see “${preset.name}” saved.`,
+        );
       read();
     } catch (error) {
       const uses = inUse(error);
@@ -446,7 +465,7 @@ export function PtzPresets({
         setDialog({ kind: 'rewrite', preset, uses });
       } else {
         setDialog(null);
-        setMessage(null);
+        say(null);
         fail(error);
       }
     }
@@ -459,7 +478,7 @@ export function PtzPresets({
       const answer = await api.renamePtzPreset(deviceId, preset.key, name);
       setPresets(answer.presets);
       setDialog(null);
-      setMessage(`Renamed to “${name}”. The camera keeps its own name.`);
+      quietly(`Renamed to “${name}”. The camera keeps its own name.`, '');
       return null;
     } catch (error) {
       return errorText(error);
@@ -473,7 +492,7 @@ export function PtzPresets({
     try {
       const answer = await api.deletePtzPreset(deviceId, preset.key, force);
       setDialog(null);
-      setMessage(answer.result.note !== '' ? answer.result.note : `Deleted “${preset.name}”.`);
+      say(answer.result.note !== '' ? answer.result.note : `Deleted “${preset.name}”.`);
       read();
       // Deleting the home Bullseye keeps takes the Home button away.
       control.reload();
@@ -484,7 +503,7 @@ export function PtzPresets({
         setDialog({ kind: 'delete', preset, uses });
       } else {
         setDialog(null);
-        setMessage(null);
+        say(null);
         fail(error);
       }
     }
@@ -499,7 +518,7 @@ export function PtzPresets({
     try {
       const result = await api.setPtzHome(deviceId, force);
       setDialog(null);
-      setMessage(
+      say(
         result.ok && result.verified
           ? `Home is set here.${result.note ? ` ${result.note}` : ''}`
           : result.note || 'Sent to the camera. This server could not see home change.',
@@ -513,7 +532,7 @@ export function PtzPresets({
         setDialog({ kind: 'home', uses });
       } else {
         setDialog(null);
-        setMessage(null);
+        say(null);
         fail(error);
       }
     }
@@ -559,7 +578,7 @@ export function PtzPresets({
 
   const canAdd = mayEdit && offer?.savePreset === true && !adding;
   const startAdding = () => {
-    setMessage(null);
+    say(null);
     focusAfter.current = null;
     setAdding(true);
   };
@@ -597,7 +616,7 @@ export function PtzPresets({
         </div>
       )}
       <div className={styles.ptzPresets}>
-        <Status className={styles.ptzPresetsResult}>{message}</Status>
+        <Status className={quiet ? 'sr-only' : styles.ptzPresetsResult}>{message}</Status>
         {head === undefined && canAdd && (
           <div className={styles.ptzPresetsBar}>
             <Button
@@ -825,6 +844,7 @@ export function PtzPresets({
             title={dialog.uses === null ? 'Rewrite preset' : 'This preset is in use'}
             confirmLabel={dialog.uses === null ? 'Rewrite' : 'Rewrite anyway'}
             destructive={dialog.uses !== null}
+            busy={pending}
             onCancel={closeDialog}
             onConfirm={() => {
               void rewrite(dialog.preset, dialog.uses !== null);

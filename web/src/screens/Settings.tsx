@@ -505,6 +505,7 @@ export function Settings({ path = '' }: Partial<ScreenProps>) {
               names={names}
               places={SETTING_PLACES}
               isHere={(path) => ownsPath(shownPaths, path)}
+              rows={shownPaths.length > 0}
             />
           )}
         </div>

@@ -45,6 +45,8 @@ export function MailServerCard() {
   const [changingPassword, setChangingPassword] = useState(false);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  /** Save's own run: its button is busy (README rule 23); the others only wait. */
+  const [savingNow, setSavingNow] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refused, setRefused] = useState<Record<string, string>>({});
   // What a test sent stays in sight; a save or a removal is only said: the button and the card show it.
@@ -94,8 +96,9 @@ export function MailServerCard() {
     setDraft((now) => ({ ...now, security }));
   }
 
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>, what: 'save' | 'other' = 'other') {
     setBusy(true);
+    setSavingNow(what === 'save');
     setError(null);
     setRefused({});
     setResult(null);
@@ -112,6 +115,7 @@ export function MailServerCard() {
       setError(detail ? `${title}. ${detail}` : title);
     } finally {
       setBusy(false);
+      setSavingNow(false);
     }
   }
 
@@ -133,7 +137,7 @@ export function MailServerCard() {
       take(server);
       setSaid('Mail server saved.');
       saving.confirm('Saved');
-    });
+    }, 'save');
 
   const sendTest = () =>
     run(async () => {
@@ -159,7 +163,8 @@ export function MailServerCard() {
         <>
           <Button
             variant="primary"
-            disabled={busy || !dirty}
+            disabled={!savingNow && (busy || !dirty)}
+            busy={savingNow}
             confirmed={dirty ? null : saving.confirmed}
             onClick={() => {
               void save();

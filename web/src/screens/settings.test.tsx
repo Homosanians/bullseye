@@ -192,8 +192,8 @@ test('a default shows no caption; it is read out with the control', async () => 
   expect(days).toHaveAccessibleDescription(expect.stringContaining('Default value.'));
   expect(within(form).queryByText('Default')).not.toBeInTheDocument();
   expect(resetButton(form, DAYS)).toBeNull();
-  // Nothing is unsaved, so there is no save bar.
-  expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  // Nothing is unsaved, so Save is off (README rule 23).
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 });
 
 test('a value set here shows only the link back to the default, with the default in it', async () => {
@@ -325,7 +325,7 @@ test('the numbers are shown with what the box really has', async () => {
   expect(within(await retention()).getByRole('spinbutton', { name: DAYS })).toHaveValue(30);
 });
 
-test('the save bar shows while something is unsaved; Save sends only what changed, with the revision', async () => {
+test('Save is on while something is unsaved; it sends only what changed, with the revision', async () => {
   const user = userEvent.setup();
   const { calls } = renderSettings();
   const form = await retention();
@@ -338,7 +338,7 @@ test('the save bar shows while something is unsaved; Save sends only what change
   expect(calls).toContain(
     'PATCH api/v1/settings {"values":{"retention.total_days":14},"revision":1}',
   );
-  expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   expect(calls.filter((call) => call === 'GET api/v1/health')).toHaveLength(2);
 });
 
@@ -444,7 +444,7 @@ test('Discard drops every unsaved change of the layer', async () => {
   await user.click(screen.getByRole('button', { name: 'Discard' }));
 
   expect(days).toHaveValue(30);
-  expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   expect(patches(calls)).toEqual([]);
 });
 
@@ -922,7 +922,7 @@ test('stored settings that cannot be read are warned about before any edit', asy
   expect(
     within(form).getByText(/Some stored settings cannot be read, so a value below/),
   ).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 });
 
 test('no warning about unreadable settings when all can be read', async () => {

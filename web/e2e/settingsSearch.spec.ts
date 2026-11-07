@@ -38,7 +38,9 @@ test('Ctrl+K from another area opens the settings search; a control in a result 
   expect(new URL(page.url()).hash).toBe('#/settings?q=disk%20too%20low');
 
   await first.getByRole('radio', { name: 'Equal' }).check();
-  await expect(page.getByText('1 unsaved change')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(
+    '1 unsaved change',
+  );
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Settings saved')).toBeVisible();
   await expect(first.getByRole('radio', { name: 'Equal' })).toBeChecked();

@@ -93,13 +93,19 @@ async function start() {
     box.raiseCameraAlert('workshop', 'camera-needs-login');
     // ?coverageDelay=<ms> makes the demo box slow to say what is recorded, to see the time
     // scroller's skeleton.
-    const delay = Number(new URLSearchParams(window.location.search).get('coverageDelay') ?? 0);
+    // ?writeDelay=<ms> makes it slow to answer a change, to see a busy Save (README rule 23).
+    const query = new URLSearchParams(window.location.search);
+    const delay = Number(query.get('coverageDelay') ?? 0);
+    const writeDelay = Number(query.get('writeDelay') ?? 0);
     mockFetch =
-      delay > 0
+      delay > 0 || writeDelay > 0
         ? async (input, init) => {
-            if (input.includes('/coverage')) {
-              await new Promise((resolve) => setTimeout(resolve, delay));
-            }
+            const wait = input.includes('/coverage')
+              ? delay
+              : (init?.method ?? 'GET') !== 'GET'
+                ? writeDelay
+                : 0;
+            if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
             return box.fetch(input, init);
           }
         : box.fetch;

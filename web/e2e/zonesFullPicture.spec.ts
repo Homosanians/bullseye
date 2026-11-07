@@ -25,9 +25,11 @@ test('an admin drags a zone corner on the big picture, saves, and Devices shows 
   await dragBy(page, corner, 60, 40);
   const after = await shareOf(corner, picture);
   expect(after.x).toBeGreaterThan(before.x + 0.02);
-  await expect(panel.getByText('1 unsaved change')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(
+    '1 unsaved change',
+  );
   await panel.getByRole('button', { name: 'Save' }).click();
-  await expect(panel.getByText('1 unsaved change')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Save' })).toBeDisabled();
   await expectNoSidewaysScroll(page, '#/live/gate?settings=zones');
 
   const inDevices = await shareInDevices(page, 'complementary');

@@ -22,15 +22,17 @@ async function expectNoSidewaysScroll(page: Page) {
 test('the total age is changed and saved from the save bar', async ({ page }) => {
   await page.goto('./?retention=days#/settings/storage/retention');
   const form = page.getByRole('form', { name: 'Retention' });
-  await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
 
   await form.getByRole('spinbutton', { name: DAYS }).fill('14');
-  await expect(page.getByText('1 unsaved change')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(
+    '1 unsaved change',
+  );
   await page.getByRole('button', { name: 'Save' }).click();
 
   await expect(page.getByText('Settings saved')).toBeVisible();
   await expect(form.locator(DAYS_ROW).getByRole('button', { name: RESET_DAYS })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
   await page.reload();
   // The mock keeps its state for one page load only; after a reload the default is back.
   await expect(
@@ -260,6 +262,7 @@ test('a camera gets its own total age in the docked panel, beside the table, and
   );
   await form.getByRole('spinbutton', { name: DAYS }).fill('9');
   await panel.getByRole('button', { name: 'Save' }).click();
+  await expect(panel.getByRole('button', { name: 'Save' })).toBeDisabled();
   await expect(form.getByText(/Set for this camera/)).toBeVisible();
   const status = panel.getByRole('status');
   await expect(status).toHaveText(/^Saved for this camera at /);

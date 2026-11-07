@@ -122,7 +122,9 @@ test('the handle is moved by keyboard in steps of five, Home and End, and the es
   await expect(handle).toHaveAttribute('aria-valuenow', '10');
   await page.keyboard.press('End');
   await expect(handle).toHaveAttribute('aria-valuenow', '90');
-  await expect(page.getByText('1 unsaved change')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(
+    '1 unsaved change',
+  );
 });
 
 for (const width of [1280, 768, 375]) {

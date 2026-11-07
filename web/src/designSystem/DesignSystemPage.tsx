@@ -2331,6 +2331,33 @@ function FiltersDoDontPattern() {
         ])}
       />
       <FilterDoDont
+        title="A settings page's Save is always there"
+        why="The bar came with the first edit and said '1 unsaved change'."
+        good={bad([
+          <span key="a">At rest: [Save] (off)</span>,
+          <span key="b">After an edit: [Save] Discard</span>,
+        ])}
+        bad={bad([<span key="a">1 unsaved change Discard [Save]</span>])}
+      />
+      <FilterDoDont
+        title="A control that saves on its own and fails"
+        why="'The change could not be saved.' as a line in View options."
+        good={
+          <span className={styles.doDontSpecimen}>
+            <Switch
+              label="Seamless tiles"
+              checked={false}
+              onChange={() => undefined}
+              saveFailure={{ reason: 'The box is busy.', onEnd: () => undefined }}
+            />
+          </span>
+        }
+        bad={bad([
+          <span key="a">Seamless tiles ◯</span>,
+          <span key="b">The change could not be saved.</span>,
+        ])}
+      />
+      <FilterDoDont
         title="Counts say their window"
         why="'Today' when the server counts the last 24 h."
         good={bad([<span key="a">46 in the last 24 h</span>])}

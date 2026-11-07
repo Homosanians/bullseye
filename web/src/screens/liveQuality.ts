@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../api/context';
 import { ApiError } from '../api/client';
+import { describeError } from './errors';
 import type { SettingValue, Settings, StreamRole } from '../api/types';
 import { DEFAULT_FIT, asFit, type PictureFit } from '../video/zoom';
 import { DEFAULT_LABELS, asLabelMode, type LabelMode } from './tileLabels';
@@ -78,8 +79,11 @@ export type GlobalLivePath =
   | 'liveview.thumbnails_follow_playback'
   | 'liveview.fit';
 
-/** How a change of a global setting ended: saved, refused for this session (403), or not saved. */
-export type ChangeResult = 'saved' | 'forbidden' | 'failed';
+/**
+ * How a change of a global setting ended: saved, refused for this session (403), or not saved,
+ * with why in the box's words (the old value is back).
+ */
+export type ChangeResult = 'saved' | 'forbidden' | { failed: string };
 
 export interface LiveSettings {
   /** Live tiles touch, like a video wall (`liveview.seamless_tiles`). */
@@ -272,7 +276,9 @@ export function useLiveSettings(deviceIds: readonly string[]): LiveSettings {
         if (alive.current && latest.current.get(path) === ask) {
           setGlobal({ ...current.current, [field]: before });
         }
-        return error instanceof ApiError && error.status === 403 ? 'forbidden' : 'failed';
+        if (error instanceof ApiError && error.status === 403) return 'forbidden';
+        const { title, detail } = describeError(error);
+        return { failed: detail ? `${title}. ${detail}` : title };
       }
     },
     [api, setGlobal],

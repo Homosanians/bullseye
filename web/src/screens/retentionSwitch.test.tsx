@@ -62,7 +62,7 @@ test('choosing Fixed days asks first when it would delete older footage, and say
   // Cancel keeps the automatic retention, and nothing is unsaved.
   await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
   expect(within(form).getByRole('radio', { name: 'Automatic (by space)' })).toBeChecked();
-  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 
   await user.click(
     within(within(form).getByRole('radiogroup', { name: 'Keep footage' })).getByText('Fixed days', {
