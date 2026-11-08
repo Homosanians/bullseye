@@ -47,7 +47,7 @@ So a change to the tokens is made in `design-system/`, followed by `npm run toke
 
 ## UI text and translations
 
-Every word on screen comes from a catalog: `locales/<lang>/<ns>.json` at the top level of the repository, ICU MessageFormat in nested JSON. English (`locales/en/`) is the source and is written by hand; other languages come from translation. The control plane embeds the catalogs and serves them at `GET /api/v1/i18n/<lang>/<ns>.json` (no sign-in needed, an ETag for caching, English for a language it has no catalog for). The web app loads `core` in the browser's language before the first screen, and any other namespace when a screen first asks for it.
+Every word on screen comes from a catalog: `locales/<lang>/<ns>.json` at the top level of the repository, ICU MessageFormat in nested JSON. English (`locales/en/`) is the source and is written by hand; other languages come from translation. The control plane embeds the catalogs and serves them at `GET /api/v1/i18n/<lang>/<ns>.json` (no sign-in needed, an ETag for caching, English for a language it has no catalog for). The web app bundles English `core`, so it draws even when the catalog route fails; it waits up to a second for `core` in the browser's language, then draws in English and switches when the catalog arrives. Any other namespace loads when a screen first asks for it.
 
 How to add text:
 

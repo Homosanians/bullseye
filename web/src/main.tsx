@@ -8,7 +8,7 @@ import { StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { I18nextProvider } from 'react-i18next';
 import { chooseLocale } from './i18n/locale';
-import { startI18n } from './i18n/startI18n';
+import { CATALOG_WAIT_MS, startI18n } from './i18n/startI18n';
 import { createApiClient, createShareClient, type Fetch } from './api/client';
 import { ApiContext, ShareClientContext } from './api/context';
 import type { BoxEventModel } from './api/types';
@@ -227,10 +227,11 @@ async function start() {
         : Promise.reject(new RecordingsUnavailable('The demo has no recordings to play.'));
   }
 
-  // The UI text: `core` in the browser's language, or English, before the first
-  // screen draws. ?lang=<tag> picks another in a development or mock build, ?lang=qps-ploc the
-  // pseudo-locale.
-  const i18n = await startI18n({
+  // The UI text: the browser's language, or English. ?lang=<tag> picks another in a
+  // development or mock build, ?lang=qps-ploc the pseudo-locale. English is bundled, so the app
+  // never waits on the catalog: it waits at most CATALOG_WAIT_MS for the language, so a quick
+  // answer draws in it at once, and a slow or failed one draws English and switches when it comes.
+  const { i18n, switched } = startI18n({
     fetch: mockFetch ?? ((input, init) => fetch(input, init)),
     locale: chooseLocale({
       search: window.location.search,
@@ -238,6 +239,7 @@ async function start() {
       allowQuery: import.meta.env.DEV || import.meta.env.VITE_API_MOCK === '1',
     }),
   });
+  await Promise.race([switched, new Promise((resolve) => setTimeout(resolve, CATALOG_WAIT_MS))]);
 
   const root = document.getElementById('root');
   if (!root) throw new Error('index.html has no #root element');

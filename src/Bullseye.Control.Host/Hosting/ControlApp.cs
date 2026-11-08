@@ -692,12 +692,13 @@ public static class ControlApp
             services.GetRequiredService<OutageRecorder>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
-        // Camera events by PullPoint (Task 35). Events are dated by the offsets the camera clock watch (Task 34) measures; a camera whose offset is
-        // not known yet has its events dated by their arrival, and their data says so.
         // The UI text catalogs: the shipped layer only; a language pack or an admin override is one more ICatalogLayer.
         builder.Services.AddSingleton<ICatalogLayer>(_ => ShippedCatalogs.Builtin());
         builder.Services.AddSingleton(services => new CatalogChain(services.GetServices<ICatalogLayer>()));
         builder.Services.AddSingleton<ILocalizer, MessageFormatLocalizer>();
+        builder.Services.AddSingleton(services => new CatalogResponses(services.GetRequiredService<CatalogChain>()));
+        // Camera events by PullPoint (Task 35). Events are dated by the offsets the camera clock watch (Task 34) measures; a camera whose offset is
+        // not known yet has its events dated by their arrival, and their data says so.
         builder.Services.AddSingleton(TopicMaps.Builtin());
         builder.Services.AddSingleton(new CameraEventOptions());
         builder.Services.AddSingleton(services => new CameraEventPaths(services.GetRequiredService<TimeProvider>()));

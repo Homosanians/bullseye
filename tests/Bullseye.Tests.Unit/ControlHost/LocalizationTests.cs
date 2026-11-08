@@ -137,6 +137,18 @@ public sealed partial class LocalizationTests
     }
 
     [Fact]
+    public void A_catalog_answer_is_made_once_per_language_and_namespace_and_kept()
+    {
+        var responses = new CatalogResponses(new CatalogChain([Sample()]));
+
+        CatalogResponse first = responses.For("pt", "core");
+
+        Assert.Same(first, responses.For("pt", "core"));
+        Assert.NotEqual(first.ETag, responses.For("en", "core").ETag);
+        Assert.Equal("""{"signIn":{"title":"Entrar"}}""", System.Text.Encoding.UTF8.GetString(first.Body));
+    }
+
+    [Fact]
     public async Task The_catalog_route_serves_a_namespace_as_nested_json_with_an_etag_and_without_a_session()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
