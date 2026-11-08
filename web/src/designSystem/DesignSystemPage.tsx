@@ -877,6 +877,8 @@ function Atoms() {
         <div className={styles.row}>
           <Badge>Labs</Badge>
           <Badge variant="subtle">New</Badge>
+          <Badge tone="warning">Needs models</Badge>
+          <Badge tone="danger">Failed</Badge>
           <Chip label="Ada" avatar onRemove={() => undefined} />
           <Avatar name="Ada Lovelace" size="sm" />
           <Avatar name="Ada Lovelace" />
@@ -969,6 +971,17 @@ function Molecules() {
             </ActionLinks>
           </div>
         </div>
+        {/* README rule 25: a text link ends with its words. */}
+        <DoDont
+          good={{
+            example: <Button variant="link">Module settings</Button>,
+            why: 'a text link ends with its words, which say where it goes.',
+          }}
+          bad={{
+            example: <Button variant="link">Module settings ›</Button>,
+            why: 'a "›" or ">" after a link\'s words.',
+          }}
+        />
         <Callout tone="info">Recording starts once the camera answers.</Callout>
         <Callout tone="warning">This camera&rsquo;s clock is 12 s off.</Callout>
         <Callout tone="danger" action={<Button variant="link">Replace login</Button>}>
@@ -1701,28 +1714,47 @@ function SettingsPattern() {
 function ModulesPattern() {
   const [plates, setPlates] = useState(true);
   const [confidence, setConfidence] = useState('90');
+  const rows = (
+    <SettingRow label="Minimum confidence">
+      <NumberField
+        label="Minimum confidence"
+        hideLabel
+        value={confidence}
+        onChange={setConfidence}
+        unit="%"
+      />
+    </SettingRow>
+  );
   return (
     <Block
       id="modules"
       title="Modules"
-      rule="A module's screens, menu entries, search filters and settings exist only while it is on. Its switch is the one row that stays: the Modules card on Intelligence, with what the switch does not say under it. Its own rows sit under the switch while it is on; off, they are not drawn, not disabled."
+      rule="A module's screens, menu entries, search filters and settings exist only while it is on. Its switch is on Settings › Modules, in its panel. Its everyday tuning is contributed, through its manifest, to the section where people look for it (a card on Intelligence, a camera panel's Detection group); its machinery and data stay in its panel. The two link to each other, and the slot (ModuleSettings) draws them: off, nothing is drawn, not disabled."
     >
-      <SettingGroup title="Modules">
-        <SettingRow label="Licence plates" note={plates ? undefined : 'On for 2 cameras'}>
-          <Switch label="Licence plates" hideLabel checked={plates} onChange={setPlates} />
-        </SettingRow>
-        {plates && (
-          <SettingRow label="Minimum confidence">
-            <NumberField
-              label="Minimum confidence"
-              hideLabel
-              value={confidence}
-              onChange={setConfidence}
-              unit="%"
-            />
-          </SettingRow>
-        )}
-      </SettingGroup>
+      <DoDont
+        good={{
+          example: (
+            <SettingGroup
+              title="Licence plates"
+              action={<Button variant="link">Module settings</Button>}
+            >
+              {rows}
+            </SettingGroup>
+          ),
+          why: "the module's tuning as its own card on Intelligence, drawn by the slot from its manifest, linked to its panel.",
+        }}
+        bad={{
+          example: (
+            <SettingGroup title="Modules">
+              <SettingRow label="Licence plates">
+                <Switch label="Licence plates" hideLabel checked={plates} onChange={setPlates} />
+              </SettingRow>
+              {plates && rows}
+            </SettingGroup>
+          ),
+          why: "a Modules card on Intelligence, the switch and the module's rows hard-wired into a page.",
+        }}
+      />
     </Block>
   );
 }

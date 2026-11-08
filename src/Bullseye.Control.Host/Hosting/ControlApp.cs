@@ -99,8 +99,8 @@ public static class ControlApp
         builder.Services.Configure<HostOptions>(host => host.ShutdownTimeout = ShutdownTimeout);
         builder.Services.AddSingleton(TimeProvider.System);
 
-        // The modules, read and checked now, so a bad manifest refuses the start rather than a request.
-        builder.Services.AddSingleton(ModuleRegistry.Builtin());
+        // The modules, read and checked at start; a manifest that does not pass turns off its own module, logged, and nothing else.
+        builder.Services.AddSingleton(services => ModuleRegistry.Builtin(services.GetRequiredService<ILoggerFactory>().CreateLogger<ModuleRegistry>()));
         builder.Services.AddSingleton(_ => new Meter(new MeterOptions(MeterName)));
         builder.Services.AddSingleton(_ => ControlDatabase.Open(Path.Combine(options.DataDirectory, ControlDatabase.FileName)));
         builder.Services.AddSingleton(_ => CameraKey(options));
@@ -648,6 +648,7 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new BestFrameStore(options.DataDirectory, services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddSingleton(services => new EventStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<BestFrameStore>()));
         builder.Services.AddSingleton(services => new AuditStore(services.GetRequiredService<LogDatabase>()));
+        builder.Services.AddSingleton(services => new ModuleData(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<LogDatabase>()));
         builder.Services.AddSingleton(services => new SeenKindStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
 
         // Search (Phase 1c, Task 2): it only reads. The footage state of a result is asked of the media core once per camera in 30 s.
@@ -1062,6 +1063,9 @@ public static class ControlApp
         {
             CreateOwnerOnly(options.DataDirectory);
             app.Services.GetRequiredService<ControlDatabase>();
+
+            // The modules, read and checked now: a manifest that does not pass is logged at start, its module off and failed.
+            app.Services.GetRequiredService<ModuleRegistry>();
 
             // The logs database and the events left open by the last run, now: a lock held by another process stops the start.
             app.Services.GetRequiredService<OpenEvents>();

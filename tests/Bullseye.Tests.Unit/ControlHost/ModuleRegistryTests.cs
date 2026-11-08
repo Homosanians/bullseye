@@ -12,15 +12,23 @@ public class ModuleRegistryTests
     private static ModuleRegistry Load(params JsonObject[] manifests) =>
         new([.. manifests.Select((manifest, i) => ($"m{i}.json", manifest.ToJsonString()))], ManifestSchema.Builtin());
 
+    /// <summary>The problems of the modules the manifests turn off; at least one is.</summary>
+    private static IReadOnlyList<string> Refused(params JsonObject[] manifests)
+    {
+        ModuleRegistry registry = Load(manifests);
+        Assert.NotEmpty(registry.Failed);
+        return [.. registry.Failed.SelectMany(module => module.Problems)];
+    }
+
     [Fact]
     public void A_manifest_missing_its_switch_is_refused_at_start()
     {
         JsonObject manifest = ModuleManifestTests.Plates();
         manifest.Remove("switch");
 
-        ControlStartException refused = Assert.Throws<ControlStartException>(() => Load(manifest));
+        IReadOnlyList<string> refused = Refused(manifest);
 
-        Assert.Contains(refused.Problems, problem => problem.Contains("m0.json", StringComparison.Ordinal) && problem.Contains("$.switch is missing", StringComparison.Ordinal));
+        Assert.Contains(refused, problem => problem.Contains("m0.json", StringComparison.Ordinal) && problem.Contains("$.switch is missing", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -31,11 +39,11 @@ public class ModuleRegistryTests
         JsonObject unowned = ModuleManifestTests.Plates();
         unowned["switch"]!["setting"] = SettingPaths.FaceRecognition;
 
-        ControlStartException notOnOff = Assert.Throws<ControlStartException>(() => Load(manifest));
-        ControlStartException notOwned = Assert.Throws<ControlStartException>(() => Load(unowned));
+        IReadOnlyList<string> notOnOff = Refused(manifest);
+        IReadOnlyList<string> notOwned = Refused(unowned);
 
-        Assert.Contains(notOnOff.Problems, problem => problem.Contains("not an on/off setting", StringComparison.Ordinal));
-        Assert.Contains(notOwned.Problems, problem => problem.Contains("not among the settings it owns", StringComparison.Ordinal));
+        Assert.Contains(notOnOff, problem => problem.Contains("not an on/off setting", StringComparison.Ordinal));
+        Assert.Contains(notOwned, problem => problem.Contains("not among the settings it owns", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -48,8 +56,8 @@ public class ModuleRegistryTests
 
         JsonObject unknown = ModuleManifestTests.Plates();
         unknown["settings"]!.AsArray().Add("plates.made_up");
-        ControlStartException refused = Assert.Throws<ControlStartException>(() => Load(unknown));
-        Assert.Contains(refused.Problems, problem => problem.Contains("plates.made_up", StringComparison.Ordinal) && problem.Contains("not in the settings catalogue", StringComparison.Ordinal));
+        IReadOnlyList<string> refused = Refused(unknown);
+        Assert.Contains(refused, problem => problem.Contains("plates.made_up", StringComparison.Ordinal) && problem.Contains("not in the settings catalogue", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -61,11 +69,11 @@ public class ModuleRegistryTests
         sameSetting["api"]!["prefix"] = "/api/v1/plates-two";
         JsonObject samePrefix = Owning(SettingPaths.FaceRecognition, "faces", "/api/v1/plates");
 
-        ControlStartException settings = Assert.Throws<ControlStartException>(() => Load(first, sameSetting));
-        ControlStartException prefix = Assert.Throws<ControlStartException>(() => Load(first, samePrefix));
+        IReadOnlyList<string> settings = Refused(first, sameSetting);
+        IReadOnlyList<string> prefix = Refused(first, samePrefix);
 
-        Assert.Contains(settings.Problems, problem => problem.Contains($"The setting {SettingPaths.Plates} is claimed by more than one module", StringComparison.Ordinal));
-        Assert.Contains(prefix.Problems, problem => problem.Contains("claim the same API section", StringComparison.Ordinal));
+        Assert.Contains(settings, problem => problem.Contains($"The setting {SettingPaths.Plates} is claimed by more than one module", StringComparison.Ordinal));
+        Assert.Contains(prefix, problem => problem.Contains("claim the same API section", StringComparison.Ordinal));
 
         // A prefix that only begins with the same letters is another section.
         ModuleRegistry apart = Load(first, Owning(SettingPaths.FaceRecognition, "faces", "/api/v1/platesx"));
@@ -82,6 +90,7 @@ public class ModuleRegistryTests
         manifest["switch"]!["setting"] = setting;
         manifest["settings"] = new JsonArray(setting);
         manifest["api"]!["prefix"] = prefix;
+        manifest.Remove("contributes");
         return manifest;
     }
 }

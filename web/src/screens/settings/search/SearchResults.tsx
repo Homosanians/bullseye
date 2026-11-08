@@ -1,6 +1,6 @@
 import { ArrowRight } from 'lucide-react';
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
-import type { Health } from '../../../api/types';
+import type { Health, ModuleInfo } from '../../../api/types';
 import { usePermissions } from '../../../api/permissions';
 import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
@@ -13,7 +13,8 @@ import { TimeBoxCard, TimeCamerasCard } from '../TimeSection';
 import { DetectionCard, IntelligenceModelCard } from '../Intelligence';
 import { isAdminOnlyHref } from '../sectionList';
 import { MailServerCard } from '../MailServerCard';
-import { ModulesCard } from '../ModulesCard';
+import { ModuleSettings } from '../../../modules/ModuleSettings';
+import { ModuleSwitchesCard } from '../ModulesSection';
 import { modulesOn, useModules } from '../../../modules/useModules';
 import { DeliveryCards } from '../DeliveryCards';
 import {
@@ -46,8 +47,9 @@ import {
   CATALOG,
   cardPlace,
   highlightKeys,
-  SEARCH_CARDS,
-  type CardId,
+  moduleEntries,
+  searchCardOf,
+  type SearchCardId,
   type SearchCard,
 } from './catalog';
 import { ActionResults } from './ActionResults';
@@ -69,7 +71,7 @@ const THEME_WORDS: Record<ThemeChoice, string> = {
 
 export interface SettingsSearch {
   query: Query;
-  hits: CardHit<CardId>[];
+  hits: CardHit<SearchCardId>[];
   /** The query as searched, when it is not as typed: typed with the Russian layout on. */
   searchedAs: string | null;
 }
@@ -93,13 +95,15 @@ export function useSettingsSearch(text: string, scope: SettingsScope): SettingsS
   const index = useMemo(
     () =>
       loaded
-        ? buildIndex({ stored }, { themeLabel: THEME_WORDS[choice], paths, modulesOn: on }).filter(
-            (row) =>
-              isAdmin ||
-              (!isAdminOnlyHref(SEARCH_CARDS[row.card].href) && !SEARCH_CARDS[row.card].adminOnly),
-          )
+        ? buildIndex(
+            { stored },
+            { themeLabel: THEME_WORDS[choice], paths, modulesOn: on, modules },
+          ).filter((row) => {
+            const card = searchCardOf(row.card, modules);
+            return isAdmin || (!isAdminOnlyHref(card.href) && !card.adminOnly);
+          })
         : [],
-    [loaded, stored, choice, isAdmin, paths, on],
+    [loaded, stored, choice, isAdmin, paths, on, modules],
   );
   const fresh = useMemo(() => {
     const query = parseQuery(text);
@@ -137,7 +141,7 @@ export function useSettingsSearch(text: string, scope: SettingsScope): SettingsS
 function keepShown(
   shown: SettingsSearch,
   fresh: SettingsSearch,
-  index: readonly IndexedRow<CardId>[],
+  index: readonly IndexedRow<SearchCardId>[],
 ): SettingsSearch {
   const now = new Map(fresh.hits.map((hit) => [hit.card, hit]));
   const indexed = new Set(index.map((row) => row.card));
@@ -149,13 +153,15 @@ function keepShown(
 }
 
 /** The settings paths of the rows in these cards: the rows that are in the page while searching. */
-export function pathsOf(hits: readonly CardHit<CardId>[]): Set<string> {
-  const cards = new Set(hits.map((hit) => hit.card));
+export function pathsOf(
+  hits: readonly CardHit<SearchCardId>[],
+  modules: readonly ModuleInfo[],
+): Set<string> {
+  const cards = new Set<string>(hits.map((hit) => hit.card));
   return new Set(
-    CATALOG.filter((entry) => cards.has(entry.card)).flatMap((entry) => [
-      entry.key,
-      ...(entry.alsoPaths ?? []),
-    ]),
+    [...CATALOG, ...moduleEntries(modules)]
+      .filter((entry) => cards.has(entry.card))
+      .flatMap((entry) => [entry.key, ...(entry.alsoPaths ?? [])]),
   );
 }
 
@@ -165,10 +171,17 @@ export function CardView({
   scope,
   health,
 }: {
-  id: CardId;
+  id: SearchCardId;
   scope: SettingsScope;
   health: Health | null;
 }) {
+  // A card a module adds to a page: `module:<id>:<target>`, drawn by the contribution slot.
+  if (id.startsWith('module:')) {
+    const [, module = '', target = ''] = id.split(':');
+    // A module's own card is its panel's: its switch and its own settings.
+    if (target === 'modules') return <ModuleSwitchesCard scope={scope} module={module} />;
+    return <ModuleSettings target={target} module={module} scope={scope} />;
+  }
   switch (id) {
     case 'general.theme':
       return <ThemeCard />;
@@ -202,8 +215,6 @@ export function CardView({
       return <IntelligenceModelCard scope={scope} />;
     case 'intelligence.detection':
       return <DetectionCard scope={scope} />;
-    case 'intelligence.modules':
-      return <ModulesCard scope={scope} />;
     case 'notifications.device':
       return <PushDevicesCard />;
     case 'notifications.email':
@@ -284,6 +295,7 @@ export function SearchResults({
 }: SearchResultsProps) {
   const { query, hits, searchedAs } = search;
   const { isAdmin } = usePermissions();
+  const modules = useModules();
   const mark = useMemo(
     () =>
       (label: string): ReactNode =>
@@ -400,7 +412,7 @@ export function SearchResults({
           {hits.length > 0 && (
             <ul className={styles.resultList} aria-label="Settings found">
               {hits.map((hit) => {
-                const card = SEARCH_CARDS[hit.card];
+                const card = searchCardOf(hit.card, modules);
                 const highlight: RowHighlight = { rows: highlightKeys(hit.rows), mark };
                 const view = <CardView id={card.id} scope={scope} health={health} />;
                 return (
