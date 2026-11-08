@@ -5,9 +5,11 @@ import {
   FILTER_ALL_EVENTS_ID,
   FILTER_DETECTIONS_ID,
   FILTER_SYSTEM_PREFIX,
+  type FilterListGroup,
   type FilterPlace,
   type SavedFilter,
 } from '../api/types';
+import { CORE_GROUPS } from './filterGroups';
 
 /*
  * The saved filters, read once per client and shared by every screen that lists them:
@@ -26,6 +28,8 @@ export interface FiltersSnapshot {
   others: readonly SavedFilter[];
   /** My places (order, pin, hide). */
   places: readonly FilterPlace[];
+  /** The groups every list draws its filters under, as the box orders them (its core four until read). */
+  groups?: readonly FilterListGroup[];
 }
 
 const EMPTY: FiltersSnapshot = {
@@ -34,6 +38,7 @@ const EMPTY: FiltersSnapshot = {
   filters: [],
   others: [],
   places: [],
+  groups: CORE_GROUPS,
 };
 
 interface Store {
@@ -91,6 +96,7 @@ export function readFilters(api: ApiClient): Promise<void> {
         filters: list.filters,
         others: list.others ?? [],
         places: places ?? store.snapshot.places,
+        groups: list.groups !== undefined && list.groups.length > 0 ? list.groups : CORE_GROUPS,
       });
     },
     () => {
@@ -167,6 +173,10 @@ export interface FilterLists {
   shown: readonly SavedFilter[];
   /** My filters I hid: kept out of the pickers, listed apart in the left column to be shown again. */
   hidden: readonly SavedFilter[];
+  /** Shown and hidden together, in the one order (a hidden one chosen keeps its place in a picker). */
+  ordered: readonly SavedFilter[];
+  /** The groups to draw them under (`filterSections`). */
+  groups: readonly FilterListGroup[];
   /** The system filters (camera offline and the rest): My subscriptions only. */
   system: readonly SavedFilter[];
   /** An admin's: others' private filters. */
@@ -197,6 +207,8 @@ export function filterLists(snapshot: FiltersSnapshot): FilterLists {
     builtIns,
     shown: ordered.filter((filter) => place.get(filter.id)?.hidden !== true),
     hidden: ordered.filter((filter) => place.get(filter.id)?.hidden === true),
+    ordered,
+    groups: snapshot.groups ?? CORE_GROUPS,
     system: read.filter(isSystemFilter),
     others: snapshot.others,
   };

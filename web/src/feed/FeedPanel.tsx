@@ -1,14 +1,11 @@
-import { SlidersHorizontal } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { BoxEventModel } from '../api/types';
-import { Button } from '../components/Button';
-import { Icon } from '../components/Icon';
 import type { CameraNaming } from '../screens/timeline/cameraNaming';
 import type { ZoneClock } from '../screens/zoneClock';
-import { conditionCount, rowEvent } from './feedRows';
+import { filterIdOf, type FeedChoice } from './feedChoice';
+import { rowEvent } from './feedRows';
 import { FeedList, type ListDay } from './FeedList';
 import { FeedPicker } from './FeedPicker';
-import { FilterSheet, type SheetCamera } from './FilterSheet';
 import { useFeed } from './useFeed';
 import type { FeedState } from './useFeedState';
 import styles from './feed.module.css';
@@ -17,9 +14,9 @@ export interface FeedPanelProps {
   state: FeedState;
   /** The cameras listed: the one camera of its panel, or the grid's. */
   cameraIds: readonly string[];
-  /** The cameras the sheet may choose among, with their names. */
-  sheetCameras: readonly SheetCamera[];
   cameraName: CameraNaming;
+  /** The one camera's name, for the empty list's line; absent on the grid. */
+  emptyCamera?: string;
   clock: ZoneClock;
   leadInMs: number;
   onPlay: (timeMs: number, event: BoxEventModel) => void;
@@ -33,14 +30,30 @@ export interface FeedPanelProps {
 }
 
 /**
- * The Feed tab beside the timeline: the picker, the filter's button with the count
- * of conditions set, the view's "⋯" (save as view, rename, delete), and the list.
+ * The empty list's one line, naming what is empty: the saved filter chosen, else the camera
+ * ("Nothing from Dune yet"). The feed reads any time, so no time is named.
+ */
+export function feedEmptyWords(
+  choice: FeedChoice,
+  savedName: string | null,
+  camera: string | undefined,
+): string {
+  if (filterIdOf(choice) !== null) return `Nothing from ${savedName ?? 'this filter'} yet`;
+  if (choice === 'detections')
+    return camera === undefined ? 'No detections yet' : `No detections from ${camera} yet`;
+  return camera === undefined ? 'No events from these cameras yet' : `Nothing from ${camera} yet`;
+}
+
+/**
+ * The Feed tab beside the timeline (one Filter): the picker of saved filters, in the
+ * one grouping every filter list shares, and the list under the filter chosen. No refinement of
+ * its own: a filter is changed on the Events page, where it is kept.
  */
 export function FeedPanel({
   state,
   cameraIds,
-  sheetCameras,
   cameraName,
+  emptyCamera,
   clock,
   leadInMs,
   onPlay,
@@ -50,14 +63,12 @@ export function FeedPanel({
   chips = false,
   shows,
 }: FeedPanelProps) {
-  const feed = useFeed(state.show, state.filter, cameraIds, enabled, state.time, clock);
+  const feed = useFeed(state.show, state.filter, cameraIds, enabled, 'any', clock);
   // The list keeps to the kinds the timeline's event filter shows.
   const shownRows = useMemo(
     () => (shows === undefined ? feed.rows : feed.rows.filter((row) => shows(rowEvent(row)))),
     [feed.rows, shows],
   );
-  const [sheet, setSheet] = useState(false);
-  const count = conditionCount(state.filter, state.time);
 
   return (
     <div className={styles.feedPanel} data-testid="feed-panel">
@@ -68,23 +79,6 @@ export function FeedPanel({
           lists={state.filters.lists}
           chips={chips}
         />
-        <span className={styles.feedBarActions}>
-          <Button
-            icon
-            aria-label={count === 0 ? 'Filter' : `Filter, ${String(count)} set`}
-            title="Filter"
-            onClick={() => {
-              setSheet(true);
-            }}
-          >
-            <Icon icon={SlidersHorizontal} />
-            {count > 0 && (
-              <span className={styles.feedCount} aria-hidden="true">
-                {count}
-              </span>
-            )}
-          </Button>
-        </span>
       </div>
       <FeedList
         show={state.show}
@@ -101,20 +95,15 @@ export function FeedPanel({
         onMore={feed.more}
         now={now}
         day={day}
+        emptyWords={feedEmptyWords(state.choice, state.saved?.name ?? null, emptyCamera)}
+        {...(state.choice === 'all'
+          ? {}
+          : {
+              onShowAll: () => {
+                state.choose('all');
+              },
+            })}
       />
-      {sheet && (
-        <FilterSheet
-          show={state.show}
-          filter={state.filter}
-          onChange={state.setFilter}
-          time={state.time}
-          onTimeChange={state.setTime}
-          cameras={sheetCameras}
-          onClose={() => {
-            setSheet(false);
-          }}
-        />
-      )}
     </div>
   );
 }

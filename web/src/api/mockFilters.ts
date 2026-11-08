@@ -516,16 +516,34 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
   const handlers: FiltersHandlers = {
     'GET filters': () => {
       const order = new Map(placesOf().map((place) => [place.filterId, place.position]));
+      // The box's groups (2026-11-08): built-ins System, public Shared, mine Mine, others' Other.
+      const grouped = (filter: SavedFilter): SavedFilter => ({
+        ...seen(filter),
+        group:
+          filter.builtIn !== null
+            ? 'system'
+            : filter.ownerUserId === null
+              ? 'shared'
+              : filter.ownerUserId === env.userId()
+                ? 'mine'
+                : 'other',
+      });
       const mine = all()
         .filter(usable)
         .sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9))
-        .map(seen);
+        .map(grouped);
       const others = env.isAdmin()
         ? all()
             .filter((filter) => !usable(filter))
-            .map(seen)
+            .map(grouped)
         : undefined;
-      return ok(200, others ? { filters: mine, others } : { filters: mine });
+      const groups = [
+        { id: 'system', label: 'System', order: 0 },
+        { id: 'mine', label: 'Mine', order: 100 },
+        { id: 'shared', label: 'Shared', order: 200 },
+        { id: 'other', label: "Other people's", order: 300 },
+      ];
+      return ok(200, others ? { filters: mine, others, groups } : { filters: mine, groups });
     },
 
     'POST filters': (request) => {

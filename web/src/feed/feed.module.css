@@ -22,17 +22,13 @@
   min-width: 0;
 }
 
-.feedBarActions {
-  display: inline-flex;
+/* A hairline between the chips of two filter groups (one grouping, 2026-11-08). */
+.feedChipsDivider {
   flex: none;
-  gap: var(--space-1);
-}
-
-/* The count of conditions set, beside the filter's icon (the button's own gap between them). */
-.feedCount {
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-bold);
-  font-variant-numeric: tabular-nums;
+  align-self: stretch;
+  width: var(--border-width);
+  margin: var(--space-1) 0;
+  background: var(--color-border);
 }
 
 /* On a phone the picker is chips in one row that scrolls sideways (a strip). */
@@ -226,13 +222,7 @@
   flex: none;
 }
 
-/* ---------- The filter sheet ---------- */
-.feedSheet {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-group);
-}
-
+/* ---------- The filter's sections (`FilterFields`, the filter editor's) ---------- */
 .feedSheetSection {
   display: flex;
   flex-direction: column;
@@ -292,10 +282,6 @@
 }
 
 /* The time's Select on the title's row, as the other sections' switch, and no wider. */
-.feedSheetTime {
-  flex: none;
-}
-
 .feedToastCorner {
   position: fixed;
   right: var(--space-4);

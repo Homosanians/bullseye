@@ -20422,6 +20422,30 @@
           }
         }
       },
+      "FilterListGroupModel": {
+        "required": [
+          "id",
+          "label",
+          "order"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "order": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "FilterListModel": {
         "required": [
           "filters",
@@ -20442,6 +20466,15 @@
             ],
             "items": {
               "$ref": "#/components/schemas/FilterModel"
+            }
+          },
+          "groups": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/FilterListGroupModel"
             }
           }
         }
@@ -20524,6 +20557,12 @@
             "format": "int32"
           },
           "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "group": {
             "type": [
               "null",
               "string"

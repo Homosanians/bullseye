@@ -333,3 +333,34 @@ test('has no accessibility violations, closed or open', async () => {
   expect(await violations(container)).toEqual([]);
   expect(within(list()).getAllByRole('option')).toHaveLength(OPTIONS.length);
 });
+
+const GROUPED = [
+  { value: 'all', label: 'All events', group: 'system', groupLabel: null },
+  { value: 'det', label: 'Detections', group: 'system', groupLabel: null },
+  { value: 'drive', label: 'Dune', group: 'mine', groupLabel: 'Mine' },
+  { value: 'alarms', label: 'Camera alarms', group: 'shared', groupLabel: 'Shared' },
+];
+
+test('grouped options stand in labelled groups, a hairline between, the keys walk across them', async () => {
+  const onChange = vi.fn();
+  const { container } = render(
+    <Select label="Show" options={GROUPED} value="drive" onChange={onChange} />,
+  );
+  await userEvent.click(screen.getByRole('combobox', { name: 'Show' }));
+  const listbox = screen.getByRole('listbox');
+  const groups = within(listbox).getAllByRole('group');
+  expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual([null, 'Mine', 'Shared']);
+  // The selected one stays in its place.
+  expect(
+    within(listbox)
+      .getAllByRole('option')
+      .map((option) => option.textContent),
+  ).toEqual(['All events', 'Detections', 'Dune', 'Camera alarms']);
+  expect(within(listbox).getByRole('option', { name: 'Dune' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await userEvent.keyboard('{ArrowDown}{Enter}');
+  expect(onChange.mock.calls.at(-1)?.[0]).toMatchObject({ target: { value: 'alarms' } });
+  expect(await violations(container)).toEqual([]);
+});

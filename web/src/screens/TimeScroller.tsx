@@ -1067,17 +1067,6 @@ export function TimeScroller({
     }
     playEvent(timeMs, event);
   };
-  /** The cameras the feed's filter may choose among, named. */
-  const sheetCameras = useMemo(
-    () =>
-      cameras === undefined
-        ? [{ id: deviceId, name: cameraName ?? deviceId }]
-        : cameras.map((camera) => ({
-            id: camera.id,
-            name: gridDetections?.nameOf(camera.id) ?? camera.id,
-          })),
-    [cameras, deviceId, cameraName, gridDetections],
-  );
   const menuEvents = cameraEvents;
   // Where the strip has the room (a phone held upright, the full-width scroller under the picture
   // of an upright tablet) the pictures are bigger than the desktop column's but no wider than `--size-phone-picture`, so that
@@ -2388,7 +2377,7 @@ export function TimeScroller({
           <FeedPanel
             state={feedState}
             cameraIds={listedCameras}
-            sheetCameras={sheetCameras}
+            {...(cameras === undefined ? { emptyCamera: cameraName ?? deviceId } : {})}
             cameraName={listNaming}
             clock={clock}
             leadInMs={leadInMs}

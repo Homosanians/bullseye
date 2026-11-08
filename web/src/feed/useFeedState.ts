@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { FeedFilter, FeedShow, SavedFilter } from '../api/types';
 import { type Filters, useFilters } from '../filters/useFilters';
 import {
@@ -9,21 +9,16 @@ import {
   showOf,
   useFeedChoice,
 } from './feedChoice';
-import type { FeedTime } from './feedRows';
 
 export interface FeedState {
   choice: FeedChoice;
   /** What the server is asked for: a saved filter is every event under it. */
   show: FeedShow;
   /**
-   * The filter set now over the list: the sheet's conditions, with the saved filter's id
-   * (`saved`) when one is chosen, so that every reading (the list, the timeline's marks) passes it.
+   * The filter over the list: the saved filter's id (`saved`) when one is chosen, so that every
+   * reading (the list, the timeline's marks) passes it; nothing for All events and Detections.
    */
   filter: FeedFilter;
-  setFilter: (filter: FeedFilter) => void;
-  /** The time the list keeps to (the sheet's Time). */
-  time: FeedTime;
-  setTime: (time: FeedTime) => void;
   choose: (choice: FeedChoice) => void;
   /** The saved filter chosen, or null for All events and Detections (and until it is read). */
   saved: SavedFilter | null;
@@ -31,12 +26,10 @@ export interface FeedState {
   filters: Filters;
 }
 
-const NO_FILTER: FeedFilter = {};
-
 /**
- * What a feed shows and under which filter, shared by the list and the timeline's
- * marks, which follow it. The choice is remembered per user; the sheet's filter is the one set now,
- * and goes when another choice is made.
+ * What a feed shows (one Filter), shared by the list and the timeline's marks, which
+ * follow it: All events, Detections or one saved filter, nothing more. The choice is remembered
+ * per user.
  */
 export function useFeedState(
   enabled: boolean,
@@ -46,7 +39,7 @@ export function useFeedState(
    */
   shown: FeedChoice | null = null,
 ): FeedState {
-  const [remembered, setChoice] = useFeedChoice();
+  const [remembered, choose] = useFeedChoice();
   const choice = currentChoice(shown ?? remembered);
   const filters = useFilters(enabled);
   const savedId = filterIdOf(choice);
@@ -56,58 +49,9 @@ export function useFeedState(
   const gone = savedId !== null && saved === null && filters.loaded && !filters.failed;
   const shownChoice: FeedChoice = gone ? DEFAULT_CHOICE : choice;
   const shownId = gone ? null : savedId;
-  const [held, setHeld] = useState<{
-    choice: FeedChoice;
-    filter: FeedFilter | null;
-    time: FeedTime;
-  }>({ choice, filter: null, time: 'any' });
-  const own = (held.choice === shownChoice ? held.filter : null) ?? NO_FILTER;
-  const time = held.choice === shownChoice ? held.time : 'any';
-  const ownJson = JSON.stringify(own);
-  const filter = useMemo<FeedFilter>(() => {
-    const sheet = JSON.parse(ownJson) as FeedFilter;
-    delete sheet.saved;
-    return shownId === null ? sheet : { ...sheet, saved: shownId };
-  }, [ownJson, shownId]);
-  const choose = useCallback(
-    (next: FeedChoice) => {
-      setChoice(next);
-      setHeld({ choice: next, filter: null, time: 'any' });
-    },
-    [setChoice],
-  );
-  const setFilter = useCallback(
-    (next: FeedFilter) => {
-      setHeld((was) => ({
-        choice: shownChoice,
-        filter: next,
-        time: was.choice === shownChoice ? was.time : 'any',
-      }));
-    },
-    [shownChoice],
-  );
-  const setTime = useCallback(
-    (next: FeedTime) => {
-      setHeld((was) =>
-        was.choice === shownChoice
-          ? { ...was, time: next }
-          : { choice: shownChoice, filter: null, time: next },
-      );
-    },
-    [shownChoice],
-  );
+  const filter = useMemo<FeedFilter>(() => (shownId === null ? {} : { saved: shownId }), [shownId]);
   return useMemo(
-    () => ({
-      choice: shownChoice,
-      show: showOf(shownChoice),
-      filter,
-      setFilter,
-      time,
-      setTime,
-      choose,
-      saved,
-      filters,
-    }),
-    [shownChoice, filter, setFilter, time, setTime, choose, saved, filters],
+    () => ({ choice: shownChoice, show: showOf(shownChoice), filter, choose, saved, filters }),
+    [shownChoice, filter, choose, saved, filters],
   );
 }

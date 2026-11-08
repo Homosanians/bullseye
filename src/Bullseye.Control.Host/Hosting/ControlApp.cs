@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
 using Bullseye.Control.Domain.Events;
+using Bullseye.Control.Domain.Filters;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Domain.SystemHealth;
 using Bullseye.Control.Host.Adoption;
@@ -452,6 +453,8 @@ public static class ControlApp
         // A project decision, filters rework F1: the filters, and the one-shot copy of today's rules and views into them, after day one.
         builder.Services.AddSingleton(services => new FilterStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new FilterQuery(services.GetRequiredService<LogDatabase>()));
+        // The filter groups: the core's four and any registered beside them (an additive extension point; none is today).
+        builder.Services.AddSingleton(services => new FilterListGroups(services.GetServices<FilterListGroup>()));
         builder.Services.AddSingleton<FilterPreviewGate>();
         builder.Services.AddSingleton(services => new FilterMigration(
             services.GetRequiredService<ControlDatabase>(),
