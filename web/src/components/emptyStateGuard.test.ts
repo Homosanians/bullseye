@@ -62,9 +62,6 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'No tags yet': "a FilterGroup's empty line, in the gallery",
     'No events yet': "a camera's reading (Readings), in the gallery: not a list",
   },
-  'filters/NotifyMe.tsx': {
-    'No one yet': "a fact's value (who a filter notifies), not a list",
-  },
 };
 
 /**

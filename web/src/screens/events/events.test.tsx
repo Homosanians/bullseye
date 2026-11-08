@@ -562,8 +562,8 @@ test('on a phone the editor is its own full-screen sheet, named for the filter, 
     within(sheet).getByRole('region', { name: 'Front door people: conditions' }),
   ).toBeInTheDocument();
   expect(screen.queryByRole('dialog', { name: 'Filters' })).toBeNull();
-  // A row's panel opens inside the sheet, not as a second one.
-  await user.click(within(sheet).getByRole('button', { name: /^Cameras:/ }));
-  expect(within(sheet).getByRole('button', { name: 'Back' })).toBeInTheDocument();
+  // One page in the sheet: the cameras in place, no panel and no second sheet.
+  expect(within(sheet).getByRole('region', { name: 'Cameras' })).toBeInTheDocument();
+  expect(within(sheet).queryByRole('button', { name: 'Back' })).toBeNull();
   expect(screen.queryByRole('dialog', { name: 'Cameras' })).toBeNull();
 });

@@ -48,7 +48,7 @@ function Places({
   );
 }
 
-test('the cameras are one CheckboxTree under "All cameras"; a ticked camera carries its choice at the row end', async () => {
+test('the cameras are one CheckboxTree under "All cameras"; a ticked camera carries a quiet choice at the row end', async () => {
   const user = userEvent.setup();
   const onChange = vi.fn();
   render(<Places start={{ whole: ['gate'], zoned: {} }} onChange={onChange} />);
@@ -57,11 +57,9 @@ test('the cameras are one CheckboxTree under "All cameras"; a ticked camera carr
   const all = within(tree).getByRole('checkbox', { name: 'All cameras' });
   expect((all as HTMLInputElement).indeterminate).toBe(true);
   // No wide strip under the camera: a small choice at the end of its row.
-  expect(screen.queryByRole('radiogroup')).toBeNull();
-  const choice = screen.getByRole('button', { name: 'Gate: Whole picture' });
-  expect(choice).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.getByRole('combobox', { name: 'Gate: where' })).toHaveTextContent('Whole picture');
   // An unticked camera has none.
-  expect(screen.queryByRole('button', { name: /^Yard:/ })).toBeNull();
+  expect(screen.queryByRole('combobox', { name: 'Yard: where' })).toBeNull();
 
   await user.click(within(tree).getByRole('checkbox', { name: 'Yard' }));
   expect(onChange).toHaveBeenLastCalledWith({ whole: ['gate', 'yard'], zoned: {} });
@@ -71,46 +69,41 @@ test('the cameras are one CheckboxTree under "All cameras"; a ticked camera carr
   expect(onChange).toHaveBeenLastCalledWith({ whole: [], zoned: {} });
 });
 
-test('the choice opens the zone choice under its row: whole picture or some zones, "2 zones" after', async () => {
+test('the choice is the whole picture, one zone, or some zones ticked under the row ("2 zones" after)', async () => {
   const user = userEvent.setup();
   const onChange = vi.fn();
   render(<Places start={{ whole: ['gate', 'yard'], zoned: {} }} onChange={onChange} />);
+  const where = () => screen.getByRole('combobox', { name: 'Gate: where' });
 
-  await user.click(screen.getByRole('button', { name: 'Gate: Whole picture' }));
-  const where = screen.getByRole('radiogroup', { name: 'Gate: where' });
-  await user.click(within(where).getByRole('radio', { name: 'In zones' }));
-  expect(onChange).toHaveBeenLastCalledWith({ whole: ['yard'], zoned: { gate: [] } });
-  // None picked yet: said plainly, the camera counts nowhere until one is.
-  expect(screen.getByText('Pick a zone, or this camera counts nowhere.')).toBeInTheDocument();
+  await user.click(where());
+  await user.click(screen.getByRole('option', { name: 'Dune' }));
+  expect(onChange).toHaveBeenLastCalledWith({ whole: ['yard'], zoned: { gate: ['z1'] } });
+  expect(where()).toHaveTextContent('Dune');
+  expect(screen.queryByRole('group', { name: 'Gate: zones, any of' })).toBeNull();
 
+  await user.click(where());
+  await user.click(screen.getByRole('option', { name: 'Some zones…' }));
   const zones = screen.getByRole('group', { name: 'Gate: zones, any of' });
-  await user.click(within(zones).getByRole('checkbox', { name: 'Dune' }));
   await user.click(within(zones).getByRole('checkbox', { name: 'Path' }));
   expect(onChange).toHaveBeenLastCalledWith({ whole: ['yard'], zoned: { gate: ['z1', 'z2'] } });
-  expect(screen.getByRole('button', { name: 'Gate: 2 zones' })).toHaveAttribute(
-    'aria-expanded',
-    'true',
-  );
+  expect(where()).toHaveTextContent('2 zones');
 
-  await user.click(within(where).getByRole('radio', { name: 'Whole picture' }));
+  await user.click(where());
+  await user.click(screen.getByRole('option', { name: 'Whole picture' }));
   expect(onChange).toHaveBeenLastCalledWith({ whole: ['yard', 'gate'], zoned: {} });
-  await user.click(screen.getByRole('button', { name: 'Gate: Whole picture' }));
-  expect(screen.queryByRole('radiogroup')).toBeNull();
+  expect(screen.queryByRole('group', { name: 'Gate: zones, any of' })).toBeNull();
 });
 
-test('a camera without zones reads "Whole picture"; an administrator also gets "Draw zones"', () => {
+test('a camera without zones reads "Whole picture"; an administrator also gets "Draw zones…"', async () => {
+  const user = userEvent.setup();
   const { unmount } = render(<Places start={{ whole: ['yard'], zoned: {} }} />);
   expect(screen.getByText('Whole picture')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /^Yard:/ })).toBeNull();
+  expect(screen.queryByRole('combobox', { name: 'Yard: where' })).toBeNull();
   unmount();
   render(<Places start={{ whole: ['yard'], zoned: {} }} admin />);
-  expect(screen.getByText('Whole picture')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Draw zones on Yard' })).toHaveAttribute(
-    'href',
-    '#/devices/yard',
-  );
+  await user.click(screen.getByRole('combobox', { name: 'Yard: where' }));
+  expect(screen.getByRole('option', { name: 'Draw zones…' })).toBeInTheDocument();
 });
-
 test('a camera not in my list is kept as it was, and clearing one keeps the others zones', async () => {
   const user = userEvent.setup();
   const onChange = vi.fn();
