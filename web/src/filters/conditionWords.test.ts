@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { FilterCondition } from '../api/types';
-import { combineWords } from '../feed/FilterSheet';
+import { combineWords } from './FilterFields';
 import {
   SAME_OBJECT_HINT,
   conditionWords,
