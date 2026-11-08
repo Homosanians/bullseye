@@ -1,6 +1,8 @@
 using Bullseye.Control.Domain.Analysis;
+using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Store;
 using Wire = Bullseye.Contracts.Ai;
 
@@ -29,6 +31,7 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
     private readonly ControlDatabase _database;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
+    private readonly ModuleRegistry? _modules;
     private readonly SemaphoreSlim _wake = new(0, 1);
     private readonly SemaphoreSlim _pass = new(1, 1);
     private Wire.AnalysisConfiguration? _content;
@@ -38,7 +41,7 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
     private ITimer? _retry;
     private TimeSpan _retryDelay = AiHostClient.FirstBackoff;
 
-    public AnalysisConfigurationPusher(IAiHost ai, AnalysisResultsIngest results, AnalysisSupervisorMarker marker, SettingsStore settings, ZoneStore zones, CameraStore cameras, PtzStore ptz, ControlDatabase database, TimeProvider time, ILogger logger)
+    public AnalysisConfigurationPusher(IAiHost ai, AnalysisResultsIngest results, AnalysisSupervisorMarker marker, SettingsStore settings, ZoneStore zones, CameraStore cameras, PtzStore ptz, ControlDatabase database, TimeProvider time, ILogger logger, ModuleRegistry? modules = null)
     {
         _ai = ai ?? throw new ArgumentNullException(nameof(ai));
         _results = results ?? throw new ArgumentNullException(nameof(results));
@@ -50,6 +53,7 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
         _database = database ?? throw new ArgumentNullException(nameof(database));
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _modules = modules;
         _settings.Changed += Wake;
         _zones.Changed += ZonesChanged;
         _cameras.Changed += Wake;
@@ -252,7 +256,9 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
             cameras.Add(new AnalysisCameraInput(camera.Id, settings, ptz, zones));
         }
 
-        return AnalysisConfigurationBuilder.Build(_database.SiteId(), global, cameras);
+        // A module whose manifest failed is off everywhere: the AI host refuses its jobs.
+        IReadOnlyList<ModuleManifest> modules = _modules is null ? [] : [.. _modules.All.Where(module => !_modules.IsFailed(module))];
+        return AnalysisConfigurationBuilder.Build(_database.SiteId(), global, cameras, modules);
     }
 
     /// <summary>Wakes a pass after the backoff, which doubles from the client's first to its longest with every failure in a row.</summary>

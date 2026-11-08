@@ -1,0 +1,426 @@
+using Bullseye.Ai.Domain.Decode;
+using Bullseye.Ai.Domain.Detection;
+using Bullseye.Ai.Domain.Paths;
+using Bullseye.Ai.Domain.Tier2;
+using Bullseye.Contracts.Ai;
+using Microsoft.Extensions.Logging;
+
+namespace Bullseye.Ai.Host.Tier2;
+
+/// <summary>
+/// Runs tier-2 jobs (1f Task 7): reads the recorded main stream of the job's window from the media core, decodes it at full
+/// resolution, cuts out the search area around the track's box and hands it to the module's models. Never live.
+/// <list type="bullet">
+/// <item>One job at a time per module; a second is refused <c>busy</c> at once (the control host's queue holds the work, D5).</item>
+/// <item>A job for a module that is not on for the camera in the applied configuration is refused <c>module_off</c>.</item>
+/// <item>With moments, each is read from its GOP's keyframe up to it, and only that frame is run; without, the window is run every
+/// <see cref="Tier2Limits.ScanStep"/>.</item>
+/// <item>Isolation (2026-11-08): every job has a time limit; a module whose models throw is reloaded and counted as
+/// restarted; enough failures in a row cut it off for a while. Media and decoder trouble is the job's, not the module's.</item>
+/// </list>
+/// The process runs niced as a whole (the supervisor's <c>nice -n 10</c>), like the detector.
+/// </summary>
+public sealed class Tier2Executor
+{
+    /// <summary>The media core's longest wait for fragments still being written.</summary>
+    private static readonly TimeSpan MaxWait = TimeSpan.FromSeconds(10);
+
+    private readonly Tier2ModelPool _pool;
+    private readonly IRecordedReader? _reader;
+    private readonly Func<string, IDecoder>? _decoders;
+    private readonly ICropEncoder? _jpeg;
+    private readonly Func<AnalysisConfiguration?> _configuration;
+    private readonly Tier2Limits _limits;
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+    private readonly Tier2Metrics? _metrics;
+
+    /// <param name="reader">The recorded reads; null when the AI host has no feed socket: every job is refused <c>unavailable</c>.</param>
+    /// <param name="decoders">A decoder for <c>analysis.hw_decode</c>'s value; null without FFmpeg: every job is refused <c>unavailable</c>.</param>
+    /// <param name="jpeg">The pictures' encoder; null to send enrichments without pictures.</param>
+    /// <param name="configuration">The applied analysis configuration, read at every job.</param>
+    public Tier2Executor(Tier2ModelPool pool, IRecordedReader? reader, Func<string, IDecoder>? decoders, ICropEncoder? jpeg,
+        Func<AnalysisConfiguration?> configuration, Tier2Limits limits, TimeProvider time, ILogger logger, Tier2Metrics? metrics = null)
+    {
+        _pool = pool ?? throw new ArgumentNullException(nameof(pool));
+        _reader = reader;
+        _decoders = decoders;
+        _jpeg = jpeg;
+        _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+        _limits = limits ?? throw new ArgumentNullException(nameof(limits));
+        _time = time ?? throw new ArgumentNullException(nameof(time));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _metrics = metrics;
+    }
+
+    public Tier2ModelPool Pool => _pool;
+
+    public async Task<Tier2Reply> RunAsync(Tier2Job job, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        if (job.JobId.Length == 0 || job.Module.Length == 0 || job.CameraId.Length == 0 || job.ToUnixMs <= job.FromUnixMs)
+        {
+            return Refuse(job, Tier2Reasons.Invalid);
+        }
+
+        if (_pool.Family(job.Module) is null)
+        {
+            return Refuse(job, Tier2Reasons.UnknownModule);
+        }
+
+        AnalysisConfiguration? configuration = _configuration();
+        CameraAnalysis? camera = configuration?.Cameras.FirstOrDefault(c => c.CameraId == job.CameraId);
+        if (camera is null || !camera.Modules.Contains(job.Module))
+        {
+            return Refuse(job, Tier2Reasons.ModuleOff);
+        }
+
+        if (_reader is null || _decoders is null)
+        {
+            return Refuse(job, Tier2Reasons.Unavailable);
+        }
+
+        (Tier2ModelPool.Lease? lease, string reason) = _pool.TryTake(job.Module);
+        if (lease is null)
+        {
+            return Refuse(job, reason);
+        }
+
+        long started = _time.GetTimestamp();
+        var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        var run = new Run(this, job, lease, configuration!.HwDecode);
+        var settled = new Settled();
+        Task<Outcome> work = Task.Run(
+            async () =>
+            {
+                try
+                {
+                    Outcome done = await run.ExecuteAsync(stop.Token).ConfigureAwait(false);
+
+                    // The breaker hears the outcome before the slot is free, unless the job's time ran out first.
+                    if (settled.Finish())
+                    {
+                        Apply(lease, done);
+                    }
+
+                    return done;
+                }
+                finally
+                {
+                    // The slot is given back when the work really ends, which a stuck native call may delay past the job's answer.
+                    lease.Dispose();
+                    stop.Dispose();
+                }
+            },
+            CancellationToken.None);
+
+        Outcome outcome;
+        try
+        {
+            outcome = await work.WaitAsync(_limits.JobBound, _time, cancellation).ConfigureAwait(false);
+        }
+        catch (TimeoutException) when (settled.TimeOut())
+        {
+            await CancelQuietly(stop).ConfigureAwait(false);
+            lease.Failed(restart: false);
+            AiLog.Tier2JobFailed(_logger, job.JobId, job.Module, Tier2Reasons.Timeout, nameof(TimeoutException));
+            outcome = new Outcome(Tier2States.Failed, Tier2Reasons.Timeout, [], TimeSpan.Zero);
+        }
+        catch (TimeoutException)
+        {
+            // The work finished as the time ran out: its own outcome stands.
+            outcome = await work.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            await CancelQuietly(stop).ConfigureAwait(false);
+            throw;
+        }
+
+        TimeSpan wall = _time.GetElapsedTime(started);
+        lease.Spent(outcome.InModels, wall - outcome.InModels);
+        Tier2Reply reply = Answer(job, outcome.State, outcome.Reason);
+        reply.Enrichments.AddRange(outcome.Enrichments);
+        reply.AcceleratorSeconds = outcome.InModels.TotalSeconds;
+        reply.WallSeconds = wall.TotalSeconds;
+        _metrics?.Job(job.Module, reply.State, reply.AcceleratorSeconds, reply.WallSeconds);
+        return reply;
+    }
+
+    /// <summary>What a finished job tells the module's breaker: a fault of the module counts, footage or decoding trouble does not.</summary>
+    private static void Apply(Tier2ModelPool.Lease lease, Outcome outcome)
+    {
+        if (outcome.ModuleFault)
+        {
+            lease.Failed(restart: outcome.Restart);
+        }
+        else if (outcome.State is Tier2States.Done or Tier2States.NoFootage)
+        {
+            lease.Succeeded();
+        }
+    }
+
+    private static async Task CancelQuietly(CancellationTokenSource source)
+    {
+        try
+        {
+            await source.CancelAsync().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The work ended and disposed it meanwhile.
+        }
+    }
+
+    private static Tier2Reply Answer(Tier2Job job, string state, string reason) => new() { JobId = job.JobId, State = state, Reason = reason };
+
+    private Tier2Reply Refuse(Tier2Job job, string reason)
+    {
+        _metrics?.Job(job.Module, Tier2States.Refused, 0, 0);
+        return Answer(job, Tier2States.Refused, reason);
+    }
+
+    /// <summary>Whichever comes first of the work's end and the job's time limit.</summary>
+    private sealed class Settled
+    {
+        private int _state;
+
+        public bool Finish() => Interlocked.CompareExchange(ref _state, 1, 0) == 0;
+
+        public bool TimeOut() => Interlocked.CompareExchange(ref _state, 2, 0) == 0;
+    }
+
+    private sealed record Outcome(string State, string Reason, IReadOnlyList<Enrichment> Enrichments, TimeSpan InModels, bool ModuleFault = false, bool Restart = false);
+
+    /// <summary>One job's work, on a pool thread.</summary>
+    private sealed class Run(Tier2Executor owner, Tier2Job job, Tier2ModelPool.Lease lease, string hwDecode)
+    {
+        private readonly List<Enrichment> _enrichments = [];
+        private readonly IReadOnlyList<(int Ms, Box Box)> _path = job.BoxPath.IsEmpty ? [] : PathCodec.ReadBoxes(job.BoxPath.Span);
+        private readonly DateTimeOffset _pathStart = DateTimeOffset.FromUnixTimeMilliseconds(job.PathStartUnixMs);
+        private readonly TimeSpan _offset = TimeSpan.FromMilliseconds(job.SubToMainOffsetMs);
+        private IDecoder? _decoder;
+        private StreamFormat? _format;
+        private ITier2Models? _models;
+        private TimeSpan _inModels;
+        private int _frames;
+        private string _readReason = string.Empty;
+
+        public async Task<Outcome> ExecuteAsync(CancellationToken cancellation)
+        {
+            try
+            {
+                try
+                {
+                    _models = lease.Models(cancellation);
+                }
+                catch (Exception error) when (error is not OperationCanceledException)
+                {
+                    AiLog.Tier2JobFailed(owner._logger, job.JobId, job.Module, Tier2Reasons.Model, error.GetType().Name);
+                    return new Outcome(Tier2States.Failed, Tier2Reasons.Model, [], TimeSpan.Zero, ModuleFault: true);
+                }
+
+                if (job.MomentsUnixMs.Count == 0)
+                {
+                    await ScanAsync(cancellation).ConfigureAwait(false);
+                }
+                else
+                {
+                    foreach (long moment in job.MomentsUnixMs.Distinct().Order())
+                    {
+                        await MomentAsync(DateTimeOffset.FromUnixTimeMilliseconds(moment), cancellation).ConfigureAwait(false);
+                        if (_readReason is "busy" or "not_allowed")
+                        {
+                            break;
+                        }
+                    }
+                }
+
+                return Finish();
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            {
+                // The job's time ran out or its caller went: the answer is given already.
+                return new Outcome(Tier2States.Failed, Tier2Reasons.Timeout, [], _inModels);
+            }
+            catch (ModelFault fault)
+            {
+                AiLog.Tier2JobFailed(owner._logger, job.JobId, job.Module, Tier2Reasons.Model, fault.InnerException?.GetType().Name ?? nameof(ModelFault));
+                return new Outcome(Tier2States.Failed, Tier2Reasons.Model, [], _inModels, ModuleFault: true, Restart: true);
+            }
+            catch (Exception error) when (error is NotSupportedException or InvalidOperationException or InvalidDataException or ArgumentException)
+            {
+                AiLog.Tier2JobFailed(owner._logger, job.JobId, job.Module, Tier2Reasons.Decoder, error.GetType().Name);
+                return new Outcome(Tier2States.Failed, Tier2Reasons.Decoder, [], _inModels);
+            }
+            catch (Exception error) when (error is Grpc.Core.RpcException or IOException)
+            {
+                AiLog.Tier2JobFailed(owner._logger, job.JobId, job.Module, Tier2Reasons.Read, error.GetType().Name);
+                return new Outcome(Tier2States.Failed, Tier2Reasons.Read, [], _inModels);
+            }
+            finally
+            {
+                _decoder?.Dispose();
+            }
+        }
+
+        private Outcome Finish()
+        {
+            switch (_readReason)
+            {
+                case "busy" when _frames == 0:
+                    return new Outcome(Tier2States.Refused, Tier2Reasons.ReadBusy, [], _inModels);
+                case "not_allowed" when _frames == 0:
+                    return new Outcome(Tier2States.Refused, Tier2Reasons.ReadNotAllowed, [], _inModels);
+            }
+
+            return _frames == 0
+                ? new Outcome(Tier2States.NoFootage, _readReason.Length > 0 ? _readReason : Tier2Reasons.Empty, [], _inModels)
+                : new Outcome(Tier2States.Done, _readReason, _enrichments, _inModels);
+        }
+
+        /// <summary>One moment: its GOP from the keyframe up to it is decoded, and the last frame, the moment's, is run.</summary>
+        private async Task MomentAsync(DateTimeOffset moment, CancellationToken cancellation)
+        {
+            DateTimeOffset main = moment + _offset;
+            var units = new List<(StreamFormat? Format, EncodedUnit Unit)>();
+            await foreach (RecordedPart part in Read(main, main + TimeSpan.FromMilliseconds(1), cancellation).ConfigureAwait(false))
+            {
+                StreamFormat? format = part.Format;
+                foreach (EncodedUnit unit in part.Units)
+                {
+                    units.Add((format, unit));
+                    format = null;
+                }
+            }
+
+            DecodedFrame? last = null;
+            foreach ((StreamFormat? format, EncodedUnit unit) in units)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                Open(format);
+                last = _decoder?.Decode(unit);
+            }
+
+            if (last is not null)
+            {
+                RunModels(last, moment, cancellation);
+            }
+        }
+
+        /// <summary>No moments: the window, run every <see cref="Tier2Limits.ScanStep"/>.</summary>
+        private async Task ScanAsync(CancellationToken cancellation)
+        {
+            DateTimeOffset from = DateTimeOffset.FromUnixTimeMilliseconds(job.FromUnixMs) + _offset;
+            DateTimeOffset to = DateTimeOffset.FromUnixTimeMilliseconds(job.ToUnixMs) + _offset;
+            DateTimeOffset? lastRun = null;
+            await foreach (RecordedPart part in Read(from, to, cancellation).ConfigureAwait(false))
+            {
+                Open(part.Format);
+                foreach (EncodedUnit unit in part.Units)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    DecodedFrame? frame = _decoder?.Decode(unit);
+                    if (frame is null || frame.At < from || (lastRun is { } ran && frame.At - ran < owner._limits.ScanStep))
+                    {
+                        continue;
+                    }
+
+                    lastRun = frame.At;
+                    RunModels(frame, frame.At - _offset, cancellation);
+                }
+            }
+        }
+
+        private async IAsyncEnumerable<RecordedPart> Read(DateTimeOffset from, DateTimeOffset to, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellation)
+        {
+            TimeSpan ahead = to - owner._time.GetUtcNow();
+            TimeSpan wait = ahead <= TimeSpan.Zero ? TimeSpan.Zero : ahead > MaxWait ? MaxWait : ahead;
+            var window = new RecordedWindow(job.CameraId, from, to, wait, job.ReadGrant.Length > 0 ? job.ReadGrant : null);
+            await foreach (RecordedPart part in owner._reader!.ReadAsync(window, cancellation).ConfigureAwait(false))
+            {
+                yield return part;
+                if (part.End)
+                {
+                    // A later window's reason wins only over none, so a moment that is gone is not hidden by one that was read.
+                    if (part.Reason.Length > 0 && (_readReason.Length == 0 || part.Reason is "busy" or "not_allowed"))
+                    {
+                        _readReason = part.Reason;
+                    }
+
+                    yield break;
+                }
+            }
+        }
+
+        private void Open(StreamFormat? format)
+        {
+            if (format is null || (_format is { } held && held.Codec == format.Codec && held.Width == format.Width && held.Height == format.Height
+                && held.AnnexBParameterSets.Count == format.AnnexBParameterSets.Count
+                && held.AnnexBParameterSets.Zip(format.AnnexBParameterSets).All(pair => pair.First.Span.SequenceEqual(pair.Second.Span))))
+            {
+                return;
+            }
+
+            _decoder ??= owner._decoders!(hwDecode);
+            _decoder.Open(format, format.Width);
+            _format = format;
+        }
+
+        private void RunModels(DecodedFrame frame, DateTimeOffset subMoment, CancellationToken cancellation)
+        {
+            _frames++;
+            ITier2Family family = lease.Family;
+            Box box = CutOut.At(_path, _pathStart, subMoment) ?? new Box(0f, 0f, 1f, 1f);
+            Box mapped = CutOut.Map(box, job.SubWidth, job.SubHeight, frame.Width, frame.Height);
+            CutOutArea area = CutOut.Around(mapped, frame.Width, frame.Height, family.InputSize, family.MaxCutOutSide);
+            IReadOnlyList<Tier2Finding> findings;
+            long started = owner._time.GetTimestamp();
+            try
+            {
+                findings = _models!.Run(new Tier2Frame(frame, area, subMoment), cancellation);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception error)
+            {
+                throw new ModelFault(error);
+            }
+            finally
+            {
+                _inModels += owner._time.GetElapsedTime(started);
+            }
+
+            if (findings.Count == 0)
+            {
+                return;
+            }
+
+            byte[] context = owner._jpeg?.Encode(frame, area.Source) ?? [];
+            foreach (Tier2Finding finding in findings)
+            {
+                var enrichment = new Enrichment
+                {
+                    Kind = finding.Kind,
+                    Model = _models.Model,
+                    ModelVersion = _models.ModelVersion,
+                    ValueJson = finding.ValueJson,
+                    Confidence = finding.Confidence,
+                    AtUnixMs = subMoment.ToUnixTimeMilliseconds(),
+                    ContextJpeg = Google.Protobuf.ByteString.CopyFrom(context),
+                };
+                if (finding.Crop.Width > 0 && finding.Crop.Height > 0 && owner._jpeg is { } jpeg)
+                {
+                    enrichment.CropJpeg = Google.Protobuf.ByteString.CopyFrom(jpeg.Encode(frame, finding.Crop));
+                }
+
+                _enrichments.Add(enrichment);
+            }
+        }
+    }
+
+    /// <summary>The module's models threw: the job fails and the module is restarted.</summary>
+    private sealed class ModelFault(Exception inner) : Exception("The tier-2 models failed.", inner);
+}

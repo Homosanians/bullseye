@@ -206,7 +206,7 @@ public sealed class AiHostServiceTests : IDisposable
         }
     }
 
-    private sealed class FakeCallContext(CancellationToken cancellation = default) : ServerCallContext
+    internal sealed class FakeCallContext(CancellationToken cancellation = default) : ServerCallContext
     {
         protected override string MethodCore => "test";
 

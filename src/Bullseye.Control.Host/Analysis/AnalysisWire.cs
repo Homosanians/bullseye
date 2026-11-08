@@ -37,6 +37,7 @@ public static class AnalysisWire
                 PtzAwayAlerts = camera.PtzAwayAlerts,
             };
             wire.Labels.AddRange(camera.Labels);
+            wire.Modules.AddRange(camera.ModulesOn);
             foreach (ZoneAnalysisPlan zone in camera.Zones)
             {
                 var wireZone = new Wire.Zone { Id = zone.Id, Kind = zone.Kind, MinBoxHeight = zone.MinBoxHeight };

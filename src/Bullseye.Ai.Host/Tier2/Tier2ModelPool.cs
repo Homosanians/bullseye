@@ -1,0 +1,355 @@
+using System.Runtime.InteropServices;
+using Bullseye.Ai.Domain.Tier2;
+using Bullseye.Contracts.Ai;
+using Microsoft.Extensions.Logging;
+
+namespace Bullseye.Ai.Host.Tier2;
+
+/// <summary>The executor's bounds. Constants until Task 21 measures them on the box.</summary>
+public sealed record Tier2Limits
+{
+    /// <summary>D16: a module's models unload after this long without a job.</summary>
+    public TimeSpan IdleUnload { get; init; } = TimeSpan.FromSeconds(120);
+
+    /// <summary>
+    /// The longest one job may take: the read's wait (at most 10 s) and the spike's 0.85-1.8 s job with ample room. Past it the job
+    /// fails "timeout"; the module's slot stays taken until the work really ends.
+    /// </summary>
+    public TimeSpan JobBound { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>A project decision (2026-11-08): this many failures of a module in a row cut it off (its circuit breaker opens).</summary>
+    public int BreakerFailures { get; init; } = 3;
+
+    /// <summary>How long a cut-off module refuses jobs before one is let through to try it again.</summary>
+    public TimeSpan BreakerOpenFor { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>A window without moments is run on frames this far apart (decoding still takes every frame).</summary>
+    public TimeSpan ScanStep { get; init; } = TimeSpan.FromMilliseconds(500);
+}
+
+/// <summary>
+/// The tier-2 modules' models (D16): each module's load on its first job and unload after <see cref="Tier2Limits.IdleUnload"/> without
+/// one, its one-job-at-a-time slot, and its circuit breaker. A failing module is cut off alone: the others keep their slots and models.
+/// After an unload the C heap is trimmed, or about half the memory saving is lost (Task 1); <c>MALLOC_ARENA_MAX</c> belongs to the image.
+/// </summary>
+public sealed class Tier2ModelPool : IDisposable
+{
+    private readonly Dictionary<string, Slot> _slots = new(StringComparer.Ordinal);
+    private readonly Tier2Limits _limits;
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+    private readonly Tier2Metrics? _metrics;
+    private readonly Func<long> _residentBytes;
+
+    /// <param name="residentBytes">The process's memory now, read around a load; the working set by default.</param>
+    public Tier2ModelPool(IEnumerable<ITier2Family> families, Tier2Limits limits, TimeProvider time, ILogger logger, Tier2Metrics? metrics = null, Func<long>? residentBytes = null)
+    {
+        ArgumentNullException.ThrowIfNull(families);
+        _limits = limits ?? throw new ArgumentNullException(nameof(limits));
+        _time = time ?? throw new ArgumentNullException(nameof(time));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _metrics = metrics;
+        _residentBytes = residentBytes ?? (() => Environment.WorkingSet);
+        foreach (ITier2Family family in families)
+        {
+            if (!_slots.TryAdd(family.ModuleId, new Slot(family, time)))
+            {
+                throw new ArgumentException($"Two tier-2 families serve the module '{family.ModuleId}'.", nameof(families));
+            }
+        }
+    }
+
+    /// <summary>The modules this worker runs, in name order.</summary>
+    public IReadOnlyList<string> Modules => [.. _slots.Keys.Order(StringComparer.Ordinal)];
+
+    public ITier2Family? Family(string module) => _slots.TryGetValue(module, out Slot? slot) ? slot.Family : null;
+
+    /// <summary>
+    /// Takes the module's slot for one job. Null with the reason when it cannot run one now: <c>busy</c> (one runs) or
+    /// <c>module_failed</c> (cut off). Past the breaker's time one job is let through to try it again.
+    /// </summary>
+    public (Lease? Lease, string Reason) TryTake(string module)
+    {
+        if (!_slots.TryGetValue(module, out Slot? slot))
+        {
+            return (null, Tier2Reasons.UnknownModule);
+        }
+
+        lock (slot)
+        {
+            if (slot.OpenUntil is { } until && _time.GetUtcNow() < until)
+            {
+                return (null, Tier2Reasons.ModuleFailed);
+            }
+
+            if (slot.Running)
+            {
+                return (null, Tier2Reasons.Busy);
+            }
+
+            slot.Running = true;
+            slot.IdleTimer?.Dispose();
+            slot.IdleTimer = null;
+            return (new Lease(this, slot), string.Empty);
+        }
+    }
+
+    /// <summary>Each module's state for <see cref="AiStatusReply.Modules"/>.</summary>
+    public IReadOnlyList<ModuleStatus> Status()
+    {
+        var list = new List<ModuleStatus>(_slots.Count);
+        foreach (string module in Modules)
+        {
+            Slot slot = _slots[module];
+            lock (slot)
+            {
+                string state = slot.OpenUntil is { } until && _time.GetUtcNow() < until ? "failed"
+                    : slot.Running ? "running"
+                    : slot.Models is not null ? "loaded"
+                    : "idle";
+                list.Add(new ModuleStatus
+                {
+                    Module = module,
+                    State = state,
+                    ResidentBytes = slot.Models is null ? 0 : slot.ResidentBytes,
+                    CpuSecondsHour = slot.OtherMs.Over(slot.OtherMsTotal) / 1000.0,
+                    AcceleratorSecondsHour = slot.ModelMs.Over(slot.ModelMsTotal) / 1000.0,
+                    Restarts = slot.Restarts,
+                });
+            }
+        }
+
+        return list;
+    }
+
+    public void Dispose()
+    {
+        foreach (Slot slot in _slots.Values)
+        {
+            lock (slot)
+            {
+                slot.IdleTimer?.Dispose();
+                slot.Models?.Dispose();
+                slot.Models = null;
+            }
+        }
+    }
+
+    private void Unload(Slot slot, string why)
+    {
+        ITier2Models? models;
+        lock (slot)
+        {
+            models = slot.Models;
+            slot.Models = null;
+        }
+
+        if (models is null)
+        {
+            return;
+        }
+
+        models.Dispose();
+        TrimHeap();
+        _metrics?.Unloaded(slot.Family.ModuleId);
+        AiLog.Tier2Unloaded(_logger, slot.Family.ModuleId, why);
+    }
+
+    private void IdleCheck(Slot slot)
+    {
+        lock (slot)
+        {
+            if (slot.Running || slot.Models is null || _time.GetUtcNow() - slot.LastJobAt < _limits.IdleUnload)
+            {
+                return;
+            }
+        }
+
+        Unload(slot, "idle");
+    }
+
+    /// <summary>Gives the C heap's free pages back to the system after an unload (glibc only; elsewhere nothing).</summary>
+    private static void TrimHeap()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        try
+        {
+            _ = MallocTrim(0);
+        }
+        catch (Exception error) when (error is EntryPointNotFoundException or DllNotFoundException)
+        {
+            // musl and other C libraries have no malloc_trim; their memory goes back as they choose.
+        }
+    }
+
+    [DllImport("libc", EntryPoint = "malloc_trim")]
+    private static extern int MallocTrim(nuint pad);
+
+    /// <summary>One module's slot, held for one job. Dispose it when the job's work has really ended.</summary>
+    public sealed class Lease : IDisposable
+    {
+        private readonly Tier2ModelPool _pool;
+        private readonly Slot _slot;
+        private int _disposed;
+
+        internal Lease(Tier2ModelPool pool, Slot slot)
+        {
+            _pool = pool;
+            _slot = slot;
+        }
+
+        public ITier2Family Family => _slot.Family;
+
+        /// <summary>The module's models, loaded now if they are not. Throws as the family's load does.</summary>
+        public ITier2Models Models(CancellationToken cancellation)
+        {
+            if (_slot.Models is { } loaded)
+            {
+                return loaded;
+            }
+
+            long before = _pool._residentBytes();
+            ITier2Models models = _slot.Family.Load(cancellation);
+            long grew = Math.Max(0, _pool._residentBytes() - before);
+            lock (_slot)
+            {
+                _slot.Models = models;
+                _slot.ResidentBytes = grew;
+            }
+
+            _pool._metrics?.Loaded(_slot.Family.ModuleId);
+            AiLog.Tier2Loaded(_pool._logger, _slot.Family.ModuleId, models.Model, models.Device);
+            return models;
+        }
+
+        /// <summary>Adds a job's time: inside the models, and the rest (reading, decoding, cutting out).</summary>
+        public void Spent(TimeSpan inModels, TimeSpan other)
+        {
+            lock (_slot)
+            {
+                _slot.ModelMsTotal += (long)inModels.TotalMilliseconds;
+                _slot.OtherMsTotal += (long)Math.Max(0, other.TotalMilliseconds);
+            }
+        }
+
+        /// <summary>The job went through: the breaker closes.</summary>
+        public void Succeeded()
+        {
+            lock (_slot)
+            {
+                _slot.Failures = 0;
+                _slot.OpenUntil = null;
+            }
+        }
+
+        /// <summary>
+        /// The module failed the job (its models threw, would not load, or the job ran out of time). Its models are dropped and loaded
+        /// afresh next time (<paramref name="restart"/>), and enough failures in a row cut it off.
+        /// </summary>
+        public void Failed(bool restart)
+        {
+            bool cutOff;
+            lock (_slot)
+            {
+                _slot.Failures++;
+                if (restart)
+                {
+                    _slot.Restarts++;
+                }
+
+                cutOff = _slot.Failures >= _pool._limits.BreakerFailures;
+                if (cutOff)
+                {
+                    _slot.OpenUntil = _pool._time.GetUtcNow() + _pool._limits.BreakerOpenFor;
+                }
+            }
+
+            if (restart)
+            {
+                _pool.Unload(_slot, "failed");
+            }
+
+            if (cutOff)
+            {
+                AiLog.Tier2CutOff(_pool._logger, _slot.Family.ModuleId, _slot.Failures);
+            }
+        }
+
+        /// <summary>Gives the slot back, and arms the idle unload.</summary>
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            lock (_slot)
+            {
+                _slot.Running = false;
+                _slot.LastJobAt = _pool._time.GetUtcNow();
+                _slot.IdleTimer?.Dispose();
+                _slot.IdleTimer = _slot.Models is null ? null : _pool._time.CreateTimer(_ => _pool.IdleCheck(_slot), null, _pool._limits.IdleUnload, Timeout.InfiniteTimeSpan);
+            }
+        }
+    }
+
+    internal sealed class Slot(ITier2Family family, TimeProvider time)
+    {
+        public ITier2Family Family { get; } = family;
+
+        public ITier2Models? Models { get; set; }
+
+        public long ResidentBytes { get; set; }
+
+        public bool Running { get; set; }
+
+        public int Failures { get; set; }
+
+        public int Restarts { get; set; }
+
+        public DateTimeOffset? OpenUntil { get; set; }
+
+        public DateTimeOffset LastJobAt { get; set; }
+
+        public ITimer? IdleTimer { get; set; }
+
+        public long ModelMsTotal { get; set; }
+
+        public long OtherMsTotal { get; set; }
+
+        public HourlyCount ModelMs { get; } = new(time);
+
+        public HourlyCount OtherMs { get; } = new(time);
+    }
+}
+
+/// <summary>The reasons a <see cref="Tier2Reply"/> gives (see <c>ai_host.proto</c>).</summary>
+public static class Tier2Reasons
+{
+    public const string Busy = "busy";
+    public const string ReadBusy = "read_busy";
+    public const string ModuleOff = "module_off";
+    public const string ModuleFailed = "module_failed";
+    public const string UnknownModule = "unknown_module";
+    public const string Invalid = "invalid";
+    public const string ReadNotAllowed = "read_not_allowed";
+    public const string Unavailable = "unavailable";
+    public const string Empty = "empty";
+    public const string Timeout = "timeout";
+    public const string Model = "model";
+    public const string Decoder = "decoder";
+    public const string Read = "read";
+}
+
+/// <summary>The states a <see cref="Tier2Reply"/> gives.</summary>
+public static class Tier2States
+{
+    public const string Done = "done";
+    public const string NoFootage = "no_footage";
+    public const string Failed = "failed";
+    public const string Refused = "refused";
+}
