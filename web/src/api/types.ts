@@ -1663,6 +1663,7 @@ export const AUDIT_ACTIONS = [
   'delivery_changed',
   'notice_tested',
   'module_data_deleted',
+  'read_grant_issued',
 ] as const;
 /** `description` is one plain sentence naming who and what; `count` is above 1 for refusals folded within a minute. */
 export interface AuditEntryModel {
@@ -3912,9 +3913,14 @@ export interface Tier2BacklogRow {
   oldestAt: string | null;
   /** Jobs dropped because their footage would be gone first (1f D7). */
   skippedFootageGone: number;
-  /** Accelerator seconds this camera used in the rolling hour, and its own cap (null: the box's). */
+  /**
+   * Seconds this camera used in the rolling hour (whole-job wall time, decoding included: what the
+   * cap counts, 1f D6), and its own cap (null: the box's).
+   */
   usedSeconds: number;
   capSeconds: number | null;
+  /** Of the waiting jobs, how many the budget holds now (the box's cap, or this camera's own), by class. */
+  held?: Partial<Record<Tier2Class, number>>;
 }
 
 /**

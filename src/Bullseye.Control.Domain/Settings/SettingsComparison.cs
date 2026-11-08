@@ -138,6 +138,10 @@ public static class SettingsComparison
         Live(SettingPaths.Plates, before.Plates == after.Plates);
         Live(SettingPaths.PlateMinConfidence, before.PlateMinConfidence == after.PlateMinConfidence);
         Live(SettingPaths.PlateMinHeight, before.PlateMinHeight == after.PlateMinHeight);
+        Live(SettingPaths.Tier2HourlySeconds, before.Tier2HourlySeconds == after.Tier2HourlySeconds);
+        Live(SettingPaths.OvernightFrom, before.OvernightFrom == after.OvernightFrom);
+        Live(SettingPaths.OvernightTo, before.OvernightTo == after.OvernightTo);
+        Live(SettingPaths.OvernightSeconds, before.OvernightSeconds == after.OvernightSeconds);
 
 
         // The lead-in is read with each session answer.

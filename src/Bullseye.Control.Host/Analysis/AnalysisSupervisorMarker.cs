@@ -17,6 +17,8 @@ public sealed class AnalysisSupervisorMarker : IDisposable
     private TaskCompletionSource _wanted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private CancellationTokenSource _scope = Ended();
     private bool? _last;
+    private bool _configured;
+    private bool _tier2;
 
     /// <param name="path">The supervisor's marker file; null for an AI host on another machine, which no supervisor here starts.</param>
     /// <param name="logger">Where a change and a failure to write the file are logged.</param>
@@ -42,10 +44,35 @@ public sealed class AnalysisSupervisorMarker : IDisposable
     /// <remarks>The file is made to match on every call, so one removed by hand comes back with the next change.</remarks>
     public void Update(bool wanted)
     {
+        lock (_gate)
+        {
+            _configured = wanted;
+        }
+
+        Apply();
+    }
+
+    /// <summary>
+    /// D18 (1f): the AI host is wanted while the tier-2 queue holds work too, and for a few minutes after (the dispatcher keeps that).
+    /// Wanted is the configuration's word (<see cref="Update"/>) or this one.
+    /// </summary>
+    public void UpdateTier2(bool work)
+    {
+        lock (_gate)
+        {
+            _tier2 = work;
+        }
+
+        Apply();
+    }
+
+    private void Apply()
+    {
         TaskCompletionSource? release = null;
         CancellationTokenSource? end = null;
         lock (_gate)
         {
+            bool wanted = _configured || _tier2;
             if (_last != wanted)
             {
                 ControlLog.AiHostWanted(_logger, wanted);

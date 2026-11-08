@@ -1,6 +1,7 @@
 using Bullseye.Media.Domain;
 using Bullseye.Media.Mp4;
 using Bullseye.Media.Storage;
+using Bullseye.Security;
 using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Media.Host;
@@ -27,22 +28,50 @@ public interface IRecordedFootage
 }
 
 /// <summary>
-/// Which cameras' recordings may be read. Today the cameras the applied configuration marks for tier 2
-/// (<see cref="Tier2CameraPolicy"/>); signed grants from the control host (1f Task 9) replace it behind this interface.
+/// What recordings may be read: in serve mode a valid grant from the control host that covers the read, and a camera the applied
+/// configuration marks for tier 2 (<see cref="GrantedReadPolicy"/>). Asked before the read takes a slot and again before every batch
+/// and every poll, so a grant that expires or a module switched off ends a read in flight.
 /// </summary>
 public interface IRecordedReadPolicy
 {
-    /// <summary>True when the request may be read; checked before the read takes a slot.</summary>
-    bool Allows(Wire.RecordedRead request);
+    /// <summary>True when the request may be read under <paramref name="grant"/> (the token of the <see cref="ReadGrant.Header"/> header; null when none came).</summary>
+    bool Allows(Wire.RecordedRead request, string? grant);
 }
 
-/// <summary>The interim scope: a camera of the applied configuration with <c>tier2_reads</c> set. Read at each request, so a push applies at once.</summary>
+/// <summary>The allow-list: a camera of the applied configuration with <c>tier2_reads</c> set. Read at each call, so a push applies at once. It looks at no grant.</summary>
 public sealed class Tier2CameraPolicy(Func<CoreConfiguration> configuration) : IRecordedReadPolicy
 {
-    public bool Allows(Wire.RecordedRead request)
+    public bool Allows(Wire.RecordedRead request, string? grant)
     {
         ArgumentNullException.ThrowIfNull(request);
         return configuration().Tier2Cameras.Contains(request.CameraId);
+    }
+}
+
+/// <summary>
+/// The scope of serve mode (spec "Recorded reads by the AI host"): a grant the control host signed, not expired,
+/// whose window for the request's stream holds the request's window, and the allow-list (<see cref="Tier2CameraPolicy"/>) as well.
+/// </summary>
+public sealed class GrantedReadPolicy(ReadGrantVerifier verifier, IRecordedReadPolicy allowList) : IRecordedReadPolicy
+{
+    public bool Allows(Wire.RecordedRead request, string? grant)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!verifier.TryRead(grant, out ReadGrant? read))
+        {
+            return false;
+        }
+
+        string? stream = request.Role switch
+        {
+            Wire.StreamRole.Main => ReadGrant.Main,
+            Wire.StreamRole.Sub => ReadGrant.Sub,
+            _ => null,
+        };
+        return stream is not null
+            && request.FromUnixMs >= 0
+            && read.Covers(request.CameraId, stream, DateTimeOffset.FromUnixTimeMilliseconds(request.FromUnixMs), DateTimeOffset.FromUnixTimeMilliseconds(request.ToUnixMs))
+            && allowList.Allows(request, grant);
     }
 }
 
@@ -150,11 +179,18 @@ public sealed class RecordedReads(IRecordedFootage footage, IRecordedReadPolicy 
     /// <exception cref="ArgumentException">The request cannot be used (<see cref="Validate"/>).</exception>
     /// <exception cref="IOException">A file could not be read.</exception>
     /// <exception cref="SegmentStoreException">A segment could not be opened.</exception>
-    public async Task ReadAsync(Wire.RecordedRead request, Func<Wire.RecordedBatch, Task> send, CancellationToken cancellation)
+    public Task ReadAsync(Wire.RecordedRead request, Func<Wire.RecordedBatch, Task> send, CancellationToken cancellation) =>
+        ReadAsync(request, null, send, cancellation);
+
+    /// <summary>Answers one read under <paramref name="grant"/>; the policy is asked again before every batch and every poll, and a read it stops ends <see cref="NotAllowed"/>.</summary>
+    /// <exception cref="ArgumentException">The request cannot be used (<see cref="Validate"/>).</exception>
+    /// <exception cref="IOException">A file could not be read.</exception>
+    /// <exception cref="SegmentStoreException">A segment could not be opened.</exception>
+    public async Task ReadAsync(Wire.RecordedRead request, string? grant, Func<Wire.RecordedBatch, Task> send, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(send);
         StreamRole stream = Validate(request);
-        if (!policy.Allows(request))
+        if (!policy.Allows(request, grant))
         {
             await send(new Wire.RecordedBatch { End = true, Reason = NotAllowed }).ConfigureAwait(false);
             return;
@@ -168,7 +204,7 @@ public sealed class RecordedReads(IRecordedFootage footage, IRecordedReadPolicy 
 
         try
         {
-            var read = new WindowRead(this, request.CameraId, stream, request, send);
+            var read = new WindowRead(this, request.CameraId, stream, request, grant, send);
             try
             {
                 await read.RunAsync(cancellation).ConfigureAwait(false);
@@ -213,7 +249,7 @@ public sealed class RecordedReads(IRecordedFootage footage, IRecordedReadPolicy 
     }
 
     /// <summary>One read in progress: where it is in each segment, and the batch being filled.</summary>
-    private sealed class WindowRead(RecordedReads owner, string cameraId, StreamRole stream, Wire.RecordedRead request, Func<Wire.RecordedBatch, Task> send) : IDisposable
+    private sealed class WindowRead(RecordedReads owner, string cameraId, StreamRole stream, Wire.RecordedRead request, string? grant, Func<Wire.RecordedBatch, Task> send) : IDisposable
     {
         private readonly DateTimeOffset _from = DateTimeOffset.FromUnixTimeMilliseconds(request.FromUnixMs);
         private readonly DateTimeOffset _to = DateTimeOffset.FromUnixTimeMilliseconds(request.ToUnixMs);
@@ -229,10 +265,37 @@ public sealed class RecordedReads(IRecordedFootage footage, IRecordedReadPolicy 
 
         public async Task RunAsync(CancellationToken cancellation)
         {
+            try
+            {
+                await PollAsync(cancellation).ConfigureAwait(false);
+            }
+            catch (StoppedException)
+            {
+                // The grant expired or the camera left tier 2 mid-read: what was gathered is dropped, and the read ends refused.
+                _batch = new Wire.RecordedBatch();
+                _batchBytes = 0;
+                _startGone = false;
+                await EndAsync(NotAllowed).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>Throws <see cref="StoppedException"/> when the policy no longer lets the read go on.</summary>
+        private void StillAllowed()
+        {
+            if (!owner.Policy.Allows(request, grant))
+            {
+                throw new StoppedException();
+            }
+        }
+
+        private async Task PollAsync(CancellationToken cancellation)
+        {
             TimeSpan wait = TimeSpan.FromMilliseconds(Math.Clamp(request.WaitMs, 0, (int)MaxWait.TotalMilliseconds));
             long deadline = owner.Time.GetTimestamp() + (long)(wait.TotalSeconds * owner.Time.TimestampFrequency);
             while (true)
             {
+                StillAllowed();
+
                 // What the index says is written is read before the files: every byte it reports is in the file by then.
                 (DateTimeOffset Oldest, DateTimeOffset Newest)? extent = owner.Footage.Extent(cameraId, stream);
                 if (!_looked)
@@ -455,6 +518,7 @@ public sealed class RecordedReads(IRecordedFootage footage, IRecordedReadPolicy 
                 return;
             }
 
+            StillAllowed();
             Wire.RecordedBatch full = _batch;
             _batch = new Wire.RecordedBatch();
             _batchBytes = 0;
@@ -471,6 +535,10 @@ public sealed class RecordedReads(IRecordedFootage footage, IRecordedReadPolicy 
             return send(last);
         }
 
+        private sealed class StoppedException : Exception
+        {
+        }
+
         private enum Pass
         {
             /// <summary>Everything written was read; the window may go on past it.</summary>
@@ -485,6 +553,8 @@ public sealed class RecordedReads(IRecordedFootage footage, IRecordedReadPolicy 
     }
 
     private IRecordedFootage Footage => footage;
+
+    private IRecordedReadPolicy Policy => policy;
 
     private TimeProvider Time => time;
 

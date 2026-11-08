@@ -15831,6 +15831,46 @@
         }
       }
     },
+    "/api/v1/tier2/backlog": {
+      "get": {
+        "tags": [
+          "Analysis"
+        ],
+        "operationId": "GetTier2Backlog",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tier2BacklogModel"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/i18n/{locale}/{ns}.json": {
       "get": {
         "tags": [
@@ -25209,6 +25249,161 @@
           }
         }
       },
+      "Tier2BacklogModel": {
+        "required": [
+          "rows",
+          "hour",
+          "tonight"
+        ],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Tier2BacklogRowModel"
+            }
+          },
+          "hour": {
+            "$ref": "#/components/schemas/Tier2HourModel"
+          },
+          "tonight": {
+            "$ref": "#/components/schemas/Tier2TonightModel"
+          }
+        }
+      },
+      "Tier2BacklogRowModel": {
+        "required": [
+          "camera",
+          "module",
+          "queued",
+          "oldestAt",
+          "skippedFootageGone",
+          "usedSeconds",
+          "capSeconds",
+          "held"
+        ],
+        "type": "object",
+        "properties": {
+          "camera": {
+            "type": "string"
+          },
+          "module": {
+            "type": "string"
+          },
+          "queued": {
+            "type": "object",
+            "additionalProperties": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          "oldestAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "skippedFootageGone": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "usedSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "capSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "held": {
+            "type": "object",
+            "additionalProperties": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        }
+      },
+      "Tier2HourModel": {
+        "required": [
+          "usedSeconds",
+          "capSeconds"
+        ],
+        "type": "object",
+        "properties": {
+          "usedSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "capSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "Tier2TonightModel": {
+        "required": [
+          "from",
+          "to",
+          "budgetSeconds",
+          "usedSeconds"
+        ],
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "budgetSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "usedSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "TimeRangeModel": {
         "required": [
           "start",
@@ -25749,6 +25944,9 @@
     },
     {
       "name": "Modules"
+    },
+    {
+      "name": "Analysis"
     },
     {
       "name": "I18n"

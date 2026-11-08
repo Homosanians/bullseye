@@ -93,6 +93,10 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'analysis.plates': false,
   'plates.min_confidence': 0.9,
   'plates.min_height': 24,
+  'analysis.tier2_hourly_seconds': 600,
+  'analysis.overnight_from': '01:00',
+  'analysis.overnight_to': '06:00',
+  'analysis.overnight_seconds': 3600,
   // ("3 s for everyone"): an event opens 3 s before it starts.
   'playback.event_lead_in': 3,
   // Face recognition (1h): the threshold is provisional until the 1h spike and calibration (Q1);
