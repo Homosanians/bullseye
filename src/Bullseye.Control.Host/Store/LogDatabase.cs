@@ -339,6 +339,27 @@ public sealed class LogDatabase : IDisposable
             PRIMARY KEY (hour_ms, camera_id, module)) WITHOUT ROWID;
         CREATE INDEX tier2_usage_by_module ON tier2_usage (module);
         """,
+
+        // Phase 1h Task 3 (Q3): the vectors of our objects and scenes, the spec's columns plus an id and the module that made the row
+        // (ModuleTableRules.Shared), the vector little-endian float16 (EmbeddingVectors). 1h is the first to fill it (face vectors of
+        // sightings; a person's gallery vectors are in faces_samples), so 1g adds nothing. The retentions find a kind's vectors by age. The vectors of an
+        // object go with it in the events purge. A plain rowid table: a vector is too large a row for WITHOUT ROWID.
+        """
+        CREATE TABLE IF NOT EXISTS embeddings (
+            id TEXT NOT NULL UNIQUE,
+            owner_kind TEXT NOT NULL CHECK (owner_kind IN ('object', 'scene')),
+            owner_id TEXT NOT NULL,
+            module TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('face', 'body', 'image')),
+            model TEXT NOT NULL,
+            model_version TEXT NOT NULL,
+            dim INTEGER NOT NULL CHECK (dim > 0),
+            vector BLOB NOT NULL CHECK (length(vector) = 2 * dim),
+            created_ms INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS embeddings_by_owner ON embeddings (owner_kind, owner_id, kind);
+        CREATE INDEX IF NOT EXISTS embeddings_by_module ON embeddings (module);
+        CREATE INDEX IF NOT EXISTS embeddings_by_kind ON embeddings (kind, created_ms);
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;
