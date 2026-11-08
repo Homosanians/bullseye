@@ -122,7 +122,7 @@ public sealed class Tier2Executor
         catch (TimeoutException) when (settled.TimeOut())
         {
             await CancelQuietly(stop).ConfigureAwait(false);
-            lease.Failed(restart: false);
+            lease.Stuck();
             AiLog.Tier2JobFailed(_logger, job.JobId, job.Module, Tier2Reasons.Timeout, nameof(TimeoutException));
             outcome = new Outcome(Tier2States.Failed, Tier2Reasons.Timeout, [], TimeSpan.Zero);
         }
@@ -258,6 +258,12 @@ public sealed class Tier2Executor
                 AiLog.Tier2JobFailed(owner._logger, job.JobId, job.Module, Tier2Reasons.Read, error.GetType().Name);
                 return new Outcome(Tier2States.Failed, Tier2Reasons.Read, [], _inModels);
             }
+            catch (Exception error)
+            {
+                // Anything else (the pictures' encoder, a bug): the job fails and the module answers for it, never the call.
+                AiLog.Tier2JobFailed(owner._logger, job.JobId, job.Module, Tier2Reasons.ModuleFailed, error.GetType().Name);
+                return new Outcome(Tier2States.Failed, Tier2Reasons.ModuleFailed, [], _inModels, ModuleFault: true, Restart: true);
+            }
             finally
             {
                 _decoder?.Dispose();
@@ -299,7 +305,7 @@ public sealed class Tier2Executor
             {
                 cancellation.ThrowIfCancellationRequested();
                 Open(format);
-                last = _decoder?.Decode(unit);
+                last = _decoder?.Decode(unit) ?? last;
             }
 
             if (last is not null)

@@ -13,6 +13,7 @@ public sealed class FakeTier2Family(string module = "plates", string kind = "pla
     private int _loads;
     private int _unloads;
     private int _runs;
+    private int _runsOnDisposed;
 
     public string ModuleId { get; } = module;
 
@@ -38,6 +39,9 @@ public sealed class FakeTier2Family(string module = "plates", string kind = "pla
 
     public int Runs => Volatile.Read(ref _runs);
 
+    /// <summary>Runs on models already disposed: what an unload that races a job would cause.</summary>
+    public int RunsOnDisposed => Volatile.Read(ref _runsOnDisposed);
+
     /// <summary>The frames' cut-outs, in the order run.</summary>
     public List<CutOutArea> Areas { get; } = [];
 
@@ -49,6 +53,8 @@ public sealed class FakeTier2Family(string module = "plates", string kind = "pla
 
     private sealed class Models(FakeTier2Family family) : ITier2Models
     {
+        private int _disposed;
+
         public string Model => "fake-" + family.ModuleId;
 
         public string ModelVersion => "1";
@@ -59,6 +65,11 @@ public sealed class FakeTier2Family(string module = "plates", string kind = "pla
         {
             ArgumentNullException.ThrowIfNull(frame);
             Interlocked.Increment(ref family._runs);
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                Interlocked.Increment(ref family._runsOnDisposed);
+            }
+
             lock (family.Areas)
             {
                 family.Areas.Add(frame.Area);
@@ -75,6 +86,10 @@ public sealed class FakeTier2Family(string module = "plates", string kind = "pla
             return [new Tier2Finding(family.Kind, family.ValueJson, family.Confidence, crop)];
         }
 
-        public void Dispose() => Interlocked.Increment(ref family._unloads);
+        public void Dispose()
+        {
+            Interlocked.Exchange(ref _disposed, 1);
+            Interlocked.Increment(ref family._unloads);
+        }
     }
 }

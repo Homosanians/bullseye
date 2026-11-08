@@ -77,7 +77,8 @@ public sealed class Tier2ModelPool : IDisposable
 
         lock (slot)
         {
-            if (slot.OpenUntil is { } until && _time.GetUtcNow() < until)
+            // A job that outlived its limit and has not returned holds the module's models in a native call: nothing else runs on them.
+            if (slot.StuckSince is not null || (slot.OpenUntil is { } until && _time.GetUtcNow() < until))
             {
                 return (null, Tier2Reasons.ModuleFailed);
             }
@@ -103,7 +104,7 @@ public sealed class Tier2ModelPool : IDisposable
             Slot slot = _slots[module];
             lock (slot)
             {
-                string state = slot.OpenUntil is { } until && _time.GetUtcNow() < until ? "failed"
+                string state = slot.StuckSince is not null || (slot.OpenUntil is { } until && _time.GetUtcNow() < until) ? "failed"
                     : slot.Running ? "running"
                     : slot.Models is not null ? "loaded"
                     : "idle";
@@ -115,6 +116,7 @@ public sealed class Tier2ModelPool : IDisposable
                     CpuSecondsHour = slot.OtherMs.Over(slot.OtherMsTotal) / 1000.0,
                     AcceleratorSecondsHour = slot.ModelMs.Over(slot.ModelMsTotal) / 1000.0,
                     Restarts = slot.Restarts,
+                    StuckSinceUnixMs = slot.StuckSince?.ToUnixTimeMilliseconds() ?? 0,
                 });
             }
         }
@@ -135,15 +137,20 @@ public sealed class Tier2ModelPool : IDisposable
         }
     }
 
-    private void Unload(Slot slot, string why)
+    /// <summary>
+    /// Takes the models off the slot. Call it under the slot's lock, and only while no lease other than the caller's runs on them:
+    /// a lease that starts after it loads its own.
+    /// </summary>
+    private static ITier2Models? Detach(Slot slot)
     {
-        ITier2Models? models;
-        lock (slot)
-        {
-            models = slot.Models;
-            slot.Models = null;
-        }
+        ITier2Models? models = slot.Models;
+        slot.Models = null;
+        return models;
+    }
 
+    /// <summary>Disposes models already detached from their slot, outside its lock.</summary>
+    private void Unload(Slot slot, ITier2Models? models, string why)
+    {
         if (models is null)
         {
             return;
@@ -155,17 +162,27 @@ public sealed class Tier2ModelPool : IDisposable
         AiLog.Tier2Unloaded(_logger, slot.Family.ModuleId, why);
     }
 
+    /// <summary>Called between an idle unload's detach and its dispose: the tests' seam for a job that starts in between.</summary>
+    internal Action<string>? OnIdleUnloading { get; set; }
+
     private void IdleCheck(Slot slot)
     {
+        ITier2Models? models;
+
+        // The check and the detach are one step under the slot's lock, the lock TryTake takes: a job that starts after it finds no
+        // models and loads its own, so the ones disposed below are never the ones a job runs on.
         lock (slot)
         {
             if (slot.Running || slot.Models is null || _time.GetUtcNow() - slot.LastJobAt < _limits.IdleUnload)
             {
                 return;
             }
+
+            models = Detach(slot);
         }
 
-        Unload(slot, "idle");
+        OnIdleUnloading?.Invoke(slot.Family.ModuleId);
+        Unload(slot, models, "idle");
     }
 
     /// <summary>Gives the C heap's free pages back to the system after an unload (glibc only; elsewhere nothing).</summary>
@@ -207,9 +224,12 @@ public sealed class Tier2ModelPool : IDisposable
         /// <summary>The module's models, loaded now if they are not. Throws as the family's load does.</summary>
         public ITier2Models Models(CancellationToken cancellation)
         {
-            if (_slot.Models is { } loaded)
+            lock (_slot)
             {
-                return loaded;
+                if (_slot.Models is { } loaded)
+                {
+                    return loaded;
+                }
             }
 
             long before = _pool._residentBytes();
@@ -270,13 +290,39 @@ public sealed class Tier2ModelPool : IDisposable
 
             if (restart)
             {
-                _pool.Unload(_slot, "failed");
+                ITier2Models? models;
+                lock (_slot)
+                {
+                    models = Detach(_slot);
+                }
+
+                _pool.Unload(_slot, models, "failed");
             }
 
             if (cutOff)
             {
                 AiLog.Tier2CutOff(_pool._logger, _slot.Family.ModuleId, _slot.Failures);
             }
+        }
+
+        /// <summary>
+        /// The job outlived its time limit and its work has not returned (a native call that does not come back). The module is cut off
+        /// at once and refuses every job while the work is out, and its status carries since when (a health alarm for the control host).
+        /// The slot frees when the work returns; a call that never does keeps the module off until the process restarts.
+        /// </summary>
+        public void Stuck()
+        {
+            int failures;
+            lock (_slot)
+            {
+                _slot.StuckSince = _pool._time.GetUtcNow();
+                _slot.Failures = Math.Max(_slot.Failures + 1, _pool._limits.BreakerFailures);
+                _slot.OpenUntil = _pool._time.GetUtcNow() + _pool._limits.BreakerOpenFor;
+                failures = _slot.Failures;
+            }
+
+            AiLog.Tier2Stuck(_pool._logger, _slot.Family.ModuleId, _pool._limits.JobBound.TotalSeconds);
+            AiLog.Tier2CutOff(_pool._logger, _slot.Family.ModuleId, failures);
         }
 
         /// <summary>Gives the slot back, and arms the idle unload.</summary>
@@ -290,6 +336,7 @@ public sealed class Tier2ModelPool : IDisposable
             lock (_slot)
             {
                 _slot.Running = false;
+                _slot.StuckSince = null;
                 _slot.LastJobAt = _pool._time.GetUtcNow();
                 _slot.IdleTimer?.Dispose();
                 _slot.IdleTimer = _slot.Models is null ? null : _pool._time.CreateTimer(_ => _pool.IdleCheck(_slot), null, _pool._limits.IdleUnload, Timeout.InfiniteTimeSpan);
@@ -312,6 +359,8 @@ public sealed class Tier2ModelPool : IDisposable
         public int Restarts { get; set; }
 
         public DateTimeOffset? OpenUntil { get; set; }
+
+        public DateTimeOffset? StuckSince { get; set; }
 
         public DateTimeOffset LastJobAt { get; set; }
 

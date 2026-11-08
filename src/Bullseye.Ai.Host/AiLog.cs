@@ -109,4 +109,7 @@ internal static partial class AiLog
 
     [LoggerMessage(EventId = 36, Level = LogLevel.Warning, Message = "Tier-2 job {JobId} of module {Module} failed ({Reason}): {Kind}")]
     public static partial void Tier2JobFailed(ILogger logger, string jobId, string module, string reason, string kind);
+
+    [LoggerMessage(EventId = 37, Level = LogLevel.Error, Message = "A tier-2 job of module {Module} outlived its {Seconds} s limit and its work has not returned; the module is off until it does")]
+    public static partial void Tier2Stuck(ILogger logger, string module, double seconds);
 }

@@ -104,6 +104,36 @@ public sealed class Tier2ExecutorTests : IDisposable
     }
 
     [Fact]
+    public async Task An_idle_unload_never_disposes_the_models_a_job_that_starts_meanwhile_runs_on()
+    {
+        await _executor.RunAsync(Job(moments: [1000]), default);
+        Tier2Reply? meanwhile = null;
+
+        // A job starts between the idle check and the dispose: the seam runs it right there.
+        _pool.OnIdleUnloading = _ => meanwhile = _executor.RunAsync(Job(moments: [1000]), default).GetAwaiter().GetResult();
+        _time.Advance(TimeSpan.FromSeconds(120));
+        _pool.OnIdleUnloading = null;
+
+        Assert.Equal(Tier2States.Done, meanwhile?.State);
+        Assert.Equal(Tier2States.Done, (await _executor.RunAsync(Job(moments: [1000]), default)).State);
+        Assert.Equal(2, _plates.Loads);
+        Assert.Equal(1, _plates.Unloads);
+        Assert.Equal(0, _plates.RunsOnDisposed);
+    }
+
+    [Fact]
+    public async Task Anything_else_that_throws_in_a_job_fails_it_as_the_modules_and_never_the_call()
+    {
+        var executor = new Tier2Executor(_pool, _recording, _ => Decoder(), new ThrowingJpeg(), () => _configuration, new Tier2Limits(), _time, NullLogger.Instance);
+
+        Tier2Reply reply = await executor.RunAsync(Job(moments: [1000]), default);
+
+        Assert.Equal(Tier2States.Failed, reply.State);
+        Assert.Equal(Tier2Reasons.ModuleFailed, reply.Reason);
+        Assert.Equal(1, Status("plates").Restarts);
+    }
+
+    [Fact]
     public async Task A_family_that_throws_fails_the_job_and_counts_a_restart()
     {
         _plates.Throws = new InvalidOperationException("broken");
@@ -184,13 +214,19 @@ public sealed class Tier2ExecutorTests : IDisposable
         Assert.Equal(Tier2States.Failed, timedOut.State);
         Assert.Equal(Tier2Reasons.Timeout, timedOut.Reason);
 
-        Tier2Reply busy = await _executor.RunAsync(Job(moments: [1000]), default);
-        Assert.Equal(Tier2Reasons.Busy, busy.Reason);
-        Assert.Equal("running", Status("plates").State);
+        // Its work has not returned: the module is cut off and says since when; the other module runs on.
+        Tier2Reply refused = await _executor.RunAsync(Job(moments: [1000]), default);
+        Assert.Equal(Tier2Reasons.ModuleFailed, refused.Reason);
+        Assert.Equal("failed", Status("plates").State);
+        Assert.Equal(_time.GetUtcNow().ToUnixTimeMilliseconds(), Status("plates").StuckSinceUnixMs);
+        Assert.Equal(Tier2States.Done, (await _executor.RunAsync(Job(moments: [1000], module: "faces"), default)).State);
 
+        // Past the breaker's time it stays off while the work is out, and runs again once the work returns.
+        _time.Advance(TimeSpan.FromMinutes(5));
+        Assert.Equal(Tier2Reasons.ModuleFailed, (await _executor.RunAsync(Job(moments: [1000]), default)).Reason);
         _plates.OnRun = null;
         release.Set();
-        await _time.UntilAsync(_ => Status("plates").State != "running");
+        await _time.UntilAsync(_ => Status("plates").StuckSinceUnixMs == 0);
         Assert.Equal(Tier2States.Done, (await _executor.RunAsync(Job(moments: [1000]), default)).State);
     }
 
@@ -307,6 +343,11 @@ public sealed class Tier2ExecutorTests : IDisposable
             var format = new StreamFormat(StreamFormat.H264, 1920, 1080, ReadOnlyMemory<byte>.Empty, [new byte[] { 0, 0, 1, 0x67 }]);
             yield return new RecordedPart(units.Count > 0 ? format : null, units, End: true, Reason, 0);
         }
+    }
+
+    private sealed class ThrowingJpeg : ICropEncoder
+    {
+        public byte[] Encode(DecodedFrame frame, PixelRect area) => throw new KeyNotFoundException("a bug");
     }
 
     private sealed class FakeJpeg : ICropEncoder

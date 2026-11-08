@@ -132,6 +132,9 @@ message ModuleStatus {
   double cpu_seconds_hour = 4;       // the jobs' time outside the models in the last hour: reading, decoding, cutting out
   double accelerator_seconds_hour = 5;
   int32 restarts = 6;
+  // 1f Task 7: when a job of the module outlived its time limit and its work has not returned since (a native call that does not
+  // come back); 0 when none. While set the module refuses every job; the control host raises a health alarm.
+  int64 stuck_since_unix_ms = 7;
 }
 // One tier-2 job (1f D5): an object of ours, one module, a window of the recording.
 message Tier2Job {
@@ -162,7 +165,8 @@ message Tier2Reply {
   double accelerator_seconds = 4;    // inside the module's models
   double wall_seconds = 5;           // the whole job, reading and decoding included (the hourly cap counts this; Task 1)
   // Why, when not done. refused: busy | read_busy (worth asking again), module_off | module_failed | unknown_module | invalid |
-  // read_not_allowed | unavailable. no_footage: gone | not_written | start_gone | empty. failed: timeout | model | decoder | read.
+  // read_not_allowed | unavailable. no_footage: gone | not_written | start_gone | empty. failed: timeout | model | decoder | read |
+  // module_failed (anything else that went wrong in the job; it counts against the module).
   string reason = 6;
 }
 message Enrichment {
