@@ -50,7 +50,20 @@ describe('startI18n', () => {
     expect(i18n.t('signIn.tooManyAttemptsSeconds', { seconds: 30 })).toBe(
       'Too many attempts. Try again in about 30 seconds.',
     );
-    expect(document.documentElement.lang).toBe('de');
+    // The box has no German and answered in English: the page says so, for a screen reader's voice.
+    expect(document.documentElement.lang).toBe('en');
+  });
+
+  test('the page takes the language the server answered in', async () => {
+    const fetch: Fetch = (input) =>
+      Promise.resolve(
+        new Response(JSON.stringify({ signIn: { title: 'Entrar' } }), {
+          headers: { 'Content-Language': input.includes('/pt-BR/') ? 'pt' : 'en' },
+        }),
+      );
+    const i18n = await startI18n({ fetch, locale: 'pt-BR' });
+    expect(i18n.t('signIn.title')).toBe('Entrar');
+    expect(document.documentElement.lang).toBe('pt');
   });
 
   test('the pseudo-locale is made from English, and the sign-in screen draws in it', async () => {
@@ -68,6 +81,7 @@ describe('startI18n', () => {
     expect(screen.getByRole('heading', { name: '[Šîîĝñ îîñ]' })).toBeInTheDocument();
     expect(screen.getByLabelText('[ÛÛšééŕñååɱéé]')).toBeInTheDocument();
     expect(i18n.t('signIn.tooManyAttemptsMinutes', { minutes: 3 })).toMatch(/^\[.*3 .*\]$/);
+    expect(document.documentElement.lang).toBe(PSEUDO_LOCALE);
   });
 
   test('a catalog the server cannot give leaves English, never the keys', async () => {

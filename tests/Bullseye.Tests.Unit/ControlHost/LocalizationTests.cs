@@ -75,7 +75,8 @@ public sealed partial class LocalizationTests
         var localizer = new MessageFormatLocalizer(new CatalogChain([Sample(), Catalogs(("en/check.json", """
             {
               "who": "{role, select, admin {An admin} other {A user}} signed in.",
-              "apostrophe": "It can''t wait {seconds} seconds."
+              "apostrophe": "It can''t wait {seconds} seconds.",
+              "quoted": "Use '{'braces'}' here."
             }
             """))]));
         string Wait(int seconds) => localizer.Render(LocalizedText.Of("core", "signIn.wait", "x", new Dictionary<string, object?> { ["seconds"] = seconds }), "ru");
@@ -86,6 +87,7 @@ public sealed partial class LocalizationTests
         Assert.Equal("An admin signed in.", localizer.Render(LocalizedText.Of("check", "who", "x", new Dictionary<string, object?> { ["role"] = "admin" }), "en"));
         Assert.Equal("A user signed in.", localizer.Render(LocalizedText.Of("check", "who", "x", new Dictionary<string, object?> { ["role"] = "viewer" }), "en"));
         Assert.Equal("It can't wait 4 seconds.", localizer.Render(LocalizedText.Of("check", "apostrophe", "x", new Dictionary<string, object?> { ["seconds"] = 4 }), "en"));
+        Assert.Equal("Use {braces} here.", localizer.Render(LocalizedText.Of("check", "quoted", "x"), "en"));
     }
 
     [Fact]

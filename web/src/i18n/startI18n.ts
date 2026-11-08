@@ -29,9 +29,14 @@ export async function startI18n({
   locale: string;
 }): Promise<i18n> {
   const instance = i18next.createInstance();
+  // The language the page is in: the one the server answered `locale` with, else English.
+  let pageLanguage: string = SOURCE_LOCALE;
+  const served = (asked: string, answered: string) => {
+    if (asked.toLowerCase() === locale.toLowerCase()) pageLanguage = answered;
+  };
   await instance
     .use(ICU)
-    .use(catalogBackend(fetch))
+    .use(catalogBackend(fetch, served))
     .init({
       ...SHARED_OPTIONS,
       lng: locale,
@@ -40,6 +45,6 @@ export async function startI18n({
       load: 'currentOnly',
       react: { useSuspense: true },
     });
-  document.documentElement.lang = locale;
+  document.documentElement.lang = pageLanguage;
   return instance;
 }

@@ -11,8 +11,15 @@ export const catalogUrl = (locale: string, ns: string) =>
  * sends an ETag and `no-cache`, so the browser asks again each load and gets a 304 while the
  * catalog is unchanged. The pseudo-locale is English, made over here (pseudo.ts loads on demand).
  * `fetch` is the app's transport, so the in-memory mock box answers it in development.
+ *
+ * `served` hears, for each catalog read, the language asked and the one the server answered in
+ * (its `Content-Language`): a box without German answers `de` in English, and the page must then
+ * say it is English, or a screen reader reads English with a German voice.
  */
-export function catalogBackend(fetch: Fetch): BackendModule {
+export function catalogBackend(
+  fetch: Fetch,
+  served: (asked: string, answered: string) => void = () => undefined,
+): BackendModule {
   return {
     type: 'backend',
     init: () => undefined,
@@ -25,6 +32,10 @@ export function catalogBackend(fetch: Fetch): BackendModule {
         });
         if (!response.ok) throw new Error(`catalog ${language}/${namespace}: ${response.status}`);
         const catalog = (await response.json()) as ResourceKey;
+        served(
+          language,
+          pseudo ? PSEUDO_LOCALE : (response.headers.get('Content-Language') ?? language),
+        );
         if (!pseudo) return catalog;
         const { pseudoCatalog } = await import('./pseudo');
         return pseudoCatalog(catalog) as ResourceKey;
