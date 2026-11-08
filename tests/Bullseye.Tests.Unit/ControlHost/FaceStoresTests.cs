@@ -59,7 +59,7 @@ public sealed class FaceStoresTests : IDisposable
 
     private FaceSightingStore Sightings() => new(_logs.Database, _crops);
 
-    private FaceSampleStore Samples() => new(_control, _logs.Time, _crops);
+    private FaceSampleStore Samples() => new(_control, "faces", _logs.Time, _crops, _logs.Database);
 
     private void AnObject(string id, string camera = "door", string? eventId = null) =>
         Run(_logs.Database, $"INSERT INTO objects (id, camera_id, source, label, start_ms, event_id, updated_ms) VALUES ('{id}', '{camera}', 'server_analytics', 'person', 1, {(eventId is null ? "NULL" : $"'{eventId}'")}, 1);");
@@ -305,6 +305,91 @@ public sealed class FaceStoresTests : IDisposable
     }
 
     [Fact]
+    public void Unknown_face_retention_keeps_an_objects_faces_until_its_newest_ages_out()
+    {
+        AnObject("mixed");
+        AFace("mixed", "s/old.jpg", at: LogsHarness.Start.AddDays(-10));
+        AFace("mixed", "s/new.jpg", seed: 2);
+
+        Assert.Equal(0, Sightings().SweepUnknown("door", LogsHarness.Start.AddDays(-1)));
+        Assert.Equal("2", FaceRows("mixed"));
+        Assert.True(_crops.Exists("s/old.jpg"));
+
+        Assert.Equal(4, Sightings().SweepUnknown("door", LogsHarness.Start.AddDays(1)));
+        Assert.False(_crops.Exists("s/old.jpg"));
+        Assert.False(_crops.Exists("s/new.jpg"));
+    }
+
+    [Fact]
+    public void A_crop_a_sighting_still_names_is_never_deleted_by_a_sample()
+    {
+        Identity person = new IdentityStore(_control, _logs.Time).Create("faces", "person", null, "admin");
+        AnObject("o");
+        AFace("o", "s/shared.jpg");
+        FaceSampleStore store = Samples();
+
+        // Wrongly given a sighting's crop instead of its own copy: removing it, or refusing it, leaves the sighting's file.
+        FaceSample sample = store.Add(person.Id, "s/shared.jpg", "sighting", "o", 0.9, "face_embed", "v1", Vector(1), "admin")!;
+        Assert.True(store.Remove(sample.Id));
+        Assert.True(_crops.Exists("s/shared.jpg"));
+        for (int n = 0; n < FaceSampleStore.MostPerIdentity; n++)
+        {
+            ASample(store, person.Id, $"g/{n}.jpg", 0.9, seed: n);
+        }
+
+        Assert.Null(store.Add(person.Id, "s/shared.jpg", "sighting", "o", 0.1, "face_embed", "v1", Vector(1), "admin"));
+        Assert.True(_crops.Exists("s/shared.jpg"));
+        Assert.True(store.DeleteIdentity(person.Id));
+        Assert.True(_crops.Exists("s/shared.jpg"));
+        Assert.False(_crops.Exists("g/0.jpg"));
+    }
+
+    [Fact]
+    public void A_person_of_another_module_is_not_the_face_stores()
+    {
+        Identity other = new IdentityStore(_control, _logs.Time).Create("other", "person", null, "admin");
+
+        Assert.Null(ASample(Samples(), other.Id, "g/other.jpg", 0.9));
+        Assert.False(Samples().DeleteIdentity(other.Id));
+        Assert.NotNull(new IdentityStore(_control, _logs.Time).Get(other.Id));
+        Assert.Equal("faces", FaceSampleStore.ModuleOf(ModuleRegistry.Builtin()));
+    }
+
+    [Fact]
+    public void Deleted_face_data_is_zeroed_in_the_file_and_the_log_is_emptied_after_a_person_delete_and_a_sweep()
+    {
+        using (SqliteConnection connection = _control.Connect())
+        {
+            Assert.Equal("1", Query(connection, "PRAGMA secure_delete;"));
+        }
+
+        using (SqliteConnection connection = _logs.Database.Connect())
+        {
+            Assert.Equal("2", Query(connection, "PRAGMA secure_delete;"));
+        }
+
+        Identity person = new IdentityStore(_control, _logs.Time).Create("faces", "person", null, "admin");
+        ASample(Samples(), person.Id, "g/a.jpg", 0.9);
+        AnObject("o");
+        AFace("o", "s/o.jpg", at: LogsHarness.Start.AddDays(-10));
+        string controlLog = Path.Combine(_directory.Path, ControlDatabase.FileName) + "-wal";
+        string logsLog = _logs.Database.FilePath + "-wal";
+        Assert.True(new FileInfo(controlLog).Length > 0);
+        Assert.True(new FileInfo(logsLog).Length > 0);
+
+        Assert.True(Samples().DeleteIdentity(person.Id));
+        Assert.Equal(2, Sightings().SweepUnknown(null, LogsHarness.Start));
+
+        Assert.Equal(0, new FileInfo(controlLog).Length);
+        Assert.Equal(0, new FileInfo(logsLog).Length);
+    }
+
+    [Fact(Skip = "Task 6 and Task 12 own the crop store: they sweep crop files that no enrichment or sample names (a crash between commit and file delete), and turn this on.")]
+    public void Crop_files_no_row_names_are_swept()
+    {
+    }
+
+    [Fact]
     public void Face_vector_retention_deletes_only_vectors_of_unnamed_faces_and_keeps_their_crops()
     {
         DateTimeOffset old = LogsHarness.Start.AddDays(-10);
@@ -397,7 +482,7 @@ public sealed class FaceStoresTests : IDisposable
         {
             Assert.Equal("1", Scalar(database, "SELECT count(*) FROM identities;"));
             Assert.Equal("3", Scalar(database, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('faces_samples', 'faces_verdicts', 'faces_identity_deletions');"));
-            Assert.NotNull(new FaceSampleStore(database, _logs.Time).Add("p", "g/a.jpg", "upload", null, 0.9, "m", "1", Vector(1), "admin"));
+            Assert.NotNull(new FaceSampleStore(database, "faces", _logs.Time).Add("p", "g/a.jpg", "upload", null, 0.9, "m", "1", Vector(1), "admin"));
         }
 
         using (ControlDatabase database = ControlDatabase.Open(path))

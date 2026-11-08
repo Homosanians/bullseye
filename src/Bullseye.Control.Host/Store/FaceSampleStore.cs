@@ -28,9 +28,26 @@ public sealed record FaceSample(
 /// outlives the sighting it came from. Every delete takes the rows in one transaction and the crop files they named after it commits.
 /// A person with samples is deleted here (<see cref="DeleteIdentity"/>): the identity row alone cannot be deleted while it has samples,
 /// so no crop file is left behind. May be used from several threads at once.
+/// <para>
+/// A sample's crop is its own file, a copy made when the face is added, never the <c>crop_ref</c> of a sighting's enrichment: the
+/// sighting's crop follows its object and retention, the sample's its person. As a guard, a crop file still named by a sighting (in
+/// <paramref name="sightings"/>) or by another sample is never deleted from here.
+/// </para>
 /// </summary>
-public sealed class FaceSampleStore(ControlDatabase database, TimeProvider time, IEnrichmentCrops? crops = null)
+/// <param name="module">The module whose people these are: the one that owns <see cref="Table"/> (<see cref="ModuleOf"/>).</param>
+public sealed class FaceSampleStore(ControlDatabase database, string module, TimeProvider time, IEnrichmentCrops? crops = null,
+    LogDatabase? sightings = null)
 {
+    /// <summary>The table of the galleries, the module's own.</summary>
+    public const string Table = "faces_samples";
+
+    /// <summary>The id of the module that owns <see cref="Table"/>, by its manifest, so the core names no module.</summary>
+    public static string ModuleOf(Modules.ModuleRegistry registry)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        return registry.All.Single(manifest => manifest.Tables.Any(table => !table.Shared && table.Database == "control" && table.Table == Table)).Id;
+    }
+
     /// <summary>The most samples one person has (D8); a better one replaces the lowest quality.</summary>
     public const int MostPerIdentity = 20;
 
@@ -68,8 +85,9 @@ public sealed class FaceSampleStore(ControlDatabase database, TimeProvider time,
             using (SqliteCommand person = connection.CreateCommand())
             {
                 person.Transaction = transaction;
-                person.CommandText = "SELECT 1 FROM identities WHERE id = $identity AND kind = 'person';";
+                person.CommandText = "SELECT 1 FROM identities WHERE id = $identity AND module = $module AND kind = 'person';";
                 person.Parameters.AddWithValue("$identity", identityId);
+                person.Parameters.AddWithValue("$module", module);
                 if (person.ExecuteScalar() is null)
                 {
                     return false;
@@ -198,6 +216,19 @@ public sealed class FaceSampleStore(ControlDatabase database, TimeProvider time,
         bool deleted = database.Write((connection, transaction) =>
         {
             files.Clear();
+            using (SqliteCommand person = connection.CreateCommand())
+            {
+                // Only a person of this module: nothing of another module's goes.
+                person.Transaction = transaction;
+                person.CommandText = "SELECT 1 FROM identities WHERE id = $identity AND module = $module AND kind = 'person';";
+                person.Parameters.AddWithValue("$identity", identityId);
+                person.Parameters.AddWithValue("$module", module);
+                if (person.ExecuteScalar() is null)
+                {
+                    return false;
+                }
+            }
+
             using (SqliteCommand samples = connection.CreateCommand())
             {
                 samples.Transaction = transaction;
@@ -208,11 +239,18 @@ public sealed class FaceSampleStore(ControlDatabase database, TimeProvider time,
 
             using SqliteCommand identity = connection.CreateCommand();
             identity.Transaction = transaction;
-            identity.CommandText = "DELETE FROM identities WHERE id = $identity AND kind = 'person';";
+            identity.CommandText = "DELETE FROM identities WHERE id = $identity AND module = $module;";
             identity.Parameters.AddWithValue("$identity", identityId);
+            identity.Parameters.AddWithValue("$module", module);
             return identity.ExecuteNonQuery() == 1;
         });
         DeleteFiles(files);
+        if (deleted)
+        {
+            // The freed pages are zeroed (secure_delete); emptying the log takes the old copies out of it too.
+            WalCheckpoint.Truncate(database.Connect);
+        }
+
         return deleted;
     }
 
@@ -225,11 +263,38 @@ public sealed class FaceSampleStore(ControlDatabase database, TimeProvider time,
         }
     }
 
+    /// <summary>Deletes the crop files, but none that a sample or a sighting still names (the guard in the class remarks).</summary>
     private void DeleteFiles(List<string> files)
     {
-        if (files.Count > 0)
+        string[] gone = [.. files.Distinct(StringComparer.Ordinal).Where(crop => !StillNamed(crop))];
+        if (gone.Length > 0)
         {
-            crops?.Delete([.. files.Distinct(StringComparer.Ordinal)]);
+            crops?.Delete(gone);
         }
+    }
+
+    private bool StillNamed(string crop)
+    {
+        using (SqliteConnection connection = database.Connect())
+        using (SqliteCommand command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT 1 FROM faces_samples WHERE crop_ref = $crop LIMIT 1;";
+            command.Parameters.AddWithValue("$crop", crop);
+            if (command.ExecuteScalar() is not null)
+            {
+                return true;
+            }
+        }
+
+        if (sightings is null)
+        {
+            return false;
+        }
+
+        using SqliteConnection logs = sightings.Connect();
+        using SqliteCommand named = logs.CreateCommand();
+        named.CommandText = "SELECT 1 FROM enrichments WHERE crop_ref = $crop LIMIT 1;";
+        named.Parameters.AddWithValue("$crop", crop);
+        return named.ExecuteScalar() is not null;
     }
 }

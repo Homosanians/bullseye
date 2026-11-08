@@ -359,6 +359,8 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX IF NOT EXISTS embeddings_by_owner ON embeddings (owner_kind, owner_id, kind);
         CREATE INDEX IF NOT EXISTS embeddings_by_module ON embeddings (module);
         CREATE INDEX IF NOT EXISTS embeddings_by_kind ON embeddings (kind, created_ms);
+        -- A gallery sample's crop is its own file; before deleting one, FaceSampleStore checks no sighting names it.
+        CREATE INDEX IF NOT EXISTS enrichments_by_crop ON enrichments (crop_ref) WHERE crop_ref IS NOT NULL;
         """,
     ];
 
@@ -423,6 +425,9 @@ public sealed class LogDatabase : IDisposable
 
             // Not kept in the file: every connection has to be told.
             Execute(connection, null, "PRAGMA synchronous = NORMAL;");
+
+            // 1h Task 3: deleted content is zeroed where that costs no extra write (FAST), so a purged face vector is not left in a page.
+            Execute(connection, null, "PRAGMA secure_delete = FAST;");
 
             // Any statement may carry a filter's query form.
             FilterSqlFunctions.Register(connection);

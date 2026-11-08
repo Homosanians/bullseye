@@ -784,6 +784,7 @@ public sealed class ControlDatabase : IDisposable
             added_by TEXT NOT NULL,
             added_ms INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS faces_samples_by_identity ON faces_samples (identity_id, quality);
+        CREATE INDEX IF NOT EXISTS faces_samples_by_crop ON faces_samples (crop_ref);
         CREATE TABLE IF NOT EXISTS faces_verdicts (
             sighting_id TEXT NOT NULL,
             identity_id TEXT NOT NULL REFERENCES identities (id) ON DELETE CASCADE,
@@ -901,6 +902,9 @@ public sealed class ControlDatabase : IDisposable
 
             // Not kept in the file: every connection has to be told.
             Execute(connection, null, "PRAGMA synchronous = FULL;");
+
+            // 1h Task 3: a deleted row's bytes are overwritten with zeros, so a deleted person's gallery vector is not left in a free page.
+            Execute(connection, null, "PRAGMA secure_delete = ON;");
             return connection;
         }
         catch

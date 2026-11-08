@@ -52,14 +52,15 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
             files.Clear();
             return DeleteFaceRows(connection, transaction, [.. objectIds.Distinct(StringComparer.Ordinal)], files);
         });
-        DeleteFiles(files);
+        Finish(rows, files);
         return rows;
     }
 
     /// <summary>
     /// Unknown-face retention (<c>analysis.unknown_face_days</c>): deletes the face crops and vectors of every object, on
-    /// <paramref name="cameraId"/> or on any camera when null, whose face data was made before <paramref name="before"/> and none of
-    /// whose faces named an identity. Returns how many rows went.
+    /// <paramref name="cameraId"/> or on any camera when null, all of whose face data (every crop and vector) was made before
+    /// <paramref name="before"/> and none of whose faces named an identity. An object with one face newer than the cutoff keeps all of
+    /// them until that one ages out too. Returns how many rows went.
     /// </summary>
     public int SweepUnknown(string? cameraId, DateTimeOffset before)
     {
@@ -74,15 +75,15 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
                     SELECT object_id AS owner, created_ms FROM enrichments WHERE kind = 'face'
                     UNION ALL
                     SELECT owner_id, created_ms FROM embeddings WHERE kind = 'face' AND owner_kind = 'object') AS face
-                WHERE face.created_ms < $before
-                AND ($camera IS NULL OR EXISTS (SELECT 1 FROM objects o WHERE o.id = face.owner AND o.camera_id = $camera))
-                AND NOT {Named("face.owner")};
+                WHERE ($camera IS NULL OR EXISTS (SELECT 1 FROM objects o WHERE o.id = face.owner AND o.camera_id = $camera))
+                AND NOT {Named("face.owner")}
+                GROUP BY face.owner HAVING max(face.created_ms) < $before;
                 """;
             select.Parameters.AddWithValue("$before", before.ToUnixTimeMilliseconds());
             select.Parameters.AddWithValue("$camera", (object?)cameraId ?? DBNull.Value);
             return DeleteFaceRows(connection, transaction, ReadIds(select), files);
         });
-        DeleteFiles(files);
+        Finish(rows, files);
         return rows;
     }
 
@@ -91,19 +92,24 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     /// objects, on <paramref name="cameraId"/> or on any camera when null, none of whose faces named an identity. Their crops stay
     /// (unknown-face retention decides those); an enrolled person's gallery vectors are never here. Returns how many vectors went.
     /// </summary>
-    public int SweepVectors(string? cameraId, DateTimeOffset before) => database.Write((connection, transaction) =>
+    public int SweepVectors(string? cameraId, DateTimeOffset before)
     {
-        using SqliteCommand command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = $"""
-            DELETE FROM embeddings WHERE kind = 'face' AND owner_kind = 'object' AND created_ms < $before
-            AND ($camera IS NULL OR EXISTS (SELECT 1 FROM objects o WHERE o.id = embeddings.owner_id AND o.camera_id = $camera))
-            AND NOT {Named("embeddings.owner_id")};
-            """;
-        command.Parameters.AddWithValue("$before", before.ToUnixTimeMilliseconds());
-        command.Parameters.AddWithValue("$camera", (object?)cameraId ?? DBNull.Value);
-        return command.ExecuteNonQuery();
-    });
+        int rows = database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"""
+                DELETE FROM embeddings WHERE kind = 'face' AND owner_kind = 'object' AND created_ms < $before
+                AND ($camera IS NULL OR EXISTS (SELECT 1 FROM objects o WHERE o.id = embeddings.owner_id AND o.camera_id = $camera))
+                AND NOT {Named("embeddings.owner_id")};
+                """;
+            command.Parameters.AddWithValue("$before", before.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$camera", (object?)cameraId ?? DBNull.Value);
+            return command.ExecuteNonQuery();
+        });
+        Finish(rows, []);
+        return rows;
+    }
 
     /// <summary>Deletes the face enrichments and vectors of the objects, adding the crops the enrichments named to <paramref name="files"/>.</summary>
     private static int DeleteFaceRows(SqliteConnection connection, SqliteTransaction transaction, List<string> objectIds, List<string> files)
@@ -151,11 +157,17 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         return command;
     }
 
-    private void DeleteFiles(List<string> files)
+    /// <summary>After a delete has committed: its crop files, then the log emptied so no freed page keeps a vector (secure_delete zeroed them).</summary>
+    private void Finish(int rows, List<string> files)
     {
         if (files.Count > 0)
         {
             crops?.Delete([.. files.Distinct(StringComparer.Ordinal)]);
+        }
+
+        if (rows > 0)
+        {
+            WalCheckpoint.Truncate(database.Connect);
         }
     }
 
