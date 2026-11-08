@@ -21844,7 +21844,8 @@
           "prefers",
           "permissions",
           "tables",
-          "problems"
+          "problems",
+          "unmet"
         ],
         "type": "object",
         "properties": {
@@ -21963,6 +21964,12 @@
             }
           },
           "problems": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unmet": {
             "type": "array",
             "items": {
               "type": "string"

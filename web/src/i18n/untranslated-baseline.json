@@ -99,7 +99,7 @@
   "screens/settings/fields.tsx": 1,
   "screens/settings/Intelligence.tsx": 33,
   "screens/settings/MailServerCard.tsx": 27,
-  "screens/settings/ModulesSection.tsx": 25,
+  "screens/settings/ModulesSection.tsx": 24,
   "screens/settings/NetworkSection.tsx": 44,
   "screens/settings/NotificationsSection.tsx": 29,
   "screens/settings/PermissionTree.tsx": 2,

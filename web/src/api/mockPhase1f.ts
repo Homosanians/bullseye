@@ -137,6 +137,7 @@ export function moduleFromManifest(
     permissions: manifest.permissions as ModuleInfo['permissions'],
     tables: manifest.tables,
     problems: [],
+    unmet: [],
   };
 }
 

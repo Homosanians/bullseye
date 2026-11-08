@@ -3759,8 +3759,9 @@ export const MEDIA_ROUTES = [
 // ---------- Phase 1f: modules, the tier-2 queue, licence plates and re-index ----------
 
 /**
- * A module's state: `on` or `off` today; `failed`, `needs_models` and `no_worker`
- * come with worker placement and the model library (1f Tasks 5, 11 and 19).
+ * A module's state: `on`, `off`, `failed` (its manifest did not pass, or a breaker
+ * cut it off) and `no_worker` (no worker has the hardware its manifest requires, 1f D17);
+ * `needs_models` comes with the model library (1f Tasks 11 and 19).
  */
 export type ModuleStateName = 'on' | 'off' | 'failed' | 'needs_models' | 'no_worker';
 export const MODULE_STATES: readonly ModuleStateName[] = [
@@ -3792,8 +3793,9 @@ export interface ModuleScreen {
 /**
  * One module (`GET modules`, 1f D1 to D3). `on` is on globally or for any camera; `onCameras` the
  * cameras it is on for whose recordings the caller may see. The switch is the setting `switch`
- * names, set through the settings API; there is no second way. `worker` and `backlog` are null
- * until worker placement and the tier-2 queue exist. Its screens, search filters, event kinds and
+ * names, set through the settings API; there is no second way. `worker` is the worker it is placed
+ * on, null for the box itself; `unmet` the hardware no worker has (state `no_worker`). `backlog` is
+ * null until the tier-2 queue exists. Its screens, search filters, event kinds and
  * settings exist in this app only while it is on.
  */
 export interface ModuleInfo {
@@ -3830,6 +3832,8 @@ export interface ModuleInfo {
   tables: ModuleTable[];
   /** Why a failed module's manifest did not pass; empty otherwise. */
   problems: string[];
+  /** The hardware its manifest requires that no worker has (`cpu`, `intel_gpu`, `nvidia`); empty when placed. */
+  unmet: string[];
 }
 
 export type ModuleLicenceKind = 'free' | 'paid' | 'trial';

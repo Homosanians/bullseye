@@ -1,5 +1,7 @@
+import type { TFunction } from 'i18next';
 import { AlertTriangle, Check, CircleAlert, Cpu, Info, KeyRound, ShieldAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import type { Device, ModuleInfo } from '../../api/types';
 import { ActionLinks } from '../../components/ActionLinks';
@@ -41,13 +43,13 @@ const LICENCE_WORDS: Readonly<Record<ModuleInfo['licenceKind'], string>> = {
 };
 
 /** A state other than on or off, as a status badge in its tone: where the module's reach would be, and beside its switch. */
-const STATE_WORDS: Partial<
-  Record<ModuleInfo['state'], { text: string; tone: 'warning' | 'danger' }>
-> = {
+const stateWords = (
+  t: TFunction,
+): Partial<Record<ModuleInfo['state'], { text: string; tone: 'warning' | 'danger' }>> => ({
   failed: { text: 'Failed', tone: 'danger' },
   needs_models: { text: 'Needs models', tone: 'warning' },
-  no_worker: { text: 'No worker can run this', tone: 'warning' },
-};
+  no_worker: { text: t('modulePlacement.noWorker'), tone: 'warning' },
+});
 
 /** A permission's words, by its name; a name this app does not know reads as it is. */
 const PERMISSION_WORDS: Readonly<Record<string, string>> = {
@@ -125,14 +127,48 @@ function CamerasCell({
   cameraIds: readonly string[];
 }) {
   const on = useReach(module, global, cameraIds);
-  const state = STATE_WORDS[module.state];
+  const { t } = useTranslation('core');
+  const state = stateWords(t)[module.state];
   if (state) return <Badge tone={state.tone}>{state.text}</Badge>;
   return <>{reachText(module, global, on, cameraIds.length)}</>;
 }
 
-/** Where it runs: its worker, or this box until worker placement exists. */
-const runsOn = (module: ModuleInfo) =>
-  module.state === 'no_worker' ? 'No worker can run this' : (module.worker ?? 'This box');
+/** Where it runs: the worker it is placed on, this box (a null worker), or no worker (1f D17). */
+const runsOn = (t: TFunction, module: ModuleInfo) =>
+  module.state === 'no_worker'
+    ? t('modulePlacement.noWorker')
+    : (module.worker ?? t('modulePlacement.thisBox'));
+
+/**
+ * Whether its switch is disabled: not licensed, failed, or no worker can run it while it is off. A
+ * module that is on can always be switched off.
+ */
+const switchBlocked = (module: ModuleInfo) =>
+  !module.licensed || module.state === 'failed' || (module.state === 'no_worker' && !module.on);
+
+/** The note under its switch: why it cannot run, or null. */
+const switchWhy = (t: TFunction, language: string, module: ModuleInfo): string | null =>
+  !module.licensed
+    ? 'Not licensed'
+    : module.state === 'failed'
+      ? 'Its manifest did not pass'
+      : module.state === 'no_worker'
+        ? noWorkerWhy(t, language, module)
+        : null;
+
+/** Why no worker can run it: the hardware its manifest requires that no worker has. */
+function noWorkerWhy(t: TFunction, language: string, module: ModuleInfo): string {
+  const words: Readonly<Record<string, string>> = {
+    cpu: t('modulePlacement.hardware.cpu'),
+    intel_gpu: t('modulePlacement.hardware.intel_gpu'),
+    nvidia: t('modulePlacement.hardware.nvidia'),
+  };
+  if (module.unmet.length === 0) return t('modulePlacement.noWorker');
+  const hardware = new Intl.ListFormat(language, { type: 'conjunction' }).format(
+    module.unmet.map((name) => words[name] ?? name),
+  );
+  return t('modulePlacement.needs', { hardware });
+}
 
 /**
  * The Cameras list of a module's panel: "All cameras" over every camera, editing the switch's
@@ -210,21 +246,16 @@ function ModulePanel({
   onClose: () => void;
 }) {
   const api = useApi();
+  const { t, i18n } = useTranslation('core');
   const [deleteFailure, setDeleteFailure] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const blocked = !module.licensed || module.state === 'failed' || module.state === 'no_worker';
-  const why = !module.licensed
-    ? 'Not licensed'
-    : module.state === 'failed'
-      ? 'Its manifest did not pass'
-      : module.state === 'no_worker'
-        ? 'No worker can run this'
-        : null;
+  const blocked = switchBlocked(module);
+  const why = switchWhy(t, i18n.language, module);
   const elsewhere = module.contributes.settings
     .map((contribution) => ({ contribution, target: targetOf(contribution.target) }))
     .filter((entry) => entry.target !== undefined && entry.target.kind !== 'modules');
   const perCamera = module.switchScopes.includes('camera') && devices.length > 0;
-  const state = STATE_WORDS[module.state];
+  const state = stateWords(t)[module.state];
 
   async function deleteData() {
     setDeleting(true);
@@ -314,7 +345,7 @@ function ModulePanel({
               tone="neutral"
               mark="Runs on"
               label="Runs on"
-              value={runsOn(module)}
+              value={runsOn(t, module)}
             />
             {module.prefers.length > 0 && (
               <FactRow
@@ -416,6 +447,7 @@ export function ModuleSwitchesCard({
   scope: SettingsScope;
   module: string;
 }) {
+  const { t, i18n } = useTranslation('core');
   const modules = useModules();
   const shown = modules.filter(
     (module) => module.id === id && module.switch !== '' && scope.stored(module.switch),
@@ -430,8 +462,8 @@ export function ModuleSwitchesCard({
           layer="global"
           path={module.switch}
           label={module.name}
-          disabled={!module.licensed || module.state === 'failed'}
-          note={module.licensed ? null : 'Not licensed'}
+          disabled={switchBlocked(module)}
+          note={switchWhy(t, i18n.language, module)}
         />
       ))}
       <ModuleSettings target="modules" module={id} scope={scope} />
@@ -466,6 +498,7 @@ export function ModulesSection({
   onSaved,
   searching = false,
 }: ModulesSectionProps) {
+  const { t } = useTranslation('core');
   const modules = useModules();
   const phone = useMediaQuery(PHONE_QUERY);
   const open = modules.find((module) => module.id === openId) ?? null;
@@ -516,7 +549,13 @@ export function ModulesSection({
     ...(phone
       ? []
       : [
-          { key: 'runs', header: 'Runs on', width: 120, wrap: true, render: runsOn },
+          {
+            key: 'runs',
+            header: 'Runs on',
+            width: 120,
+            wrap: true,
+            render: (module: ModuleInfo) => runsOn(t, module),
+          },
           {
             key: 'version',
             header: 'Version',

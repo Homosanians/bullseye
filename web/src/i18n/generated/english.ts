@@ -102,5 +102,15 @@ export const english = {
         allPeople: 'All people',
       },
     },
+    modulePlacement: {
+      thisBox: 'This box',
+      noWorker: 'No worker can run this',
+      needs: 'Needs {hardware}, which no worker has',
+      hardware: {
+        cpu: 'a CPU',
+        intel_gpu: 'an Intel GPU',
+        nvidia: 'an NVIDIA GPU',
+      },
+    },
   },
 } as const;

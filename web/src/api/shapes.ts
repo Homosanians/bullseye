@@ -2078,7 +2078,8 @@ function isModuleInfo(value: unknown): value is ModuleInfo {
         isString(table.table) &&
         typeof table.shared === 'boolean',
     ) &&
-    isTexts(value.problems)
+    isTexts(value.problems) &&
+    isTexts(value.unmet)
   );
 }
 

@@ -28,6 +28,12 @@ public sealed record AiHostOptions
     /// </summary>
     public IPEndPoint? TcpListen { get; init; }
 
+    /// <summary>
+    /// <c>BULLSEYE_AI_WORKER_NAME</c>: a remote AI host's worker name, shown where a module runs. Null: an id made once and kept
+    /// under the data directory (1f D17).
+    /// </summary>
+    public string? WorkerName { get; init; }
+
     /// <summary><c>BULLSEYE_AI_CONTROL_PID_FILE</c>: the supervisor's pid file of the control plane. Default <c>/tmp/bullseye-control.pid</c>.</summary>
     public string ControlPidFile { get; init; } = "/tmp/bullseye-control.pid";
 
@@ -107,6 +113,7 @@ public sealed record AiHostOptions
             KeyDirectory = Value("BULLSEYE_KEY_DIR"),
             SocketPath = Value("BULLSEYE_AI_SOCKET"),
             TcpListen = listen,
+            WorkerName = Value("BULLSEYE_AI_WORKER_NAME"),
             ControlPidFile = Value("BULLSEYE_AI_CONTROL_PID_FILE") ?? defaults.ControlPidFile,
             FeedSocketPath = Value("BULLSEYE_MEDIA_FEED_SOCKET") is { } feed && !string.Equals(feed, "off", StringComparison.OrdinalIgnoreCase) ? feed : null,
             FeedOff = string.Equals(Value("BULLSEYE_MEDIA_FEED_SOCKET"), "off", StringComparison.OrdinalIgnoreCase),

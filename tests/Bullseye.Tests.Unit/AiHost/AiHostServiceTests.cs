@@ -32,6 +32,18 @@ public sealed class AiHostServiceTests : IDisposable
     private static AnalysisResult Motion(long at) => new() { Motion = new MotionChange { CameraId = "gate", Started = true, AtUnixMs = at } };
 
     [Fact]
+    public async Task Every_status_carries_the_worker_info()
+    {
+        WorkerInfo worker = Bullseye.Ai.Host.Tier2.WorkerInfoProbe.From("local", new(2, 1L << 30, [], false));
+        var service = new AiHostService(_directory.Path, _queue, "0000000000010123456789abcdef0123", NullLogger.Instance, worker: worker);
+
+        AiStatusReply status = await service.GetStatus(new AiStatusRequest(), new FakeCallContext());
+
+        Assert.Equal(worker, status.Worker);
+        Assert.Empty(status.Modules);
+    }
+
+    [Fact]
     public async Task Apply_persists_the_configuration_and_answers_its_version()
     {
         AiHostService service = Service();

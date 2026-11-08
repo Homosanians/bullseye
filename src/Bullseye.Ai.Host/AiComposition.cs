@@ -107,7 +107,10 @@ public static class AiComposition
             services.GetRequiredService<StartId>().Value,
             services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host"),
             services.GetRequiredService<AnalysisRuntime>(),
-            services.GetRequiredService<GpuFigures>()));
+            services.GetRequiredService<GpuFigures>(),
+            Tier2.WorkerInfoProbe.ForThisMachine(
+                options.TcpListen is null ? Tier2.WorkerInfoProbe.LocalWorker : Tier2.WorkerInfoProbe.RemoteWorkerId(options.DataDirectory, options.WorkerName),
+                DetectorOptions.FromEnvironment(options.DataDirectory, Environment.GetEnvironmentVariable).OpenVinoLibrary)));
         configure?.Invoke(builder);
 
         WebApplication app = builder.Build();
