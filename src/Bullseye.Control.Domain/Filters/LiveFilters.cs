@@ -151,6 +151,6 @@ public static class LiveFilters
         [
             .. group.Where(condition => condition is CameraCondition or SourceCondition or KindCondition or LabelCondition),
         ];
-        return FilterGroup.Passes(others, e, context);
+        return FilterGroup.Passes(others, e, context, FilterGroup.AdmitsWeak(group));
     }
 }

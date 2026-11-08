@@ -12,6 +12,18 @@ export const english = {
       keepOne: 'At least one source stays on; choose Always to analyse all the time.',
       info: "What wakes the detector. Always: it runs at its frame-rate cap all the time, which costs the most; the capacity estimate counts every camera at that cost. Motion: the server looks for motion itself, so it decodes this camera's sub stream all the time. Camera events: the camera's own motion and object events wake it, and the server decodes only while the camera reports them, which costs the least. Sound: the camera's audio alarm wakes it, at the cost of Camera events. Under When woken by, any of the last three can be ticked together. At least one source stays on; choose Always to analyse all the time.",
     },
+    detectionWeak: {
+      keep: 'Keep weaker detections',
+      keepInfo:
+        "Also keep detections below a camera's least score, marked weak, each with one small picture. Every screen still shows only detections at or above the least score, the same whether this is on or off. A filter finds weak detections only when its label condition asks for a confidence below the least score.",
+      floor: 'Keep down to',
+      floorInfo:
+        'The least confidence a detection below the least score is kept at, 0.1 to 0.3. Lower keeps more, and more of it is not really there.',
+      days: 'Keep weak detections for',
+      daysInfo:
+        "How long detections below the least score are kept, from 1 day up to as long as the event log keeps events. They never count toward the event log's limit.",
+      daysUnit: 'days',
+    },
     signIn: {
       title: 'Sign in',
       createTitle: 'Create the admin account',

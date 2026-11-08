@@ -107,6 +107,9 @@ public static class SettingPaths
     public const string FaceMinSize = "faces.min_size";
     public const string FaceMiddleTier = "faces.middle_tier";
     public const string FaceEmbeddingDays = "analysis.face_embedding_days";
+    public const string DetectionKeepWeak = "detection.keep_weak";
+    public const string DetectionWeakFloor = "detection.weak_floor";
+    public const string DetectionWeakDays = "detection.weak_days";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -413,6 +416,17 @@ public static class SettingCatalog
     public static SettingInfo DetectionModel { get; } = new(
         SettingPaths.DetectionModel, GlobalOnly, "model name", "The detector model, by its name in the model registry. A change ends the objects being followed and loads the new model; stored objects keep theirs.");
 
+    // Weaker detections (filters rework F7; owner: "An admin setting; by default only what is most likely really there, as now"): off by default, so only what passes the camera's threshold is kept, as before.
+    public static SettingInfo DetectionKeepWeak { get; } = new(
+        SettingPaths.DetectionKeepWeak, GlobalOnly, "on/off", "Also keep detections below a camera's least score (detection.min_score), down to the weak floor, marked weak. Every screen still shows only detections at or above the least score; only a filter whose label condition asks for a lower confidence finds weak ones. The camera's own detections are the same whether this is on or off.");
+
+    public static SettingInfo DetectionWeakFloor { get; } = new(
+        SettingPaths.DetectionWeakFloor, GlobalOnly, "score", "With weaker detections kept, the least confidence a detection below the least score is kept at, 0.1 to 0.3.");
+
+    // F7: weak detections age out sooner than the event log (like logs.event_days, but their own); they never count toward its row cap.
+    public static SettingInfo DetectionWeakDays { get; } = new(
+        SettingPaths.DetectionWeakDays, GlobalOnly, "days", "How long weak detections are kept, from 1 day to the event log's days (logs.event_days); they never count toward the event log's limit.");
+
     /// <summary>
     /// The levels, unit and description every path of <see cref="EventRecordPaths"/> shares. Not in <see cref="All"/>: the family has a
     /// path per source and kind, which the codec, the resolver and the settings list name one by one.
@@ -510,6 +524,9 @@ public static class SettingCatalog
         FaceMinSize,
         FaceMiddleTier,
         FaceEmbeddingDays,
+        DetectionKeepWeak,
+        DetectionWeakFloor,
+        DetectionWeakDays,
     ];
 }
 

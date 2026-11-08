@@ -148,6 +148,12 @@ public static class SettingsComparison
         Live(SettingPaths.FaceMinSize, before.FaceMinSize == after.FaceMinSize);
         Live(SettingPaths.FaceMiddleTier, before.FaceMiddleTier == after.FaceMiddleTier);
         Live(SettingPaths.FaceEmbeddingDays, before.FaceEmbeddingDays == after.FaceEmbeddingDays);
+        // Weaker detections go to the AI host with the analysis configuration, like the camera's threshold.
+        Live(SettingPaths.DetectionKeepWeak, before.DetectionKeepWeak == after.DetectionKeepWeak);
+        Live(SettingPaths.DetectionWeakFloor, before.DetectionWeakFloor == after.DetectionWeakFloor);
+
+        // The purge reads it at each run.
+        Live(SettingPaths.DetectionWeakDays, before.DetectionWeakDays == after.DetectionWeakDays);
 
         // One change per kind switched on or off; a kind no layer names has its default (EventRecordPaths.DefaultOf), so naming it with that value changes nothing.
         foreach (string path in before.EventRecording.Keys.Union(after.EventRecording.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))

@@ -22,14 +22,19 @@ internal sealed class PipelineRig : IPipelineSink
 
     public static readonly DetectorIdentity Model = new("colorblob", "1");
 
-    private readonly Func<DecodedFrame, float, IReadOnlyList<Detection>> _detect = new ColorBlobDetector(DetectorFactoryTests.ColorBlobEntry).Detect;
+    private readonly Func<DecodedFrame, float, IReadOnlyList<Detection>> _detect;
     private readonly SceneRenderer _scene = new();
     private long _numbers;
 
-    public PipelineRig(CameraSettings? settings = null)
+    /// <param name="detect">The detector; the <c>colorblob</c> one when null. A test that sets scores wraps it.</param>
+    public PipelineRig(CameraSettings? settings = null, Func<DecodedFrame, float, IReadOnlyList<Detection>>? detect = null)
     {
+        _detect = detect ?? new ColorBlobDetector(DetectorFactoryTests.ColorBlobEntry).Detect;
         Pipeline = new CameraPipeline(settings ?? Settings(), () => ++_numbers, this);
     }
+
+    /// <summary>The <c>colorblob</c> detector, for a test that wraps it.</summary>
+    public static Func<DecodedFrame, float, IReadOnlyList<Detection>> ColorBlob() => new ColorBlobDetector(DetectorFactoryTests.ColorBlobEntry).Detect;
 
     public CameraPipeline Pipeline { get; }
 

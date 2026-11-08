@@ -5,7 +5,7 @@ namespace Bullseye.Tests.Unit.Control;
 /// <summary>The eleven settings of the Detection group (1d D20): where each may be set, and the ranges the validator holds them to.</summary>
 public class DetectionSettingsTests
 {
-    private static readonly string[] GlobalOnly = [SettingPaths.HardwareDecode, SettingPaths.DetectionModel];
+    private static readonly string[] GlobalOnly = [SettingPaths.HardwareDecode, SettingPaths.DetectionModel, SettingPaths.DetectionKeepWeak, SettingPaths.DetectionWeakFloor, SettingPaths.DetectionWeakDays];
 
     private static readonly string[] Detection =
     [
@@ -20,7 +20,20 @@ public class DetectionSettingsTests
         SettingPaths.PtzAwayAlerts,
         SettingPaths.HardwareDecode,
         SettingPaths.DetectionModel,
+        SettingPaths.DetectionKeepWeak,
+        SettingPaths.DetectionWeakFloor,
+        SettingPaths.DetectionWeakDays,
     ];
+
+    [Fact]
+    public void Weak_detections_are_kept_no_longer_than_the_event_log()
+    {
+        Assert.Empty(Global(new SettingsLayer { DetectionWeakDays = 90 }));
+        Assert.Equal([SettingPaths.DetectionWeakDays], Global(new SettingsLayer { DetectionWeakDays = 91 }).Select(problem => problem.Path));
+        Assert.Equal([SettingPaths.DetectionWeakDays], Global(new SettingsLayer { DetectionWeakDays = 31, LogsEventDays = 30 }).Select(problem => problem.Path));
+        Assert.Empty(Global(new SettingsLayer { DetectionWeakDays = 30, LogsEventDays = 30 }));
+        Assert.Equal([SettingPaths.DetectionWeakDays], Global(new SettingsLayer { DetectionWeakDays = 0 }).Select(problem => problem.Path));
+    }
 
     private static IReadOnlyList<SettingProblem> Global(SettingsLayer layer) => SettingsValidator.Validate(layer, SettingLayer.Global);
 
@@ -54,6 +67,9 @@ public class DetectionSettingsTests
             PtzAwayAlerts = true,
             HardwareDecode = HardwareDecodeMode.Software,
             DetectionModel = "dfine-n",
+            DetectionKeepWeak = true,
+            DetectionWeakFloor = 0.2,
+            DetectionWeakDays = 3,
         };
         Assert.Equal(GlobalOnly.Order(StringComparer.Ordinal), SettingsValidator.Validate(camera, SettingLayer.Camera).Select(problem => problem.Path).Order(StringComparer.Ordinal));
 

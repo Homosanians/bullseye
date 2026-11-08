@@ -233,3 +233,50 @@ export function FaceRecognitionRow({ scope, layer }: { scope: SettingsScope; lay
     />
   );
 }
+
+/** Weaker detections (filters rework F7): the box's alone, so only the global Detection card draws them. */
+export const WEAK_PATHS = [
+  'detection.keep_weak',
+  'detection.weak_floor',
+  'detection.weak_days',
+] as const;
+
+/**
+ * Keep weaker detections (below a camera's least score), and under it while on the floor they are
+ * kept down to and how long (an admin setting, off by default; only a filter's label
+ * condition with a confidence below the least score finds them).
+ */
+export function WeakDetectionRows({ scope }: { scope: SettingsScope }) {
+  const { t } = useTranslation('core');
+  return (
+    <OnOffSetting
+      scope={scope}
+      layer="global"
+      path="detection.keep_weak"
+      label={t('detectionWeak.keep')}
+      info={t('detectionWeak.keepInfo')}
+    >
+      <NumberSetting
+        scope={scope}
+        layer="global"
+        path="detection.weak_floor"
+        label={t('detectionWeak.floor')}
+        info={t('detectionWeak.floorInfo')}
+        unit=""
+        min={0.1}
+        max={0.3}
+        step={0.05}
+      />
+      <NumberSetting
+        scope={scope}
+        layer="global"
+        path="detection.weak_days"
+        label={t('detectionWeak.days')}
+        info={t('detectionWeak.daysInfo')}
+        unit={t('detectionWeak.daysUnit')}
+        min={1}
+        max={3650}
+      />
+    </OnOffSetting>
+  );
+}

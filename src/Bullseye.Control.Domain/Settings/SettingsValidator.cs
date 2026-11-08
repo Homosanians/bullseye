@@ -106,6 +106,14 @@ public static class SettingLimits
 
     public const double MaxDetectionScore = 0.85;
 
+    /// <summary>
+    /// <c>detection.weak_floor</c>: from the tracker's low threshold (0.1, D13: the detector reports nothing below it) to the least
+    /// <c>detection.min_score</c>, so the floor is never above any camera's threshold.
+    /// </summary>
+    public const double MinWeakFloor = 0.1;
+
+    public const double MaxWeakFloor = MinDetectionScore;
+
     /// <summary>The smallest object kept, in percent of the frame height: <c>detection.min_box_height</c> and a zone's own minimum (D27).</summary>
     public const double MinBoxHeightPercent = 0;
 
@@ -375,6 +383,17 @@ public static class SettingsValidator
         check.Defined(SettingPaths.FaceMiddleTier, layer.FaceMiddleTier);
         check.Level(SettingCatalog.FaceEmbeddingDays, layer.FaceEmbeddingDays is not null);
         check.Whole(SettingPaths.FaceEmbeddingDays, layer.FaceEmbeddingDays, 0, SettingLimits.MaxFaceEmbeddingDays, " days");
+        check.Level(SettingCatalog.DetectionKeepWeak, layer.DetectionKeepWeak is not null);
+        check.Level(SettingCatalog.DetectionWeakFloor, layer.DetectionWeakFloor is not null);
+        check.Number(SettingPaths.DetectionWeakFloor, layer.DetectionWeakFloor, SettingLimits.MinWeakFloor, SettingLimits.MaxWeakFloor, string.Empty);
+        check.Level(SettingCatalog.DetectionWeakDays, layer.DetectionWeakDays is not null);
+        check.LogDays(SettingPaths.DetectionWeakDays, layer.DetectionWeakDays, 1);
+
+        // Weak detections never outlive the event log: at most logs.event_days, this layer's or the built-in one.
+        if (layer.DetectionWeakDays is int weakDays && weakDays > (layer.LogsEventDays ?? BuiltInDefaults.Settings.LogsEventDays))
+        {
+            check.Problems.Add(new SettingProblem(SettingPaths.DetectionWeakDays, "Must be at most the event log's days (logs.event_days)."));
+        }
 
         // Each kind that is switched on or off is a setting of its own, refused at a mode like any other the mode may not change. A layer
         // holds a bounded number of them: every entry is parsed with every read of the settings.
