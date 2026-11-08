@@ -8,7 +8,7 @@ import { createMockControlPlane, type MockControlPlane } from '../../api/mock';
 import { PROBLEM_SETTINGS_CHANGED, type IntelligenceStatus, type Me } from '../../api/types';
 import { AsAdmin } from '../../test/asAdmin';
 import { Settings } from '../Settings';
-import { WAKE_KEEP_ONE } from './DetectionSettings';
+import { english } from '../../i18n/generated/english';
 import { cameraEventsWake, wakeOf } from './Intelligence';
 
 function subscribe(onChange: () => void) {
@@ -760,7 +760,7 @@ test('woken by: Always or When woken by, the sources under it enabled only for t
   expect(box('Motion')).toBeChecked();
   expect(box('Motion')).toBeDisabled();
   // Why it is disabled is read out with it.
-  expect(box('Motion')).toHaveAttribute('aria-description', WAKE_KEEP_ONE);
+  expect(box('Motion')).toHaveAttribute('aria-description', english.core.detectionWake.keepOne);
   expect(box('Sound')).not.toBeChecked();
   expect(within(woken).queryByRole('checkbox', { name: 'Always' })).toBeNull();
 

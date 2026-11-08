@@ -23,10 +23,8 @@ import {
   MODEL_LABEL,
   MODEL_PATH,
   RATE_INFO,
-  WAKE_CHOICES,
-  WAKE_INFO,
-  WAKE_SHAPE,
-  wakeWords,
+  useWake,
+  WAKE_VALUES,
 } from './DetectionSettings';
 import {
   AloneOrSomeCell,
@@ -63,37 +61,47 @@ type RowPath = 'detection.enabled' | 'detection.rate_fps' | 'detection.wake';
 /** A wake value as a list of strings in the choices' order, whatever order it was stored in. */
 export const wakeOf = (value: unknown): string[] => {
   const values = Array.isArray(value) ? value.map(String) : [];
-  return WAKE_CHOICES.map((choice) => choice.value).filter((one) => values.includes(one));
+  return WAKE_VALUES.filter((one) => values.includes(one));
 };
 
 /**
- * "Woken by" in a table cell: the value in words, a button that opens the settings row's own
+ * "Woken by" in a table cell: the value in words on a field that opens the settings row's own
  * control in a popover, Always or "When woken by" and the sources ticked under it (owner,
  * 2026-11-09; the checkbox list of 2026-11-02 is the sources' boxes).
  */
-function WakeCell({
-  scope,
-  named,
-  describedBy,
-}: {
-  scope: SettingsScope;
-  named: string;
-  describedBy: string | undefined;
-}) {
-  const value = current(scope, 'detection.wake');
+function WakeCell({ row }: { row: CellRow }) {
+  const wake = useWake();
   return (
-    <AloneOrSomeCell
-      shape={WAKE_SHAPE}
-      label={named}
-      value={value}
-      words={wakeWords(value)}
-      invalid={scope.errors['detection.wake'] !== undefined}
-      describedBy={describedBy}
-      onChange={(wire) => {
-        scope.setDraft('detection.wake', { wire, complete: true });
+    <CameraSettingCell
+      camera={row.status.camera}
+      name={row.name}
+      path="detection.wake"
+      label={DETECTION_LABELS['detection.wake']}
+      format={wake.words}
+    >
+      {(scope, named, describedBy) => {
+        const value = current(scope, 'detection.wake');
+        return (
+          <AloneOrSomeCell
+            shape={wake.shape}
+            label={named}
+            value={value}
+            words={wake.words(value)}
+            invalid={scope.errors['detection.wake'] !== undefined}
+            describedBy={describedBy}
+            onChange={(wire) => {
+              scope.setDraft('detection.wake', { wire, complete: true });
+            }}
+          />
+        );
       }}
-    />
+    </CameraSettingCell>
   );
+}
+
+/** The (i) of the Woken by column, in the catalog's words. */
+function WakeInfo() {
+  return <>{useWake().info}</>;
 }
 
 /** What the "use the camera's own events" suggestion sets: camera events in place of motion or always, sound kept. */
@@ -325,24 +333,12 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
   {
     key: 'source',
     header: 'Woken by',
-    info: WAKE_INFO,
+    info: <WakeInfo />,
     // The mark, a field whose words wrap at their spaces, and the reset: the value takes two
     // or three lines where it needs them ("Motion, camera events, sound"), never an ellipsis.
     width: 140,
     wrap: true,
-    render: (row) => (
-      <CameraSettingCell
-        camera={row.status.camera}
-        name={row.name}
-        path="detection.wake"
-        label={DETECTION_LABELS['detection.wake']}
-        format={wakeWords}
-      >
-        {(scope, named, describedBy) => (
-          <WakeCell scope={scope} named={named} describedBy={describedBy} />
-        )}
-      </CameraSettingCell>
-    ),
+    render: (row) => <WakeCell row={row} />,
   },
   {
     key: 'decode',
@@ -388,6 +384,7 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
 /** The cameras on a phone: a card each, with the same settings as rows and the figures under them. */
 function CameraCard({ row }: { row: CellRow }) {
   const scope = useCameraScope(row.status.camera);
+  const wake = useWake();
   const { status } = row;
   return (
     <SettingGroup title={row.name}>
@@ -415,9 +412,9 @@ function CameraCard({ row }: { row: CellRow }) {
               layer="camera"
               path="detection.wake"
               label={DETECTION_LABELS['detection.wake']}
-              info={WAKE_INFO}
-              shape={WAKE_SHAPE}
-              format={wakeWords}
+              info={wake.info}
+              shape={wake.shape}
+              format={wake.words}
             />
           </CompactRows>
         ) : null /* A first load shows nothing (README rule 24). */

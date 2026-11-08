@@ -85,7 +85,7 @@ import type { FeedChoice } from '../feed/feedChoice';
 import { Select } from '../components/Select';
 import { SettingGroup, SettingNote, SettingRow, SettingSubheading } from '../components/SettingRow';
 import { AloneOrSome, AloneOrSomeCell, Checklist, SettingCell } from '../screens/settings/fields';
-import { WAKE_CHOICES, WAKE_SHAPE, wakeWords } from '../screens/settings/DetectionSettings';
+import { useWake } from '../screens/settings/DetectionSettings';
 import { RankedList } from '../components/RankedList';
 import { Severity } from '../components/Severity';
 import { Skeleton, SkeletonGroup } from '../components/Skeleton';
@@ -1729,6 +1729,7 @@ function ClockModes({ stacked }: { stacked: boolean }) {
 }
 
 function SettingsPattern() {
+  const { shape: wakeShape } = useWake();
   const [labels, setLabels] = useState<readonly string[]>(['person', 'vehicle']);
   const [wake, setWake] = useState<readonly string[]>(['motion']);
   const [codecs, setCodecs] = useState<readonly string[]>(['H265', 'H264']);
@@ -1804,7 +1805,7 @@ function SettingsPattern() {
           {(ids) => (
             <div role="group" aria-labelledby={ids.labelId}>
               <AloneOrSome
-                shape={WAKE_SHAPE}
+                shape={wakeShape}
                 label="Woken by"
                 value={[...wake]}
                 onChange={setWake}
@@ -1874,14 +1875,15 @@ function SettingsPattern() {
 /** The "Woken by" cell of the Intelligence table, right (a popover of two choices) and wrong (a multi-select holding Always). */
 function WakeCellExample({ right }: { right: boolean }) {
   const [wake, setWake] = useState<string[]>(['motion', 'camera_events']);
+  const { shape, words } = useWake();
   return (
     <div className={styles.wakeCell}>
       {right ? (
         <AloneOrSomeCell
-          shape={WAKE_SHAPE}
+          shape={shape}
           label="Woken by on Gate"
           value={wake}
-          words={wakeWords(wake)}
+          words={words(wake)}
           onChange={setWake}
         />
       ) : (
@@ -1889,7 +1891,7 @@ function WakeCellExample({ right }: { right: boolean }) {
           label="Woken by on Gate"
           hideLabel
           multiple
-          options={WAKE_CHOICES}
+          options={[{ value: 'always', label: shape.aloneLabel }, ...shape.choices]}
           values={wake}
           onToggle={(value, on) => {
             setWake((was) => (on ? [...was, value] : was.filter((one) => one !== value)));
