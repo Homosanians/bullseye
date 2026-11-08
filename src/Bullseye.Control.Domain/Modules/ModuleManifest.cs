@@ -7,7 +7,7 @@ namespace Bullseye.Control.Domain.Modules;
 /// Nothing about a module lives only in code. The schema is <c>src/Bullseye.Contracts/module.schema.json</c>; a later field comes with
 /// schema 2, never by changing one here.
 /// </summary>
-/// <param name="ApiPrefix">The module's own section of the API, a path such as <c>/api/v1/plates</c>; every route under it is the module's.</param>
+/// <param name="ApiPrefix">The module's own section of the API, a path such as <c>/api/v1/demo</c>; every route under it is the module's.</param>
 public sealed record ModuleManifest(int Schema, string Id, string Version, string Name, string Signing,
     ModuleLicenceInfo Licence, ModuleSwitch Switch, IReadOnlyList<string> Settings, IReadOnlyList<ModuleScreen> Screens,
     IReadOnlyList<string> SearchFilters, IReadOnlyList<string> EventKinds, string ApiPrefix,
@@ -147,7 +147,7 @@ public static class ModuleManifestRules
             problems.Add($"{who} names the setting {path}, which is not in the settings catalogue.");
         }
 
-        // A module's settings are its own namespace (the switch aside, which may sit with its kind: analysis.plates), so no
+        // A module's settings are its own namespace (the switch aside, which may sit with its kind: analysis.demo), so no
         // module can own a core setting or another module's.
         foreach (string path in manifest.Settings.Where(path => path != manifest.Switch.Setting && !path.StartsWith(manifest.Id + ".", StringComparison.Ordinal)))
         {
@@ -173,10 +173,11 @@ public static class ModuleManifestRules
 
         problems.AddRange(ModuleContributionRules.Problems(manifest, known, targets));
         problems.AddRange(ModuleDeliveryStepRules.Problems(manifest));
+        problems.AddRange(ModuleTableRules.Problems(manifest));
         return problems;
     }
 
-    /// <summary>What a manifest claims that a module accepted before it already has: its id, a setting, or its API section.</summary>
+    /// <summary>What a manifest claims that a module accepted before it already has: its id, a setting, its API section or an own table.</summary>
     public static IReadOnlyList<string> Conflicts(ModuleManifest manifest, IReadOnlyList<ModuleManifest> accepted)
     {
         ArgumentNullException.ThrowIfNull(manifest);
@@ -199,12 +200,14 @@ public static class ModuleManifestRules
             {
                 problems.Add($"The modules {other.Id} and {manifest.Id} claim the same API section: {other.ApiPrefix} and {manifest.ApiPrefix}.");
             }
+
+            problems.AddRange(ModuleTableRules.Conflicts(manifest, other));
         }
 
         return problems;
     }
 
-    /// <summary>True when one prefix is the other, or the other's ancestor, segment by segment (<c>/api/v1/plates</c> holds <c>/api/v1/plates/lists</c>, not <c>/api/v1/platesx</c>).</summary>
+    /// <summary>True when one prefix is the other, or the other's ancestor, segment by segment (<c>/api/v1/demo</c> holds <c>/api/v1/demo/lists</c>, not <c>/api/v1/demox</c>).</summary>
     public static bool Overlap(string first, string second)
     {
         ArgumentNullException.ThrowIfNull(first);

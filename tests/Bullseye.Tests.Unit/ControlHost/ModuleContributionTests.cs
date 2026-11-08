@@ -177,7 +177,64 @@ public class ModuleContributionTests
         ModuleRegistry registry = Load(("a.json", Demo()), ("b.json", copy));
 
         Assert.Equal(["demo"], registry.All.Select(module => module.Id));
-        Assert.Contains(Assert.Single(registry.Failed).Problems, problem => problem.Contains($"The setting {DemoSwitch} is claimed by more than one module: demo, copy", StringComparison.Ordinal));
+        FailedModule failed = Assert.Single(registry.Failed);
+        Assert.Contains(failed.Problems, problem => problem.Contains($"The setting {DemoSwitch} is claimed by more than one module: demo, copy", StringComparison.Ordinal));
+        Assert.True(failed.Clashed);
+    }
+
+    private static JsonObject Table(string database, string table, bool shared) =>
+        new() { ["database"] = database, ["table"] = table, ["shared"] = shared };
+
+    [Fact]
+    public void A_module_cannot_own_a_core_table_or_another_modules_or_share_one_without_a_module_column()
+    {
+        JsonObject core = Demo();
+        core["tables"] = new JsonArray(Table("control", "cameras", false));
+        JsonObject foreign = Demo();
+        foreign["tables"] = new JsonArray(Table("logs", "plates_reads", false));
+        JsonObject sharedCore = Demo();
+        sharedCore["tables"] = new JsonArray(Table("control", "cameras", true));
+
+        Assert.Contains(ProblemsOf(core), problem => problem.Contains("owns the table control.cameras; a module's own table is named demo_", StringComparison.Ordinal));
+        Assert.Contains(ProblemsOf(foreign), problem => problem.Contains("owns the table logs.plates_reads", StringComparison.Ordinal));
+        Assert.Contains(ProblemsOf(sharedCore), problem => problem.Contains("shares the table control.cameras, which is not a core table with a module column", StringComparison.Ordinal));
+
+        // The module fails alone: plates beside it starts.
+        Assert.Equal(["plates"], Load(("a.json", core), ("plates.json", ModuleManifestTests.Plates())).All.Select(module => module.Id));
+    }
+
+    [Fact]
+    public void An_own_table_has_one_owner_and_the_later_claim_fails()
+    {
+        JsonObject first = Demo();
+        first["tables"] = new JsonArray(Table("logs", "demo_reads", false));
+        JsonObject second = Demo();
+        second["id"] = "demo_two";
+        second["api"]!["prefix"] = "/api/v1/demo-two";
+        second["switch"]!["setting"] = SettingPaths.FaceRecognition;
+        second["settings"] = new JsonArray(SettingPaths.FaceRecognition);
+        second.Remove("contributes");
+        second["tables"] = new JsonArray(Table("logs", "demo_reads", false));
+
+        ModuleRegistry registry = Load(("a.json", first), ("b.json", second));
+
+        Assert.Equal(["demo"], registry.All.Select(module => module.Id));
+        Assert.Contains(Assert.Single(registry.Failed).Problems, problem => problem.Contains("The table logs.demo_reads is owned by more than one module: demo, demo_two", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_modules_list_never_has_one_id_twice_whichever_file_is_read_first()
+    {
+        JsonObject early = ModuleManifestTests.Plates();
+        early["contributes"]!["settings"]![0]!["target"] = "nowhere";
+
+        ModuleRegistry registry = Load(("a.json", early), ("plates.json", ModuleManifestTests.Plates()), ("plates2.json", ModuleManifestTests.Plates()));
+        IReadOnlyList<ModuleModel> listed = ModulesApi.Build(registry, DefaultSettingsView(), ["gate"], _ => true);
+
+        Assert.Equal(["plates"], registry.All.Select(module => module.Id));
+        Assert.Equal(listed.Count, listed.Select(module => module.Id).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(["a", "plates2"], registry.Failed.Select(module => module.Id));
+        Assert.All(registry.Failed, failed => Assert.True(failed.Clashed));
     }
 
     [Fact]
@@ -235,6 +292,19 @@ public class ModuleContributionTests
         Assert.True(JsonNode.DeepEquals(contract, web), "web/src/modules/settings-targets.json differs from src/Bullseye.Contracts/settings-targets.json: copy it over.");
         Assert.Contains(SettingsTargets.Builtin, target => target is { Id: "modules", Kind: SettingsTargetKind.ModulePanel });
         Assert.All(SettingsTargets.Builtin.Where(target => target.Kind == SettingsTargetKind.CameraGroup), target => Assert.Equal(SettingLayer.Camera, target.Layer));
+    }
+
+    [Fact]
+    public void The_web_apps_copy_of_each_manifest_is_the_hosts_own()
+    {
+        foreach ((string name, string json) in ModuleRegistry.BuiltinTexts())
+        {
+            string id = Path.GetFileNameWithoutExtension(name);
+            string copy = Path.Combine(RepositoryRoot(), "web", "src", "modules", id, "manifest.json");
+
+            Assert.True(File.Exists(copy), $"web/src/modules/{id}/manifest.json is missing: copy {name} there.");
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse(json), JsonNode.Parse(File.ReadAllText(copy))), $"web/src/modules/{id}/manifest.json differs from {name}: copy it over.");
+        }
     }
 
     private static string RepositoryRoot() => Contracts.SolutionFiles.Root;

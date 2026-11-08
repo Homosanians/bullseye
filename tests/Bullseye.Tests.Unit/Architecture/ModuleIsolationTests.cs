@@ -7,7 +7,8 @@ namespace Bullseye.Tests.Unit.Architecture;
 /// <summary>
 /// Open/closed for modules (the amendment): core code never names a module. Adding one is its manifest
 /// and its own folder (<c>web/src/modules/&lt;id&gt;/</c>), with no core edit. The scan reads the control host outside its
-/// <c>Modules/</c> area, the control domain outside its own, and the web app outside each module's folder, for a module's id in
+/// manifests (<c>Modules/manifests/</c>, the only place a module is named on the server), the whole control domain, and the web app outside
+/// each module's folder, for a module's id in
 /// quotes, its setting paths, its API section and its type names.
 /// <para>
 /// The places that named a module before this rule are listed below by file, each with why, as a ratchet: a file not listed fails,
@@ -24,26 +25,26 @@ public partial class ModuleIsolationTests
     {
         // The typed settings catalogue is the contract manifests point at: a module's settings are catalogue entries until
         // plugins (Phase 3) bring their own.
-        ["src/Bullseye.Control.Domain/Settings/SettingCatalog.cs"] = "the settings catalogue",
-        ["src/Bullseye.Control.Domain/Settings/SettingsLayer.cs"] = "the settings catalogue",
-        ["src/Bullseye.Control.Domain/Settings/SettingsCodec.cs"] = "the settings catalogue",
-        ["src/Bullseye.Control.Domain/Settings/SettingsComparison.cs"] = "the settings catalogue",
-        ["src/Bullseye.Control.Domain/Settings/SettingsResolver.cs"] = "the settings catalogue",
-        ["src/Bullseye.Control.Domain/Settings/SettingsValidator.cs"] = "the settings catalogue",
+        ["src/Bullseye.Control.Domain/Settings/SettingCatalog.cs"] = "2026-11-08: the settings catalogue",
+        ["src/Bullseye.Control.Domain/Settings/SettingsLayer.cs"] = "2026-11-08: the settings catalogue",
+        ["src/Bullseye.Control.Domain/Settings/SettingsCodec.cs"] = "2026-11-08: the settings catalogue",
+        ["src/Bullseye.Control.Domain/Settings/SettingsComparison.cs"] = "2026-11-08: the settings catalogue",
+        ["src/Bullseye.Control.Domain/Settings/SettingsResolver.cs"] = "2026-11-08: the settings catalogue",
+        ["src/Bullseye.Control.Domain/Settings/SettingsValidator.cs"] = "2026-11-08: the settings catalogue",
 
         // The web app's API layer mirrors the server's contract, the plates routes among them (1f): it moves into the module's
         // folder when a module can bring its own routes.
-        ["web/src/api/client.ts"] = "the API contract",
-        ["web/src/api/types.ts"] = "the API contract",
-        ["web/src/api/shapes.ts"] = "the API contract",
-        ["web/src/api/mockPhase1f.ts"] = "the mock box",
-        ["web/src/api/mockSettings.ts"] = "the mock box",
-        ["web/src/api/settingDefaults.ts"] = "the settings catalogue's defaults",
+        ["web/src/api/client.ts"] = "2026-11-08: the API contract",
+        ["web/src/api/types.ts"] = "2026-11-08: the API contract",
+        ["web/src/api/shapes.ts"] = "2026-11-08: the API contract",
+        ["web/src/api/mockPhase1f.ts"] = "2026-11-08: the mock box",
+        ["web/src/api/mockSettings.ts"] = "2026-11-08: the mock box",
+        ["web/src/api/settingDefaults.ts"] = "2026-11-08: the settings catalogue's defaults",
 
         // Face recognition's row waits for the faces module (1h), which moves it into a contribution.
-        ["web/src/screens/settings/DetectionSettings.tsx"] = "face recognition until 1h",
-        ["web/src/screens/settings/search/catalog.ts"] = "face recognition until 1h",
-        ["web/src/screens/settings/search/SearchResults.tsx"] = "a suggested search word, faces",
+        ["web/src/screens/settings/DetectionSettings.tsx"] = "2026-11-08: face recognition until 1h",
+        ["web/src/screens/settings/search/catalog.ts"] = "2026-11-08: face recognition until 1h",
+        ["web/src/screens/settings/search/SearchResults.tsx"] = "2026-11-08: a suggested search word, faces",
     };
 
     [Fact]
@@ -56,7 +57,16 @@ public partial class ModuleIsolationTests
     }
 
     [Fact]
-    public void The_control_host_names_no_module_outside_its_modules_area()
+    public void The_known_list_only_shrinks()
+    {
+        // Lower this when an entry goes; raising it is a decision for the owner (the amendment), with a dated reason.
+        const int KnownAtMost = 15;
+        Assert.True(Known.Count <= KnownAtMost, $"{Known.Count} files name a module outside its folder; at most {KnownAtMost} may.");
+        Assert.All(Known.Values, why => Assert.Matches(@"^\d{4}-\d{2}-\d{2}: ", why));
+    }
+
+    [Fact]
+    public void The_control_host_names_no_module_outside_its_manifests()
     {
         Assert.DoesNotContain(Scan().Keys, path => path.StartsWith("src/Bullseye.Control.Host/", StringComparison.Ordinal));
     }
@@ -110,7 +120,7 @@ public partial class ModuleIsolationTests
             TimeSpan.FromSeconds(1));
     }
 
-    /// <summary>The control host outside Modules/, the control domain outside Modules/, and the web app outside each module's folder; no tests.</summary>
+    /// <summary>The control host (its manifests are JSON, not read here), the control domain, and the web app outside each module's folder; no tests.</summary>
     private static IEnumerable<string> CoreFiles()
     {
         IEnumerable<string> Under(string folder, string pattern) =>
@@ -121,8 +131,8 @@ public partial class ModuleIsolationTests
         string[] moduleFolders = [.. ModuleIds.Select(id => $"web/src/modules/{id}/")];
         return
         [
-            .. Under("src/Bullseye.Control.Host", "*.cs").Where(path => !path.StartsWith("src/Bullseye.Control.Host/Modules/", StringComparison.Ordinal)),
-            .. Under("src/Bullseye.Control.Domain", "*.cs").Where(path => !path.StartsWith("src/Bullseye.Control.Domain/Modules/", StringComparison.Ordinal)),
+            .. Under("src/Bullseye.Control.Host", "*.cs"),
+            .. Under("src/Bullseye.Control.Domain", "*.cs"),
             .. Under("web/src", "*.ts*")
                 .Where(path => (path.EndsWith(".ts", StringComparison.Ordinal) || path.EndsWith(".tsx", StringComparison.Ordinal))
                     && !TestFile().IsMatch(path)

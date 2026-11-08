@@ -5,6 +5,9 @@ using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Modules;
 
+/// <summary>What a deletion did: the rows gone by <c>database.table</c>, and the database that failed, if one did.</summary>
+public sealed record ModuleDataDeletion(IReadOnlyDictionary<string, int> Deleted, string? FailedDatabase, Exception? Failure);
+
 /// <summary>
 /// Deletes what a module made, by its manifest's <c>tables</c> alone (Q2): in a shared table the rows whose <c>module</c> column names
 /// it, and every row of a table that is its own. A table its manifest names that is not there yet (its code has not made it) has
@@ -17,28 +20,45 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs)
     /// <summary>A table name as the schema allows it; checked again here, since the name goes into the statement.</summary>
     private static readonly Regex TableName = new("^[a-z][a-z0-9_]{0,63}$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
-    /// <summary>Deletes the module's rows; returns how many went, by <c>database.table</c>.</summary>
-    public IReadOnlyDictionary<string, int> Delete(ModuleManifest module)
+    /// <summary>
+    /// Deletes the module's rows, one transaction per database: all of a database's tables go together or none do. Returns how many
+    /// went, by <c>database.table</c>, and the failure of a database that did not go (the ones before it stay deleted).
+    /// </summary>
+    public ModuleDataDeletion Delete(ModuleManifest module)
     {
         ArgumentNullException.ThrowIfNull(module);
-        var deleted = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (ModuleTable table in module.Tables)
+        foreach (ModuleTable table in module.Tables.Where(table => !TableName.IsMatch(table.Table)))
         {
-            if (!TableName.IsMatch(table.Table))
-            {
-                throw new InvalidOperationException($"The module {module.Id} names the table {table.Table}, which is not a table name.");
-            }
+            throw new InvalidOperationException($"The module {module.Id} names the table {table.Table}, which is not a table name.");
+        }
 
-            Func<Func<SqliteConnection, SqliteTransaction, int>, int> write = table.Database switch
+        var deleted = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (IGrouping<string, ModuleTable> database in module.Tables.GroupBy(table => table.Database, StringComparer.Ordinal))
+        {
+            Func<Func<SqliteConnection, SqliteTransaction, Dictionary<string, int>>, Dictionary<string, int>> write = database.Key switch
             {
                 "control" => control.Write,
                 "logs" => logs.Write,
-                _ => throw new InvalidOperationException($"The module {module.Id} names the database {table.Database}, which is not known."),
+                _ => throw new InvalidOperationException($"The module {module.Id} names the database {database.Key}, which is not known."),
             };
-            deleted[$"{table.Database}.{table.Table}"] = write((connection, transaction) => DeleteFrom(connection, transaction, table, module.Id));
+            try
+            {
+                Dictionary<string, int> counts = write((connection, transaction) => database.ToDictionary(
+                    table => $"{table.Database}.{table.Table}",
+                    table => DeleteFrom(connection, transaction, table, module.Id),
+                    StringComparer.Ordinal));
+                foreach ((string name, int count) in counts)
+                {
+                    deleted[name] = count;
+                }
+            }
+            catch (SqliteException failure)
+            {
+                return new ModuleDataDeletion(deleted, database.Key, failure);
+            }
         }
 
-        return deleted;
+        return new ModuleDataDeletion(deleted, null, null);
     }
 
     private static int DeleteFrom(SqliteConnection connection, SqliteTransaction transaction, ModuleTable table, string moduleId)

@@ -11,6 +11,7 @@
  * The seed (all made up, in no real format: no real plate is ever in git): two reads on `gate`,
  * "ZZ 1001" (on the list "Staff", the vehicle "Grey van") and "QA 2002"; one list, "Staff".
  */
+import platesManifest from '../modules/plates/manifest.json';
 import {
   PHASE_1F_ROUTES,
   PROBLEM_FORBIDDEN,
@@ -78,53 +79,67 @@ export interface Phase1f {
   handlers: Phase1fHandlers;
 }
 
-/** The plates module as `GET modules` lists it, with the manifest's fields (`manifests/plates.json`). */
-export const PLATES_MODULE: Omit<ModuleInfo, 'on' | 'onCameras' | 'state'> = {
-  id: 'plates',
-  version: '1.0.0',
-  name: 'Licence plates',
-  licensed: true,
-  worker: null,
-  budget: { memoryMiB: 0, cpuShare: 0, gpuSecondsPerHour: 0 },
-  measured: false,
-  backlog: null,
-  switch: 'analysis.plates',
-  settings: ['analysis.plates', 'plates.min_confidence', 'plates.min_height'],
-  screens: [{ id: 'plates', route: '/plates', menu: 'main' }],
-  searchFilters: ['plate_text', 'plate_list'],
-  eventKinds: ['server_analytics.plate'],
-  apiPrefix: '/api/v1/plates',
-  switchScopes: ['global', 'camera'],
-  contributes: {
-    settings: [
-      {
-        target: 'intelligence',
-        title: 'Licence plates',
-        order: 100,
-        rows: ['plates.min_confidence', 'plates.min_height'],
-      },
-      {
-        target: 'camera.detection',
-        title: 'Licence plates',
-        order: 100,
-        rows: ['analysis.plates', 'plates.min_confidence', 'plates.min_height'],
-      },
-    ],
-  },
-  licenceKind: 'free',
-  signing: 'bullseye',
-  models: ['plate_detect', 'plate_ocr'],
-  prefers: ['intel_gpu', 'nvidia'],
-  permissions: [{ name: 'footage.read', level: 'sensitive' }],
-  tables: [
-    { database: 'logs', table: 'enrichments', shared: true },
-    { database: 'control', table: 'identities', shared: true },
-    { database: 'control', table: 'identity_members', shared: true },
-    { database: 'control', table: 'lists', shared: true },
-    { database: 'control', table: 'list_members', shared: true },
-  ],
-  problems: [],
-};
+/** A module's manifest (`module.schema.json`), the fields `GET modules` lists. */
+interface Manifest {
+  id: string;
+  version: string;
+  name: string;
+  signing: string;
+  licence: { kind: string };
+  switch: { setting: string; scopes: string[] };
+  settings: string[];
+  screens: { id: string; route: string; menu: string }[];
+  searchFilters: string[];
+  eventKinds: string[];
+  api: { prefix: string };
+  tables: { database: string; table: string; shared: boolean }[];
+  models: string[];
+  budget: { memoryMiB: number; cpuShare: number; gpuSecondsPerHour: number; measured: boolean };
+  placement: { prefers: string[] };
+  permissions: { name: string; level: string }[];
+  contributes?: ModuleInfo['contributes'];
+}
+
+/** A module as `GET modules` lists it, read from its manifest as the box reads it (`ModulesApi`). */
+export function moduleFromManifest(
+  manifest: Manifest,
+): Omit<ModuleInfo, 'on' | 'onCameras' | 'state'> {
+  return {
+    id: manifest.id,
+    version: manifest.version,
+    name: manifest.name,
+    licensed: true,
+    worker: null,
+    budget: {
+      memoryMiB: manifest.budget.memoryMiB,
+      cpuShare: manifest.budget.cpuShare,
+      gpuSecondsPerHour: manifest.budget.gpuSecondsPerHour,
+    },
+    measured: manifest.budget.measured,
+    backlog: null,
+    switch: manifest.switch.setting,
+    settings: manifest.settings,
+    screens: manifest.screens as ModuleInfo['screens'],
+    searchFilters: manifest.searchFilters,
+    eventKinds: manifest.eventKinds,
+    apiPrefix: manifest.api.prefix,
+    switchScopes: manifest.switch.scopes,
+    contributes: manifest.contributes ?? { settings: [] },
+    licenceKind: manifest.licence.kind as ModuleInfo['licenceKind'],
+    signing: manifest.signing,
+    models: manifest.models,
+    prefers: manifest.placement.prefers,
+    permissions: manifest.permissions as ModuleInfo['permissions'],
+    tables: manifest.tables,
+    problems: [],
+  };
+}
+
+/**
+ * The plates module as `GET modules` lists it: from its manifest's copy in its own folder, kept equal to
+ * `src/Bullseye.Control.Host/Modules/manifests/plates.json` by a .NET test, so nothing here repeats it by hand.
+ */
+export const PLATES_MODULE = moduleFromManifest(platesManifest);
 
 const NAME_MAX = 64;
 const TEXT_MAX = 16;

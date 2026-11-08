@@ -232,6 +232,70 @@ public class ModulesApiTests
         Assert.Equal(HttpStatusCode.Conflict, demoWrite.StatusCode);
     }
 
+    private static int Rows(ControlDatabase control, string table) => control.Write((connection, transaction) =>
+    {
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+#pragma warning disable CA2100 // A test's own table name.
+        command.CommandText = $"SELECT count(*) FROM {table}";
+#pragma warning restore CA2100
+        return Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+    });
+
+    private static void Sql(ControlDatabase control, string sql) => control.Write((connection, transaction) =>
+    {
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+#pragma warning disable CA2100 // A test's own statements.
+        command.CommandText = sql;
+#pragma warning restore CA2100
+        return command.ExecuteNonQuery();
+    });
+
+    [Fact]
+    public async Task A_manifest_that_lost_a_clash_cannot_delete_the_winners_data()
+    {
+        // zz.json says it is plates too: it fails, listed as zz, and deleting by it would take plates' rows.
+        var registry = new ModuleRegistry(
+            [("plates.json", Bullseye.Tests.Unit.Control.ModuleManifestTests.Plates().ToJsonString()),
+             ("zz.json", Bullseye.Tests.Unit.Control.ModuleManifestTests.Plates().ToJsonString())],
+            ManifestSchema.Builtin());
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(
+            services => services.AddSingleton(registry), withAdmin: true, https: false, routes: PlatesRoutes);
+        await host.SignInAsync();
+        ControlDatabase control = host.Services.GetRequiredService<ControlDatabase>();
+        Sql(control, "CREATE TABLE lists (id TEXT, module TEXT); INSERT INTO lists VALUES ('a', 'plates');");
+
+        using HttpResponseMessage refused = await host.Client.DeleteAsync("api/v1/modules/zz/data?confirm=zz");
+
+        Assert.Equal("zz", Assert.Single(registry.Failed).Id);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal(Problems.ModuleDataShared, (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("type").GetString());
+        Assert.Equal(1, Rows(control, "lists"));
+    }
+
+    [Fact]
+    public async Task A_database_whose_delete_fails_keeps_all_its_rows_and_the_attempt_is_audited()
+    {
+        await using ControlHostFixture host = await Start();
+        await AuditHooksTests.StartAuditAsync(host);
+        await host.SignInAsync();
+        ControlDatabase control = host.Services.GetRequiredService<ControlDatabase>();
+        Sql(control, """
+            CREATE TABLE lists (id TEXT, module TEXT); INSERT INTO lists VALUES ('a', 'plates');
+            CREATE TABLE list_members (id TEXT, module TEXT); INSERT INTO list_members VALUES ('m', 'plates');
+            CREATE TRIGGER keep_members BEFORE DELETE ON list_members BEGIN SELECT RAISE(ABORT, 'kept'); END;
+            """);
+
+        using HttpResponseMessage failed = await host.Client.DeleteAsync("api/v1/modules/plates/data?confirm=plates");
+
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+        // lists went in the same transaction as list_members, so it is back.
+        Assert.Equal(1, Rows(control, "lists"));
+        IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
+        Assert.Contains(audit, entry => entry.Action == "module_data_deleted" && entry.Description.Contains("deleted part of the data", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task A_viewer_cannot_delete_a_modules_data()
     {

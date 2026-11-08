@@ -12,9 +12,11 @@ namespace Bullseye.Control.Host.Modules;
 /// <summary>
 /// A module whose manifest does not pass (the amendment: a broken manifest disables only that module). It is off whatever
 /// its switch says, listed with the state <c>failed</c>, and its API section refuses writes. <paramref name="Manifest"/> is null when
-/// the manifest could not be read at all; <paramref name="Id"/> is then its file's name.
+/// the manifest could not be read at all; <paramref name="Id"/> is then its file's name. <paramref name="Clashed"/>: it claimed what a module
+/// accepted before it has (an id, a setting, an API section, a table), so its manifest says nothing about whose data is whose and its data
+/// is never deleted through it. <paramref name="Id"/> is unique among all modules, failed or not: a clashing one is listed by its file's name.
 /// </summary>
-public sealed record FailedModule(string Id, string Name, ModuleManifest? Manifest, IReadOnlyList<string> Problems);
+public sealed record FailedModule(string Id, string Name, ModuleManifest? Manifest, IReadOnlyList<string> Problems, bool Clashed = false);
 
 /// <summary>
 /// The modules this box knows: the first-party manifests embedded in this assembly, each checked against the schema,
@@ -52,15 +54,18 @@ public sealed partial class ModuleRegistry
         Dictionary<string, SettingInfo> known = catalogue.ToDictionary(info => info.Path, StringComparer.Ordinal);
         Dictionary<string, SettingsTarget> places = targets.ToDictionary(target => target.Id, StringComparer.Ordinal);
         var accepted = new List<ModuleManifest>();
-        var failed = new List<FailedModule>();
+        var refused = new List<(string Name, string Id, string Shown, ModuleManifest? Manifest, List<string> Problems, bool Clashed)>();
         foreach ((string name, string json) in manifests)
         {
             var problems = new List<string>();
             ModuleManifest? manifest = Read(name, json, schema, problems);
+            bool clashed = false;
             if (manifest is not null)
             {
                 problems.AddRange(ModuleManifestRules.Own(manifest, known, places));
-                problems.AddRange(ModuleManifestRules.Conflicts(manifest, accepted));
+                IReadOnlyList<string> conflicts = ModuleManifestRules.Conflicts(manifest, accepted);
+                clashed = conflicts.Count > 0;
+                problems.AddRange(conflicts);
             }
 
             if (problems.Count == 0)
@@ -70,13 +75,28 @@ public sealed partial class ModuleRegistry
             }
 
             (string id, string shown) = Naming(name, json, manifest);
-            if (accepted.Any(module => module.Id == id) || failed.Any(module => module.Id == id))
+            refused.Add((name, id, shown, manifest, problems, clashed));
+            ManifestRefused(logger, name, string.Join(" ", problems));
+        }
+
+        // Ids are unique across the list, failed modules too, whichever file was read first: a failed one whose id is taken is
+        // listed by its file's name, and by that name and a number when the name is taken as well.
+        var taken = new HashSet<string>(accepted.Select(module => module.Id), StringComparer.Ordinal);
+        var failed = new List<FailedModule>();
+        foreach ((string name, string id, string shown, ModuleManifest? manifest, List<string> problems, bool clashed) in refused)
+        {
+            string unique = id;
+            if (taken.Contains(unique))
             {
-                id = Stem(name);
+                unique = Stem(name);
+                for (int n = 2; taken.Contains(unique); n++)
+                {
+                    unique = $"{Stem(name)}-{n}";
+                }
             }
 
-            failed.Add(new FailedModule(id, shown, manifest, problems));
-            ManifestRefused(logger, name, string.Join(" ", problems));
+            taken.Add(unique);
+            failed.Add(new FailedModule(unique, shown, manifest, problems, clashed || (manifest is not null && accepted.Any(module => module.Id == manifest.Id))));
         }
 
         All = accepted.AsReadOnly();
@@ -158,7 +178,7 @@ public sealed partial class ModuleRegistry
         return (id, shown);
     }
 
-    /// <summary>A manifest's file name without its extension, as an id: <c>plates.json</c> is <c>plates</c>.</summary>
+    /// <summary>A manifest's file name without its extension, as an id: <c>demo.json</c> is <c>demo</c>.</summary>
     private static string Stem(string name) => Path.GetFileNameWithoutExtension(name);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Modules: the manifest {Manifest} does not pass, so its module is off and listed as failed; the host and the other modules go on. {Problems}")]

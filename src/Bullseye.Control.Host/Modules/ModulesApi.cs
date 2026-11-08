@@ -107,7 +107,9 @@ public static class ModulesApi
     private static IResult DeleteData(string id, string? confirm, HttpContext context, ModuleRegistry registry, SettingsStore settings,
         CameraStore cameras, ModuleData data)
     {
-        ModuleManifest? module = registry.Find(id) ?? registry.FailedOne(id)?.Manifest;
+        ModuleManifest? accepted = registry.Find(id);
+        FailedModule? broken = accepted is null ? registry.FailedOne(id) : null;
+        ModuleManifest? module = accepted ?? broken?.Manifest;
         if (module is null)
         {
             return Problems.Missing("The module");
@@ -118,24 +120,50 @@ public static class ModulesApi
             return Problems.Invalid(new FieldError("confirm", "Name the module again to confirm: its data cannot be brought back."));
         }
 
-        if (!registry.IsFailed(module)
-            && ModuleState.IsOn(module, new StoredSettingsView(settings.Snapshot()), cameras.List().Select(camera => camera.Id)))
+        // A failed manifest that clashed with a module, or names its id or own tables, would delete that module's rows: never through it.
+        if (broken is not null && (broken.Clashed || registry.All.Any(other => SharesData(module, other))))
+        {
+            return Problems.Of(
+                StatusCodes.Status409Conflict,
+                Problems.ModuleDataShared,
+                $"{broken.Name}'s data cannot be told apart",
+                "Its manifest names what another module has, so deleting by it would delete that module's data.",
+                extensions: new Dictionary<string, object?> { ["module"] = broken.Id });
+        }
+
+        // On by the module that writes under this id, failed or not: its data goes only while nothing writes it.
+        ModuleManifest live = registry.Find(module.Id) ?? module;
+        if (ModuleState.IsOn(live, new StoredSettingsView(settings.Snapshot()), cameras.List().Select(camera => camera.Id)))
         {
             return Problems.Of(
                 StatusCodes.Status409Conflict,
                 Problems.ModuleOn,
-                $"{module.Name} is on",
-                $"Switch {module.Name} off on every camera first: its data is deleted only while nothing writes it.",
-                extensions: new Dictionary<string, object?> { ["module"] = module.Id });
+                $"{live.Name} is on",
+                $"Switch {live.Name} off on every camera first: its data is deleted only while nothing writes it.",
+                extensions: new Dictionary<string, object?> { ["module"] = live.Id });
         }
 
-        IReadOnlyDictionary<string, int> deleted = data.Delete(module);
-        context.Record(AuditActions.ModuleDataDeleted,
-            $"{context.SignedInUser()?.Name ?? "-"} deleted the data of {module.Name}: {deleted.Values.Sum()} rows from {deleted.Count} tables. Its settings are kept.");
+        ModuleDataDeletion deletion = data.Delete(module);
+        string user = context.SignedInUser()?.Name ?? "-";
+        int rows = deletion.Deleted.Values.Sum();
+        // Audited whatever the outcome: a database that failed keeps all its rows, one that went before it stays gone.
+        context.Record(AuditActions.ModuleDataDeleted, deletion.Failure is null
+            ? $"{user} deleted the data of {module.Name}: {rows} rows from {deletion.Deleted.Count} tables. Its settings are kept."
+            : $"{user} deleted part of the data of {module.Name}: {rows} rows from {deletion.Deleted.Count} tables; the {deletion.FailedDatabase} database failed and kept its rows.");
+        if (deletion.Failure is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(deletion.Failure).Throw();
+        }
+
         return Results.NoContent();
     }
 
     /// <param name="failed">The modules cut off by a breaker (a delivery step that kept failing): their state is <c>failed</c>.</param>
+    /// <summary>Whether a failed manifest names another module's data: its id, or one of its own tables.</summary>
+    private static bool SharesData(ModuleManifest module, ModuleManifest other) =>
+        string.Equals(module.Id, other.Id, StringComparison.Ordinal)
+        || module.Tables.Any(table => !table.Shared && other.Tables.Any(theirs => !theirs.Shared && theirs.Database == table.Database && theirs.Table == table.Table));
+
     internal static IReadOnlyList<ModuleModel> Build(
         ModuleRegistry registry, ISettingsView settings, IReadOnlyList<string> cameras, Func<string, bool> sees, IReadOnlySet<string>? failed = null) =>
     [

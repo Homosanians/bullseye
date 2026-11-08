@@ -269,6 +269,8 @@ export const PROBLEM_STILL_UNAVAILABLE = 'urn:bullseye:problem:still-unavailable
 export const PROBLEM_MODULE_OFF = 'urn:bullseye:problem:module-off';
 /** 409: deleting a module's data while it is on for any camera; switch it off first. */
 export const PROBLEM_MODULE_ON = 'urn:bullseye:problem:module-on';
+/** 409: deleting the data of a failed module whose manifest names another module's (its id, an own table). */
+export const PROBLEM_MODULE_DATA_SHARED = 'urn:bullseye:problem:module-data-shared';
 
 // ---------- Session ----------
 
