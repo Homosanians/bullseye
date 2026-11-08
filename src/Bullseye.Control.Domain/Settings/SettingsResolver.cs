@@ -134,6 +134,8 @@ public static class SettingsResolver
             PlateMinConfidence = pass.Value(SettingCatalog.PlateMinConfidence, layer => layer.PlateMinConfidence, defaults.PlateMinConfidence),
             PlateMinHeight = pass.Value(SettingCatalog.PlateMinHeight, layer => layer.PlateMinHeight, defaults.PlateMinHeight),
             EventLeadIn = pass.Value(SettingCatalog.EventLeadIn, layer => layer.EventLeadIn, defaults.EventLeadIn),
+            DetectionKeepWeak = pass.Value(SettingCatalog.DetectionKeepWeak, layer => layer.DetectionKeepWeak, defaults.DetectionKeepWeak),
+            DetectionWeakFloor = pass.Value(SettingCatalog.DetectionWeakFloor, layer => layer.DetectionWeakFloor, defaults.DetectionWeakFloor),
             EventRecording = pass.Entries(SettingCatalog.EventRecord, layer => layer.EventRecording, defaults.EventRecording),
         };
 

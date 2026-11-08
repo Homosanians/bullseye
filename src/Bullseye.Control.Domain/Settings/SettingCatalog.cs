@@ -103,6 +103,8 @@ public static class SettingPaths
     public const string PlateMinConfidence = "plates.min_confidence";
     public const string PlateMinHeight = "plates.min_height";
     public const string EventLeadIn = "playback.event_lead_in";
+    public const string DetectionKeepWeak = "detection.keep_weak";
+    public const string DetectionWeakFloor = "detection.weak_floor";
 
     /// <summary>The weekly schedule of modes. Not a layered setting; see <see cref="ModeSchedule"/>.</summary>
     public const string ModeSchedule = "modes.schedule";
@@ -394,6 +396,13 @@ public static class SettingCatalog
     public static SettingInfo DetectionModel { get; } = new(
         SettingPaths.DetectionModel, GlobalOnly, "model name", "The detector model, by its name in the model registry. A change ends the objects being followed and loads the new model; stored objects keep theirs.");
 
+    // Weaker detections (filters rework F7; owner: "An admin setting; by default only what is most likely really there, as now"): off by default, so only what passes the camera's threshold is kept, as before.
+    public static SettingInfo DetectionKeepWeak { get; } = new(
+        SettingPaths.DetectionKeepWeak, GlobalOnly, "on/off", "Also keep detections the detector is less sure of, down to the weak floor, marked weak. Every screen still shows only what passes the camera's threshold; only a filter whose label condition asks for a lower confidence finds them.");
+
+    public static SettingInfo DetectionWeakFloor { get; } = new(
+        SettingPaths.DetectionWeakFloor, GlobalOnly, "score", "With weaker detections kept, the least confidence a detection is kept at, 0.1 to 0.3.");
+
     /// <summary>
     /// The levels, unit and description every path of <see cref="EventRecordPaths"/> shares. Not in <see cref="All"/>: the family has a
     /// path per source and kind, which the codec, the resolver and the settings list name one by one.
@@ -487,6 +496,8 @@ public static class SettingCatalog
         PlateMinConfidence,
         PlateMinHeight,
         EventLeadIn,
+        DetectionKeepWeak,
+        DetectionWeakFloor,
     ];
 }
 

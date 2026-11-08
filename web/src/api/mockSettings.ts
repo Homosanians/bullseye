@@ -859,6 +859,25 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       "Opening an event plays from this many seconds before it starts, for everyone: a mark, a detection, a picture, an alert or a search result. A clip or an export keeps the camera's pre-roll. 0 to 30.",
     check: seconds(0, 30),
   },
+  // F7: weaker detections, an admin setting, off (owner: by default only what is most likely really there).
+  {
+    path: 'detection.keep_weak',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['detection.keep_weak'] ?? null,
+    unit: 'on/off',
+    description:
+      "Also keep detections the detector is less sure of, down to the weak floor, marked weak. Every screen still shows only what passes the camera's threshold; only a filter whose label condition asks for a lower confidence finds them.",
+    check: onOff,
+  },
+  {
+    path: 'detection.weak_floor',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['detection.weak_floor'] ?? null,
+    unit: 'score',
+    description:
+      'With weaker detections kept, the least confidence a detection is kept at, 0.1 to 0.3.',
+    check: between(0.1, 0.3, false),
+  },
 ];
 
 /** The server's words for a public address it would refuse (`SettingsValidator`), never repeating the value. */

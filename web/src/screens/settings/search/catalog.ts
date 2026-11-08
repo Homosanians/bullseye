@@ -1059,6 +1059,21 @@ export const CATALOG: readonly CatalogEntry[] = [
     label: DETECTION_LABELS['detection.ptz_away_alerts'],
     keywords: ['ptz', 'away from home', 'patrol', 'zones paused'],
   },
+  // F7: the box's alone, on the global Detection card.
+  {
+    key: 'detection.keep_weak',
+    card: 'intelligence.detection',
+    label: english.core.detectionWeak.keep,
+    help: english.core.detectionWeak.keepInfo,
+    keywords: ['weak', 'low confidence', 'threshold', 'filters', 'least confidence', 'database'],
+  },
+  {
+    key: 'detection.weak_floor',
+    card: 'intelligence.detection',
+    label: english.core.detectionWeak.floor,
+    help: english.core.detectionWeak.floorInfo,
+    keywords: ['weak', 'floor', 'low confidence', 'threshold'],
+  },
   // Drawn and found only while the faces module is on (1h brings it).
   {
     key: FACE_PATH,

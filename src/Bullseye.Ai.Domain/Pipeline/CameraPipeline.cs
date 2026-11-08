@@ -67,6 +67,8 @@ public sealed class CameraPipeline
     private SizeFilter _size = null!;
     private ZoneTracker _zones = null!;
     private ByteTracker _tracker = null!;
+    private ByteTracker.Options _strong = null!;
+    private bool _keepWeak;
     private MotionDetector? _motion;
     private PtzState _ptz;
     private FrameVerdict _verdict;
@@ -210,7 +212,9 @@ public sealed class CameraPipeline
         _masks = [.. settings.Zones.Where(z => z.Kind == "motion_mask").Select(z => z.Shape)];
         _size = new SizeFilter(settings.MinBoxHeight, settings.Zones);
         _zones = new ZoneTracker(settings.Zones);
-        _tracker = new ByteTracker(ByteTracker.Options.FromMinScore(settings.MinScore), _nextTrackNumber);
+        _strong = ByteTracker.Options.FromMinScore(settings.MinScore);
+        _keepWeak = settings.WeakFloor > 0;
+        _tracker = new ByteTracker(_keepWeak ? ByteTracker.Options.KeepingWeak(settings.MinScore, settings.WeakFloor) : _strong, _nextTrackNumber);
         _motion?.Configure(settings.MotionSensitivity, settings.MotionEventSensitivity, MotionMask.From(_masks, 160, 90));
         _lastDueAt = null;
     }
@@ -349,18 +353,30 @@ public sealed class CameraPipeline
             switch (update.Phase)
             {
                 case TrackPhase.Confirmed:
-                    var track = new TrackState(update, _model);
+                    var track = new TrackState(update, _model, update.Start) { Weak = _keepWeak && !_strong.Strong(update.MaxScore) };
                     _tracks[track.Number] = track;
                     Matched(track, update, at);
                     break;
                 case TrackPhase.Updated when update.Matched && _tracks.TryGetValue(update.Number, out TrackState? updated):
-                    Matched(updated, update, at);
+                    Matched(updated.Weak && _strong.Strong(update.MaxScore) ? Strengthen(updated, update) : updated, update, at);
                     break;
                 case TrackPhase.Ended when _tracks.Remove(update.Number, out TrackState? ended):
                     End(ended, remember: true);
                     break;
             }
         }
+    }
+
+    /// <summary>
+    /// F7: a weak track that passes the camera's threshold ends where it was last seen, and goes on as a new track, not weak, from now: what
+    /// the threshold alone would have started (its own number, path, zones and best frame), so a track is weak or not for its whole life.
+    /// </summary>
+    private TrackState Strengthen(TrackState weak, TrackUpdate update)
+    {
+        End(weak, remember: false);
+        var strong = new TrackState(update, _model, update.At) { ReportNumber = _nextTrackNumber() };
+        _tracks[strong.Number] = strong;
+        return strong;
     }
 
     private bool MatchesLiveTrack(in Detection.Detection detection)
@@ -491,8 +507,8 @@ public sealed class CameraPipeline
         byte[] ground = whole ? track.Path.Ground() : PathCodec.WriteGround([.. track.Tail.Select(r => (r.Ms, r.Box.GroundPoint.X, r.Box.GroundPoint.Y))]);
         IReadOnlyList<string> entered = track.Entered.Count > 0 ? [.. track.Entered] : [];
         var report = new TrackReport(
-            CameraId, track.Number, phase, track.Label, track.SubLabel, track.MaxScore, track.Start, end, boxes, ground,
-            zones, entered, track.BestAt, track.PendingJpeg, track.Model, track.PtzAway);
+            CameraId, track.ReportNumber, phase, track.Label, track.SubLabel, track.MaxScore, track.Start, end, boxes, ground,
+            zones, entered, track.BestAt, track.PendingJpeg, track.Model, track.PtzAway, track.Weak);
         track.Entered.Clear();
         track.Tail.Clear();
         track.ZoneChanged = false;
@@ -509,17 +525,25 @@ public sealed class CameraPipeline
         private int _sharpnessCount;
         private int _sharpnessNext;
 
-        public TrackState(TrackUpdate confirmed, DetectorIdentity model)
+        public TrackState(TrackUpdate confirmed, DetectorIdentity model, DateTimeOffset start)
         {
             Number = confirmed.Number;
+            ReportNumber = confirmed.Number;
             Label = confirmed.Label;
-            Start = confirmed.Start;
+            Start = start;
             Model = model;
             FirstGround = confirmed.Box.GroundPoint;
             SubLabelScore = float.MinValue;
         }
 
+        /// <summary>The tracker's number, which keys the track here and in the zones.</summary>
         public long Number { get; }
+
+        /// <summary>The number reported (D30's <c>n</c>): the tracker's, or a new one for the part of a track after it stopped being weak.</summary>
+        public long ReportNumber { get; init; }
+
+        /// <summary>F7: the track has not passed the camera's threshold.</summary>
+        public bool Weak { get; init; }
 
         public string Label { get; }
 

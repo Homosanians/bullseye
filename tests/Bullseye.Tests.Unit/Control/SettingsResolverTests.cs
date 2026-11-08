@@ -132,6 +132,8 @@ public class SettingsResolverTests
         new(SettingCatalog.PlateMinConfidence, (l, n) => l with { PlateMinConfidence = 0.8 + (n * 0.01) }, s => s.PlateMinConfidence, n => 0.8 + (n * 0.01)),
         new(SettingCatalog.PlateMinHeight, (l, n) => l with { PlateMinHeight = 20 + n }, s => s.PlateMinHeight, n => 20 + n),
         new(SettingCatalog.EventLeadIn, (l, n) => l with { EventLeadIn = Seconds(1 + n) }, s => s.EventLeadIn, n => Seconds(1 + n)),
+        new(SettingCatalog.DetectionKeepWeak, (l, n) => l with { DetectionKeepWeak = n != 2 }, s => s.DetectionKeepWeak, n => n != 2),
+        new(SettingCatalog.DetectionWeakFloor, (l, n) => l with { DetectionWeakFloor = 0.1 + (n * 0.05) }, s => s.DetectionWeakFloor, n => 0.1 + (n * 0.05)),
     }.ToDictionary(probe => probe.Info.Path, StringComparer.Ordinal);
 
     public static TheoryData<string, bool, bool, bool> EveryLayerCombination

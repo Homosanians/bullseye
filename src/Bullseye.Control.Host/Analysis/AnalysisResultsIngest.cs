@@ -498,12 +498,18 @@ public sealed class AnalysisResultsIngest : IDisposable
 
         string id = GlobalIds.New(start, Random);
         var data = new Dictionary<string, string>(StringComparer.Ordinal) { [ModelData] = change.Model, [ModelVersionData] = change.ModelVersion };
+        if (change.Weak)
+        {
+            // F7: below the camera's threshold for its whole life. It gets no review item (ObjectStore), so no span, no alert and no stays.
+            data[WeakDetections.Data] = WeakDetections.Yes;
+        }
+
         BoxEvent e = _events.Ensure(AnalysisSources.ServerAnalytics, change.Label, camera, change.TrackId, EventSeverity.Info, $"Detector: {CameraEventKinds.PlainWords(change.Label)}", start, data);
         DateTimeOffset? end = ended ? EndOf(change, start) : null;
         var row = new ObjectRow(id, camera, AnalysisSources.ServerAnalytics, change.Label, change.SubLabel.Length > 0 ? change.SubLabel : null,
             start, end, ended ? ObjectStore.EndedByEvent : null, change.MaxScore > 0 ? change.MaxScore : null, change.TrackId, e.Id, null, _time.GetUtcNow(),
             BoxPath: change.BoxPath.ToByteArray(), GroundPointPath: change.GroundPointPath.ToByteArray(), ZonesEntered: Zones(null, change),
-            Stream: DetectorStream, Model: change.Model, ModelVersion: change.ModelVersion, PtzAway: change.PtzAway);
+            Stream: DetectorStream, Model: change.Model, ModelVersion: change.ModelVersion, PtzAway: change.PtzAway, Weak: change.Weak);
         row = WithBestFrame(row, change);
         WriteBestFrame(row, change);
         ObjectRow? stored = _objects.UpsertDetector(row);
@@ -816,7 +822,7 @@ public sealed class AnalysisResultsIngest : IDisposable
 
     /// <summary>One of our objects as a filter reads it now.</summary>
     private static FilterEvent FilterEventOf(ObjectRow row) =>
-        new(row.EventId ?? row.Id, row.CameraId, row.Source, row.Label, row.Start, [new FilterObject(row.Label, row.MaxScore, row.ZonesEntered ?? [], row.PtzAway)]);
+        new(row.EventId ?? row.Id, row.CameraId, row.Source, row.Label, row.Start, [new FilterObject(row.Label, row.MaxScore, row.ZonesEntered ?? [], row.PtzAway, row.Weak)]);
 
     /// <summary>The camera's zones and the box's clock, as the live filters read them.</summary>
     private static FilterContext ContextOf(string camera, CameraAlerting setup) =>

@@ -19,7 +19,8 @@ public sealed record AnalysisPlan(string SiteId, string Model, string HardwareDe
 /// <summary>
 /// One camera's analysis. <paramref name="Wake"/> is <c>detection.wake</c> as stored (<see cref="DetectorWake"/>); <paramref name="MeasureMotion"/>
 /// says the box measures its motion: it wakes the detector, or, under always, its motion events are recorded.
-/// <paramref name="MinBoxHeight"/> is a percent of the picture's height, 0 to 30, as the AI host takes it.
+/// <paramref name="MinBoxHeight"/> is a percent of the picture's height, 0 to 30, as the AI host takes it. <paramref name="WeakFloor"/> is
+/// <c>detection.weak_floor</c> when <c>detection.keep_weak</c> is on, and 0 when it is off: the AI host then keeps nothing weak (F7).
 /// </summary>
 public sealed record CameraAnalysisPlan(
     string CameraId,
@@ -34,7 +35,8 @@ public sealed record CameraAnalysisPlan(
     double MinBoxHeight,
     bool Ptz,
     bool PtzAwayAlerts,
-    IReadOnlyList<ZoneAnalysisPlan> Zones)
+    IReadOnlyList<ZoneAnalysisPlan> Zones,
+    double WeakFloor = 0)
 {
     /// <summary>The <c>motion_source</c> an AI host from before <c>detection.wake</c> takes (<see cref="DetectorWake.LegacyMotionSource"/>).</summary>
     public string MotionSource => DetectorWake.LegacyMotionSource(Wake);
@@ -83,7 +85,8 @@ public static class AnalysisConfigurationBuilder
             settings.PtzAwayAlerts,
 
             // A camera off the detector needs no zones: nothing of it is analysed.
-            detector ? [.. camera.Zones.Select(Zone)] : []);
+            detector ? [.. camera.Zones.Select(Zone)] : [],
+            settings.DetectionKeepWeak ? settings.DetectionWeakFloor : 0);
     }
 
     /// <summary>

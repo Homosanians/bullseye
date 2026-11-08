@@ -273,6 +273,12 @@ public sealed record SettingsLayer
     /// <summary><c>playback.event_lead_in</c>: how far before its start opening an event plays from, for every user, 0 to 30 s. Global only.</summary>
     public TimeSpan? EventLeadIn { get; init; }
 
+    /// <summary><c>detection.keep_weak</c>: keep detections below the camera's threshold, down to the floor, marked weak. Global only.</summary>
+    public bool? DetectionKeepWeak { get; init; }
+
+    /// <summary><c>detection.weak_floor</c>: 0.1 to 0.3. Global only.</summary>
+    public double? DetectionWeakFloor { get; init; }
+
     /// <summary>
     /// <c>events.record.&lt;source&gt;.&lt;kind&gt;</c> (<see cref="EventRecordPaths"/>): the kinds this layer switches on or off, by path.
     /// Unlike a list setting, the entries layer one by one: a camera that sets motion still inherits every other kind. Null or
@@ -480,6 +486,12 @@ public sealed record EffectiveSettings
     /// <summary>How far before its start opening an event plays from (<c>playback.event_lead_in</c>); clips and exports keep the pre-roll.</summary>
     public required TimeSpan EventLeadIn { get; init; }
 
+    /// <summary>Whether detections below the camera's threshold are kept, down to <see cref="DetectionWeakFloor"/>, marked weak (<c>detection.keep_weak</c>).</summary>
+    public required bool DetectionKeepWeak { get; init; }
+
+    /// <summary>The least confidence a weak detection is kept at (<c>detection.weak_floor</c>).</summary>
+    public required double DetectionWeakFloor { get; init; }
+
     /// <summary>
     /// The kinds some layer switches on or off, by <see cref="EventRecordPaths"/> path, with every layer applied entry by entry. A kind
     /// that is not here has its default: on, except those of <see cref="Events.DetectOffByDefault"/> (<see cref="RecordsEvent"/>).
@@ -613,6 +625,8 @@ public sealed record EffectiveSettings
         PlateMinConfidence = PlateMinConfidence,
         PlateMinHeight = PlateMinHeight,
         EventLeadIn = EventLeadIn,
+        DetectionKeepWeak = DetectionKeepWeak,
+        DetectionWeakFloor = DetectionWeakFloor,
         EventRecording = EventRecording.Count > 0 ? EventRecording : null,
     };
 }
@@ -737,5 +751,9 @@ public static class BuiltInDefaults
 
         // ("3 s for everyone"): an event opens 3 s before it starts.
         EventLeadIn = TimeSpan.FromSeconds(3),
+
+        // F7: off, as before (owner: by default only what is most likely really there). The floor is the tracker's low threshold's double.
+        DetectionKeepWeak = false,
+        DetectionWeakFloor = 0.2,
     };
 }

@@ -97,6 +97,8 @@ public class SettingsCodecTests
         [SettingPaths.PlateMinConfidence] = "0.8",
         [SettingPaths.PlateMinHeight] = "30",
         [SettingPaths.EventLeadIn] = "7",
+        [SettingPaths.DetectionKeepWeak] = "true",
+        [SettingPaths.DetectionWeakFloor] = "0.15",
     };
 
     private static readonly string[] OptionalPaths = [SettingPaths.AudioRetentionDays, SettingPaths.RetentionMaxDays, SettingPaths.SpaceLimitBytes, SettingPaths.WriteQueueBudgetBytes];

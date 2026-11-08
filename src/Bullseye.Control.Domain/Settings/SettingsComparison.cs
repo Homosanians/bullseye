@@ -143,6 +143,10 @@ public static class SettingsComparison
         // The lead-in is read with each session answer.
         Live(SettingPaths.EventLeadIn, before.EventLeadIn == after.EventLeadIn);
 
+        // Weaker detections go to the AI host with the analysis configuration, like the camera's threshold.
+        Live(SettingPaths.DetectionKeepWeak, before.DetectionKeepWeak == after.DetectionKeepWeak);
+        Live(SettingPaths.DetectionWeakFloor, before.DetectionWeakFloor == after.DetectionWeakFloor);
+
         // One change per kind switched on or off; a kind no layer names has its default (EventRecordPaths.DefaultOf), so naming it with that value changes nothing.
         foreach (string path in before.EventRecording.Keys.Union(after.EventRecording.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {

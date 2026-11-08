@@ -63,6 +63,8 @@ const REVEALING: Readonly<Record<string, SettingData>> = {
   'events.record.server_motion.motion': true,
   // The plates module on, which draws its own rows under its switch.
   'analysis.plates': true,
+  // Weaker detections kept (F7), which reveals the floor under its switch.
+  'detection.keep_weak': true,
 };
 
 /** The event footage rows the share hides: the event days, which only the days mode reveals. */

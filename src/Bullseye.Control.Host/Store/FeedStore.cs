@@ -363,11 +363,19 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
         return where.Count == 0 ? "1" : string.Join(" AND ", where);
     }
 
-    private static void Saved(SqliteCommand command, List<string> where, FeedQuery query, string eventId)
+    /// <summary>
+    /// The saved filter's clause; without one, only what passes the camera's threshold (F7: <paramref name="weak"/>, the row's weak column,
+    /// is 0), as before weak detections were kept. A saved filter decides that itself: its label condition may ask for them.
+    /// </summary>
+    private static void Saved(SqliteCommand command, List<string> where, FeedQuery query, string eventId, string? weak = null)
     {
         if (query.Saved is { } saved)
         {
             where.Add(SavedFilter(command, saved, eventId));
+        }
+        else if (weak is not null)
+        {
+            where.Add($"{weak} = 0");
         }
     }
 
@@ -404,7 +412,7 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
         var sql = new FilterSql(command, "$f");
         var where = new List<string>();
         Common(command, sql, where, query, "d.id", "d.start_ms", "d.camera_id");
-        Saved(command, where, query, "d.event_id");
+        Saved(command, where, query, "d.event_id", "d.weak");
         string filter = sql.Where(query.Filter, "d.camera_id", "d.source", "(SELECT kind FROM events WHERE id = d.event_id)", "o.id = d.id", "d.label");
         if (filter.Length > 0)
         {
@@ -523,7 +531,7 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
         }
 
         Common(command, sql, where, query with { Cameras = null }, "events.id", "events.start_ms", "events.camera_id");
-        Saved(command, where, query, "events.id");
+        Saved(command, where, query, "events.id", "events.weak");
         string filter = sql.Where(query.Filter, "events.camera_id", "events.source", "events.kind", "o.event_id = events.id");
         if (filter.Length > 0)
         {

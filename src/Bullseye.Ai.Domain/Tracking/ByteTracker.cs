@@ -359,5 +359,27 @@ public sealed class ByteTracker
 
             return new Options(High: minScore, Low: 0.1f, NewTrack: Math.Min(0.95f, minScore + 0.1f));
         }
+
+        /// <summary>
+        /// F7, <c>detection.keep_weak</c>: tracks start from the floor (0.1 to 0.3) instead of <see cref="FromMinScore"/>'s new-track
+        /// threshold, so a track the camera's threshold would never have started is kept too; <see cref="Strong"/> of
+        /// <see cref="FromMinScore"/> says which tracks it would have. High is the floor too, as a new track only starts from a high detection.
+        /// </summary>
+        public static Options KeepingWeak(float minScore, float floor)
+        {
+            Options strong = FromMinScore(minScore);
+            if (float.IsNaN(floor) || floor < strong.Low || floor > MinScoreFloor)
+            {
+                throw new ArgumentOutOfRangeException(nameof(floor), floor, "The weak floor must be between 0.1 and 0.3.");
+            }
+
+            return strong with { High = floor, NewTrack = floor };
+        }
+
+        /// <summary>
+        /// Whether a track with this best score is one these options start: every track of <see cref="FromMinScore"/> has a best score of
+        /// at least its new-track threshold, so below it a track is weak (F7).
+        /// </summary>
+        public bool Strong(float maxScore) => maxScore >= NewTrack;
     }
 }

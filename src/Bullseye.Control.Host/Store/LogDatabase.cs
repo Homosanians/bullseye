@@ -272,6 +272,13 @@ public sealed class LogDatabase : IDisposable
         """
         ALTER TABLE notice_log ADD COLUMN delivery TEXT NOT NULL DEFAULT 'sent' CHECK (delivery IN ('sent', 'silent', 'held', 'paused', 'no_channel'));
         """,
+
+        // Filters rework F7 (detection.keep_weak): a weak detection's event and object, kept below the camera's threshold. Every row of before
+        // is not weak. Today's screens read only weak = 0; a filter's label condition with a least confidence of its own reads both.
+        """
+        ALTER TABLE events ADD COLUMN weak INTEGER NOT NULL DEFAULT 0 CHECK (weak IN (0, 1));
+        ALTER TABLE objects ADD COLUMN weak INTEGER NOT NULL DEFAULT 0 CHECK (weak IN (0, 1));
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

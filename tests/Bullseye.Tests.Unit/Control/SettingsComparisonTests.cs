@@ -93,6 +93,8 @@ public class SettingsComparisonTests
         [SettingPaths.PlateMinConfidence] = s => s with { PlateMinConfidence = 0.8 },
         [SettingPaths.PlateMinHeight] = s => s with { PlateMinHeight = 30 },
         [SettingPaths.EventLeadIn] = s => s with { EventLeadIn = TimeSpan.FromSeconds(7) },
+        [SettingPaths.DetectionKeepWeak] = s => s with { DetectionKeepWeak = true },
+        [SettingPaths.DetectionWeakFloor] = s => s with { DetectionWeakFloor = 0.15 },
     };
 
     public static TheoryData<string> LivePaths => [.. LiveEdits.Keys];

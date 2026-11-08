@@ -27,6 +27,8 @@ public enum MotionSource
 /// <param name="Ptz">The camera has PTZ: its zones apply only at home and still (D26).</param>
 /// <param name="Always">The detector runs at <paramref name="RateFps"/> all the time, with no motion gate (<c>detection.wake</c> always).
 /// <paramref name="MotionSource"/> then says only whether the box measures its motion, for its events: server if it does, camera if not.</param>
+/// <param name="WeakFloor">F7, <c>detection.keep_weak</c>: tracks are kept down to this score (0.1 to 0.3), marked weak until they pass the
+/// camera's threshold; 0 keeps nothing weak, as before.</param>
 public sealed record CameraSettings(
     string CameraId,
     MotionSource MotionSource,
@@ -38,7 +40,8 @@ public sealed record CameraSettings(
     float MinBoxHeight,
     IReadOnlyList<ZoneSpec> Zones,
     bool Ptz,
-    bool Always = false);
+    bool Always = false,
+    float WeakFloor = 0f);
 
 /// <summary>The model that found a frame's detections, recorded on every track it made (the model-and-version rule).</summary>
 public readonly record struct DetectorIdentity(string Model, string Version);
@@ -77,6 +80,8 @@ public enum TrackReportPhase
 /// <param name="BestFrameAt">The exact time of the best frame so far (D15).</param>
 /// <param name="BestFrameJpeg">The best frame's JPEG when it changed since the previous change; empty otherwise.</param>
 /// <param name="PtzAway">The track was seen while its PTZ camera was moving or away from home (D26).</param>
+/// <param name="Weak">F7: the track never passed the camera's threshold. Weak for its whole life: one that passes it ends, and goes on as a
+/// new track that is not weak.</param>
 public sealed record TrackReport(
     string CameraId,
     long Number,
@@ -93,7 +98,8 @@ public sealed record TrackReport(
     DateTimeOffset? BestFrameAt,
     byte[] BestFrameJpeg,
     DetectorIdentity Model,
-    bool PtzAway);
+    bool PtzAway,
+    bool Weak = false);
 
 /// <summary>Where a camera's pipeline hands its results, and the one thing it asks of the host: a JPEG of the frame it holds now.</summary>
 public interface IPipelineSink

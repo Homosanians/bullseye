@@ -9,6 +9,12 @@
     "keepOne": "At least one source stays on; choose Always to analyse all the time.",
     "info": "What wakes the detector. Always: it runs at its frame-rate cap all the time, which costs the most; the capacity estimate counts every camera at that cost. Motion: the server looks for motion itself, so it decodes this camera's sub stream all the time. Camera events: the camera's own motion and object events wake it, and the server decodes only while the camera reports them, which costs the least. Sound: the camera's audio alarm wakes it, at the cost of Camera events. Under When woken by, any of the last three can be ticked together. At least one source stays on; choose Always to analyse all the time."
   },
+  "detectionWeak": {
+    "keep": "Keep weaker detections",
+    "keepInfo": "Also keep what the detector is less sure of, marked weak. Every screen still shows only what passes each camera's least score. A filter finds weaker detections only when its label condition asks for a lower confidence. Off keeps the database as it is; on, it grows with every weak detection kept.",
+    "floor": "Keep down to",
+    "floorInfo": "The least confidence a weaker detection is kept at, 0.1 to 0.3. Lower keeps more, and more of it is not really there."
+  },
   "signIn": {
     "title": "Sign in",
     "createTitle": "Create the admin account",
