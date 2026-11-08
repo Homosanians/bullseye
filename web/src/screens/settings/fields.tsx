@@ -1,13 +1,21 @@
-import { useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { SettingData } from '../../api/types';
-import { choiceLocked, toggleChoice } from '../../components/checklistRules';
+import {
+  choiceLocked,
+  readAloneOrSome,
+  toggleChoice,
+  writeAloneOrSome,
+  type AloneOrSomeRule,
+} from '../../components/checklistRules';
 import { Checkbox } from '../../components/Checkbox';
+import { Popover } from '../../components/Popover';
+import { useDismiss } from '../useDismiss';
 import { InfoTip } from '../../components/InfoTip';
 import { NumberField } from '../../components/NumberField';
 import { RadioGroup } from '../../components/Radio';
 import { RankedList } from '../../components/RankedList';
 import { SegmentedControl } from '../../components/SegmentedControl';
-import { Select } from '../../components/Select';
+import { Select, SelectField } from '../../components/Select';
 import {
   DURATION_UNITS,
   durationUnitOf,
@@ -256,6 +264,8 @@ export interface Choice {
   disabled?: boolean;
   /** An (i) about this choice alone, on its line (radios only): why a model is refused. A choice with nothing to explain has none. */
   info?: ReactNode;
+  /** Why a disabled choice cannot be changed, read out with it (checklists only): "At least one source stays on…". */
+  reason?: string;
 }
 
 /** One of a few: a segmented capsule (default) or a row of radios. */
@@ -401,16 +411,20 @@ export function OnOffSetting({
   );
 }
 
-/** The control of some of a few: a checkbox per choice on one line (`ChecklistSetting`, and the design-system page). */
+/** The control of some of a few: a checkbox per choice on one line (`ChecklistSetting`, `AloneOrSome`, and the design-system page). */
 export function Checklist({
   labelledBy,
+  label,
   describedBy,
   invalid = false,
   choices,
   ticked,
   onTick,
 }: {
-  labelledBy: string;
+  /** The id of the text that names the group (a settings row's label)... */
+  labelledBy?: string;
+  /** ...or its name where no text names it alone (the boxes under "When woken by"). */
+  label?: string;
   describedBy?: string;
   invalid?: boolean;
   choices: readonly Choice[];
@@ -421,6 +435,7 @@ export function Checklist({
     <div
       role="group"
       aria-labelledby={labelledBy}
+      aria-label={labelledBy === undefined ? label : undefined}
       aria-describedby={describedBy}
       className={styles.checklist}
     >
@@ -431,6 +446,8 @@ export function Checklist({
           checked={ticked.has(choice.value)}
           disabled={choice.disabled}
           invalid={invalid}
+          describedBy={describedBy}
+          aria-description={choice.disabled ? choice.reason : undefined}
           onChange={(event) => {
             onTick(choice.value, event.target.checked);
           }}
@@ -486,28 +503,14 @@ export function ChecklistSetting({
   info,
   badge,
   choices,
-  exclusive,
-  keepOne = false,
   children,
 }: FieldProps & {
   choices: readonly Choice[];
-  /**
-   * A choice that stands alone ("Always"): ticking it clears and disables the others, and
-   * unticking it goes back to `otherwise`.
-   */
-  exclusive?: { readonly value: string; readonly otherwise: readonly string[] };
-  /** At least one choice stays ticked: the last one ticked cannot be unticked. */
-  keepOne?: boolean;
 }) {
   const stored = scope.stored(path);
   if (!stored) return null;
   const value = current(scope, path);
   const ticked = new Set(Array.isArray(value) ? value.map(String) : []);
-  const rules = { ...(exclusive ? { exclusive } : {}), keepOne };
-  const shown = choices.map((choice) => ({
-    ...choice,
-    disabled: choice.disabled || choiceLocked(choice.value, ticked, rules),
-  }));
   const format = (shown: SettingData | null) =>
     Array.isArray(shown)
       ? shown.length === 0
@@ -523,7 +526,7 @@ export function ChecklistSetting({
       ticked,
       choice,
       on,
-      rules,
+      {},
     );
     if (next !== null) scope.setDraft(path, { wire: next, complete: true });
   };
@@ -543,7 +546,7 @@ export function ChecklistSetting({
             labelledBy={ids.labelId}
             describedBy={ids.describedBy}
             invalid={ids.invalid}
-            choices={shown}
+            choices={choices}
             ticked={ticked}
             onTick={set}
           />
@@ -551,6 +554,257 @@ export function ChecklistSetting({
       </SettingRow>
       {children}
     </>
+  );
+}
+
+/**
+ * What a setting that is one choice alone or a set of the others shows (`detection.wake`): the
+ * alone choice and the words for the set ("When woken by") as two radios, the set's choices as the
+ * boxes under them, and the wire rule that joins them (`AloneOrSomeRule`).
+ */
+export interface AloneOrSomeShape {
+  rule: AloneOrSomeRule;
+  /** The alone choice's words ("Always"). */
+  aloneLabel: string;
+  /** The words of the radio over the boxes ("When woken by"), which also name the boxes. */
+  someLabel: string;
+  /** The choices of the set, in `rule.order`. */
+  choices: readonly Choice[];
+  /** At least one box stays ticked while the set is chosen. */
+  keepOne?: boolean;
+  /** Why the last ticked box is disabled, read out with it (with `keepOne`). */
+  keepOneReason?: string;
+}
+
+/**
+ * One choice alone, or a set of the others, as two choices ("Always" is
+ * exclusive and the others combine, so it is never a box among them): a `RadioGroup` of the alone
+ * choice and the set, and under it the set's `Checklist`, enabled only while the set is chosen.
+ * Leaving the alone choice brings back the set ticked before it, or the rule's `otherwise`. The
+ * one control of a settings row (`AloneOrSomeSetting`) and of a table cell's popover
+ * (`AloneOrSomeCell`).
+ */
+export function AloneOrSome({
+  shape,
+  label,
+  labelledBy,
+  value,
+  onChange,
+  invalid = false,
+  describedBy,
+}: {
+  shape: AloneOrSomeShape;
+  /** Names the radios where no text on screen does ("Woken by on Gate" in a popover)... */
+  label: string;
+  /** ...or the id of the text that does (a settings row's label): the one name of the radios. */
+  labelledBy?: string;
+  /** The wire value: a list of words. */
+  value: SettingData | null;
+  onChange: (wire: string[]) => void;
+  invalid?: boolean;
+  describedBy?: string;
+}) {
+  const { rule } = shape;
+  const read = readAloneOrSome(value, rule);
+  // The set to bring back when Always is left: remembered with the very value this control wrote
+  // for Always, so a Discard, a reset or a value from elsewhere (a different list) forgets it and
+  // the set is the rule's `otherwise`, never an older one.
+  const [kept, setKept] = useState<{ wire: SettingData | null; some: readonly string[] } | null>(
+    null,
+  );
+  const lastSome = kept !== null && kept.wire === value ? kept.some : rule.otherwise;
+  const ticked = new Set(read.some);
+  const rules = { keepOne: shape.keepOne ?? false };
+  return (
+    <div className={styles.aloneOrSome}>
+      <RadioGroup
+        label={label}
+        labelledBy={labelledBy}
+        options={[
+          { value: 'alone', label: shape.aloneLabel },
+          { value: 'some', label: shape.someLabel },
+        ]}
+        value={read.alone ? 'alone' : 'some'}
+        invalid={invalid}
+        describedBy={describedBy}
+        onChange={(mode) => {
+          if (mode === 'alone') {
+            const wire = writeAloneOrSome(true, [], rule);
+            setKept(read.some.length > 0 ? { wire, some: read.some } : null);
+            onChange(wire);
+          } else {
+            onChange(writeAloneOrSome(false, lastSome, rule));
+          }
+        }}
+      />
+      <div className={styles.aloneOrSomeSet}>
+        <Checklist
+          label={shape.someLabel}
+          invalid={invalid}
+          describedBy={describedBy}
+          choices={shape.choices.map((choice) => {
+            const last = !read.alone && choiceLocked(choice.value, ticked, rules);
+            return {
+              ...choice,
+              disabled: choice.disabled || read.alone || last,
+              reason: last ? shape.keepOneReason : choice.reason,
+            };
+          })}
+          ticked={read.alone ? new Set() : ticked}
+          onTick={(choice, on) => {
+            const next = toggleChoice(rule.order, ticked, choice, on, rules);
+            if (next !== null) onChange(writeAloneOrSome(false, next, rule));
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** The value of an `AloneOrSome` setting in words: "Always", "Motion, camera events, sound", or `none`. */
+export function aloneOrSomeWords(value: unknown, shape: AloneOrSomeShape, none: string): string {
+  const read = readAloneOrSome(value, shape.rule);
+  if (read.alone) return shape.aloneLabel;
+  const words = shape.choices
+    .filter((choice) => read.some.includes(choice.value))
+    .map((choice, index) => (index === 0 ? choice.label : choice.label.toLowerCase()));
+  return words.length === 0 ? none : words.join(', ');
+}
+
+/** One choice alone or a set of the others, as a settings row: `AloneOrSome` as its control, stacked. */
+export function AloneOrSomeSetting({
+  scope,
+  layer,
+  path,
+  label,
+  info,
+  badge,
+  shape,
+  format,
+  children,
+}: FieldProps & {
+  shape: AloneOrSomeShape;
+  /** The value in words, for the caption ("Global value: Always"). */
+  format: (value: SettingData | null) => string;
+}) {
+  const stored = scope.stored(path);
+  if (!stored) return null;
+  return (
+    <>
+      <SettingRow
+        label={label}
+        labelFor="group"
+        info={info ?? stored.description}
+        badge={badge}
+        path={path}
+        error={scope.errors[path]}
+        wide
+        {...caption(scope, layer, path, label, format)}
+      >
+        {(ids) => (
+          <AloneOrSome
+            shape={shape}
+            label={label}
+            labelledBy={ids.labelId}
+            value={current(scope, path)}
+            invalid={ids.invalid}
+            describedBy={ids.describedBy}
+            onChange={(wire) => {
+              scope.setDraft(path, { wire, complete: true });
+            }}
+          />
+        )}
+      </SettingRow>
+      {children}
+    </>
+  );
+}
+
+/**
+ * One choice alone or a set of the others in a dense table's cell: the value in words on a field
+ * that looks and opens as a `Select` does (`SelectField`, its chevron), its words wrapping in the
+ * column, never cut short; it opens a `Popover` holding the same `AloneOrSome` as the settings row.
+ * A change edits the draft at once, as every cell does; the page's Save bar saves it. A refusal
+ * marks the field and the controls. Escape, a press outside, or Tab past the last control (or
+ * Shift+Tab before the first) closes it; the focus goes into it on open and back to the field.
+ */
+export function AloneOrSomeCell({
+  shape,
+  label,
+  value,
+  words,
+  onChange,
+  invalid = false,
+  describedBy,
+}: {
+  shape: AloneOrSomeShape;
+  /** The setting's name with its place ("Woken by on Gate"): the button's and the popover's name. */
+  label: string;
+  value: SettingData | null;
+  /** The value in words: the button's text. */
+  words: string;
+  onChange: (wire: string[]) => void;
+  invalid?: boolean;
+  describedBy?: string;
+}) {
+  const boxId = useId();
+  const root = useRef<HTMLSpanElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const close = useCallback(
+    (byKeyboard: boolean) => {
+      setOpen(false);
+      if (byKeyboard) trigger?.focus();
+    },
+    [trigger],
+  );
+  useDismiss(open, root, close);
+  useEffect(() => {
+    if (open) body.current?.focus();
+  }, [open]);
+  return (
+    <span ref={root} className={styles.aloneOrSomeCell}>
+      <SelectField
+        ref={setTrigger}
+        wrap
+        shown={words}
+        invalid={invalid}
+        aria-label={`${label}: ${words}`}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+        aria-expanded={open}
+        aria-controls={open ? boxId : undefined}
+        aria-haspopup="dialog"
+        onClick={() => {
+          setOpen((was) => !was);
+        }}
+      />
+      {open && (
+        <Popover
+          anchor={trigger}
+          id={boxId}
+          placement="bottom-start"
+          role="dialog"
+          aria-label={label}
+          className={styles.aloneOrSomePopover}
+          onTabOut={() => {
+            close(true);
+          }}
+        >
+          <div ref={body} tabIndex={-1} className={styles.aloneOrSomeBody}>
+            <AloneOrSome
+              shape={shape}
+              label={label}
+              value={value}
+              invalid={invalid}
+              describedBy={describedBy}
+              onChange={onChange}
+            />
+          </div>
+        </Popover>
+      )}
+    </span>
   );
 }
 

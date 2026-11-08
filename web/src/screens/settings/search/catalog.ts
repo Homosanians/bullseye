@@ -52,9 +52,8 @@ import {
   MODEL_LABEL,
   MODEL_PATH,
   RATE_INFO,
-  WAKE_CHOICES,
-  WAKE_INFO,
 } from '../DetectionSettings';
+import { english } from '../../../i18n/generated/english';
 import type { ModuleInfo } from '../../../api/types';
 import { moduleSearch, type ModuleCardId } from '../../../modules/search';
 import type { SettingsScope } from '../useSettingsScope';
@@ -1006,8 +1005,15 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'detection.wake',
     card: 'intelligence.detection',
     label: DETECTION_LABELS['detection.wake'],
-    help: WAKE_INFO,
-    options: WAKE_CHOICES.map((choice) => choice.label),
+    // The index is English (bundled), so it reads the catalog's English words directly.
+    help: english.core.detectionWake.info,
+    options: [
+      english.core.detectionWake.always,
+      english.core.detectionWake.whenWokenBy,
+      english.core.detectionWake.motion,
+      english.core.detectionWake.cameraEvents,
+      english.core.detectionWake.sound,
+    ],
     keywords: [
       'motion source',
       'trigger',

@@ -87,7 +87,8 @@ import { Select } from '../components/Select';
 import { MenuButton } from '../components/MenuButton';
 import { ConfirmAction } from '../components/ConfirmDialog';
 import { SettingGroup, SettingNote, SettingRow, SettingSubheading } from '../components/SettingRow';
-import { Checklist, SettingCell } from '../screens/settings/fields';
+import { AloneOrSome, AloneOrSomeCell, Checklist, SettingCell } from '../screens/settings/fields';
+import { useWake } from '../screens/settings/DetectionSettings';
 import { RankedList } from '../components/RankedList';
 import { Severity } from '../components/Severity';
 import { Skeleton, SkeletonGroup } from '../components/Skeleton';
@@ -754,7 +755,7 @@ function MotionDemo({ values }: { values: Record<string, string> }) {
 function Atoms() {
   const [on, setOn] = useState(true);
   const [off, setOff] = useState(false);
-  const [wake, setWake] = useState<string[]>(['motion', 'camera_events']);
+  const [wake, setWake] = useState<string[]>(['person', 'vehicle']);
   const [checked, setChecked] = useState(true);
   const [radio, setRadio] = useState('days');
   const [slider, setSlider] = useState(60);
@@ -859,13 +860,12 @@ function Atoms() {
             The filter goes, with its subscriptions and rules. The events stay.
           </ConfirmAction>
           <Select
-            label="Woken by"
+            label="Look for"
             multiple
             options={[
-              { value: 'always', label: 'Always' },
-              { value: 'motion', label: 'Motion' },
-              { value: 'camera_events', label: 'Camera events' },
-              { value: 'sound', label: 'Sound' },
+              { value: 'person', label: 'Person' },
+              { value: 'vehicle', label: 'Vehicle' },
+              { value: 'animal', label: 'Animal' },
             ]}
             values={wake}
             onToggle={(value, on) => {
@@ -1759,6 +1759,7 @@ function ClockModes({ stacked }: { stacked: boolean }) {
 }
 
 function SettingsPattern() {
+  const { shape: wakeShape } = useWake();
   const [labels, setLabels] = useState<readonly string[]>(['person', 'vehicle']);
   const [wake, setWake] = useState<readonly string[]>(['motion']);
   const [codecs, setCodecs] = useState<readonly string[]>(['H265', 'H264']);
@@ -1827,28 +1828,18 @@ function SettingsPattern() {
         <SettingRow
           label="Woken by"
           labelFor="group"
-          info="A choice that stands alone: Always clears and disables the others; at least one stays ticked (ChecklistSetting exclusive, keepOne)."
+          info="One choice alone or a set of the others (AloneOrSomeSetting): Always or When woken by, the sources ticked under it and enabled only then; at least one stays ticked."
+          wide
         >
           {(ids) => (
-            <Checklist
-              labelledBy={ids.labelId}
-              choices={[
-                { value: 'always', label: 'Always' },
-                { value: 'motion', label: 'Motion' },
-                { value: 'camera_events', label: 'Camera events' },
-                { value: 'sound', label: 'Sound' },
-              ].map((choice) => ({
-                ...choice,
-                disabled: wake.includes('always')
-                  ? choice.value !== 'always'
-                  : wake.length === 1 && wake.includes(choice.value),
-              }))}
-              ticked={new Set(wake)}
-              onTick={(choice, on) => {
-                if (choice === 'always') setWake(on ? ['always'] : ['motion']);
-                else setWake(on ? [...wake, choice] : wake.filter((one) => one !== choice));
-              }}
-            />
+            <div role="group" aria-labelledby={ids.labelId}>
+              <AloneOrSome
+                shape={wakeShape}
+                label="Woken by"
+                value={[...wake]}
+                onChange={setWake}
+              />
+            </div>
           )}
         </SettingRow>
         <SettingRow
@@ -1896,7 +1887,47 @@ function SettingsPattern() {
           why: 'radios that flow inline and wrap, so where a choice lands depends on how long the labels are.',
         }}
       />
+      <DoDont
+        good={{
+          example: <WakeCellExample right />,
+          why: 'in a table cell, the value in words on a field (SelectField, wrapping) opens a popover: Always or When woken by, the sources ticked under it (AloneOrSomeCell). A component only for what its components.md row says.',
+        }}
+        bad={{
+          example: <WakeCellExample right={false} />,
+          why: 'an exclusive option (Always) inside a multi-select, cut to "M..." in the cell: a Select multiple holds only values that combine.',
+        }}
+      />
     </Block>
+  );
+}
+
+/** The "Woken by" cell of the Intelligence table, right (a popover of two choices) and wrong (a multi-select holding Always). */
+function WakeCellExample({ right }: { right: boolean }) {
+  const [wake, setWake] = useState<string[]>(['motion', 'camera_events']);
+  const { shape, words } = useWake();
+  return (
+    <div className={styles.wakeCell}>
+      {right ? (
+        <AloneOrSomeCell
+          shape={shape}
+          label="Woken by on Gate"
+          value={wake}
+          words={words(wake)}
+          onChange={setWake}
+        />
+      ) : (
+        <Select
+          label="Woken by on Gate"
+          hideLabel
+          multiple
+          options={[{ value: 'always', label: shape.aloneLabel }, ...shape.choices]}
+          values={wake}
+          onToggle={(value, on) => {
+            setWake((was) => (on ? [...was, value] : was.filter((one) => one !== value)));
+          }}
+        />
+      )}
+    </div>
   );
 }
 
