@@ -146,6 +146,21 @@
   width: calc(4.375 * var(--size-control));
 }
 
+/* The Don't only: a field whose value is spread over several lines, the field growing with it. */
+.fieldOverLines > * {
+  height: auto;
+  min-height: var(--size-control);
+}
+
+.fieldOverLines button {
+  padding-top: var(--space-1);
+  padding-bottom: var(--space-1);
+}
+
+.fieldOverLines button > span {
+  white-space: normal;
+}
+
 .caption {
   color: var(--color-text-tertiary-small);
   font-size: var(--font-size-sm);

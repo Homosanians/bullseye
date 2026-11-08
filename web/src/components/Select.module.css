@@ -85,21 +85,6 @@
   white-space: nowrap;
 }
 
-/* `SelectField` `wrap`: the words take the lines they need, the box grows, the chevron stays centred. */
-.wraps {
-  height: auto;
-  min-height: var(--size-control);
-}
-
-.wraps .trigger {
-  padding-top: var(--space-1);
-  padding-bottom: var(--space-1);
-}
-
-.wraps .value {
-  white-space: normal;
-}
-
 /*
  * The open list: a popover in the raised surface, like the info tip. The component places it
  * against the viewport (left, and top or bottom) and sets --select-room, the space left on its
