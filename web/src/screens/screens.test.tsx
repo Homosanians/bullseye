@@ -276,7 +276,7 @@ test('find: a camera on another subnet is added by its address', async () => {
   const findIt = within(find).getByRole('button', { name: 'Find' });
   expect(findIt).toBeDisabled();
 
-  await user.type(address, '10.0.8.99');
+  await user.type(address, '198.51.100.99');
   await user.click(findIt);
   expect(await within(find).findByRole('alert')).toHaveTextContent(
     'No camera answered at that address',
@@ -284,11 +284,11 @@ test('find: a camera on another subnet is added by its address', async () => {
   expect(screen.getByRole('dialog', { name: 'Add camera' })).toBeInTheDocument();
 
   await user.clear(address);
-  await user.type(address, ' 10.0.8.15{Enter}');
+  await user.type(address, ' 198.51.100.15{Enter}');
 
   const login = await screen.findByRole('dialog', { name: 'New camera found' });
   expect(login).toHaveTextContent('Quay');
-  expect(login).toHaveTextContent('Dome 2K at 10.0.8.15');
+  expect(login).toHaveTextContent('Dome 2K at 198.51.100.15');
 });
 
 // ---------- Adoption: log in ----------

@@ -105,19 +105,19 @@ export const MOCK_ADMIN_PASSWORD = 'sim-admin-1';
 /** What the server can send in Phase 1: every device is a camera, with no link quality or event. */
 function seedDevices(): Device[] {
   return [
-    device('gate', 'Gate', 'Bullet 4K', '192.168.1.21'),
-    device('yard', 'Yard', 'Dome 2K', '192.168.1.22'),
-    device('hall', 'Hall', 'Turret 2K', '192.168.1.23'),
-    device('porch', 'Porch', 'Doorbell HD', '192.168.1.24'),
-    device('workshop', 'Workshop', 'Dome 2K', '192.168.1.25', { status: 'unreachable' }),
-    device('gantry', 'Gantry', 'Bullet 4K', '192.168.1.26'),
-    device('dune', 'Dune', 'Bullet 2K', '192.168.1.27'),
-    device('cellar', 'Cellar', 'Turret HD', '192.168.1.28', {
+    device('gate', 'Gate', 'Bullet 4K', '192.0.2.21'),
+    device('yard', 'Yard', 'Dome 2K', '192.0.2.22'),
+    device('hall', 'Hall', 'Turret 2K', '192.0.2.23'),
+    device('porch', 'Porch', 'Doorbell HD', '192.0.2.24'),
+    device('workshop', 'Workshop', 'Dome 2K', '192.0.2.25', { status: 'unreachable' }),
+    device('gantry', 'Gantry', 'Bullet 4K', '192.0.2.26'),
+    device('dune', 'Dune', 'Bullet 2K', '192.0.2.27'),
+    device('cellar', 'Cellar', 'Turret HD', '192.0.2.28', {
       status: 'connecting',
       recordingMode: 'never',
     }),
-    device('stairs', 'Stairs', 'Dome HD', '192.168.1.29', { recordingMode: 'never' }),
-    device('orchard', 'Orchard', 'Bullet 4K', '192.168.1.30'),
+    device('stairs', 'Stairs', 'Dome HD', '192.0.2.29', { recordingMode: 'never' }),
+    device('orchard', 'Orchard', 'Bullet 4K', '192.0.2.30'),
   ];
 }
 
@@ -197,7 +197,7 @@ const CAMERAS: SimulatedCamera[] = [
     id: 'found-barn',
     name: 'Barn',
     model: 'Bullet 4K',
-    address: '192.168.1.61',
+    address: '192.0.2.61',
     discoverable: true,
     port: 80,
     profiles: [
@@ -210,7 +210,7 @@ const CAMERAS: SimulatedCamera[] = [
     id: 'found-attic',
     name: 'Attic',
     model: 'Dome 2K',
-    address: '192.168.1.62',
+    address: '192.0.2.62',
     discoverable: true,
     port: 80,
     profiles: [
@@ -222,7 +222,7 @@ const CAMERAS: SimulatedCamera[] = [
     id: 'found-shed',
     name: 'Shed',
     model: 'Turret HD',
-    address: '192.168.1.63',
+    address: '192.0.2.63',
     discoverable: true,
     port: 80,
     profiles: [profile('profile_1', 'Main stream', 'H.264', 1920, 1080, 25)],
@@ -231,7 +231,7 @@ const CAMERAS: SimulatedCamera[] = [
     id: 'found-quay',
     name: 'Quay',
     model: 'Dome 2K',
-    address: '10.0.8.15',
+    address: '198.51.100.15',
     discoverable: false,
     port: 80,
     profiles: [
@@ -244,7 +244,7 @@ const CAMERAS: SimulatedCamera[] = [
     id: 'found-gate',
     name: 'Gate',
     model: 'Bullet 2K',
-    address: '10.0.8.20',
+    address: '198.51.100.20',
     discoverable: false,
     port: 8899,
     profiles: [profile('profile_1', 'Main stream', 'H.264', 2560, 1440, 25)],
@@ -254,7 +254,7 @@ const CAMERAS: SimulatedCamera[] = [
     id: 'found-pier',
     name: 'Pier',
     model: 'Turret HD',
-    address: '10.0.8.30',
+    address: '198.51.100.30',
     discoverable: false,
     port: 34567,
     profiles: [profile('profile_1', 'Main stream', 'H.264', 1920, 1080, 25)],
@@ -264,7 +264,7 @@ const CAMERAS: SimulatedCamera[] = [
     id: 'found-loft',
     name: 'Loft',
     model: 'Dome 2K',
-    address: '10.0.8.40',
+    address: '198.51.100.40',
     discoverable: false,
     port: 443,
     secure: true,
@@ -276,11 +276,11 @@ const CAMERAS: SimulatedCamera[] = [
   },
   {
     // A Dahua-shaped camera: ONVIF over HTTPS on 443, one H.265 main profile named as Dahua names it.
-    // Another subnet than the others, so that the scans of 10.0.8.0/24 stay as they were.
+    // Another subnet than the others, so that the scans of 198.51.100.0/24 stay as they were.
     id: 'found-dahua',
     name: 'Dahua',
     model: 'DH-IPC-SIM-H265',
-    address: '10.0.9.10',
+    address: '203.0.113.10',
     discoverable: false,
     port: 443,
     secure: true,
@@ -294,7 +294,7 @@ const CAMERAS: SimulatedCamera[] = [
     id: 'found-snapshot',
     name: 'Snapshot',
     model: 'Snap 1',
-    address: '10.0.9.20',
+    address: '203.0.113.20',
     discoverable: false,
     port: 80,
     noStream: true,
@@ -334,10 +334,14 @@ function nothingOn(ports: number[]): string {
   return `Nothing answered on ${words.slice(0, -1).join(', ')} and ${words[words.length - 1] ?? ''} (${String(ports.length)} ports).`;
 }
 
-/** A private IPv4 address of the kinds the mock knows. */
-const isPrivate = (address: string) => /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(address);
+/**
+ * A local IPv4 address of the kinds the mock knows: private ones, and the documentation ranges
+ * (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24) that the mock's example cameras live in.
+ */
+const isPrivate = (address: string) =>
+  /^(10|192\.168|172\.(1[6-9]|2\d|3[01])|192\.0\.2|198\.51\.100|203\.0\.113)\./.test(address);
 
-/** The /16 to /32 network of a range such as "10.0.8.0/24", or null. */
+/** The /16 to /32 network of a range such as "198.51.100.0/24", or null. */
 function parseRange(range: string): { base: number; prefix: number } | null {
   const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/.exec(range.trim());
   if (!match) return null;
@@ -1429,9 +1433,9 @@ export function createMockControlPlane(
     'GET discovery/networks': () => {
       const range = settingsStore.globalValue('discovery.network_scan_range');
       return ok(200, {
-        suggested: typeof range === 'string' && range !== '' ? range : '10.0.8.0/24',
+        suggested: typeof range === 'string' && range !== '' ? range : '198.51.100.0/24',
         networks: ['172.18.0.0/24'],
-        cameraNetworks: ['10.0.8.0/24'],
+        cameraNetworks: ['198.51.100.0/24'],
         inContainer: true,
         multicast: settingsStore.globalValue('discovery.multicast') !== false,
         scanOnOpen: settingsStore.globalValue('discovery.network_scan') === true,
@@ -1482,7 +1486,7 @@ export function createMockControlPlane(
           {
             path: 'range',
             message:
-              'Give a private IPv4 network such as 192.168.1.0/24, or several separated by commas. Each is at most a /16 (65536 addresses), and together they cover at most 65536.',
+              'Give a private IPv4 network such as 192.0.2.0/24, or several separated by commas. Each is at most a /16 (65536 addresses), and together they cover at most 65536.',
           },
         ]);
       }

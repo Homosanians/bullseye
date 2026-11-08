@@ -875,7 +875,7 @@ export interface Scan {
 
 /** What the box knows of the networks it can scan. */
 export interface ScanNetworks {
-  /** The range to offer, such as "192.168.1.0/24"; null when the box cannot tell. */
+  /** The range to offer, such as "192.0.2.0/24"; null when the box cannot tell. */
   suggested: string | null;
   /** The box's own private networks, as /24s. */
   networks: string[];

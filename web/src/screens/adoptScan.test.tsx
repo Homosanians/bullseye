@@ -38,8 +38,8 @@ function renderFind(networks: Partial<ScanNetworks>, override: Partial<ApiClient
     ...NONE,
     getScanNetworks: () =>
       Promise.resolve({
-        suggested: '10.0.8.0/24',
-        networks: ['10.0.8.0/24'],
+        suggested: '198.51.100.0/24',
+        networks: ['198.51.100.0/24'],
         inContainer: false,
         ...networks,
       }),
@@ -91,7 +91,7 @@ test('the scan range is the box’s own network, and the container sentence is s
 });
 
 test('the container sentence is shown when the box sees no LAN interface', async () => {
-  renderFind({ suggested: '192.168.1.0/24', inContainer: true });
+  renderFind({ suggested: '192.0.2.0/24', inContainer: true });
   const find = await findDialog();
   await waitFor(() => {
     expect(find).toHaveTextContent(CONTAINER_HINT);
@@ -100,7 +100,7 @@ test('the container sentence is shown when the box sees no LAN interface', async
 
 test('a scan of up to one /24 starts at once', async () => {
   const user = userEvent.setup();
-  const { calls } = renderFind({ suggested: '10.0.8.0/24' });
+  const { calls } = renderFind({ suggested: '198.51.100.0/24' });
   const find = await findDialog();
 
   await user.click(within(find).getByRole('button', { name: 'Scan my network' }));
@@ -189,7 +189,7 @@ test('a list that is not networks is refused in the field before anything is sen
   await user.click(within(edit).getByRole('button', { name: 'Scan' }));
 
   expect(field).toHaveAccessibleDescription(
-    '“cameras” is not a network. Write it as 192.168.1.0/24.',
+    '“cameras” is not a network. Write it as 192.0.2.0/24.',
   );
   expect(scanCalls(calls)).toHaveLength(0);
 });
@@ -204,7 +204,7 @@ test('a scan on open of more than one /24 asks first, as a typed one does', asyn
 });
 
 test('a scan on open of up to one /24 starts at once', async () => {
-  const { calls } = renderFind({ suggested: '10.0.8.0/24', scanOnOpen: true, networkScan: true });
+  const { calls } = renderFind({ suggested: '198.51.100.0/24', scanOnOpen: true, networkScan: true });
 
   await waitFor(() => {
     expect(scanCalls(calls)).toHaveLength(1);
@@ -217,7 +217,7 @@ test('a scan whose start is answered after the window was closed is cancelled', 
   let answer: (scan: Scan) => void = () => undefined;
   const cancelScan = vi.fn(() => Promise.resolve());
   const { view } = renderFind(
-    { suggested: '10.0.8.0/24' },
+    { suggested: '198.51.100.0/24' },
     {
       startScan: () =>
         new Promise<Scan>((resolve) => {

@@ -329,7 +329,7 @@ const COMPARE: Record<string, (a: Device, b: Device) => number> = {
   name: (a, b) => text.compare(a.name, b.name),
   status: (a, b) => text.compare(statusLabel(a.status), statusLabel(b.status)),
   model: (a, b) => text.compare(a.model, b.model),
-  // The numeric collation orders 192.168.1.9 before 192.168.1.10.
+  // The numeric collation orders 192.0.2.9 before 192.0.2.10.
   address: (a, b) => text.compare(a.address, b.address),
   lastEvent: (a, b) =>
     (a.lastEventAt ? Date.parse(a.lastEventAt) : 0) -

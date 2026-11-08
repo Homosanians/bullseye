@@ -66,10 +66,10 @@ export function editableRanges(own: string[], cameras: string[]): string {
 /** Why a typed list cannot be scanned, or null. The server has the last word. */
 export function rangesProblem(text: string): string | null {
   const ranges = splitRanges(text);
-  if (ranges.length === 0) return 'Give at least one network, such as 192.168.1.0/24.';
+  if (ranges.length === 0) return 'Give at least one network, such as 192.0.2.0/24.';
   if (ranges.length > SCAN_MAX_RANGES) return `Give at most ${String(SCAN_MAX_RANGES)} networks.`;
   const bad = ranges.find((range) => rangeAddresses(range) === null);
-  if (bad !== undefined) return `“${bad}” is not a network. Write it as 192.168.1.0/24.`;
+  if (bad !== undefined) return `“${bad}” is not a network. Write it as 192.0.2.0/24.`;
   const total = listAddresses(text);
   if (total !== null && total > SCAN_MAX_ADDRESSES) {
     return 'Together the networks may cover at most 65536 addresses (a /16).';

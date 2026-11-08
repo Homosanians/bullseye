@@ -60,7 +60,7 @@ public sealed class CameraAddingSettingsTests : IDisposable
     [InlineData(SettingLayer.Mode)]
     public void The_search_strategy_is_global_only(SettingLayer level)
     {
-        var layer = new SettingsLayer { Multicast = false, NetworkScan = true, NetworkScanRange = "192.168.1.0/24" };
+        var layer = new SettingsLayer { Multicast = false, NetworkScan = true, NetworkScanRange = "192.0.2.0/24" };
 
         Assert.Empty(SettingsValidator.Validate(layer, SettingLayer.Global));
         Assert.Equal(

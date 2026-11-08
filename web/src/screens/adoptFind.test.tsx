@@ -9,7 +9,7 @@ import { AdoptModal, NO_MULTICAST } from './AdoptModal';
 /*
  * The find step's ways to a camera that multicast discovery does not list: an address with or
  * without a port, a scan of that camera's ports, and a scan of a network. The mock's Gate
- * answers ONVIF on 8899 at 10.0.8.20, Pier only on 34567 at 10.0.8.30, and a scan ends after
+ * answers ONVIF on 8899 at 198.51.100.20, Pier only on 34567 at 198.51.100.30, and a scan ends after
  * two polls.
  */
 
@@ -63,13 +63,13 @@ test('an address alone finds a camera on a usual ONVIF port other than 80 and se
   const { calls } = renderFind();
   const find = await findDialog();
 
-  await user.type(within(find).getByLabelText('Add by address'), '10.0.8.20');
+  await user.type(within(find).getByLabelText('Add by address'), '198.51.100.20');
   await user.click(within(find).getByRole('button', { name: 'Find' }));
 
   const login = await screen.findByRole('dialog', { name: 'New camera found' });
-  expect(login).toHaveTextContent('Bullet 2K at 10.0.8.20');
+  expect(login).toHaveTextContent('Bullet 2K at 198.51.100.20');
   expect(calls.find((call) => call.path === 'discovery/probe')?.body).toBe(
-    JSON.stringify({ address: '10.0.8.20' }),
+    JSON.stringify({ address: '198.51.100.20' }),
   );
 });
 
@@ -77,7 +77,7 @@ test('a port typed in its field is sent as a number, and one that is not a port 
   const user = userEvent.setup();
   const { calls } = renderFind();
   const find = await findDialog();
-  await user.type(within(find).getByLabelText('Add by address'), '10.0.8.20');
+  await user.type(within(find).getByLabelText('Add by address'), '198.51.100.20');
 
   await user.type(within(find).getByLabelText('Port (optional)'), '99999');
   await user.click(within(find).getByRole('button', { name: 'Find' }));
@@ -91,7 +91,7 @@ test('a port typed in its field is sent as a number, and one that is not a port 
   await user.click(within(find).getByRole('button', { name: 'Find' }));
   await screen.findByRole('dialog', { name: 'New camera found' });
   expect(calls.find((call) => call.path === 'discovery/probe')?.body).toBe(
-    JSON.stringify({ address: '10.0.8.20', port: 8899 }),
+    JSON.stringify({ address: '198.51.100.20', port: 8899 }),
   );
 });
 
@@ -99,7 +99,7 @@ test('when no usual port answers, the alert says what was tried and a scan of th
   const user = userEvent.setup();
   renderFind();
   const find = await findDialog();
-  await user.type(within(find).getByLabelText('Add by address'), '10.0.8.30');
+  await user.type(within(find).getByLabelText('Add by address'), '198.51.100.30');
   await user.click(within(find).getByRole('button', { name: 'Find' }));
 
   const alert = await within(find).findByRole('alert');
@@ -116,14 +116,14 @@ test('when no usual port answers, the alert says what was tried and a scan of th
   expect(within(find).getByRole('button', { name: 'Cancel scan' })).toBeVisible();
 
   const pier = await within(find).findByRole('button', { name: /Pier/ }, SCAN_WAIT);
-  expect(pier).toHaveTextContent('10.0.8.30:34567');
+  expect(pier).toHaveTextContent('198.51.100.30:34567');
   // The live region is filled after it renders.
   await waitFor(() => {
     expect(find).toHaveTextContent('Found ONVIF on port 34567.');
   });
   await user.click(pier);
   expect(await screen.findByRole('dialog', { name: 'New camera found' })).toHaveTextContent(
-    'Turret HD at 10.0.8.30',
+    'Turret HD at 198.51.100.30',
   );
 });
 
@@ -131,7 +131,7 @@ test('a probe on a port given by hand offers no scan of the camera’s ports', a
   const user = userEvent.setup();
   renderFind();
   const find = await findDialog();
-  await user.type(within(find).getByLabelText('Add by address'), '10.0.8.30:80');
+  await user.type(within(find).getByLabelText('Add by address'), '198.51.100.30:80');
   await user.click(within(find).getByRole('button', { name: 'Find' }));
 
   expect(await within(find).findByRole('alert')).toHaveTextContent('Nothing answered on port 80.');
@@ -146,7 +146,7 @@ test('when multicast finds nothing the step says why and offers a scan of the ne
   expect(await within(find).findByText(NO_MULTICAST)).toBeVisible();
   const range = within(find).getByLabelText('Network to scan');
   await waitFor(() => {
-    expect(range).toHaveValue('10.0.8.0/24');
+    expect(range).toHaveValue('198.51.100.0/24');
   });
   await waitFor(() => {
     expect(find).toHaveTextContent('The server runs in a container and cannot see your network');
@@ -154,15 +154,15 @@ test('when multicast finds nothing the step says why and offers a scan of the ne
 
   await user.click(within(find).getByRole('button', { name: 'Scan my network' }));
   await within(find).findByRole('button', { name: /Quay/ }, SCAN_WAIT);
-  expect(within(find).getByRole('button', { name: /Gate/ })).toHaveTextContent('10.0.8.20:8899');
+  expect(within(find).getByRole('button', { name: /Gate/ })).toHaveTextContent('198.51.100.20:8899');
   // The HTTPS camera is found on the port it serves ONVIF over TLS on.
-  expect(within(find).getByRole('button', { name: /Loft/ })).toHaveTextContent('10.0.8.40:443');
+  expect(within(find).getByRole('button', { name: /Loft/ })).toHaveTextContent('198.51.100.40:443');
   // The live region is filled after it renders.
   await waitFor(() => {
     expect(find).toHaveTextContent('Found 3 cameras.');
   });
   expect(calls.find((call) => call.path === 'discovery/scan' && call.method === 'POST')?.body).toBe(
-    JSON.stringify({ kind: 'network', range: '10.0.8.0/24' }),
+    JSON.stringify({ kind: 'network', range: '198.51.100.0/24' }),
   );
 });
 
@@ -183,7 +183,7 @@ test('a scan can be cancelled, and says so', async () => {
   const { calls } = renderFind(noMulticast);
   const find = await findDialog();
   await waitFor(() => {
-    expect(within(find).getByLabelText('Network to scan')).toHaveValue('10.0.8.0/24');
+    expect(within(find).getByLabelText('Network to scan')).toHaveValue('198.51.100.0/24');
   });
   await user.click(within(find).getByRole('button', { name: 'Scan my network' }));
   await user.click(await within(find).findByRole('button', { name: 'Cancel scan' }));
@@ -200,7 +200,7 @@ test('closing the wizard while its scan runs cancels the scan', async () => {
   const { calls, view } = renderFind(noMulticast);
   const find = await findDialog();
   await waitFor(() => {
-    expect(within(find).getByLabelText('Network to scan')).toHaveValue('10.0.8.0/24');
+    expect(within(find).getByLabelText('Network to scan')).toHaveValue('198.51.100.0/24');
   });
   await user.click(within(find).getByRole('button', { name: 'Scan my network' }));
   await within(find).findByRole('button', { name: 'Cancel scan' });
@@ -220,7 +220,7 @@ test('a scan the box refuses to start is explained', async () => {
   });
   const find = await findDialog();
   await waitFor(() => {
-    expect(within(find).getByLabelText('Network to scan')).toHaveValue('10.0.8.0/24');
+    expect(within(find).getByLabelText('Network to scan')).toHaveValue('198.51.100.0/24');
   });
   await user.click(within(find).getByRole('button', { name: 'Scan my network' }));
 

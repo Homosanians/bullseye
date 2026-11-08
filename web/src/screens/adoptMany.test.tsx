@@ -40,18 +40,18 @@ const found = (id: string, name: string, address: string): DiscoveredCamera => (
 });
 
 const FIVE = [
-  found('found-barn', 'Barn', '192.168.1.61'),
-  found('found-attic', 'Attic', '192.168.1.62'),
-  found('found-shed', 'Shed', '192.168.1.63'),
-  found('found-quay', 'Quay', '10.0.8.15'),
-  found('found-gate', 'Gate', '10.0.8.20'),
+  found('found-barn', 'Barn', '192.0.2.61'),
+  found('found-attic', 'Attic', '192.0.2.62'),
+  found('found-shed', 'Shed', '192.0.2.63'),
+  found('found-quay', 'Quay', '198.51.100.15'),
+  found('found-gate', 'Gate', '198.51.100.20'),
 ];
 
 const LOFT: DiscoveredCamera = {
   id: 'found-loft',
   name: 'Loft',
   model: 'Dome 2K',
-  address: '10.0.8.40',
+  address: '198.51.100.40',
   port: 443,
   secure: true,
 };
@@ -180,9 +180,9 @@ test('cameras named alike, or like a device there is, are told apart before they
   const { calls, onAdoptedMany } = setup(() => ({
     listDiscoveredCameras: () =>
       Promise.resolve([
-        found('found-barn', 'Dome', '192.168.1.61'),
-        found('found-attic', 'Dome', '192.168.1.62'),
-        found('found-shed', 'Gate', '192.168.1.63'),
+        found('found-barn', 'Dome', '192.0.2.61'),
+        found('found-attic', 'Dome', '192.0.2.62'),
+        found('found-shed', 'Gate', '192.0.2.63'),
       ]),
   }));
 
@@ -206,8 +206,8 @@ test('each selected camera has a name field, prefilled; an edited name goes with
   const { calls } = setup(() => ({
     listDiscoveredCameras: () =>
       Promise.resolve([
-        found('found-barn', 'Dome', '192.168.1.61'),
-        found('found-attic', 'Dome', '192.168.1.62'),
+        found('found-barn', 'Dome', '192.0.2.61'),
+        found('found-attic', 'Dome', '192.0.2.62'),
       ]),
   }));
 

@@ -542,7 +542,7 @@ public static class SettingsValidator
     }
 
     /// <summary>What <c>discovery.network_scan_range</c> must be, in words for the person who typed it.</summary>
-    public const string NetworkScanRangeRule = "Give a private IPv4 network such as 192.168.1.0/24 (at most a /16), or several separated by commas, together at most 65536 addresses; or leave it empty for the server's own network.";
+    public const string NetworkScanRangeRule = "Give a private IPv4 network such as 192.0.2.0/24 (at most a /16), or several separated by commas, together at most 65536 addresses; or leave it empty for the server's own network.";
 
     private static SettingSource SourceOf(ResolvedSettings resolved, string path) =>
         resolved.Sources is not null && resolved.Sources.TryGetValue(path, out SettingSource source)

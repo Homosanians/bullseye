@@ -79,11 +79,11 @@ public class EncoderOptionsTests
     public void The_second_media_service_address_is_found_by_its_namespace()
     {
         const string Reply = """
-            <a><Service><Namespace>http://www.onvif.org/ver10/media/wsdl</Namespace><XAddr>http://10.0.0.5/onvif/Media</XAddr></Service>
-            <Service><Namespace>http://www.onvif.org/ver20/media/wsdl</Namespace><XAddr>http://10.0.0.5/onvif/Media2</XAddr></Service></a>
+            <a><Service><Namespace>http://www.onvif.org/ver10/media/wsdl</Namespace><XAddr>http://198.51.100.5/onvif/Media</XAddr></Service>
+            <Service><Namespace>http://www.onvif.org/ver20/media/wsdl</Namespace><XAddr>http://198.51.100.5/onvif/Media2</XAddr></Service></a>
             """;
 
-        Assert.Equal(new Uri("http://10.0.0.5/onvif/Media2"), OnvifMessages.ParseServiceAddress(Reply, OnvifMessages.Media2Wsdl));
+        Assert.Equal(new Uri("http://198.51.100.5/onvif/Media2"), OnvifMessages.ParseServiceAddress(Reply, OnvifMessages.Media2Wsdl));
         Assert.Null(OnvifMessages.ParseServiceAddress(Reply, "http://example.invalid/none"));
     }
 

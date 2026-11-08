@@ -336,7 +336,7 @@ public sealed record ProbeRequest(string? Address, int? Port = null)
 /// <summary>
 /// The body of <c>POST discovery/scan</c>. <paramref name="Kind"/> is <c>ports</c> (every TCP
 /// port of the camera at <paramref name="Address"/>) or <c>network</c> (the cameras of
-/// <paramref name="Range"/>, a private IPv4 network such as <c>192.168.1.0/24</c>, at most a /16, or several separated by commas).
+/// <paramref name="Range"/>, a private IPv4 network such as <c>192.0.2.0/24</c>, at most a /16, or several separated by commas).
 /// </summary>
 public sealed record ScanRequest(string? Kind, string? Address = null, string? Range = null)
 {

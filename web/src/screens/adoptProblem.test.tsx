@@ -41,7 +41,7 @@ async function logIn(user: ReturnType<typeof userEvent.setup>) {
 test('a Dahua-shaped camera over HTTPS is trusted on first use, logged in to and offered with its H.265 main stream', async () => {
   const user = userEvent.setup();
   renderWizard();
-  await find(user, '10.0.9.10');
+  await find(user, '203.0.113.10');
 
   const trust = await screen.findByRole('dialog', { name: "Check the camera's certificate" });
   await user.click(within(trust).getByRole('button', { name: 'Trust this certificate' }));
@@ -57,7 +57,7 @@ test('a Dahua-shaped camera over HTTPS is trusted on first use, logged in to and
 test('a camera that lists no stream the box can record is told so in the window, with the codec named', async () => {
   const user = userEvent.setup();
   renderWizard();
-  await find(user, '10.0.9.20');
+  await find(user, '203.0.113.20');
   const login = await logIn(user);
 
   const alert = await within(login).findByRole('alert');

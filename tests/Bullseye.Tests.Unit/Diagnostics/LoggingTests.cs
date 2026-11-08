@@ -145,10 +145,10 @@ public sealed class RuleConsoleLoggerProviderTests : IDisposable
 public class SecretRedactorTests
 {
     [Theory]
-    [InlineData("rtsp://admin:s3cret@192.168.1.10:554/Streaming/Channels/101", "rtsp://192.168.1.10:554/Streaming/Channels/101")]
-    [InlineData("rtsp://admin@192.168.1.10/live", "rtsp://192.168.1.10/live")]
+    [InlineData("rtsp://admin:s3cret@192.0.2.10:554/Streaming/Channels/101", "rtsp://192.0.2.10:554/Streaming/Channels/101")]
+    [InlineData("rtsp://admin@192.0.2.10/live", "rtsp://192.0.2.10/live")]
     [InlineData("http://user:p%40ss@cam.local/onvif/device_service", "http://cam.local/onvif/device_service")]
-    [InlineData("rtsp://192.168.1.10/live", "rtsp://192.168.1.10/live")]
+    [InlineData("rtsp://192.0.2.10/live", "rtsp://192.0.2.10/live")]
     [InlineData("not an address", "not an address")]
     [InlineData("", "")]
     public void Credentials_are_removed_from_addresses(string address, string expected)
@@ -175,7 +175,7 @@ public class SecretRedactorTests
     [Fact]
     public void A_redacted_address_never_contains_the_password()
     {
-        string redacted = SecretRedactor.RedactAddress(new Uri("rtsp://admin:hunter2@10.0.0.5/stream?token=1"));
+        string redacted = SecretRedactor.RedactAddress(new Uri("rtsp://admin:hunter2@198.51.100.5/stream?token=1"));
 
         Assert.DoesNotContain("hunter2", redacted, StringComparison.Ordinal);
         Assert.DoesNotContain("admin", redacted, StringComparison.Ordinal);
