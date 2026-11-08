@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Camera } from 'lucide-react';
 import { useApi } from '../../api/context';
 import type { IntelligenceStatus, SettingData } from '../../api/types';
@@ -87,6 +88,7 @@ function WakeCell({ row }: { row: CellRow }) {
             shape={wake.shape}
             label={named}
             value={value}
+            shown={wake.short(value)}
             words={wake.words(value)}
             invalid={scope.errors['detection.wake'] !== undefined}
             describedBy={describedBy}
@@ -208,7 +210,10 @@ const fps = (value: number | null) => (value === null ? null : `${String(value)}
 const frames = (value: number | null) =>
   value === null ? null : `${String(value)} ${value === 1 ? 'frame' : 'frames'}`;
 
-/** "4.2 ms at 5 fps": what a frame costs to decode, and how many are decoded a second. */
+/**
+ * "4.2 ms at 5 fps": what a frame costs to decode, and how many are decoded a second. The cell
+ * shows the cost alone ("4.2 ms", or the rate when no cost is measured); this is its title.
+ */
 function decodeText(camera: CameraStatus): string | null {
   const cost = ms(camera.decodeMsPerFrame);
   const rate = fps(camera.decodedFps);
@@ -263,12 +268,76 @@ const feedText = (camera: CameraStatus) =>
     .filter(Boolean)
     .join(', ');
 
+type FeedWord =
+  | 'receiving'
+  | 'away'
+  | 'off'
+  | 'idle'
+  | 'subStream'
+  | 'waiting'
+  | 'starting'
+  | 'failed'
+  | 'ended'
+  | 'refused'
+  | 'error';
+
+const FEED_SHORT: Readonly<Record<string, FeedWord>> = {
+  open: 'receiving',
+  sub: 'subStream',
+  waiting: 'waiting',
+  starting: 'starting',
+  off: 'off',
+  'decoder failed': 'failed',
+};
+
+/**
+ * The feed in one short word (the core catalog's `detectionFeed`), so a table row keeps its
+ * height: away from home first (it is why the zones pause), a decode error
+ * next. An unknown state is null, said in its own words.
+ */
+export function feedShort(camera: CameraStatus): FeedWord | null {
+  if (camera.ptzAway) return 'away';
+  if (camera.feed === null) return camera.enabled ? 'idle' : 'off';
+  const [state = '', error] = camera.feed.split('; last decode error: ');
+  if (error !== undefined) return 'error';
+  if (state.startsWith('ended: ')) return 'ended';
+  if (state.startsWith('refused: ')) return 'refused';
+  return FEED_SHORT[state] ?? null;
+}
+
+/** The Feed cell: one short word on one line, the whole state in its title and read out. */
+function FeedCell({ camera }: { camera: CameraStatus }) {
+  const { t } = useTranslation('core');
+  const full = feedText(camera);
+  const word = feedShort(camera);
+  const words: Readonly<Record<FeedWord, string>> = {
+    receiving: t('detectionFeed.receiving'),
+    away: t('detectionFeed.away'),
+    off: t('detectionFeed.off'),
+    idle: t('detectionFeed.idle'),
+    subStream: t('detectionFeed.subStream'),
+    waiting: t('detectionFeed.waiting'),
+    starting: t('detectionFeed.starting'),
+    failed: t('detectionFeed.failed'),
+    ended: t('detectionFeed.ended'),
+    refused: t('detectionFeed.refused'),
+    error: t('detectionFeed.error'),
+  };
+  return (
+    <span title={full}>
+      <span aria-hidden="true">{word === null ? full : words[word]}</span>
+      <span className="sr-only">{full}</span>
+    </span>
+  );
+}
+
 const COLUMNS: readonly TableColumn<CellRow>[] = [
-  { key: 'name', header: 'Camera', minWidth: 88, render: (row) => row.name },
+  { key: 'name', header: 'Camera', minWidth: 64, render: (row) => row.name },
   {
     key: 'enabled',
     header: 'Detection',
-    width: 88,
+    // The mark, the switch and the reset, and its header's word: no more.
+    width: 86,
     render: (row) => (
       <CameraSettingCell
         camera={row.status.camera}
@@ -295,7 +364,8 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
     key: 'rate',
     header: 'Rate cap',
     info: RATE_INFO,
-    width: 140,
+    // The mark, the number field and the reset clear of its steppers: no more, so Woken by has the rest.
+    width: 128,
     render: (row) => (
       <CameraSettingCell
         camera={row.status.camera}
@@ -335,19 +405,24 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
     key: 'source',
     header: 'Woken by',
     info: <WakeInfo />,
-    // The mark, a field whose words wrap at their spaces, and the reset: the value takes two
-    // or three lines where it needs them ("Motion, camera events, sound"), never an ellipsis.
-    width: 140,
-    wrap: true,
+    // The mark, a field of one line and the reset: short words, the whole in the field's title, so
+    // the row keeps the table's height. At 1280 its longest
+    // words, "Camera events", fit whole beside the mark and the reset; Camera takes what is left.
+    width: 178,
     render: (row) => <WakeCell row={row} />,
   },
   {
     key: 'decode',
     header: 'Decode',
-    info: 'Milliseconds to decode one frame of the sub stream, and the frames a second decoded. Decoding costs in proportion to the frame rate.',
-    // "4.2 ms at 5 fps" and its header fit; the 8 px it gave up let Woken by hold "Motion," on a line at 1280.
-    width: 108,
-    render: (row) => <Figure text={decodeText(row.status)} />,
+    info: 'Milliseconds to decode one frame of the sub stream, and the frames a second decoded (in the title of the figure). Decoding costs in proportion to the frame rate.',
+    // Its header and (i) take 90 px; the figure ("10.3 ms") less. The rate is in the title
+    // ("10.3 ms at 6.0 fps"), so the cell is one line.
+    width: 92,
+    render: (row) => (
+      <span title={decodeText(row.status) ?? undefined}>
+        <Figure text={ms(row.status.decodeMsPerFrame) ?? fps(row.status.decodedFps)} />
+      </span>
+    ),
   },
   {
     key: 'inference',
@@ -363,22 +438,16 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
     // label) would not fit beside the other columns at 1280.
     header: 'Shed/hour',
     info: 'A count of frames, not a share: the frames due for detection in the last hour that were dropped because the detector was still busy with an earlier one.',
-    width: 106,
+    width: 108,
     render: (row) => <Figure text={frames(row.status.shedFramesHour)} />,
   },
   {
     key: 'feed',
     header: 'Feed',
-    // A state in words: it takes two lines where it needs them ("Away from home" at 1280), and a
-    // longer one gives way to an ellipsis, the whole in its title.
+    // One short word on one line ("Receiving", "Away", "Off"), the whole state in its title and
+    // read out, so every row keeps the table's height.
     minWidth: 80,
-    wrap: true,
-    // A PTZ camera away from home says that first: it is why its zones pause. The whole state is in the title.
-    render: (row) => (
-      <span title={feedText(row.status)}>
-        {row.status.ptzAway ? 'Away from home' : feedText(row.status)}
-      </span>
-    ),
+    render: (row) => <FeedCell camera={row.status} />,
   },
 ];
 
