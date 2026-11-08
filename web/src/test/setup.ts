@@ -1,8 +1,26 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, configure } from '@testing-library/react';
 import { useContext } from 'react';
+import i18next from 'i18next';
+import ICU from 'i18next-icu';
+import { initReactI18next } from 'react-i18next';
 import { afterEach, vi } from 'vitest';
+import { english } from '../i18n/generated/english';
+import { SHARED_OPTIONS } from '../i18n/startI18n';
 import { forgetRecordedChoices } from '../screens/recordedQuality';
+
+// The UI text in English, at once: a screen rendered alone reads its words as the app shows them,
+// with no server to load the catalogs from and no wait. `npm run i18n:sync` keeps `english` current.
+await i18next
+  .use(ICU)
+  .use(initReactI18next)
+  .init({
+    ...SHARED_OPTIONS,
+    lng: 'en',
+    resources: { en: english },
+    initAsync: false,
+    react: { useSuspense: false },
+  });
 
 // A screen rendered alone in a test has no shell to say who is signed in. The real hook fails closed;
 // here a screen with no provider above it sees an administrator, so the older tests need no wrapper.

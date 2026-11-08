@@ -15761,6 +15761,47 @@
         }
       }
     },
+    "/api/v1/i18n/{locale}/{ns}.json": {
+      "get": {
+        "tags": [
+          "I18n"
+        ],
+        "operationId": "GetCatalog",
+        "parameters": [
+          {
+            "name": "locale",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ns",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonObject"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified"
+          }
+        }
+      }
+    },
     "/api/v1/notifications/rules": {
       "get": {
         "tags": [
@@ -21490,6 +21531,9 @@
         }
       },
       "JsonElement": {},
+      "JsonObject": {
+        "type": "object"
+      },
       "ListModelOfAuditEntryModel": {
         "required": [
           "items"
@@ -25586,6 +25630,9 @@
     },
     {
       "name": "Modules"
+    },
+    {
+      "name": "I18n"
     },
     {
       "name": "Notifications"

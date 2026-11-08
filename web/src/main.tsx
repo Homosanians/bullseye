@@ -4,8 +4,11 @@ import '@fontsource/lato/700.css';
 import './styles/tokens.css';
 import './styles/base.css';
 
-import { StrictMode } from 'react';
+import { StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
+import { I18nextProvider } from 'react-i18next';
+import { chooseLocale } from './i18n/locale';
+import { CATALOG_WAIT_MS, startI18n } from './i18n/startI18n';
 import { createApiClient, createShareClient, type Fetch } from './api/client';
 import { ApiContext, ShareClientContext } from './api/context';
 import type { BoxEventModel } from './api/types';
@@ -224,6 +227,20 @@ async function start() {
         : Promise.reject(new RecordingsUnavailable('The demo has no recordings to play.'));
   }
 
+  // The UI text: the browser's language, or English. ?lang=<tag> picks another in a
+  // development or mock build, ?lang=qps-ploc the pseudo-locale. English is bundled, so the app
+  // never waits on the catalog: it waits at most CATALOG_WAIT_MS for the language, so a quick
+  // answer draws in it at once, and a slow or failed one draws English and switches when it comes.
+  const { i18n, switched } = startI18n({
+    fetch: mockFetch ?? ((input, init) => fetch(input, init)),
+    locale: chooseLocale({
+      search: window.location.search,
+      languages: navigator.languages,
+      allowQuery: import.meta.env.DEV || import.meta.env.VITE_API_MOCK === '1',
+    }),
+  });
+  await Promise.race([switched, new Promise((resolve) => setTimeout(resolve, CATALOG_WAIT_MS))]);
+
   const root = document.getElementById('root');
   if (!root) throw new Error('index.html has no #root element');
   // The public share page's client: the mocked box answers it too, in a build that has one.
@@ -232,32 +249,37 @@ async function start() {
 
   createRoot(root).render(
     <StrictMode>
-      <ApiContext
-        value={createApiClient({
-          fetch: mockFetch,
-          onSessionLost: () => {
-            sessionLost.raise();
-          },
-        })}
-      >
-        <LiveSocketContext value={mockSocket}>
-          <FetchBytesContext value={mockFetchBytes}>
-            <StillLoaderContext value={stillLoader}>
-              <ShareClientContext value={shareClientOf}>
-                <Root>
-                  <SessionGate>
-                    {(session, signOut) => (
-                      <BoxTimeProvider>
-                        <App session={session} onSignOut={signOut} />
-                      </BoxTimeProvider>
-                    )}
-                  </SessionGate>
-                </Root>
-              </ShareClientContext>
-            </StillLoaderContext>
-          </FetchBytesContext>
-        </LiveSocketContext>
-      </ApiContext>
+      <I18nextProvider i18n={i18n}>
+        {/* A namespace a screen asks for later loads while nothing is drawn in its place. */}
+        <Suspense fallback={null}>
+          <ApiContext
+            value={createApiClient({
+              fetch: mockFetch,
+              onSessionLost: () => {
+                sessionLost.raise();
+              },
+            })}
+          >
+            <LiveSocketContext value={mockSocket}>
+              <FetchBytesContext value={mockFetchBytes}>
+                <StillLoaderContext value={stillLoader}>
+                  <ShareClientContext value={shareClientOf}>
+                    <Root>
+                      <SessionGate>
+                        {(session, signOut) => (
+                          <BoxTimeProvider>
+                            <App session={session} onSignOut={signOut} />
+                          </BoxTimeProvider>
+                        )}
+                      </SessionGate>
+                    </Root>
+                  </ShareClientContext>
+                </StillLoaderContext>
+              </FetchBytesContext>
+            </LiveSocketContext>
+          </ApiContext>
+        </Suspense>
+      </I18nextProvider>
     </StrictMode>,
   );
 }

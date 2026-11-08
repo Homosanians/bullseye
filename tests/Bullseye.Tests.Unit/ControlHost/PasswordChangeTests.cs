@@ -93,6 +93,9 @@ public sealed class PasswordChangeTests
         Assert.Equal(HttpStatusCode.Forbidden, (await vera.GetAsync("api/v1/health")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await vera.GetAsync("api/v1/session")).StatusCode);
 
+        // The change-password screen's own words.
+        Assert.Equal(HttpStatusCode.OK, (await vera.GetAsync("api/v1/i18n/en/core.json")).StatusCode);
+
         // A write is refused by the gate, not by what Vera may do: the answer is the gate's.
         (HttpStatusCode created, JsonElement createdProblem) = await UsersApiTests.ReadAsync(await vera.PostAsJsonAsync("api/v1/users", new { name = "Mallory", level = "viewOnly", password = "some-long-password" }));
         Assert.Equal((HttpStatusCode.Forbidden, "urn:bullseye:problem:password-change-required"), (created, createdProblem.GetProperty("type").GetString()));

@@ -40,6 +40,8 @@ RUN dotnet restore src/Bullseye.Media.Host/Bullseye.Media.Host.csproj --runtime 
  && dotnet restore src/Bullseye.Control.Host/Bullseye.Control.Host.csproj --runtime "linux-$(cat /arch)" \
  && dotnet restore src/Bullseye.Ai.Host/Bullseye.Ai.Host.csproj --runtime "linux-$(cat /arch)" -p:BULLSEYE_E2E="$BULLSEYE_E2E"
 COPY src/ src/
+# The UI text catalogs: the control host embeds locales/<lang>/<ns>.json from the repository's root.
+COPY locales/ locales/
 # The AI host brings ONNX Runtime's native library for the architecture through the package's runtimes/<rid>/native/. Its
 # built-in models.json is not kept beside it: /app/models holds the one copy, with the model files (the models stage).
 RUN dotnet publish src/Bullseye.Media.Host/Bullseye.Media.Host.csproj \

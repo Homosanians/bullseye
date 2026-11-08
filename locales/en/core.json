@@ -1,0 +1,19 @@
+{
+  "signIn": {
+    "title": "Sign in",
+    "createTitle": "Create the admin account",
+    "createHelp": "This server has no account yet. The one you make now can do everything on it.",
+    "username": "Username",
+    "password": "Password",
+    "repeatPassword": "Repeat the password",
+    "passwordsDiffer": "The two passwords differ.",
+    "submit": "Sign in",
+    "createSubmit": "Create account",
+    "createUnavailableDiffer": "Create account is unavailable. The two passwords differ.",
+    "createUnavailableEmpty": "Create account is unavailable. Fill in the user name and both password fields.",
+    "refused": "The user name or password is wrong.",
+    "tooManyAttempts": "Too many attempts. Try again later.",
+    "tooManyAttemptsSeconds": "Too many attempts. Try again in about {seconds, plural, one {# second} other {# seconds}}.",
+    "tooManyAttemptsMinutes": "Too many attempts. Try again in about {minutes, plural, one {# minute} other {# minutes}}."
+  }
+}
