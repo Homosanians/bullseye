@@ -215,16 +215,3 @@
   align-items: flex-start;
   gap: var(--space-row);
 }
-
-/* ---------- The view's "⋯" (a `MenuButton`, as a row's) ---------- */
-.feedMore {
-  display: inline-flex;
-  flex: none;
-}
-
-.feedToastCorner {
-  position: fixed;
-  right: var(--space-4);
-  bottom: calc(var(--space-4) + var(--shell-bottom));
-  z-index: var(--z-toast);
-}

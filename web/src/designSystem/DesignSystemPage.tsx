@@ -390,7 +390,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
     items: [
       ['settings', 'Settings card'],
       ['options', 'Options panel'],
-      ['feed', 'Feed and filter sheet'],
+      ['feed', 'Feed'],
       ['player-controls', 'Player controls'],
       ['stream-fallback', 'Stream fallback'],
       ['alert-rules', 'Alert rules'],
