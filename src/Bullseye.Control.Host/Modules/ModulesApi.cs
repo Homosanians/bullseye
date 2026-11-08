@@ -29,6 +29,15 @@ public sealed record ModulePermissionModel(string Name, string Level);
 public sealed record ModuleTableModel(string Database, string Table, bool Shared);
 
 /// <summary>
+/// Rows of another module that go with a module's data: <paramref name="Count"/> rows of <paramref name="What"/> (<c>enrichments</c>,
+/// <c>tier2_jobs</c>), which are <paramref name="Module"/>'s, named <paramref name="ModuleName"/>.
+/// </summary>
+public sealed record ModuleDataDependentModel(string Module, string ModuleName, string What, int Count);
+
+/// <summary>What deleting a module's data would take with it, said before the confirmation (1f Task 4 review): none for most modules.</summary>
+public sealed record ModuleDataModel(IReadOnlyList<ModuleDataDependentModel> Dependents);
+
+/// <summary>
 /// One module as the web app sees it. <paramref name="On"/> is on globally or for any camera (D2), and
 /// <paramref name="OnCameras"/> names the cameras it is on for whose recordings the user may see (a module's data is read with
 /// ViewRecordings, as plate reads are). <paramref name="State"/> is <c>on</c>, <c>off</c>, <c>failed</c> (a manifest that does not
@@ -85,17 +94,26 @@ public static class ModulesApi
         ArgumentNullException.ThrowIfNull(api);
 
         api.MapGet("modules", (HttpContext context, ModuleRegistry registry, SettingsStore settings, CameraStore cameras, Notifications.DeliveryPipeline delivery,
-            ModuleWorkers workers) =>
+            ModuleWorkers workers, ModuleData data) =>
         {
             Principal viewer = context.Principal()!;
             string[] all = [.. cameras.List().Select(camera => camera.Id)];
             var view = new StoredSettingsView(settings.Snapshot());
             return Results.Ok(Build(registry, view, all, id => AccessControl.Decide(viewer, AccessAction.ViewRecordings, id).Allowed, delivery.FailedModules,
-                workers.Current()));
+                workers.Current(), data.TablesOf));
         })
         .WithName("GetModules").WithTags("Modules")
         .RequireAccess(AccessAction.UseApp)
         .Produces<IReadOnlyList<ModuleModel>>();
+
+        api.MapGet("modules/{id}/data", (string id, ModuleRegistry registry, ModuleData data) =>
+            (registry.Find(id) ?? registry.FailedOne(id)?.Manifest) is { } module
+                ? Results.Ok(new ModuleDataModel(Dependents(registry, data, module)))
+                : Problems.Missing("The module"))
+            .WithName("GetModuleData").WithTags("Modules")
+            .RequireAccess(AccessAction.ChangeSystemSettings)
+            .Produces<ModuleDataModel>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         api.MapDelete("modules/{id}/data", DeleteData)
             .WithName("DeleteModuleData").WithTags("Modules")
@@ -110,7 +128,8 @@ public static class ModulesApi
     /// Deletes the module's data by its manifest's tables (only while it is off, so nothing writes while it goes).
     /// <paramref name="confirm"/> is the module's id again, so a stray request deletes nothing. Its settings are kept. Audited.
     /// </summary>
-    private static IResult DeleteData(string id, string? confirm, HttpContext context, ModuleRegistry registry, SettingsStore settings,
+    /// <param name="dependents">How many rows of other modules the confirmation said go with it; needed when there are any.</param>
+    private static IResult DeleteData(string id, string? confirm, int? dependents, HttpContext context, ModuleRegistry registry, SettingsStore settings,
         CameraStore cameras, ModuleData data)
     {
         ModuleManifest? accepted = registry.Find(id);
@@ -149,6 +168,19 @@ public static class ModulesApi
                 extensions: new Dictionary<string, object?> { ["module"] = live.Id });
         }
 
+        // Other modules' rows that hang from its data go only when the confirmation said how many (nothing removed silently).
+        IReadOnlyList<ModuleDataDependentModel> hanging = Dependents(registry, data, module);
+        int total = hanging.Sum(dependent => dependent.Count);
+        if (total > 0 && dependents != total)
+        {
+            return Problems.Of(
+                StatusCodes.Status409Conflict,
+                Problems.ModuleDataDependents,
+                $"Other modules' data goes with {module.Name}'s",
+                $"{total} rows of other modules hang from {module.Name}'s data. Confirm them by their count.",
+                extensions: new Dictionary<string, object?> { ["module"] = module.Id, ["dependents"] = hanging });
+        }
+
         ModuleDataDeletion deletion = data.Delete(module);
         string user = context.SignedInUser()?.Name ?? "-";
         int rows = deletion.Deleted.Values.Sum();
@@ -156,6 +188,16 @@ public static class ModulesApi
         context.Record(AuditActions.ModuleDataDeleted, deletion.Failure is null
             ? $"{user} deleted the data of {module.Name}: {rows} rows from {deletion.Deleted.Count} tables. Its settings are kept."
             : $"{user} deleted part of the data of {module.Name}: {rows} rows from {deletion.Deleted.Count} tables; the {deletion.FailedDatabase} database failed and kept its rows.");
+        // Each other module whose rows went with it is audited as its own deletion.
+        foreach (IGrouping<string, ModuleDataDependentModel> other in hanging.GroupBy(dependent => dependent.Module, StringComparer.Ordinal))
+        {
+            ModuleDataDependentModel first = other.First();
+            string rowsOf = string.Join(", ", other.Select(dependent => $"{dependent.Count} rows of {dependent.What}"));
+            context.Record(AuditActions.ModuleDataDeleted, deletion.Failure is null
+                ? $"{user} deleted data of {first.ModuleName} with the data of {module.Name}: {rowsOf}."
+                : $"{user} deleted the data of {module.Name}, which may have taken data of {first.ModuleName} with it ({rowsOf}); a database failed.");
+        }
+
         if (deletion.Failure is not null)
         {
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(deletion.Failure).Throw();
@@ -164,6 +206,13 @@ public static class ModulesApi
         return Results.NoContent();
     }
 
+    /// <summary>What of other modules goes with the module's data, each with the name of the module whose rows they are.</summary>
+    private static IReadOnlyList<ModuleDataDependentModel> Dependents(ModuleRegistry registry, ModuleData data, ModuleManifest module) =>
+    [
+        .. data.DependentsOf(module).Select(dependent => new ModuleDataDependentModel(
+            dependent.Module, registry.Find(dependent.Module)?.Name ?? dependent.Module, dependent.What, dependent.Count)),
+    ];
+
     /// <summary>Whether a failed manifest names another module's data: its id, or one of its own tables.</summary>
     private static bool SharesData(ModuleManifest module, ModuleManifest other) =>
         string.Equals(module.Id, other.Id, StringComparison.Ordinal)
@@ -171,9 +220,10 @@ public static class ModulesApi
 
     /// <param name="failed">The modules cut off by a breaker (a delivery step that kept failing): their state is <c>failed</c>.</param>
     /// <param name="workers">The workers to place the modules on; null for the box's own as known without its word, one CPU.</param>
+    /// <param name="tablesOf">The tables a module's data is in (<see cref="ModuleData.TablesOf"/>); null for its manifest's alone.</param>
     internal static IReadOnlyList<ModuleModel> Build(
         ModuleRegistry registry, ISettingsView settings, IReadOnlyList<string> cameras, Func<string, bool> sees, IReadOnlySet<string>? failed = null,
-        IReadOnlyList<ModuleWorker>? workers = null) =>
+        IReadOnlyList<ModuleWorker>? workers = null, Func<ModuleManifest, IReadOnlyList<ModuleTable>>? tablesOf = null) =>
     [
         .. registry.All.Select(module =>
         {
@@ -184,7 +234,12 @@ public static class ModulesApi
                 : place.Worker is null ? StateNoWorker
                 : on && licensed ? StateOn : StateOff;
             return Model(module, module.Id, module.Name, on, [.. ModuleState.OnCameras(module, settings, cameras).Where(sees)], licensed, state, [])
-                with { Worker = place.Worker == ModuleWorker.LocalId ? null : place.Worker, Unmet = place.Unmet };
+                with
+                {
+                    Worker = place.Worker == ModuleWorker.LocalId ? null : place.Worker,
+                    Unmet = place.Unmet,
+                    Tables = [.. (tablesOf?.Invoke(module) ?? module.Tables).Select(table => new ModuleTableModel(table.Database, table.Table, table.Shared))],
+                };
         }),
         // A failed module owns nothing the web app draws: no switch, no contributions (another module may hold the same paths).
         .. registry.Failed.Select(broken => broken.Manifest is { } manifest

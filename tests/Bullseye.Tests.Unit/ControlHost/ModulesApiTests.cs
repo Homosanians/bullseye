@@ -371,6 +371,83 @@ public class ModulesApiTests
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
     }
 
+    [Fact]
+    public async Task Deleting_detection_data_keeps_the_cameras_own_objects()
+    {
+        // 1f Task 4: detection's data is our source's events and objects, their links and marks; a camera's own stay (sources never merge).
+        await using ControlHostFixture host = await Start();
+        await AuditHooksTests.StartAuditAsync(host);
+        MediaLinkTests.AddCamera(host, "gate");
+        await host.SignInAsync();
+        LogDatabase logs = host.Services.GetRequiredService<LogDatabase>();
+        Run(logs, """
+            INSERT INTO events (id, source, kind, camera_id, severity, start_ms, end_ms, message, data, updated_ms) VALUES
+              ('e-ours', 'server_analytics', 'person', 'gate', 'info', 1000, 2000, 'Detector: person', '{}', 1),
+              ('e-cam', 'onvif_profile_m', 'person', 'gate', 'info', 1000, 2000, 'Camera: person', '{}', 1);
+            INSERT INTO objects (id, camera_id, source, label, start_ms, end_ms, event_id, review_item_id, updated_ms) VALUES
+              ('o-ours', 'gate', 'server_analytics', 'person', 1000, 2000, 'e-ours', 'r-1', 1),
+              ('o-loose', 'gate', 'server_analytics', 'vehicle', 1000, 2000, NULL, 'r-1', 1),
+              ('o-cam', 'gate', 'onvif_profile_m', 'person', 1000, 2000, 'e-cam', 'r-1', 1);
+            INSERT INTO object_links (object_id_a, object_id_b, reason, created_ms) VALUES ('o-cam', 'o-ours', 'overlap', 1);
+            INSERT INTO wrong_detections (id, review_item_id, user_id, camera_id, marked_ms, objects) VALUES ('w-1', 'r-1', 'u-1', 'gate', 1, '[]');
+            INSERT INTO enrichments (id, object_id, module, kind, source, model, model_version, value, created_ms) VALUES
+              ('n-1', 'o-ours', 'plates', 'plate', 'server_analytics', 'm', '1', 'ZZ1001', 1),
+              ('n-2', 'o-cam', 'plates', 'plate', 'server_analytics', 'm', '1', 'QA2002', 1);
+            INSERT INTO tier2_jobs (id, object_id, camera_id, module, klass, from_ms, to_ms, state, enqueued_ms) VALUES
+              ('j-1', 'o-loose', 'gate', 'plates', 'detection', 1000, 2000, 'queued', 1);
+            """);
+
+        JsonElement detection = (await host.Client.GetFromJsonAsync<JsonElement>("api/v1/modules")).EnumerateArray()
+            .Single(module => module.GetProperty("id").GetString() == "detection");
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { DetectionEnabled = true });
+        using HttpResponseMessage whileOn = await host.Client.DeleteAsync("api/v1/modules/detection/data?confirm=detection");
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", SettingsLayer.Empty);
+        JsonElement before = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/modules/detection/data");
+        using HttpResponseMessage unsaid = await host.Client.DeleteAsync("api/v1/modules/detection/data?confirm=detection");
+        JsonElement refusal = await unsaid.Content.ReadFromJsonAsync<JsonElement>();
+        string unsaidLeft = Scalar(logs, "SELECT COUNT(*) FROM objects");
+        using HttpResponseMessage whileOff = await host.Client.DeleteAsync("api/v1/modules/detection/data?confirm=detection&dependents=2");
+
+        Assert.Equal("off", detection.GetProperty("state").GetString());
+        Assert.Contains(detection.GetProperty("tables").EnumerateArray(), table => table.GetProperty("table").GetString() == "objects");
+        Assert.Equal(HttpStatusCode.Conflict, whileOn.StatusCode);
+        // Plates' read of our object and its job hang from detection's data: said first, and nothing goes until the count is confirmed.
+        Assert.Equal(
+            ["plates enrichments 1", "plates tier2_jobs 1"],
+            before.GetProperty("dependents").EnumerateArray().Select(d => $"{d.GetProperty("module").GetString()} {d.GetProperty("what").GetString()} {d.GetProperty("count").GetInt32()}"));
+        Assert.Equal("Licence plates", before.GetProperty("dependents")[0].GetProperty("moduleName").GetString());
+        Assert.Equal(HttpStatusCode.Conflict, unsaid.StatusCode);
+        Assert.Equal(Problems.ModuleDataDependents, refusal.GetProperty("type").GetString());
+        Assert.Equal(2, refusal.GetProperty("dependents").GetArrayLength());
+        Assert.Equal("3", unsaidLeft);
+        Assert.Equal(HttpStatusCode.NoContent, whileOff.StatusCode);
+        Assert.Equal("n-2", Scalar(logs, "SELECT group_concat(id) FROM enrichments"));
+        Assert.Equal("0", Scalar(logs, "SELECT COUNT(*) FROM tier2_jobs"));
+        Assert.Equal("e-cam", Scalar(logs, "SELECT group_concat(id) FROM events"));
+        Assert.Equal("o-cam", Scalar(logs, "SELECT group_concat(id) FROM objects"));
+        Assert.Equal("0", Scalar(logs, "SELECT COUNT(*) FROM object_links"));
+        Assert.Equal("0", Scalar(logs, "SELECT COUNT(*) FROM wrong_detections"));
+        IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
+        Assert.Contains(audit, entry => entry.Action == "module_data_deleted" && entry.Description.Contains("the data of Object detection", StringComparison.Ordinal));
+        Assert.Contains(audit, entry => entry.Action == "module_data_deleted" && entry.Description.Contains("data of Licence plates with the data of Object detection", StringComparison.Ordinal));
+    }
+
+    private static void Run(LogDatabase logs, string sql) => logs.Write((connection, transaction) =>
+    {
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        return command.ExecuteNonQuery();
+    });
+
+    private static string Scalar(LogDatabase logs, string sql) => logs.Write((connection, transaction) =>
+    {
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        return Convert.ToString(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture)!;
+    });
+
     private static JsonElement Plates(JsonElement modules) =>
         modules.EnumerateArray().Single(module => module.GetProperty("id").GetString() == "plates");
 }

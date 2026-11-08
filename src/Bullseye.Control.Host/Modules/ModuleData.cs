@@ -9,15 +9,57 @@ namespace Bullseye.Control.Host.Modules;
 public sealed record ModuleDataDeletion(IReadOnlyDictionary<string, int> Deleted, string? FailedDatabase, Exception? Failure);
 
 /// <summary>
-/// Deletes what a module made, by its manifest's <c>tables</c> alone (Q2): in a shared table the rows whose <c>module</c> column names
+/// What a core module made that its manifest's <c>tables</c> cannot name: its rows in the core's tables, told apart by their source
+/// rather than by a <c>module</c> column, and its files. Detection (1d) is one: its objects predate modules (1f Task 4).
+/// </summary>
+public interface IModuleDataOwner
+{
+    /// <summary>The module whose data this is, by its manifest's id.</summary>
+    string ModuleId { get; }
+
+    /// <summary>The tables it deletes rows from, shown with the manifest's on Settings › Modules.</summary>
+    IReadOnlyList<ModuleTable> Tables { get; }
+
+    /// <summary>
+    /// What of other modules goes with its data, by the module whose rows they are and what they are, so the confirmation says so
+    /// before anything is deleted. None when nothing of another module hangs from its rows.
+    /// </summary>
+    IReadOnlyList<ModuleDataDependent> Dependents();
+
+    /// <summary>Deletes the module's data and what hangs from it; returns the rows gone by <c>database.table</c>.</summary>
+    IReadOnlyDictionary<string, int> Delete();
+}
+
+/// <summary>Rows of another module that go with a module's data: <paramref name="Count"/> rows of <paramref name="What"/>, <paramref name="Module"/>'s.</summary>
+public sealed record ModuleDataDependent(string Module, string What, int Count);
+
+/// <summary>
+/// Deletes what a module made, by its manifest's <c>tables</c> (Q2): in a shared table the rows whose <c>module</c> column names
 /// it, and every row of a table that is its own. A table its manifest names that is not there yet (its code has not made it) has
 /// nothing to delete. Its settings are kept: they are the box's, not its data. The files its rows name in a <c>crop_ref</c> column
-/// (the enrichments' crops, faces among them) are deleted through <paramref name="crops"/> once their database has committed.
+/// (the enrichments' crops, faces among them) are deleted through <paramref name="crops"/> once their database has committed. A core
+/// module's own data owner (<see cref="IModuleDataOwner"/>) deletes the rest.
 /// </summary>
-public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnrichmentCrops? crops = null)
+public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnrichmentCrops? crops = null, IEnumerable<IModuleDataOwner>? owners = null)
 {
+    private readonly IReadOnlyList<IModuleDataOwner> _owners = [.. owners ?? []];
+
     private const string ModuleColumn = "module";
     private const string CropColumn = "crop_ref";
+
+    /// <summary>The tables the module's data is in: its manifest's, then those its data owner deletes from.</summary>
+    public IReadOnlyList<ModuleTable> TablesOf(ModuleManifest module)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        return [.. module.Tables, .. _owners.Where(owner => owner.ModuleId == module.Id).SelectMany(owner => owner.Tables)];
+    }
+
+    /// <summary>What of other modules would go with the module's data (its owner's word); none for a module without an owner.</summary>
+    public IReadOnlyList<ModuleDataDependent> DependentsOf(ModuleManifest module)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        return [.. _owners.Where(owner => owner.ModuleId == module.Id).SelectMany(owner => owner.Dependents()).Where(dependent => dependent.Count > 0)];
+    }
 
     /// <summary>A table name as the schema allows it; checked again here, since the name goes into the statement.</summary>
     private static readonly Regex TableName = new("^[a-z][a-z0-9_]{0,63}$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
@@ -67,6 +109,21 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnric
             if (files.Count > 0)
             {
                 crops?.Delete(files);
+            }
+        }
+
+        foreach (IModuleDataOwner owner in _owners.Where(owner => owner.ModuleId == module.Id))
+        {
+            try
+            {
+                foreach ((string name, int count) in owner.Delete())
+                {
+                    deleted[name] = count;
+                }
+            }
+            catch (SqliteException failure)
+            {
+                return new ModuleDataDeletion(deleted, owner.Tables.Count > 0 ? owner.Tables[0].Database : "logs", failure);
             }
         }
 

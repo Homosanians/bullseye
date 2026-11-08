@@ -54,13 +54,15 @@ import {
   type FactCondition,
   type FactKind,
 } from './filterDraft';
+import { DETECTOR_SOURCE } from '../events/eventKinds';
+import { useDetectionShown } from '../modules/detection/detection';
 import { CAMERAS_TIP, CameraPlaces, drawZonesOn, type SheetCamera } from './CameraPlaces';
 import { orWords, sameObjectHint } from './conditionWords';
 import {
   NO_PICK,
   ObjectsGroup,
   PickGroup,
-  SOURCES,
+  sourcesOffered,
   sourceName,
   useKindOptions,
 } from './FilterFields';
@@ -151,6 +153,7 @@ export function FilterEditor({
 }: FilterEditorProps) {
   const { t } = useTranslation('core');
   const api = useApi();
+  const detecting = useDetectionShown();
   const { me, isAdmin } = usePermissions();
   const isNew = filter.id === NEW_FILTER_ID;
   const writable = isNew || mayWrite(filter, me, isAdmin);
@@ -626,7 +629,10 @@ export function FilterEditor({
           title="Sources"
           allWords="All sources"
           pick={picks.sources ?? NO_PICK}
-          options={SOURCES.map((source) => ({ value: source, label: sourceName(t, source) }))}
+          options={sourcesOffered(detecting, picks.sources ?? NO_PICK).map((source) => ({
+            value: source,
+            label: sourceName(t, source),
+          }))}
           onChange={(pick) => {
             putPick('sources', pick);
           }}
@@ -639,6 +645,11 @@ export function FilterEditor({
               : undefined
           }
           error={conditionErrors((condition) => condition.kind === 'source')}
+          note={
+            !detecting && (picks.sources ?? NO_PICK).include.includes(DETECTOR_SOURCE)
+              ? t('detectionModule.sourceOff')
+              : undefined
+          }
         />
       )}
       {listShown('kind') && (

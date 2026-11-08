@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Camera } from 'lucide-react';
+import { Camera, ScanEye } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import type { IntelligenceStatus, SettingData } from '../../api/types';
 import { EmptyState } from '../../components/EmptyState';
@@ -21,6 +22,7 @@ import {
   FaceRecognitionRow,
   WeakDetectionRows,
   DetectionRows,
+  useDetectionGroupDrawn,
   MODEL_LABEL,
   MODEL_PATH,
   RATE_INFO,
@@ -41,8 +43,11 @@ import {
 } from './fields';
 import styles from './intelligence.module.css';
 import settingStyles from './settings.module.css';
-import { ModuleSettings } from '../../modules/ModuleSettings';
-import { useModules } from '../../modules/useModules';
+import { contributionsAt } from '../../modules/contributions';
+import { DETECTION, useDetectionShown } from '../../modules/detection/detection';
+import { ModuleSettings, moduleHref } from '../../modules/ModuleSettings';
+import { modulesOn, useModules } from '../../modules/useModules';
+import { navigate } from '../../navigation';
 import { CameraScopesProvider, LayersSaveBar, useCameraScope } from './cameraScopes';
 import { SectionForm } from './SectionForm';
 import { sectionPaths, settingPlaces } from './sectionPaths';
@@ -644,6 +649,7 @@ export function IntelligenceModelCard({ scope }: { scope: SettingsScope }) {
 
 /** The global detection settings: their card on the page, and alone as a search result. */
 export function DetectionCard({ scope }: { scope: SettingsScope }) {
+  if (!useDetectionGroupDrawn('intelligence.detection')) return null;
   return (
     <SettingGroup title="Detection">
       <DetectionRows scope={scope} layer="global" />
@@ -813,11 +819,30 @@ function PageSaveBar({
   );
 }
 
+/** The page with detection off on every camera and nothing else on it: where to switch it on. */
+function DetectionOff() {
+  const { t } = useTranslation('core');
+  return (
+    <EmptyState
+      icon={ScanEye}
+      action={{
+        label: t('detectionModule.openModules'),
+        onClick: () => {
+          navigate(moduleHref(DETECTION));
+        },
+      }}
+    >
+      {t('detectionModule.offEverywhere')}
+    </EmptyState>
+  );
+}
+
 /**
  * Settings › Intelligence: what detection runs on and with which model, what it costs per camera,
  * how many cameras the box can analyse, the advice, and the dataset of wrong detections. The model
  * and the Detection card edit the global layer, the camera table each camera's own; one Save bar
- * saves them all.
+ * saves them all. With detection off on every camera none of that is drawn
+ * (1f Task 4, Q8): only what the modules that are on contribute, or where to switch it on.
  */
 export function IntelligenceSection({
   scope,
@@ -848,20 +873,30 @@ export function IntelligenceSection({
   const ids = useMemo(() => rows.map((row) => row.status.camera), [rows]);
   const configured = scope.stored(MODEL_PATH)?.value;
   const advised = rows.filter((row) => hasAdvice(row.status));
+  // Q8 (1f Task 4): with detection off on every camera its cards are not drawn; the page keeps what
+  // the modules that are on contribute, and says so when that is nothing.
+  const detecting = useDetectionShown();
+  const modules = useModules();
+  const contributed = contributionsAt(modules, 'intelligence').length > 0;
+  // A module on (plates, faces) runs on the AI host with detection off: where it runs stays said.
+  const tier2 = [...modulesOn(modules)].some((id) => id !== DETECTION);
   return (
     <div className={styles.page}>
-      <StatusCard
-        status={status}
-        failed={failed}
-        configured={typeof configured === 'string' ? configured : null}
-      />
+      {(detecting || tier2) && (
+        <StatusCard
+          status={status}
+          failed={failed}
+          configured={typeof configured === 'string' ? configured : null}
+        />
+      )}
+      {!detecting && !contributed && !tier2 && <DetectionOff />}
       <SectionForm scope={scope} name="Intelligence">
-        <ModelCard scope={scope} status={status} />
+        {detecting && <ModelCard scope={scope} status={status} />}
         <DetectionCard scope={scope} />
         <ModuleSettings target="intelligence" scope={scope} />
       </SectionForm>
-      <LoadCard status={status} />
-      {rows.length === 0 && status !== null ? (
+      {detecting && <LoadCard status={status} />}
+      {detecting && rows.length === 0 && status !== null ? (
         // The cameras' layers are drawn around the cards once the cameras are known: the table is
         // drawn once, inside them, and not drawn again when they come. A first load shows nothing.
         <SettingGroup title="Cameras">
@@ -874,7 +909,7 @@ export function IntelligenceSection({
         ownPaths={DETECTION_PATHS}
         onSaved={onSaved}
       >
-        {rows.length > 0 && (
+        {detecting && rows.length > 0 && (
           // On a phone each camera is a card of its own under the heading, not a card in a card.
           <SettingGroup title="Cameras" variant={phone ? 'plain' : 'card'}>
             {phone ? (
@@ -893,7 +928,7 @@ export function IntelligenceSection({
             )}
           </SettingGroup>
         )}
-        {advised.length > 0 && (
+        {detecting && advised.length > 0 && (
           <SettingGroup title="Advice">
             <ul className={styles.adviceList}>
               {advised.map((row) => (
@@ -902,8 +937,13 @@ export function IntelligenceSection({
             </ul>
           </SettingGroup>
         )}
-        <DatasetCard status={status} onCleared={refresh} />
-        <PageSaveBar scope={scope} names={names} onDirty={onDirty} hidden={searching} />
+        {detecting && <DatasetCard status={status} onCleared={refresh} />}
+        <PageSaveBar
+          scope={scope}
+          names={names}
+          onDirty={onDirty}
+          hidden={searching || (!detecting && !contributed && !tier2)}
+        />
       </CameraScopesProvider>
     </div>
   );

@@ -17,8 +17,18 @@ namespace Bullseye.Tests.Unit.Architecture;
 /// </summary>
 public partial class ModuleIsolationTests
 {
-    /// <summary>The modules the scan looks for: every built-in manifest's, and faces, which is coming (1h) and named in places already.</summary>
-    private static readonly string[] ModuleIds = [.. ModuleRegistry.Builtin().All.Select(module => module.Id).Append("faces").Distinct()];
+    /// <summary>
+    /// The modules whose code is the core's, by id, and why: their manifest fits them to the shape (a switch, UI only when on,
+    /// their data deleted as one action), while their code stays where it was. The spec keeps detection in the open core.
+    /// </summary>
+    private static readonly Dictionary<string, string> CoreModules = new(StringComparer.Ordinal)
+    {
+        ["detection"] = "2026-11-09: 1d's detector, built into the core before modules (1f Task 4 fits it to a manifest)",
+    };
+
+    /// <summary>The modules the scan looks for: every built-in manifest's but the core's own, and faces, which is coming (1h) and named in places already.</summary>
+    private static readonly string[] ModuleIds =
+        [.. ModuleRegistry.Builtin().All.Select(module => module.Id).Where(id => !CoreModules.ContainsKey(id)).Append("faces").Distinct()];
 
     /// <summary>The files that named a module before the rule, by repository path, and why each still does.</summary>
     private static readonly Dictionary<string, string> Known = new(StringComparer.Ordinal)
@@ -63,6 +73,15 @@ public partial class ModuleIsolationTests
         const int KnownAtMost = 15;
         Assert.True(Known.Count <= KnownAtMost, $"{Known.Count} files name a module outside its folder; at most {KnownAtMost} may.");
         Assert.All(Known.Values, why => Assert.Matches(@"^\d{4}-\d{2}-\d{2}: ", why));
+    }
+
+    [Fact]
+    public void Only_detection_is_a_core_module()
+    {
+        // Raising this is a decision for the owner (the amendment): every other module is its manifest and its folder.
+        Assert.Equal(["detection"], CoreModules.Keys);
+        Assert.All(CoreModules.Values, why => Assert.Matches(@"^\d{4}-\d{2}-\d{2}: ", why));
+        Assert.All(CoreModules.Keys, id => Assert.NotNull(ModuleRegistry.Builtin().Find(id)));
     }
 
     [Fact]

@@ -372,6 +372,92 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         return purged;
     }
 
+    /// <summary>
+    /// What hangs from one source's objects: enrichments and tier-2 jobs, by the module whose they are. Read in
+    /// <paramref name="transaction"/> when given, so a deletion counts exactly what it deletes.
+    /// </summary>
+    public static IReadOnlyList<SourceDependent> DependentsOf(SqliteConnection connection, SqliteTransaction? transaction, string source)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText =
+            "SELECT module, 'enrichments', COUNT(*) FROM enrichments WHERE object_id IN (SELECT id FROM objects WHERE source = $source) GROUP BY module"
+            + " UNION ALL SELECT module, 'tier2_jobs', COUNT(*) FROM tier2_jobs WHERE object_id IN (SELECT id FROM objects WHERE source = $source) GROUP BY module"
+            + " ORDER BY 1, 2;";
+        command.Parameters.AddWithValue("$source", source);
+        using SqliteDataReader reader = command.ExecuteReader();
+        var dependents = new List<SourceDependent>();
+        while (reader.Read())
+        {
+            dependents.Add(new SourceDependent(reader.GetString(0), reader.GetString(1), reader.GetInt32(2)));
+        }
+
+        return dependents;
+    }
+
+    /// <summary>What hangs from one source's objects, read now (<see cref="DependentsOf(SqliteConnection, SqliteTransaction?, string)"/>).</summary>
+    public IReadOnlyList<SourceDependent> DependentsOf(string source)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(source);
+        using SqliteConnection connection = database.Connect();
+        return DependentsOf(connection, null, source);
+    }
+
+    /// <summary>
+    /// Deletes everything of one source: its events, with their objects, the rules' matches, marks and verdicts, as the purge does,
+    /// then the objects of the source that no such event held; with them their links from either side, the enrichments and tier-2
+    /// jobs that hang from them (other modules' rows, counted by module first), and the review items left empty. <paramref name="also"/>
+    /// runs in the same transaction and returns its own counts. The best frames and crops go last, once the rows are gone. Another
+    /// source's events and objects stay: a link to one of them goes, the object stays (sources never merge).
+    /// </summary>
+    public SourceDeletion DeleteSource(string source, Func<SqliteConnection, SqliteTransaction, IReadOnlyDictionary<string, int>>? also = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(source);
+        var frames = new List<string>();
+        var cropRefs = new List<string>();
+        SourceDeletion deleted = database.Write((connection, transaction) =>
+        {
+            IReadOnlyList<SourceDependent> dependents = DependentsOf(connection, transaction, source);
+            var removed = new List<string>();
+            using (SqliteCommand events = connection.CreateCommand())
+            {
+                events.Transaction = transaction;
+                events.CommandText = "DELETE FROM events WHERE source = $source RETURNING id;";
+                events.Parameters.AddWithValue("$source", source);
+                ReadIds(events, removed);
+            }
+
+            var items = new List<string>();
+            var objects = new List<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            DeleteEventRows(connection, transaction, removed, items, seen, objects, frames);
+            using (SqliteCommand rest = connection.CreateCommand())
+            {
+                rest.Transaction = transaction;
+                rest.CommandText = "DELETE FROM objects WHERE source = $source RETURNING review_item_id, id, best_frame_ref;";
+                rest.Parameters.AddWithValue("$source", source);
+                ReadObjects(rest, items, seen, objects, frames);
+            }
+
+            int links = PurgeObjectRows(connection, transaction, objects, items, cropRefs);
+            IReadOnlyDictionary<string, int> extra = also?.Invoke(connection, transaction) ?? new Dictionary<string, int>();
+            return new SourceDeletion(removed.Count, objects.Count, links, dependents, extra);
+        });
+
+        if (frames.Count > 0)
+        {
+            bestFrames?.Delete(frames);
+        }
+
+        if (cropRefs.Count > 0)
+        {
+            crops?.Delete(cropRefs);
+        }
+
+        return deleted;
+    }
+
     /// <summary>How many ids one statement of the objects purge names.</summary>
     internal const int ObjectBatch = 500;
 
@@ -385,6 +471,17 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         var items = new List<string>();
         var objects = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        DeleteEventRows(connection, transaction, eventIds, items, seen, objects, frames);
+        PurgeObjectRows(connection, transaction, objects, items, cropRefs);
+    }
+
+    /// <summary>
+    /// Removes the rules' matches, marks and verdicts of the events <paramref name="eventIds"/> and their objects, in batches through
+    /// <c>objects_by_event</c>, collecting the objects, their review items and best frames.
+    /// </summary>
+    private static void DeleteEventRows(SqliteConnection connection, SqliteTransaction transaction, List<string> eventIds, List<string> items,
+        HashSet<string> seen, List<string> objects, List<string> frames)
+    {
         for (int at = 0; at < eventIds.Count; at += ObjectBatch)
         {
             int count = Math.Min(ObjectBatch, eventIds.Count - at);
@@ -415,21 +512,37 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
                 command.Parameters.AddWithValue($"$e{n}", eventIds[at + n]);
             }
 
-            using SqliteDataReader reader = command.ExecuteReader();
-            while (reader.Read())
-            {
-                if (!reader.IsDBNull(0) && seen.Add(reader.GetString(0)))
-                {
-                    items.Add(reader.GetString(0));
-                }
+            ReadObjects(command, items, seen, objects, frames);
+        }
+    }
 
-                objects.Add(reader.GetString(1));
-                if (!reader.IsDBNull(2))
-                {
-                    frames.Add(reader.GetString(2));
-                }
+    /// <summary>Reads what an objects delete returned: each review item once, each object, and each best frame.</summary>
+    private static void ReadObjects(SqliteCommand command, List<string> items, HashSet<string> seen, List<string> objects, List<string> frames)
+    {
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            if (!reader.IsDBNull(0) && seen.Add(reader.GetString(0)))
+            {
+                items.Add(reader.GetString(0));
+            }
+
+            objects.Add(reader.GetString(1));
+            if (!reader.IsDBNull(2))
+            {
+                frames.Add(reader.GetString(2));
             }
         }
+    }
+
+    /// <summary>
+    /// Removes what hangs from objects removed: their links from either side, their enrichments with the crops they name and their
+    /// tier-2 jobs, and the review items they leave closed and empty. Returns how many links went.
+    /// </summary>
+    private static int PurgeObjectRows(SqliteConnection connection, SqliteTransaction transaction, List<string> objects, List<string> items,
+        List<string> cropRefs)
+    {
+        int links = 0;
 
         // The links of the objects removed, from either side (the key, then object_links_by_b).
         for (int at = 0; at < objects.Count; at += ObjectBatch)
@@ -443,7 +556,7 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
                 command.Parameters.AddWithValue($"$o{n}", objects[at + n]);
             }
 
-            command.ExecuteNonQuery();
+            links += command.ExecuteNonQuery();
 
             // Their enrichments (through enrichments_by_object) with the crops they name, and their tier-2 jobs (tier2_jobs_by_object).
             using SqliteCommand derived = connection.CreateCommand();
@@ -483,6 +596,8 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
 
             ReadIds(command, gone);
         }
+
+        return links;
     }
 
     /// <summary>
@@ -637,4 +752,13 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
 /// the camera whose kept verdict keeps footage (F8 item 7: a keep-footage rule's filter passed them); <paramref name="StartedBefore"/>, when
 /// given, only those that started before it.
 /// </summary>
+/// <summary>Rows of a module that hang from one source's objects: <paramref name="Count"/> rows of <paramref name="Table"/>.</summary>
+public sealed record SourceDependent(string Module, string Table, int Count);
+
+/// <summary>
+/// What <see cref="EventStore.DeleteSource"/> deleted: events, objects and links of the source, the other modules' rows that hung from
+/// them, and the counts of what ran with it in the same transaction.
+/// </summary>
+public sealed record SourceDeletion(int Events, int Objects, int Links, IReadOnlyList<SourceDependent> Dependents, IReadOnlyDictionary<string, int> Also);
+
 public readonly record struct KeptEvents(string CameraId, string? Source, string? Kind, DateTimeOffset EndedSince, DateTimeOffset? StartedBefore = null);

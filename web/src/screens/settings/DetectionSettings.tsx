@@ -3,7 +3,9 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '../../components/Badge';
 import type { AloneOrSomeRule } from '../../components/checklistRules';
-import { useModuleOn } from '../../modules/useModules';
+import { contributionsAt } from '../../modules/contributions';
+import { useDetectionShown } from '../../modules/detection/detection';
+import { useModuleOn, useModules } from '../../modules/useModules';
 import {
   aloneOrSomeWords,
   AloneOrSomeSetting,
@@ -119,20 +121,34 @@ export const DETECTION_LABELS: Readonly<Record<(typeof DETECTION_PATHS)[number],
   'detection.ptz_away_alerts': 'Alerts while a PTZ camera is away',
 };
 
-/**
- * The rows of the detection settings, one implementation for both layers: the global Detection
- * card and a camera's Detection group show the same rows with the same words.
- */
-export function DetectionRows({
-  scope,
-  layer,
-  ptz = true,
-}: {
+interface DetectionRowsProps {
   scope: SettingsScope;
   layer: Layer;
   /** False for a camera without PTZ: the row about a PTZ camera away from home is left out. */
   ptz?: boolean;
-}) {
+}
+
+/**
+ * The rows of the detection settings, one implementation for both layers: the global Detection
+ * card and a camera's Detection group show the same rows with the same words. Not drawn while
+ * detection is off on every camera (1f Task 4, Q8): its switch is then on Settings › Modules.
+ */
+export function DetectionRows(props: DetectionRowsProps) {
+  return useDetectionShown() ? <DrawnDetectionRows {...props} /> : null;
+}
+
+/**
+ * Whether a Detection group has anything to draw at a contribution target: detection's own rows,
+ * the face row, or a module's contributed rows (plates' switch on a camera, with detection off).
+ */
+export function useDetectionGroupDrawn(target: string): boolean {
+  const shown = useDetectionShown();
+  const faces = useModuleOn('faces');
+  const modules = useModules();
+  return shown || faces || contributionsAt(modules, target).length > 0;
+}
+
+function DrawnDetectionRows({ scope, layer, ptz = true }: DetectionRowsProps) {
   const label = DETECTION_LABELS;
   const wake = useWake();
   return (
@@ -247,6 +263,10 @@ export const WEAK_PATHS = [
  * condition with a confidence below the least score finds them).
  */
 export function WeakDetectionRows({ scope }: { scope: SettingsScope }) {
+  return useDetectionShown() ? <DrawnWeakDetectionRows scope={scope} /> : null;
+}
+
+function DrawnWeakDetectionRows({ scope }: { scope: SettingsScope }) {
   const { t } = useTranslation('core');
   return (
     <OnOffSetting
