@@ -74,6 +74,8 @@ public class RecorderBoundSettingsTests
     [InlineData(SettingPaths.SegmentLength, "DesiredConfiguration.segment_seconds")]
     [InlineData(SettingPaths.MainSilenceTimeout, "StreamSettings.silence_seconds")]
     [InlineData(SettingPaths.Mode, "StreamSettings.recorded")]
+    [InlineData(SettingPaths.Plates, "CameraSettings.tier2_reads")]
+    [InlineData(SettingPaths.FaceRecognition, "CameraSettings.tier2_reads")]
     public void A_setting_lists_the_field_it_feeds(string path, string field)
     {
         Assert.Contains(RecorderBoundSettings.All, binding => binding.Path == path && binding.ContractField == field);
@@ -82,7 +84,6 @@ public class RecorderBoundSettingsTests
     [Theory]
     [InlineData(SettingPaths.Jurisdiction)]
     [InlineData(SettingPaths.DisabledAlertRules)]
-    [InlineData(SettingPaths.FaceRecognition)]
     [InlineData(SettingPaths.LogRules)]
     [InlineData(SettingPaths.CountedEvents)]
     public void A_control_plane_only_setting_is_not_bound(string path)

@@ -251,6 +251,7 @@ public static class WireMapping
             // Unspecified, or one this build does not know: equal time.
             CameraSharing = desired.CameraSharing == Wire.CameraSharing.EqualSpace ? CameraSharing.EqualSpace : CameraSharing.EqualTime,
             Locked = locked,
+            Tier2Cameras = new HashSet<string>(desired.Cameras.Where(camera => camera.Tier2Reads).Select(camera => camera.Id), StringComparer.Ordinal),
         };
     }
 

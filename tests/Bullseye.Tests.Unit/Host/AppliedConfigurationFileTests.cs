@@ -55,7 +55,9 @@ public sealed class AppliedConfigurationFileTests : IDisposable
         CoreConfiguration loaded = file.Load(out bool unreadable)!;
 
         Assert.False(unreadable);
-        Assert.Equal(saved with { Cameras = [], Locked = [] }, loaded with { Cameras = [], Locked = [] });
+        IReadOnlySet<string> none = new HashSet<string>();
+        Assert.Equal(saved with { Cameras = [], Locked = [], Tier2Cameras = none }, loaded with { Cameras = [], Locked = [], Tier2Cameras = none });
+        Assert.Equal(saved.Tier2Cameras.Order(), loaded.Tier2Cameras.Order());
         Assert.Empty(loaded.Locked);
         Assert.Equal(saved.Cameras.Count, loaded.Cameras.Count);
         for (int i = 0; i < saved.Cameras.Count; i++)

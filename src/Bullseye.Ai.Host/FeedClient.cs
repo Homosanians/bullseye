@@ -127,7 +127,13 @@ public sealed class FeedClient : IAsyncDisposable, IFeedSource
                 }
             },
         };
-        return GrpcChannel.ForAddress("http://localhost", new GrpcChannelOptions { HttpHandler = handler, DisposeHttpClient = true });
+        // Recorded reads (Phase 1f D4) send a keyframe whole in one batch: up to RecordedReadLimits.MaxMessageBytes, above gRPC's 4 MB default.
+        return GrpcChannel.ForAddress("http://localhost", new GrpcChannelOptions
+        {
+            HttpHandler = handler,
+            DisposeHttpClient = true,
+            MaxReceiveMessageSize = Wire.RecordedReadLimits.MaxMessageBytes,
+        });
     }
 
     /// <summary>Starts the call. Cameras can be set before or after.</summary>
