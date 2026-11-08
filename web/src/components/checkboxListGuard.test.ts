@@ -26,7 +26,7 @@ const ALLOWED_CHECKBOX_MAPS: Readonly<Record<string, { maps: number; why: string
   'screens/AdoptMany.tsx': { maps: 1, why: "a camera's trust box beside its certificate" },
   // Hand-made lists not yet moved onto CheckboxTree. Each is a follow-up;
   // the count only goes down.
-  'feed/FilterSheet.tsx': { maps: 3, why: "TODO: the feed sheet's zones and lists" },
+  'filters/FilterFields.tsx': { maps: 1, why: "TODO: a rule's object, source and kind lists" },
   'filters/FilterEditor.tsx': { maps: 1, why: "TODO: a fact condition's zone picker" },
   'filters/NotifyMe.tsx': { maps: 1, why: 'TODO: the notify channels (the delivery work owns it)' },
   'filters/SubscriptionForm.tsx': {
