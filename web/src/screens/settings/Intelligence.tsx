@@ -87,6 +87,7 @@ function WakeCell({ row }: { row: CellRow }) {
             shape={wake.shape}
             label={named}
             value={value}
+            shown={wake.short(value)}
             words={wake.words(value)}
             invalid={scope.errors['detection.wake'] !== undefined}
             describedBy={describedBy}
@@ -208,7 +209,10 @@ const fps = (value: number | null) => (value === null ? null : `${String(value)}
 const frames = (value: number | null) =>
   value === null ? null : `${String(value)} ${value === 1 ? 'frame' : 'frames'}`;
 
-/** "4.2 ms at 5 fps": what a frame costs to decode, and how many are decoded a second. */
+/**
+ * "4.2 ms at 5 fps": what a frame costs to decode, and how many are decoded a second. The cell
+ * shows the cost alone ("4.2 ms", or the rate when no cost is measured); this is its title.
+ */
 function decodeText(camera: CameraStatus): string | null {
   const cost = ms(camera.decodeMsPerFrame);
   const rate = fps(camera.decodedFps);
@@ -268,7 +272,8 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
   {
     key: 'enabled',
     header: 'Detection',
-    width: 88,
+    // The mark, the switch and the reset, and its header's word: no more.
+    width: 86,
     render: (row) => (
       <CameraSettingCell
         camera={row.status.camera}
@@ -295,7 +300,8 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
     key: 'rate',
     header: 'Rate cap',
     info: RATE_INFO,
-    width: 140,
+    // The mark, the number field and the reset clear of its steppers: no more, so Woken by has the rest.
+    width: 128,
     render: (row) => (
       <CameraSettingCell
         camera={row.status.camera}
@@ -335,19 +341,24 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
     key: 'source',
     header: 'Woken by',
     info: <WakeInfo />,
-    // The mark, a field whose words wrap at their spaces, and the reset: the value takes two
-    // or three lines where it needs them ("Motion, camera events, sound"), never an ellipsis.
-    width: 140,
-    wrap: true,
+    // The mark, a field of one line and the reset: short words, the whole in the field's title, so
+    // the row keeps the table's height. At 1280 "Always", "Motion", "Sound",
+    // "All sources" fit whole; "Camera events" and two sources ("Motion, sound") end in an ellipsis.
+    width: 156,
     render: (row) => <WakeCell row={row} />,
   },
   {
     key: 'decode',
     header: 'Decode',
-    info: 'Milliseconds to decode one frame of the sub stream, and the frames a second decoded. Decoding costs in proportion to the frame rate.',
-    // "4.2 ms at 5 fps" and its header fit; the 8 px it gave up let Woken by hold "Motion," on a line at 1280.
-    width: 108,
-    render: (row) => <Figure text={decodeText(row.status)} />,
+    info: 'Milliseconds to decode one frame of the sub stream, and the frames a second decoded (in the title of the figure). Decoding costs in proportion to the frame rate.',
+    // Its header and (i) take 90 px; the figure ("10.3 ms") less. The rate is in the title
+    // ("10.3 ms at 6.0 fps"), so the cell is one line.
+    width: 92,
+    render: (row) => (
+      <span title={decodeText(row.status) ?? undefined}>
+        <Figure text={ms(row.status.decodeMsPerFrame) ?? fps(row.status.decodedFps)} />
+      </span>
+    ),
   },
   {
     key: 'inference',
@@ -363,7 +374,7 @@ const COLUMNS: readonly TableColumn<CellRow>[] = [
     // label) would not fit beside the other columns at 1280.
     header: 'Shed/hour',
     info: 'A count of frames, not a share: the frames due for detection in the last hour that were dropped because the detector was still busy with an earlier one.',
-    width: 106,
+    width: 108,
     render: (row) => <Figure text={frames(row.status.shedFramesHour)} />,
   },
   {

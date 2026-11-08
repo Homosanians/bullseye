@@ -65,7 +65,7 @@ test('a changed cell keeps its control on the line of its column', async ({ page
     [
       table.getByRole('switch', { name: `Detection on ${name}` }),
       table.getByRole('spinbutton', { name: `Frames a second on ${name}` }),
-      table.getByRole('combobox', { name: new RegExp(`^Woken by on ${name}`) }),
+      table.getByRole('button', { name: new RegExp(`^Woken by on ${name}:`) }),
     ] as const;
   const lefts = async (name: string) =>
     Promise.all(controls(name).map(async (control) => (await control.boundingBox())?.x));
@@ -75,7 +75,11 @@ test('a changed cell keeps its control on the line of its column', async ({ page
   await toggle.click();
   await rate.fill('3');
   await source.click();
-  await page.getByRole('option', { name: 'Camera events', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Woken by on Yard' })
+    .getByRole('checkbox', { name: 'Camera events', exact: true })
+    .click();
+  await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(
     '3 unsaved changes',
   );

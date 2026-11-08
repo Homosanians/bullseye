@@ -397,7 +397,9 @@ test("a cell's Woken by is its value in words, and opens Always or When woken by
   expect(tick('Motion')).toBeDisabled();
   await user.click(tick('Camera events'));
   await user.click(tick('Sound'));
-  expect(source()).toHaveTextContent(/^Motion, camera events, sound$/);
+  expect(source()).toHaveTextContent(/^All sources$/);
+  expect(source()).toHaveAttribute('title', 'Motion, camera events, sound');
+  expect(source()).toHaveAccessibleName('Woken by on Gate: Motion, camera events, sound');
   // Always: the sources are cleared and disabled until When woken by is chosen again, which brings them back.
   await user.click(radio('Always'));
   expect(source()).toHaveTextContent(/^Always$/);
@@ -406,8 +408,11 @@ test("a cell's Woken by is its value in words, and opens Always or When woken by
     expect(tick(name)).toBeDisabled();
   }
   await user.click(radio('When woken by'));
-  expect(source()).toHaveTextContent(/^Motion, camera events, sound$/);
+  expect(source()).toHaveTextContent(/^All sources$/);
+  expect(source()).toHaveAttribute('title', 'Motion, camera events, sound');
+  expect(source()).toHaveAccessibleName('Woken by on Gate: Motion, camera events, sound');
   await user.click(tick('Camera events'));
+  expect(source()).toHaveTextContent(/^Motion, sound$/);
   // Tab past the last box closes the box and gives the focus back to the field.
   tick('Sound').focus();
   await user.tab();
