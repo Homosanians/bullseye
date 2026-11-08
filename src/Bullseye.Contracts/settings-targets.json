@@ -1,0 +1,13 @@
+{
+  "description": "The places in the settings UI a module may contribute settings to (manifest schema 2, contributes.settings[].target). One list for the control host, which checks every manifest against it at start, and the web app, which draws a ModuleSettings slot at each of them; web/src/modules/settings-targets.json is a copy that a test keeps equal. kind page: the module adds a card at the end of the page. card: rows at the end of that card (its id is the settings search's card id). camera: rows in that group of a camera's panel, at the camera layer. modules: the module's own panel on Settings › Modules. section is the settings section the target is in, place where it is as a breadcrumb reads, and link the words of a link to it.",
+  "targets": [
+    { "id": "general", "kind": "page", "section": "general", "place": "General", "link": "General settings" },
+    { "id": "general.privacy", "kind": "card", "section": "general", "place": "General › Privacy", "link": "Privacy settings" },
+    { "id": "intelligence", "kind": "page", "section": "intelligence", "place": "Intelligence", "link": "Detection settings" },
+    { "id": "intelligence.detection", "kind": "card", "section": "intelligence", "place": "Intelligence › Detection", "link": "Detection settings" },
+    { "id": "events", "kind": "page", "section": "events", "place": "Events", "link": "Event settings" },
+    { "id": "camera.detection", "kind": "camera", "section": "cameras", "place": "Camera panels › Detection", "link": "Camera detection settings" },
+    { "id": "camera.events", "kind": "camera", "section": "cameras", "place": "Camera panels › Events", "link": "Camera event settings" },
+    { "id": "modules", "kind": "modules", "section": "modules", "place": "Modules", "link": "Module settings" }
+  ]
+}

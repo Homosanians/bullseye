@@ -234,10 +234,13 @@ public sealed class DeliveryPipelineTests
     [InlineData(100, true, 2, "slot 100")]
     [InlineData(250, false, 2, "must run under notifications.delivery")]
     [InlineData(250, true, 1, "come with manifest schema 2")]
-    public void A_manifests_delivery_step_is_refused_at_start_when_it_breaks_a_rule(int order, bool permission, int schema, string problem)
+    public void A_manifest_whose_delivery_step_breaks_a_rule_turns_off_its_module_alone(int order, bool permission, int schema, string problem)
     {
-        ControlStartException refused = Assert.Throws<ControlStartException>(() => RegistryWithStep(order, permission, schema));
+        ModuleRegistry registry = RegistryWithStep(order, permission, schema);
 
-        Assert.Contains(refused.Problems, line => line.Contains(problem, StringComparison.Ordinal));
+        Assert.Empty(registry.All);
+        IReadOnlyList<string> refused = Assert.Single(registry.Failed).Problems;
+
+        Assert.Contains(refused, line => line.Contains(problem, StringComparison.Ordinal));
     }
 }

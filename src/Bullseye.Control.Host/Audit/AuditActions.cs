@@ -55,6 +55,9 @@ public static class AuditActions
     /// <summary>A user changed how notices reach them: their delivery settings or a push device's name (their own e-mail address is <see cref="UserChanged"/>).</summary>
     public const string DeliveryChanged = "delivery_changed";
 
+    /// <summary>An admin deleted a module's data from Settings › Modules: its rows in the shared tables and its own tables (its settings are kept).</summary>
+    public const string ModuleDataDeleted = "module_data_deleted";
+
     /// <summary>Every name above, in the contract's order.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
@@ -62,5 +65,6 @@ public static class AuditActions
         ShareRevoked, ShareOpened, ShareRefused, UserCreated, UserChanged, UserDeleted, InviteAccepted, InviteSent, SettingsChanged,
         DeviceAdded, DeviceChanged, DeviceDeleted, MediaReplaced, MailSettingsChanged, AccessRefused, TalkSession, TalkRefused,
         AlertRuleChanged, ArmedChanged, FilterChanged, SubscriptionChanged, FilterRuleChanged, DeliveryChanged,
+        ModuleDataDeleted,
     ];
 }

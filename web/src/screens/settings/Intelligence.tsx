@@ -1,15 +1,5 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApi } from '../../api/context';
-import { settingDefault } from '../../api/settingDefaults';
 import type { IntelligenceStatus, SettingData } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
@@ -51,10 +41,12 @@ import {
 } from './fields';
 import styles from './intelligence.module.css';
 import settingStyles from './settings.module.css';
-import { ModulesCard } from './ModulesCard';
-import { SaveBar, SectionForm } from './SectionForm';
-import { SECTION_PATHS, SETTING_PLACES } from './sections';
-import { ownsPath, useSettingsScope, type SettingsScope } from './useSettingsScope';
+import { ModuleSettings } from '../../modules/ModuleSettings';
+import { useModules } from '../../modules/useModules';
+import { CameraScopesProvider, LayersSaveBar, useCameraScope } from './cameraScopes';
+import { SectionForm } from './SectionForm';
+import { sectionPaths, settingPlaces } from './sectionPaths';
+import type { SettingsScope } from './useSettingsScope';
 
 /** How often the page reads the AI host's status while it is shown. */
 export const INTELLIGENCE_POLL_MS = 5000;
@@ -150,64 +142,6 @@ export function suggestsCameraMotion(camera: CameraStatus, wake: readonly string
     share !== null &&
     share > SHED_ADVICE_SHARE &&
     (wake.includes('motion') || wake.includes('always'))
-  );
-}
-
-// ---------- Each camera's own layer, saved with the page's Save bar ----------
-
-const CameraScopes = createContext<ReadonlyMap<string, SettingsScope>>(new Map());
-
-/** The settings layer of one camera on this page; undefined until its provider is drawn. */
-const useCameraScope = (camera: string) => useContext(CameraScopes).get(camera);
-
-function CameraScope({
-  camera,
-  global,
-  onSaved,
-  children,
-}: {
-  camera: string;
-  global: SettingsScope;
-  onSaved?: () => void;
-  children: ReactNode;
-}) {
-  const api = useApi();
-  const parent = useContext(CameraScopes);
-  const scope = useSettingsScope({
-    layer: 'camera',
-    load: () => api.getCameraSettings(camera),
-    update: (request) => api.updateCameraSettings(camera, request),
-    ownPaths: DETECTION_PATHS,
-    inheritedValue: (path) => {
-      const value = global.stored(path);
-      return value === undefined ? settingDefault(path) : value.value;
-    },
-    onSaved,
-  });
-  const value = useMemo(() => new Map(parent).set(camera, scope), [parent, camera, scope]);
-  return <CameraScopes value={value}>{children}</CameraScopes>;
-}
-
-/** Each camera's layer for everything under it: the table's cells, the phone's cards and the advice. */
-function CameraScopesProvider({
-  cameras,
-  global,
-  onSaved,
-  children,
-}: {
-  cameras: readonly string[];
-  global: SettingsScope;
-  onSaved?: () => void;
-  children: ReactNode;
-}) {
-  const [first, ...rest] = cameras;
-  if (first === undefined) return children;
-  return (
-    <CameraScope key={first} camera={first} global={global} onSaved={onSaved}>
-      <CameraScopesProvider cameras={rest} global={global} onSaved={onSaved}>
-        {children}
-      </CameraScopesProvider>
-    </CameraScope>
   );
 }
 
@@ -727,6 +661,7 @@ export function DetectionCard({ scope }: { scope: SettingsScope }) {
     <SettingGroup title="Detection">
       <DetectionRows scope={scope} layer="global" />
       <FaceRecognitionRow scope={scope} layer="global" />
+      <ModuleSettings target="intelligence.detection" scope={scope} />
     </SettingGroup>
   );
 }
@@ -877,32 +812,15 @@ function PageSaveBar({
   /** While a settings search shows: the page stays, its edits kept, and the area's bar shows. */
   hidden: boolean;
 }) {
-  const cameras = [...useContext(CameraScopes).entries()].map(([id, camera]) => ({
-    scope: camera,
-    name: names.get(id) ?? id,
-  }));
-  const count = cameras.reduce((sum, camera) => sum + camera.scope.changed().length, 0);
-  const report = useRef(onDirty);
-  useEffect(() => {
-    report.current = onDirty;
-  });
-  useEffect(() => {
-    report.current?.(count);
-  }, [count]);
-  useEffect(
-    () => () => {
-      report.current?.(0);
-    },
-    [],
-  );
-  if (scope.settings === null || hidden) return null;
+  const modules = useModules();
   return (
-    <SaveBar
+    <LayersSaveBar
       scope={scope}
       names={names}
-      places={SETTING_PLACES}
-      isHere={(path) => ownsPath(SECTION_PATHS.intelligence ?? [], path)}
-      alsoSaves={cameras}
+      places={settingPlaces(modules)}
+      ownPaths={sectionPaths('intelligence', modules)}
+      onDirty={onDirty}
+      hidden={hidden}
     />
   );
 }
@@ -952,7 +870,7 @@ export function IntelligenceSection({
       <SectionForm scope={scope} name="Intelligence">
         <ModelCard scope={scope} status={status} />
         <DetectionCard scope={scope} />
-        <ModulesCard scope={scope} />
+        <ModuleSettings target="intelligence" scope={scope} />
       </SectionForm>
       <LoadCard status={status} />
       {rows.length === 0 ? (
@@ -962,7 +880,12 @@ export function IntelligenceSection({
           <SettingNote>{status === null ? 'Loading cameras…' : 'No cameras yet.'}</SettingNote>
         </SettingGroup>
       ) : null}
-      <CameraScopesProvider cameras={ids} global={scope} onSaved={onSaved}>
+      <CameraScopesProvider
+        cameras={ids}
+        global={scope}
+        ownPaths={DETECTION_PATHS}
+        onSaved={onSaved}
+      >
         {rows.length > 0 && (
           // On a phone each camera is a card of its own under the heading, not a card in a card.
           <SettingGroup title="Cameras" variant={phone ? 'plain' : 'card'}>

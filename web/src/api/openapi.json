@@ -15566,6 +15566,86 @@
         }
       }
     },
+    "/api/v1/modules/{id}/data": {
+      "delete": {
+        "tags": [
+          "Modules"
+        ],
+        "operationId": "DeleteModuleData",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "confirm",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/notifications/rules": {
       "get": {
         "tags": [
@@ -21564,6 +21644,20 @@
           }
         }
       },
+      "ModuleContributesModel": {
+        "required": [
+          "settings"
+        ],
+        "type": "object",
+        "properties": {
+          "settings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleSettingsContributionModel"
+            }
+          }
+        }
+      },
       "ModuleModel": {
         "required": [
           "id",
@@ -21582,7 +21676,16 @@
           "screens",
           "searchFilters",
           "eventKinds",
-          "apiPrefix"
+          "apiPrefix",
+          "switchScopes",
+          "contributes",
+          "licenceKind",
+          "signing",
+          "models",
+          "prefers",
+          "permissions",
+          "tables",
+          "problems"
         ],
         "type": "object",
         "properties": {
@@ -21660,6 +21763,66 @@
           },
           "apiPrefix": {
             "type": "string"
+          },
+          "switchScopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "contributes": {
+            "$ref": "#/components/schemas/ModuleContributesModel"
+          },
+          "licenceKind": {
+            "type": "string"
+          },
+          "signing": {
+            "type": "string"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "prefers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModulePermissionModel"
+            }
+          },
+          "tables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleTableModel"
+            }
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ModulePermissionModel": {
+        "required": [
+          "name",
+          "level"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
           }
         }
       },
@@ -21679,6 +21842,56 @@
           },
           "menu": {
             "type": "string"
+          }
+        }
+      },
+      "ModuleSettingsContributionModel": {
+        "required": [
+          "target",
+          "title",
+          "order",
+          "rows"
+        ],
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "order": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ModuleTableModel": {
+        "required": [
+          "database",
+          "table",
+          "shared"
+        ],
+        "type": "object",
+        "properties": {
+          "database": {
+            "type": "string"
+          },
+          "table": {
+            "type": "string"
+          },
+          "shared": {
+            "type": "boolean"
           }
         }
       },

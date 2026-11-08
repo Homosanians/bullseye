@@ -47,9 +47,8 @@ const NOT_YET_SERVED: readonly string[] = [
   'PUT live-views/{viewId}',
   'DELETE live-views/{viewId}',
   'PUT live-views/order',
-  // Phase 1f: the module's delete-all (Task 13), the tier-2 backlog (Task 9), the plates' reads,
+  // Phase 1f: the tier-2 backlog (Task 9), the plates' reads,
   // pictures, lists and vehicles (Tasks 12 and 13) and the re-index job (Task 15).
-  'DELETE modules/{id}/data',
   'GET tier2/backlog',
   'GET plates/reads',
   'GET plates/reads/{id}/crop',

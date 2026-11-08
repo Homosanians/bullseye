@@ -802,6 +802,14 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
     null,
     'Ann changed how notices reach them: quiet hours.',
   );
+  addAudit(
+    119,
+    'module_data_deleted',
+    'user',
+    'Admin',
+    null,
+    'Admin deleted the data of a module.',
+  );
   addAudit(120, 'share_revoked', 'user', 'Admin', null, 'Admin revoked a share link of Parcel.');
   addAudit(180, 'settings_changed', 'user', 'Admin', null, 'Admin changed the retention settings.');
   addAudit(240, 'mail_settings_changed', 'user', 'Admin', null, 'Admin changed the mail server.');

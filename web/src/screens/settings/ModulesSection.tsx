@@ -1,0 +1,573 @@
+import { AlertTriangle, Check, CircleAlert, Cpu, Info, KeyRound, ShieldAlert } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useApi } from '../../api/context';
+import type { Device, ModuleInfo } from '../../api/types';
+import { ActionLinks } from '../../components/ActionLinks';
+import { Badge } from '../../components/Badge';
+import { Callout } from '../../components/Callout';
+import { CheckboxTree } from '../../components/CheckboxTree';
+import { ConfirmAction } from '../../components/ConfirmDialog';
+import { FactList, FactRow, type FactTone } from '../../components/FactRow';
+import { SettingGroup, SettingNote } from '../../components/SettingRow';
+import { SidePanel } from '../../components/SidePanel';
+import { Table, type TableColumn } from '../../components/Table';
+import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
+import { ModuleSettings, moduleHref } from '../../modules/ModuleSettings';
+import { useModules, MODULES_CHANGED } from '../../modules/useModules';
+import { targetOf } from '../../modules/targets';
+import { navigate } from '../../navigation';
+import { areaHref } from '../areas';
+import { describeError } from '../errors';
+import { CameraScopesProvider, LayersSaveBar, useCameraScopes } from './cameraScopes';
+import { current, OnOffSetting } from './fields';
+import { SectionForm } from './SectionForm';
+import { moduleSwitches, sectionPaths, settingPlaces } from './sectionPaths';
+import styles from './settings.module.css';
+import type { SettingsScope } from './useSettingsScope';
+
+/*
+ * Settings › Modules: the platform's one home for its modules, as
+ * the Cameras page is for cameras. A table of the modules the box has; a row opens the module's
+ * panel: its switch and the cameras it runs on (the same setting a camera's panel shows), its
+ * machinery contributed to its panel, links to its settings elsewhere, what it is, what it may
+ * touch, and the deletion of its data. Nothing here names a module: all of it is read from
+ * `GET modules`.
+ */
+
+const LICENCE_WORDS: Readonly<Record<ModuleInfo['licenceKind'], string>> = {
+  free: 'Free',
+  paid: 'Paid',
+  trial: 'Trial',
+};
+
+/** A state other than on or off, as a status badge in its tone: where the module's reach would be, and beside its switch. */
+const STATE_WORDS: Partial<
+  Record<ModuleInfo['state'], { text: string; tone: 'warning' | 'danger' }>
+> = {
+  failed: { text: 'Failed', tone: 'danger' },
+  needs_models: { text: 'Needs models', tone: 'warning' },
+  no_worker: { text: 'No worker can run this', tone: 'warning' },
+};
+
+/** A permission's words, by its name; a name this app does not know reads as it is. */
+const PERMISSION_WORDS: Readonly<Record<string, string>> = {
+  'footage.read': 'Read recorded footage',
+  'notifications.delivery': 'Decide how notices are delivered',
+};
+
+const LEVEL_LOOK: Readonly<
+  Record<ModuleInfo['permissions'][number]['level'], { word: string; tone: FactTone }>
+> = {
+  normal: { word: 'Normal', tone: 'neutral' },
+  sensitive: { word: 'Sensitive', tone: 'warning' },
+  privileged: { word: 'Privileged', tone: 'danger' },
+};
+
+const HARDWARE_WORDS: Readonly<Record<string, string>> = {
+  cpu: 'CPU',
+  intel_gpu: 'Intel GPU',
+  nvidia: 'NVIDIA GPU',
+};
+
+const SIGNING_WORDS: Readonly<Record<string, string>> = {
+  bullseye: 'Bullseye',
+  partner: 'Verified partner',
+  community: 'Community',
+  unsigned: 'Unsigned',
+};
+
+const ALL_CAMERAS = 'modules:all-cameras';
+
+/** Whether a module's switch is on for a camera, with the unsaved edits of both layers. */
+function onForCamera(camera: SettingsScope | undefined, global: SettingsScope, path: string) {
+  const edit = camera?.draft[path];
+  if (edit && !edit.inherit) return edit.wire === true;
+  if (!edit && camera?.stored(path)?.source === 'camera')
+    return camera.stored(path)?.value === true;
+  return current(global, path) === true;
+}
+
+const ownAtCamera = (camera: SettingsScope, path: string) => {
+  const edit = camera.draft[path];
+  return edit ? !edit.inherit : camera.stored(path)?.source === 'camera';
+};
+
+/** The cameras a module's switch is on for, with the page's unsaved edits. */
+function useReach(module: ModuleInfo, global: SettingsScope, cameraIds: readonly string[]) {
+  const cameras = useCameraScopes();
+  return cameraIds.filter((id) => onForCamera(cameras.get(id), global, module.switch));
+}
+
+/** "All", "All but 1", "2 cameras", "Off"; a failed or unlicensed module is off whatever it says. */
+function reachText(
+  module: ModuleInfo,
+  global: SettingsScope,
+  on: readonly string[],
+  total: number,
+) {
+  if (!module.licensed || module.switch === '') return 'Off';
+  if (!module.switchScopes.includes('camera') || total === 0) {
+    return current(global, module.switch) === true ? 'All' : 'Off';
+  }
+  if (on.length === total) return 'All';
+  if (on.length === 0) return 'Off';
+  if (current(global, module.switch) === true) return `All but ${String(total - on.length)}`;
+  return `${String(on.length)} ${on.length === 1 ? 'camera' : 'cameras'}`;
+}
+
+function CamerasCell({
+  module,
+  global,
+  cameraIds,
+}: {
+  module: ModuleInfo;
+  global: SettingsScope;
+  cameraIds: readonly string[];
+}) {
+  const on = useReach(module, global, cameraIds);
+  const state = STATE_WORDS[module.state];
+  if (state) return <Badge tone={state.tone}>{state.text}</Badge>;
+  return <>{reachText(module, global, on, cameraIds.length)}</>;
+}
+
+/** Where it runs: its worker, or this box until worker placement exists. */
+const runsOn = (module: ModuleInfo) =>
+  module.state === 'no_worker' ? 'No worker can run this' : (module.worker ?? 'This box');
+
+/**
+ * The Cameras list of a module's panel: "All cameras" over every camera, editing the switch's
+ * camera layer. Every camera ticked stores the switch on globally with no camera exceptions; some
+ * ticked store it off globally and on for each ticked camera. Saved with the page's Save bar.
+ */
+function CamerasList({
+  module,
+  global,
+  devices,
+}: {
+  module: ModuleInfo;
+  global: SettingsScope;
+  devices: readonly Device[];
+}) {
+  const cameras = useCameraScopes();
+  const path = module.switch;
+  const ids = devices.map((device) => device.id);
+  const ticked = ids.filter((id) => onForCamera(cameras.get(id), global, path));
+  const checked = new Set([...ticked, ...(ticked.length > 0 ? [ALL_CAMERAS] : [])]);
+  if (cameras.size < ids.length || ids.some((id) => !cameras.get(id)?.settings)) {
+    return null;
+  }
+
+  function choose(next: Set<string>) {
+    const picked = !next.has(ALL_CAMERAS)
+      ? []
+      : ids.some((id) => next.has(id))
+        ? ids.filter((id) => next.has(id))
+        : ids;
+    const all = picked.length === ids.length;
+    global.setDraft(path, { wire: all, complete: true });
+    for (const id of ids) {
+      const camera = cameras.get(id);
+      if (!camera) continue;
+      if (!all && picked.includes(id)) camera.setDraft(path, { wire: true, complete: true });
+      else if (ownAtCamera(camera, path)) camera.reset(path);
+    }
+  }
+
+  return (
+    <CheckboxTree
+      label={`Cameras ${module.name} runs on`}
+      tickParents
+      mixedTicksAll
+      items={[
+        {
+          id: ALL_CAMERAS,
+          label: 'All cameras',
+          data: { 'setting-path': path },
+          children: devices.map((device) => ({ id: device.id, label: device.name })),
+        },
+      ]}
+      checked={checked}
+      onChange={choose}
+    />
+  );
+}
+
+/** A module's panel: its switch and cameras, its own settings, where the rest are, what it is. */
+function ModulePanel({
+  module,
+  global,
+  devices,
+  modal,
+  footer,
+  onClose,
+}: {
+  module: ModuleInfo;
+  global: SettingsScope;
+  devices: readonly Device[];
+  modal: boolean;
+  /** The Save bar, when the panel is over the page (a phone). */
+  footer?: ReactNode;
+  onClose: () => void;
+}) {
+  const api = useApi();
+  const [deleteFailure, setDeleteFailure] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const blocked = !module.licensed || module.state === 'failed' || module.state === 'no_worker';
+  const why = !module.licensed
+    ? 'Not licensed'
+    : module.state === 'failed'
+      ? 'Its manifest did not pass'
+      : module.state === 'no_worker'
+        ? 'No worker can run this'
+        : null;
+  const elsewhere = module.contributes.settings
+    .map((contribution) => ({ contribution, target: targetOf(contribution.target) }))
+    .filter((entry) => entry.target !== undefined && entry.target.kind !== 'modules');
+  const perCamera = module.switchScopes.includes('camera') && devices.length > 0;
+  const state = STATE_WORDS[module.state];
+
+  async function deleteData() {
+    setDeleting(true);
+    setDeleteFailure(null);
+    try {
+      await api.deleteModuleData(module.id);
+      window.dispatchEvent(new Event(MODULES_CHANGED));
+    } catch (error) {
+      setDeleteFailure(describeError(error).title);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <SidePanel
+      title={module.name}
+      mode={modal ? 'modal' : 'docked'}
+      onClose={onClose}
+      footer={footer}
+      scope={modal ? 'global' : undefined}
+    >
+      <div className={styles.stack}>
+        {module.problems.length > 0 && (
+          <FactList label="Why it failed">
+            {module.problems.map((problem) => (
+              <FactRow
+                key={problem}
+                icon={CircleAlert}
+                tone="danger"
+                mark="Problem"
+                label={problem}
+                value=""
+              />
+            ))}
+          </FactList>
+        )}
+        <SectionForm scope={global} name={module.name} savesWithBar>
+          <div className={styles.panelForm}>
+            {module.switch !== '' && global.stored(module.switch) && (
+              <SettingGroup>
+                <OnOffSetting
+                  scope={global}
+                  layer="global"
+                  path={module.switch}
+                  label={module.name}
+                  badge={state ? <Badge tone={state.tone}>{state.text}</Badge> : undefined}
+                  disabled={blocked}
+                  note={why}
+                />
+              </SettingGroup>
+            )}
+            {perCamera && !blocked && (
+              <SettingGroup title="Cameras">
+                <CamerasList module={module} global={global} devices={devices} />
+              </SettingGroup>
+            )}
+            <ModulesPanelSettings module={module} global={global} />
+            {elsewhere.length > 0 && (
+              <SettingGroup title="Its settings">
+                <ActionLinks label={`Settings of ${module.name}`}>
+                  {elsewhere.map(({ contribution, target }) => (
+                    <a
+                      key={contribution.target}
+                      href={`${areaHref('settings')}/${target?.section ?? ''}`}
+                      className={styles.link}
+                    >
+                      {target?.link}
+                    </a>
+                  ))}
+                </ActionLinks>
+              </SettingGroup>
+            )}
+          </div>
+        </SectionForm>
+        <SettingGroup title="About">
+          <FactList label="About">
+            <FactRow
+              icon={KeyRound}
+              tone={module.licensed ? 'neutral' : 'warning'}
+              mark="Licence"
+              label="Licence"
+              value={module.licensed ? LICENCE_WORDS[module.licenceKind] : 'Not licensed'}
+            />
+            <FactRow
+              icon={Cpu}
+              tone="neutral"
+              mark="Runs on"
+              label="Runs on"
+              value={runsOn(module)}
+            />
+            {module.prefers.length > 0 && (
+              <FactRow
+                icon={Cpu}
+                tone="neutral"
+                mark="Faster on"
+                label="Faster on"
+                value={module.prefers.map((name) => HARDWARE_WORDS[name] ?? name).join(' or ')}
+              />
+            )}
+            <FactRow
+              icon={Info}
+              tone="neutral"
+              mark="Version"
+              label="Version"
+              value={module.version}
+            />
+            {module.models.length > 0 && (
+              <FactRow
+                icon={Info}
+                tone="neutral"
+                mark="Models"
+                label="Models"
+                value={module.models.join(', ')}
+              />
+            )}
+            <FactRow
+              icon={module.signing === 'unsigned' ? AlertTriangle : Check}
+              tone={module.signing === 'unsigned' ? 'warning' : 'neutral'}
+              mark="Signed by"
+              label="Signed by"
+              value={SIGNING_WORDS[module.signing] ?? module.signing}
+            />
+          </FactList>
+        </SettingGroup>
+        {module.permissions.length > 0 && (
+          <SettingGroup title="Permissions">
+            <FactList label="Permissions">
+              {module.permissions.map((permission) => (
+                <FactRow
+                  key={permission.name}
+                  icon={permission.level === 'normal' ? Check : ShieldAlert}
+                  tone={LEVEL_LOOK[permission.level].tone}
+                  mark={LEVEL_LOOK[permission.level].word}
+                  label={PERMISSION_WORDS[permission.name] ?? permission.name}
+                  value={LEVEL_LOOK[permission.level].word}
+                />
+              ))}
+            </FactList>
+          </SettingGroup>
+        )}
+        {module.tables.length > 0 && (
+          <SettingGroup title="Data">
+            <ConfirmAction
+              label="Delete this module's data"
+              destructive
+              disabled={module.on || deleting}
+              busy={deleting}
+              confirmLabel="Delete"
+              onConfirm={() => {
+                void deleteData();
+              }}
+            >
+              <p>
+                Deletes everything {module.name} made: its rows in the shared tables and its own
+                tables. This cannot be undone. Its settings are kept.
+              </p>
+            </ConfirmAction>
+            {module.on && <SettingNote>Switch it off on every camera first.</SettingNote>}
+            {deleteFailure !== null && <Callout tone="danger">{deleteFailure}</Callout>}
+          </SettingGroup>
+        )}
+      </div>
+    </SidePanel>
+  );
+}
+
+/** What the module contributes to its own panel: its machinery and data settings. */
+function ModulesPanelSettings({ module, global }: { module: ModuleInfo; global: SettingsScope }) {
+  const hasOwn = module.contributes.settings.some(
+    (contribution) => contribution.target === 'modules',
+  );
+  if (!hasOwn) return null;
+  return (
+    <SettingGroup title="Settings">
+      <ModuleSettings target="modules" module={module.id} scope={global} />
+    </SettingGroup>
+  );
+}
+
+/**
+ * A module's switch and its own settings, as a settings search shows its card
+ * (`module:<id>:modules`): the global value, and what it contributes to its own panel.
+ */
+export function ModuleSwitchesCard({
+  scope,
+  module: id,
+}: {
+  scope: SettingsScope;
+  module: string;
+}) {
+  const modules = useModules();
+  const shown = modules.filter(
+    (module) => module.id === id && module.switch !== '' && scope.stored(module.switch),
+  );
+  if (shown.length === 0) return null;
+  return (
+    <SettingGroup>
+      {shown.map((module) => (
+        <OnOffSetting
+          key={module.id}
+          scope={scope}
+          layer="global"
+          path={module.switch}
+          label={module.name}
+          disabled={!module.licensed || module.state === 'failed'}
+          note={module.licensed ? null : 'Not licensed'}
+        />
+      ))}
+      <ModuleSettings target="modules" module={id} scope={scope} />
+    </SettingGroup>
+  );
+}
+
+export interface ModulesSectionProps {
+  scope: SettingsScope;
+  devices: readonly Device[] | null;
+  names: ReadonlyMap<string, string>;
+  /** The module whose panel is open, from the address. */
+  openId: string | null;
+  /** How many camera changes the page holds, for the leave guard. */
+  onDirty?: (count: number) => void;
+  onSaved?: () => void;
+  /** A settings search shows over the page, which stays (hidden) with its edits. */
+  searching?: boolean;
+}
+
+/**
+ * Settings › Modules: the box's modules in a table; a row opens the module's panel, docked beside
+ * the table (which narrows) or over the page on a phone. Only the modules the box has are listed;
+ * one that is not licensed is listed with that state.
+ */
+export function ModulesSection({
+  scope,
+  devices,
+  names,
+  openId,
+  onDirty,
+  onSaved,
+  searching = false,
+}: ModulesSectionProps) {
+  const modules = useModules();
+  const phone = useMediaQuery(PHONE_QUERY);
+  const open = modules.find((module) => module.id === openId) ?? null;
+  const cameraIds = useMemo(() => (devices ?? []).map((device) => device.id), [devices]);
+  const tableArea = useRef<HTMLDivElement>(null);
+  const lastOpen = useRef<ModuleInfo | null>(null);
+
+  // When the panel closes, the focus goes back to the row of the module it showed.
+  useEffect(() => {
+    const was = lastOpen.current;
+    lastOpen.current = open;
+    if (was && !open) {
+      const rowButton = Array.from(
+        tableArea.current?.querySelectorAll<HTMLButtonElement>('table button') ?? [],
+      ).find((button) => button.textContent === was.name);
+      rowButton?.focus();
+    }
+  }, [open]);
+
+  const modalBar = open !== null && phone;
+  const saveBar = (variant: 'page' | 'panel') => (
+    <LayersSaveBar
+      scope={scope}
+      names={names}
+      places={settingPlaces(modules)}
+      ownPaths={sectionPaths('modules', modules)}
+      onDirty={onDirty}
+      hidden={searching}
+      variant={variant}
+    />
+  );
+
+  const columns: TableColumn<ModuleInfo>[] = [
+    { key: 'name', header: 'Module', render: (module) => module.name },
+    {
+      key: 'cameras',
+      header: 'Cameras',
+      width: 112,
+      wrap: true,
+      render: (module) => <CamerasCell module={module} global={scope} cameraIds={cameraIds} />,
+    },
+    {
+      key: 'licence',
+      header: 'Licence',
+      width: 104,
+      render: (module) => (module.licensed ? LICENCE_WORDS[module.licenceKind] : 'Not licensed'),
+    },
+    ...(phone
+      ? []
+      : [
+          { key: 'runs', header: 'Runs on', width: 120, wrap: true, render: runsOn },
+          {
+            key: 'version',
+            header: 'Version',
+            width: 80,
+            render: (module: ModuleInfo) => module.version,
+          },
+        ]),
+  ];
+
+  return (
+    <CameraScopesProvider
+      cameras={cameraIds}
+      global={scope}
+      ownPaths={moduleSwitches(modules)}
+      onSaved={onSaved}
+    >
+      <div className={open && !phone ? styles.dockedRoom : undefined}>
+        <div className={styles.stack}>
+          <div ref={tableArea} className={styles.tableWrap}>
+            <Table
+              label="Modules"
+              columns={columns}
+              rows={modules}
+              rowKey={(module) => module.id}
+              empty="This box has no modules."
+              selection={{
+                columnKey: 'name',
+                selectedKey: open?.id ?? null,
+                onSelect: (id) => {
+                  navigate(moduleHref(id));
+                },
+              }}
+            />
+          </div>
+        </div>
+        {open && (
+          <ModulePanel
+            key={open.id}
+            module={open}
+            global={scope}
+            devices={devices ?? []}
+            modal={phone}
+            footer={modalBar ? saveBar('panel') : undefined}
+            onClose={() => {
+              navigate(moduleHref(), { force: true });
+            }}
+          />
+        )}
+      </div>
+      {/* Over the page on a phone, the panel holds the bar: the page behind it is inert. */}
+      {!modalBar && saveBar('page')}
+    </CameraScopesProvider>
+  );
+}

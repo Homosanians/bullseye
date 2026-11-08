@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { ApiError, createApiClient } from './client';
 import { isModuleList, isPlateReadsPage, isTier2Backlog } from './shapes';
+import { PLATES_MODULE } from './mockPhase1f';
 import { PROBLEM_MODULE_OFF } from './types';
 
 /*
@@ -39,25 +40,16 @@ function recording(status: number, body: unknown) {
 const url = (raw: string) => new URL(raw, 'https://box.example');
 const WHEN = '2026-11-04T12:00:00.000Z';
 
-const PLATES = {
-  id: 'plates',
-  version: '1.0.0',
-  name: 'Licence plates',
-  on: false,
-  onCameras: [],
-  licensed: true,
-  state: 'off',
-  worker: null,
-  budget: { memoryMiB: 0, cpuShare: 0, gpuSecondsPerHour: 0 },
-  measured: false,
-  backlog: null,
-  switch: 'analysis.plates',
-  settings: ['analysis.plates', 'plates.min_confidence', 'plates.min_height'],
-  screens: [{ id: 'plates', route: '/plates', menu: 'main' }],
-  searchFilters: ['plate_text', 'plate_list'],
-  eventKinds: ['server_analytics.plate'],
-  apiPrefix: '/api/v1/plates',
-};
+// The plates module as the box lists it: the mock's own copy of its manifest's fields.
+const PLATES = { ...PLATES_MODULE, on: false, onCameras: [], state: 'off' };
+
+test('a module that lists no contributions or no permissions is refused', () => {
+  expect(isModuleList([{ ...PLATES, contributes: undefined }])).toBe(false);
+  expect(
+    isModuleList([{ ...PLATES, permissions: [{ name: 'footage.read', level: 'root' }] }]),
+  ).toBe(false);
+  expect(isModuleList([{ ...PLATES, problems: undefined }])).toBe(false);
+});
 
 test('the module list is read from its path and checked', async () => {
   const { api, sent } = recording(200, [PLATES]);

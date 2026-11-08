@@ -205,7 +205,7 @@ public sealed class ManifestSchema
 
     /// <summary>
     /// A schema's closing <c>$</c> as JSON Schema means it: the end of the text. In .NET it also matches before a last line feed,
-    /// which would let <c>"plates\n"</c> through.
+    /// which would let <c>"demo\n"</c> through.
     /// </summary>
     private static string Ecma(string pattern) =>
         pattern.EndsWith('$') && !pattern.EndsWith(@"\$", StringComparison.Ordinal) ? pattern[..^1] + @"\z" : pattern;

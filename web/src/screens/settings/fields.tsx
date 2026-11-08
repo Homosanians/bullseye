@@ -355,10 +355,13 @@ export function OnOffSetting({
   info,
   badge,
   note,
+  disabled = false,
   children,
 }: FieldProps & {
   /** A short live value under the switch (a module's state: "On for 2 cameras"), never help text. */
   note?: ReactNode;
+  /** Not changeable now (a module that is not licensed): `note` says why. */
+  disabled?: boolean;
 }) {
   const stored = scope.stored(path);
   if (!stored) return null;
@@ -383,6 +386,7 @@ export function OnOffSetting({
             label={label}
             hideLabel
             checked={on}
+            disabled={disabled}
             invalid={ids.invalid}
             describedBy={ids.describedBy}
             onChange={set}

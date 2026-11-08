@@ -55,7 +55,7 @@ public static class ModuleGate
             return null;
         }
 
-        if (!ModuleLicence.IsGranted(module.Id))
+        if (registry.IsFailed(module) || !ModuleLicence.IsGranted(module.Id))
         {
             return module;
         }

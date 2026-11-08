@@ -163,7 +163,9 @@ import {
   type StreamTestResult,
   type SegmentListResponse,
   type TimeRange,
+  MODULE_LICENCE_KINDS,
   MODULE_MENUS,
+  MODULE_PERMISSION_LEVELS,
   MODULE_STATES,
   REINDEX_STATES,
   TIER2_CLASSES,
@@ -2026,7 +2028,38 @@ function isModuleInfo(value: unknown): value is ModuleInfo {
     ) &&
     isTexts(value.searchFilters) &&
     isTexts(value.eventKinds) &&
-    isString(value.apiPrefix)
+    isString(value.apiPrefix) &&
+    isTexts(value.switchScopes) &&
+    isRecord(value.contributes) &&
+    Array.isArray(value.contributes.settings) &&
+    value.contributes.settings.every(
+      (entry) =>
+        isRecord(entry) &&
+        isString(entry.target) &&
+        isString(entry.title) &&
+        isNumber(entry.order) &&
+        isTexts(entry.rows),
+    ) &&
+    isOneOf(MODULE_LICENCE_KINDS, value.licenceKind) &&
+    isString(value.signing) &&
+    isTexts(value.models) &&
+    isTexts(value.prefers) &&
+    Array.isArray(value.permissions) &&
+    value.permissions.every(
+      (permission) =>
+        isRecord(permission) &&
+        isString(permission.name) &&
+        isOneOf(MODULE_PERMISSION_LEVELS, permission.level),
+    ) &&
+    Array.isArray(value.tables) &&
+    value.tables.every(
+      (table) =>
+        isRecord(table) &&
+        isString(table.database) &&
+        isString(table.table) &&
+        typeof table.shared === 'boolean',
+    ) &&
+    isTexts(value.problems)
   );
 }
 

@@ -1,6 +1,7 @@
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 using Microsoft.AspNetCore.Builder;
@@ -15,13 +16,27 @@ public sealed record ModuleBudgetModel(double MemoryMiB, double CpuShare, double
 /// <summary>A screen a module adds, and where its menu entry goes: <c>main</c>, <c>settings</c> or <c>none</c>.</summary>
 public sealed record ModuleScreenModel(string Id, string Route, string Menu);
 
+/// <summary>Some of a module's own settings at one settings target, as its manifest writes it (schema 2).</summary>
+public sealed record ModuleSettingsContributionModel(string Target, string Title, int Order, IReadOnlyList<string> Rows);
+
+/// <summary>What a module adds to the additive extension points: today its settings contributions.</summary>
+public sealed record ModuleContributesModel(IReadOnlyList<ModuleSettingsContributionModel> Settings);
+
+/// <summary>A permission the module asked for: its name and its level, <c>normal</c>, <c>sensitive</c> or <c>privileged</c>.</summary>
+public sealed record ModulePermissionModel(string Name, string Level);
+
+/// <summary>A table the module writes: in a shared one its rows are those whose <c>module</c> column names it.</summary>
+public sealed record ModuleTableModel(string Database, string Table, bool Shared);
+
 /// <summary>
 /// One module as the web app sees it. <paramref name="On"/> is on globally or for any camera (D2), and
 /// <paramref name="OnCameras"/> names the cameras it is on for whose recordings the user may see (a module's data is read with
-/// ViewRecordings, as plate reads are). <paramref name="State"/> is <c>on</c> or
-/// <c>off</c> (later also <c>failed</c>, <c>needs_models</c> and <c>no_worker</c>). <paramref name="Worker"/> is the worker it is
+/// ViewRecordings, as plate reads are). <paramref name="State"/> is <c>on</c>, <c>off</c> or <c>failed</c> (a manifest that does not
+/// pass; later also <c>needs_models</c> and <c>no_worker</c>). <paramref name="Worker"/> is the worker it is
 /// placed on and <paramref name="Backlog"/> its queued tier-2 jobs: null until worker placement and the tier-2 queue exist.
 /// The switch is set through the settings API, at the path its <paramref name="Switch"/> names; there is no second way.
+/// <paramref name="Contributes"/> is where its settings are drawn; the rest says what Settings › Modules shows of it, with
+/// <paramref name="Problems"/> the reasons a failed module's manifest did not pass (empty otherwise).
 /// </summary>
 public sealed record ModuleModel(
     string Id,
@@ -40,9 +55,21 @@ public sealed record ModuleModel(
     IReadOnlyList<ModuleScreenModel> Screens,
     IReadOnlyList<string> SearchFilters,
     IReadOnlyList<string> EventKinds,
-    string ApiPrefix);
+    string ApiPrefix,
+    IReadOnlyList<string> SwitchScopes,
+    ModuleContributesModel Contributes,
+    string LicenceKind,
+    string Signing,
+    IReadOnlyList<string> Models,
+    IReadOnlyList<string> Prefers,
+    IReadOnlyList<ModulePermissionModel> Permissions,
+    IReadOnlyList<ModuleTableModel> Tables,
+    IReadOnlyList<string> Problems);
 
-/// <summary><c>GET /api/v1/modules</c>: every module and whether it is on, for every signed-in user, since the UI of a module exists only while it is on.</summary>
+/// <summary>
+/// <c>GET /api/v1/modules</c>: every module and whether it is on, for every signed-in user, since the UI of a module exists only while
+/// it is on. <c>DELETE /api/v1/modules/{id}/data</c>: an admin deletes what the module made, only while it is off.
+/// </summary>
 public static class ModulesApi
 {
     public const string StateOn = "on";
@@ -63,9 +90,80 @@ public static class ModulesApi
         .WithName("GetModules").WithTags("Modules")
         .RequireAccess(AccessAction.UseApp)
         .Produces<IReadOnlyList<ModuleModel>>();
+
+        api.MapDelete("modules/{id}/data", DeleteData)
+            .WithName("DeleteModuleData").WithTags("Modules")
+            .RequireAccess(AccessAction.ChangeSystemSettings)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+    }
+
+    /// <summary>
+    /// Deletes the module's data by its manifest's tables (only while it is off, so nothing writes while it goes).
+    /// <paramref name="confirm"/> is the module's id again, so a stray request deletes nothing. Its settings are kept. Audited.
+    /// </summary>
+    private static IResult DeleteData(string id, string? confirm, HttpContext context, ModuleRegistry registry, SettingsStore settings,
+        CameraStore cameras, ModuleData data)
+    {
+        ModuleManifest? accepted = registry.Find(id);
+        FailedModule? broken = accepted is null ? registry.FailedOne(id) : null;
+        ModuleManifest? module = accepted ?? broken?.Manifest;
+        if (module is null)
+        {
+            return Problems.Missing("The module");
+        }
+
+        if (!string.Equals(confirm, id, StringComparison.Ordinal))
+        {
+            return Problems.Invalid(new FieldError("confirm", "Name the module again to confirm: its data cannot be brought back."));
+        }
+
+        // A failed manifest that clashed with a module, or names its id or own tables, would delete that module's rows: never through it.
+        if (broken is not null && (broken.Clashed || registry.All.Any(other => SharesData(module, other))))
+        {
+            return Problems.Of(
+                StatusCodes.Status409Conflict,
+                Problems.ModuleDataShared,
+                $"{broken.Name}'s data cannot be told apart",
+                "Its manifest names what another module has, so deleting by it would delete that module's data.",
+                extensions: new Dictionary<string, object?> { ["module"] = broken.Id });
+        }
+
+        // On by the module that writes under this id, failed or not: its data goes only while nothing writes it.
+        ModuleManifest live = registry.Find(module.Id) ?? module;
+        if (ModuleState.IsOn(live, new StoredSettingsView(settings.Snapshot()), cameras.List().Select(camera => camera.Id)))
+        {
+            return Problems.Of(
+                StatusCodes.Status409Conflict,
+                Problems.ModuleOn,
+                $"{live.Name} is on",
+                $"Switch {live.Name} off on every camera first: its data is deleted only while nothing writes it.",
+                extensions: new Dictionary<string, object?> { ["module"] = live.Id });
+        }
+
+        ModuleDataDeletion deletion = data.Delete(module);
+        string user = context.SignedInUser()?.Name ?? "-";
+        int rows = deletion.Deleted.Values.Sum();
+        // Audited whatever the outcome: a database that failed keeps all its rows, one that went before it stays gone.
+        context.Record(AuditActions.ModuleDataDeleted, deletion.Failure is null
+            ? $"{user} deleted the data of {module.Name}: {rows} rows from {deletion.Deleted.Count} tables. Its settings are kept."
+            : $"{user} deleted part of the data of {module.Name}: {rows} rows from {deletion.Deleted.Count} tables; the {deletion.FailedDatabase} database failed and kept its rows.");
+        if (deletion.Failure is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(deletion.Failure).Throw();
+        }
+
+        return Results.NoContent();
     }
 
     /// <param name="failed">The modules cut off by a breaker (a delivery step that kept failing): their state is <c>failed</c>.</param>
+    /// <summary>Whether a failed manifest names another module's data: its id, or one of its own tables.</summary>
+    private static bool SharesData(ModuleManifest module, ModuleManifest other) =>
+        string.Equals(module.Id, other.Id, StringComparison.Ordinal)
+        || module.Tables.Any(table => !table.Shared && other.Tables.Any(theirs => !theirs.Shared && theirs.Database == table.Database && theirs.Table == table.Table));
+
     internal static IReadOnlyList<ModuleModel> Build(
         ModuleRegistry registry, ISettingsView settings, IReadOnlyList<string> cameras, Func<string, bool> sees, IReadOnlySet<string>? failed = null) =>
     [
@@ -73,24 +171,48 @@ public static class ModulesApi
         {
             bool licensed = ModuleLicence.IsGranted(module.Id);
             bool on = ModuleState.IsOn(module, settings, cameras);
-            return new ModuleModel(
-                module.Id,
-                module.Version,
-                module.Name,
-                on,
-                [.. ModuleState.OnCameras(module, settings, cameras).Where(sees)],
-                licensed,
-                failed?.Contains(module.Id) == true ? StateFailed : on && licensed ? StateOn : StateOff,
-                null,
-                new ModuleBudgetModel(module.Budget.MemoryMiB, module.Budget.CpuShare, module.Budget.GpuSecondsPerHour),
-                module.Budget.Measured,
-                null,
-                module.Switch.Setting,
-                module.Settings,
-                [.. module.Screens.Select(screen => new ModuleScreenModel(screen.Id, screen.Route, screen.Menu))],
-                module.SearchFilters,
-                module.EventKinds,
-                module.ApiPrefix);
+            return Model(module, module.Id, module.Name, on, [.. ModuleState.OnCameras(module, settings, cameras).Where(sees)], licensed,
+                failed?.Contains(module.Id) == true ? StateFailed : on && licensed ? StateOn : StateOff, []);
         }),
+        // A failed module owns nothing the web app draws: no switch, no contributions (another module may hold the same paths).
+        .. registry.Failed.Select(broken => broken.Manifest is { } manifest
+            ? Model(manifest, broken.Id, broken.Name, false, [], ModuleLicence.IsGranted(broken.Id), StateFailed, broken.Problems)
+                with { Switch = string.Empty, Contributes = new ModuleContributesModel([]) }
+            : Unreadable(broken)),
     ];
+
+    private static ModuleModel Model(ModuleManifest module, string id, string name, bool on, IReadOnlyList<string> onCameras, bool licensed, string state,
+        IReadOnlyList<string> problems) => new(
+        id,
+        module.Version,
+        name,
+        on,
+        onCameras,
+        licensed,
+        state,
+        null,
+        new ModuleBudgetModel(module.Budget.MemoryMiB, module.Budget.CpuShare, module.Budget.GpuSecondsPerHour),
+        module.Budget.Measured,
+        null,
+        module.Switch.Setting,
+        module.Settings,
+        [.. module.Screens.Select(screen => new ModuleScreenModel(screen.Id, screen.Route, screen.Menu))],
+        module.SearchFilters,
+        module.EventKinds,
+        module.ApiPrefix,
+        module.Switch.Scopes,
+        new ModuleContributesModel([.. module.Contributes.Settings.Select(contribution =>
+            new ModuleSettingsContributionModel(contribution.Target, contribution.Title, contribution.Order, contribution.Rows))]),
+        module.Licence.Kind,
+        module.Signing,
+        module.Models,
+        module.Placement.Prefers,
+        [.. module.Permissions.Select(permission => new ModulePermissionModel(permission.Name, permission.Level))],
+        [.. module.Tables.Select(table => new ModuleTableModel(table.Database, table.Table, table.Shared))],
+        problems);
+
+    /// <summary>A module whose manifest could not be read: its name, failed, and nothing else.</summary>
+    private static ModuleModel Unreadable(FailedModule failed) => new(
+        failed.Id, "0.0.0", failed.Name, false, [], false, StateFailed, null, new ModuleBudgetModel(0, 0, 0), false, null, string.Empty,
+        [], [], [], [], string.Empty, [], new ModuleContributesModel([]), "free", "unsigned", [], [], [], [], failed.Problems);
 }

@@ -267,6 +267,10 @@ export const PROBLEM_STILL_NOT_YET = 'urn:bullseye:problem:still-not-yet';
 export const PROBLEM_STILL_UNAVAILABLE = 'urn:bullseye:problem:still-unavailable';
 /** 409: a write to a module's API while the module is off (or not licensed); its reads and its delete-all still answer. */
 export const PROBLEM_MODULE_OFF = 'urn:bullseye:problem:module-off';
+/** 409: deleting a module's data while it is on for any camera; switch it off first. */
+export const PROBLEM_MODULE_ON = 'urn:bullseye:problem:module-on';
+/** 409: deleting the data of a failed module whose manifest names another module's (its id, an own table). */
+export const PROBLEM_MODULE_DATA_SHARED = 'urn:bullseye:problem:module-data-shared';
 
 // ---------- Session ----------
 
@@ -1650,6 +1654,7 @@ export const AUDIT_ACTIONS = [
   'subscription_changed',
   'filter_rule_changed',
   'delivery_changed',
+  'module_data_deleted',
 ] as const;
 /** `description` is one plain sentence naming who and what; `count` is above 1 for refusals folded within a minute. */
 export interface AuditEntryModel {
@@ -3718,6 +3723,59 @@ export interface ModuleInfo {
   searchFilters: string[];
   eventKinds: string[];
   apiPrefix: string;
+  /** The layers its switch may be set at: `global`, and `camera` for a per-camera switch. */
+  switchScopes: string[];
+  /** Where its settings are drawn (manifest schema 2): read by `web/src/modules/`. */
+  contributes: ModuleContributes;
+  licenceKind: ModuleLicenceKind;
+  /** Who signed it: `bullseye`, `partner`, `community` or `unsigned`. */
+  signing: string;
+  /** The model registry tasks it needs. */
+  models: string[];
+  /** The hardware it runs better on: `cpu`, `intel_gpu`, `nvidia`. */
+  prefers: string[];
+  permissions: ModulePermission[];
+  /** The tables it writes: what "Delete this module's data" deletes. */
+  tables: ModuleTable[];
+  /** Why a failed module's manifest did not pass; empty otherwise. */
+  problems: string[];
+}
+
+export type ModuleLicenceKind = 'free' | 'paid' | 'trial';
+export const MODULE_LICENCE_KINDS: readonly ModuleLicenceKind[] = ['free', 'paid', 'trial'];
+
+/**
+ * Some of a module's own settings at one settings target (`web/src/modules/settings-targets.json`):
+ * a card titled `title` on a page, or rows under a subheading `title` in a card, a camera-panel
+ * group or the module's own panel. Drawn after the target's own rows, by `order`, then module id.
+ */
+export interface ModuleSettingsContribution {
+  target: string;
+  title: string;
+  order: number;
+  rows: string[];
+}
+
+export interface ModuleContributes {
+  settings: ModuleSettingsContribution[];
+}
+
+export type ModulePermissionLevel = 'normal' | 'sensitive' | 'privileged';
+export const MODULE_PERMISSION_LEVELS: readonly ModulePermissionLevel[] = [
+  'normal',
+  'sensitive',
+  'privileged',
+];
+
+export interface ModulePermission {
+  name: string;
+  level: ModulePermissionLevel;
+}
+
+export interface ModuleTable {
+  database: string;
+  table: string;
+  shared: boolean;
 }
 
 /** A tier-2 job's class, in the order the scheduler takes them (1f D5); `alert` is never held. */

@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 2,
   "id": "plates",
   "version": "1.0.0",
   "name": "Licence plates",
@@ -21,5 +21,11 @@
   "models": ["plate_detect", "plate_ocr"],
   "budget": { "memoryMiB": 0, "cpuShare": 0, "gpuSecondsPerHour": 0, "measured": false },
   "placement": { "requires": ["cpu"], "prefers": ["intel_gpu", "nvidia"] },
-  "permissions": [{ "name": "footage.read", "level": "sensitive" }]
+  "permissions": [{ "name": "footage.read", "level": "sensitive" }],
+  "contributes": {
+    "settings": [
+      { "target": "intelligence", "title": "Licence plates", "order": 100, "rows": ["plates.min_confidence", "plates.min_height"] },
+      { "target": "camera.detection", "title": "Licence plates", "order": 100, "rows": ["analysis.plates", "plates.min_confidence", "plates.min_height"] }
+    ]
+  }
 }
