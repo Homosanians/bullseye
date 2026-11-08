@@ -445,7 +445,8 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
 
             command.ExecuteNonQuery();
 
-            // Their enrichments (through enrichments_by_object) with the crops they name, and their tier-2 jobs (tier2_jobs_by_object).
+            // Their enrichments (through enrichments_by_object) with the crops they name, their tier-2 jobs (tier2_jobs_by_object) and
+            // their vectors (embeddings_by_owner): a face's crop and vector go with its object.
             using SqliteCommand derived = connection.CreateCommand();
             derived.Transaction = transaction;
             derived.CommandText = EnrichmentsDelete(count);
@@ -501,12 +502,13 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
 
     /// <summary>
     /// The statements that remove the enrichments of <paramref name="count"/> objects, <c>$o0</c> on, returning the crop each names,
-    /// and then their tier-2 jobs.
+    /// and then their tier-2 jobs and their vectors (1h Task 3, through embeddings_by_owner). Only the first returns rows.
     /// </summary>
     internal static string EnrichmentsDelete(int count)
     {
         string names = Names("$o", count);
-        return $"DELETE FROM enrichments WHERE object_id IN ({names}) RETURNING crop_ref; DELETE FROM tier2_jobs WHERE object_id IN ({names});";
+        return $"DELETE FROM enrichments WHERE object_id IN ({names}) RETURNING crop_ref; DELETE FROM tier2_jobs WHERE object_id IN ({names});"
+            + $" DELETE FROM embeddings WHERE owner_kind = 'object' AND owner_id IN ({names});";
     }
 
     /// <summary>

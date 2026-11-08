@@ -217,7 +217,7 @@ public sealed class ModuleStoresTests : IDisposable
         using var directory = new TempDirectory();
         var time = new ManualTimeProvider(LogsHarness.Start);
         string path = Path.Combine(directory.Path, LogDatabase.FileName);
-        using (LogDatabase old = LogDatabase.Open(path, time, NullLogger.Instance, [.. LogDatabase.Migrations.Take(LogDatabase.Migrations.Count - 1)]))
+        using (LogDatabase old = LogDatabase.Open(path, time, NullLogger.Instance, [.. LogDatabase.Migrations.Take(13)]))
         {
             Run(old, "INSERT INTO objects (id, camera_id, source, label, start_ms, updated_ms) VALUES ('a', 'gate', 'server_analytics', 'vehicle', 1, 1);");
         }
@@ -234,7 +234,7 @@ public sealed class ModuleStoresTests : IDisposable
     {
         using var directory = new TempDirectory();
         string path = Path.Combine(directory.Path, ControlDatabase.FileName);
-        using (ControlDatabase old = ControlDatabase.Open(path, [.. ControlDatabase.Migrations.Take(ControlDatabase.Migrations.Count - 1)]))
+        using (ControlDatabase old = ControlDatabase.Open(path, [.. ControlDatabase.Migrations.Take(23)]))
         {
             Run(old, "INSERT INTO settings (scope, json, updated_ms) VALUES ('global', '{}', 5);");
         }
